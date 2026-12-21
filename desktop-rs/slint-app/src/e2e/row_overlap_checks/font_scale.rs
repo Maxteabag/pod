@@ -48,7 +48,8 @@ fn sized(item: &ItemRc) -> Option<(String, f32)> {
 }
 
 /// Adds what is drawn now to `survey`: the active chat's rows (with their
-/// heights) and every text outside the chat.
+/// heights) and the surrounding chrome. The composer uses the reading
+/// size and is checked separately, including its empty draft hint.
 fn survey_now(survey: &mut Survey) {
     let app = app_now();
     let Some(window) = crate::window() else { return };
@@ -61,7 +62,11 @@ fn survey_now(survey: &mut Survey) {
         if !item.is_visible() {
             return true;
         }
-        if id_of(item).is_some_and(|id| id == wanted) {
+        let item_id = id_of(item);
+        if item_id.as_deref() == Some("composer-editor") {
+            return true;
+        }
+        if item_id.as_deref() == Some(wanted.as_str()) {
             let (_, top, _, height) = rect(item);
             let bottom = top + height;
             visit(item, &mut |inside| {
@@ -235,48 +240,60 @@ fn chrome_now() -> Texts {
     survey.chrome
 }
 
-/// The active pane's composer: the box it is drawn in and its editor's
-/// height (the editor is 0 while the box has folded it away).
-fn composer_now() -> Option<(f32, f32)> {
+#[derive(Debug, Default)]
+struct Composer {
+    frame: crate::e2e::Rect,
+    editor: crate::e2e::Rect,
+    input_font: f32,
+    hint_font: f32,
+}
+
+// Padding and the adjacent controls set a minimum editor height. Measure
+// both fonts directly, independently of how tall the controls need to be.
+fn composer_now() -> Option<Composer> {
+    use crate::e2e::chrome_layout_checks::descendant;
+
     let window = crate::window()?;
     let inner = WindowInner::from_pub(window.window());
     let root = ItemRc::new_root(inner.component());
-    let wanted = format!("composer-box:{}", app_now().active_id());
-    let mut found = None;
-    visit(&root, &mut |item| {
-        if found.is_some() || !item.is_visible() {
+    let pane = descendant(&root, &format!("composer-box:{}", app_now().active_id()))?;
+    let editor = descendant(&pane, "composer-editor")?;
+    let mut result = Composer {
+        frame: rect(&pane),
+        editor: rect(&editor),
+        ..Composer::default()
+    };
+    visit(&editor, &mut |item| {
+        if !item.is_visible() {
             return true;
         }
-        if !id_of(item).is_some_and(|id| id == wanted) {
+        let (_, _, width, height) = rect(item);
+        if width <= 0. || height <= 0. {
             return false;
         }
-        let (_, _, _, frame) = rect(item);
-        let mut editor = 0.0;
-        visit(item, &mut |inside| {
-            if id_of(inside).is_some_and(|id| id == "composer-editor") {
-                editor = rect(inside).3;
-                return true;
-            }
-            false
-        });
-        found = Some((frame, editor));
-        true
+        if let Some(input) = item.downcast::<TextInput>() {
+            result.input_font = input.as_pin_ref().font_size().get();
+        } else if let Some((words, size)) = sized(item)
+            && words == "Message Overlap…"
+            && crate::e2e::within(&rect(item), &result.editor)
+        {
+            result.hint_font = size;
+        }
+        false
     });
-    found
+    Some(result)
 }
 
-/// What the chrome draws at one Font size: the composer folded and with the
-/// keyboard, Ctrl+K and Settings.
 #[derive(Default)]
 pub(super) struct Views {
     size: f32,
-    folded: f32,
-    composer: (f32, f32),
+    reading: Composer,
+    typing: Composer,
     switcher: Texts,
     settings: Texts,
 }
 
-/// Stages that open the composer, Ctrl+K and Settings at the Font size the
+/// Stages that focus the composer and open Ctrl+K and Settings at the Font size the
 /// window is at and keep what they draw in `into`; the keyboard ends back
 /// in the chat.
 pub(super) fn view_stages(size: &'static str, into: std::rc::Rc<std::cell::RefCell<Views>>, shot: impl Fn() + 'static) -> Vec<crate::e2e::Stage> {
@@ -284,10 +301,13 @@ pub(super) fn view_stages(size: &'static str, into: std::rc::Rc<std::cell::RefCe
     let (a, b, c, d) = (into.clone(), into.clone(), into.clone(), into);
     vec![
         (size, Box::new(move |app, _, _| {
-            let Some((folded, _)) = composer_now() else { return false };
+            if !crate::e2e::report().transcript_focused {
+                return false;
+            }
+            let Some(reading) = composer_now() else { return false };
             let mut views = a.borrow_mut();
             views.size = body_size();
-            views.folded = folded;
+            views.reading = reading;
             app.focus_composer();
             true
         })),
@@ -296,7 +316,7 @@ pub(super) fn view_stages(size: &'static str, into: std::rc::Rc<std::cell::RefCe
                 return false;
             }
             let Some(composer) = composer_now() else { return false };
-            b.borrow_mut().composer = composer;
+            b.borrow_mut().typing = composer;
             shot();
             let _ = app;
             check(crate::commands::run(&app_now(), window, "switcher"), "Ctrl+K opens");
@@ -326,27 +346,29 @@ pub(super) fn view_stages(size: &'static str, into: std::rc::Rc<std::cell::RefCe
     ]
 }
 
-/// The composer keeps a line of its own text at each size (folded to its
-/// title only while the keyboard is elsewhere), its text follows Font size,
-/// and Ctrl+K and Settings draw their texts at the same size at both.
+/// Moving focus between the transcript and the editor keeps the same
+/// reading size and space for one line. Chrome stays at interface size.
 pub(super) fn views_compared(small: &Views, large: &Views) {
-    const TITLE: f32 = 16.0;
+    use crate::e2e::within;
+    let stable = |a: &crate::e2e::Rect, b: &crate::e2e::Rect| within(a, b) && within(b, a);
     for views in [small, large] {
-        let (frame, editor) = views.composer;
+        let size = views.size;
+        let (reading, typing) = (&views.reading, &views.typing);
         check(
-            (views.folded - TITLE).abs() < SLACK,
-            &format!("at {}px, with the keyboard in the chat, the composer folds to its [i] Insert title: {:.1}px", views.size, views.folded),
+            stable(&reading.frame, &typing.frame) && stable(&reading.editor, &typing.editor),
+            &format!("at {size}px focus keeps composer geometry: {reading:?} → {typing:?}"),
         );
-        check(
-            editor >= views.size * 1.2 && frame + SLACK >= editor + TITLE,
-            &format!("at {}px the composer with the keyboard is at least a line of its text: editor {editor:.1}px (a line {:.1}px) in a {frame:.1}px box", views.size, views.size * 1.2),
-        );
+        for (focus, layout) in [("transcript", reading), ("composer", typing)] {
+            check(
+                (layout.input_font - size).abs() < 0.05
+                    && (layout.hint_font - size).abs() < 0.05
+                    && layout.editor.3 >= size * 1.2
+                    && within(&layout.editor, &layout.frame),
+                &format!("at {size}px with {focus} focused the input and hint fit at reading size: {layout:?}"),
+            );
+        }
     }
-    check(
-        large.composer.1 > small.composer.1 * 1.5,
-        &format!("the composer's text follows Font size: {:.1}px at {}px, {:.1}px at {}px", small.composer.1, small.size, large.composer.1, large.size),
-    );
     let when = format!("Font size {}px to {}px", small.size, large.size);
     texts_scaled(&small.switcher, &large.switcher, 1.0, &["Command, setting or Host"], &format!("{when} leaves Ctrl+K"));
-    texts_scaled(&small.settings, &large.settings, 1.0, &["SETTINGS", "Search settings"], &format!("{when} leaves Settings"));
+    texts_scaled(&small.settings, &large.settings, 1.0, &["Settings", "Search settings"], &format!("{when} leaves Settings"));
 }
