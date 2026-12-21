@@ -1,0 +1,27 @@
+#. Key bindings editor
+msgid "Previous context"
+msgstr "Contexte précédent"
+
+#. Key bindings editor
+msgid "Next context"
+msgstr "Contexte suivant"
+
+#. Key bindings editor
+msgid "Filter actions…"
+msgstr "Filtrer les actions…"
+
+#. Key bindings editor
+msgid "Filter key bindings"
+msgstr "Filtrer les raccourcis clavier"
+
+#. Key bindings editor
+msgid "Click to rebind"
+msgstr "Cliquer pour modifier le raccourci"
+
+#. Key bindings editor
+msgid "Profile JSON (import / export)"
+msgstr "Profil JSON (importer ou exporter)"
+
+#. Key bindings editor
+msgid "Intentions search"
+msgstr "Recherche d’intentions"

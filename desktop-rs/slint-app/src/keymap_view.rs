@@ -48,7 +48,7 @@ fn window_ms(app: &App) -> std::time::Duration {
 /// sort ahead of secondary catalogue descriptions while preserving default
 /// order within each tier.
 fn filtered(filter: &str) -> Vec<(&'static str, String)> {
-    let filter = filter.to_lowercase();
+    let filter = filter.trim().to_lowercase();
     if filter.is_empty() {
         return keymap::actions();
     }
@@ -121,7 +121,7 @@ pub fn render(app: &App, window: &AppWindow) {
         bridge.set_context(keymap::context_name(context).into());
         // i18n: key-binding editor, the position of the current action in the list; {0} its number, {1} how many actions are listed
         bridge.set_count(tr!("{0} of {1}", (editor.current + 1).min(actions.len()), actions.len()).into());
-        bridge.set_filter(if editor.filtering || !editor.filter.is_empty() { format!("/{}", editor.filter) } else { String::new() }.into());
+        bridge.set_filter(editor.filter.as_str().into());
         bridge.set_status(editor.status.clone().into());
         bridge.set_error(editor.error.clone().into());
     });
@@ -436,7 +436,7 @@ pub fn step_context(app: &App, window: &AppWindow, delta: i32) {
 pub fn set_filter(app: &App, window: &AppWindow, text: &str) {
     STATE.with(|s| {
         let mut editor = s.borrow_mut();
-        editor.filter = text.trim().to_owned();
+        editor.filter = text.to_owned();
         editor.filtering = false;
         editor.current = 0;
         editor.capturing = false;
@@ -465,5 +465,7 @@ mod tests {
         assert_eq!(filtered("NEXT AGENT").first().map(|(a, _)| *a), Some("next-agent"));
         assert!(filtered("split-right").iter().any(|(a, _)| *a == "split-right"));
         assert_eq!(filtered("").len(), keymap::actions().len());
+        assert_eq!(filtered(" next agent "), filtered("next agent"));
+        assert!(filtered("zzz-no-such-action").is_empty());
     }
 }
