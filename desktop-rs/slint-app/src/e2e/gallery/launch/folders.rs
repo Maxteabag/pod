@@ -91,6 +91,23 @@ fn chosen(out: &str, shot_name: &'static str, path: String) -> Stage {
                 return false;
             };
             let place = bounds(&node);
+            // At 260px the form can show both fields. Revealing the workspace
+            // must not leave a slice of the Name label under the title.
+            let label = clarp_core::tr!("Name");
+            let mut title = None;
+            if let Some(viewport) = ancestors(node.clone()).find(|a| a.downcast::<Flickable>().is_some()) {
+                row_overlap_checks::visit(&viewport, &mut |item| {
+                    if item.is_visible() && (item.downcast::<SimpleText>().is_some_and(|t| t.as_pin_ref().text() == label.as_str())
+                        || item.downcast::<ComplexText>().is_some_and(|t| t.as_pin_ref().text() == label.as_str())) {
+                        title = Some(bounds(item));
+                    }
+                    title.is_some()
+                });
+            }
+            check(
+                title.is_some_and(|r| within(&r, &clip)),
+                &format!("the name label {title:?} stays inside {clip:?} with workspace focused"),
+            );
             let field = node.downcast::<TextInput>().expect("workspace input");
             let input = field.as_pin_ref();
             check(
@@ -510,9 +527,21 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
             if start.get_suggestions().row_count() != 2 {
                 return false;
             }
+            // The first stream can recheck the Host identity after /dirs
+            // answers. Wait for that independent probe, keeping the model
+            // request held so a fresh catalog cannot enable the action.
+            let engine = app.engine.borrow();
+            if engine.confirmed_server_id().is_none() {
+                return false;
+            }
+            let pending = engine.model_catalog_pending();
+            let cached = engine.fresh_catalog_available();
+            let backend = start.get_choice_provider();
+            let ready = start.get_can_start();
+            drop(engine);
             check(
-                app.engine.borrow().model_catalog_pending() && start.get_can_start(),
-                "Fresh stays available with a known backend while its catalog refreshes",
+                pending && cached && backend == "codex" && ready,
+                &format!("Fresh stays available with a known backend while its catalog refreshes, pending {pending}, cached {cached}, backend {backend}, ready {ready}"),
             );
             ordering::hold("/agent-model-options", "", false);
             reads = Some(requests("GET", "/dirs").len());

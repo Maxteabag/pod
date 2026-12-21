@@ -60,6 +60,17 @@ export component LaunchError inherits Rectangle {
         horizontal-scrollbar-policy: always-off;
         content-width: self.visible-width;
         content-height: detail.preferred-height;
+        // Keep the last line in view if a resize shortens an error the user
+        // scrolled to the end. Leave the first line and mid-message offsets alone.
+        property <length> previous-height;
+        init => { self.previous-height = self.visible-height; }
+        changed visible-height => {
+            if (self.content-y < 0px && self.visible-height < self.previous-height
+                && self.content-y + self.content-height <= self.previous-height + Grid.pixel) {
+                self.content-y = Math.min(0px, self.visible-height - self.content-height);
+            }
+            self.previous-height = self.visible-height;
+        }
         detail := Text {
             x: 0px;
             width: scroll.visible-width - Space.large;
