@@ -709,12 +709,19 @@ export component ArtifactsLibrary inherits GlassPage {
                     vertical-scrollbar-policy: always-off;
                     content-width: Math.max(self.visible-width, chips-row.preferred-width);
                     content-height: Grid.u14;
-                    kinds := GlassPill { }
+                    // The initial All selection can predate layout. Bind directly
+                    // to the measured buttons, including count and font changes.
+                    GlassPill {
+                        target-bounds: reports-chip.selected ? reports-chip.bounds
+                            : plans-chip.selected ? plans-chip.bounds
+                            : decisions-chip.selected ? decisions-chip.bounds
+                            : media-chip.selected ? media-chip.bounds
+                            : files-chip.selected ? files-chip.bounds : all-chip.bounds;
+                    }
                     chips-row := HorizontalLayout {
                         spacing: Space.small;
                         alignment: start;
-                        LibraryFilterChip {
-                            target-bounds <=> kinds.target-bounds;
+                        all-chip := LibraryFilterChip {
                             // i18n: Artifacts Library, filter chip showing all artifact categories
                             label: @tr("All");
                             count: ArtifactsLibraryBridge.count-all;
@@ -724,8 +731,7 @@ export component ArtifactsLibrary inherits GlassPage {
                                 ArtifactsLibraryBridge.set-filter("all");
                             }
                         }
-                        LibraryFilterChip {
-                            target-bounds <=> kinds.target-bounds;
+                        reports-chip := LibraryFilterChip {
                             // i18n: Artifacts Library, filter chip for reports, documents, and research artifacts
                             label: @tr("Reports");
                             count: ArtifactsLibraryBridge.count-reports;
@@ -735,8 +741,7 @@ export component ArtifactsLibrary inherits GlassPage {
                                 ArtifactsLibraryBridge.set-filter("reports");
                             }
                         }
-                        LibraryFilterChip {
-                            target-bounds <=> kinds.target-bounds;
+                        plans-chip := LibraryFilterChip {
                             // i18n: Artifacts Library, filter chip for plans and interactive forms
                             label: @tr("Plans & Forms");
                             count: ArtifactsLibraryBridge.count-plans;
@@ -746,8 +751,7 @@ export component ArtifactsLibrary inherits GlassPage {
                                 ArtifactsLibraryBridge.set-filter("plans");
                             }
                         }
-                        LibraryFilterChip {
-                            target-bounds <=> kinds.target-bounds;
+                        decisions-chip := LibraryFilterChip {
                             // i18n: Artifacts Library, filter chip for decisions and questions
                             label: @tr("Decisions");
                             count: ArtifactsLibraryBridge.count-decisions;
@@ -757,8 +761,7 @@ export component ArtifactsLibrary inherits GlassPage {
                                 ArtifactsLibraryBridge.set-filter("decisions");
                             }
                         }
-                        LibraryFilterChip {
-                            target-bounds <=> kinds.target-bounds;
+                        media-chip := LibraryFilterChip {
                             // i18n: Artifacts Library, filter chip for images, videos, audio, and stories
                             label: @tr("Media");
                             count: ArtifactsLibraryBridge.count-media;
@@ -768,8 +771,7 @@ export component ArtifactsLibrary inherits GlassPage {
                                 ArtifactsLibraryBridge.set-filter("media");
                             }
                         }
-                        LibraryFilterChip {
-                            target-bounds <=> kinds.target-bounds;
+                        files-chip := LibraryFilterChip {
                             // i18n: Artifacts Library, filter chip for PDFs, downloadable files, and folders
                             label: @tr("Files");
                             count: ArtifactsLibraryBridge.count-files;
