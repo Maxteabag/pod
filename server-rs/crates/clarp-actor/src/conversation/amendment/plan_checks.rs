@@ -33,9 +33,15 @@ fn qualify_reuse(line: &str) -> Option<String> {
         return None;
     }
     let (claim, end) = statement(&lower[start..]);
-    if !claim.ends_with("reused")
+    // A reference to an incident report is not a reproduction. Keep
+    // conditional statements and evidence-bearing suffixes intact.
+    let assertion = claim.strip_suffix(" in the incident").unwrap_or(claim);
+    if !assertion.ends_with("reused")
         || !claim.contains("codes ")
         || claim.contains(['|', '`', '"', '“', '”', '?'])
+        || [" not ", " never ", " might ", " possibly ", " maybe "]
+            .iter()
+            .any(|word| claim.contains(word))
         || [
             "verified",
             "reproduced",

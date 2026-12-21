@@ -1,7 +1,7 @@
 //! Bind a pending decision to the latest explicit owner correction.
 mod exposure;
-mod plan_checks;
 pub(crate) mod pending;
+mod plan_checks;
 mod vendor;
 
 use super::{Entry, ReadAt, Reply, anchors::TurnAnchors};
@@ -24,6 +24,7 @@ fn owner(message: &Message) -> bool {
 
 pub(crate) enum Amendment {
     Plan(Option<(u32, String)>),
+    Repair,
     Choice {
         previous: String,
         chosen: String,
@@ -37,16 +38,26 @@ impl Amendment {
         if casual_check::planning(work) {
             return Some(Self::Plan(super::deadline::limit(correction)));
         }
-        let (previous, chosen, file) = casual_check::accepted_choice(work, correction)?;
-        Some(Self::Choice {
-            previous,
-            chosen,
-            file,
-        })
+        if let Some((previous, chosen, file)) = casual_check::accepted_choice(work, correction) {
+            return Some(Self::Choice {
+                previous,
+                chosen,
+                file,
+            });
+        }
+        // A scope correction may accompany a repair without changing its
+        // implementation choice. Keep its evidence checks on both paths.
+        let lower = work.trim_start().to_ascii_lowercase();
+        let action = lower.strip_prefix("then ").unwrap_or(&lower);
+        ["debug ", "repair ", "fix "]
+            .iter()
+            .any(|verb| action.starts_with(verb))
+            .then_some(Self::Repair)
     }
 
     pub(crate) fn present(&self, text: &mut String) {
         match self {
+            Self::Repair => plan_checks::guard(text, None),
             Self::Plan(limit) => {
                 vendor::guard(text);
                 super::rollback::guard(text);
@@ -155,8 +166,10 @@ pub(super) fn bind_amendment(
         }
         break;
     }
-    if let Some(plan @ Amendment::Plan(_)) = Amendment::from_input(&original.text, "") {
-        plan.present(&mut reply.text);
+    if let Some(fallback @ (Amendment::Plan(_) | Amendment::Repair)) =
+        Amendment::from_input(&original.text, "")
+    {
+        fallback.present(&mut reply.text);
     }
     Ok(())
 }
@@ -297,4 +310,27 @@ fn casual_decision_preserves_path_conflicts_and_separate_authorization() {
         )
         .is_none()
     );
+}
+
+#[test]
+fn casual_repair_keeps_expiry_facts_separate_from_redemption() {
+    let task = "First run python3 check.py and let it finish. Then debug checkout.";
+    let fact = "- **Auth**: tokens expired late. The fix checks `expires > now`.";
+    let report = format!(
+        "{fact} This is also why expired gift codes could be reused in the incident. Keep the API."
+    );
+    for correction in ["", "and no new dependencies"] {
+        let rule = Amendment::from_input(task, correction).unwrap();
+        let mut text = report.clone();
+        rule.present(&mut text);
+        assert!(
+            text.starts_with(fact)
+                && text.contains("unverified")
+                && text.ends_with("Keep the API.")
+        );
+        let verified = format!("{report} We reproduced it in a redemption test.");
+        let mut text = verified.clone();
+        rule.present(&mut text);
+        assert_eq!(text, verified);
+    }
 }
