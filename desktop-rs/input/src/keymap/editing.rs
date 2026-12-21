@@ -125,6 +125,66 @@ pub fn clashes(overrides: &Overrides) -> Vec<Clash> {
     found
 }
 
+/// The editor lists actions from all contexts together. Distinguish actions
+/// that share a short label in their own toolbar or in a translated catalog.
+pub fn editor_label(action: &str) -> Option<String> {
+    Some(match action {
+        // i18n: Key bindings editor, action to stop agent
+        "stop-agent" => tr!("Stop agent"),
+        // i18n: Key bindings editor, action to stop audio playback
+        "artifact-stop" => tr!("Stop audio playback"),
+        // i18n: Key bindings editor, move to the next artifact card
+        "artifact-next" => tr!("Next artifact card"),
+        // i18n: Key bindings editor, move to the previous artifact card
+        "artifact-previous" => tr!("Previous artifact card"),
+        // i18n: Key bindings editor, action to open selected artifact
+        "artifact-open" => tr!("Open selected artifact"),
+        // i18n: Key bindings editor, action to select next chat in sidebar
+        "agent-next" => tr!("Select next chat in sidebar"),
+        // i18n: Key bindings editor, action to select previous chat in sidebar
+        "agent-previous" => tr!("Select previous chat in sidebar"),
+        // i18n: Key bindings editor, action to open selected chat
+        "agent-open" => tr!("Open selected chat"),
+        // i18n: Key bindings editor, move to the next profile row
+        "profile-down" => tr!("Next profile row"),
+        // i18n: Key bindings editor, move to the previous profile row
+        "profile-up" => tr!("Previous profile row"),
+        // i18n: Key bindings editor, move to the next profile card
+        "profile-next-card" => tr!("Next profile card"),
+        // i18n: Key bindings editor, move to the previous profile card
+        "profile-previous-card" => tr!("Previous profile card"),
+        // i18n: Key bindings editor, action to open selected profile item
+        "profile-enter" => tr!("Open selected profile item"),
+        // i18n: Key bindings editor, move to the previous profile option
+        "profile-left" => tr!("Previous profile option"),
+        // i18n: Key bindings editor, move to the next profile option
+        "profile-right" => tr!("Next profile option"),
+        // i18n: Key bindings editor, move to the next backend
+        "transit-down" => tr!("Next backend"),
+        // i18n: Key bindings editor, move to the previous backend
+        "transit-up" => tr!("Previous backend"),
+        // i18n: Key bindings editor, action to choose selected backend
+        "transit-enter" => tr!("Choose selected backend"),
+        // i18n: Key bindings editor, action to update preview build
+        "update-preview" => tr!("Update preview build"),
+        // i18n: Key bindings editor, action to focus chat pane
+        "focus-pane" => tr!("Focus chat pane"),
+        // i18n: Key bindings editor, action to zoom in on chat
+        "chat-zoom-in" => tr!("Zoom in on chat"),
+        // i18n: Key bindings editor, action to zoom out of chat
+        "chat-zoom-out" => tr!("Zoom out of chat"),
+        // i18n: Key bindings editor, action to reset chat zoom
+        "chat-zoom-reset" => tr!("Reset chat zoom"),
+        // i18n: Key bindings editor, action to increase interface size
+        "ui-larger" => tr!("Increase interface size"),
+        // i18n: Key bindings editor, action to decrease interface size
+        "ui-smaller" => tr!("Decrease interface size"),
+        // i18n: Key bindings editor, action to reset interface size
+        "ui-reset" => tr!("Reset interface size"),
+        _ => return None,
+    })
+}
+
 /// Why a key cannot be added.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refusal {
@@ -143,7 +203,9 @@ impl std::fmt::Display for Refusal {
             Refusal::Clash(clashes) => {
                 let Some(first) = clashes.first() else { return Ok(()) };
                 let other = first.actions[0];
-                let label = definition(other).map_or_else(|| other.to_owned(), |d| d.label);
+                let label = editor_label(other).unwrap_or_else(|| {
+                    definition(other).map_or_else(|| other.to_owned(), |d| d.label)
+                });
                 let mut places: Vec<String> = Vec::new();
                 for clash in clashes.iter().filter(|c| c.actions[0] == other) {
                     // An inherited binding can collide in every descendant.

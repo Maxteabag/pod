@@ -25,3 +25,143 @@ msgstr "按键方案 JSON（导入或导出）"
 #. Key bindings editor
 msgid "Intentions search"
 msgstr "意图搜索"
+
+#. Keyboard shortcut action
+msgid "Stop audio playback"
+msgstr "停止播放音频"
+
+#. Keyboard shortcut action
+msgid "Next artifact card"
+msgstr "下一张产物卡片"
+
+#. Keyboard shortcut action
+msgid "Previous artifact card"
+msgstr "上一张产物卡片"
+
+#. Keyboard shortcut action
+msgid "Open selected artifact"
+msgstr "打开所选产物"
+
+#. Keyboard shortcut action
+msgid "Select next chat in sidebar"
+msgstr "选择侧栏中的下一个聊天"
+
+#. Keyboard shortcut action
+msgid "Select previous chat in sidebar"
+msgstr "选择侧栏中的上一个聊天"
+
+#. Keyboard shortcut action
+msgid "Open selected chat"
+msgstr "打开所选聊天"
+
+#. Keyboard shortcut action
+msgid "Next profile row"
+msgstr "智能体资料下一行"
+
+#. Keyboard shortcut action
+msgid "Previous profile row"
+msgstr "智能体资料上一行"
+
+#. Keyboard shortcut action
+msgid "Next profile card"
+msgstr "下一张资料卡片"
+
+#. Keyboard shortcut action
+msgid "Previous profile card"
+msgstr "上一张资料卡片"
+
+#. Keyboard shortcut action
+msgid "Open selected profile item"
+msgstr "打开选中的资料项"
+
+#. Keyboard shortcut action
+msgid "Previous profile option"
+msgstr "上一个资料选项"
+
+#. Keyboard shortcut action
+msgid "Next profile option"
+msgstr "下一个资料选项"
+
+#. Keyboard shortcut action
+msgid "Next backend"
+msgstr "下一个后端"
+
+#. Keyboard shortcut action
+msgid "Previous backend"
+msgstr "上一个后端"
+
+#. Keyboard shortcut action
+msgid "Choose selected backend"
+msgstr "使用所选后端"
+
+#. Keyboard shortcut action
+msgid "Update preview build"
+msgstr "更新预览版"
+
+#. Keyboard shortcut action
+msgid "Focus chat pane"
+msgstr "聚焦聊天窗格"
+
+#. Keyboard shortcut action
+msgid "Zoom in on chat"
+msgstr "放大聊天内容"
+
+#. Keyboard shortcut action
+msgid "Zoom out of chat"
+msgstr "缩小聊天内容"
+
+#. Keyboard shortcut action
+msgid "Reset chat zoom"
+msgstr "重置聊天缩放"
+
+#. Keyboard shortcut action
+msgid "Increase interface size"
+msgstr "放大界面"
+
+#. Keyboard shortcut action
+msgid "Decrease interface size"
+msgstr "缩小界面"
+
+#. Keyboard shortcut action
+msgid "Snooze chat until later today"
+msgstr "聊天免打扰至今天晚些时候"
+
+#. Keyboard shortcut action
+msgid "Search chats"
+msgstr "搜索聊天"
+
+#. Keyboard shortcut action
+msgid "Choose model"
+msgstr "选择模型"
+
+#. Keyboard shortcut action
+msgid "Workspace menu"
+msgstr "工作区菜单"
+
+#. Keyboard shortcut action
+msgid "Move pane left"
+msgstr "向左移动窗格"
+
+#. Keyboard shortcut action
+msgid "Move pane right"
+msgstr "向右移动窗格"
+
+#. Keyboard shortcut action
+msgid "Move pane up"
+msgstr "向上移动窗格"
+
+#. Keyboard shortcut action
+msgid "Move pane down"
+msgstr "向下移动窗格"
+
+#. Keyboard shortcut action
+msgid "Flip split"
+msgstr "切换拆分方向"
+
+#. Keyboard shortcut action
+msgid "Chat artifacts"
+msgstr "聊天产物"
+
+#. Keyboard shortcut action
+msgid "Open in floating player"
+msgstr "在悬浮播放器中打开"

@@ -16,6 +16,7 @@ WALKS = {
     "binding-names": ["names-" + name for name in (
         "01-stop", "02-open", "03-next", "04-previous", "05-choices",
         "06-backend", "07-profile", "08-left", "09-right",
+        "10-player", "11-panes", "12-zoom", "13-interface",
     )],
     "bindings": ["bindings-" + name for name in (
         "01-list", "02-empty", "03-cleared", "04-query", "05-selected",

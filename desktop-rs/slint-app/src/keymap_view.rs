@@ -50,16 +50,23 @@ fn window_ms(app: &App) -> std::time::Duration {
 fn filtered(filter: &str) -> Vec<(&'static str, String)> {
     let filter = filter.trim().to_lowercase();
     if filter.is_empty() {
-        return keymap::actions();
+        return keymap::actions()
+            .into_iter()
+            .map(|(action, short)| (action, keymap::editor_label(action).unwrap_or(short)))
+            .collect();
     }
     let dashed = filter.replace(' ', "-");
     let mut matched: Vec<(u8, (&'static str, String))> = keymap::actions()
         .into_iter()
-        .filter_map(|(action, label)| {
+        .filter_map(|(action, short)| {
+            // A user can still search for the wording in the shortcut bar.
+            let title = keymap::editor_label(action);
+            let alias = title.is_some() && short.to_lowercase().contains(&filter);
+            let label = title.unwrap_or(short);
             let lower = label.to_lowercase();
             let rank = if lower == filter || action == dashed {
                 0
-            } else if lower.contains(&filter) || action.contains(&dashed) {
+            } else if alias || lower.contains(&filter) || action.contains(&dashed) {
                 1
             } else if crate::catalogue::find(action)
                 .is_some_and(|e| e.label.to_lowercase().contains(&filter))
@@ -235,7 +242,9 @@ fn commit(app: &App, window: &AppWindow, key: &str) {
 }
 
 fn label(action: &str) -> String {
-    keymap::actions().into_iter().find(|(a, _)| *a == action).map_or_else(String::new, |(_, l)| l)
+    keymap::editor_label(action).unwrap_or_else(|| {
+        keymap::actions().into_iter().find(|(a, _)| *a == action).map_or_else(String::new, |(_, l)| l)
+    })
 }
 
 /// Show the new binding with the context name in parentheses.
@@ -460,6 +469,20 @@ pub fn imported(app: &App, window: &AppWindow) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editor_names_distinguish_actions_and_keep_short_label_search() {
+        let rows = filtered("");
+        let labels: std::collections::HashSet<_> = rows.iter().map(|(_, name)| name).collect();
+        assert_eq!(labels.len(), rows.len());
+        for (action, title) in [("profile-left", "Previous profile option"), ("profile-right", "Next profile option")] {
+            assert_eq!(label(action), title);
+            assert!(filtered("change").iter().any(|(id, name)| *id == action && name == title));
+            assert_eq!(filtered(title).first().map(|(id, _)| *id), Some(action));
+        }
+        assert_eq!(filtered("agent-next")[0].0, "agent-next");
+        assert_eq!(filtered("next agent")[0].0, "next-agent");
+    }
 
     #[test]
     fn find_matches_labels_and_action_names() {
