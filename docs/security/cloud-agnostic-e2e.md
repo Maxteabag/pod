@@ -10,6 +10,32 @@ for pairing, traffic metadata, model egress and recovery assumptions.
 These are Rust library interfaces. Host and client wiring, provider SDKs,
 device keychain integration and an export UI are separate work.
 
+## Unified Pod Provider
+
+Official Pod, ECIT Pod and private deployments are instances of the same
+Pod Provider. Each runs the same control plane, Confidential Gateway and
+enclave runtime with different configuration. Apps and clarp-host must
+never branch on provider names or IDs. The compute backend is a separate
+choice represented by `hosting::ProviderKind`.
+
+Discover `PodProviderManifest` at `/.well-known/pod-provider.json`. Version 1
+uses an opaque `provider_id`, a `display_name` and an HTTPS `control_plane_url`.
+Use `auth.methods` to offer `apple`, `google`, `passkey` or `oidc_sso`. The last
+requires `auth.oidc` with an exact [OIDC issuer](https://openid.net/specs/openid-connect-discovery-1_0.html#ProviderMetadata)
+and public `client_id`. Billing is `user_payg`, `in_app_purchase` or
+`org_managed_seat`. Hide paywalls and top-ups for managed seats. An optional
+`connector_catalog_url` selects the default catalog. All URLs require HTTPS
+and exclude credentials, whitespace and fragments.
+
+**Discovery is untrusted.** Neither `attestation.mode` (`amd_sev_snp` or
+`azure_maa`) nor its optional `transparency_log_url` grants trust. Clients
+MUST verify hardware evidence against independently enrolled roots and
+`AttestationPolicy`. Never use a claimed provider ID to select another
+enrollment's credentials or keys. A user's personal and work Pods can coexist
+with separate Host IDs, vault aliases and device roots for each
+`DeviceWrappedVaultKey`. Every provider uses identical `/e2e/tunnel`,
+PODVAULT, `AttestationPolicy`, `PodRuntime` and `VaultStore` contracts.
+
 ## Verifying a connection or export
 
 Enroll the Host ID, Ed25519 pin and one `AttestationPolicy` independently.

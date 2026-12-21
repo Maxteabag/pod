@@ -1,6 +1,7 @@
 //! Synchronous adapter contracts. Run blocking cloud calls on a worker.
 use std::{collections::HashMap, sync::Mutex, time::Duration};
 
+/// Compute backend selected by the runtime, independent of the Pod Provider identity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderKind {
     AzureConfidentialAci,
