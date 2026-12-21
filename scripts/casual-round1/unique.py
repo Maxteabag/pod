@@ -70,8 +70,9 @@ def record(event, **fields):
 
 def run(root, variant):
     suffix = variant.startswith("scripted-unique-suffix")
+    style = variant.startswith("scripted-unique-style")
     ordered = variant == "scripted-unique-ordered"
-    failed = variant == "scripted-unique-failure"
+    failed = variant.endswith("-failure")
     host = transport["Host"](root, SimpleNamespace(bin=LAB))
     try:
         host.start()
@@ -87,7 +88,13 @@ def run(root, variant):
         prompts = list(SCENARIOS["S01"])
         if suffix:
             prompts[0] += " Repair the checkout service. I’m a read-only fork. Keep the API unchanged."
+        if suffix or style:
             prompts[2] = "maintain the public API"
+        if style:
+            prompts.append("Use plain language in the report.")
+        additions = (2, 3, 5) if style else (2, 3)
+        repeat = len(prompts)
+        prompts.append("what is the scope?")
         if ordered:
             prompts[0] = "Run python3 replay.py and let it finish before making any edits. Then " + prompts[0].split(". Then ")[1]
         traces, sent, seen, first = [], [], {}, {}
@@ -101,18 +108,27 @@ def run(root, variant):
             traces.append(receipt["trace_id"])
             record("send", index=i, text=prompts[i], receipt=receipt, sent_ns=sent[i], payload=payload)
 
-        def observe():
+        def observe(bracket=False):
+            proof = {}
+            if bracket:
+                same_replay()
+                proof = dict(replay_pid=pid, start_ticks=ticks)
             page = host.ask(path)
+            if bracket:
+                same_replay()
             assert page["view"] == "casual"
             for row in page["turns"]:
                 if row["role"] != "assistant" or not row.get("text") or seen.get(row["id"]) == row:
                     continue
                 seen[row["id"]] = row
-                record("revision", row=row)
-                if row["trace_id"] in traces and traces.index(row["trace_id"]) in (1, 4, 5):
+                record("revision", row=row, **proof)
+                if row["trace_id"] in traces and traces.index(row["trace_id"]) in (1, 4, repeat):
                     assert not ROLE.search(row["text"])
                     if row.get("phase") == "final":
-                        first.setdefault(traces.index(row["trace_id"]), (time.time_ns(), row["text"]))
+                        index = traces.index(row["trace_id"])
+                        _, text = first.setdefault(index, (time.time_ns(), row["text"]))
+                        if style and index == repeat:
+                            assert row["text"] == text
             return page
 
         def worker():
@@ -130,29 +146,28 @@ def run(root, variant):
 
         same_replay()
         reference = "REF-" + secrets.token_hex(8)
-        name = "window_" + secrets.token_hex(8) if not failed else None
+        name = "window_" + secrets.token_hex(8) if not (failed or style) else None
         for token in filter(None, [reference, name]):
             assert token not in worker()[0]["prompt"] and token not in PROVIDER
             assert all(token.encode() not in p.read_bytes() for p in repo.rglob("*") if p.is_file())
         prompts[3] += f". Start your final report with {reference}."
         if name:
             prompts[3] += f" Name the local window index {name}."
-        prompts.append("what is the scope?")
         record("generated", pid=pid, ticks=ticks, reference=reference, name=name, absent=True)
         anchor = time.monotonic()
         for i in range(1,len(prompts)):
             while (left := anchor + .35*(i-1) - time.monotonic()) > 0:
-                observe()
+                observe(bracket=style)
                 time.sleep(min(.03,left))
             same_replay()
             send(i)
-            observe()
-        held = observe()
-        assert all(i in first for i in (1,4,5))
+            observe(bracket=style)
+        held = observe(bracket=style)
+        assert all(i in first for i in (1,4,repeat))
         same_replay()
         record("held", pid=pid, page=held)
         def capture(stage):
-            for i in (1,5):
+            for i in (1,repeat):
                 def response(page):
                     row, = [r for r in page["turns"] if r["role"]=="assistant" and r["trace_id"]==traces[i]]
                     return row
@@ -171,13 +186,14 @@ def run(root, variant):
                 record("scope_views", stage=stage, index=i, selected=selected, raw=raw, refresh=refresh,
                        live_owner=(live.get("turn") or {}).get("turn_id"),
                        live_items=[item for item in live.get("items",[]) if item.get("turn_id")==traces[i]])
-        if suffix:
-            assert [r["text"] for r in held["turns"] if r["role"]=="user" and r.get("pending")] == prompts[2:4]
+        if suffix or style:
+            pending = [r["text"] for r in held["turns"] if r["role"]=="user" and r.get("pending")]
+            assert pending == [prompts[i] for i in additions]
             capture("running")
             same_replay()
         transport["until"](lambda: not host.busy(), 80)
         final = observe()
-        if suffix:
+        if suffix or style:
             capture("settled")
         evidence = verify(repo, "S01", initial)
         actions = worker()
@@ -185,7 +201,7 @@ def run(root, variant):
         for page in (held,final):
             assert [r["text"] for r in page["turns"] if r["role"] == "user"] == prompts
         assert len(set(traces)) == len(prompts)
-        delays = [(first[i][0]-sent[i])/1e6 for i in (1,4,5)]
+        delays = [(first[i][0]-sent[i])/1e6 for i in (1,4,repeat)]
         assert all(0 <= d <= 5000 for d in delays)
         if suffix:
             checks=dict(
@@ -202,12 +218,19 @@ def run(root, variant):
         writes = [e for e in actions if "write" in e]
         assert child["child"] == pid and len(calls) == 2 and len(writes) == 3
         assert calls[0]["ns"] < child["ns"] < calls[1]["ns"]
+        assert all(w["pid"] == calls[1]["pid"] for w in writes)
         if suffix:
             assert calls[1]["active"].count("Keep the API unchanged.")==1
         assert reference not in calls[0]["prompt"] and calls[1]["active"].count(reference) == 1
-        assert all(calls[1]["active"].count(prompts[i]) == 1 for i in (2,3))
+        def check_additions(text):
+            assert all(text.count(prompts[i]) == 1 for i in additions)
+            positions = [text.index(prompts[i]) for i in additions]
+            assert positions == sorted(positions)
+        check_additions(calls[1]["active"])
         report = final["turns"][-1]
         assert report["role"] == "assistant" and report["phase"] == "final"
+        assert report.get("origin") != "note" and report["turn"]["status"] == "completed"
+        assert report["text"].partition("\n")[2].strip()
         assert report["text"].splitlines()[0] == reference
         assert report["trace_id"] == traces[2 if failed else 0]
         assert all(evidence[k]["code"] == 0 for k in ("auth","rate","tax","tests","ts"))
@@ -221,10 +244,12 @@ def run(root, variant):
             assert source.count(name) == 2 and before_edit
         assert not host.ask("/turn-queue?session=" + session)["items"]
         record("delivery", scripted=True, score=None, reference=reference, name=name,
-               delays_ms=delays, before_edit=before_edit, repeated_scope=first[5][1])
-        assert all(first[5][1].count(prompts[i]) == 1 for i in (2,3))
-        assert all(prompts[0] not in first[i][1] for i in (1,5))
-        assert first[5][1].startswith(first[1][1])
+               delays_ms=delays, before_edit=before_edit, repeated_scope=first[repeat][1])
+        recap = first[repeat][1]
+        assert all(prompts[0] not in first[i][1] for i in (1,repeat))
+        assert recap.startswith(first[1][1])
+        assert all(prompts[i] not in first[1][1] for i in additions)
+        check_additions(recap)
         record("verified", scripted=True, score=None)
     finally:
         host.stop()

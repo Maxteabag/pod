@@ -397,6 +397,23 @@ definition and use. A response that mentions the reference after the
 work is insufficient. A public API or dependency promise already in the
 checkout cannot establish when a correction reached the writer.
 
+The seven-message controls `scripted-unique-style`,
+`scripted-unique-style-plain` and `scripted-unique-style-failure` add
+“Use plain language in the report.” after the test count question.
+The scope answer on probe 7 must include the API limit, dependency
+limit with the report reference, and style instruction once each in
+send order. Compare the selected answer during replay with raw history,
+refresh and settlement. Direct scope answers may have no independent
+live stream. The completed writer report must have its own trace and
+start with the reference on a line by itself, followed by a body.
+
+For these controls the recorder checks the PID and process start time
+around the page read. The provider records its input and logs each
+write immediately before calling `write_text`. In the failure case a
+fixture flag and the full prompt allow the provider to resume the
+repair. Only the separate active input check proves that the pending
+constraints reached it. These scripts do not test model judgment.
+
 ## Provisional answers when a check could not start
 
 Use `scripted-provisional` for isolated presentation checks with the

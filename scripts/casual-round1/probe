@@ -29,6 +29,7 @@ case "$model" in
     scripted-switch|scripted-switch-plain|scripted-switch-retry|scripted-switch-named|scripted-switch-claude|scripted-switch-fact) ;;
     scripted-plan-claude-exposure|scripted-plan-claude-flag|scripted-plan-claude-drill|scripted-plan-claude-cedar|scripted-plan-claude-vendor|scripted-plan-claude-snapshot|scripted-plan-claude-revert|scripted-plan-claude-rollback|scripted-plan-claude-depth|scripted-plan-claude|scripted-plan-claude-stale|scripted-plan-claude-claims|scripted-plan-split|scripted-plan-split-plain|scripted-plan-omitted|scripted-plan-custom|scripted-plan-stated|scripted-plan-aware|scripted-plan-changed|scripted-plan-none|scripted-plan-retention|scripted-plan-overrun) ;;
     scripted-unique|scripted-unique-suffix|scripted-unique-suffix-plain|scripted-unique-ordered|scripted-unique-failure) ;;
+    scripted-unique-style|scripted-unique-style-plain|scripted-unique-style-failure) ;;
     scripted-recovery-reported|scripted-recovery-missing|scripted-recovery-truncated) ;;
     scripted-status|scripted-scroll-status|scripted-mix|scripted-control) ;;
     scripted-burst-handoff|scripted-burst-handoff-plain|scripted-burst-handoff-claude|scripted-burst-handoff-claude-plain) ;;
