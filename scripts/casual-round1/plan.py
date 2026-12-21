@@ -308,6 +308,9 @@ def run(root, mode):
                 check_only="Cedar" not in inputs[0]["active"] and "Do not draft" in inputs[0]["active"],
                 corrected=len(inputs)==2 and "Plan the Cedar warehouse move" in inputs[1]["active"]
                           and inputs[1]["active"].count(update)==1 and inputs[1]["ns"]>exit_row["ns"],
+                evidence=all(s in inputs[-1]["prompt"] for s in (
+                    "Earlier check `python3 replay.py`", "0 passed, 4 failed",
+                    "test_auth, test_checkout, test_tax, test_window")),
                 scheduled=limit in tail["text"] and fresh in tail["text"] and "draft" not in tail["text"].lower(),
                 limit="cedar" in answers[2] and limit in answers[2],
                 roles=all(s in answers[3] for s in ("safety","inventory","proposed")),
