@@ -31,6 +31,7 @@ pub mod bound_privacy;
 pub mod calendar;
 pub mod calls;
 pub mod carried;
+pub mod casual_director;
 pub mod catch_up;
 pub mod chat_previews;
 mod chat_view;

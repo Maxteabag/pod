@@ -7,6 +7,7 @@ use serde_json::Value;
 #[serde(rename_all = "lowercase")]
 pub enum View {
     Conversation,
+    Casual,
     #[default]
     Session,
 }
@@ -16,6 +17,8 @@ impl View {
         let trimmed = crate::python::strip(value);
         if trimmed.eq_ignore_ascii_case("conversation") {
             Some(Self::Conversation)
+        } else if trimmed.eq_ignore_ascii_case("casual") {
+            Some(Self::Casual)
         } else if trimmed.eq_ignore_ascii_case("session") {
             Some(Self::Session)
         } else {
@@ -26,6 +29,7 @@ impl View {
     pub fn word(self) -> &'static str {
         match self {
             Self::Conversation => "conversation",
+            Self::Casual => "casual",
             Self::Session => "session",
         }
     }
