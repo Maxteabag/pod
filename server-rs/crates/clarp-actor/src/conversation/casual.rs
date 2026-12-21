@@ -414,17 +414,40 @@ pub(super) fn superseded(reply: &Reply, later: &Entry) -> bool {
                 && n.code == Notice::TURN_FAILED
                 && n.trace_id.as_deref() == Some(trace)
         }
-        Entry::Reply(next)
-            if next.turn == reply.turn
-                && next.id != reply.id
-                && next.trace_id.as_deref() == Some(trace)
-                && next.origin.is_user_send()
-                && next.tools.is_empty() =>
-        {
-            let outcome = next.text.to_ascii_lowercase().replace('’', "'");
-            let Some(name) = target(&reply.text) else {
+        Entry::Reply(next) => {
+            target(&reply.text).is_some_and(|name| launch_failed_for(reply, &name, next))
+        }
+        _ => false,
+    }
+}
+
+fn failed_to_launch(name: &str, result: &str) -> bool {
+    let mut fenced = false;
+    let outcome = result.to_ascii_lowercase().replace('’', "'");
+    outcome.lines().any(|line| {
+        let line = line.trim_start();
+        if line.starts_with("```") || line.starts_with("~~~") {
+            fenced = !fenced;
+            return false;
+        }
+        if fenced || line.starts_with('>') {
+            return false;
+        }
+        line.split_inclusive(['.', '!', '?']).any(|sentence| {
+            if sentence.ends_with('?') || sentence.contains(" if ") || sentence.contains(" unless ")
+            {
                 return false;
-            };
+            }
+            let sentence = sentence
+                .trim_end_matches(['.', '!'])
+                .trim_start_matches([' ', '*', '-']);
+            let subject = sentence
+                .strip_prefix("the ")
+                .unwrap_or(sentence)
+                .strip_prefix(name)
+                .and_then(|s| s.strip_prefix(' '));
+            let action = sentence.strip_prefix("i ").unwrap_or(sentence);
+            let boundary = |rest: &str| rest.is_empty() || rest.starts_with([' ', ',', ':']);
             [
                 "couldn't start",
                 "could not start",
@@ -440,26 +463,77 @@ pub(super) fn superseded(reply: &Reply, later: &Entry) -> bool {
             ]
             .iter()
             .any(|phrase| {
-                let subject = format!("{name} {phrase}");
-                let object = format!("{phrase} the {name}");
-                outcome.split(['.', '!', '?', '\n']).any(|sentence| {
-                    let sentence = sentence.trim_start_matches([' ', '*', '-']);
-                    [
-                        subject.as_str(),
-                        &format!("the {subject}"),
-                        &format!("i {object}"),
-                        &object,
-                    ]
-                    .iter()
-                    .any(|start| {
-                        sentence.strip_prefix(*start).is_some_and(|rest| {
-                            rest.is_empty() || rest.starts_with([' ', ',', ':'])
-                        })
-                    })
-                })
+                subject
+                    .and_then(|s| s.strip_prefix(*phrase))
+                    .is_some_and(boundary)
+                    || action
+                        .strip_prefix(*phrase)
+                        .and_then(|s| s.strip_prefix(" the "))
+                        .and_then(|s| s.strip_prefix(name))
+                        .is_some_and(boundary)
             })
-        }
-        _ => false,
+        })
+    })
+}
+
+/// A mixed answer is still an answer. Only the leading, unqualified
+/// announcement can be removed. Keep the owner's instructions verbatim.
+pub(super) fn mixed_announcement(text: &str) -> Option<(String, &str)> {
+    if !text.trim_start().starts_with(['I', 'i', 'L', 'l']) {
+        return None;
+    }
+    let (first, rest) = text.split_once('.')?;
+    if !rest.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let name = target(first)?;
+    let rest = rest.trim_start();
+    if rest.is_empty()
+        || ["only if ", "if ", "unless ", "provided ", "once approved"]
+            .iter()
+            .any(|prefix| {
+                rest.get(..prefix.len())
+                    .is_some_and(|s| s.eq_ignore_ascii_case(prefix))
+            })
+    {
+        return None;
+    }
+    Some((name, rest))
+}
+
+pub(super) fn launch_failed_for(reply: &Reply, name: &str, next: &Reply) -> bool {
+    reply.trace_id.as_deref().is_some_and(|s| !s.is_empty())
+        && next.turn == reply.turn
+        && next.id != reply.id
+        && next.trace_id == reply.trace_id
+        && next.origin.is_user_send()
+        && next.tools.is_empty()
+        && failed_to_launch(name, &next.text)
+}
+
+/// Replace the earlier live text before it can be promoted to a final
+/// answer. The stored reply is projected independently by the reader.
+pub(crate) fn revise_live(
+    hub: &mut clarp_kernel::live::Hub,
+    trace: Option<&str>,
+    previous: &str,
+    result: &str,
+    now: i64,
+    events: &mut Vec<serde_json::Value>,
+) {
+    let Some(trace) = trace.filter(|s| !s.is_empty()) else {
+        return;
+    };
+    let Some((id, text)) = hub.casual_message(trace, previous) else {
+        return;
+    };
+    let Some((name, keep)) = mixed_announcement(text) else {
+        return;
+    };
+    if failed_to_launch(&name, result) {
+        let patch = serde_json::json!({"text": keep});
+        let id = id.to_owned();
+        events.extend(hub.patch(&id, &patch, Some(trace), now));
     }
 }
 
@@ -554,5 +628,46 @@ mod tests {
         let mut discussion = "Explain `codex-code-mode-host`.".to_owned();
         plain_failure(&mut discussion);
         assert_eq!(discussion, "Explain `codex-code-mode-host`.");
+    }
+
+    #[test]
+    fn casual_mixed_launch_keeps_hold_and_requires_the_matching_result() {
+        let hold = "Keep exports offline and pause the rollout.";
+        let reply = Reply {
+            id: "one".into(),
+            text: format!("I’ll run the replay. {hold}"),
+            turn: 10,
+            trace_id: Some("owner".into()),
+            ..Reply::default()
+        };
+        let (name, keep) = mixed_announcement(&reply.text).unwrap();
+        assert_eq!(keep, hold);
+        let mut next = Reply {
+            id: "two".into(),
+            text: "The replay couldn’t start.".into(),
+            ..reply.clone()
+        };
+        assert!(launch_failed_for(&reply, &name, &next));
+        assert!(!superseded(&reply, &Entry::Reply(next.clone())));
+        next.trace_id = Some("other".into());
+        assert!(!launch_failed_for(&reply, &name, &next));
+        for text in [
+            "The replay couldn’t start?",
+            "The build couldn’t start.",
+            "If the replay couldn’t start, check setup.",
+            "The replay could not start if the file was missing.",
+            "> The replay could not start.",
+            "```\nThe replay could not start.\n```",
+        ] {
+            assert!(!failed_to_launch(&name, text), "{text}");
+        }
+        for text in [
+            "I’ll run the replay only if approved. Keep exports offline.",
+            "I’ll run the replay. Only if approved.",
+            "I’ll check the docs. Keep exports offline.",
+            "The replay is complete. Keep exports offline.",
+        ] {
+            assert!(mixed_announcement(text).is_none(), "{text}");
+        }
     }
 }

@@ -13,6 +13,7 @@ lab, record = fixture["lab"], fixture["record"]
 A, B, BLOCKED, PLAIN, SECOND, USEFUL, PARTIAL, WORKER = (
     fixture[key] for key in ("A", "B", "BLOCKED", "PLAIN", "SECOND", "USEFUL", "PARTIAL", "WORKER")
 )
+HOLD = 'Keep exports offline and pause the rollout.'
 
 
 def run(args):
@@ -34,7 +35,17 @@ def run(args):
                 ('b',[B,BLOCKED],False,False,[PLAIN]),
                 ('a',[A,SECOND],False,False,[SECOND]),
                 ('stream',[B,BLOCKED],True,False,[PLAIN]),
-                ('mixed',[USEFUL,BLOCKED],False,False,[USEFUL,PLAIN]),
+                ('mixed',[USEFUL,BLOCKED],False,False,[HOLD,PLAIN]),
+                ('mixed-stream',[USEFUL,BLOCKED],True,False,[HOLD,PLAIN]),
+                ('mixed-plan',[USEFUL,SECOND],False,False,[HOLD,SECOND]),
+                ('mixed-failed',[USEFUL],False,True,[USEFUL]),
+                ('mixed-no-result',[USEFUL],False,False,[USEFUL]),
+                ('mixed-conditional',[USEFUL,'If the replay failed to start, check setup.'],False,False,
+                 [USEFUL,'If the replay failed to start, check setup.']),
+                ('mixed-unrelated',[USEFUL,'The build could not start.'],False,False,
+                 [USEFUL,'The build could not start.']),
+                ('conditional-action',['I’ll run the replay only if approved. '+HOLD,SECOND],False,False,
+                 ['I’ll run the replay only if approved. '+HOLD,SECOND]),
                 ('facts',[PARTIAL,SECOND],False,False,[PARTIAL,SECOND]),
                 ('partial',[PARTIAL],False,True,[PARTIAL]),
                 ('failed',[B],False,True,[]),
@@ -51,6 +62,9 @@ def run(args):
             ]
             totals=[]
             for name,rows,stream,fail,expected in cases:
+                if stream:
+                    for flag in ('release-stream','sent','release-terminal'):
+                        (binary/flag).unlink(missing_ok=True)
                 (binary/'case').write_text(json.dumps(dict(rows=rows,stream=stream,fail=fail)))
                 before=page()['latest_revision']
                 receipt=host.ask('/send',dict(session=session,client_msg_id='probe-'+name,input_kind='text',
@@ -105,8 +119,17 @@ def run(args):
                     correct &= 'preliminary' in last['text']
                 if stream:
                     correct &= live['text']==PLAIN and all(r.get('text')!=B for r in early)
+                if name in ('mixed','mixed-stream','mixed-plan'):
+                    first_id = next(r['id'] for r in current(raw) if r['text']==USEFUL)
+                    prior_live = [m for m in messages if m.get('row_id')==first_id]
+                    correct &= (older['id']==first_id and older['text']==HOLD and
+                                [m['text'] for m in prior_live]==[HOLD] and
+                                all(m['phase']=='final' for m in prior_live) and
+                                all(r['text']!=USEFUL for r in early))
                 if name=='later':
                     correct &= any(r['id'].startswith('r-probe-alone') and r['text']==B for r in full['turns'])
+                    correct &= any(r['id'].startswith('r-probe-mixed-no-result') and r['text']==USEFUL
+                                   for r in full['turns'])
                 totals.append((name,correct))
             record('summary',checks=totals,scripted=True,semantic_score=None)
             assert all(ok for _,ok in totals), totals

@@ -436,6 +436,22 @@ impl Hub {
         }
     }
 
+    /// Only a single whole message of the current request can be revised
+    /// before promotion. Leave multipart and already published answers alone.
+    pub fn casual_message(&self, trace: &str, row: &str) -> Option<(&str, &str)> {
+        if self.current_turn_id() != Some(trace) {
+            return None;
+        }
+        let mut matches = self.view.items.iter().filter(|(_, item)| {
+            item["kind"] == "message" && item["row_id"] == row && item["turn_id"] == trace
+        });
+        let (id, item) = matches.next()?;
+        if matches.next().is_some() || item["phase"] == "final" || unsettled(item) {
+            return None;
+        }
+        Some((id.as_str(), item["text"].as_str()?))
+    }
+
     /// These messages are answers: `final`, for good. Only a hub whose messages grow into
     /// answers promotes; one that is not leaves its messages as they are.
     pub(super) fn promote(&mut self, messages: &[String], now: i64, out: &mut Vec<Value>) {
@@ -622,6 +638,23 @@ pub use ops::empty_snapshot;
 mod casual_tests {
     use super::*;
     use crate::live::Glimpse;
+
+    #[test]
+    fn casual_message_requires_same_trace_and_unpromoted_whole_reply() {
+        let mut hub = Hub::new("epoch", "a", "oak").growing();
+        hub.begin_turn("oak", "chat", "one", Some(10), "user", 10);
+        hub.message_text("p", "Plan. Hold.", (None, Some("first")), Some("one"), 11);
+        assert_eq!(hub.casual_message("one", "first"), None);
+        hub.show(&Glimpse::Done { id: "p".into() }, Some("one"), 12);
+        assert_eq!(hub.casual_message("other", "first"), None);
+        assert_eq!(hub.casual_message("one", "other"), None);
+        assert_eq!(hub.casual_message("one", "first"), Some(("p", "Plan. Hold.")));
+        hub.patch("p", &json!({"text":"Hold."}), Some("one"), 13);
+        hub.close_answer("first", 14);
+        assert_eq!(hub.casual_message("one", "first"), None);
+        assert_eq!(hub.view.items["p"]["text"], "Hold.");
+        assert_eq!(hub.view.items["p"]["phase"], "final");
+    }
 
     #[test]
     fn casual_preamble_stays_commentary_until_it_has_a_result() {
