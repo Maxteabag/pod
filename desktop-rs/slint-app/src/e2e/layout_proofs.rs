@@ -415,10 +415,15 @@ pub(super) fn prompt_hint(w: &AppWindow, name: &str) {
     );
 }
 
+// The same message can be mounted in both halves of a split.
+fn reply_row(w: &AppWindow, pane: &str, id: &str) -> Option<ItemRc> {
+    let chat = descendant(&root(w), &format!("chat:{pane}"))?;
+    descendant(&chat, &format!("row:{id}"))
+}
+
 pub(super) fn reply_pill(w: &AppWindow, pane: &str, id: &str) -> Option<Box2> {
     let tree = root(w);
-    let chat = descendant(&tree, &format!("chat:{pane}"))?;
-    let row = descendant(&chat, &format!("row:{id}"))?;
+    let row = reply_row(w, pane, id)?;
     let pill = bounds(&frame_of(&row, &format!("msg-copy:{id}"))?);
     check_track(w, &tree, pill, &format!("reply actions {id}"));
     Some(pill)
@@ -432,7 +437,7 @@ pub(super) fn code_reply_clearance(w: &AppWindow, pane: &str, id: &str, opening:
         return;
     };
     let mut paragraph = None;
-    if let Some(row) = descendant(&root(w), &format!("row:{id}")) {
+    if let Some(row) = reply_row(w, pane, id) {
         visit(&row, &mut |item| {
             if item.is_visible()
                 && item.downcast::<TextInput>().is_some_and(|t| t.as_pin_ref().text() == opening)
@@ -445,6 +450,39 @@ pub(super) fn code_reply_clearance(w: &AppWindow, pane: &str, id: &str, opening:
     check(
         paragraph.is_some_and(|p| p.2 > 0. && p.3 > 0. && pill.separates(p, 2.)),
         &format!("reply actions {pill:?} clear opening prose {paragraph:?}"),
+    );
+}
+
+// The fixture merges four paragraphs for drag selection. Do not reserve
+// the entire action column through every line of the combined input.
+pub(super) fn long_reply_clearance(w: &AppWindow, pane: &str, id: &str) {
+    use i_slint_core::items::TextInput;
+    let Some(pill) = reply_pill(w, pane, id) else {
+        check(false, "missing long reply controls");
+        return;
+    };
+    let Some(row) = reply_row(w, pane, id) else {
+        check(false, "missing long reply row");
+        return;
+    };
+    let frame = bounds(&row);
+    let mut prose = None;
+    visit(&row, &mut |item| {
+        if let Some(input) = item.downcast::<TextInput>()
+            && item.is_visible()
+            && input.as_pin_ref().text().contains("The build is green.")
+            && input.as_pin_ref().text().contains("The package is ready to review.")
+        {
+            prose = Some(bounds(item));
+        }
+        prose.is_some()
+    });
+    check(
+        prose.is_some_and(|p| {
+            p.2 > 0. && p.3 > 0. && p.1 >= pill.bottom() + 2.
+                && ((p.0 - frame.0) - (frame.right() - p.right())).abs() <= 1.
+        }),
+        &format!("long reply {prose:?} uses both margins of {frame:?} below {pill:?}"),
     );
 }
 
