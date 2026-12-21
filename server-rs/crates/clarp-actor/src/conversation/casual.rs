@@ -197,6 +197,11 @@ pub(super) fn interrupted_plan(text: &str) -> bool {
     // answer precisely when a new message has interrupted its command.
     if let Some(cmd) = [
         " and wait for it to exit",
+        " and wait for its exit",
+        " and wait for its exit status",
+        " and wait for its exit code",
+        " and wait for the exit status",
+        " and wait for the exit code",
         " and wait for it to finish",
         " and wait for the result",
         " and wait for the results",
@@ -354,6 +359,15 @@ fn casual_switch_retires_activity_without_losing_a_finding() {
 
 #[test]
 fn casual_interrupted_plan_preserves_other_information() {
+    assert!(interrupted_plan(
+        "I’ll run only `python3 check.py` and wait for its exit."
+    ));
+    assert!(interrupted_plan(
+        "I’ll run only `python3 check.py` and wait for its exit status."
+    ));
+    assert!(!interrupted_plan(
+        "I’ll run only `python3 check.py` and wait for its exit if you approve."
+    ));
     assert!(interrupted_plan(
         "I’ll run only `python3 replay.py` and wait for it to exit."
     ));

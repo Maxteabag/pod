@@ -102,7 +102,9 @@ pub(super) fn checkout_guidance(request: &str) -> &'static str {
         return "";
     }
     concat!(
-        "\nKeep UI work within the requested scope. Only if changing checkout submission, ",
+        "\nA credential expiry check cannot establish whether a code was reused. ",
+        "Keep any such incident open unless a first and repeat redemption were reproduced and the fix verified. ",
+        "Keep UI work within the requested scope. Only if changing checkout submission, ",
         "publish one shared pending result before invoking the payment callback. ",
         "In JavaScript, assign Promise.resolve().then(() => pay()).finally(clearPending) ",
         "to the shared slot. Calling pay() immediately can clear the slot before assignment on a synchronous throw. ",
