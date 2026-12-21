@@ -16,7 +16,7 @@ WALKS = {
     "org-skills": ["org-skills-" + name for name in (
         "01-list", "02-create", "03-edit", "04-groups",
         "05-match", "06-empty", "07-org", "08-required",
-        "09-localized", "10-english",
+        "09-localized", "10-english", "11-disabled",
     )],
     "inspector": ["skills-" + name for name in (
         "01-all", "02-org", "03-required", "04-group",
