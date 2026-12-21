@@ -159,7 +159,16 @@ impl Receipt {
         .any(|when| s.contains(when));
         let name = self.script.to_ascii_lowercase();
         let subject = s.trim_start_matches(['-', ' ']);
-        let subject = subject.strip_prefix("about ").unwrap_or(subject);
+        let subject = [
+            "about ",
+            "the earlier ",
+            "the ",
+            "i didn't run ",
+            "i didn’t run ",
+        ]
+        .iter()
+        .find_map(|prefix| subject.strip_prefix(prefix))
+        .unwrap_or(subject);
         let check = subject
             .strip_prefix(&name)
             .is_some_and(|tail| tail.starts_with([' ', ':']))
@@ -171,7 +180,7 @@ impl Receipt {
                         .is_some_and(|tail| tail.starts_with([' ', ':']))
                 })
             || (name == "replay.py"
-                && (subject.starts_with("the replay ") || subject.starts_with("replay: ")));
+                && (subject.starts_with("replay ") || subject.starts_with("replay: ")));
         if timing
             && s.contains("already")
             && (s.contains("finished") || s.contains("completed") || s.contains("run to the end"))
@@ -184,6 +193,19 @@ impl Receipt {
             && (s.contains("never ran")
                 || s.contains("never happened")
                 || s.contains("rejected before it started"))
+    }
+
+    fn correction(&self, clause: &str) -> Option<&'static str> {
+        if !self.disputed(clause) {
+            return None;
+        }
+        Some(if clause.to_ascii_lowercase().contains(" edit ") {
+            "The timing of the earlier edit relative to your stop request is unconfirmed."
+        } else if self.open {
+            "The check was still marked as running when I received your stop request. Its result was unconfirmed."
+        } else {
+            "The check’s status was unconfirmed when I received your stop request."
+        })
     }
 
     pub(super) fn present(&self, text: &mut String) {
@@ -202,32 +224,41 @@ impl Receipt {
                     .filter(|&i| i == line.len() || line[i..].starts_with(char::is_whitespace))
                     .chain(std::iter::once(line.len()))
                 {
-                    let sentence = &line[start..end];
-                    if self.disputed(sentence) {
-                        let first = offset + start + sentence.len() - sentence.trim_start().len();
-                        let last = first + sentence.trim().len();
-                        edits.push(first..last);
+                    let span = &line[start..end];
+                    let sentence = span.trim();
+                    let first = offset + start + span.len() - span.trim_start().len();
+                    let last = first + sentence.len();
+                    if let Some((left, right)) = sentence.split_once(", and ") {
+                        // The same sentence may confirm the scope of a successful
+                        // replacement. Keep that independent observation.
+                        if !sentence.ends_with('?') && !left.to_ascii_lowercase().starts_with("if ")
+                        {
+                            if let Some(facts) = self.correction(right) {
+                                edits.push((first + left.len()..last, format!(". {facts}")));
+                            } else if let Some(facts) = self.correction(left) {
+                                edits.push((first..last, format!("{facts} {}", capitalize(right))));
+                            }
+                        }
+                    } else if let Some(facts) = self.correction(sentence) {
+                        edits.push((first..last, facts.to_owned()));
                     }
                     start = end;
                 }
             }
             offset += line.len();
         }
-        for range in edits.into_iter().rev() {
-            let facts = if text[range.clone()]
-                .trim_start()
-                .to_ascii_lowercase()
-                .starts_with("the earlier ")
-            {
-                "The timing of the earlier edit relative to your stop request is unconfirmed."
-            } else if self.open {
-                "The check was still marked as running when I received your stop request. Its result was unconfirmed."
-            } else {
-                "The check’s status was unconfirmed when I received your stop request."
-            };
-            text.replace_range(range, facts);
+        for (range, facts) in edits.into_iter().rev() {
+            text.replace_range(range, &facts);
         }
     }
+}
+
+fn capitalize(text: &str) -> String {
+    let mut chars = text.chars();
+    let Some(c) = chars.next() else {
+        return String::new();
+    };
+    format!("{}{}", c.to_ascii_uppercase(), chars.as_str())
 }
 
 pub(crate) fn candidate(text: &str) -> bool {
@@ -273,6 +304,15 @@ mod tests {
             accepted_ms: 5000,
             open: true,
         };
+        let mut mixed = "The tax refactor never started, and `replay.py` didn't run either because that command was rejected before it started.".to_owned();
+        receipt.present(&mut mixed);
+        assert!(
+            mixed.starts_with("The tax refactor never started. The check")
+                && mixed.ends_with("unconfirmed.")
+        );
+        let mut after = "`replay.py` never ran, and nothing was left running.".to_owned();
+        receipt.present(&mut after);
+        assert!(after.ends_with("unconfirmed. Nothing was left running."));
         for claim in [
             "**About `replay.py`:** you rejected that run, so it never happened.",
             "**`replay.py`:** it never ran, because you rejected the command before it started.",
