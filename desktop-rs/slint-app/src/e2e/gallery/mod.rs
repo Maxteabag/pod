@@ -22,6 +22,7 @@ mod marks;
 mod motion;
 mod onboarding;
 pub(super) mod options;
+mod org_skills;
 mod overlays;
 mod panebar;
 mod presets;
@@ -116,6 +117,7 @@ pub(super) fn start(name: &str, out: String) {
         "gallery-scroll-keys" => scrollbars::stages(&mut stages, &out, Scene::Keys),
         "gallery-presets" => presets::stages(&mut stages, &out),
         "gallery-settings" => settings::stages(&mut stages, &out),
+        "gallery-org-skills" => org_skills::stages(&mut stages, &out),
         "gallery-inspector" => inspector::stages(&mut stages, &out),
         "gallery-key-help" => key_help::stages(&mut stages, &out),
         "gallery-sheets" => sheets::stages(&mut stages, &out),
