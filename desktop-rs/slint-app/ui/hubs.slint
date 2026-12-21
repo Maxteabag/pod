@@ -16,7 +16,7 @@ component Entry inherits Glass {
     in property <HubRow> entry;
     property <bool> selected: Hub.item.key == root.entry.key;
     border-color: root.selected ? Palette.accent : tap.has-hover ? Palette.link : Palette.border;
-    background: root.selected ? Palette.accent.mix(Palette.raised, 84%) : tap.has-hover ? Palette.hover : Palette.raised.with-alpha(0.84);
+    background: root.selected ? Palette.accent.mix(Palette.raised, 14%) : tap.has-hover ? Palette.hover : Palette.raised.with-alpha(0.84);
     animate background { duration: Look.t-fast; }
     accessible-role: button;
     accessible-label: root.entry.title;
@@ -33,9 +33,11 @@ component Entry inherits Glass {
             Label { text: root.entry.title; font-weight: 650; horizontal-stretch: 1; }
             if root.entry.status != "": Pill { value: root.entry.status; tone: root.entry.tone; }
         }
-        Caption { text: root.entry.subtitle; }
+        Caption {
+            text: Hub.page == "explorer" ? root.entry.subtitle + "   ·   " + root.entry.meta : root.entry.subtitle;
+        }
         if Hub.page == "goals": Meter { fraction: root.entry.progress; }
-        if root.entry.meta != "": Caption { text: root.entry.meta; }
+        if Hub.page != "explorer" && root.entry.meta != "": Caption { text: root.entry.meta; }
     }
     tap := TouchArea { mouse-cursor: pointer; clicked => { Hub.hub-action("pick", root.entry.key); } }
 }
