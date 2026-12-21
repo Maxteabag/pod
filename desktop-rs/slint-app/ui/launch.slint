@@ -44,7 +44,8 @@ component ProviderMark inherits Rectangle {
                 text: root.chip.initial;
                 color: root.selected ? Palette.accent-text : Palette.text;
                 font-size: ChromeText.small;
-                font-weight: 700;
+                font-family: Palette.chrome-family;
+                font-weight: 600;
             }
         }
         Text {
@@ -289,7 +290,7 @@ export component NewSessionHub inherits Modal {
                 vertical-stretch: 0;
                 spacing: Space.room;
                 // i18n: New Session dialog, title (noun: a new chat to start)
-                Text { text: @tr("New chat"); overflow: elide; color: Palette.text; font-size: ChromeText.headline; font-weight: 600; vertical-alignment: center; }
+                Text { font-family: Palette.chrome-family; text: @tr("New chat"); overflow: elide; color: Palette.text; font-size: ChromeText.headline; font-weight: 600; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
                 // i18n: New Session dialog, key hint beside the title: Enter starts, Esc cancels; the key names enter and esc stay untranslated, lower case is intended
                 IconButton {

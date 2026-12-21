@@ -20,7 +20,7 @@ component ShortcutHint inherits HorizontalLayout {
     spacing: Space.small;
     // i18n: shortcut bar, action label before its key chord; keep {}, localize the colon spacing
     Text { text: @tr("shortcut label" => "{}:", root.shortcut.label); color: Palette.muted; font-size: ChromeText.note; vertical-alignment: center; }
-    Text { text: root.shortcut.keys; color: Palette.accent; font-size: ChromeText.note; font-weight: 700; vertical-alignment: center; }
+    Text { text: root.shortcut.keys; color: Palette.accent; font-size: ChromeText.note; font-family: Palette.chrome-family; font-weight: 600; vertical-alignment: center; }
 }
 
 // ShortcutBar.qml: where the keyboard is, and what it can do there.
@@ -97,7 +97,7 @@ export component ErrorBanner inherits Rectangle {
         if root.dismiss-key != "": HorizontalLayout {
             spacing: Space.tight;
             padding-left: Space.medium;
-            Text { text: root.dismiss-key; color: Palette.danger; font-size: ChromeText.note; font-weight: 700; vertical-alignment: center; }
+            Text { text: root.dismiss-key; color: Palette.danger; font-size: ChromeText.note; font-family: Palette.chrome-family; font-weight: 600; vertical-alignment: center; }
             // i18n: main window, error banner, word after the key that closes the banner (verb: dismiss the error)
             Text { text: @tr("Dismiss"); color: Palette.danger; font-size: ChromeText.note; vertical-alignment: center; }
         }
@@ -154,7 +154,8 @@ export component SaveToast inherits Rectangle {
 component Chord inherits Text {
     color: Palette.accent;
     font-size: ChromeText.detail;
-    font-weight: 700;
+    font-family: Palette.chrome-family;
+    font-weight: 600;
 }
 
 component ShortcutGroup inherits VerticalLayout {
@@ -167,7 +168,8 @@ component ShortcutGroup inherits VerticalLayout {
         text: root.section.title;
         color: Palette.muted;
         font-size: ChromeText.note;
-        font-weight: 700;
+        font-family: Palette.chrome-family;
+        font-weight: 600;
         wrap: word-wrap;
     }
     for item in root.section.items: HorizontalLayout {
@@ -257,7 +259,7 @@ export component HelpOverlay inherits Rectangle {
                 width: Math.max(Grid.pixel, panel.width - root.edges);
                 height: self.preferred-height;
                 spacing: Space.medium;
-                Text { text: root.title; color: Palette.chrome-text; font-size: ChromeText.body; font-weight: 700; wrap: word-wrap; }
+                Text { text: root.title; color: Palette.chrome-text; font-size: ChromeText.body; font-family: Palette.chrome-family; font-weight: 600; wrap: word-wrap; }
                 if root.inline-groups: HorizontalLayout {
                     spacing: Space.stack;
                     for group in root.groups: ShortcutGroup {

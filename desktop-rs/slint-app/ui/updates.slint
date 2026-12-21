@@ -60,7 +60,7 @@ export struct ArtifactView {
 
 // Keep the field visible between cards. Opaque materials and Studio's
 // full-opacity setting bypass the backdrop pass entirely.
-component UpdateSurface inherits Rectangle {
+component UpdateCard inherits Rectangle {
     in property <bool> selected;
     in property <bool> priority;
     in property <bool> danger;
@@ -107,6 +107,7 @@ component StatusPill inherits Rectangle {
             background: root.tint;
         }
         Text {
+            font-family: Palette.chrome-family;
             text: root.label;
             color: Palette.text;
             font-size: ChromeText.detail;
@@ -116,7 +117,7 @@ component StatusPill inherits Rectangle {
     }
 }
 
-component ArtifactCard inherits UpdateSurface {
+component ArtifactCard inherits UpdateCard {
     in property <ArtifactView> artifact;
     property <length> action-limit: (root.width - 2 * Space.gutter - 2 * Space.normal) / 3;
     callback open(string);
@@ -253,9 +254,8 @@ export component Updates inherits Rectangle {
         }
     }
     property <bool> translucent: Design.glass && Design.surface-opacity < 1;
-    background: root.translucent && LiquidPrism.gpu ? Palette.window.with-alpha(0.70) : Palette.window;
+    background: Palette.screen;
     if root.translucent && LiquidPrism.enabled && !LiquidPrism.gpu: LiquidBackdrop { opacity: 0.30; }
-
     // Holds the keyboard while the surface shows (keys go to the keyboard map).
     public function take-focus() { keys.focus(); }
     out property <bool> focused: keys.has-focus;
@@ -336,8 +336,8 @@ export component Updates inherits Rectangle {
                         text: @tr("Updates");
                         color: Palette.text;
                         font-size: ChromeText.title;
-                        font-family: Palette.display-family;
-                        font-weight: 700;
+                        font-family: Palette.chrome-family;
+                        font-weight: 600;
                     }
                     if root.attention.length > 0: StatusPill {
                         // i18n: Updates page, line beside the title; {n} is how many items wait for the user to answer or act
@@ -428,7 +428,7 @@ export component Updates inherits Rectangle {
                         padding-right: Space.medium;
                         if root.filter == UpdateFilter.all && root.stories.length > 0: HorizontalLayout {
                             alignment: start;
-                            UpdateSurface {
+                            UpdateCard {
                                 width: Math.min(feed.width - Space.medium, story-strip.preferred-width + 2 * Space.normal);
                                 height: Grid.u39;
                                 ScrollView {
@@ -503,7 +503,7 @@ export component Updates inherits Rectangle {
                         for line in (root.show-attention ? Math.ceil(root.attention.length / root.columns) : 0): HorizontalLayout {
                             alignment: start;
                             spacing: Space.gutter;
-                            for column in Math.min(root.columns, root.attention.length - line * root.columns): decision := UpdateSurface {
+                            for column in Math.min(root.columns, root.attention.length - line * root.columns): decision := UpdateCard {
                                 property <AttentionView> item: root.attention[line * root.columns + column];
                                 width: root.attention.length == 1 ? feed.width - Space.medium : root.column-width;
                                 priority: true;
@@ -521,7 +521,7 @@ export component Updates inherits Rectangle {
                                     spacing: Space.normal;
                                     HorizontalLayout {
                                         spacing: Space.normal;
-                                        Text { text: decision.item.title; color: Palette.text; font-size: ChromeText.heading; font-weight: 600; horizontal-stretch: 1; wrap: word-wrap; }
+                                        Text { font-family: Palette.chrome-family; text: decision.item.title; color: Palette.text; font-size: ChromeText.heading; font-weight: 600; horizontal-stretch: 1; wrap: word-wrap; }
                                         if decision.item.meta != "": Text {
                                             text: decision.item.meta;
                                             color: Palette.chrome-text;
@@ -604,7 +604,7 @@ export component Updates inherits Rectangle {
                         }
                         // i18n: Updates page, section heading over long-running jobs agents started (noun, written in capitals where the script has them)
                         if root.show-jobs && root.jobs.length > 0: SectionTitle { color: Palette.chrome-text; text: @tr("BACKGROUND JOBS"); }
-                        for job in (root.show-jobs ? root.jobs : []): UpdateSurface {
+                        for job in (root.show-jobs ? root.jobs : []): UpdateCard {
                             danger: job.failed;
                             VerticalLayout {
                                 padding: Space.gutter;

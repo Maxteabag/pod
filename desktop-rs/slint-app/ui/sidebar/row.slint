@@ -177,6 +177,7 @@ export component ScopePill inherits Button {
 }
 
 component RoomHeading inherits Text {
+    font-family: Palette.chrome-family;
     font-size: ChromeText.body;
     color: Palette.chrome-text;
     wrap: word-wrap;
@@ -532,7 +533,7 @@ export component Row inherits Rectangle {
                         text: root.chat.queue;
                         color: root.chat.queue == 1 ? Palette.accent-text : Palette.accent;
                         font-size: ChromeText.micro;
-                        font-weight: 700;
+                        font-weight: 600;
                     }
                 }
                 name-frame := Rectangle {
@@ -706,7 +707,7 @@ export component Row inherits Rectangle {
                     unread-number := RoomUnreadValue {
                         visible: false;
                         text: root.chat.unread-count > 99 ? "99+" : root.chat.unread-count;
-                        font-weight: 700;
+                        font-weight: 600;
                     }
                     if root.chat.unread-count > 0: Badge {
                         width: parent.width;

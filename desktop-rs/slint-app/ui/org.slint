@@ -35,7 +35,7 @@ export component OrgView inherits Rectangle {
     out property <bool> focused: focus-host.has-focus;
     public function take-focus() { focus-host.focus(); }
 
-    background: Palette.window;
+    background: Palette.screen;
     clip: true;
 
     focus-host := FocusScope {
@@ -64,6 +64,7 @@ export component OrgView inherits Rectangle {
                     spacing: Space.room;
                     alignment: start;
                     Text {
+                        font-family: Palette.chrome-family;
                         min-width: 0px;
                         overflow: elide;
                         // i18n: Organization header, fallback title when the organization has no display name

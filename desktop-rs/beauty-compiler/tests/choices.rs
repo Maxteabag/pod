@@ -185,7 +185,7 @@ fn static_category_lists_can_also_lose_their_last_control() {
 fn heading_markers_and_settings_arrows_belong_on_the_row_axis() {
     for component in ["Settings", "ArtifactPanelCanvasHeader", "ArtifactCard"] {
         let row = format!(
-            "component {component} {{ HorizontalLayout {{ Image {{ height: ChromeText.note; }} }} }}"
+            "component {component} {{ background: Palette.screen; HorizontalLayout {{ Image {{ height: ChromeText.note; }} }} }}"
         );
         assert!(inspect(&row).unwrap_err().contains("vertical center"));
         inspect(&row.replace("Image {", "cross-axis-alignment: center; Image {")).unwrap();

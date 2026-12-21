@@ -37,6 +37,7 @@ component ChipAction inherits Rectangle {
             transform-rotation: root.spinning ? mod(Motion.spin / 1s, 1) * 360deg : 0deg;
         }
         Text {
+            font-family: Palette.chrome-family;
             text: root.text;
             color: Palette.accent-text;
             font-size: ChromeText.note;

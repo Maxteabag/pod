@@ -79,6 +79,7 @@ component SoftwareUpdateCard inherits Rectangle {
         padding: Space.gutter;
         spacing: Space.normal;
         Text {
+            font-family: Palette.chrome-family;
             text: root.title;
             accessible-role: text;
             accessible-id: root.update-id;
@@ -202,7 +203,7 @@ export component Settings inherits Rectangle {
     public function focus-search() { search.focus(); }
     out property <bool> list-focused: keys.has-focus;
     out property <bool> search-focused: search.has-focus;
-    background: Palette.window;
+    background: Palette.screen;
 
     property <int> update-action;
     changed current => {
@@ -380,6 +381,7 @@ export component Settings inherits Rectangle {
                     spacing: Space.gutter;
                     // i18n: Settings page, title at the top (noun)
                     Text {
+                        font-family: Palette.chrome-family;
                         // i18n: Settings, page title in uppercase and regular styles
                         text: @tr("Settings");
                         color: Palette.text;
@@ -992,6 +994,7 @@ export component Settings inherits Rectangle {
                                 overflow: elide;
                             }
                             Text {
+                                font-family: Palette.chrome-family;
                                 text: "›";
                                 color: Palette.muted;
                                 font-size: ChromeText.heading;

@@ -414,6 +414,28 @@ pub fn rail_targets(rail: Box2, buttons: &[(&str, Box2)]) -> Result<(), String> 
     Ok(())
 }
 
+/// Capture one sibling per badge in the same frame. Comparing extrema (not
+/// just neighbours or distances to the first icon) bounds every pair.
+pub const RAIL_BADGES: [i32; 4] = [0, 7, 17, 999];
+
+pub fn rail_aligned(rail: Box2, icons: [(i32, Box2); 4]) -> bool {
+    let center = rail.0 + rail.2 / 2.;
+    if !center.is_finite() || rail.2 <= 0. {
+        return false;
+    }
+    let (mut left, mut right) = (center, center);
+    for (expected, (badge, icon)) in RAIL_BADGES.into_iter().zip(icons) {
+        let x = icon.0 + icon.2 / 2.;
+        if badge != expected || !x.is_finite() || icon.2 <= 0. || !icon.3.is_finite()
+            || icon.3 <= 0. || !icon.1.is_finite() {
+            return false;
+        }
+        left = left.min(x);
+        right = right.max(x);
+    }
+    right - left <= 0.5
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

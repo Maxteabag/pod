@@ -87,7 +87,7 @@ export component AgentProfile inherits Modal {
                 alignment: center;
                 spacing: Space.pin;
                 horizontal-stretch: 1;
-                Text { text: root.info.name; color: Palette.text; font-size: ChromeText.heading; font-weight: 600; overflow: elide; }
+                Text { font-family: Palette.chrome-family; text: root.info.name; color: Palette.text; font-size: ChromeText.heading; font-weight: 600; overflow: elide; }
                 // The session only where it says more than the name (the
                 // backend is under BACKEND below): "nora" under Nora repeats it.
                 if !root.info.session.to-lowercase().starts-with(root.info.name.to-lowercase()): Text {
