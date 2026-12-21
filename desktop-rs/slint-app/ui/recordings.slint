@@ -133,7 +133,8 @@ export component Recordings inherits GlassPage {
     if Glass.enabled: Rectangle {
         width: Math.min(parent.width, Grid.u620);
         x: (parent.width - self.width) / 2;
-        height: Look.header-height + Space.large;
+        y: 0px;
+        height: toolbar.y + toolbar.height + Space.large / 2;
         background: Glass.layer;
         backdrop-blur: Glass.blur;
     }
@@ -143,7 +144,7 @@ export component Recordings inherits GlassPage {
         height: parent.height;
         spacing: Space.large;
         padding: Space.large;
-        HorizontalLayout {
+        toolbar := HorizontalLayout {
             spacing: Space.room;
             Text {
                 text: @tr("Recordings");
