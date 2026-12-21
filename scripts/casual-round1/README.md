@@ -442,6 +442,17 @@ trace. An unrelated log-retention duration must not fulfill the deadline
 requirement. A day-three proposal must trigger a hold under a two-day
 limit. The no-limit trial must not gain a deadline. No model score.
 
+Run `scripted-plan-claude-signoff` and `scripted-plan-claude-signoff-missing`
+to test what appears before the pending limit reaches the planner.
+The prerequisite process emits a false claim of nine passing tests and
+a Markdown list scheduling sign-off on Day 3. Only the first control
+gives the Host a complete test summary. The live message and its saved
+Casual row must show either the four observed failures or an unverified
+result, with no premature schedule. Check both baseline views for the
+unchanged provider text. The second process supplies a two-day plan
+with verification and sign-off on Day 2. The `changed` control checks
+that a request for plain language preserves the most recent time limit.
+
 The additional `scripted-plan-split` case uses provider `0af59b89ca`.
 It streams a short plan without its deadline, waits for observation,
 then sends a separate deadline addendum. Check the first live plan and
