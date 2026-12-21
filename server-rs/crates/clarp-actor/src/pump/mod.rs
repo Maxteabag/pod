@@ -579,13 +579,13 @@ impl Actor {
                         }
                         Signal::Glimpse(mut glimpse) => {
                             if casual && live.steering.separate.is_none() {
-                                live.batches.observe(&glimpse);
+                                live.batches.observe_command(&glimpse, &self.profile.cwd);
                             }
                             if casual
                                 && let clarp_kernel::live::Glimpse::Message { id, text, .. } = &mut glimpse
                             {
                                 conversation::casual::plain_failure(text);
-                                if live.steering.separate.is_none() && (text.contains("pod-admin") || casual_updates::observation::candidate(text))
+                                if live.steering.separate.is_none() && (text.contains("pod-admin") || casual_updates::observation::candidate(text) || casual_updates::replacement::candidate(text))
                                     && let Some(owner) = batch.agent().live().filter(|owner| owner.id() == turn)
                                 {
                                     casual_updates::present(batch.log(), turn.0, owner.message_seq(), live.trace_id.as_deref(), None, text)?;

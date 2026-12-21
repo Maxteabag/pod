@@ -2,6 +2,7 @@
 //! original user message survives the split between a check and its repair.
 use super::*;
 pub(crate) mod observation;
+pub(crate) mod replacement;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Preference {
@@ -367,7 +368,8 @@ pub(crate) fn present(
     text: &mut String,
 ) -> Result<(), ActorError> {
     let recap = observation::candidate(text);
-    if !recap && !text.contains("pod-admin") {
+    let timing = replacement::candidate(text);
+    if !recap && !timing && !text.contains("pod-admin") {
         return Ok(());
     }
     let Some(trace) = trace.filter(|v| !v.is_empty()) else {
@@ -381,6 +383,11 @@ pub(crate) fn present(
         || !original.origin.is_user_send()
     {
         return Ok(());
+    }
+    if timing && replacement::switching(&original.text)
+        && let Some(receipt) = replacement::read(log, request)?
+    {
+        receipt.present(text);
     }
     if recap {
         let before = match reply_id {

@@ -30,9 +30,36 @@ fn completed(line: &str) -> Option<u64> {
 #[derive(Default)]
 pub(crate) struct BatchMemory {
     active: HashMap<String, (String, Option<u64>)>,
+    commands: HashMap<String, String>,
 }
 
 impl BatchMemory {
+    // Streaming providers can report an open tool before the durable
+    // message containing the tool call is complete.
+    pub(crate) fn observe_command(&mut self, event: &clarp_kernel::live::Glimpse, cwd: &Path) {
+        use clarp_kernel::live::Glimpse;
+        if let Glimpse::Tool {
+            id,
+            name,
+            input,
+            whole,
+            ..
+        } = event
+        {
+            self.commands.remove(id);
+            if *whole && let Some(cmd) = casual_updates::replacement::invocation(name, input, cwd) {
+                self.commands.insert(id.clone(), cmd.to_owned());
+            }
+        }
+        self.observe(event);
+    }
+
+    pub(crate) fn open_command(&self, command: &str) -> bool {
+        self.commands
+            .iter()
+            .any(|(id, cmd)| cmd == command && self.active.contains_key(id))
+    }
+
     pub(crate) fn observe(&mut self, event: &clarp_kernel::live::Glimpse) {
         use clarp_kernel::live::Glimpse;
         match event {
@@ -57,6 +84,7 @@ impl BatchMemory {
             }
             Glimpse::Settled { id, .. } | Glimpse::Returned { id, .. } | Glimpse::Done { id } => {
                 self.active.remove(id);
+                self.commands.remove(id);
             }
             _ => {}
         }

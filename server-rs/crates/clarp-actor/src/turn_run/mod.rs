@@ -399,6 +399,12 @@ impl Actor {
                         reminder.push_str("\nWhen the requested work is done, give one final report with actual test results, failures and remaining unverified checks. Include a later request for results in that same report. Before claiming compatibility, check the original signature and exercise an existing call. An earlier commitment is not evidence.");
                     }
                     reminder.push_str(casual_updates::guidance(&newest.text));
+                    if message.sender.is_none() && !message.in_call()
+                        && casual_updates::replacement::switching(&message.text)
+                        && let Some(receipt) = casual_updates::replacement::read(self.recorder.log(), message_seq)?
+                    {
+                        reminder.push_str(&receipt.guidance(now_ms));
+                    }
                     reminder.push_str(casual_results::checkout_guidance(&message.text));
                     if newest.origin.is_user() && newest.sender.is_none() && !newest.in_call()
                         && let Some(path) = casual_results::file_scope(&newest.text)

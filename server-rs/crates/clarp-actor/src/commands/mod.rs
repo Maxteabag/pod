@@ -235,6 +235,11 @@ impl Actor {
                 }
                 if ordered {
                     row["_casual_order"] = (self.recorder.last_seq() + 1).into();
+                    if admission == Admission::Direct
+                        && let Some(receipt) = self.replacement_receipt(message, now_ms)
+                    {
+                        row["_casual_switch"] = serde_json::to_value(receipt)?;
+                    }
                 }
                 if marks.wait_for_turn {
                     row["_wait_for_turn"] = true.into();

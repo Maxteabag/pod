@@ -305,7 +305,7 @@ impl Actor {
                         Signal::Cost { micros } => cost = Some(micros),
                         Signal::Glimpse(mut glimpse) => {
                             if casual && steering.separate.is_none() {
-                                batches.observe(&glimpse);
+                                batches.observe_command(&glimpse, &self.profile.cwd);
                             }
                             if casual && let clarp_kernel::live::Glimpse::Message { id, text, .. } = &mut glimpse
                             {
