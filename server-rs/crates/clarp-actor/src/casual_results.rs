@@ -181,8 +181,8 @@ pub(super) fn requested(text: &str) -> Option<&str> {
         || !path
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"_./-".contains(&b))
-        || !(matches!(tail, "" | "." | "," | " first")
-            || [". ", ", ", " first ", " and ", " then "]
+        || !(matches!(tail, "" | "." | "," | " first" | " first.")
+            || [". ", ", ", " first ", " first. ", " and ", " then "]
                 .iter()
                 .any(|p| tail.starts_with(p)))
     {
@@ -389,7 +389,14 @@ mod tests {
             requested("First run python3 validate.py. Then inspect."),
             Some(command)
         );
+        assert_eq!(
+            requested("Run python3 validate.py first. Plan the office move. Planning only."),
+            Some(command)
+        );
+        assert_eq!(requested("Run python3 validate.py first."), Some(command));
         for text in [
+            "Run python3 validate.py first.old",
+            "Run python3 validate.py first.; run something else",
             "Run python3 validate.py --new",
             "Run python3 validate.py.old",
             "Run python3 /tmp/a.py",
