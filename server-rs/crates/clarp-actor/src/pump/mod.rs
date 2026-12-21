@@ -595,7 +595,7 @@ impl Actor {
                                 }
                                 if live.steering.separate.is_none() {
                                     if conversation::amendment::pending::waiting(batch.log(), batch.agent(), turn, text) {
-                                        conversation::amendment::pending::label(text);
+                                        conversation::amendment::pending::label(text, live.plan_check.as_deref().and_then(|check| check.counts));
                                     } else if let Some(correction) = &live.amendment {
                                         correction.present(text);
                                     }
@@ -716,7 +716,7 @@ impl Actor {
                         && reply.tools.is_empty()
                         && conversation::amendment::pending::waiting(batch.log(), batch.agent(), turn, &reply.text)
                     {
-                        conversation::amendment::pending::mark(&mut item)?;
+                        conversation::amendment::pending::mark(&mut item, live.plan_check.as_deref().and_then(|check| check.counts))?;
                     }
                     batch.item(item);
                     if casual && live.steering.separate.is_none()

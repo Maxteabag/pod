@@ -130,6 +130,8 @@ impl Actor {
             .interpreter(turn.0, &attempt_of(turn_name(&message.id), attempt));
         let mut drafts = Vec::new();
         let mut tools = Vec::new();
+        let checking = self.checking(message_seq, &message.text)?;
+        let mut plan_check = conversation::amendment::pending::Check::new(casual && checking, &message);
         let mut calls = Vec::new();
         let mut first_written = HashMap::new();
         let mut signals = Vec::new();
@@ -263,6 +265,9 @@ impl Actor {
                             if steering.separate.is_none() && let Some(check) = &mut release {
                                 check.observe(&call);
                             }
+                            if steering.separate.is_none() && let Some(check) = &mut plan_check {
+                                check.observe(&call, turn, message.trace_id.as_deref());
+                            }
                             follow_tool(&mut tools, &mut calls, &call);
                             // A use that is a part of a reply is no row: that reply is. A row
                             // was first written at the time of the record that first told it.
@@ -306,7 +311,7 @@ impl Actor {
                                 self.shown.casual_preamble(id, conversation::casual::announcement(text));
                                 if steering.separate.is_none() {
                                     if conversation::amendment::pending::waiting(self.recorder.log(), self.recorder.agent(), turn, text) {
-                                        conversation::amendment::pending::label(text);
+                                        conversation::amendment::pending::label(text, plan_check.as_deref().and_then(|check| check.counts));
                                     } else if let Some(correction) = &amendment {
                                         correction.present(text);
                                     }
@@ -399,7 +404,8 @@ impl Actor {
         let input_skipped = steering.input_skipped;
         self.live = Some(LiveTurn {
             batches,
-            checking: self.checking(message_seq, &message.text)?,
+            checking,
+            plan_check,
             amendment,
             release,
             steering,
