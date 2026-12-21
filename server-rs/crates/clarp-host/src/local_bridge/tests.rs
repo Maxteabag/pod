@@ -48,10 +48,11 @@ async fn local_bridge_binary_off_rejects_calls_and_disconnect_revokes_immediatel
     let host_pubkey = identity.public_key().unwrap();
     app.e2e_identity = Some(identity);
 
-    let desktop_dev = pair_full_device(&app, "Peter MacBook").await;
+    let desktop_dev = pair_full_device(&app, "Workstation Laptop").await;
     let router = crate::edge::router(app.clone());
 
     // 1. Off by default: POST /local-bridge/call MUST be rejected with 403 local_bridge_off.
+    let call_body = json!({"op": "shell", "args": {"cmd": "whoami"}}).to_string();
     let call_while_off = router
         .clone()
         .oneshot(
@@ -63,9 +64,8 @@ async fn local_bridge_binary_off_rejects_calls_and_disconnect_revokes_immediatel
                     format!("Bearer {}", desktop_dev.token),
                 )
                 .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(
-                    json!({"op": "shell", "args": {"cmd": "whoami"}}).to_string(),
-                ))
+                .header(header::CONTENT_LENGTH, call_body.len().to_string())
+                .body(Body::from(call_body.clone()))
                 .unwrap(),
         )
         .await
@@ -77,6 +77,7 @@ async fn local_bridge_binary_off_rejects_calls_and_disconnect_revokes_immediatel
     assert_eq!(off_body["error"], "local_bridge_off");
 
     // 2. With E2E enabled, plaintext register is rejected (403).
+    let reg_body = json!({"device_name": "Workstation Laptop"}).to_string();
     let plain_reg = router
         .clone()
         .oneshot(
@@ -88,9 +89,8 @@ async fn local_bridge_binary_off_rejects_calls_and_disconnect_revokes_immediatel
                     format!("Bearer {}", desktop_dev.token),
                 )
                 .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(
-                    json!({"device_name": "Peter MacBook"}).to_string(),
-                ))
+                .header(header::CONTENT_LENGTH, reg_body.len().to_string())
+                .body(Body::from(reg_body.clone()))
                 .unwrap(),
         )
         .await
@@ -117,7 +117,7 @@ async fn local_bridge_binary_off_rejects_calls_and_disconnect_revokes_immediatel
     };
     let mut session = handshake.finish(&reply_bytes).unwrap();
 
-    let reg_payload = json!({"device_name": "Peter MacBook"}).to_string();
+    let reg_payload = json!({"device_name": "Workstation Laptop"}).to_string();
     let inner = e2e_http::Request {
         method: "POST",
         path: "/local-bridge/register",
@@ -153,7 +153,7 @@ async fn local_bridge_binary_off_rejects_calls_and_disconnect_revokes_immediatel
             let _ = dispatch.respond.send(BridgeCallResult {
                 call_id,
                 ok: true,
-                output: json!({"stdout": "peter\n"}),
+                output: json!({"stdout": "demo-user\n"}),
                 error: None,
             });
         }
@@ -176,9 +176,8 @@ async fn local_bridge_binary_off_rejects_calls_and_disconnect_revokes_immediatel
                     format!("Bearer {}", desktop_dev.token),
                 )
                 .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(
-                    json!({"op": "shell", "args": {"cmd": "whoami"}}).to_string(),
-                ))
+                .header(header::CONTENT_LENGTH, call_body.len().to_string())
+                .body(Body::from(call_body))
                 .unwrap(),
         )
         .await
@@ -187,7 +186,7 @@ async fn local_bridge_binary_off_rejects_calls_and_disconnect_revokes_immediatel
     let ok_body: Value =
         serde_json::from_slice(&to_bytes(call_while_on.into_body(), 65536).await.unwrap()).unwrap();
     assert_eq!(ok_body["ok"], true);
-    assert_eq!(ok_body["output"]["stdout"], "peter\n");
+    assert_eq!(ok_body["output"]["stdout"], "demo-user\n");
 
     // 4. One-tap disconnect immediately revokes active access.
     let disc = router
@@ -200,6 +199,7 @@ async fn local_bridge_binary_off_rejects_calls_and_disconnect_revokes_immediatel
                     header::AUTHORIZATION,
                     format!("Bearer {}", desktop_dev.token),
                 )
+                .header(header::CONTENT_LENGTH, "0")
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -209,6 +209,7 @@ async fn local_bridge_binary_off_rejects_calls_and_disconnect_revokes_immediatel
     assert!(!app.local_bridge.status().enabled);
 
     // Subsequent call after disconnect is immediately rejected with 403 local_bridge_off.
+    let read_body = json!({"op": "read_file", "args": {"path": "/etc/hostname"}}).to_string();
     let call_after_disc = router
         .clone()
         .oneshot(
@@ -220,9 +221,8 @@ async fn local_bridge_binary_off_rejects_calls_and_disconnect_revokes_immediatel
                     format!("Bearer {}", desktop_dev.token),
                 )
                 .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(
-                    json!({"op": "read_file", "args": {"path": "/etc/hostname"}}).to_string(),
-                ))
+                .header(header::CONTENT_LENGTH, read_body.len().to_string())
+                .body(Body::from(read_body))
                 .unwrap(),
         )
         .await
