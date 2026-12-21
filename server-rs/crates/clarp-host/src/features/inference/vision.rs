@@ -1,11 +1,47 @@
-//! Personal Codex receives private snapshots, never transcript paths. Decode
+//! Both transports receive verified pixels, never transcript paths. Decode
 //! from the checked descriptor and encode pixels only, without upload metadata.
 use std::fs::{self, OpenOptions};
-use std::io::{BufWriter, Cursor, Read, Write};
+use std::io::{Cursor, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
+use base64::{Engine, engine::general_purpose::STANDARD};
 use image::{ImageFormat, ImageReader, Limits};
+use serde_json::{Value, json};
+
+const MAX_IMAGES: usize = 4;
+
+pub(super) async fn content(input: &Value, root: &Path, session: &str, paths: &[PathBuf]) -> Value {
+    let text = input.to_string();
+    if paths.is_empty() {
+        return Value::String(text);
+    }
+    let (root, session, paths) = (root.to_owned(), session.to_owned(), paths.to_vec());
+    let urls = tokio::task::spawn_blocking(move || {
+        paths
+            .iter()
+            .filter_map(|path| pixels(&root, &session, path))
+            .take(MAX_IMAGES)
+            .map(|png| {
+                let mut url = String::from("data:image/png;base64,");
+                STANDARD.encode_string(png, &mut url);
+                url
+            })
+            .collect::<Vec<_>>()
+    })
+    .await
+    .unwrap_or_default();
+    if urls.is_empty() {
+        return Value::String(text);
+    }
+    let mut parts = vec![json!({"type":"text","text":text})];
+    for url in urls {
+        let mut part = json!({"type":"image_url","image_url":{}});
+        part["image_url"]["url"] = Value::String(url);
+        parts.push(part);
+    }
+    Value::Array(parts)
+}
 
 pub(super) struct Snapshot {
     pub(super) path: PathBuf,
@@ -20,12 +56,12 @@ impl Drop for Snapshot {
 pub(super) fn prepare(root: &Path, session: &str, paths: Vec<PathBuf>) -> Vec<Snapshot> {
     paths
         .iter()
-        .take(2)
         .filter_map(|path| snapshot(root, session, path))
+        .take(MAX_IMAGES)
         .collect()
 }
 
-fn snapshot(root: &Path, session: &str, path: &Path) -> Option<Snapshot> {
+fn pixels(root: &Path, session: &str, path: &Path) -> Option<Vec<u8>> {
     const MAX_BYTES: u64 = 20 << 20;
     let file = crate::apps::open_chat_upload(root, session, path)?;
     if file.metadata().ok()?.len() > MAX_BYTES {
@@ -45,18 +81,23 @@ fn snapshot(root: &Path, session: &str, path: &Path) -> Option<Snapshot> {
     limits.max_alloc = Some(128 << 20);
     reader.limits(limits);
     let image = reader.decode().ok()?;
+    let mut png = Cursor::new(Vec::new());
+    image.write_to(&mut png, ImageFormat::Png).ok()?;
+    (png.position() <= MAX_BYTES).then(|| png.into_inner())
+}
+
+fn snapshot(root: &Path, session: &str, path: &Path) -> Option<Snapshot> {
+    let png = pixels(root, session, path)?;
     let path = std::env::temp_dir().join(format!("pod-capture-{}.png", crate::ids::hex(16)));
-    let file = OpenOptions::new()
+    let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
         .open(&path)
         .ok()?;
     let snapshot = Snapshot { path };
-    let mut writer = BufWriter::new(file);
-    image.write_to(&mut writer, ImageFormat::Png).ok()?;
-    writer.flush().ok()?;
-    (writer.get_ref().metadata().ok()?.len() <= MAX_BYTES).then_some(snapshot)
+    file.write_all(&png).ok()?;
+    Some(snapshot)
 }
 
 #[cfg(test)]
@@ -69,13 +110,37 @@ pub(super) mod tests {
         let dir = root.join("oak");
         fs::create_dir_all(&dir).unwrap();
         let dir = dir.canonicalize().unwrap();
-        ["first", "second", "third"]
+        ["first", "second", "third", "fourth", "fifth"]
             .map(|name| {
                 let path = dir.join(format!("u-0123456789abcdef01234567-{name}.png"));
                 image::RgbImage::new(3, 2).save(&path).unwrap();
                 path
             })
             .to_vec()
+    }
+
+    #[tokio::test]
+    async fn intentions_http_content_decodes_uploads_and_falls_back_to_plain_text() {
+        let root = std::env::temp_dir().join(crate::ids::hex(16));
+        let mut paths = fixture_images(&root);
+        let other = paths[0].with_extension("data");
+        fs::rename(&paths[0], &other).unwrap();
+        paths[0] = other;
+        let input = json!({"messages":[{"role":"user","text":"What is this?"}]});
+        let plain = Value::String(input.to_string());
+        assert_eq!(content(&input, &root, "oak", &[]).await, plain);
+        assert_eq!(content(&input, &root, "other", &paths).await, plain);
+        let parts = content(&input, &root, "oak", &paths).await;
+        assert_eq!(parts.as_array().unwrap().len(), MAX_IMAGES + 1);
+        assert_eq!(parts[0]["text"], plain);
+        let url = parts[1]["image_url"]["url"].as_str().unwrap();
+        let bytes = STANDARD
+            .decode(url.strip_prefix("data:image/png;base64,").unwrap())
+            .unwrap();
+        assert_eq!(image::load_from_memory(&bytes).unwrap().width(), 3);
+        fs::write(&paths[1], "invalid").unwrap();
+        assert_eq!(content(&input, &root, "oak", &paths[1..2]).await, plain);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -95,7 +160,7 @@ pub(super) mod tests {
         assert!(snapshot(&root, "oak", path).is_none());
         fs::remove_file(dir.join("copy")).unwrap();
         let snapshots = prepare(&root, "oak", paths.clone());
-        assert_eq!(snapshots.len(), 2);
+        assert_eq!(snapshots.len(), MAX_IMAGES);
         let copy = snapshots[0].path.clone();
         assert_ne!(&copy, path);
         assert_eq!(

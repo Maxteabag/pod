@@ -517,6 +517,14 @@ fn patch_janitor(host: &Host, id: &str, settings: Value) {
 }
 
 fn janitor_request(listener: &TcpListener, janitor: &str) -> (TcpStream, Value) {
+    let (socket, content) = janitor_content(listener, janitor);
+    (
+        socket,
+        serde_json::from_str(content.as_str().unwrap()).unwrap(),
+    )
+}
+
+fn janitor_content(listener: &TcpListener, janitor: &str) -> (TcpStream, Value) {
     let mut connection = None;
     wait_for("classifier request", || {
         connection = listener.accept().ok();
@@ -536,8 +544,7 @@ fn janitor_request(listener: &TcpListener, janitor: &str) -> (TcpStream, Value) 
     );
     let (_, body) = request.split_once("\r\n\r\n").unwrap();
     let body: Value = serde_json::from_str(body).unwrap();
-    let input = serde_json::from_str(body["messages"][1]["content"].as_str().unwrap()).unwrap();
-    (socket, input)
+    (socket, body["messages"][1]["content"].clone())
 }
 
 fn classifier_request(listener: &TcpListener, text: &str) -> TcpStream {
@@ -701,7 +708,7 @@ fn decision_catcher_publishes_once_and_rechecks_before_writing() {
 }
 
 #[test]
-fn screenshot_waits_past_tell_user_for_the_answer_even_without_debounce() {
+fn screenshot_reaches_model_immediately_then_reply_repairs_subject_after_tell_user() {
     let place = Place::new("intentions-screenshot");
     let (tokens, release, holds) = coordination::stand_in(&place);
     let program = place.root.join("claude");
@@ -730,11 +737,43 @@ fn screenshot_waits_past_tell_user_for_the_answer_even_without_debounce() {
         json!({"name":"Oak","session":"oak","backend":"claude"}),
     );
     std::fs::write(holds.join("oak"), "").unwrap();
+    let dir = place.root.join("data/uploads/oak");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir
+        .canonicalize()
+        .unwrap()
+        .join("u-0123456789abcdef01234567-screen.data");
+    image::RgbImage::new(3, 2)
+        .save_with_format(&path, image::ImageFormat::Png)
+        .unwrap();
     host.send(
         "oak",
-        "There's no widgets? /home/p/data/uploads/oak/u-1.jpg",
+        &format!("There's no widgets? {}", path.display()),
         "widgets",
     );
+    // The assistant is still blocked. The first request must carry actual pixels.
+    let (socket, parts) = janitor_content(&listener, "capture");
+    assert_eq!(parts.as_array().unwrap().len(), 2);
+    assert_eq!(parts[0]["type"], "text");
+    let input: Value = serde_json::from_str(parts[0]["text"].as_str().unwrap()).unwrap();
+    let prompt = "There's no widgets? [attachment]";
+    assert_eq!(input["messages"], json!([{"role":"user","text":prompt}]));
+    assert_eq!(parts[1]["type"], "image_url");
+    assert!(
+        parts[1]["image_url"]["url"]
+            .as_str()
+            .unwrap()
+            .starts_with("data:image/png;base64,iVBOR")
+    );
+    classify(
+        socket,
+        json!({"action":"create","kind":"question","title":"Quick Tiles",
+        "summary":"Are widgets available in Quick Tiles?"}),
+    );
+    wait_for("question created", || {
+        host.get("/intentions")["summary"]["total"] == 1
+    });
+    let id = host.get("/intentions")["items"][0]["id"].clone();
     let token = || std::fs::read_to_string(tokens.join("oak")).unwrap_or_default();
     wait_for("turn running", || !token().is_empty());
     let note = "I'll check.";
@@ -745,29 +784,39 @@ fn screenshot_waits_past_tell_user_for_the_answer_even_without_debounce() {
         "env":{"CLARP_PROVIDER_TURN":token()}}),
     );
     assert_eq!(told["exit"], 0, "{told}");
+    let (socket, input) = janitor_request(&listener, "capture");
     assert_eq!(
-        listener.accept().unwrap_err().kind(),
-        std::io::ErrorKind::WouldBlock
+        input["messages"],
+        json!([{"role":"assistant","type":"note","text":note}])
     );
+    assert_eq!(input["open_intentions"][0]["source_prompt"], prompt);
+    classify(
+        socket,
+        json!({"action":"set_state","id":id,"state":"in_progress"}),
+    );
+    wait_for("ack recorded", || {
+        host.get("/intentions")["items"][0]["status"] == "active"
+    });
     std::fs::write(release.join("oak"), "").unwrap();
     let (socket, input) = janitor_request(&listener, "capture");
     assert_eq!(
         input["messages"],
-        json!([
-            {"role":"user","text":"There's no widgets? [attached image]"},
-            {"role":"assistant","type":"note","text":note},
-            {"role":"assistant","text":answer}
-        ])
+        json!([{"role":"assistant","text":answer}])
     );
+    assert_eq!(input["open_intentions"][0]["source_prompt"], prompt);
+    assert_eq!(input["open_intentions"][0]["title"], "Quick Tiles");
     classify(
         socket,
-        json!({"action":"create","kind":"question","title":"Home Screen widgets",
+        json!({"action":"answer_question","id":id,"title":"Home Screen widgets",
         "summary":"Are widgets available?","answer":answer,"evidence":answer}),
     );
     wait_for("question answered", || {
         host.get("/intentions")["summary"]["done"] == 1
     });
     let saved = host.get("/intentions");
+    assert_eq!(saved["items"][0]["id"], id);
+    assert_eq!(saved["items"][0]["title"], "Home Screen widgets");
+    assert_eq!(saved["items"][0]["summary"], "Are widgets available?");
     assert_eq!(saved["items"][0]["answer"], answer);
     assert_eq!(saved["items"][0]["status"], "verified_done");
 }
@@ -910,7 +959,7 @@ fn tell_user_from_coordination_answers_the_question_before_idle_check() {
 }
 
 #[test]
-fn meta_reaction_does_not_create_a_question_or_invoke_capture() {
+fn model_decides_whether_a_short_message_is_a_question() {
     let place = Place::new("intentions-reaction");
     let (host, listener) = catcher_host(&place);
     patch_janitor(&host, "decision_catcher", json!({"enabled":false}));
@@ -921,7 +970,10 @@ fn meta_reaction_does_not_create_a_question_or_invoke_capture() {
     );
     let session = host.new_agent("Reader");
     host.send(&session, "you lost the thread?", "reaction");
-    wait_for("reaction skipped", || {
+    let (socket, input) = janitor_request(&listener, "capture");
+    assert_eq!(input["messages"][0]["text"], "you lost the thread?");
+    classify(socket, json!({"action":"ignore"}));
+    wait_for("reaction ignored", || {
         host.get("/modules/intentions")["janitors"]
             .as_array()
             .unwrap()
@@ -932,7 +984,7 @@ fn meta_reaction_does_not_create_a_question_or_invoke_capture() {
                         .as_array()
                         .unwrap()
                         .iter()
-                        .any(|r| r["reason"] == "trivial_user_message")
+                        .any(|r| r["outcome"] == "ignored")
             })
     });
     assert_eq!(host.get("/intentions")["summary"]["total"], 0);
