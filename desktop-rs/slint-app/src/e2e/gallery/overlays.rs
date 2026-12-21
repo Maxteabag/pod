@@ -138,6 +138,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             "voice bio loaded",
         );
         for voice in bridge.get_voices().iter() {
+            println!("gallery voice {:?} {:?}", voice.id.as_str(), voice.label.as_str());
             check(
                 in_window(window, labelled(voice.label.as_str())),
                 "voice choice fits in the window",

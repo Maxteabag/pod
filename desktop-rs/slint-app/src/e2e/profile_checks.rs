@@ -198,7 +198,9 @@ pub(super) fn profile_check(out: String) {
             if window.get_overlay() != "profile" || elapsed < Duration::from_millis(200) {
                 return false;
             }
-            headless::click(100.0, 400.0);
+            // Modal leaves a 20px margin even when it fills a narrow window.
+            let size = window.window().size().to_logical(window.window().scale_factor());
+            headless::click(10.0, size.height / 2.0);
             true
         })),
         ("clicked outside", Box::new(|_, window, _| {
