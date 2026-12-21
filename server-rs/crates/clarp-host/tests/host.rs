@@ -109,6 +109,8 @@ mod events_live_change;
 mod events_rows;
 #[path = "host/events_rows_options.rs"]
 mod events_rows_options;
+#[path = "host/files.rs"]
+mod files;
 #[path = "host/folder_missing.rs"]
 mod folder_missing;
 #[path = "host/goal_ledger.rs"]
