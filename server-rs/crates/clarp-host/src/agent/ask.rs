@@ -519,6 +519,8 @@ impl Ask {
             Self::Steer { .. } => "Steer",
             Self::Reword { .. } => "Reword",
             Self::Note { .. } => "Note",
+            Self::AdmitCasualMessage { .. } => "AdmitCasualMessage",
+            Self::CasualReply { .. } => "CasualReply",
             Self::KeeperEvents { .. } => "KeeperEvents",
             Self::GoalEvents { .. } => "GoalEvents",
             Self::GoalList { .. } => "GoalList",
