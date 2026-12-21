@@ -143,6 +143,7 @@ fn recordings_round_trip_through_agent_and_module_toggle() {
     assert_eq!(host.ask("GET", "/recordings", None).0, 404);
     assert!(host.get("/server-info")["contract"]["features"]["recordings"].is_null());
     assert!(host.get("/server-info")["contract"]["features"]["recordings_audio_only"].is_null());
+    assert!(host.get("/server-info")["contract"]["features"]["recordings_chunked"].is_null());
     assert_ne!(
         tool(&host, &place.root, None, &["pod-recordings", "list"]).0,
         0
@@ -345,5 +346,313 @@ fn recordings_upgrade_reindexes_legacy_rows_without_resuming_jobs() {
     assert_eq!(
         fetch(&host, OWNER, "POST", "/recordings", &headers[..2], b"new").status,
         201
+    );
+}
+
+fn make_tiny_m4a(dir: &std::path::Path, name: &str, freq_hz: u32) -> Vec<u8> {
+    let out = dir.join(name);
+    let status = std::process::Command::new("ffmpeg")
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            &format!("sine=frequency={freq_hz}:sample_rate=44100:duration=0.25"),
+            "-c:a",
+            "aac",
+            "-b:a",
+            "64k",
+        ])
+        .arg(&out)
+        .status()
+        .expect("ffmpeg must be installed to generate synthetic m4a test chunks");
+    assert!(status.success(), "ffmpeg failed generating {name}");
+    std::fs::read(&out).unwrap()
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+#[test]
+fn recordings_chunked_sessions_upload_stitch_and_recover() {
+    let place = Place::new("recordings-chunked");
+    let host = place.start_with_token(OWNER);
+    let info = host.get("/server-info");
+    assert_eq!(info["contract"]["features"]["recordings_chunked"], 282);
+
+    let tmp = place.root.join("synth");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let seg0 = make_tiny_m4a(&tmp, "seg0.m4a", 440);
+    let seg1 = make_tiny_m4a(&tmp, "seg1.m4a", 554);
+    let seg2 = make_tiny_m4a(&tmp, "seg2.m4a", 659);
+
+    // 1. Idempotent session creation
+    let create_body = json!({
+        "client_id": "flight-rec-001",
+        "title": "Board Meeting",
+        "mime": "audio/mp4"
+    });
+    let (code, s1) = host.ask("POST", "/recordings/sessions", Some(&create_body));
+    assert_eq!(code, 201, "{s1}");
+    let sid = s1["id"].as_str().unwrap().to_string();
+    assert!(sid.starts_with("rec_"), "{s1}");
+    assert_eq!(s1["client_id"], "flight-rec-001");
+    assert_eq!(s1["status"], "recording");
+    assert_eq!(s1["received_seqs"], json!([]));
+    assert_eq!(s1["total_duration_ms"], 0);
+    assert_eq!(s1["total_bytes"], 0);
+
+    // 2. Out-of-order upload (seq 2 first, then seq 0) with SHA-256 verification
+    let sha2 = sha256_hex(&seg2);
+    let put2 = fetch(
+        &host,
+        OWNER,
+        "PUT",
+        &format!("/recordings/sessions/{sid}/chunks/2"),
+        &[
+            ("X-Chunk-Sha256", &sha2),
+            ("X-Chunk-Duration-Ms", "30000"),
+        ],
+        &seg2,
+    );
+    assert_eq!(put2.status, 200, "{}", put2.text());
+    let r2: Value = serde_json::from_slice(&put2.body).unwrap();
+    assert_eq!(r2["id"], sid);
+    assert_eq!(r2["seq"], 2);
+    assert_eq!(r2["sha256"], sha2);
+    assert_eq!(r2["bytes"], seg2.len());
+    assert_eq!(r2["received_seqs"], json!([2]));
+    assert_eq!(r2["total_duration_ms"], 30000);
+    assert_eq!(r2["total_bytes"], seg2.len());
+
+    // Idempotent session create retry returns existing session with received_seqs
+    let (code, s1_retry) = host.ask("POST", "/recordings/sessions", Some(&create_body));
+    assert_eq!(code, 200, "{s1_retry}");
+    assert_eq!(s1_retry["id"], sid);
+    assert_eq!(s1_retry["received_seqs"], json!([2]));
+
+    // 3. SHA-256 mismatch returns 400 and does not record the chunk
+    let bad_sha = "0".repeat(64);
+    let bad_put = fetch(
+        &host,
+        OWNER,
+        "PUT",
+        &format!("/recordings/sessions/{sid}/chunks/1"),
+        &[("X-Chunk-Sha256", &bad_sha)],
+        &seg1,
+    );
+    assert_eq!(bad_put.status, 400, "{}", bad_put.text());
+
+    // Upload seq 0
+    let sha0 = sha256_hex(&seg0);
+    let put0 = fetch(
+        &host,
+        OWNER,
+        "PUT",
+        &format!("/recordings/sessions/{sid}/chunks/0"),
+        &[
+            ("X-Chunk-Sha256", &sha0),
+            ("X-Chunk-Duration-Ms", "30000"),
+        ],
+        &seg0,
+    );
+    assert_eq!(put0.status, 200, "{}", put0.text());
+    let r0: Value = serde_json::from_slice(&put0.body).unwrap();
+    assert_eq!(r0["received_seqs"], json!([0, 2]));
+
+    // Idempotent re-upload of seq 0 with matching sha256 returns 200 OK
+    let put0_again = fetch(
+        &host,
+        OWNER,
+        "PUT",
+        &format!("/recordings/sessions/{sid}/chunks/0"),
+        &[
+            ("X-Chunk-Sha256", &sha0),
+            ("X-Chunk-Duration-Ms", "30000"),
+        ],
+        &seg0,
+    );
+    assert_eq!(put0_again.status, 200, "{}", put0_again.text());
+
+    // 4. Finalize with missing seq 1 returns 409 Conflict with missing_seqs: [1]
+    let (code, conflict) = host.ask(
+        "POST",
+        &format!("/recordings/sessions/{sid}/finalize"),
+        Some(&json!({"total_chunks": 3, "title": "Board Meeting Final"})),
+    );
+    assert_eq!(code, 409, "{conflict}");
+    assert_eq!(conflict["missing_seqs"], json!([1]));
+
+    // Upload missing seq 1
+    let sha1 = sha256_hex(&seg1);
+    let put1 = fetch(
+        &host,
+        OWNER,
+        "PUT",
+        &format!("/recordings/sessions/{sid}/chunks/1"),
+        &[
+            ("X-Chunk-Sha256", &sha1),
+            ("X-Chunk-Duration-Ms", "15000"),
+        ],
+        &seg1,
+    );
+    assert_eq!(put1.status, 200, "{}", put1.text());
+    let r1: Value = serde_json::from_slice(&put1.body).unwrap();
+    assert_eq!(r1["received_seqs"], json!([0, 1, 2]));
+    assert_eq!(r1["total_duration_ms"], 75000);
+
+    // 5. Finalize stitches all 3 chunks losslessly via ffmpeg
+    let staging_dir = place.root.join("data/recordings/chunks").join(&sid);
+    assert!(staging_dir.exists());
+    let (code, rec) = host.ask(
+        "POST",
+        &format!("/recordings/sessions/{sid}/finalize"),
+        Some(&json!({"total_chunks": 3, "title": "Board Meeting Final"})),
+    );
+    assert_eq!(code, 200, "{rec}");
+    assert_eq!(rec["id"], sid);
+    assert_eq!(rec["title"], "Board Meeting Final");
+    assert_eq!(rec["duration_ms"], 75000);
+    assert_eq!(rec["mime_type"], "audio/mp4");
+    assert_eq!(rec["audio_url"], format!("/recordings/{sid}/audio"));
+    assert!(!staging_dir.exists(), "staging dir should be removed after finalize");
+
+    // Verify stitched audio is playable and decodable by ffmpeg
+    let audio_resp = fetch(&host, OWNER, "GET", &format!("/recordings/{sid}/audio"), &[], &[]);
+    assert_eq!(audio_resp.status, 200);
+    assert!(audio_resp.body.len() > seg0.len());
+    let stitched_path = rec["file_path"].as_str().unwrap();
+    let decode_status = std::process::Command::new("ffmpeg")
+        .args(["-hide_banner", "-loglevel", "error", "-i", stitched_path, "-f", "null", "-"])
+        .status()
+        .unwrap();
+    assert!(decode_status.success(), "stitched m4a failed ffmpeg decode");
+
+    // 6. Idempotent double-finalize returns identical SavedRecording
+    let (code, rec2) = host.ask(
+        "POST",
+        &format!("/recordings/sessions/{sid}/finalize"),
+        Some(&json!({"total_chunks": 3})),
+    );
+    assert_eq!(code, 200, "{rec2}");
+    assert_eq!(rec2, rec);
+
+    // GET /recordings/sessions/{id} shows finalized status and embedded recording
+    let (code, s_final) = host.ask("GET", &format!("/recordings/sessions/{sid}"), None);
+    assert_eq!(code, 200, "{s_final}");
+    assert_eq!(s_final["status"], "finalized");
+    assert_eq!(s_final["recording"], rec);
+
+    // 7. Abandoned-phone recovery flow (survives Host restart + recover: true)
+    let (code, lost) = host.ask(
+        "POST",
+        "/recordings/sessions",
+        Some(&json!({"client_id": "stolen-phone-rec", "title": "Field Interview"})),
+    );
+    assert_eq!(code, 201, "{lost}");
+    let lost_id = lost["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        fetch(
+            &host,
+            OWNER,
+            "PUT",
+            &format!("/recordings/sessions/{lost_id}/chunks/0"),
+            &[("X-Chunk-Duration-Ms", "30000")],
+            &seg0,
+        )
+        .status,
+        200
+    );
+    assert_eq!(
+        fetch(
+            &host,
+            OWNER,
+            "PUT",
+            &format!("/recordings/sessions/{lost_id}/chunks/2"),
+            &[("X-Chunk-Duration-Ms", "20000")],
+            &seg2,
+        )
+        .status,
+        200
+    );
+
+    // Restart Host to verify session + chunks survive a Host crash/restart
+    host.kill();
+    let host = place.start_with_token(OWNER);
+
+    // Active unfinalized session appears in GET /recordings/sessions
+    let (code, active) = host.ask("GET", "/recordings/sessions", None);
+    assert_eq!(code, 200, "{active}");
+    assert_eq!(active["total"], 1);
+    assert_eq!(active["sessions"][0]["id"], lost_id);
+    assert_eq!(active["sessions"][0]["received_seqs"], json!([0, 2]));
+    assert_eq!(active["sessions"][0]["total_duration_ms"], 50000);
+
+    // Another device taps Recover -> POST /finalize with {"recover": true}
+    let (code, recovered) = host.ask(
+        "POST",
+        &format!("/recordings/sessions/{lost_id}/finalize"),
+        Some(&json!({"recover": true})),
+    );
+    assert_eq!(code, 200, "{recovered}");
+    assert_eq!(recovered["id"], lost_id);
+    assert_eq!(recovered["title"], "Field Interview");
+    assert_eq!(recovered["duration_ms"], 50000);
+    assert!(
+        !place
+            .root
+            .join("data/recordings/chunks")
+            .join(&lost_id)
+            .exists()
+    );
+
+    // No active unfinalized sessions remain
+    let (code, active_after) = host.ask("GET", "/recordings/sessions", None);
+    assert_eq!(code, 200, "{active_after}");
+    assert_eq!(active_after["total"], 0);
+
+    // 8. Single-chunk finalize works cleanly without needing ffmpeg concat
+    let (code, single) = host.ask(
+        "POST",
+        "/recordings/sessions",
+        Some(&json!({"client_id": "short-clip", "title": "Quick Note"})),
+    );
+    assert_eq!(code, 201, "{single}");
+    let single_id = single["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        fetch(
+            &host,
+            OWNER,
+            "PUT",
+            &format!("/recordings/sessions/{single_id}/chunks/0"),
+            &[("X-Chunk-Duration-Ms", "4200")],
+            &seg0,
+        )
+        .status,
+        200
+    );
+    let (code, single_rec) = host.ask(
+        "POST",
+        &format!("/recordings/sessions/{single_id}/finalize"),
+        Some(&json!({"total_chunks": 1})),
+    );
+    assert_eq!(code, 200, "{single_rec}");
+    assert_eq!(single_rec["size_bytes"], seg0.len());
+    assert_eq!(
+        fetch(
+            &host,
+            OWNER,
+            "GET",
+            &format!("/recordings/{single_id}/audio"),
+            &[],
+            &[]
+        )
+        .body,
+        seg0
     );
 }

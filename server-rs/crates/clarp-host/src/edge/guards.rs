@@ -70,7 +70,9 @@ pub(super) async fn json_body(request: Request, next: Next) -> Response {
     use tower::{Layer, ServiceExt};
     let path = request.uri().path();
     // Raw chunks enforce their own streaming limit, even without Content-Length.
-    if request.method() == Method::PUT && path.starts_with("/upload/chunked/") {
+    if request.method() == Method::PUT
+        && (path.starts_with("/upload/chunked/") || path.starts_with("/recordings/sessions/"))
+    {
         return next.run(request).await;
     }
     let Some(limit) = request_body::limit(request.method().as_str(), path) else {
