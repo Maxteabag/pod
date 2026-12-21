@@ -203,30 +203,34 @@ fn require_tunnel_full_device(
     app: &App,
     principal: &Principal,
     via_tunnel: Option<&ViaE2eTunnel>,
-) -> Result<String, Response> {
+) -> Result<String, Box<Response>> {
     if via_tunnel.is_none() {
-        return Err((
-            StatusCode::FORBIDDEN,
-            Json(json!({
-                "error": "e2e_tunnel_required",
-                "message": "/e2e/device-key requires an attested /e2e/tunnel session"
-            })),
-        )
-            .into_response());
+        return Err(Box::new(
+            (
+                StatusCode::FORBIDDEN,
+                Json(json!({
+                    "error": "e2e_tunnel_required",
+                    "message": "/e2e/device-key requires an attested /e2e/tunnel session"
+                })),
+            )
+                .into_response(),
+        ));
     }
     let Principal::Device {
         device_id,
         scope: Scope::Full,
     } = principal
     else {
-        return Err((
-            StatusCode::FORBIDDEN,
-            Json(json!({
-                "error": "paired_device_required",
-                "message": "/e2e/device-key requires a full-scope paired device"
-            })),
-        )
-            .into_response());
+        return Err(Box::new(
+            (
+                StatusCode::FORBIDDEN,
+                Json(json!({
+                    "error": "paired_device_required",
+                    "message": "/e2e/device-key requires a full-scope paired device"
+                })),
+            )
+                .into_response(),
+        ));
     };
     let is_human_device = app
         .fleet
@@ -235,14 +239,16 @@ fn require_tunnel_full_device(
         .values()
         .any(|d| d.device_id == *device_id && !d.agent_issued && d.scope == Scope::Full);
     if !is_human_device {
-        return Err((
-            StatusCode::FORBIDDEN,
-            Json(json!({
-                "error": "paired_device_required",
-                "message": "agent-issued or revoked devices cannot release vault keys"
-            })),
-        )
-            .into_response());
+        return Err(Box::new(
+            (
+                StatusCode::FORBIDDEN,
+                Json(json!({
+                    "error": "paired_device_required",
+                    "message": "agent-issued or revoked devices cannot release vault keys"
+                })),
+            )
+                .into_response(),
+        ));
     }
     Ok(device_id.clone())
 }
@@ -255,7 +261,7 @@ async fn device_key_status(
     if let Err(resp) =
         require_tunnel_full_device(&app, &principal, via_tunnel.as_ref().map(|e| &e.0))
     {
-        return resp;
+        return *resp;
     }
     Json(app.managed.status()).into_response()
 }
@@ -269,7 +275,7 @@ async fn receive_device_key(
     let device_id =
         match require_tunnel_full_device(&app, &principal, via_tunnel.as_ref().map(|e| &e.0)) {
             Ok(id) => id,
-            Err(resp) => return resp,
+            Err(resp) => return *resp,
         };
     if body.len() != 32 {
         return (
