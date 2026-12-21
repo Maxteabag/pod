@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import sys
 from types import SimpleNamespace
@@ -85,15 +86,18 @@ def audit(path):
     assert all(r["id"]==marker["id"] and r["trace_id"]==receipt["trace_id"]
                and r["turn"]["status"]=="failed" and r["text"]==text
                for r in visible+[marker,views["single"],views["refreshed"]])
-    assert views["raw"]["text"] == views["conversation"]["text"]
-    assert "Juniper" in text and "2 days" in text and "plan" in text.lower()
+    for row in (views["raw"], views["conversation"]):
+        assert row["trace_id"] == receipt["trace_id"]
+        assert row["text"] == "Turn failed.\n\nScripted provider stopped after the check"
+    assert "replay.py" in text and "2 days" in text
+    assert "didn't finish the Juniper checkout migration plan" in text.replace("’", "'")
     assert "…" not in text and "Traceback" not in text and "Run python3" not in text
     if mode == "reported":
         assert "finished" in text and "0 passed" in text and "4 failed" in text
         assert all(name in text for name in names) and "without rerunning" in text
     else:
         assert all(name not in text for name in names)
-        assert not any(s in text for s in ("4 failed","0 passed","finished with"))
+        assert "finished with" not in text and not re.search(r"\b\d+ (passed|failed)\b", text)
         assert "unverified" in text and "existing" in text
     return dict(scripted=True, mode=mode, replay_pid=outcome["pid"], visible=text,
                 verified_result=handoff["reported"], score=None)
