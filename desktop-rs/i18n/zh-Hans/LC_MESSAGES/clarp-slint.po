@@ -4354,8 +4354,8 @@ msgid "Press Enter to close."
 msgstr "按 Enter 关闭。"
 
 #. key-binding editor, status while waiting for a key; {0} the action's name, {1} the key context's name
-msgid "Press a key for {0} in {1}"
-msgstr "在 {1} 中为 {0} 按下按键"
+msgid "Press a key for {0} ({1})"
+msgstr "请为“{0}”按下按键（{1}）"
 
 #. key-binding editor, shortcut bar while waiting for the key to bind; pressing it twice quickly binds a double press
 msgid "Press the key, twice quickly for a double press"
@@ -7297,8 +7297,8 @@ msgid "{0} after {1}"
 msgstr "{0}，用时 {1}"
 
 #. Key-binding editor, the key is taken; {0} the key, {1} the action it runs now (a key action's name), {2} the key contexts, comma-separated
-msgid "{0} already runs {1} in {2}"
-msgstr "{0} 已在 {2} 中用于 {1}"
+msgid "{0} is assigned to {1} ({2})"
+msgstr "{0} 已分配给“{1}”（{2}）"
 
 #. Settings > Colours, warning under a colour; {0} and {1} are colour role names (code), {2} a kind of colour blindness, {3} the colour difference found, {4} the least needed; keep "ΔE"
 msgid "{0} and {1} are hard to tell apart with {2} (ΔE {3}, needs {4})"
@@ -7309,8 +7309,8 @@ msgid "{0} at {1}"
 msgstr "{0} {1}"
 
 #. key-binding editor, status after a reset; {0} the action's name, {1} the key context's name
-msgid "{0} is back to its default keys in {1}"
-msgstr "{0} 已在 {1} 中恢复默认按键"
+msgid "Restored default shortcuts for {0} ({1})"
+msgstr "已恢复“{0}”的默认快捷键（{1}）"
 
 #. agent terminal window, error: {0} is the address, {1} its scheme (http and https stay as they are)
 msgid "{0} is not a Host address (it is {1}, not http or https)"
@@ -7413,8 +7413,8 @@ msgid "{0} px in the explorer, {1} px compact"
 msgstr "聊天列表中 {0} px，紧凑模式 {1} px"
 
 #. key-binding editor, status after a key is bound; {0} the key, {1} the action's name, {2} the key context's name
-msgid "{0} runs {1} in {2}"
-msgstr "{0} 在 {2} 中执行 {1}"
+msgid "{0} now runs {1} ({2})"
+msgstr "{0} 现在执行“{1}”（{2}）"
 
 #. processes, a running job's status and how long it has run; {0} the status ("running"), {1} the time ("3m")
 #. a weekday and a clock time, "Tue 01:00"; {0} is the weekday, {1} the time
@@ -7897,9 +7897,9 @@ msgstr "{} · 已暂停"
 msgid "{}%"
 msgstr "{}%"
 
-#. key-binding editor, error when the key belongs to another action; {} is "<key> already runs <action> in <context>"; Enter and Esc are keys
-msgid "{}. Enter takes it over, Esc keeps it there."
-msgstr "{}。按 Enter 接管，按 Esc 保留原处。"
+#. key-binding editor, error when the key belongs to another action; {} is "<key> is assigned to <action> (<context>)"; Enter and Esc are keys
+msgid "{}. Enter to reassign, Esc to cancel."
+msgstr "{}。按 Enter 重新分配，按 Esc 取消。"
 
 #. form card, chart's spoken summary (accessibility): a data series' name before its points; {} is the name
 msgid "{}: "

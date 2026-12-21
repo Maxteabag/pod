@@ -109,14 +109,14 @@ fn the_bar_names_stop_while_the_agent_works() {
 fn conflict_names_the_parent_once_and_keeps_independent_contexts() {
     let conflict = add(&Overrides::new(), "next-agent", "main", "Ctrl+J").unwrap_err();
     let key = display("Ctrl+J");
-    assert_eq!(conflict.to_string(), format!("{key} already runs Next attention in Everywhere"));
+    assert_eq!(conflict.to_string(), format!("{key} is assigned to Next attention (Everywhere)"));
     let clash = |state| Clash {
         state,
         key: "Ctrl+J".into(),
         actions: ["next-attention", "next-agent"],
     };
     let separate = Refusal::Clash(vec![clash("workspace"), clash("pane"), clash("settings")]);
-    assert_eq!(separate.to_string(), format!("{key} already runs Next attention in Chats, Settings"));
+    assert_eq!(separate.to_string(), format!("{key} is assigned to Next attention (Chats, Settings)"));
 }
 
 fn custom_profile() -> Overrides {

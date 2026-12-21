@@ -491,7 +491,7 @@ fn key_hit(stages: &mut Vec<Stage>) {
                 chosen.is_some_and(|row| {
                     row.current
                         && status
-                            == format!("Press a key for {} in {}", row.label, editor.get_context())
+                            == format!("Press a key for {} ({})", row.label, editor.get_context())
                                 .as_str()
                 }),
                 &format!("key row receives rebind click beside the scrollbar: {status}"),

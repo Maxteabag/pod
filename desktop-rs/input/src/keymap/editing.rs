@@ -159,7 +159,7 @@ impl std::fmt::Display for Refusal {
                     }
                 }
                 // i18n: Key-binding editor, the key is taken; {0} the key, {1} the action it runs now (a key action's name), {2} the key contexts, comma-separated
-                f.write_str(&tr!("{0} already runs {1} in {2}", display(&first.key), label, places.join(", ")))
+                f.write_str(&tr!("{0} is assigned to {1} ({2})", display(&first.key), label, places.join(", ")))
             }
         }
     }

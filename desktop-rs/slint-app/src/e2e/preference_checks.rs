@@ -430,7 +430,7 @@ pub(super) use settings::settings_check;
 pub(super) fn keymap_check(out: String) {
     use slint::platform::Key;
     if std::env::var("CLARP_CHECK_PASS").as_deref() == Ok("restart") {
-        return keymap_restart_check();
+        return keymap_restart_check(&out);
     }
     let out2 = out.clone();
     let mut refusal_frame = None;
@@ -487,7 +487,7 @@ pub(super) fn keymap_check(out: String) {
                 return false;
             }
             let error = window.global::<crate::KeymapBridge>().get_error();
-            check(error.contains("Ctrl+J already runs Next attention in Everywhere"), &format!("the clash is shown: {error}"));
+            check(error == "Ctrl+J is assigned to Next attention (Everywhere). Enter to reassign, Esc to cancel.", &format!("the clash is shown: {error}"));
             check(bar(window).iter().any(|h| h == "Enter Take it over"), "and how to resolve it");
             headless::press(Key::Return);
             true
@@ -497,9 +497,11 @@ pub(super) fn keymap_check(out: String) {
                 return false;
             }
             check(window.global::<crate::KeymapBridge>().get_error().is_empty() && current(window).is_some_and(|r| r.custom), "Enter takes Ctrl+J over");
-            headless::press(Key::Return);
             true
         })),
+        keymap_status(&out, "keymap-assigned", "Ctrl+J now runs Next agent (Everywhere)", |_| {
+            headless::press(Key::Return);
+        }),
         ("capture double", Box::new(|_, window, _| {
             if !window.global::<crate::KeymapBridge>().get_status().contains("Press a key") {
                 return false;
@@ -646,8 +648,30 @@ pub(super) fn keymap_check(out: String) {
     run_stages(stages);
 }
 
+/// Wait for the binding feedback to be painted before moving on.
+fn keymap_status(out: &str, name: &'static str, expected: &'static str, next: fn(&crate::AppWindow)) -> Stage {
+    let out = out.to_owned();
+    let mut start = None;
+    (name, Box::new(move |_, w, _| {
+        let status = w.global::<crate::KeymapBridge>().get_status();
+        if status != expected {
+            start = None;
+            return false;
+        }
+        let frame = headless::frames_drawn();
+        if *start.get_or_insert(frame) == frame {
+            headless::full_frame();
+            return false;
+        }
+        check(w.global::<crate::KeymapBridge>().get_error().is_empty(), &format!("{name} shows {status} without an error"));
+        shot(&out, name);
+        next(w);
+        true
+    }))
+}
+
 /// The keymap check's second pass: the same settings, a new app.
-fn keymap_restart_check() {
+fn keymap_restart_check(out: &str) {
     use slint::platform::Key;
     let first = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
     let (first2, first3) = (first.clone(), first.clone());
@@ -686,8 +710,35 @@ fn keymap_restart_check() {
                 return false;
             }
             check(true, "and Right Right back again");
+            headless::press_with(&[Key::Control, Key::Alt], ",");
             true
         })),
+        ("locate saved shortcut", Box::new(|_, w, _| {
+            if w.get_overlay() != "keymap" {
+                return false;
+            }
+            headless::press("/");
+            headless::type_text("next agent");
+            headless::press(Key::Return);
+            true
+        })),
+        ("restore selected shortcut", Box::new(|_, w, _| {
+            let b = w.global::<crate::KeymapBridge>();
+            if b.get_filtering() || !b.get_rows().iter().any(|r| r.current && r.action == "next-agent" && r.custom) {
+                return false;
+            }
+            headless::press("r");
+            true
+        })),
+        keymap_status(out, "keymap-reset", "Restored default shortcuts for Next agent (Everywhere)", |w| {
+            let rows = w.global::<crate::KeymapBridge>().get_rows();
+            check(
+                rows.iter().any(|r| r.current && r.action == "next-agent" && !r.custom && r.keys == "—")
+                    && rows.iter().any(|r| r.action == "next-attention" && r.custom && !r.keys.contains("Ctrl+J")),
+                "reset affects only the selected action",
+            );
+            headless::press(Key::Escape);
+        }),
     ];
     run_stages(stages);
 }

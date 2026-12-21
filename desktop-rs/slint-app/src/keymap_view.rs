@@ -223,8 +223,8 @@ fn commit(app: &App, window: &AppWindow, key: &str) {
             save(app, window, &next);
             (runs(key, action, context), String::new(), None)
         }
-        // i18n: key-binding editor, error when the key belongs to another action; {} is "<key> already runs <action> in <context>"; Enter and Esc are keys
-        Err(refusal @ Refusal::Clash(_)) => (String::new(), tr!("{}. Enter takes it over, Esc keeps it there.", refusal), Some(key.to_owned())),
+        // i18n: key-binding editor, error when the key belongs to another action; {} is "<key> is assigned to <action> (<context>)"; Enter and Esc are keys
+        Err(refusal @ Refusal::Clash(_)) => (String::new(), tr!("{}. Enter to reassign, Esc to cancel.", refusal), Some(key.to_owned())),
         Err(refusal) => (String::new(), refusal.to_string(), None),
     };
     STATE.with(|s| {
@@ -238,10 +238,10 @@ fn label(action: &str) -> String {
     keymap::actions().into_iter().find(|(a, _)| *a == action).map_or_else(String::new, |(_, l)| l)
 }
 
-/// The status once a key is bound: "<key> runs <action> in <context>".
+/// Show the new binding with the context name in parentheses.
 fn runs(key: &str, action: &str, context: &str) -> String {
     // i18n: key-binding editor, status after a key is bound; {0} the key, {1} the action's name, {2} the key context's name
-    tr!("{0} runs {1} in {2}", keymap::display(key), label(action), keymap::context_name(context))
+    tr!("{0} now runs {1} ({2})", keymap::display(key), label(action), keymap::context_name(context))
 }
 
 /// A key while the editor is open: true when the editor used it.
@@ -337,7 +337,7 @@ pub fn key(app: &App, window: &AppWindow, text: &str, chord: &str, plain: bool) 
             "Return" | "A" if action.is_some() => {
                 editor.capturing = true;
                 // i18n: key-binding editor, status while waiting for a key; {0} the action's name, {1} the key context's name
-                editor.status = tr!("Press a key for {0} in {1}", label(action.unwrap_or_default()), keymap::context_name(context));
+                editor.status = tr!("Press a key for {0} ({1})", label(action.unwrap_or_default()), keymap::context_name(context));
             }
             "Delete" | "D" => {
                 if let Some(action) = action {
@@ -358,7 +358,7 @@ pub fn key(app: &App, window: &AppWindow, text: &str, chord: &str, plain: bool) 
                 if let Some(action) = action.filter(|a| keymap::customised(&overrides, a, context)) {
                     save(app, window, &keymap::reset(&overrides, action, context));
                     // i18n: key-binding editor, status after a reset; {0} the action's name, {1} the key context's name
-                    editor.status = tr!("{0} is back to its default keys in {1}", label(action), keymap::context_name(context));
+                    editor.status = tr!("Restored default shortcuts for {0} ({1})", label(action), keymap::context_name(context));
                 }
             }
             "/" => {
@@ -408,7 +408,7 @@ pub fn rebind(app: &App, window: &AppWindow, action: &str) {
             editor.error.clear();
             let context = context_of(&editor);
             // i18n: Keyboard shortcut editor, prompt while capturing a shortcut, item zero is the action and item one is its context
-            editor.status = tr!("Press a key for {0} in {1}", label(action), keymap::context_name(context));
+            editor.status = tr!("Press a key for {0} ({1})", label(action), keymap::context_name(context));
         }
     });
     render(app, window);
