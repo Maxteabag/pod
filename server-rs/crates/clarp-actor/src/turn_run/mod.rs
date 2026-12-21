@@ -435,7 +435,12 @@ impl Actor {
                     if conversation::release::requested(&message.text) {
                         reminder.push_str(conversation::release::GUIDANCE);
                     }
-                    reminder.push_str(&self.casual_context(&current)?);
+                    let repair = matches!(
+                        amendment.as_ref(),
+                        Some(conversation::amendment::Amendment::Repair)
+                    ) && writer == Some(attempt)
+                        && self.recorder.agent().carried_joins().is_empty();
+                    reminder.push_str(&self.casual_context(&current, repair)?);
                     if message.sender.is_none() && !message.in_call() && self.mark(turn.0)?.is_none() {
                         reminder.push_str(&self.inventory_context(turn)?);
                     }

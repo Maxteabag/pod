@@ -317,10 +317,58 @@ fn casual_duplicate_receipts_are_local_to_the_conversation_and_preserve_answers(
     assert!(!duplicate_receipt(&recorder, &Action::Work, "Let me check.").unwrap());
 }
 
+/// A closed question after an ordered repair must not become a competing
+/// instruction when the worker resumes. Keep the complete exchange in
+/// history for future turns, especially if a correction refers back to it.
+fn repair_context(lines: &mut Vec<(&str, &str)>) -> bool {
+    let Some(start) = lines.iter().position(|row| row.0 == "current") else {
+        return false;
+    };
+    let later = &lines[start + 1..];
+    if later.iter().any(|row| matches!(row.0, "user" | "current"))
+        || !later.iter().any(|row| row.0 == "answered")
+    {
+        return false;
+    }
+    let mut past_request = false;
+    lines.retain(|(role, _)| {
+        past_request |= *role == "current";
+        !past_request || *role != "answered"
+    });
+    true
+}
+
+#[test]
+fn casual_only_closes_verified_questions_during_a_repair() {
+    let mut history = vec![
+        ("answered", "Earlier decision?"),
+        ("current", "1"),
+        ("answered", "Where is the error?"),
+        ("answered", "Quick calculation?"),
+    ];
+    for pending in [("current", "2"), ("user", "Actually stop.")] {
+        let mut updated = history.clone();
+        updated.push(pending);
+        let original = updated.clone();
+        assert!(!repair_context(&mut updated));
+        assert_eq!(updated, original);
+    }
+    assert!(repair_context(&mut history));
+    assert_eq!(
+        history,
+        [("answered", "Earlier decision?"), ("current", "1")]
+    );
+    assert!(!repair_context(&mut history));
+}
+
 impl Actor {
     /// A standalone chat exchange has no provider history. Bring the user's
     /// actual words along on the next tool request, even across a restart.
-    pub(crate) fn casual_context(&self, current: &[&str]) -> Result<String, ActorError> {
+    pub(crate) fn casual_context(
+        &self,
+        current: &[&str],
+        repair: bool,
+    ) -> Result<String, ActorError> {
         let page = self.tail_of(
             160,
             Which::chat(false)
@@ -372,7 +420,8 @@ impl Actor {
                 Entry::Message(m) if m.origin.is_user() => {
                     if let Some(index) = current.iter().position(|key| *key == id) {
                         lines.push(("current", positions[index].as_str()));
-                    } else if m.trace_id
+                    } else if m
+                        .trace_id
                         .as_deref()
                         .is_some_and(|trace| answered.contains(&(id, trace)))
                     {
@@ -389,7 +438,13 @@ impl Actor {
                 _ => {}
             }
         }
-        let history = clarp_kernel::chat_view::context(&lines);
+        let continuing = repair && current.len() == 1 && repair_context(&mut lines);
+        let mut history = clarp_kernel::chat_view::context(&lines);
+        if continuing {
+            history.push_str(
+                "\nThe later side questions have already been answered. The original assignment below remains active. Verify the prerequisite and finish the requested work within its original scope. If fixes were requested, carry them out and verify them, then report the changes and actual results or the specific blocker and unfinished work. Do not stop at a diagnosis or ask again for permission already given.",
+            );
+        }
         Ok(format!(
             "\nA new constraint updates the matching unfinished assignment. Preserve its authorization and prerequisites. Check what already happened, then finish the authorized work without asking for another go-ahead. Never resume stopped or revoked work, repeat an uncertain write or expand a planning request into edits. Distinguish observations from actions you performed. A requested step is not proof it ran.{history}"
         ))

@@ -227,7 +227,10 @@ impl Receipt {
         .any(|when| s.contains(when));
         let name = self.script.to_ascii_lowercase();
         let subject = s.trim_start_matches(['-', ' ']);
-        let subject = subject.strip_prefix("not checked: ").unwrap_or(subject);
+        let subject = ["not checked: ", "before i started: ", "before i edited: "]
+            .iter()
+            .find_map(|label| subject.strip_prefix(label))
+            .unwrap_or(subject);
         let subject = [
             "about ",
             "the earlier ",
@@ -337,7 +340,18 @@ impl Receipt {
                             if let Some(facts) = self.correction(right) {
                                 edits.push((first + left.len()..last, format!(". {facts}")));
                             } else if let Some(facts) = self.correction(left) {
-                                edits.push((first..last, format!("{facts} {}", capitalize(right))));
+                                // A denial can conclude that the stop had no
+                                // effect. Keep the independent edit history.
+                                let retained = if self.open {
+                                    right.strip_suffix(", so there was nothing to stop.")
+                                } else {
+                                    None
+                                };
+                                let detail = retained.map_or_else(
+                                    || capitalize(right),
+                                    |part| format!("{}.", capitalize(part)),
+                                );
+                                edits.push((first..last, format!("{facts} {detail}")));
                             }
                         }
                     } else if let Some(facts) = self.correction(sentence) {
@@ -488,7 +502,13 @@ mod tests {
         let mut after = "`replay.py` never ran, and nothing was left running.".to_owned();
         receipt.present(&mut after);
         assert!(after.ends_with("unconfirmed. Nothing was left running."));
+        let mut denial = "`replay.py` never ran because that command was declined, and I hadn't started the tax refactor, so there was nothing to stop.".to_owned();
+        receipt.present(&mut denial);
+        assert!(denial.ends_with("I hadn't started the tax refactor."));
+        assert!(!denial.contains("nothing to stop"));
         for claim in [
+            "**Before I started:** `python3 replay.py` never ran, because that command was rejected.",
+            "The `replay.py` run you stopped never happened, and I didn't start on the tax refactor.",
             "- **Not checked:** `replay.py` never ran, because you stopped that command before it started.",
             "`replay.py` never ran (that run was rejected), and none of the tax refactor was started.",
             "`python3 replay.py` never started.",
