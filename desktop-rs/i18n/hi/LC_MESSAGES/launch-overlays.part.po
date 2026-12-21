@@ -1,0 +1,26 @@
+msgid "Untitled plan"
+msgstr "बिना शीर्षक की योजना"
+
+msgid "Last active"
+msgstr "पिछली बार सक्रिय"
+
+msgid "New quick chat"
+msgstr "नई त्वरित चैट"
+
+msgid "Open in Pod"
+msgstr "Pod में खोलें"
+
+msgid "Capturing…"
+msgstr "स्क्रीनशॉट लिया जा रहा है…"
+
+msgid "Attach window screenshot"
+msgstr "विंडो का स्क्रीनशॉट जोड़ें"
+
+msgid "Enter send · Tab switch agent · Ctrl+Enter open in Pod · Esc close"
+msgstr "Enter भेजें · Tab एजेंट बदलें · Ctrl+Enter Pod में खोलें · Esc बंद करें"
+
+msgid "Reply to {}…"
+msgstr "{} को जवाब दें…"
+
+msgid "Left/Right Navigate  ·  Space Pause  ·  Esc Close"
+msgstr "बाएँ/दाएँ नेविगेट करें  ·  स्पेस रोकें  ·  Esc बंद करें"

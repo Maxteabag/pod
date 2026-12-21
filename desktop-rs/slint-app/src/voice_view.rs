@@ -42,9 +42,16 @@ fn fill(app: &App, window: &AppWindow) {
     let voices: Vec<VoiceItem> = engine
         .voices()
         .iter()
-        .map(|voice| VoiceItem {
+        .enumerate()
+        .map(|(index, voice)| VoiceItem {
             id: voice.id.as_str().into(),
-            label: voice.label.as_str().into(),
+            label: if voice.label.trim().is_empty() {
+                let number = clarp_core::i18n::format::number(clarp_core::i18n::current(), index as i64 + 1);
+                // i18n: Voice picker, label before the position of an unnamed voice.
+                format!("{} {number}", clarp_core::tr!("Voice")).into()
+            } else {
+                voice.label.as_str().into()
+            },
             status: if voice.current {
                 // i18n: voice picker, the agent's present voice (adjective)
                 clarp_core::tr!("voice" => "Current")

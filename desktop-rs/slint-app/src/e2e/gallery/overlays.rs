@@ -226,7 +226,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 story.get_paused() && !story.get_reply_text().is_empty(),
                 "paused with an unsent reply",
             );
-            let play = labelled("Play video");
+            let play = labelled(&clarp_core::tr!("Play video"));
             let title = labelled(story.get_title().as_str());
             let caption = labelled(story.get_caption().as_str());
             check(
