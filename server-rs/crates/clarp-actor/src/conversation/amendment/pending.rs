@@ -92,6 +92,8 @@ pub(crate) fn waiting(log: &dyn AgentLog, agent: &Agent, turn: TurnId, text: &st
 
 pub(crate) fn label(text: &mut String) {
     if !text.starts_with(LABEL) {
+        // A pending limit does not waive the other plan safeguards.
+        super::Amendment::Plan(None).present(text);
         text.insert_str(0, LABEL);
     }
 }

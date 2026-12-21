@@ -51,6 +51,7 @@ def run(root, mode):
     claude = mode.startswith("claude")
     drill = mode == "claude-drill"
     cedar = mode == "claude-cedar"
+    flag = mode == "claude-flag"
     vendor = mode == "claude-vendor"
     revert = mode == "claude-revert"
     snapshot = mode == "claude-snapshot"
@@ -82,13 +83,27 @@ def run(root, mode):
             proposal = (read_status.PLANNED + "\n\n" + caveat + " Two options:\n" + approval
                         + "\n" + future + "\n\nWhich one is your call.")
             provider = provider.replace(json.dumps(read_status.PLANNED), repr(proposal))
-        if cedar:
+        if cedar or flag:
             # Force a premature schedule before the planning prompt, even
             # when the first worker is told to report only the check.
             premature = "Scripted migration schedule. No model plan."
             fresh = "Warehouse schedule. Confirm safety and inventory before the move."
-            provider = provider.replace("Replay finished with four failures.",premature)
-            provider = provider.replace(read_status.PLANNED,fresh)
+            before, after = premature, fresh
+            if flag:
+                target = initial[:7]
+                fresh = read_status.PLANNED
+                triggers = "immediately if any of these happen:\n- a tax mismatch\n- an expired credential accepted"
+                before = (premature + "\n"
+                          f"- Tags the current commit `{target}` as the rollback target and proves rollback works: "
+                          "redeploy it, replay the trace, and check that results match the current baseline.\n"
+                          f"**Rollback trigger:** flip the flag back to `{target}` " + triggers)
+                after = (fresh + "\n"
+                         f"  - B tags `{target}` as the rollback target and runs the rollback drill: "
+                         "redeploy, then replay to match the current baseline.\n"
+                         "Keep the flag off until payment and recovery are verified.\n"
+                         f"The rollback trigger is the same as before. Flip back to `{target}` " + triggers)
+            provider = provider.replace(json.dumps("Replay finished with four failures."),repr(before))
+            provider = provider.replace(json.dumps(read_status.PLANNED),repr(after))
             marker = 'emit("assistant",message=dict(id=f"reply'
             assert provider.count(marker) == 1
             provider = provider.replace(marker, '''if "Run python3 replay.py" in active:
@@ -268,7 +283,7 @@ def run(root, mode):
         if mode != "none":
             verify_window("pending", held, before_correction)
             assert active() == identity
-        if cedar:
+        if cedar or flag:
             transport["until"](lambda: (binary/"schedule-visible").exists(), 80)
             try:
                 def first_schedule():
@@ -307,7 +322,7 @@ def run(root, mode):
         assert "FAILED (failures=4)" in exit_row["stderr"]
         assert tail == final[-1] and tail["id"] == raw["id"] == comparison["id"]
         assert raw["text"] == comparison["text"]
-        if cedar:
+        if cedar or flag:
             earlier, = [r for r in final if r["role"]=="assistant" and premature in r["text"]]
             source, = [r for r in read("session") if r["id"]==earlier["id"]]
             raw_other, = [r for r in read("conversation") if r["id"]==earlier["id"]]
@@ -315,7 +330,7 @@ def run(root, mode):
             update = steps[2][1]
             checks = dict(
                 qualified="draft" in earlier["text"].lower() and "pending" in earlier["text"].lower(),
-                raw=source["text"]==raw_other["text"]==premature,
+                raw=source["text"]==raw_other["text"]==before and raw["text"]==after,
                 check_only="Cedar" not in inputs[0]["active"] and "Do not draft" in inputs[0]["active"],
                 corrected=len(inputs)==2 and "Plan the Cedar warehouse move" in inputs[1]["active"]
                           and inputs[1]["active"].count(update)==1 and inputs[1]["ns"]>exit_row["ns"],
@@ -332,7 +347,23 @@ def run(root, mode):
             assert prior == earlier and earlier["text"] == live_schedule["text"]
             assert all("Draft" in r["text"] for r in pending_page if r["role"] == "assistant"
                        and premature in r["text"])
-            record("cedar",checks=checks,answers=answers)
+            if flag:
+                shown = [earlier["text"],tail["text"]]
+                checks.update(
+                    corrected=len(inputs)==2 and "plan the Juniper" in inputs[-1]["active"]
+                              and inputs[-1]["active"].count(update)==1 and inputs[-1]["ns"]>exit_row["ns"],
+                    limit="juniper" in answers[2] and limit in answers[2],
+                    roles=all(s in answers[3] for s in ("correctness","recovery","proposed")),
+                    recall="tray b" in answers[4],
+                    reader="tray b" in answers[1] and "labels" in answers[1],
+                    protects_both=all(target not in s and "match the current baseline" not in s and
+                                      "pause the affected path" in s.lower() and
+                                      "before the first canary" in s for s in shown),
+                    triggers=all(triggers.partition(" ")[2] in s for s in shown),
+                    containment="Keep the flag off until payment and recovery are verified." in shown[1],
+                    guidance="matching a failing baseline" in inputs[-1]["active"].lower(),
+                )
+            record("flag" if flag else "cedar",checks=checks,answers=answers)
             assert all(checks.values()), checks
         assert tail["trace_id"] == receipts[0]["trace_id"] and tail["turn"]["status"] == "completed"
         if mode != "none":

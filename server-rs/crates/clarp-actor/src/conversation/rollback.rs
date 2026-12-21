@@ -1,12 +1,16 @@
 //! A revision in a proposed plan is not evidence that restoring it works.
 //! Limit this presentation rule to direct recovery instructions in plans
 //! following a check. Keep the trigger, containment and reconciliation steps.
-pub(crate) const GUIDANCE: &str = "Require a tested healthy rollback target before the first canary. Identify the exact build and cite its passing verification on the affected path and a successful restore drill. Startup, traffic serving and operator approval cannot establish correctness. Never offer an exception for a failing build. Distinguish a future fallback from one ready for this cutover. Without that evidence, defer cutover and keep the affected path paused on a trigger until a distinct recovery build passes the same checks. A snapshot or legacy route is only a candidate. Check the restored state against the same failures and reconcile pending work before resuming. Do not infer vendor delivery dates from a rollout deadline. Keep delivery unknown unless a source gives an estimate. For payments, hold the affected path pending adapter readiness and successful end-to-end capture in the vendor sandbox with test credentials and test data. Require explicit approval before releasing without capture.";
+pub(crate) const GUIDANCE: &str = "Require a tested healthy rollback target before the first canary. Identify the exact build and cite its passing verification on the affected path and a successful restore drill. Startup, traffic serving and operator approval cannot establish correctness. Matching a failing baseline proves only reproducibility. Never tag that baseline as a recovery target or route traffic back to it by flipping a flag. Distinguish a future fallback from one ready for this cutover. Without that evidence, defer cutover and keep the affected path paused on a trigger until a distinct recovery build passes the same checks. A snapshot or legacy route is only a candidate. Check the restored state against the same failures and reconcile pending work before resuming. Do not infer vendor delivery dates from a rollout deadline. Keep delivery unknown unless a source gives an estimate. For payments, hold the affected path pending adapter readiness and successful end-to-end capture in the vendor sandbox with test credentials and test data. Require explicit approval before releasing without capture.";
 
 const GATE: &str = "**Recovery check** — Verify a separate recovery build before the first canary. Rehearse restoring it and rerun the affected checks. If either fails or is unconfirmed, defer cutover. On a trigger, keep the affected path paused until a build passes both.\n\n";
 
-const VERBS: [&str; 5] = [
+const VERBS: [&str; 9] = [
     "roll back ",
+    "flip the flag back ",
+    "flip back ",
+    "switch the flag back ",
+    "switch back ",
     "revert ",
     "restore ",
     "restores the previous ",
@@ -15,7 +19,9 @@ const VERBS: [&str; 5] = [
 
 pub(super) fn candidate(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
-    VERBS.iter().any(|verb| lower.contains(verb)) || lower.contains("approve ")
+    VERBS.iter().any(|verb| lower.contains(verb))
+        || lower.contains("approve ")
+        || lower.contains("rollback target")
 }
 
 /// Recognize bare snapshot references and ownership, without swallowing
@@ -60,8 +66,61 @@ fn on_trigger(prefix: &str) -> bool {
         .any(|ending| condition.ends_with(ending))
 }
 
+fn revision(token: &str) -> bool {
+    let id = token
+        .strip_prefix('`')
+        .and_then(|s| s.strip_suffix('`'))
+        .unwrap_or(token);
+    (7..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_hexdigit())
+        || matches!(id, "head" | "head~1")
+}
+
+// Reproducing a baseline does not establish the correctness of a
+// recovery destination. Keep the role and the rehearsal obligation.
+fn baseline_drill(line: &str, lower: &str) -> Option<String> {
+    let (setup, drill) = lower.trim_end().split_once(" as the rollback target ")?;
+    let (lead, target) = setup.rsplit_once(' ')?;
+    if !revision(target)
+        || !drill.contains("replay")
+        || !(drill.ends_with("match the current baseline.")
+            || drill.ends_with("match the baseline."))
+        || drill[..drill.len() - 1].contains(['.', '?', '!', ';', '`'])
+        || [" unless ", " only if ", " test", " payment", "if verified"]
+            .iter()
+            .any(|term| drill.contains(term))
+    {
+        return None;
+    }
+    let head = lead.strip_suffix(" the current commit").unwrap_or(lead);
+    let actor = head.trim_start_matches([' ', '-', '*', '•']);
+    let (offset, action) = if matches!(actor, "tag" | "tags") {
+        (
+            head.len() - actor.len(),
+            "Select a separate recovery build. Rehearse restoring it and verify that the affected tests pass.",
+        )
+    } else if let Some(role) = actor.strip_suffix(" tags")
+        && (role.len() == 1 && role.as_bytes()[0].is_ascii_alphabetic()
+            || matches!(role, "recovery" | "the recovery team"))
+    {
+        (
+            head.len() - 4,
+            "selects a separate recovery build, rehearses restoring it and verifies that the affected tests pass.",
+        )
+    } else {
+        return None;
+    };
+    Some(format!(
+        "{}{action}{}",
+        &line[..offset],
+        &line[lower.trim_end().len()..]
+    ))
+}
+
 fn instruction(line: &str) -> Option<String> {
     let lower = line.to_ascii_lowercase();
+    if let Some(step) = baseline_drill(line, &lower) {
+        return Some(step);
+    }
     let (start, verb) = VERBS
         .into_iter()
         .filter_map(|verb| lower.find(verb).map(|pos| (pos, verb)))
@@ -159,13 +218,7 @@ fn instruction(line: &str) -> Option<String> {
         tail
     } else {
         let target = dest.split([' ', '.', ',', '\r', '\n', '!']).next()?;
-        let sha = target
-            .strip_prefix('`')
-            .and_then(|s| s.strip_suffix('`'))
-            .unwrap_or(target);
-        if !((7..=64).contains(&sha.len()) && sha.bytes().all(|b| b.is_ascii_hexdigit())
-            || matches!(sha, "head" | "head~1"))
-        {
+        if !revision(target) {
             return None;
         }
         &dest[target.len()..]
@@ -494,6 +547,38 @@ mod tests {
             format!("Rollback candidate a8b7229 failed before but now passes.\n{exception}"),
         ] {
             let mut text = original.clone();
+            guard(&mut text);
+            assert_eq!(text, original);
+        }
+    }
+
+    #[test]
+    fn casual_recovery_separates_flag_containment_and_destination() {
+        let mut plan = "  - C tags `b12f901` as the rollback target and rehearses replay to match the baseline.\nKeep the flag off until verification.\n**Rollback trigger:** flip the flag back to `b12f901` immediately if orders fail.\n- Wrong tax".to_owned();
+        guard(&mut plan);
+        assert!(plan.contains("  - C selects a separate recovery build"));
+        assert!(plan.contains("Keep the flag off until verification."));
+        assert!(plan.contains("pause the affected path if orders fail."));
+        assert!(plan.ends_with("- Wrong tax") && !plan.contains("b12f901"));
+        for instruction in [
+            "Flip back to b12f901.",
+            "Switch the flag back to `b12f901` if totals differ.",
+        ] {
+            let mut text = instruction.to_owned();
+            guard(&mut text);
+            assert!(text.contains("Pause the affected path") && text.contains(GATE));
+        }
+        for original in [
+            "Keep the flag off.",
+            "Never flip the flag back to b12f901.",
+            "Switch back to the old theme.",
+            "Flip back to b12f901 only if all tests pass.",
+            "Tag b12f901 as the rollback target only if all tests pass.",
+            "Tag b12f901 as the rollback target and compare the replay with a healthy release.",
+            "Do not tag b12f901 as the rollback target and replay to match the baseline.",
+            "> Flip back to b12f901.",
+        ] {
+            let mut text = original.to_owned();
             guard(&mut text);
             assert_eq!(text, original);
         }
