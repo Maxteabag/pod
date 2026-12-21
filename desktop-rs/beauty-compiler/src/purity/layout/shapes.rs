@@ -1,7 +1,7 @@
 //! Checks for painted edges, independent of palette and scale. The
 //! Slint compiler cannot infer that a focus ring is a second outline
 //! of the same surface, or that an underline needs to follow an arc.
-use super::{Node, binding, elements, kind, length};
+use super::{K, Node, binding, elements, kind, length, matches, named, visible_when};
 
 fn inset(expr: &str) -> bool {
     length(expr).is_some_and(|n| n >= 6.) || expr.starts_with("Look.inner-radius(")
@@ -25,24 +25,80 @@ fn cramped_bubble(pad: &str) -> bool {
 
 pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl FnMut(&str)) {
     let get = |name| binding(node, name);
-    if component == "PaneHeader"
-        && let Some(start) = get("profile-start")
-        && (!start.contains("self.glass-margin+")
-            || !get("edge-pad").is_some_and(|e| e.starts_with("self.glass-margin+")))
+    let header = get("height").as_deref() == Some("Look.header-height")
+        || ty == "PaneHeader"
+        || (component == "PaneHeader" && elements(node).next().is_none());
+    if header
+        && (get("border-radius").is_some_and(|r| length(&r) != Some(0.))
+            || get("glass-margin").is_some()
+            || get("width")
+                .is_some_and(|w| !matches!(w.as_str(), "parent.width" | "100%" | "root.width"))
+            || get("x").is_some_and(|x| length(&x) != Some(0.)))
     {
-        report("reserve the glass margin before both header insets");
+        report("keep the full-width header square, without a floating glass margin");
     }
-    // Three 24px slots in 88px leave 16px for the two edge insets
-    // and two gaps. The renderer also verifies the targets and the ink.
-    if component == "PaneHeader"
-        && get("glass-margin").is_some()
-        && (get("key-gap").as_deref() != Some("self.tight-glass?Space.pin:Space.tight")
-            || !get("edge-pad").is_some_and(|pad| pad.contains("self.tight-glass?Space.tight:"))
-            || !get("profile-start")
-                .is_some_and(|pad| pad.contains("self.tight-glass?Space.normal:"))
-            || get("tight-glass").as_deref() != Some("self.frosted&&self.width<Grid.u48"))
+    axis(node, component, ty, report);
+    if ty == "PaneHeader"
+        && (!matches(
+            node,
+            &[
+                ("x", "0px"),
+                ("y", "0px"),
+                ("width", "parent.width"),
+                ("border-radius", "0px"),
+            ],
+        ) || get("border-width").is_some())
     {
-        report("shrink the gaps before the three header targets in a minimum glass split");
+        report("keep the square header flush with the full conversation column");
+    }
+    if component == "PaneHeader" && elements(node).next().is_none() {
+        // Three 24px slots in 88px leave 16px for both insets and gaps.
+        if !matches(
+            node,
+            &[
+                ("tight", "self.width<Grid.u48"),
+                ("key-gap", "self.tight?Space.pin:Space.tight"),
+                ("edge-pad", "self.narrow?Space.tight:Space.normal"),
+                ("profile-start", "self.narrow?Space.normal:Space.medium"),
+            ],
+        ) {
+            report("shrink the gaps before the three header targets in a minimum split");
+        }
+        let mut dividers = 0;
+        // Conditional layers wrap their element in additional syntax nodes.
+        for part in node.descendants().filter(|part| {
+            part.kind() == K::Element
+                && kind(part) == "Rectangle"
+                && elements(part).next().is_some_and(|p| p.node == node.node)
+        }) {
+            if named(&part, "header-policy") {
+                continue;
+            }
+            if binding(&part, "border-width").is_some()
+                || binding(&part, "drop-shadow-blur").is_some()
+                || binding(&part, "backdrop-blur").is_some()
+            {
+                report("keep the header free of nested frames");
+            }
+            if binding(&part, "width").as_deref() == Some("parent.width") {
+                dividers += 1;
+                if visible_when(&part).is_some()
+                    || !matches(
+                        &part,
+                        &[
+                            ("x", "0px"),
+                            ("y", "parent.height-Grid.pixel"),
+                            ("height", "Grid.pixel"),
+                        ],
+                    )
+                {
+                    report("pin the header divider to the bottom");
+                }
+            }
+        }
+        if dividers != 1 {
+            report("draw one full-width header divider");
+        }
     }
     if component == "Sidebar"
         && get("accessible-id").as_deref() == Some(r#""front-desk-focus""#)
@@ -529,5 +585,46 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
         })
     {
         report("reserve a separate play target for a posterless video title");
+    }
+}
+
+// Restrict explicit cross-axis positions to the centering identity. This
+// rejects indirect shifts through a local property as well as literal counts.
+// In a layout cell Slint itself owns an omitted position.
+fn axis(node: &Node, component: &str, ty: &str, report: &mut impl FnMut(&str)) {
+    let vertical = component.ends_with("Rail")
+        || component.ends_with("RailButton")
+        || component.ends_with("RailIcon")
+        || component.starts_with("Rail")
+        || ty.ends_with("RailIcon")
+        || ty == "RailButton";
+    let horizontal = component.ends_with("Bar")
+        || component.contains("BarButton")
+        || component.ends_with("BarIcon")
+        || ty.ends_with("BarIcon")
+        || component == "FooterIconButton";
+    let icon = ty == "Image"
+        || ty.ends_with("Icon")
+        || ty.ends_with("RailButton")
+        || (elements(node).next().is_none() && component.ends_with("Icon"));
+    if !icon || !(vertical || horizontal) {
+        return;
+    }
+    let (axis, dimension, center) = if horizontal {
+        ("y", "height", "(parent.height-self.height)/2")
+    } else {
+        ("x", "width", "(parent.width-self.width)/2")
+    };
+    let position = binding(node, axis);
+    if position.as_deref().is_some_and(|v| v != center)
+        || (position.is_none() && component == "RailButton" && ty == "RailIcon")
+        || binding(node, dimension).is_some_and(|v| {
+            v.split(|c: char| !c.is_alphanumeric())
+                .any(|word| matches!(word, "badge" | "count" | "alert"))
+        })
+    {
+        report(&format!(
+            "badge-independent icon axis requires {axis}: {center}"
+        ));
     }
 }

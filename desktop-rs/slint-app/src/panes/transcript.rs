@@ -119,7 +119,12 @@ impl App {
         view.pair = session.starts_with("pair:");
         view.backend = agent.map_or("", |a| a.backend.as_str()).into();
         view.model = agent.map_or("", |a| a.model.as_str()).into();
-        view.effort = agent.map_or("", |a| a.effort.as_str()).into();
+        // The pane renders its own label, even with the model picker closed.
+        // Keep the roster's effort ID unchanged for selection and requests.
+        view.effort = agent.map(|a| {
+            clarp_core::catalog::effort_label(&a.effort)
+                .map_or_else(|| SharedString::from(a.effort.as_str()), SharedString::from)
+        }).unwrap_or_default();
         view.status = agent.map_or("", |a| a.status_text.as_str()).into();
         view.default_effort = agent.map(|a| engine.default_effort_for_model(&a.backend, &a.model)).unwrap_or_default().into();
         let tier = agent.and_then(|a| engine.session_tier_label(a));

@@ -208,7 +208,7 @@ export component StoryViewer inherits Rectangle {
                         }
                         if StoryViewerBridge.part-label != "": Text {
                             text: StoryViewerBridge.part-label;
-                            color: Palette.success;
+                            color: Defaults.media-white.with-alpha(0.8);
                             font-size: ChromeText.note;
                             font-weight: 600;
                         }
@@ -226,7 +226,7 @@ export component StoryViewer inherits Rectangle {
                         accessible-role: button;
                         // i18n: story viewer, button to jump to the previous agent's stories
                         accessible-label: @tr("Previous agent");
-                        Text { text: "‹"; color: Defaults.media-white; font-size: ChromeText.heading; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { font-family: Palette.chrome-family; text: "‹"; color: Defaults.media-white; font-size: ChromeText.heading; horizontal-alignment: center; vertical-alignment: center; }
                         pg-touch := TouchArea { mouse-cursor: pointer; clicked => { StoryViewerBridge.prev-group(); } }
                     }
                     Rectangle {
@@ -237,7 +237,7 @@ export component StoryViewer inherits Rectangle {
                         accessible-role: button;
                         // i18n: story viewer, button to jump to the next agent's stories
                         accessible-label: @tr("Next agent");
-                        Text { text: "›"; color: Defaults.media-white; font-size: ChromeText.heading; horizontal-alignment: center; vertical-alignment: center; }
+                        Text { font-family: Palette.chrome-family; text: "›"; color: Defaults.media-white; font-size: ChromeText.heading; horizontal-alignment: center; vertical-alignment: center; }
                         ng-touch := TouchArea { mouse-cursor: pointer; clicked => { StoryViewerBridge.next-group(); } }
                     }
                 }
@@ -300,17 +300,19 @@ export component StoryViewer inherits Rectangle {
                                     text: StoryViewerBridge.artifact-label;
                                     color: Defaults.media-white;
                                     font-size: ChromeText.caption;
-                                    font-weight: 700;
+                                    font-family: Palette.chrome-family;
+                                    font-weight: 600;
                                     horizontal-alignment: center;
                                     vertical-alignment: center;
                                 }
                             }
                         }
                         Text {
+                            font-family: Palette.chrome-family;
                             text: StoryViewerBridge.title;
                             color: Defaults.media-white;
                             font-size: ChromeText.title;
-                            font-weight: 700;
+                            font-weight: 600;
                             horizontal-alignment: center;
                             wrap: word-wrap;
                         }
@@ -366,7 +368,7 @@ export component StoryViewer inherits Rectangle {
                     height: Grid.u17;
                     border-radius: Design.card;
                     background: Defaults.media-black.with-alpha(0.471);
-                    Text { text: "‹"; color: Defaults.media-white; font-size: ChromeText.title; horizontal-alignment: center; vertical-alignment: center; }
+                    Text { font-family: Palette.chrome-family; text: "‹"; color: Defaults.media-white; font-size: ChromeText.title; horizontal-alignment: center; vertical-alignment: center; }
                 }
                 if right-zone.has-hover: Rectangle {
                     x: parent.width - self.width - Grid.u6;
@@ -375,7 +377,7 @@ export component StoryViewer inherits Rectangle {
                     height: Grid.u17;
                     border-radius: Design.card;
                     background: Defaults.media-black.with-alpha(0.471);
-                    Text { text: "›"; color: Defaults.media-white; font-size: ChromeText.title; horizontal-alignment: center; vertical-alignment: center; }
+                    Text { font-family: Palette.chrome-family; text: "›"; color: Defaults.media-white; font-size: ChromeText.title; horizontal-alignment: center; vertical-alignment: center; }
                 }
 
                 // Keep Play above the navigation hit zones and below the fallback copy.

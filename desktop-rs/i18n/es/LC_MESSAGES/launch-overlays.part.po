@@ -1,0 +1,65 @@
+msgid "Untitled plan"
+msgstr "Plan sin título"
+
+msgid "Last active"
+msgstr "Último activo"
+
+msgid "New quick chat"
+msgstr "Nuevo chat rápido"
+
+msgid "Open in Pod"
+msgstr "Abrir en Pod"
+
+msgid "Capturing…"
+msgstr "Capturando…"
+
+msgid "Attach window screenshot"
+msgstr "Adjuntar captura de la ventana"
+
+msgid "Enter send · Tab switch agent · Ctrl+Enter open in Pod · Esc close"
+msgstr "Enter enviar · Tab cambiar de agente · Ctrl+Enter abrir en Pod · Esc cerrar"
+
+msgid "Reply to {}…"
+msgstr "Responder a {}…"
+
+msgid "Left/Right Navigate  ·  Space Pause  ·  Esc Close"
+msgstr "Izquierda/derecha navegar  ·  Espacio pausar  ·  Esc cerrar"
+
+msgid "Ask an agent anything…"
+msgstr "Pregúntale algo a un agente…"
+
+msgid "Attach active window screenshot"
+msgstr "Adjuntar captura de la ventana activa"
+
+msgid "Close stories"
+msgstr "Cerrar historias"
+
+msgid "Include active window context"
+msgstr "Incluir el contexto de la ventana activa"
+
+msgid "Loading media…"
+msgstr "Cargando contenido multimedia…"
+
+msgid "Open in main window"
+msgstr "Abrir en la ventana principal"
+
+msgid "Pause story"
+msgstr "Pausar historia"
+
+msgid "Quick summon"
+msgstr "Acceso rápido"
+
+msgid "Quick summon prompt"
+msgstr "Mensaje de acceso rápido"
+
+msgid "Remove screenshot"
+msgstr "Quitar captura"
+
+msgid "Resume story"
+msgstr "Reanudar historia"
+
+msgid "STORY"
+msgstr "HISTORIA"
+
+msgid "Part {0}/{1}"
+msgstr "Parte {0}/{1}"

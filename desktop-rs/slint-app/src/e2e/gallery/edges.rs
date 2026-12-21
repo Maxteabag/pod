@@ -1,7 +1,6 @@
-//! Check the painted rim independently of the pane. A title can be
-//! inside its pane yet cross the left stroke of a floating header.
+//! Measure the full-width header divider and the profile ink beside it.
 use super::*;
-use crate::{AppWindow, Design, Look, Palette};
+use crate::{AppWindow, Look, Palette};
 use beauty_compiler::geometry::Box2;
 use chrome_layout_checks::placeholders::border_width;
 use i_slint_core::{item_tree::ItemRc, window::WindowInner};
@@ -12,9 +11,6 @@ fn midpoint(b: Rect) -> f32 {
 
 pub(in crate::e2e) fn header(window: &AppWindow) {
     let look = window.global::<Look>();
-    if !window.global::<Design>().get_glass() {
-        return;
-    }
     let tree = ItemRc::new_root(WindowInner::from_pub(window.window()).component());
     let id = app_now().active_id();
     let area = |role: &str| {
@@ -22,34 +18,46 @@ pub(in crate::e2e) fn header(window: &AppWindow) {
             .as_ref()
             .map(row_overlap_checks::rect)
     };
-    let (Some(title), Some(menu), Some(library)) =
-        (area("pane-name"), area("chat-menu"), area("pane-artifacts"))
-    else {
-        return check(false, "glass header actions are visible");
+    let (Some(title), Some(menu), Some(library), Some(chat)) = (
+        area("pane-name"),
+        area("chat-menu"),
+        area("pane-artifacts"),
+        area("chat"),
+    ) else {
+        return check(false, "header actions and conversation are visible");
     };
-    let mut rim = None;
+    let height = look.get_header_height();
+    let bar = Box2(chat.0, midpoint(title) - height / 2., chat.2, height);
+    let mut dividers = 0;
+    let mut framed = false;
     row_overlap_checks::visit(&tree, &mut |it| {
-        if !it.is_visible() || rim.is_some() {
+        if !it.is_visible() {
             return true;
         }
         let b = row_overlap_checks::rect(it);
+        if (b.0 - bar.0).abs() < 0.51
+            && (b.2 - bar.2).abs() < 0.51
+            && (b.1 + b.3 - bar.bottom()).abs() < 0.51
+            && (b.3 - 1.).abs() < 0.01
+        {
+            dividers += 1;
+        }
         if (midpoint(b) - midpoint(title)).abs() <= 1.
-            && (b.3 - look.get_header_height() + 4.).abs() <= 1.
+            && b.3 <= height
             && b.0 < title.0 + title.2
             && b.0 + b.2 > menu.0
             && border_width(it) > 0.
         {
-            rim = Some((b, border_width(it)));
-            return true;
+            framed = true;
         }
         false
     });
-    let Some((frame, stroke)) = rim else {
-        return check(
-            false,
-            &format!("visible glass border next to {title:?} and {menu:?}"),
-        );
-    };
+    check(
+        dividers == 1 && !framed,
+        &format!(
+            "header {bar:?} has one full-width divider ({dividers}) and no frame (framed={framed})"
+        ),
+    );
     let image = headless::frame_rgb();
     let scale = window.window().scale_factor();
     let px = |v: f32| (v * scale).round() as u32;
@@ -63,23 +71,10 @@ pub(in crate::e2e) fn header(window: &AppWindow) {
         })
     });
     let bounds = |r: Rect| Box2(r.0, r.1, r.2, r.3);
-    let rim = bounds(frame);
     let painted = first.map(|x| x as f32 / scale);
-    let inset = title.0 - rim.0 - stroke;
-    let air = painted.map(|x| x - rim.0 - stroke);
-    let end = rim.right() - bounds(menu).right() - stroke;
     check(
-        rim.header_insets(
-            bounds(title),
-            bounds(library),
-            bounds(menu),
-            stroke,
-            painted,
-            scale,
-        ),
-        &format!(
-            "glass frame {frame:?} stroke {stroke} clears profile {title:?} by {inset}, ink by {air:?}, menu by {end}"
-        ),
+        bar.header_insets(bounds(title), bounds(library), bounds(menu), painted, scale),
+        &format!("header {bar:?} clears profile {title:?}, ink {painted:?} and menu {menu:?}"),
     );
 }
 

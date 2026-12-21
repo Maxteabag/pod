@@ -159,7 +159,7 @@ export component StartAgentDialog inherits Modal {
                     y: 0px;
                     width: form.lane;
                     height: self.preferred-height;
-                    spacing: Space.room;
+                    spacing: root.section-gap;
                     // i18n: Start agent dialog, label above the field for the agent's name (noun)
                     Label { text: @tr("Name"); }
                     name := Field {

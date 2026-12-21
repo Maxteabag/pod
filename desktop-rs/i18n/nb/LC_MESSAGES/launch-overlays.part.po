@@ -1,0 +1,65 @@
+msgid "Untitled plan"
+msgstr "Plan uten navn"
+
+msgid "Last active"
+msgstr "Sist aktiv"
+
+msgid "New quick chat"
+msgstr "Ny hurtigchat"
+
+msgid "Open in Pod"
+msgstr "Åpne i Pod"
+
+msgid "Capturing…"
+msgstr "Tar skjermbilde …"
+
+msgid "Attach window screenshot"
+msgstr "Legg ved bilde av vinduet"
+
+msgid "Enter send · Tab switch agent · Ctrl+Enter open in Pod · Esc close"
+msgstr "Enter send · Tab bytt agent · Ctrl+Enter åpne i Pod · Esc lukk"
+
+msgid "Reply to {}…"
+msgstr "Svar {} …"
+
+msgid "Left/Right Navigate  ·  Space Pause  ·  Esc Close"
+msgstr "Venstre/høyre bla  ·  Mellomrom pause  ·  Esc lukk"
+
+msgid "Ask an agent anything…"
+msgstr "Spør en agent om noe …"
+
+msgid "Attach active window screenshot"
+msgstr "Legg ved skjermbilde av aktivt vindu"
+
+msgid "Close stories"
+msgstr "Lukk historier"
+
+msgid "Include active window context"
+msgstr "Ta med kontekst fra aktivt vindu"
+
+msgid "Loading media…"
+msgstr "Laster inn medieinnhold …"
+
+msgid "Open in main window"
+msgstr "Åpne i hovedvinduet"
+
+msgid "Pause story"
+msgstr "Sett historien på pause"
+
+msgid "Quick summon"
+msgstr "Hurtigstart"
+
+msgid "Quick summon prompt"
+msgstr "Melding i hurtigstart"
+
+msgid "Remove screenshot"
+msgstr "Fjern skjermbilde"
+
+msgid "Resume story"
+msgstr "Fortsett historien"
+
+msgid "STORY"
+msgstr "HISTORIE"
+
+msgid "Part {0}/{1}"
+msgstr "Del {0}/{1}"

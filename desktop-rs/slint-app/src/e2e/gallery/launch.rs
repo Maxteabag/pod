@@ -96,6 +96,17 @@ fn fixture(stages: &mut Vec<Stage>) {
     ));
 }
 
+fn check_transcript(w: &crate::AppWindow, visible: bool) {
+    use i_slint_core::{item_tree::ItemRc, window::WindowInner};
+    let root = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    let pane = view();
+    let chat = chrome_layout_checks::descendant(&root, &format!("chat:{}", pane.id));
+    check(
+        pane.messages.row_count() > 0 && chat.is_some_and(|c| c.is_visible() == visible),
+        &format!("previous conversation stays mounted with visibility {visible}"),
+    );
+}
+
 pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     fixture(stages);
     stages.push(capture(
@@ -108,7 +119,8 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 && hub.get_instant_open()
                 && !hub.get_instant_backend_label().is_empty()
         },
-        |_| {
+        |w| {
+            check_transcript(w, false);
             check(
                 native_ui_checks::click("instant-persona-pill"),
                 "open the persona chooser",
@@ -200,7 +212,8 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 && requests("POST", "/agents").is_empty(),
             "Return commits Medium without starting a chat",
         );
-        focus(w, "Effort");
+        // i18n: New chat, reasoning effort selector label
+        focus(w, &clarp_core::tr!("Effort"));
         hub.invoke_model_chosen(hub.get_model_index());
         check(
             hub.get_effort_index() == 2,
@@ -236,7 +249,8 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         }
     }));
     stages.push(settled("return to Effort", |w| {
-        focus(w, "Effort");
+        // i18n: New chat, reasoning effort selector label
+        focus(w, &clarp_core::tr!("Effort"));
         check(
             !dropdown_open(w) && w.get_overlay() == "new-session",
             "Escape closes only the selector",
@@ -250,6 +264,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             if !w.get_overlay().is_empty() {
                 return false;
             }
+            check_transcript(w, true);
             launch_view::open_start_agent(&app_now(), w, "", "Louisa Berg");
             let start = w.global::<StartAgent>();
             start.invoke_backend_chosen(0);
@@ -421,9 +436,11 @@ fn check_servers(w: &crate::AppWindow, indices: std::ops::Range<usize>) {
 
 fn open_effort(w: &crate::AppWindow) {
     use i_slint_backend_testing::ElementQuery;
+    // i18n: New chat, reasoning effort selector label
+    let effort = clarp_core::tr!("Effort");
     let selector = ElementQuery::from_root(w)
-        .match_predicate(|e| {
-            e.accessible_label().as_deref() == Some("Effort")
+        .match_predicate(move |e| {
+            e.accessible_label().as_deref() == Some(effort.as_str())
                 && e.accessible_value().is_some_and(|v| !v.is_empty())
                 && e.size().width > 0.
         })

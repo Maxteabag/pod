@@ -1,0 +1,65 @@
+msgid "Untitled plan"
+msgstr "बिना शीर्षक की योजना"
+
+msgid "Last active"
+msgstr "पिछली बार सक्रिय"
+
+msgid "New quick chat"
+msgstr "नई त्वरित चैट"
+
+msgid "Open in Pod"
+msgstr "Pod में खोलें"
+
+msgid "Capturing…"
+msgstr "स्क्रीनशॉट लिया जा रहा है…"
+
+msgid "Attach window screenshot"
+msgstr "विंडो का स्क्रीनशॉट जोड़ें"
+
+msgid "Enter send · Tab switch agent · Ctrl+Enter open in Pod · Esc close"
+msgstr "Enter भेजें · Tab एजेंट बदलें · Ctrl+Enter Pod में खोलें · Esc बंद करें"
+
+msgid "Reply to {}…"
+msgstr "{} को जवाब दें…"
+
+msgid "Left/Right Navigate  ·  Space Pause  ·  Esc Close"
+msgstr "बाएँ/दाएँ नेविगेट करें  ·  स्पेस रोकें  ·  Esc बंद करें"
+
+msgid "Ask an agent anything…"
+msgstr "एजेंट से कुछ भी पूछें…"
+
+msgid "Attach active window screenshot"
+msgstr "सक्रिय विंडो का स्क्रीनशॉट जोड़ें"
+
+msgid "Close stories"
+msgstr "स्टोरी बंद करें"
+
+msgid "Include active window context"
+msgstr "सक्रिय विंडो का संदर्भ शामिल करें"
+
+msgid "Loading media…"
+msgstr "मीडिया लोड हो रहा है…"
+
+msgid "Open in main window"
+msgstr "मुख्य विंडो में खोलें"
+
+msgid "Pause story"
+msgstr "स्टोरी रोकें"
+
+msgid "Quick summon"
+msgstr "त्वरित पहुँच"
+
+msgid "Quick summon prompt"
+msgstr "त्वरित पहुँच का संदेश"
+
+msgid "Remove screenshot"
+msgstr "स्क्रीनशॉट हटाएँ"
+
+msgid "Resume story"
+msgstr "स्टोरी फिर से चलाएँ"
+
+msgid "STORY"
+msgstr "स्टोरी"
+
+msgid "Part {0}/{1}"
+msgstr "भाग {0}/{1}"

@@ -16,8 +16,14 @@ use slint::platform::Key;
 use super::{Rect, Stage, check, control, labelled, run_stages, shot};
 use crate::headless;
 
+const REFUSAL: &str = "The requested transcript range is invalid.";
+
 fn fail_next_log(status: u16) -> bool {
-    control("/__control/fail", &json!({"path": "/log", "status": status, "count": 1})).is_ok()
+    let mut failure = json!({"path": "/log", "status": status, "count": 1});
+    if status == 422 {
+        failure["response"] = json!({"error": REFUSAL});
+    }
+    control("/__control/fail", &failure).is_ok()
 }
 
 pub fn banner_check(out: String) {
@@ -66,6 +72,10 @@ pub fn banner_check(out: String) {
             if !window.get_error().contains("422") || elapsed < Duration::from_millis(300) {
                 return false;
             }
+            check(
+                window.get_error().starts_with(REFUSAL) && !window.get_error().contains("Gateway Timeout"),
+                "the banner shows the current transcript refusal",
+            );
             check(window.get_error_dismiss_key() == "Esc", &format!("the banner shows its dismiss key: {:?}", window.get_error_dismiss_key()));
             shot(&out, "01-banner");
             headless::press(Key::Escape);

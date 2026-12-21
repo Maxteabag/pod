@@ -35,14 +35,19 @@ pub(super) fn project_card(
         outcome.as_str(),
         "failed" | "failure" | "timed_out" | "action_required"
     );
-    let (total, completed) = if kind == "plan" {
-        let plan = artifact.get("plan").unwrap_or(&Value::Null);
-        (number(plan, "total_count"), number(plan, "completed_count"))
-    } else {
+    // The inline bar, its caption and the detail viewer share one count.
+    // A summary can carry authoritative totals without the step list.
+    let plan = artifact.get("plan").filter(|_| kind == "plan");
+    let items = plan.map(plan_items).unwrap_or_default();
+    let (total, completed) = if let Some(plan) = plan {
+        plan_counts(plan, &items).unwrap_or_default()
+    } else if kind == "workflow_run" {
         (
             number(artifact, "total_steps"),
             number(artifact, "completed_steps"),
         )
+    } else {
+        (0, 0)
     };
     let progress = if !matches!(kind.as_str(), "plan" | "workflow_run") {
         String::new()
@@ -87,7 +92,7 @@ pub(super) fn project_card(
             item.note = text(artifact, "content").trim().to_owned();
         }
         "decision" | "question" => fill_decision_fields(&mut item, artifact),
-        "plan" => fill_plan_fields(&mut item, artifact),
+        "plan" => fill_plan_fields(&mut item, artifact, &items, total, completed),
         "directory" => {
             let relative = text(artifact, "relative_path");
             item.repo = relative.clone();
@@ -188,7 +193,7 @@ pub(super) fn project_card(
                 .filter(|p| !p.is_empty())
                 .collect::<Vec<_>>()
                 .join(" · ");
-            if host_path(&text(artifact, "url")).is_some() {
+            if crate::artifact_panel::artifact_file_url(artifact).and_then(host_path).is_some() {
                 item.file_info = info;
                 // i18n: file card, button (imperative)
                 item.action = tr!("Open file");
@@ -306,6 +311,14 @@ pub(super) fn project_card(
             item.browser = report && !opens_in_browser(artifact);
         }
         _ => {}
+    }
+    // Canvas can show the publication even without an inline body or a
+    // playable source. Keep decision controls and invalid paths separate.
+    if item.action.is_empty() && !item.id.is_empty()
+        && !matches!(kind.as_str(), "decision" | "question" | "directory" | "countdown")
+    {
+        // i18n: Open an artifact in the Canvas panel.
+        item.action = tr!("Open canvas");
     }
     item
 }
@@ -549,8 +562,31 @@ fn fill_data_fields(item: &mut ArtifactCardVm, artifact: &Value) {
     item.action = tr!("Open table");
 }
 
-fn fill_plan_fields(item: &mut ArtifactCardVm, artifact: &Value) {
-    let Some(plan) = artifact.get("plan").filter(|p| p.is_object()) else {
+fn plan_counts(plan: &Value, items: &[(usize, Value)]) -> Option<(i64, i64)> {
+    let listed = items.len() as i64;
+    let (total, done) = match (plan.get("total_count"), plan.get("completed_count")) {
+        (Some(total), Some(done)) => (total.as_i64()?, done.as_i64()?),
+        (total, None) => {
+            // Count nested steps only if the list can account for the whole plan.
+            if let Some(total) = total && total.as_i64()? != listed {
+                return None;
+            }
+            let done = items.iter().filter(|(_, row)| row["status"] == "completed").count();
+            (listed, done as i64)
+        }
+        (None, Some(_)) => return None,
+    };
+    (total > 0 && (0..=total).contains(&done)).then_some((total, done))
+}
+
+fn fill_plan_fields(
+    item: &mut ArtifactCardVm,
+    artifact: &Value,
+    items: &[(usize, Value)],
+    total: i64,
+    done: i64,
+) {
+    if !artifact.get("plan").is_some_and(Value::is_object) {
         item.progress_value = -1.0;
         if clarp_core::artifact_summary::plan_marker(artifact).is_some() {
             // i18n: plan card, button (imperative)
@@ -560,18 +596,13 @@ fn fill_plan_fields(item: &mut ArtifactCardVm, artifact: &Value) {
             item.current = tr!("Plan details unavailable");
         }
         return;
-    };
-    let items = plan_items(plan);
-    let done = items
-        .iter()
-        .filter(|(_, i)| text(i, "status") == "completed")
-        .count() as i64;
-    let total = match number(plan, "total_count") {
-        0 => items.len() as i64,
-        total => total,
-    };
-    item.progress_value = done as f32 / total.max(1) as f32;
-    item.progress_count = format!("{done}/{total}");
+    }
+    if total > 0 {
+        item.progress_value = done as f32 / total as f32;
+        item.progress_count = format!("{done}/{total}");
+    } else {
+        item.progress_value = -1.0;
+    }
     item.current = items
         .iter()
         .find(|(_, i)| text(i, "status") == "in_progress")
@@ -584,6 +615,10 @@ fn fill_plan_fields(item: &mut ArtifactCardVm, artifact: &Value) {
     {
         item.current = text(blocked, "title");
         item.current_blocked = true;
+    }
+    if item.current.is_empty() && item.outcome == "active" && done < total && items.len() < total as usize {
+        // i18n: Plan card, current activity when a partial list omits the active step
+        item.current = tr!("In progress");
     }
     // i18n: plan card, button (imperative)
     item.action = tr!("Open plan");

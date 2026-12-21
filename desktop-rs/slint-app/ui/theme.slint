@@ -28,6 +28,8 @@ export global Palette {
     in property <color> scrim: Defaults.scrim;
     in property <color> shadow: Defaults.shadow;
     in property <color> window: Defaults.window;
+    out property <color> screen: LiquidPrism.gpu ? self.window.with-alpha(0.52)
+        : Design.glass ? self.window.transparentize(1 - Design.surface-opacity) : self.window;
     in property <color> raised: Defaults.raised;
     in property <color> sunken: Defaults.sunken;
     in property <color> control: Defaults.control;

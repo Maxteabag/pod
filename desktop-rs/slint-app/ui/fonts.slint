@@ -145,7 +145,7 @@ export component FontPicker inherits Rectangle {
                             // i18n: font picker, button that decreases the font size
                             accessible-label: @tr("Decrease font size");
                             accessible-action-default => { FontBridge.act("smaller"); }
-                            Text { text: "−"; color: Palette.chrome-text; font-size: ChromeText.label; font-weight: 700; }
+                            Text { text: "−"; color: Palette.chrome-text; font-size: ChromeText.label; font-family: Palette.chrome-family; font-weight: 600; }
                             sz-down := TouchArea { mouse-cursor: pointer; clicked => { FontBridge.act("smaller"); } }
                         }
                         Text { text: FontBridge.size-text; color: Palette.text; font-size: ChromeText.detail; vertical-alignment: center; horizontal-alignment: center; min-width: Grid.u22; }
@@ -159,7 +159,7 @@ export component FontPicker inherits Rectangle {
                             // i18n: font picker, button that increases the font size
                             accessible-label: @tr("Increase font size");
                             accessible-action-default => { FontBridge.act("larger"); }
-                            Text { text: "+"; color: Palette.chrome-text; font-size: ChromeText.label; font-weight: 700; }
+                            Text { text: "+"; color: Palette.chrome-text; font-size: ChromeText.label; font-family: Palette.chrome-family; font-weight: 600; }
                             sz-up := TouchArea { mouse-cursor: pointer; clicked => { FontBridge.act("larger"); } }
                         }
                     }

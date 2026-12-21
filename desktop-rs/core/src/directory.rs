@@ -74,7 +74,9 @@ pub fn voices_from_response(response: &Object, current_voice_id: &str) -> Vec<Vo
             }
             let current = id == current_voice_id;
             Some(Voice {
-                label: object.get("label").and_then(Value::as_str).unwrap_or(&id).to_owned(),
+                // The UI can supply a localized ordinal for an unnamed voice.
+                // Keep its opaque ID separate for preview and selection.
+                label: json::string(object, "label"),
                 taken_by: if current { String::new() } else { json::string(object, "taken_by") },
                 current,
                 id,

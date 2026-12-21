@@ -69,6 +69,8 @@ component Handle inherits Rectangle {
 // i18n-screen: workspace
 // Workspace.qml: the workspace tabs, then the panes where the tree puts them.
 export component Workspace inherits Rectangle {
+    // The panes own their individual glass layers over the shared backdrop.
+    background: LiquidPrism.gpu || Design.glass ? transparent : Palette.window;
     accessible-role: groupbox;
     accessible-id: "workspace-canvas";
     // The panes' area may shrink to the window; the panes inside wrap.
@@ -232,7 +234,7 @@ export component Workspace inherits Rectangle {
         // Key hints, as the shortcut bar spells keys; a click does the same.
         HorizontalLayout {
             spacing: Space.tight;
-            Text { text: root.save-warning-keep-key; color: Palette.accent; font-size: ChromeText.note; font-weight: 700; vertical-alignment: center; }
+            Text { text: root.save-warning-keep-key; color: Palette.accent; font-size: ChromeText.note; font-family: Palette.chrome-family; font-weight: 600; vertical-alignment: center; }
             // i18n: workspace, warning row after the layout could not be saved, words after the key that keeps the current pane layout (an action)
             Text { text: @tr("Keep this layout"); color: Palette.muted; font-size: ChromeText.note; vertical-alignment: center; }
             TouchArea { mouse-cursor: pointer; clicked => { root.save-layout-instead(); } }
@@ -240,7 +242,7 @@ export component Workspace inherits Rectangle {
         HorizontalLayout {
             spacing: Space.tight;
             padding-left: Space.normal;
-            Text { text: root.save-warning-dismiss-key; color: Palette.accent; font-size: ChromeText.note; font-weight: 700; vertical-alignment: center; }
+            Text { text: root.save-warning-dismiss-key; color: Palette.accent; font-size: ChromeText.note; font-family: Palette.chrome-family; font-weight: 600; vertical-alignment: center; }
             // i18n: workspace, warning row after the layout could not be saved, words after the key that closes the warning (verb: dismiss)
             Text { text: @tr("Dismiss"); color: Palette.muted; font-size: ChromeText.note; vertical-alignment: center; }
             TouchArea { mouse-cursor: pointer; clicked => { root.dismiss-save-warning(); } }

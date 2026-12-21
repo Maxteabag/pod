@@ -18,3 +18,11 @@ msgstr "एजेंट बदल गया है। इसे फिर से
 
 msgid "Use folder"
 msgstr "फ़ोल्डर इस्तेमाल करें"
+
+#. Rename contact dialog, action to save a new name.
+msgid "Rename"
+msgstr "नाम बदलें"
+
+#. Title of the queue dialog for the current agent.
+msgid "Queued messages"
+msgstr "कतार में मैसेज"

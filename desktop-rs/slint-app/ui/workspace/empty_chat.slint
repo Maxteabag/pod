@@ -38,13 +38,14 @@ export component EmptyChat inherits Rectangle {
             }
         }
         Text {
+            font-family: Palette.chrome-family;
             text: root.pane.session != ""
                 ? root.pane.name
                 // i18n: empty chat pane welcome heading
                 : @tr("Ready to chat?");
             color: Palette.chrome-text;
             font-size: ChromeText.headline;
-            font-weight: 700;
+            font-weight: 600;
             horizontal-alignment: center;
             wrap: word-wrap;
         }

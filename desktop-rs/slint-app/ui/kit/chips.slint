@@ -155,7 +155,7 @@ export component KeyHint inherits Rectangle {
             color: root.on-media ? Defaults.media-white
                 : root.emphasised || root.chosen ? Palette.accent : Palette.accent.with-alpha(0.6);
             font-size: root.chat ? ChatText.note : ChromeText.note;
-            font-weight: 700;
+            font-weight: root.chat ? 700 : 600;
             vertical-alignment: center;
         }
         Text {

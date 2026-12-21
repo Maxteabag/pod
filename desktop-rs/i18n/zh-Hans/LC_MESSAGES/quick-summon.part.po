@@ -1,0 +1,29 @@
+msgid "Another chat is starting. Try again shortly."
+msgstr "另一个对话正在启动。请稍后重试。"
+
+msgid "Window screenshot · {}×{}"
+msgstr "窗口截图 · {}×{}"
+
+msgid "Window screenshot"
+msgstr "窗口截图"
+
+msgid "Could not capture window screenshot"
+msgstr "无法截取窗口"
+
+msgid "Sent to {}"
+msgstr "已发送至{}"
+
+msgid "Connect to a Host before sending"
+msgstr "请先连接 Host 再发送"
+
+msgid "Type a prompt or attach a screenshot"
+msgstr "请输入消息或附上截图"
+
+msgid "No backend available for a new chat"
+msgstr "没有可用于新对话的提供商"
+
+msgid "Starting new chat…"
+msgstr "正在启动新对话…"
+
+msgid "Uploading screenshot…"
+msgstr "正在上传截图…"

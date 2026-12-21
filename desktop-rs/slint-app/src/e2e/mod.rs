@@ -656,6 +656,7 @@ pub fn start_check(name: &str, out: String) {
         "liquid-prism" => liquid_prism::check_theme(out),
         "animated-themes" => animated_themes::run(out),
         "native-glass" => animated_themes::native(out),
+        "artifact-canvas" => artifact_checks::canvas_check(out),
         "composer" => composer_check(out),
         "panes" => panes_check(out),
         "zen-reading" => zen_checks::zen_reading(out),

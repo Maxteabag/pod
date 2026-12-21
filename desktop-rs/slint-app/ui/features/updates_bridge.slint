@@ -8,6 +8,7 @@ export global UpdatesBridge {
     in property <[AttentionView]> snoozed;
     callback snooze-decision(string, string, string, int, int);
     in property <[JobView]> jobs;
+    in property <int> active-jobs;
     in property <[ArtifactView]> artifacts;
     in-out property <int> selected-artifact: -1;
     in property <bool> loading;
