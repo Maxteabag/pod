@@ -307,6 +307,11 @@ fresh output directory for each scene and the prebuilt E2E binary.
   transcription engine names at 480 and 400 pixels. It keeps the third
   result visible through a wide return and a 400 × 300 window, then uses
   Up, Down and minus to select the shorter value.
+- `gallery-bindings` opens the key bindings editor with Ctrl+Alt+comma.
+  It filters with /, clears an empty result, then finds Next agent.
+  It declines a Ctrl+J conflict, opens the profile JSON with Tab and
+  returns to chat without changing the binding. Each capture logs the
+  filter value and the bounds of the dialog, heading and reset button.
 - `gallery-options` checks eight Effort choices and sends the last one to
   the fake Host. It also tries to pack the measured strings on one line.
 - `settings-scope` selects both tabs by click and number key in the desktop layout. It checks the actual inset, effective radii and
