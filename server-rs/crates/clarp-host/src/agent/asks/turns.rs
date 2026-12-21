@@ -561,12 +561,12 @@ impl Worker {
                 trace_named,
                 answer,
             } => {
-                let admitted = actor.admit_casual_message(&message, trace_named, now).map(
-                    |outcome| match outcome {
+                let admitted = actor
+                    .admit_casual_message(&message, trace_named, now)
+                    .map(|outcome| match outcome {
                         Ok((written, out)) => (Ok(written), out),
                         Err(taken) => (Err(taken), clarp_actor::Outputs::default()),
-                    },
-                );
+                    });
                 answered(admitted, answer)?
             }
             Ask::CasualReply {
