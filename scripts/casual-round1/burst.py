@@ -15,13 +15,39 @@ def run(variant):
     control = runpy.run_path(str(lab / "server-rs/tools/casual-lab/burst.py"))
     transport = control["lab"]
 
+    handoff = variant.startswith("scripted-burst-handoff")
+    if handoff:
+        control["log"]("handoff_case", variant=variant)
+        worker=control["WORKER"]
+        before='''    (root/"before-edit").touch()
+    deadline = time.monotonic()+30
+    while not (root/"observed").exists():
+        assert time.monotonic()<deadline
+        time.sleep(.025)
+'''
+        worker=worker.replace("    log(write=name)",before+"    log(write=name)")
+        worker=worker.replace("Scripted replay completed with four failures.",
+                              "Replay finished with four failures. No edits made or further work started.")
+        control["run"].__globals__["WORKER"]=worker
+
     class ObservedHost(transport["Host"]):
         watcher = None
 
         def create(self, *args):
             self.start_ns = time.monotonic_ns()
             self.watcher = Writes(self.root / "work")
-            return super().create(*args)
+            self.session=super().create(*args)
+            return self.session
+
+        def busy(self):
+            root=self.root/"bin"
+            if handoff and (root/"before-edit").exists() and not (root/"observed").exists():
+                try:
+                    path=f"/log?session={self.session}&view=casual"
+                    control["log"]("before_edit",page=self.ask(path),tail=self.ask(path+"&limit=1"))
+                finally:
+                    (root/"observed").touch()
+            return super().busy()
 
         def stop(self):
             try:
@@ -35,13 +61,13 @@ def run(variant):
     mode = variant.removeprefix("scripted-burst").lstrip("-")
     view = mode if mode in ("session", "conversation") else "casual"
     case = "preserve" if view != "casual" else mode
-    if mode in ("", "claude"):
+    if mode in ("", "claude") or handoff:
         case = "burst"
     # A typed stop is answered locally in Casual. Check the child and
     # absence of further launches in audit instead of expecting a new writer.
     args = SimpleNamespace(bin=lab, fixture=lab / "fixture.py", case=case,
-                           backend="claude" if mode == "claude" else "codex",
-                           view=view, prefix="please", plain=False, baseline=case == "cancel")
+                           backend="claude" if "claude" in mode else "codex",
+                           view=view, prefix="please", plain=mode.endswith("plain"), baseline=case == "cancel")
     control["run"](args)
 
 
@@ -74,6 +100,24 @@ def audit(path):
             assert not any(e["receipt"].get("while_busy") == "take_over" for e in events("receipt"))
             assert all(e["text"] not in calls[0]["prompt"] for e in sends[1:])
             assert all(e["text"] in calls[1]["active"] for e in sends[1:])
+    if events("handoff_case"):
+        held, = events("held")
+        before, = events("before_edit")
+        last = events("receipt")[-1]["receipt"]["trace_id"]
+        accepted = [r for r in held["page"]["turns"] if r["trace_id"]==last and r["role"]=="assistant"]
+        pending = [r for r in held["page"]["turns"] if r["trace_id"]==last and r["role"]=="user"]
+        assert held["pid"]==exits[0]["exited"] and pending[0]["pending"]
+        assert len(accepted)==1 and "auth.py" in accepted[0]["text"] and "limit edits" in accepted[0]["text"]
+        assert 0 <= held["ns"]-sends[-1]["ns"] <= 5_000_000_000
+        assert exits[0]["ns"] < calls[1]["ns"] < before["ns"] < edits[0]["ns"]
+        notes = lambda page: [r for r in page["turns"] if r["id"].startswith("casual-handoff-")]
+        assert not notes(held["page"])
+        note, = notes(before["page"])
+        assert note["text"].startswith("Next") and "expiry" in note["text"] and "auth.py" in note["text"]
+        assert notes(before["tail"])==[note] and notes(result["page"])==[note]
+        assert before["page"]["turns"][-1]==note
+        assert note["trace_id"]==events("receipt")[0]["receipt"]["trace_id"]
+        assert all(calls[1]["active"].count(e["text"])==1 for e in sends[1:])
     assert case == "cancel" or len(events("verified")) == 1
     return dict(case=case, view=start["view"], backend=start["backend"], scripted=True,
                 writes=paths, launches=len(calls), exits=len(exits), score=None)

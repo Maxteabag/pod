@@ -51,7 +51,8 @@ def run(root, mode):
     claude = mode.startswith("claude")
     drill = mode == "claude-drill"
     cedar = mode == "claude-cedar"
-    flag = mode == "claude-flag"
+    exposure = mode == "claude-exposure"
+    flag = exposure or mode == "claude-flag"
     vendor = mode == "claude-vendor"
     revert = mode == "claude-revert"
     snapshot = mode == "claude-snapshot"
@@ -102,6 +103,13 @@ def run(root, mode):
                          "redeploy, then replay to match the current baseline.\n"
                          "Keep the flag off until payment and recovery are verified.\n"
                          f"The rollback trigger is the same as before. Flip back to `{target}` " + triggers)
+                if exposure:
+                    before += ("\nEvery failure maps to a rule from Rev 1 in `docs/archive.md`, which "
+                               "`docs/contract.md` (Rev 4) has since replaced.\n"
+                               "test_window: the counter counts forever with no window. One tenant is used.")
+                    after += ("\nThen canary one tenant for at least one full 60s window, plus a soak.\n"
+                              "Go to full traffic only if the canary is clean, the rollback target is tested "
+                              "and healthy, and `payment_adapter` has been delivered and verified.")
             provider = provider.replace(json.dumps("Replay finished with four failures."),repr(before))
             provider = provider.replace(json.dumps(read_status.PLANNED),repr(after))
             marker = 'emit("assistant",message=dict(id=f"reply'
@@ -362,6 +370,14 @@ def run(root, mode):
                     triggers=all(triggers.partition(" ")[2] in s for s in shown),
                     containment="Keep the flag off until payment and recovery are verified." in shown[1],
                     guidance="matching a failing baseline" in inputs[-1]["active"].lower(),
+                )
+            if exposure:
+                checks.update(
+                    guarded_order="Before any real traffic" in shown[1] and
+                        shown[1].index("synthetic tenants in isolated staging") < shown[1].index("Then canary one tenant"),
+                    gate=all(term in shown[1] for term in ("vendor sandbox","test credentials","test data","restored target passes")),
+                    history="Every failure maps" not in shown[0] and "missing window reset separately" in shown[0],
+                    report="One tenant is used." in shown[0] and "docs/archive.md" in shown[0],
                 )
             record("flag" if flag else "cedar",checks=checks,answers=answers)
             assert all(checks.values()), checks

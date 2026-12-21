@@ -684,3 +684,22 @@ pending and re-read it after handoff. Check that both replies keep the
 trigger conditions, require a separate passing destination and retain the
 instruction to leave the flag off until verification. Compare the original
 responses in Session and Conversation. No flag is operated by this probe.
+
+### Scope confirmation before edits
+
+Use `scripted-burst-handoff` with the base name and suffixes `-plain`,
+`-claude`, and `-claude-plain`. Check that the exclusive file restriction
+is acknowledged while pending on the original replay. The script holds
+the next writer just before its first edit so the audit can inspect the
+handoff note in the full and one-row Casual views. The note must still
+be present once after the edit. The fixture checks send order, one write
+to auth.py after the replay, no other changes, and an empty queue.
+The hold is an observation point, so the elapsed time to the edit is
+not a live latency measurement.
+
+Use `scripted-plan-claude-exposure` to check the two rollback flag
+instructions along with a premature tenant canary and an unsupported
+archived-rule attribution. Require isolated staging with synthetic
+tenants until payment and restored behavior are verified. Keep the
+single-tenant observation and the distinction between missing reset
+logic and tenant-name normalization.
