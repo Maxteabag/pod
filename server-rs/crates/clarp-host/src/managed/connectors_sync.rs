@@ -130,7 +130,7 @@ pub fn reconcile_connectors(broker: &Broker, catalog: &ConnectorsCatalogFile) ->
 
 /// Runs declarative `connectors.toml` boot sync if a catalog URL is configured on `app.managed`
 /// and the Host uses its local enclave `pod-oauth` broker (not Org `MemberHost` forwarding).
-pub(crate) fn spawn_boot_sync(app: crate::edge::App) {
+pub fn spawn_boot_sync(app: crate::edge::App) {
     if app.config.org_url.is_some() {
         return;
     }

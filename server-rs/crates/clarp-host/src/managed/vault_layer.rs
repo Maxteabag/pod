@@ -114,7 +114,6 @@ fn validate_rel_path(rel: &str) -> Result<PathBuf, String> {
 }
 
 fn collect_tree(
-    pod_root: &Path,
     rel_prefix: &str,
     dir: &Path,
     entries: &mut Vec<ArchiveEntry>,
@@ -160,7 +159,7 @@ fn collect_tree(
                 mode,
                 kind: EntryKind::Dir,
             });
-            collect_tree(pod_root, &rel, &full_path, entries, total_bytes)?;
+            collect_tree(&rel, &full_path, entries, total_bytes)?;
         } else if meta.is_file() {
             let len = usize::try_from(meta.len())
                 .map_err(|_| "customization file size overflow".to_string())?;
@@ -194,7 +193,7 @@ pub fn pack_pod_dir(home: &Path) -> Result<Vec<u8>, String> {
     for sub in SUBDIRS {
         let dir = pod_root.join(sub);
         if dir.is_dir() {
-            collect_tree(&pod_root, sub, &dir, &mut entries, &mut total_bytes)?;
+            collect_tree(sub, &dir, &mut entries, &mut total_bytes)?;
         }
     }
     let archive = CustomizationArchive {

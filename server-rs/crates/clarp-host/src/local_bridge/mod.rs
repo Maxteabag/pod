@@ -275,21 +275,23 @@ pub(crate) fn routes() -> Router<App> {
         .route("/local-bridge/stream", get(stream_handler))
 }
 
-fn require_bridge_owner(app: &App, principal: &Principal) -> Result<String, Response> {
+fn require_bridge_owner(app: &App, principal: &Principal) -> Result<String, Box<Response>> {
     if !principal.connector_owner(app) {
-        return Err((
-            StatusCode::FORBIDDEN,
-            Json(json!({
-                "error": "bridge_owner_required",
-                "message": "Local computer bridge control requires an owner or full-scope paired device"
-            })),
-        )
-            .into_response());
+        return Err(Box::new(
+            (
+                StatusCode::FORBIDDEN,
+                Json(json!({
+                    "error": "bridge_owner_required",
+                    "message": "Local computer bridge control requires an owner or full-scope paired device"
+                })),
+            )
+                .into_response(),
+        ));
     }
     Ok(match principal {
         Principal::Administrator => "administrator".to_owned(),
         Principal::Device { device_id, .. } => device_id.clone(),
-        Principal::Tools => return Err(StatusCode::FORBIDDEN.into_response()),
+        Principal::Tools => return Err(Box::new(StatusCode::FORBIDDEN.into_response())),
     })
 }
 
@@ -298,7 +300,7 @@ async fn status_handler(
     Extension(principal): Extension<Principal>,
 ) -> Response {
     if let Err(resp) = require_bridge_owner(&app, &principal) {
-        return resp;
+        return *resp;
     }
     Json(app.local_bridge.status()).into_response()
 }
@@ -311,7 +313,7 @@ async fn register_handler(
 ) -> Response {
     let device_id = match require_bridge_owner(&app, &principal) {
         Ok(id) => id,
-        Err(resp) => return resp,
+        Err(resp) => return *resp,
     };
     let e2e_encrypted = via_tunnel.is_some();
     if app.e2e_identity.is_some() && !e2e_encrypted {
@@ -342,7 +344,7 @@ async fn disconnect_handler(
     Extension(principal): Extension<Principal>,
 ) -> Response {
     if let Err(resp) = require_bridge_owner(&app, &principal) {
-        return resp;
+        return *resp;
     }
     Json(app.local_bridge.disconnect()).into_response()
 }
@@ -421,7 +423,7 @@ async fn stream_handler(
     socket: Socket,
 ) -> Response {
     if let Err(resp) = require_bridge_owner(&app, &principal) {
-        return resp;
+        return *resp;
     }
     let rx = match app.local_bridge.attach_receiver(&query.bridge_id) {
         Ok(rx) => rx,
