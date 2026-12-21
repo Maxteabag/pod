@@ -217,7 +217,7 @@ export component AppWindow inherits Window {
     property <bool> prism-still: LiquidPrism.enabled && ChatLook.reduced-motion;
     changed prism-still => { if (self.prism-still) { LiquidPrism.settle(); } }
     out property <bool> prism-running: LiquidPrism.enabled && !root.prism-still && ChatLook.window-shown
-        && root.surface == "chats" && !PlaybackBridge.fullscreen;
+        && (root.surface == "chats" || root.surface == "updates") && !PlaybackBridge.fullscreen;
     property <duration> prism-tick: LiquidPrism.gpu && root.prism-running ? animation-tick() : 0ms;
     changed prism-tick => { if (LiquidPrism.gpu && root.prism-running) { LiquidPrism.advance(); } }
     Timer {
@@ -647,6 +647,7 @@ export component AppWindow inherits Window {
                                 UpdatesBridge.snooze-decision(session, artifact, decision, revision, seconds);
                             }
                             jobs: UpdatesBridge.jobs;
+                            active-jobs: UpdatesBridge.active-jobs;
                             artifacts: UpdatesBridge.artifacts;
                             selected-artifact <=> UpdatesBridge.selected-artifact;
                             loading: UpdatesBridge.loading;

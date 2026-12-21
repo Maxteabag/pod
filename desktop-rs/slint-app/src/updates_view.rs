@@ -153,6 +153,7 @@ pub fn clear_if_hidden(window: &AppWindow) {
     ARMED_DELETE.with_borrow_mut(|armed| *armed = None);
     let bridge = window.global::<UpdatesBridge>();
     bridge.set_selected_artifact(-1);
+    bridge.set_active_jobs(0);
     crate::model_sync::clear_model_rc(&bridge.get_stories(), |m| bridge.set_stories(m));
     crate::model_sync::clear_model_rc(&bridge.get_attention(), |m| bridge.set_attention(m));
     crate::model_sync::clear_model_rc(&bridge.get_snoozed(), |m| bridge.set_snoozed(m));
@@ -242,6 +243,10 @@ pub fn show(app: &App, window: &AppWindow) {
         bridge.set_attention(m)
     });
     crate::model_sync::sync_model_rc(&bridge.get_snoozed(), snoozed, |m| bridge.set_snoozed(m));
+    let active_jobs = jobs.iter().filter(|job| job.active).count() as i32;
+    if bridge.get_active_jobs() != active_jobs {
+        bridge.set_active_jobs(active_jobs);
+    }
     crate::model_sync::sync_model_rc(&bridge.get_jobs(), jobs, |m| bridge.set_jobs(m));
     // Live updates can reorder one Host's rows while a key is being pressed.
     let selected = bridge.get_selected_artifact();
