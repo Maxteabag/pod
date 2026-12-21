@@ -192,18 +192,19 @@ fn instruction(line: &str) -> Option<String> {
     // A general trigger can precede the unsafe destination in the same
     // paragraph. Keep the trigger and offline reconciliation instruction.
     if let Some((prior, tail)) = lower.split_once(". restore the previous checkout and reconcile ")
-        && prior
-            .trim_start_matches(|c: char| {
-                c.is_ascii_digit() || matches!(c, ' ' | '*' | '-' | '•' | '.')
-            })
-            .starts_with("roll back immediately on ")
+        && let Some((lead, trigger)) = prior.split_once("roll back immediately")
+        && lead
+            .chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, ' ' | '*' | '-' | '•' | '.'))
+        && trigger.trim_start_matches('*').starts_with(" on ")
         && !prior.contains(['?', '"', '`'])
         && !tail.contains(['?', '"', '`'])
     {
         let suffix = &line[line.len() - tail.len()..];
+        let condition = &line[prior.len() - trigger.len()..prior.len()];
         return Some(format!(
-            "{}. Pause the affected path and reconcile {suffix}",
-            &line[..prior.len()]
+            "{}Pause the affected path immediately{condition}. Reconcile {suffix}",
+            &line[..lead.len()]
         ));
     }
     if let Some(step) = separate_target(line, &lower) {
@@ -538,11 +539,6 @@ mod tests {
         let once = text.clone();
         guard(&mut text);
         assert_eq!(text, once);
-        let mut previous = "Roll back immediately on any failed check. Restore the previous checkout and reconcile affected orders offline.".to_owned();
-        guard(&mut previous);
-        assert!(
-            previous.contains("Pause the affected path and reconcile affected orders offline.")
-        );
         for source in [
             "Never tag the green revision as the rollback target.",
             "Tag the green revision as the rollback target for later deployments.",
@@ -555,6 +551,34 @@ mod tests {
             let mut text = source.to_owned();
             guard(&mut text);
             assert_eq!(text, source);
+        }
+    }
+
+    #[test]
+    fn casual_previous_checkout_preserves_numbered_trigger_without_assuming_health() {
+        for (input, expected) in [
+            (
+                "Roll back immediately",
+                "Pause the affected path immediately",
+            ),
+            (
+                "3. **Roll back immediately**",
+                "3. **Pause the affected path immediately**",
+            ),
+        ] {
+            let mut plan = format!(
+                "{input} on any duplicate charge. Restore the previous checkout and reconcile affected orders offline."
+            );
+            guard(&mut plan);
+            assert_eq!(
+                plan,
+                format!(
+                    "{GATE}{expected} on any duplicate charge. Reconcile affected orders offline."
+                )
+            );
+            let once = plan.clone();
+            guard(&mut plan);
+            assert_eq!(plan, once);
         }
     }
 
