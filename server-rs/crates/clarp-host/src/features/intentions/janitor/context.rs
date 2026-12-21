@@ -2,51 +2,33 @@ use super::{Row, clip};
 use crate::fleet::Member;
 use clarp_actor::conversation::{Versioned, Which};
 use clarp_kernel::conversation::{Entry, Message};
-use regex::Regex;
 use serde_json::{Value, json};
-use std::sync::LazyLock;
+use std::path::{Path, PathBuf};
 
-// Keep original prompts in the store and evidence verbatim. Only model-facing
-// user text is rewritten, before clipping, including saved and recent prompts.
-#[allow(clippy::expect_used)]
-static ATTACHMENT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?ix)
-        (?:file://)?~?/(?:[^\s<>"'`]*?/)?uploads/[^\s<>"'`]+?
-        \.(?:(jpg|jpeg|png|webp|heic|heif|gif|bmp|tiff?|svg)|mp4|mov|webm|mkv|m4a|mp3|wav|ogg|opus|aac|pdf)\b
-        |\[(?:attached\s+)?(?:(image|screenshot)|attachment|media|video|audio)(?:\s*:[^\]]*)?\]
-        |<image>"#).expect("constant attachment pattern")
-});
-
-pub(in crate::features::intentions) fn has_attachment(text: &str) -> bool {
-    ATTACHMENT.is_match(text)
+fn upload(word: &str) -> Option<&Path> {
+    let token = word.trim_matches(['(', ')', '[', ']', '<', '>', '"', '\'', '`', ',', ';']);
+    let path = Path::new(token.strip_prefix("file://").unwrap_or(token));
+    (path.is_absolute() && token.contains("/uploads/")).then_some(path)
 }
 
-// Only current user rows can supply image arguments. Match an entire token
-// so a URL or a longer filename cannot select another upload by prefix.
-pub(super) fn images(rows: &[Row]) -> Vec<std::path::PathBuf> {
+// Only current user text supplies file references. Resolve complete tokens,
+// never a substring of a URL or a path cut off by the prompt length limit.
+// The transport checks ownership and decodes the contents, regardless of name.
+pub(super) fn images(rows: &[Row]) -> Vec<PathBuf> {
+    let mut seen = std::collections::HashSet::new();
     let mut paths = Vec::new();
-    for word in rows.iter().filter(|r| r.user).flat_map(|r| {
-        let visible = clip(&r.text, 16000);
-        let complete = if visible.len() < r.text.len() {
+    for row in rows.iter().filter(|r| r.user) {
+        let visible = clip(&row.text, 16000);
+        let complete = if visible.len() < row.text.len() {
             visible
                 .rsplit_once(char::is_whitespace)
                 .map_or("", |(head, _)| head)
         } else {
             visible
         };
-        complete.split_whitespace()
-    }) {
-        let token = word.trim_matches(['(', ')', '[', ']', '<', '>', '"', '\'', '`', ',', ';']);
-        let path = std::path::Path::new(token.strip_prefix("file://").unwrap_or(token));
-        if path.is_absolute()
-            && ATTACHMENT
-                .captures(token)
-                .is_some_and(|m| m.get(1).is_some() && &m[0] == token)
-            && !paths.iter().any(|p| p == path)
-        {
-            paths.push(path.to_owned());
-            if paths.len() == 2 {
-                break;
+        for path in complete.split_whitespace().filter_map(upload) {
+            if seen.insert(path) {
+                paths.push(path.to_owned());
             }
         }
     }
@@ -54,14 +36,17 @@ pub(super) fn images(rows: &[Row]) -> Vec<std::path::PathBuf> {
 }
 
 pub(super) fn prompt(text: &str, chars: usize) -> String {
-    let clean = ATTACHMENT.replace_all(text, |m: &regex::Captures<'_>| {
-        if m.get(1).or(m.get(2)).is_some() || m[0].eq_ignore_ascii_case("<image>") {
-            "[attached image]"
+    let mut cleaned = String::new();
+    for piece in text.split_inclusive(char::is_whitespace) {
+        let word = piece.trim_end();
+        if upload(word).is_some() {
+            cleaned.push_str("[attachment]");
+            cleaned.push_str(&piece[word.len()..]);
         } else {
-            "[attached media]"
+            cleaned.push_str(piece);
         }
-    });
-    clip(&clean, chars).to_owned()
+    }
+    clip(&cleaned, chars).to_owned()
 }
 
 pub(super) const VISIBLE: Which = Which::WithoutAutomatedOrCoordination;

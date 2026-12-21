@@ -55,6 +55,15 @@ pub(super) async fn evaluate_with_images(
     if chat.bound() {
         return Err(Failure::Skipped("private_provider_binding"));
     }
+    let root = app.config.data_dir.join("uploads");
+    let session = chat.session.clone();
+    let images = if janitor == ("intentions", "capture") {
+        images
+    } else {
+        Vec::new()
+    };
+    // Resolve the provider and residency before touching any uploads.
+    let content = || vision::content(input, &root, &session, &images);
     if super::package_control::managed(app) {
         let gateway = app.org.gateway(&app.config.gateway);
         let classification = app.org.bundle().map(|b| b.effective_classification);
@@ -101,7 +110,7 @@ pub(super) async fn evaluate_with_images(
             profile.id.clone(),
             Some((tier, ceiling)),
             cfg,
-            input,
+            content().await,
         )
         .await;
     }
@@ -124,7 +133,7 @@ pub(super) async fn evaluate_with_images(
         } else {
             cfg.model.clone()
         };
-        return post(janitor, url, None, model, None, cfg, input).await;
+        return post(janitor, url, None, model, None, cfg, content().await).await;
     }
     let restricted_profile = chat.backend == clarp_backend::gateway::ID
         && app
@@ -152,11 +161,9 @@ pub(super) async fn evaluate_with_images(
         } else {
             cfg.model.clone()
         };
-        return post(janitor, url, Some(key), model, None, cfg, input).await;
+        return post(janitor, url, Some(key), model, None, cfg, content().await).await;
     }
-    let images = if janitor == ("intentions", "capture") && !images.is_empty() {
-        let root = app.config.data_dir.join("uploads");
-        let session = chat.session.clone();
+    let images = if !images.is_empty() {
         tokio::task::spawn_blocking(move || vision::prepare(&root, &session, images))
             .await
             .unwrap_or_default()
@@ -185,12 +192,13 @@ async fn post(
     model: String,
     residency: Option<(Tier, Tier)>,
     cfg: &JanitorConfig,
-    input: &Value,
+    content: Value,
 ) -> Answer {
-    let body = json!({
+    let mut body = json!({
         "model":model, "stream":false, "response_format":{"type":"json_object"},
-        "messages":[{"role":"system","content":cfg.prompt},{"role":"user","content":input.to_string()}],
+        "messages":[{"role":"system","content":cfg.prompt},{"role":"user"}],
     });
+    body["messages"][1]["content"] = content;
     tokio::task::spawn_blocking(move || {
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .proxy(None)
@@ -586,7 +594,7 @@ EVENTS
         let root = fixture.join("uploads");
         let paths = vision::tests::fixture_images(&root);
         let images = vision::prepare(&root, "oak", paths);
-        assert_eq!(images.len(), 2);
+        assert_eq!(images.len(), 4);
         assert_eq!(
             subscription(&app, &cfg, &input, &images).await,
             Ok((json!({"action":"ignore"}), Some(21)))
@@ -594,7 +602,7 @@ EVENTS
         let args = fs::read_to_string(home.join("args")).unwrap();
         let args = args.lines().collect::<Vec<_>>();
         assert_eq!(args.last(), Some(&"-"));
-        assert_eq!(args.iter().filter(|a| **a == "--image").count(), 2);
+        assert_eq!(args.iter().filter(|a| **a == "--image").count(), 4);
         for image in &images {
             assert!(
                 args.windows(2)
