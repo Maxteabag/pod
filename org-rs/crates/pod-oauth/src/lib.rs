@@ -38,13 +38,20 @@ use store::audit;
 pub use store::offboard;
 use tokio::sync::Mutex as AsyncMutex;
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UpstreamDetail {
+    pub http_status: Option<u16>,
+    pub rpc_code: Option<i64>,
+    pub reason: Option<String>,
+}
+
 #[derive(Debug)]
 pub enum Error {
     Invalid,
     Forbidden,
     Missing,
     Reconnect,
-    Upstream,
+    Upstream(UpstreamDetail),
     Issuer,
     Registration,
     InsufficientScope,
@@ -52,6 +59,94 @@ pub enum Error {
     Conflict,
     Unauthorized,
 }
+impl Error {
+    pub(crate) fn upstream() -> Self {
+        Self::Upstream(UpstreamDetail::default())
+    }
+
+    pub(crate) fn upstream_reason(reason: impl Into<String>) -> Self {
+        Self::Upstream(UpstreamDetail {
+            http_status: None,
+            rpc_code: None,
+            reason: sanitize_reason(&reason.into(), None),
+        })
+    }
+
+    pub(crate) fn upstream_detail(
+        http_status: Option<u16>,
+        rpc_code: Option<i64>,
+        reason: Option<String>,
+    ) -> Self {
+        Self::Upstream(UpstreamDetail {
+            http_status,
+            rpc_code,
+            reason,
+        })
+    }
+
+    pub(crate) fn audit_detail(&self) -> Option<String> {
+        match self {
+            Self::Upstream(detail) => {
+                let mut obj = serde_json::Map::new();
+                obj.insert("error".into(), json!("connector_upstream_failed"));
+                if let Some(status) = detail.http_status {
+                    obj.insert("upstream_status".into(), json!(status));
+                }
+                if let Some(code) = detail.rpc_code {
+                    obj.insert("rpc_code".into(), json!(code));
+                }
+                if let Some(reason) = &detail.reason {
+                    obj.insert("detail".into(), json!(reason));
+                }
+                serde_json::to_string(&Value::Object(obj)).ok()
+            }
+            Self::Reconnect => Some(r#"{"error":"connector_login_required"}"#.into()),
+            Self::InsufficientScope => Some(r#"{"error":"connector_insufficient_scope"}"#.into()),
+            _ => None,
+        }
+    }
+}
+
+pub(crate) fn sanitize_reason(raw: &str, grant: Option<&Grant>) -> Option<String> {
+    let redacted = match grant {
+        Some(g) => g.redact(raw),
+        None => raw.to_owned(),
+    };
+    let mut clean = String::with_capacity(redacted.len().min(204));
+    let mut prev_space = true;
+    for ch in redacted.chars() {
+        let mapped = if ch.is_control() || ch.is_whitespace() {
+            ' '
+        } else {
+            ch
+        };
+        if mapped == ' ' {
+            if !prev_space {
+                clean.push(' ');
+                prev_space = true;
+            }
+        } else {
+            clean.push(mapped);
+            prev_space = false;
+        }
+    }
+    let trimmed = clean.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if grant.is_some_and(|g| g.contains_secret(trimmed)) {
+        return Some("[redacted]".into());
+    }
+    const MAX_LEN: usize = 200;
+    if trimmed.chars().count() <= MAX_LEN {
+        Some(trimmed.to_owned())
+    } else {
+        let mut out: String = trimmed.chars().take(MAX_LEN).collect();
+        out.push_str("...");
+        Some(out)
+    }
+}
+
 pub type Result<T> = std::result::Result<T, Error>;
 impl From<rusqlite::Error> for Error {
     fn from(_: rusqlite::Error) -> Self {
@@ -69,19 +164,47 @@ impl From<serde_json::Error> for Error {
     }
 }
 impl From<reqwest::Error> for Error {
-    fn from(_: reqwest::Error) -> Self {
-        Self::Upstream
+    fn from(err: reqwest::Error) -> Self {
+        let status = err.status().map(|s| s.as_u16());
+        let reason = if err.is_timeout() {
+            Some("upstream request timed out".to_string())
+        } else if err.is_connect() {
+            Some("upstream connection failed".to_string())
+        } else if err.is_decode() || err.is_body() {
+            Some("upstream response body error".to_string())
+        } else {
+            None
+        };
+        Self::Upstream(UpstreamDetail {
+            http_status: status,
+            rpc_code: None,
+            reason,
+        })
     }
 }
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
+        if let Self::Upstream(detail) = self {
+            let mut body = serde_json::Map::new();
+            body.insert("error".into(), json!("connector_upstream_failed"));
+            if let Some(status) = detail.http_status {
+                body.insert("upstream_status".into(), json!(status));
+            }
+            if let Some(rpc_code) = detail.rpc_code {
+                body.insert("rpc_code".into(), json!(rpc_code));
+            }
+            if let Some(reason) = detail.reason.filter(|s| !s.is_empty()) {
+                body.insert("detail".into(), json!(reason));
+            }
+            return (StatusCode::BAD_GATEWAY, Json(Value::Object(body))).into_response();
+        }
         let (status, code) = match self {
             Self::Invalid => (StatusCode::BAD_REQUEST, "invalid_connector_request"),
             Self::Forbidden => (StatusCode::FORBIDDEN, "connector_forbidden"),
             Self::Unauthorized => (StatusCode::UNAUTHORIZED, "authentication_required"),
             Self::Missing => (StatusCode::NOT_FOUND, "connector_missing"),
             Self::Reconnect => (StatusCode::FORBIDDEN, "connector_login_required"),
-            Self::Upstream => (StatusCode::BAD_GATEWAY, "connector_upstream_failed"),
+            Self::Upstream(_) => unreachable!(),
             Self::Issuer => (StatusCode::CONFLICT, "connector_issuer_mismatch"),
             Self::InsufficientScope => (StatusCode::FORBIDDEN, "connector_insufficient_scope"),
             Self::Registration => (

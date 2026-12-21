@@ -49,7 +49,10 @@ impl Fleet {
             Amend::ArchiveBy(_, by) => Some(by.said()),
             _ => None,
         };
-        let edits_mcp = matches!(change, Amend::McpServers(_));
+        let edits_mcp = matches!(
+            change,
+            Amend::McpServers(_) | Amend::ClaudeAllowUserMcp(_)
+        );
         match change {
             Amend::Mute(muted, owner) => {
                 if owner.is_some_and(|id| id != record.agent_id) {
@@ -121,6 +124,7 @@ impl Fleet {
                 record.effort = effort;
             }
             Amend::McpServers(names) => record.mcp_servers = Some(names),
+            Amend::ClaudeAllowUserMcp(allow) => record.claude_allow_user_mcp = allow,
             Amend::Provider {
                 codex_home,
                 codex_provider,

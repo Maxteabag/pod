@@ -295,3 +295,414 @@ fn concurrent_startups_share_one_key_and_sealed_probe() -> Result<()> {
     std::fs::remove_dir_all(&dir)?;
     Ok(())
 }
+
+#[test]
+fn resource_matches_accepts_origin_prefix_and_rejects_unrelated_paths_or_hosts() {
+    let endpoint = url::Url::parse("https://mcp.exa.ai/mcp").unwrap();
+    for ok in [
+        "https://mcp.exa.ai/mcp",
+        "https://mcp.exa.ai/mcp/",
+        "https://mcp.exa.ai",
+        "https://mcp.exa.ai/",
+    ] {
+        let adv = url::Url::parse(ok).unwrap();
+        assert!(
+            oauth::resource_matches(&adv, &endpoint),
+            "expected match for {ok}"
+        );
+    }
+    let nested = url::Url::parse("https://mcp.exa.ai/v1/mcp").unwrap();
+    assert!(oauth::resource_matches(
+        &url::Url::parse("https://mcp.exa.ai/v1").unwrap(),
+        &nested
+    ));
+    for bad in [
+        "https://evil.example/mcp",
+        "http://mcp.exa.ai/mcp",
+        "https://mcp.exa.ai:8443/mcp",
+        "https://mcp.exa.ai/mc",
+        "https://mcp.exa.ai/other",
+        "https://mcp.exa.ai/mcp/sub",
+        "https://mcp.exa.ai?x=1",
+    ] {
+        let adv = url::Url::parse(bad).unwrap();
+        assert!(
+            !oauth::resource_matches(&adv, &endpoint),
+            "expected reject for {bad}"
+        );
+    }
+}
+
+async fn spawn_mock_server(app: axum::Router) -> (String, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    (format!("http://{addr}"), handle)
+}
+
+#[tokio::test]
+async fn exa_protocol_fallback_sse_and_root_resource_indicator_work_end_to_end() -> Result<()> {
+    use axum::{
+        body::Bytes,
+        extract::State,
+        http::{HeaderMap, StatusCode},
+        response::IntoResponse,
+        routing::{get, post},
+        Router,
+    };
+
+    type RecordedCalls = Arc<Mutex<Vec<(String, Option<String>)>>>;
+
+    #[derive(Clone, Default)]
+    struct MockState {
+        token_resources: Arc<Mutex<Vec<String>>>,
+        mcp_calls: RecordedCalls,
+    }
+
+    let state = MockState::default();
+    let base_holder = Arc::new(Mutex::new(String::new()));
+    let base_for_prm = Arc::clone(&base_holder);
+    let base_for_as = Arc::clone(&base_holder);
+
+    let router = Router::new()
+        .route(
+            "/.well-known/oauth-protected-resource",
+            get(move || {
+                let base = base_for_prm.lock().unwrap().clone();
+                async move {
+                    Json(json!({
+                        "resource": base,
+                        "authorization_servers": [base],
+                        "scopes_supported": ["read"]
+                    }))
+                }
+            }),
+        )
+        .route(
+            "/.well-known/oauth-authorization-server",
+            get(move || {
+                let base = base_for_as.lock().unwrap().clone();
+                async move {
+                    Json(json!({
+                        "issuer": base,
+                        "authorization_endpoint": format!("{base}/authorize"),
+                        "token_endpoint": format!("{base}/token"),
+                        "code_challenge_methods_supported": ["S256"]
+                    }))
+                }
+            }),
+        )
+        .route(
+            "/token",
+            post(|State(st): State<MockState>, body: Bytes| async move {
+                let text = String::from_utf8_lossy(&body);
+                for pair in text.split('&') {
+                    if let Some((k, v)) = pair.split_once('=') {
+                        if k == "resource" {
+                            let decoded = url::form_urlencoded::parse(format!("r={v}").as_bytes())
+                                .next()
+                                .map(|(_, val)| val.into_owned())
+                                .unwrap_or_default();
+                            st.token_resources.lock().unwrap().push(decoded);
+                        }
+                    }
+                }
+                Json(json!({
+                    "token_type": "Bearer",
+                    "access_token": "tok-exa-secret-12345",
+                    "expires_in": 3600,
+                    "scope": "read"
+                }))
+            }),
+        )
+        .route(
+            "/mcp",
+            post(
+                |State(st): State<MockState>, headers: HeaderMap, body: Bytes| async move {
+                    let v: Value = serde_json::from_slice(&body).unwrap_or_default();
+                    let method = v["method"].as_str().unwrap_or_default().to_owned();
+                    let proto = headers
+                        .get("MCP-Protocol-Version")
+                        .and_then(|h| h.to_str().ok())
+                        .map(str::to_owned);
+                    st.mcp_calls
+                        .lock()
+                        .unwrap()
+                        .push((method.clone(), proto.clone()));
+                    if headers.get("authorization").is_none() {
+                        return (StatusCode::UNAUTHORIZED, Json(json!({"error":"unauthorized"})))
+                            .into_response();
+                    }
+                    // Simulate Exa's exact 400 -32000 response to the 2026-07-28 probe.
+                    if method == "tools/list" && proto.as_deref() == Some(mcp::MODERN) {
+                        return (
+                            StatusCode::BAD_REQUEST,
+                            Json(json!({
+                                "jsonrpc": "2.0",
+                                "error": {
+                                    "code": -32000,
+                                    "message": "Bad Request: Unsupported protocol version: 2026-07-28 (supported versions: 2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05, 2024-10-07)"
+                                },
+                                "id": null
+                            })),
+                        )
+                            .into_response();
+                    }
+                    if method == "initialize" {
+                        let req_ver = v["params"]["protocolVersion"]
+                            .as_str()
+                            .unwrap_or("2025-11-25");
+                        let sse = format!(
+                            "event: message\ndata: {}\n\n",
+                            json!({
+                                "jsonrpc": "2.0",
+                                "id": v["id"],
+                                "result": {
+                                    "protocolVersion": req_ver,
+                                    "capabilities": {"tools": {}},
+                                    "serverInfo": {"name": "exa-mock", "version": "2"}
+                                }
+                            })
+                        );
+                        return (
+                            StatusCode::OK,
+                            [
+                                ("content-type", "text/event-stream; charset=utf-8"),
+                                ("mcp-session-id", "sess-exa-1"),
+                            ],
+                            sse,
+                        )
+                            .into_response();
+                    }
+                    if method == "notifications/initialized" {
+                        return (StatusCode::ACCEPTED, "").into_response();
+                    }
+                    if method == "tools/list" {
+                        assert_eq!(proto.as_deref(), Some("2025-11-25"));
+                        assert_eq!(
+                            headers.get("mcp-session-id").and_then(|h| h.to_str().ok()),
+                            Some("sess-exa-1")
+                        );
+                        let sse = format!(
+                            "event: message\ndata: {}\n\n",
+                            json!({
+                                "jsonrpc": "2.0",
+                                "id": v["id"],
+                                "result": {
+                                    "tools": [
+                                        {"name": "web_search_exa", "description": "Search the web"}
+                                    ]
+                                }
+                            })
+                        );
+                        return (
+                            StatusCode::OK,
+                            [("content-type", "text/event-stream")],
+                            sse,
+                        )
+                            .into_response();
+                    }
+                    if method == "tools/call" {
+                        let sse = format!(
+                            "event: message\ndata: {}\n\n",
+                            json!({
+                                "jsonrpc": "2.0",
+                                "id": v["id"],
+                                "result": {
+                                    "content": [{"type": "text", "text": "search results ok"}]
+                                }
+                            })
+                        );
+                        return (
+                            StatusCode::OK,
+                            [("content-type", "text/event-stream")],
+                            sse,
+                        )
+                            .into_response();
+                    }
+                    (StatusCode::NOT_FOUND, "").into_response()
+                },
+            ),
+        )
+        .with_state(state.clone());
+
+    let (base, handle) = spawn_mock_server(router).await;
+    *base_holder.lock().unwrap() = base.clone();
+
+    let broker = Broker::new(
+        Arc::new(Mutex::new(Connection::open_in_memory()?)),
+        None,
+        true,
+    )?;
+    let admin = Actor("alice", true);
+    broker.catalog(
+        &admin,
+        "PUT",
+        "exa",
+        "",
+        json!({
+            "id": "exa",
+            "url": format!("{base}/mcp"),
+            "client_id": "pub-client",
+            "read_only_tools": ["web_search_exa"],
+            "require_approval_for_writes": true
+        }),
+    )?;
+
+    // Begin OAuth connect: PRM advertises root `base` while endpoint is `{base}/mcp`.
+    let started = broker
+        .dispatch(
+            &admin,
+            "POST",
+            "exa/connect",
+            serde_json::to_vec(&json!({"redirect_uri": "pod://connector-callback"}))?.as_slice(),
+        )
+        .await?;
+    let auth_url = url::Url::parse(started["authorization_url"].as_str().unwrap()).unwrap();
+    let auth_resource = auth_url
+        .query_pairs()
+        .find(|(k, _)| k == "resource")
+        .map(|(_, v)| v.into_owned());
+    assert_eq!(auth_resource.as_deref(), Some(base.as_str()));
+
+    let state_token = started["state"].as_str().unwrap().to_owned();
+    broker
+        .dispatch(
+            &admin,
+            "POST",
+            "exa/callback",
+            serde_json::to_vec(&json!({"state": state_token, "code": "abc"}))?.as_slice(),
+        )
+        .await?;
+    assert_eq!(
+        state.token_resources.lock().unwrap().as_slice(),
+        std::slice::from_ref(&base)
+    );
+
+    // Discover tools: probe 2026-07-28 -> 400 -32000 -> fallback to 2025-11-25 initialize -> SSE tools/list.
+    let tools = broker.dispatch(&admin, "POST", "exa/tools", b"{}").await?;
+    assert_eq!(tools["tools"][0]["name"], "web_search_exa");
+
+    // Call read-only tool over SSE.
+    let called = broker
+        .dispatch(
+            &admin,
+            "POST",
+            "exa/call",
+            serde_json::to_vec(&json!({
+                "name": "web_search_exa",
+                "arguments": {"query": "rust"},
+                "session": "s1"
+            }))?
+            .as_slice(),
+        )
+        .await?;
+    assert_eq!(called["content"][0]["text"], "search results ok");
+
+    handle.abort();
+    Ok(())
+}
+
+#[tokio::test]
+async fn failed_connector_calls_audit_safely_and_redact_secrets_from_502_and_audit() -> Result<()> {
+    use axum::{
+        body::Bytes,
+        http::{HeaderMap, StatusCode},
+        response::IntoResponse,
+        routing::post,
+        Router,
+    };
+
+    const SECRET: &str = "tok-super-secret-bearer-999";
+
+    let router = Router::new().route(
+        "/mcp",
+        post(|_headers: HeaderMap, body: Bytes| async move {
+            let v: Value = serde_json::from_slice(&body).unwrap_or_default();
+            let method = v["method"].as_str().unwrap_or_default();
+            if method == "tools/list" {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({
+                        "jsonrpc": "2.0",
+                        "error": {
+                            "code": -32000,
+                            "message": format!("Unsupported version for token {SECRET}"),
+                            "data": {"supported": ["2024-10-07"]}
+                        },
+                        "id": null
+                    })),
+                )
+                    .into_response();
+            }
+            (StatusCode::INTERNAL_SERVER_ERROR, "").into_response()
+        }),
+    );
+
+    let (base, handle) = spawn_mock_server(router).await;
+    let broker = Broker::new(
+        Arc::new(Mutex::new(Connection::open_in_memory()?)),
+        None,
+        true,
+    )?;
+    let admin = Actor("alice", true);
+    broker.catalog(
+        &admin,
+        "PUT",
+        "broken",
+        "",
+        json!({"id": "broken", "url": format!("{base}/mcp")}),
+    )?;
+
+    // Seed a valid grant with SECRET.
+    let grant: oauth::Grant = serde_json::from_value(json!({
+        "access": SECRET,
+        "refresh": "refresh-secret-777",
+        "expires": now() + 3600,
+        "scopes": ["read"],
+        "client": "pub",
+        "token": format!("{base}/token"),
+        "revoke": null,
+        "resource": format!("{base}/mcp"),
+        "issuer": base
+    }))?;
+    let sealed = broker.key.seal("alice", "broken", "grant", &grant)?;
+    broker.write(|db| {
+        db.execute(
+            "INSERT INTO connector_grants(who,id,secret,login) VALUES('alice','broken',?,'login1')",
+            [&sealed],
+        )?;
+        Ok(())
+    })?;
+
+    let response = broker.respond(&admin, "POST", "broken/tools", b"{}").await;
+    assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+    let raw_body = axum::body::to_bytes(response.into_body(), 65536)
+        .await
+        .unwrap();
+    let json_body: Value = serde_json::from_slice(&raw_body).unwrap();
+    assert_eq!(json_body["error"], "connector_upstream_failed");
+    assert_eq!(json_body["upstream_status"], 400);
+    assert_eq!(json_body["rpc_code"], -32000);
+    let detail_str = json_body["detail"].as_str().unwrap();
+    assert!(detail_str.contains("Unsupported version"));
+    assert!(detail_str.contains("[redacted]"));
+    assert!(!detail_str.contains(SECRET));
+
+    let audit = broker.dispatch(&admin, "GET", "broken/audit", b"").await?;
+    let events = audit["events"].as_array().unwrap();
+    let failed = events
+        .iter()
+        .find(|e| e["event"] == "tools_failed")
+        .expect("tools_failed audit event recorded");
+    assert_eq!(failed["detail"]["upstream_status"], 400);
+    assert_eq!(failed["detail"]["rpc_code"], -32000);
+    let audit_text = serde_json::to_string(failed).unwrap();
+    assert!(!audit_text.contains(SECRET));
+    assert!(audit_text.contains("[redacted]"));
+
+    handle.abort();
+    Ok(())
+}

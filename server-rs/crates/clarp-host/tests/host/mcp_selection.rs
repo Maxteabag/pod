@@ -290,3 +290,74 @@ fn mcp_selection_is_kept_when_the_owner_turns_strict_scoping_off() {
         ("default".into(), None)
     );
 }
+
+#[test]
+fn claude_allow_user_mcp_in_config_toml_and_per_agent_override_and_status_api() {
+    let place = Place::new("claude-allow-user-mcp");
+    let claude = stand_in(&place);
+    let world = [("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap())];
+    let config_dir = place.root.join("cfg");
+    std::fs::create_dir_all(&config_dir).unwrap();
+    std::fs::write(
+        config_dir.join("config.toml"),
+        "claude_allow_user_mcp = true\n",
+    )
+    .unwrap();
+    std::fs::write(
+        place.root.join("home/.claude.json"),
+        r#"{"mcpServers":{"alpha":{"command":"/synthetic/alpha"}}}"#,
+    )
+    .unwrap();
+    let host = place.start_in(
+        "secret",
+        &["--config-dir", config_dir.to_str().unwrap()],
+        &world,
+    );
+    let made = make(&host, json!({ "name": "User MCP" }));
+    let session = made["session"].as_str().unwrap();
+
+    // Host opted in via config.toml: --strict-mcp-config is omitted and status API reports user_config.
+    assert_eq!(
+        turn(&host, &place, session, "user-mcp-default"),
+        ("default".into(), None)
+    );
+    let mcp_loaded = host.get(&format!("/mcp/loaded?session={session}"));
+    assert_eq!(mcp_loaded["mcp_mode"], "user_config");
+    let skills_loaded = host.get(&format!("/skills/loaded?session={session}"));
+    assert_eq!(skills_loaded["mcp_mode"], "user_config");
+    let snapshot = host.get("/agents/snapshot");
+    let row = snapshot["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["session"] == session)
+        .unwrap();
+    assert_eq!(row["mcp_mode"], "user_config");
+
+    // Per-agent override to strict re-enables --strict-mcp-config for this agent only.
+    let updated = host.post(
+        "/agent-mcp",
+        json!({"session": session, "claude_allow_user_mcp": false}),
+    );
+    assert_eq!(updated["mcp_mode"], "strict");
+    assert_eq!(updated["claude_allow_user_mcp"], false);
+    assert_eq!(
+        turn(&host, &place, session, "agent-strict-override"),
+        ("strict".into(), None)
+    );
+    assert_eq!(
+        host.get(&format!("/mcp/loaded?session={session}"))["mcp_mode"],
+        "strict"
+    );
+
+    // Clearing the per-agent override returns to inheriting Host config.toml (`user_config`).
+    let cleared = host.post(
+        "/agent-mcp",
+        json!({"session": session, "claude_allow_user_mcp": null}),
+    );
+    assert_eq!(cleared["mcp_mode"], "user_config");
+    assert_eq!(
+        turn(&host, &place, session, "agent-inherit-again"),
+        ("default".into(), None)
+    );
+}
