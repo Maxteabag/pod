@@ -456,9 +456,7 @@ impl Actor {
         if self.recorder.log().find(&message.id)?.is_some() {
             return Ok(Ok((false, Outputs::default())));
         }
-        let mut batch = self.recorder.batch();
-        batch.item(written(&Entry::Message(message.clone()), now_ms)?);
-        if let Some(trace) = message
+        let trace_item = if let Some(trace) = message
             .trace_id
             .as_deref()
             .filter(|trace| !trace.is_empty())
@@ -467,7 +465,14 @@ impl Actor {
             let owner = serde_json::to_vec(&trace_owner_of(message)).map_err(|error| {
                 ActorError::Corrupt(format!("a trace could not be written: {error}"))
             })?;
-            batch.item(NewItem::new(kind::TRACE, now_ms, owner).keyed(trace_key(trace)));
+            Some(NewItem::new(kind::TRACE, now_ms, owner).keyed(trace_key(trace)))
+        } else {
+            None
+        };
+        let mut batch = self.recorder.batch();
+        batch.item(written(&Entry::Message(message.clone()), now_ms)?);
+        if let Some(item) = trace_item {
+            batch.item(item);
         }
         batch.commit()?;
         self.unstored_changes = 0;
