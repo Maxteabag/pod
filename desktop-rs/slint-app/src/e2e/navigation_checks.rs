@@ -252,6 +252,7 @@ pub(super) fn select_text_check(out: String) {
         {"id": "s1", "role": "user", "text": "Show me the plan"},
         {"id": "s2", "role": "assistant", "text": "Step one, then step two."},
     ]});
+    let mut selected_frame = None;
     let stages: Vec<Stage> = vec![
         ("live", Box::new(move |app, _window, _| {
             if app.engine.borrow().connection_state() != "live" {
@@ -293,6 +294,19 @@ pub(super) fn select_text_check(out: String) {
         })),
         ("message", Box::new(move |_, window, elapsed| {
             if window.get_overlay() != "select-text" || elapsed < Duration::from_millis(200) {
+                return false;
+            }
+            // The dialog places the selection after its first layout. Wait
+            // for the native range and a subsequent paint before capturing.
+            if crate::platform::keyboard::focused_selected_text(window.window()).as_deref()
+                != Some("Step one, then step two.")
+            {
+                selected_frame = None;
+                return false;
+            }
+            let frame = headless::frames_drawn();
+            if *selected_frame.get_or_insert(frame) == frame {
+                headless::full_frame();
                 return false;
             }
             let body = window.global::<crate::DialogsBridge>().get_select_body().to_string();
