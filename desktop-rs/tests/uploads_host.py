@@ -4,15 +4,15 @@ from urllib.parse import urlparse
 import fake_host as host
 
 
-def upload(key, session, name, kind):
+def upload(key, session, name, kind, *, agent_name=None):
     stored = f"u-0123456789abcdef01234567-{name}"
-    return dict(id=key, session=session, agent_name=session.title(), filename=name,
+    return dict(id=key, session=session, agent_name=agent_name or session.title(), filename=name,
                 kind=kind, size_bytes=4, stored_name=stored, url=f"/uploads/{key}/content",
                 path=f"/srv/data/uploads/{session}/{stored}")
 
 
 files = [upload("a", "anna", "Interview.m4a", "audio"),
-         upload("b", "rachel", "Report.pdf", "document")]
+         upload("b", "rachel", "Report.pdf", "document", agent_name="Field Team")]
 
 
 class Uploads(host.Handler):

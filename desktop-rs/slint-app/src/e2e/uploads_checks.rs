@@ -1,10 +1,37 @@
-use super::{check, requests, run_stages, shot};
+use super::{Stage, check, media_capture, requests, run_stages};
 use crate::{
     UploadsBridge,
     control::registry::{DesktopCommand::*, DesktopCommandRegistry},
 };
 use serde_json::json;
 use slint::{ComponentHandle, Model};
+
+fn capture(out: &str, name: &'static str) -> Stage {
+    media_capture(
+        out,
+        "uploads",
+        name,
+        |w, elapsed| !w.global::<UploadsBridge>().get_busy() && elapsed >= std::time::Duration::from_millis(250),
+        move |w| {
+            let bridge = w.global::<UploadsBridge>();
+            if name == "uploads" {
+                for file in bridge.get_files().iter() {
+                    println!("uploads owner {} {:?}", file.key, file.detail.as_str());
+                }
+                for (index, label) in bridge.get_agents().iter().enumerate() {
+                    println!("uploads filter {index} {:?}", label.as_str());
+                }
+            }
+            if name == "uploads-empty" {
+                check(
+                    bridge.get_agent() == 2 && bridge.get_kind() == 1
+                        && bridge.get_files().row_count() == 0 && !bridge.get_status().is_empty(),
+                    "audio and the second agent have no matching files",
+                );
+            }
+        },
+    )
+}
 
 pub(super) fn run(out: String) {
     run_stages(vec![
@@ -21,21 +48,46 @@ pub(super) fn run(out: String) {
             }),
         ),
         (
-            "filter uploads",
-            Box::new(move |_, w, _| {
+            "uploads loaded",
+            Box::new(|_, w, _| {
                 let b = w.global::<UploadsBridge>();
                 if b.get_files().row_count() != 2 {
                     return false;
                 }
                 check(b.get_totals() == "2 files · 8 B", "file count and bytes");
-                shot(&out, "uploads");
+                true
+            }),
+        ),
+        capture(&out, "uploads"),
+        (
+            "search by filename",
+            Box::new(|_, w, _| {
+                let b = w.global::<UploadsBridge>();
                 let filter = || b.invoke_upload_action("filter".into(), "".into());
+                for query in ["FIELD TEAM", "rachel"] {
+                    b.set_query(query.into());
+                    filter();
+                    check(
+                        b.get_files().row_count() == 1
+                            && b.get_files().row_data(0).is_some_and(|row| row.key == "b"),
+                        &format!("search finds the document by {query}"),
+                    );
+                }
                 b.set_query("REPORT".into());
                 filter();
                 check(
                     b.get_files().row_count() == 1 && b.get_files().row_data(0).unwrap().key == "b",
                     "live search",
                 );
+                true
+            }),
+        ),
+        capture(&out, "uploads-search"),
+        (
+            "filter by type",
+            Box::new(|_, w, _| {
+                let b = w.global::<UploadsBridge>();
+                let filter = || b.invoke_upload_action("filter".into(), "".into());
                 b.set_query("".into());
                 b.set_kind(1);
                 filter();
@@ -43,9 +95,27 @@ pub(super) fn run(out: String) {
                     b.get_files().row_count() == 1 && b.get_files().row_data(0).unwrap().key == "a",
                     "audio filter",
                 );
+                true
+            }),
+        ),
+        capture(&out, "uploads-audio"),
+        (
+            "filter by contact",
+            Box::new(|_, w, _| {
+                let b = w.global::<UploadsBridge>();
+                let filter = || b.invoke_upload_action("filter".into(), "".into());
                 b.set_agent(2);
                 filter();
                 check(b.get_files().row_count() == 0, "agent intersection");
+                true
+            }),
+        ),
+        capture(&out, "uploads-empty"),
+        (
+            "open audio",
+            Box::new(|_, w, _| {
+                let b = w.global::<UploadsBridge>();
+                let filter = || b.invoke_upload_action("filter".into(), "".into());
                 b.set_agent(0);
                 b.set_kind(0);
                 filter();
@@ -90,6 +160,41 @@ pub(super) fn run(out: String) {
                     b.get_confirming() == "a" && requests("DELETE", "/uploads/a").is_empty(),
                     "confirmation required",
                 );
+                true
+            }),
+        ),
+        capture(&out, "uploads-confirm"),
+        (
+            "cancel removal",
+            Box::new(|_, w, _| {
+                let b = w.global::<UploadsBridge>();
+                b.invoke_upload_action("cancel".into(), "".into());
+                check(
+                    b.get_confirming().is_empty() && !b.get_busy()
+                        && b.get_files().row_count() == 2
+                        && requests("DELETE", "/uploads/a").is_empty(),
+                    "cancel keeps both uploads without a delete request",
+                );
+                true
+            }),
+        ),
+        (
+            "reopen removal",
+            Box::new(|_, w, _| {
+                let b = w.global::<UploadsBridge>();
+                if !b.get_confirming().is_empty() || b.get_busy() {
+                    return false;
+                }
+                b.invoke_upload_action("delete".into(), "a".into());
+                true
+            }),
+        ),
+        (
+            "submit the confirmed deletion",
+            Box::new(|_, w, _| {
+                let b = w.global::<UploadsBridge>();
+                check(b.get_confirming() == "a" && requests("DELETE", "/uploads/a").is_empty(),
+                    "the library waits for an explicit confirmation");
                 b.invoke_upload_action("confirm".into(), "a".into());
                 true
             }),
@@ -104,11 +209,16 @@ pub(super) fn run(out: String) {
                 check(
                     b.get_totals() == "1 file · 4 B"
                         && b.get_files().row_count() == 1
+                        && b.get_files().row_data(0).is_some_and(|row| row.key == "b")
+                        && b.get_agents().row_count() == 2
+                        && b.get_agents().row_data(1).is_some_and(|label| label.contains("rachel"))
+                        && b.get_confirming().is_empty()
                         && requests("DELETE", "/uploads/a").len() == 1,
                     "delete once and refresh",
                 );
                 true
             }),
         ),
+        capture(&out, "uploads-deleted"),
     ]);
 }

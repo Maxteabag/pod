@@ -62,12 +62,15 @@ class RecordingsHost(host.Handler):
                 self.server.audio = data
                 return self.reply(503, {"error": "offline"})
             assert key == self.server.key and data == self.server.audio
+            # A fixed March date exercises localized month names after retry.
             item = dict(id="rec_1", title="Dawn", filename="dawn.wav",
+                        recorded_at_ms=1773742920000,
                         duration_ms=1000, file_path="/recordings/dawn.wav",
                         notes="", tags=[])
         else:
             assert json.loads(data)["upload_id"] == self.server.upload["upload_id"]
             assert json.loads(data)["auto_transcribe"] is False
+            # Exercise a minimal listing with no timestamp or duration metadata.
             item = dict(id="rec_2", title="Long take")
         self.server.clips.append(item)
         return self.reply(201, item)
@@ -81,6 +84,7 @@ class RecordingsHost(host.Handler):
 
     def do_DELETE(self):
         assert self.authorized() and self.path == "/recordings/rec_1"
+        host.record({"method": "DELETE", "path": self.path})
         self.server.clips.pop(0)
         return self.reply(200, {"ok": True})
 
