@@ -1,6 +1,6 @@
 //! Chat-scoped debounce and serialized application of structured janitor actions.
 
-mod context;
+pub(super) mod context;
 mod evidence;
 pub(super) mod hygiene;
 use evidence::{concrete, supporting_reply};
@@ -30,6 +30,8 @@ pub(super) struct Row {
     pub text: String,
     pub at_ms: i64,
     pub user: bool,
+    #[serde(skip)]
+    pub is_note: bool,
 }
 
 impl Row {
@@ -42,6 +44,7 @@ impl Row {
             text: note.text.clone(),
             at_ms,
             user: false,
+            is_note: true,
         }
     }
 }
@@ -67,11 +70,15 @@ enum Action {
         state: State,
     },
     VerifyDone {
+        title: Option<String>,
+        summary: Option<String>,
         id: String,
         evidence: String,
         answer: Option<String>,
     },
     AnswerQuestion {
+        title: Option<String>,
+        summary: Option<String>,
         id: String,
         answer: String,
         evidence: String,
@@ -88,7 +95,13 @@ enum State {
     WaitingOnYou,
 }
 
-pub(super) async fn run_chat(app: App, agent: String, mut inbox: mpsc::UnboundedReceiver<Row>) {
+pub(super) enum Capture {
+    Single(Row),
+    // Delivered atomically, even with zero debounce or interleaved fork traffic.
+    Settled(Vec<Row>),
+}
+
+pub(super) async fn run_chat(app: App, agent: String, mut inbox: mpsc::UnboundedReceiver<Capture>) {
     while let Some(first) = inbox.recv().await {
         let Some((config, _)) = runtime_config(&app, "intentions", "capture") else {
             continue;
@@ -96,9 +109,29 @@ pub(super) async fn run_chat(app: App, agent: String, mut inbox: mpsc::Unbounded
         let mut rows = Vec::new();
         let quiet = Duration::from_secs(config.debounce_seconds);
         // Keep draining in arrival order, with no lock held while waiting for a model.
-        accept(&app, config.hook, &mut rows, first);
-        loop {
-            let next = if quiet.is_zero() || rows.is_empty() {
+        let mut next = Some(first);
+        while let Some(capture) = next {
+            match capture {
+                Capture::Single(row) => accept(&app, config.hook, &mut rows, row),
+                Capture::Settled(turn) => {
+                    for exchange in exchanges(&rows) {
+                        run_batch(&app, &agent, exchange).await;
+                    }
+                    rows.clear();
+                    // A deferred user trigger needs its reply as grounding too.
+                    let hook = match config.hook {
+                        Hook::OnUserMessage => Hook::OnMessageOrTurnSettled,
+                        hook => hook,
+                    };
+                    for row in turn {
+                        accept(&app, hook, &mut rows, row);
+                    }
+                    run_batch(&app, &agent, &rows).await;
+                    rows.clear();
+                    break;
+                }
+            }
+            next = if quiet.is_zero() || rows.is_empty() {
                 inbox.try_recv().ok()
             } else {
                 tokio::time::timeout(quiet, inbox.recv())
@@ -106,10 +139,6 @@ pub(super) async fn run_chat(app: App, agent: String, mut inbox: mpsc::Unbounded
                     .ok()
                     .flatten()
             };
-            let Some(row) = next else {
-                break;
-            };
-            accept(&app, config.hook, &mut rows, row);
         }
         for exchange in exchanges(&rows) {
             run_batch(&app, &agent, exchange).await;
@@ -133,7 +162,7 @@ fn accept(app: &App, hook: Hook, rows: &mut Vec<Row>, row: Row) {
     if !matches_hook {
         return;
     }
-    if row.user && is_trivial_prompt(&row.text) {
+    if row.user && !context::has_attachment(&row.text) && is_trivial_prompt(&row.text) {
         record(
             app,
             "intentions",
@@ -154,6 +183,19 @@ fn open(rec: &TrackedIntentionRecord, session: &str) -> bool {
             normalize_status(&rec.status),
             "closed" | "done" | "verified_done"
         )
+}
+
+fn open_item(r: &TrackedIntentionRecord) -> serde_json::Value {
+    let source = r
+        .prompt_entries
+        .iter()
+        .map(|p| &p.text)
+        .chain(&r.source_prompts)
+        .find(|text| !text.trim().is_empty());
+    json!({
+        "id":r.id,"kind":r.kind,"title":clip(&r.title, 240),"summary":clip(&r.summary, 1200),"state":r.status,
+        "source_prompt":source.map(|text| context::prompt(text, 1200)),
+    })
 }
 
 async fn run_batch(app: &App, agent: &str, rows: &[Row]) {
@@ -201,9 +243,7 @@ async fn run_batch(app: &App, agent: &str, rows: &[Row]) {
         );
         return;
     }
-    let open_items = before.iter().map(|r| json!({
-        "id":r.id,"kind":r.kind,"title":clip(&r.title, 240),"summary":clip(&r.summary, 1200),"state":r.status,
-    })).collect::<Vec<_>>();
+    let open_items = before.iter().map(open_item).collect::<Vec<_>>();
     let recent = context::recent(member, &rows[0]).await;
     let input = json!({
         "recent_context":recent,
@@ -212,13 +252,14 @@ async fn run_batch(app: &App, agent: &str, rows: &[Row]) {
         "open_intentions":open_items,
     });
     let start = Instant::now();
-    let evaluated = inference::evaluate(
+    let evaluated = inference::evaluate_with_images(
         app,
         ("intentions", "capture"),
         chat,
         &config,
         &policy,
         &input,
+        context::images(&rows),
     )
     .await;
     let latency = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -294,6 +335,19 @@ impl<T> Verdict<T> {
             Self::Single(action) => vec![action],
         }
     }
+}
+
+fn correct_subject(
+    request: &mut UpsertIntentionRequest,
+    title: Option<String>,
+    summary: Option<String>,
+) {
+    let clean = |value: String, limit| {
+        let text = value.trim();
+        (!text.is_empty()).then(|| clip(text, limit).to_owned())
+    };
+    request.title = title.and_then(|t| clean(t, 240));
+    request.summary = summary.and_then(|s| clean(s, 4000));
 }
 
 fn finish_task(request: &mut UpsertIntentionRequest, evidence: String) {
@@ -447,6 +501,8 @@ fn apply_action(
             (id, "updated")
         }
         Action::AnswerQuestion {
+            title,
+            summary,
             id,
             answer,
             evidence,
@@ -456,9 +512,12 @@ fn apply_action(
             {
                 return Ok(None);
             }
+            correct_subject(&mut request, title, summary);
             (id, "closed")
         }
         Action::VerifyDone {
+            title,
+            summary,
             id,
             evidence,
             answer,
@@ -474,10 +533,18 @@ fn apply_action(
             if !answer_question(&mut request, rows, value, &evidence, now) {
                 return Ok(None);
             }
+            correct_subject(&mut request, title, summary);
             (id, "closed")
         }
-        Action::VerifyDone { id, evidence, .. } if concrete(&evidence, rows) => {
+        Action::VerifyDone {
+            id,
+            evidence,
+            title,
+            summary,
+            ..
+        } if concrete(&evidence, rows) => {
             finish_task(&mut request, evidence);
+            correct_subject(&mut request, title, summary);
             (id, "closed")
         }
         Action::Cancel { id } if !prompts.is_empty() => {
@@ -604,7 +671,94 @@ mod tests {
             conversation: "chat".into(),
             text: text.into(),
             user,
+            is_note: false,
             at_ms: 1,
+        }
+    }
+
+    #[test]
+    fn image_candidates_come_only_from_current_user_tokens() {
+        let rows = [
+            row(false, "/uploads/oak/assistant.jpg"),
+            row(
+                true,
+                "https://example.org/uploads/oak/link.jpg /uploads/oak/a.png.txt [attached image]",
+            ),
+            row(
+                true,
+                "(/uploads/oak/a.png) /uploads/oak/a.png file:///uploads/oak/b.JPG /uploads/oak/c.gif",
+            ),
+        ];
+        assert_eq!(
+            context::images(&rows),
+            [
+                std::path::PathBuf::from("/uploads/oak/a.png"),
+                std::path::PathBuf::from("/uploads/oak/b.JPG")
+            ]
+        );
+    }
+
+    #[test]
+    fn upload_markers_preserve_the_question_and_leave_normal_paths_alone() {
+        for ext in ["jpg", "JPEG", "png", "webp", "heic", "heif", "gif"] {
+            let text = format!("Why? /home/p/data/uploads/chat/u-42.{ext}");
+            assert!(context::has_attachment(&text));
+            assert_eq!(
+                context::messages(&[row(true, &text)])[0]["text"],
+                "Why? [attached image]"
+            );
+        }
+        assert!(context::has_attachment("[attachment: photo.png]"));
+        assert!(context::has_attachment("[attached image]"));
+        assert_eq!(
+            context::prompt("Play /uploads/clip.mp4", 60),
+            "Play [attached media]"
+        );
+        assert!(!context::has_attachment("Change /src/icons/logo.png"));
+    }
+
+    #[test]
+    fn original_prompt_and_validated_answer_repair_a_stale_subject() {
+        let mut records = vec![];
+        let ask = row(true, "This model picker makes no sense? /uploads/u-1.jpg");
+        let create = serde_json::from_value(json!({
+            "action":"create","kind":"question","title":"Chatprofil", "summary":"iOS"
+        }))
+        .unwrap();
+        apply_action(
+            &mut records,
+            "a",
+            std::slice::from_ref(&ask),
+            &[],
+            create,
+            1,
+        )
+        .unwrap();
+        records[0].status = "active".into();
+        let expected = "This model picker makes no sense? [attached image]";
+        assert_eq!(open_item(&records[0])["source_prompt"], expected);
+        let mut legacy = records[0].clone();
+        legacy.prompt_entries.clear();
+        assert_eq!(open_item(&legacy)["source_prompt"], expected);
+        let reply = row(false, "The pill shows the Server Terminal model.");
+        for action in ["answer_question", "verify_done"] {
+            let mut saved = records.clone();
+            let verdict = |quote: &str| {
+                serde_json::from_value(json!({
+                    "action":action,"id":records[0].id,"answer":"Terminal model","evidence":quote,
+                    "title":"Terminal picker","summary":"Explain the Server Terminal model pill"
+                }))
+                .unwrap()
+            };
+            let rows = std::slice::from_ref(&reply);
+            apply_action(&mut saved, "a", rows, &records, verdict("invented"), 2).unwrap();
+            assert_eq!(saved, records);
+            apply_action(&mut saved, "a", rows, &records, verdict(&reply.text), 2).unwrap();
+            assert_eq!(saved[0].status, "verified_done");
+            assert_eq!(saved[0].title, "Terminal picker");
+            assert_eq!(saved[0].summary, "Explain the Server Terminal model pill");
+            assert_eq!(saved[0].prompt_entries[0].text, ask.text);
+            assert_eq!(saved[0].answer_message_id, reply.id);
         }
     }
 
@@ -719,6 +873,8 @@ mod tests {
         apply_action(&mut records, "a", &[row(true, "Run tests")], &[], create, 1).unwrap();
         let before = records.clone();
         let verify = |quote: &str| Action::VerifyDone {
+            title: None,
+            summary: None,
             id: before[0].id.clone(),
             evidence: quote.to_owned(),
             answer: None,
@@ -771,6 +927,8 @@ mod tests {
                 .id
                 .clone();
             let verify = Action::VerifyDone {
+                title: None,
+                summary: None,
                 id: id.clone(),
                 evidence: reply.text.clone(),
                 answer: None,

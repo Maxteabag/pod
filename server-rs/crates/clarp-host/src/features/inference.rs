@@ -40,6 +40,18 @@ pub(super) async fn evaluate(
     policy: &ModulePolicy,
     input: &Value,
 ) -> Answer {
+    evaluate_with_images(app, janitor, chat, cfg, policy, input, Vec::new()).await
+}
+
+pub(super) async fn evaluate_with_images(
+    app: &App,
+    janitor: (&'static str, &'static str),
+    chat: &AgentRecord,
+    cfg: &JanitorConfig,
+    policy: &ModulePolicy,
+    input: &Value,
+    images: Vec<PathBuf>,
+) -> Answer {
     if chat.bound() {
         return Err(Failure::Skipped("private_provider_binding"));
     }
@@ -142,7 +154,16 @@ pub(super) async fn evaluate(
         };
         return post(janitor, url, Some(key), model, None, cfg, input).await;
     }
-    subscription(app, cfg, input).await
+    let images = if janitor == ("intentions", "capture") && !images.is_empty() {
+        let root = app.config.data_dir.join("uploads");
+        let session = chat.session.clone();
+        tokio::task::spawn_blocking(move || vision::prepare(&root, &session, images))
+            .await
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    subscription(app, cfg, input, &images).await
 }
 
 fn parse_json_verdict(text: &str) -> Option<Value> {
@@ -254,9 +275,16 @@ pub(super) fn has_personal_codex_subscription_lane() -> bool {
     resolve_codex_subscription_home().is_ok()
 }
 
+mod vision;
+
 /// Pin bearer auth to ChatGPT, clear ambient provider credentials, and ignore
 /// the subscription home's model routing.
-async fn subscription(app: &App, cfg: &JanitorConfig, input: &Value) -> Answer {
+async fn subscription(
+    app: &App,
+    cfg: &JanitorConfig,
+    input: &Value,
+    images: &[vision::Snapshot],
+) -> Answer {
     use tokio::io::AsyncWriteExt;
 
     let home = resolve_codex_subscription_home()?;
@@ -267,34 +295,58 @@ async fn subscription(app: &App, cfg: &JanitorConfig, input: &Value) -> Answer {
         Some(model.to_owned())
     };
     let program = clarp_backend::program("codex").unwrap_or_else(|| "codex".into());
-    let mut command = tokio::process::Command::new(program);
-    command
-        .env_clear()
-        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-        .env("CODEX_HOME", &home)
-        .env("HOME", &home)
-        .current_dir(&home)
-        .kill_on_drop(true)
-        .args([
-            "exec",
-            "--ignore-user-config",
-            "--ignore-rules",
-            "--ephemeral",
-            "--skip-git-repo-check",
-            "--sandbox",
-            "read-only",
-            "--json",
-            "-c",
-            "model_provider=\"openai\"",
-            "-c",
-            "forced_login_method=\"chatgpt\"",
-            "-c",
-            "model_reasoning_effort=\"low\"",
-            "--disable",
-            "shell_tool",
-        ]);
+    let new_command = || {
+        let mut command = tokio::process::Command::new(&program);
+        command
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("CODEX_HOME", &home)
+            .env("HOME", &home)
+            .current_dir(&home)
+            .kill_on_drop(true);
+        command
+    };
+    let mut command = new_command();
+    command.args([
+        "exec",
+        "--ignore-user-config",
+        "--ignore-rules",
+        "--ephemeral",
+        "--skip-git-repo-check",
+        "--sandbox",
+        "read-only",
+        "--json",
+        "-c",
+        "model_provider=\"openai\"",
+        "-c",
+        "forced_login_method=\"chatgpt\"",
+        "-c",
+        "model_reasoning_effort=\"low\"",
+        "--disable",
+        "shell_tool",
+    ]);
     if let Some(model) = model.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
         command.arg("--model").arg(model);
+    }
+    // A different installation may have an older CLI. Probe without chat
+    // data and retain the grounded text exchange if image input is absent.
+    if !images.is_empty()
+        && let Ok(Ok(help)) = tokio::time::timeout(
+            Duration::from_secs(5),
+            new_command()
+                .args(["exec", "--help"])
+                .stdin(std::process::Stdio::null())
+                .output(),
+        )
+        .await
+        && help.status.success()
+        && String::from_utf8_lossy(&help.stdout)
+            .split_whitespace()
+            .any(|arg| arg == "--image")
+    {
+        for image in images {
+            command.arg("--image").arg(&image.path);
+        }
     }
     let payload = format!("{}\n\nChat data:\n{input}", cfg.prompt);
     let result = tokio::time::timeout(Duration::from_secs(40), async {
@@ -474,7 +526,15 @@ mod tests {
             r#"#!/bin/sh
 set -eu
 [ -z "${OPENAI_API_KEY+x}" ]
+if [ "$2" = "--help" ]; then
+    if [ ! -e old-cli ]; then echo '  -i, --image <FILE>...'; fi
+    exit 0
+fi
 printf '%s\n' "$CODEX_HOME" "$@" > args
+for arg in "$@"; do
+    if [ "${last:-}" = "--image" ]; then test -s "$arg"; fi
+    last="$arg"
+done
 cat > prompt
 cat <<'EVENTS'
 {"type":"item.completed","item":{"type":"agent_message","text":"```json\n{\"action\":\"ignore\"}\n```"}}
@@ -503,7 +563,7 @@ EVENTS
         ] {
             cfg.model = model.into();
             assert_eq!(
-                subscription(&app, &cfg, &input).await,
+                subscription(&app, &cfg, &input, &[]).await,
                 Ok((json!({"action": "ignore"}), Some(21)))
             );
             let args = fs::read_to_string(home.join("args")).unwrap();
@@ -521,6 +581,36 @@ EVENTS
                 fs::read_to_string(home.join("prompt")).unwrap(),
                 format!("Fixture prompt\n\nChat data:\n{input}")
             );
+            assert!(!args.contains(&"--image"));
         }
+        let root = fixture.join("uploads");
+        let paths = vision::tests::fixture_images(&root);
+        let images = vision::prepare(&root, "oak", paths);
+        assert_eq!(images.len(), 2);
+        assert_eq!(
+            subscription(&app, &cfg, &input, &images).await,
+            Ok((json!({"action":"ignore"}), Some(21)))
+        );
+        let args = fs::read_to_string(home.join("args")).unwrap();
+        let args = args.lines().collect::<Vec<_>>();
+        assert_eq!(args.last(), Some(&"-"));
+        assert_eq!(args.iter().filter(|a| **a == "--image").count(), 2);
+        for image in &images {
+            assert!(
+                args.windows(2)
+                    .any(|pair| pair == ["--image", image.path.to_str().unwrap()])
+            );
+        }
+        assert_eq!(
+            fs::read_to_string(home.join("prompt")).unwrap(),
+            format!("Fixture prompt\n\nChat data:\n{input}")
+        );
+        fs::write(home.join("old-cli"), "").unwrap();
+        subscription(&app, &cfg, &input, &images).await.unwrap();
+        assert!(
+            !fs::read_to_string(home.join("args"))
+                .unwrap()
+                .contains("--image")
+        );
     }
 }
