@@ -16,20 +16,22 @@ fn record_action(w: &AppWindow, scene: &str, label: &str) {
     check(in_window(w, bounds), &format!("{scene} action in view"));
 }
 
-fn inspect_rows(w: &AppWindow) {
+// Measure each card when it is the first result. In a short window the
+// remaining rows can be entirely below the scroll viewport.
+fn inspect_row(w: &AppWindow, id: &str, title: &str, scope: &str, policy: &str) {
+    let rows = w.global::<OrgGovBridge>().get_gov_skills();
+    check(rows.row_count() == 1 && rows.row_data(0).is_some_and(|sk| sk.id == id),
+        &format!("{id} is the only result"));
     let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
-    for (id, title, scope, policy) in [
-        ("style", "Brand style v1.2", tr!("Organization"), tr!("skills.policy" => "Required")),
-        ("brief", "Trip briefs", tr!("Group · {}", "design"), tr!("skills.policy" => "Approved")),
-        ("transfer", "Cross-border passenger transfer summary v2.1",
-            tr!("Group · {}", "travel-planning"), tr!("skills.policy" => "Denied")),
-    ] {
-        let row = chrome_layout_checks::descendant(&tree, &format!("org-skill-row:{id}"));
-        let fits = |label: &str| row.as_ref().is_some_and(|r| errorbar::label_bounds(r, label).is_some());
-        check(fits(title) && fits(&scope) && fits(&policy), &format!("{id} title and metadata fit"));
-        if id == "transfer" {
-            check(fits(&tr!("Disabled")), "disabled listed independently of policy");
-        }
+    let row = chrome_layout_checks::descendant(&tree, &format!("org-skill-row:{id}"));
+    let fits = |label: &str| {
+        let bounds = row.as_ref().and_then(|r| errorbar::label_bounds(r, label));
+        println!("org label {id} {label:?} {bounds:?}");
+        in_window(w, bounds)
+    };
+    check(fits(title) && fits(scope) && fits(policy), &format!("{id} title and metadata fit"));
+    if id == "transfer" {
+        check(fits(&tr!("Disabled")), "disabled listed independently of policy");
     }
 }
 
@@ -67,7 +69,6 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push(feeds::capture(out, "org-skills-01-list", ready, |w| {
         record_action(w, "list", &tr!("Refresh"));
         check(w.global::<OrgGovBridge>().get_gov_skills().row_count() == 3, "three sample skills");
-        inspect_rows(w);
         wheel(true);
     }));
     stages.push(feeds::capture(out, "org-skills-02-create", ready, |w| {
@@ -117,6 +118,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         w.global::<OrgGovBridge>().invoke_edit_gov_skill("style".into());
     }));
     stages.push(feeds::capture(out, "org-skills-07-org", ready, |w| {
+        inspect_row(w, "style", "Brand style v1.2", &tr!("Organization"), &tr!("skills.policy" => "Required"));
         let b = w.global::<OrgGovBridge>();
         check(b.get_gov_skills().row_count() == 1 && b.get_skill_policy() == "required",
             "organization skill retains its required policy");
@@ -129,6 +131,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         wheel(false);
     }));
     stages.push(feeds::capture(out, "org-skills-09-localized", ready, |w| {
+        inspect_row(w, "brief", "Trip briefs", &tr!("Group · {}", "design"), &tr!("skills.policy" => "Approved"));
         let b = w.global::<OrgGovBridge>();
         println!("org search localized {} | {}", b.get_skills_search(), b.get_gov_skills().row_count());
         let rows = b.get_gov_skills();
@@ -144,5 +147,10 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         let rows = w.global::<OrgGovBridge>().get_gov_skills();
         check(rows.row_count() == 1 && rows.row_data(0).is_some_and(|sk| sk.id == "brief"),
             "English policy finds the approved skill");
+        filter(w, "all", &tr!("skills.policy" => "Denied"));
+    }));
+    stages.push(feeds::capture(out, "org-skills-11-disabled", ready, |w| {
+        inspect_row(w, "transfer", "Cross-border passenger transfer summary v2.1",
+            &tr!("Group · {}", "travel-planning"), &tr!("skills.policy" => "Denied"));
     }));
 }
