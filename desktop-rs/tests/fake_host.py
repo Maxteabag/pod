@@ -1461,6 +1461,15 @@ def artifact_fixtures(kind, session, now_ms):
     them: long titles, failed and expired states, missing parts."""
     s = session
     day = 86_400_000
+    if kind == "canvas-cards":
+        return [
+            {"artifact_id": "brief", "type": "document", "session": session, "title": "Reading notes", "content": "A guide to the opening chapter."},
+            {"artifact_id": "proof", "type": "pdf", "session": session, "title": "Print proof", "url": "/media/pdf1"},
+            {"artifact_id": "episode", "type": "podcast", "session": session, "title": "Author interview", "url": "/media/aud1"},
+            {"artifact_id": "book", "type": "file", "session": session, "title": "The Sixth Was First",
+             "file_name": "The Sixth Was First.epub", "mime_type": "application/epub+zip", "size_bytes": 2857400,
+             "url": "/media/book", "summary": "A digital edition with the revised introduction, chapter illustrations and author notes."},
+        ]
     if kind == "card-playback":
         return [
             {"artifact_id": "card-" + kind, "session": s, "title": "Test " + kind, "type": kind,
@@ -2008,6 +2017,8 @@ class Handler(BaseHTTPRequestHandler):
         failure = failures.get(url.path)
         if failure and failure[1] > 0:
             failure[1] -= 1
+            if len(failure) > 2 and failure[2] is not None:
+                return self.reply(failure[0], failure[2])
             return self.reply(failure[0], {"error": "Gateway Timeout"})
         if url.path.startswith("/terminal/"):
             return serve_terminal(self, unquote(url.path[len("/terminal/"):]))
@@ -2031,6 +2042,10 @@ class Handler(BaseHTTPRequestHandler):
             import modules_host_fixture
             with state_lock:
                 return self.reply(*modules_host_fixture.read(url.path))
+        if url.path == "/artifact-libraries" and os.environ.get("CLARP_TEST_CANVAS_LIBRARY"):
+            return self.reply(200, {"libraries": [
+                {"library_id": "books", "kind": "custom", "name": "Books", "artifact_count": 0}
+            ]})
         if url.path == "/server-info":
             if not chat_features_release.wait(30):
                 return self.reply(503, {"error": "fixture held server-info"})
@@ -2040,6 +2055,8 @@ class Handler(BaseHTTPRequestHandler):
             if viewport["on"]:
                 features += ["events_live_change", "events_chat_previews"]
             features.append("html_form_events")
+            if os.environ.get("CLARP_TEST_CANVAS_LIBRARY"):
+                features.append("artifact_libraries")
             if notification_events_offered:
                 features.append("notification_events")
                 if chat_read_cursor:

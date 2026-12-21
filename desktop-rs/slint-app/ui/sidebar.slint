@@ -479,6 +479,7 @@ export component Sidebar inherits Surface {
                         padding-right: Space.normal;
                         spacing: Space.small;
                         Text {
+                            font-family: Palette.chrome-family;
                             // i18n: Sidebar, heading above unread or completed chats
                             text: root.scope == "unread" ? @tr("Unread") : @tr("triage filter" => "Done");
                             color: Palette.chrome-text;
@@ -487,6 +488,7 @@ export component Sidebar inherits Surface {
                             vertical-alignment: center;
                         }
                         Text {
+                            font-family: Palette.chrome-family;
                             text: "×";
                             color: Palette.muted;
                             font-size: ChromeText.detail;
@@ -535,6 +537,7 @@ export component Sidebar inherits Surface {
             padding-right: Space.room;
             vertical-stretch: 0;
             Text {
+                font-family: Palette.chrome-family;
                 text: root.roster-note;
                 color: Palette.faint;
                 font-size: ChromeText.note;
@@ -609,6 +612,7 @@ export component Sidebar inherits Surface {
           }
           // A triage view with nothing in it says so.
           if !root.showing-pairs && !root.showing-archive && root.rows.length == 0 && (root.scope == "watch" || root.scope == "working" || root.scope == "needs-you" || root.scope == "done" || root.scope == "snoozed"): Text {
+              font-family: Palette.chrome-family;
               y: Grid.u4;
               width: parent.width;
               // i18n: no workers are stalled or have low quota
@@ -629,6 +633,7 @@ export component Sidebar inherits Surface {
               accessible-id: "scope-empty";
           }
           if root.showing-pairs && root.rooms.length == 0: Text {
+              font-family: Palette.chrome-family;
               y: 0;
               width: parent.width;
               // i18n: agent conversations list, empty state when agents have not talked to each other yet

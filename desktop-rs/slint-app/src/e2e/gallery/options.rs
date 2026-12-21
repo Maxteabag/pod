@@ -62,6 +62,18 @@ fn inspect(w: &AppWindow) -> bool {
             let p = item.map_to_item_tree(g.origin, &popup.component);
             Box2(p.x + origin.x, p.y + origin.y, g.size.width, g.size.height)
         };
+        for (index, label) in w.global::<MentionBridge>().get_model_labels().iter().enumerate() {
+            let id = format!("composer-model-choice:{index}");
+            let Some(row) = descendant(&menu, &id) else {
+                check(false, &format!("missing {id}"));
+                continue;
+            };
+            let area = errorbar::label_bounds(&row, label.as_str());
+            check(
+                area.is_some(),
+                &format!("{id} {label} fits its text area {area:?}"),
+            );
+        }
         let mut choices = Vec::new();
         let labels = w.global::<MentionBridge>().get_effort_labels();
         check(
@@ -117,8 +129,10 @@ fn inspect(w: &AppWindow) -> bool {
 
 pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push(("full effort catalog", Box::new(|app,_,_| {
+        // i18n: Model picker, use the provider default
+        let same_name = clarp_core::tr!("model" => "Default");
         let catalog = json!({"providers":{"claude":{"label":"Claude","models":[
-            {"id":"luna","label":"Luna"},{"id":"atlas","label":"Atlas","supported_efforts":LEVELS}
+            {"id":"luna","label":same_name},{"id":"atlas","label":"Atlas","supported_efforts":LEVELS}
         ]}}});
         let agent=json!({"session":"rachel","set":{"model":"atlas","effort":"high","backend":"claude"}});
         check(control("/__control/catalog",&catalog).is_ok() && control("/__control/agent",&agent).is_ok(),"fixture offers seven effort levels");
@@ -146,6 +160,15 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             else {
                 return false;
             };
+            // i18n: Composer model picker, high reasoning effort option
+            let high = clarp_core::tr!("High");
+            let label = pill.accessible_label().unwrap_or_default();
+            let pane = view();
+            check(
+                pane.effort.as_str() == high.as_str() && label.contains(high.as_str())
+                    && app.engine.borrow().roster().find("rachel").is_some_and(|a| a.effort == "high"),
+                &format!("header effort {high:?} keeps the high ID in the roster: {label:?}"),
+            );
             pill.invoke_accessible_default_action();
             true
         }),
@@ -158,6 +181,17 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             {
                 return false;
             }
+            let bridge = w.global::<MentionBridge>();
+            let labels = bridge.get_model_labels();
+            // i18n: Model picker, use the provider default
+            let default = clarp_core::tr!("model" => "Default");
+            let qualified = format!("{default} (Claude)");
+            check(
+                labels.row_data(0).as_deref() == Some(qualified.as_str())
+                    && labels.row_data(1).as_deref() == Some(default.as_str())
+                    && bridge.get_model_index() == 2,
+                "the picker distinguishes the provider default from the matching model name",
+            );
             headless::press(Key::End);
             for _ in 0..=LEVELS.len() {
                 headless::press(Key::Tab);

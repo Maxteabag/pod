@@ -33,7 +33,11 @@ export global QuickSummonBridge {
     // when true, switches to the target chat in the main window.
     in-out property <bool> open-in-main: false;
     in property <bool> can-send: true;
+    // Editing resolves the empty-input hint without dismissing a capture or connection error.
+    in-out property <bool> prompt-required;
+    in property <string> launch-error;
     in property <string> status-note;
+    out property <string> feedback: self.status-note != "" ? self.status-note : self.launch-error;
     in property <string> toast;
     // Incremented from Rust whenever the prompt input should reclaim focus.
     in property <int> focus-seq;
@@ -372,6 +376,7 @@ export component QuickSummonOverlay inherits Rectangle {
                         placeholder-text: @tr("Ask an agent anything…");
                         // i18n: quick-summon prompt input accessibility label
                         accessible-label: @tr("Quick summon prompt");
+                        edited(text) => { QuickSummonBridge.prompt-required = false; }
                         accepted => { QuickSummonBridge.submit(false); }
                     }
 
@@ -591,8 +596,11 @@ export component QuickSummonOverlay inherits Rectangle {
                     }
                 }
 
-                if QuickSummonBridge.status-note != "": Text {
-                    text: QuickSummonBridge.status-note;
+                if QuickSummonBridge.prompt-required || QuickSummonBridge.feedback != "": Text {
+                    text: QuickSummonBridge.prompt-required
+                        // i18n: Quick summon, inline hint after pressing Enter without a prompt or attachment
+                        ? @tr("Type a prompt or attach a screenshot")
+                        : QuickSummonBridge.feedback;
                     color: Palette.warning;
                     font-size: ChromeText.small;
                     wrap: word-wrap;

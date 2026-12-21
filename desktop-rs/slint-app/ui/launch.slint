@@ -44,7 +44,8 @@ component ProviderMark inherits Rectangle {
                 text: root.chip.initial;
                 color: root.selected ? Palette.accent-text : Palette.text;
                 font-size: ChromeText.small;
-                font-weight: 700;
+                font-family: Palette.chrome-family;
+                font-weight: 600;
             }
         }
         Text {
@@ -223,7 +224,9 @@ export component NewSessionHub inherits Modal {
     // Restore it only on a keyboard request, including Down at the last item.
     property <int> contact-request;
     property <bool> short: Math.min(self.height - Grid.u20, self.card-height) < Grid.u300;
-    property <bool> shallow: self.height < Grid.u175;
+    // Base compact padding on the height inside the modal margins. When
+    // Search gains focus, leave space for the entire directory action above it.
+    property <bool> shallow: self.height - Grid.u20 < Grid.u175;
     property <length> section-gap: self.shallow ? Space.tight : self.short ? Space.small : Space.gutter;
     property <length> vertical-pad: self.shallow ? Space.normal : self.short ? Space.medium : Space.section;
     property <bool> model-focus;
@@ -289,7 +292,7 @@ export component NewSessionHub inherits Modal {
                 vertical-stretch: 0;
                 spacing: Space.room;
                 // i18n: New Session dialog, title (noun: a new chat to start)
-                Text { text: @tr("New chat"); overflow: elide; color: Palette.text; font-size: ChromeText.headline; font-weight: 600; vertical-alignment: center; }
+                Text { font-family: Palette.chrome-family; text: @tr("New chat"); overflow: elide; color: Palette.text; font-size: ChromeText.headline; font-weight: 600; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
                 // i18n: New Session dialog, key hint beside the title: Enter starts, Esc cancels; the key names enter and esc stay untranslated, lower case is intended
                 IconButton {

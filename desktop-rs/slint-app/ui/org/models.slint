@@ -389,6 +389,7 @@ export component TabButton inherits Rectangle {
     accessible-label: root.label;
     accessible-action-default => { root.picked(root.tab-id); }
     tab-lbl := Text {
+        font-family: Palette.chrome-family;
         text: root.label;
         color: root.active ? Palette.accent-text : Palette.chrome-text;
         font-size: ChromeText.hint;

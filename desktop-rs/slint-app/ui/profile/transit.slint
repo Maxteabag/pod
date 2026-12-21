@@ -21,7 +21,7 @@ export component Confirm inherits Modal {
     VerticalLayout {
         padding: Space.section;
         spacing: Space.room;
-        Text { text: root.title; color: Palette.text; font-size: ChromeText.heading; font-weight: 600; }
+        Text { font-family: Palette.chrome-family; text: root.title; color: Palette.text; font-size: ChromeText.heading; font-weight: 600; }
         Text { text: root.message; color: Palette.muted; font-size: ChromeText.hint; wrap: word-wrap; }
         Rectangle { vertical-stretch: 1; }
         HorizontalLayout {

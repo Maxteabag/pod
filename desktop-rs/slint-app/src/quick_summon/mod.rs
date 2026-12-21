@@ -120,6 +120,9 @@ fn sync_bridge(app: &App, window: &AppWindow) {
         if let Some(selected) = state.targets.get(state.target_index) {
             bridge.set_target_name(selected.name.clone().into());
             bridge.set_target_is_new(selected.is_new);
+            if !selected.is_new {
+                bridge.set_launch_error("".into());
+            }
         } else {
             // i18n: Quick chat, destination label for starting a conversation instead of continuing one
             bridge.set_target_name(tr!("New quick chat").into());
@@ -189,6 +192,8 @@ pub fn open(
     });
 
     let bridge = window.global::<QuickSummonBridge>();
+    bridge.set_prompt_required(false);
+    bridge.set_launch_error("".into());
     bridge.set_prompt("".into());
     bridge.set_picker_open(false);
     bridge.set_include_window_context(true);
@@ -260,7 +265,10 @@ fn start_screenshot_capture(app: &App, window: &AppWindow) {
     if generation == 0 {
         return;
     }
-    window.global::<QuickSummonBridge>().set_status_note("".into());
+    let bridge = window.global::<QuickSummonBridge>();
+    bridge.set_prompt_required(false);
+    bridge.set_launch_error("".into());
+    bridge.set_status_note("".into());
     sync_bridge(app, window);
 
     std::thread::spawn(move || {
@@ -316,7 +324,10 @@ fn remove_screenshot(app: &App, window: &AppWindow) {
         state.capturing_screenshot = false;
         state.capture_generation = state.capture_generation.wrapping_add(1);
     });
-    window.global::<QuickSummonBridge>().set_status_note("".into());
+    let bridge = window.global::<QuickSummonBridge>();
+    bridge.set_prompt_required(false);
+    bridge.set_launch_error("".into());
+    bridge.set_status_note("".into());
     sync_bridge(app, window);
     bump_focus(window);
 }
@@ -347,6 +358,8 @@ fn complete_dispatch_ui(
 
 fn submit(app: &Rc<App>, window: &AppWindow, force_open_in_main: bool) {
     let bridge = window.global::<QuickSummonBridge>();
+    bridge.set_prompt_required(false);
+    bridge.set_launch_error("".into());
     if !app.engine.borrow().connected() {
         // i18n: quick-summon inline warning when no Host is connected
         bridge.set_status_note(tr!("Connect to a Host before sending").into());
@@ -368,8 +381,9 @@ fn submit(app: &Rc<App>, window: &AppWindow, force_open_in_main: bool) {
     });
 
     if raw_prompt.trim().is_empty() && screenshot_path.is_none() {
-        // i18n: quick-summon inline hint when submitting an empty prompt without a screenshot
-        bridge.set_status_note(tr!("Type a prompt or attach a screenshot").into());
+        bridge.set_status_note("".into());
+        // A capture already in progress will either attach the image or report its own error.
+        bridge.set_prompt_required(!bridge.get_capturing_screenshot());
         return;
     }
 
@@ -398,7 +412,30 @@ fn submit(app: &Rc<App>, window: &AppWindow, force_open_in_main: bool) {
         .map(|c| c.session.clone())
         .unwrap_or(target_session);
 
-    // Clear overlay UI state before dispatching.
+    // A refused launch leaves the prompt and its attachment available for retry.
+    if effective_session == NEW_CHAT_SESSION {
+        let backend = presenter::resolve_default_backend(&*app.engine.borrow());
+        let started = app.engine.borrow_mut().start_anonymous_agent(&backend, "", "");
+        if !started {
+            let reason = {
+                let engine = app.engine.borrow();
+                if !engine.starting_contact().is_empty() {
+                    // i18n: Quick summon, another chat is still starting
+                    tr!("Another chat is starting. Try again shortly.")
+                } else if engine.error().is_empty() {
+                    // i18n: Quick summon, a new chat could not be started immediately
+                    tr!("No backend available for a new chat")
+                } else {
+                    engine.error().to_owned()
+                }
+            };
+            bridge.set_status_note("".into());
+            bridge.set_launch_error(reason.into());
+            pump_now(app);
+            return;
+        }
+    }
+
     STATE.with(|cell| {
         let mut state = cell.borrow_mut();
         state.screenshot_path = None;
@@ -411,13 +448,6 @@ fn submit(app: &Rc<App>, window: &AppWindow, force_open_in_main: bool) {
     bridge.set_status_note("".into());
 
     if effective_session == NEW_CHAT_SESSION {
-        let backend = presenter::resolve_default_backend(&*app.engine.borrow());
-        let started = app.engine.borrow_mut().start_anonymous_agent(&backend, "", "");
-        if !started {
-            // i18n: quick-summon inline warning when a new anonymous chat could not be started
-            bridge.set_status_note(tr!("No backend available for a new chat").into());
-            return;
-        }
         STATE.with(|cell| {
             cell.borrow_mut().pending = Some(PendingDispatch::WaitingNewAgent {
                 text: final_text,

@@ -18,3 +18,11 @@ msgstr "L’agent a changé. Rouvrez son profil pour le relancer."
 
 msgid "Use folder"
 msgstr "Utiliser ce dossier"
+
+#. Rename contact dialog, action to save a new name.
+msgid "Rename"
+msgstr "Renommer"
+
+#. Title of the queue dialog for the current agent.
+msgid "Queued messages"
+msgstr "Messages en file d’attente"

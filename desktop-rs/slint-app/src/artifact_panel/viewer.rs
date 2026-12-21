@@ -236,7 +236,7 @@ impl HostReport {
             Some("story") => serde_json::to_string(&(base, row)),
             Some("render_spec") => serde_json::to_string(&(base, &row["catalog"])),
             Some("file" | "pdf" | "video" | "audio" | "podcast" | "media" | "image") =>
-                serde_json::to_string(&(base, &row["url"], &row["file_name"], &row["mime_type"], &row["updated_at"], &row["asset_id"], &row["sha256"], &row["size_bytes"], &row["thumbnail_url"])),
+                serde_json::to_string(&(base, clarp_presenter::artifact_panel::artifact_file_url(row), &row["file_name"], &row["mime_type"], &row["updated_at"], &row["asset_id"], &row["sha256"], &row["size_bytes"], &row["thumbnail_url"])),
             Some("directory") => serde_json::to_string(&(base, &row["root"], &row["relative_path"])),
             Some("workflow_run") => serde_json::to_string(&(base, &row["run_url"])),
             _ => serde_json::to_string(&base),
@@ -527,6 +527,7 @@ pub(crate) fn show_sourced_report(
     let bridge = window.global::<ArtifactPanelBridge>();
     super::reader::reset(&bridge);
     bridge.set_aux_tab("canvas".into());
+    bridge.set_overview_kind(Default::default());
     bridge.set_mode(if native { "native_ui" } else { "report" }.into());
     bridge.set_tab("preview".into());
     bridge.set_kind(badge.into());

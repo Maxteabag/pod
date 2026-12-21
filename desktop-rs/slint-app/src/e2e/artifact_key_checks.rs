@@ -677,7 +677,7 @@ fn open_stages(out: &str) -> Vec<Stage> {
     let opens: [OpenCase; 5] = [
         ("form-trip-k", "O Open form", |u| u.contains("/form/")),
         ("vid-demo-k", "O Play video", |u| u.starts_with("file://") && u.ends_with("cards-demo.mp4")),
-        ("file-pdf-k", "O Open file", |u| u.starts_with("file://") && u.ends_with("contract-2026-signed.pdf")),
+        ("file-pdf-k", "O Open file", |_| false),
         ("wf-ci-k", "O Open in GitHub", |u| u == "https://github.com/example/clarp/actions/runs/901"),
         // A plain report opens in Clarp's preview.
         ("form-report-k", "O Open report", |_| false),
@@ -693,7 +693,9 @@ fn open_stages(out: &str) -> Vec<Stage> {
             true
         })));
         stages.push((Box::leak(format!("{id} opened").into_boxed_str()), Box::new(move |_, window, elapsed| {
-            let done = opened().iter().skip(before2.get()).any(|u| wanted(u)) || (id == "form-report-k" && window.get_overlay() == "report");
+            let done = opened().iter().skip(before2.get()).any(|u| wanted(u)) || (id == "form-report-k" && window.get_overlay() == "report")
+                || (id == "file-pdf-k" && window.global::<crate::ArtifactPanelBridge>().get_open()
+                    && window.global::<crate::ArtifactPanelBridge>().get_mode() == "pdf");
             if !done && elapsed < Duration::from_secs(8) {
                 return false;
             }
@@ -783,7 +785,7 @@ fn hint_stages(out: &str) -> Vec<Stage> {
         check(hints("q-click-k") == ["Send", "Del Discard"], &format!("a question (its options are numbered): {:?}", hints("q-click-k")));
         check(hints("plan-ship-k") == ["O Open plan", "Del Delete"], &format!("a plan: {:?}", hints("plan-ship-k")));
         check(hints("aud-gone-k") == ["O Play", "Shift+O Float player", "Left/Right Seek", "S Stop", "Del Delete"], &format!("audio: {:?}", hints("aud-gone-k")));
-        check(hints("vid-none-k") == ["Del Delete"] && hints("cd-past-k") == ["Del Delete"], "a card with nothing to do has only Delete");
+        check(hints("vid-none-k") == ["O Open canvas", "Del Delete"] && hints("cd-past-k") == ["Del Delete"], "a missing video opens its overview and an expired countdown only offers Delete");
         true
     })));
     stages.extend(reach("dec-click-k"));

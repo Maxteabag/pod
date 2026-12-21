@@ -151,6 +151,14 @@ fn preview(stages: &mut Vec<Stage>, out: &str, next: &'static str) {
                 && start.get_model_index() == 0,
             "Research is last and Default is selected",
         );
+        let labels = start.get_model_labels();
+        check(
+            labels.row_data(0) != labels.row_data(1)
+                && labels.row_data(1).as_deref() == Some("Standard")
+                && start.get_model_ids().row_data(0).as_deref() == Some("")
+                && start.get_model_ids().row_data(1).as_deref() == Some("kept"),
+            "the translated default remains distinct from the provider's Standard model",
+        );
         check(click("start-model"), "click Model");
     }));
     stages.push(settled("preview the cached ID", |w| {

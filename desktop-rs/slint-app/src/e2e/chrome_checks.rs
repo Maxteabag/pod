@@ -12,6 +12,34 @@ fn element(id: &str) -> ElementHandle {
         .expect("workspace control")
 }
 
+// Use simultaneous siblings so the viewport, scale and rail origin are
+// identical. Restore the original model before continuing the scenario.
+fn rail_centers(window: &crate::AppWindow) {
+    use beauty_compiler::geometry::{Box2, RAIL_BADGES, rail_aligned};
+    let bridge = window.global::<crate::NavBridge>();
+    let saved = bridge.get_primary_items();
+    let items = RAIL_BADGES.map(|badge| crate::RailItem {
+        badge,
+        icon_key: format!("probe-{badge}").into(),
+        accessible_id: format!("rail-probe-{badge}").into(),
+        ..Default::default()
+    });
+    bridge.set_primary_items(Rc::new(slint::VecModel::from(items.to_vec())).into());
+    let _ = headless::frame_rgb();
+    let bounds = |id: &str| {
+        let (x, y, w, h) = rect(&element(id));
+        Box2(x, y, w, h)
+    };
+    let rail = bounds("navigation-rail");
+    let icons = RAIL_BADGES.map(|badge| {
+        let count = element(&format!("rail-probe-{badge}")).accessible_value()
+            .filter(|v| !v.is_empty()).map_or(0, |v| v.parse().unwrap_or(-1));
+        (count, bounds(&format!("rail-icon:probe-{badge}")))
+    });
+    bridge.set_primary_items(saved);
+    check(rail_aligned(rail, icons), &format!("rail {rail:?} centres across badge values {icons:?}"));
+}
+
 fn counts(header: i32) {
     let pane = view();
     let chat = element(&format!("pane-artifacts:{}", pane.id)).accessible_value();
@@ -70,6 +98,7 @@ pub(super) fn workspace_chrome(out: String) {
             if app.engine.borrow().updates_loading() || app.engine.borrow().update_artifacts().len() != 3 {
                 return false;
             }
+            rail_centers(window);
             counts(2);
             check(window.global::<ArtifactsLibraryBridge>().get_items().row_count() == 0, "no hidden library rows");
             window.invoke_chat_chosen("mike".into());
@@ -205,15 +234,11 @@ pub(super) fn workspace_chrome(out: String) {
                 !spoken_drawn(&format!("header-sidebar-toggle:{}", pane.id))),
                 "the split panes have no sidebar toggle in their headers");
             let right = |r: Rect| r.0 + r.2;
-            // Glass has an inset rim. Check the title's ink against the
-            // rim too, while preserving the flat header's 8px limit.
-            let glass = window.global::<crate::Design>().get_glass();
             gallery::edges::header(window);
             let leading = name.0 - chat.0;
-            let expected = if glass { 8. ..=14. } else { 0. ..=8. };
             check(
                 (view().width - 0.15).abs() < 0.001 && chat.2 < 140.
-                    && expected.contains(&leading)
+                    && (leading - 8.).abs() < 0.51
                     && name.2 >= 10. && right(name) <= library.0
                     && right(library) + 1.99 <= menu.0 && right(menu) <= right(chat)
                     && [library, menu].iter().all(|r| r.2 >= 24.),

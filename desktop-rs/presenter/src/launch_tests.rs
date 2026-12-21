@@ -236,6 +236,22 @@ fn ready_to_launch_waits_for_catalog_only_on_antigravity_acp() {
 }
 
 #[test]
+fn qualified_default_survives_the_hub_and_instant_summary() {
+    let mut port = base_port();
+    port.models = vec![json!({"id":"", "label":"Default (Claude)"}), json!({"id":"named", "label":"Default"})];
+    let mut state = HubState { backend: "claude".into(), ..Default::default() };
+    let hub = project_hub(&port, &state, false);
+    assert_eq!(hub.model_labels, ["Default (Claude)", "Default"]);
+    assert_eq!(hub.model_ids, ["", "named"]);
+    assert_eq!(hub.model_summary, "Default (Claude)");
+    assert_eq!(instant_model_pill(&port, "claude", "", ""), hub.model_summary);
+    state.model = "named".into();
+    let selected = project_hub(&port, &state, false);
+    assert_eq!(selected.model_index, 1);
+    assert_eq!(selected.model_summary, "Default");
+}
+
+#[test]
 fn launch_choice_ids_distinguish_same_label_and_follow_default_offsets() {
     let mut port = base_port();
     port.models.push(json!({"id":"alternate","label":"Opus 4.6"}));

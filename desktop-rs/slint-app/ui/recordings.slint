@@ -129,7 +129,7 @@ component ClipCard inherits Rectangle {
 }
 
 export component Recordings inherits Rectangle {
-    background: LiquidPrism.gpu ? Palette.window.with-alpha(0.52) : Palette.window;
+    background: Palette.screen;
     VerticalLayout {
         width: Math.min(parent.width, Grid.u620);
         x: (parent.width - self.width) / 2;
@@ -139,6 +139,7 @@ export component Recordings inherits Rectangle {
         HorizontalLayout {
             spacing: Space.room;
             Text {
+                font-family: Palette.chrome-family;
                 text: @tr("Recordings");
                 color: Palette.text;
                 font-size: ChromeText.body;
@@ -167,6 +168,7 @@ export component Recordings inherits Rectangle {
                 clicked => { RecordingsBridge.recording-action("start", "", ""); }
             }
             if RecordingsBridge.capturing: Text {
+                font-family: Palette.chrome-family;
                 text: RecordingsBridge.elapsed;
                 color: Palette.danger;
                 font-size: ChromeText.body;
@@ -209,6 +211,7 @@ export component Recordings inherits Rectangle {
             reduced-motion: ChatLook.reduced-motion;
         }
         if RecordingsBridge.clips.length == 0: Text {
+            font-family: Palette.chrome-family;
             text: RecordingsBridge.query == "" ? @tr("Saved recordings will appear here.") : @tr("No matching recordings");
             font-size: ChromeText.body;
             color: Palette.muted;

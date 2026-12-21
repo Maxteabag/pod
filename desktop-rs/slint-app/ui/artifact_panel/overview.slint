@@ -1,0 +1,134 @@
+import { ScrollView } from "std-widgets.slint";
+import { Grid, Space } from "@beauty/tokens.slint";
+import { Palette, Look, ChromeText, ChatText } from "../theme.slint";
+import { ArtifactLook } from "../artifacts/models.slint";
+import { ArtifactsLibraryBridge } from "../artifacts_library.slint";
+import { FlowAction } from "../kit/flow_action.slint";
+import { ArtifactPanelBridge } from "models.slint";
+
+component Metadata inherits Rectangle {
+    in property <string> label;
+    in property <length> room;
+    width: Math.min(root.room, caption.preferred-width + 2 * Space.normal);
+    height: caption.preferred-height + 2 * Space.tight;
+    border-radius: Look.r-chip;
+    background: Palette.control.with-alpha(0.72);
+    caption := Text {
+        x: Space.normal;
+        width: Math.max(Grid.pixel, root.width - 2 * Space.normal);
+        text: root.label;
+        color: Palette.muted;
+        font-size: ChromeText.detail;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+}
+
+export component ArtifactOverview inherits ScrollView {
+    accessible-role: groupbox;
+    accessible-id: "artifact-overview";
+    accessible-label: ArtifactPanelBridge.title;
+    VerticalLayout {
+        alignment: start;
+        padding: Space.large;
+        Rectangle {
+            height: content.preferred-height;
+            border-radius: Look.r-panel;
+            background: @linear-gradient(145deg, Palette.raised.with-alpha(0.96), Palette.control.with-alpha(0.56));
+            border-width: Grid.pixel;
+            border-color: Palette.rule;
+            content := VerticalLayout {
+                padding: Space.large;
+                spacing: Space.room;
+                HorizontalLayout {
+                    spacing: Space.normal;
+                    cross-axis-alignment: center;
+                    Rectangle {
+                        width: Grid.u22;
+                        height: Grid.u22;
+                        background: Palette.accent.with-alpha(0.13);
+                        border-radius: Look.r-control;
+                        Image {
+                            source: ArtifactLook.icon(ArtifactPanelBridge.overview-kind);
+                            width: Grid.u11;
+                            height: Grid.u11;
+                            colorize: Palette.accent;
+                            accessible-role: none;
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: Space.pin;
+                        Text {
+                            text: ArtifactPanelBridge.kind;
+                            font-size: ChromeText.note;
+                            font-weight: 600;
+                            color: Palette.muted;
+                            overflow: elide;
+                        }
+                        Text {
+                            font-family: Palette.chrome-family;
+                            text: ArtifactPanelBridge.title;
+                            font-size: ChromeText.headline;
+                            font-weight: 600;
+                            color: Palette.text;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+                if ArtifactPanelBridge.overview-mime != "" || ArtifactPanelBridge.overview-size != "": tags := Rectangle {
+                    height: Math.max(mime.visible ? mime.height : 0px, size.visible ? size.y + size.height : 0px);
+                    mime := Metadata {
+                        x: 0;
+                        y: 0;
+                        room: tags.width;
+                        visible: self.label != "";
+                        label: ArtifactPanelBridge.overview-mime;
+                    }
+                    size := Metadata {
+                        property <length> next: mime.visible ? mime.width + Space.small : 0px;
+                        x: self.next + self.width <= tags.width ? self.next : 0px;
+                        y: mime.visible && self.x == 0px ? mime.height + Space.small : 0px;
+                        room: tags.width;
+                        label: ArtifactPanelBridge.overview-size;
+                        visible: self.label != "";
+                    }
+                }
+                if ArtifactPanelBridge.subtitle != "": Text {
+                    text: ArtifactPanelBridge.subtitle;
+                    color: Palette.text;
+                    font-size: ChatText.body * ArtifactPanelBridge.zoom;
+                    wrap: word-wrap;
+                }
+                actions := Rectangle {
+                    height: move-item.position.bottom;
+                    launch := FlowAction {
+                        room: actions.width;
+                        visible: ArtifactPanelBridge.can-open-external;
+                        primary: true;
+                        button-height: Grid.u18;
+                        label-size: ChromeText.label;
+                        icon: @image-url("../icons/external-link.svg");
+                        // i18n: Open the original file in its default application.
+                        label: @tr("Open externally");
+                        key-id: "overview-open";
+                        clicked => { ArtifactPanelBridge.open-external(); }
+                    }
+                    move-item := FlowAction {
+                        room: actions.width;
+                        after: launch.position;
+                        visible: ArtifactPanelBridge.can-move-library && !ArtifactsLibraryBridge.library-pending
+                            && !ArtifactsLibraryBridge.moving-in-detail;
+                        button-height: Grid.u18;
+                        label-size: ChromeText.label;
+                        border-width: 0px;
+                        // i18n: Move the current artifact into a library.
+                        label: @tr("Move to Library…");
+                        key-id: "overview-move-library";
+                        clicked => { ArtifactPanelBridge.move-library(); }
+                    }
+                }
+            }
+        }
+    }
+}

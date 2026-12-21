@@ -167,15 +167,7 @@ impl Tier {
         self.efforts
             .iter()
             .map(|id| {
-                let label = match id.as_str() {
-                    // i18n: Tier picker, lowest reasoning effort.
-                    "low" => tr!("Low"),
-                    // i18n: Tier picker, standard reasoning effort.
-                    "medium" => tr!("Medium"),
-                    // i18n: Tier picker, highest reasoning effort.
-                    "high" => tr!("High"),
-                    _ => id.clone(),
-                };
+                let label = super::effort_label(id).unwrap_or_else(|| id.clone());
                 json!({"id":id,"label":label})
             })
             .collect()

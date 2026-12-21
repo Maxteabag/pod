@@ -31,6 +31,7 @@ export component Pane inherits Rectangle {
     // and an empty pane keep the frame's title.
     property <bool> instant-here: LaunchHub.instant-open && root.pane.active;
     in property <bool> zen-reading;
+    property <bool> showing-canvas: root.instant-here && !root.zen-reading;
     property <bool> agent-header: !root.zen-reading && Look.chat-header && root.pane.session != "" && !root.pane.pair && !root.instant-here;
     property <length> branch-height: root.agent-header && (root.pane.branch-links.length > 0 || root.pane.branch-detached) ? Design.target : 0px;
     property <int> related: root.pane.branch-index < root.pane.branch-links.length ? root.pane.branch-index : 0;
@@ -68,8 +69,10 @@ export component Pane inherits Rectangle {
     callback reported(bool, bool, length, bool, bool, int);
     // Whether multiple panes are shown side-by-side so crisp pane borders show.
     in property <bool> multi-pane: false;
-    background: LiquidPrism.gpu && !root.pane.is-artifact ? Palette.window.with-alpha(root.welcome-prism ? 0.12 : 0.5) : LiquidPrism.enabled && !root.pane.is-artifact ? Palette.window : root.pane.is-artifact ? Palette.sunken : transparent;
-    border-width: root.multi-pane && !Design.borderless ? (root.pane.active ? Grid.optical1_5 : Grid.pixel) : 0px;
+    background: root.pane.is-artifact ? transparent
+        : LiquidPrism.gpu ? Palette.window.with-alpha(root.welcome-prism ? 0.12 : 0.5)
+        : LiquidPrism.enabled ? Palette.window : transparent;
+    border-width: root.multi-pane && !Design.borderless && !root.pane.is-artifact ? (root.pane.active ? Grid.optical1_5 : Grid.pixel) : 0px;
     border-color: root.pane.active ? (Palette.accent.with-alpha(0.70)) : Palette.border;
     border-radius: (root.multi-pane ? Design.chip : 0px);
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -462,7 +465,7 @@ export component Pane inherits Rectangle {
                             padding-left: Space.normal;
                             padding-right: Space.normal;
                             spacing: Space.small;
-                            Text { text: pi == LaunchHub.instant-persona-index ? "✓" : " "; width: Grid.u6; color: Palette.accent; font-size: ChromeText.detail; font-weight: 700; vertical-alignment: center; }
+                            Text { text: pi == LaunchHub.instant-persona-index ? "✓" : " "; width: Grid.u6; color: Palette.accent; font-size: ChromeText.detail; font-family: Palette.chrome-family; font-weight: 600; vertical-alignment: center; }
                             Text { text: p-label; color: Palette.text; font-size: ChromeText.detail; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                         }
                         pp-touch := TouchArea {
@@ -511,6 +514,9 @@ export component Pane inherits Rectangle {
           // rather than widening the layout past the window's edge.
           min-width: 0px;
           transcript := Transcript {
+            // Keep scroll state while the transparent New Chat canvas is open.
+            // Only the backdrop should show through it.
+            visible: !root.showing-canvas;
             // The pane's chat, found by link hints and the checks.
             accessible-role: list;
             accessible-id: "chat:" + root.pane.id;
@@ -531,7 +537,7 @@ export component Pane inherits Rectangle {
             backend: root.pane.backend;
             multi-speaker: root.pane.pair;
             agent-name: root.pane.name;
-            pane-shown: root.visible;
+            pane-shown: root.visible && !root.showing-canvas;
             pane-active: root.pane.active;
             measure: root.pane.measure;
             before: root.pane.before;
@@ -558,7 +564,7 @@ export component Pane inherits Rectangle {
           // 820px stage with compact top pill bar, greeting header, and 4
           // contextual starter chips. Cursor focuses straight into the floating
           // pill composer below; pressing Enter lazily starts the session.
-          if !root.zen-reading && root.instant-here: InstantCanvas {
+          if root.showing-canvas: InstantCanvas {
             background: root.welcome-prism ? transparent : Palette.window;
             pane-id: root.pane.id;
             open-picker(right) => { root.open-picker(right); }
@@ -574,13 +580,15 @@ export component Pane inherits Rectangle {
           }
           // The name opens the profile. Availability and actions share the same row.
           if root.agent-header: PaneHeader {
-            x: transcript.x;
+            x: 0px;
             y: 0px;
-            width: transcript.width;
+            width: parent.width;
             height: Look.header-height;
-            border-radius: LiquidPrism.gpu ? Grid.u6 : 0px;
+            border-radius: 0px;
             backdrop-blur: LiquidPrism.gpu ? Grid.u5 : 0px;
-            background: LiquidPrism.gpu ? Palette.window.with-alpha(0.52) : root.background;
+            background: LiquidPrism.gpu ? Palette.window.with-alpha(0.56)
+                : Design.glass ? Palette.raised.transparentize(1 - Design.surface-opacity)
+                : Design.tactile ? Palette.raised : root.background;
             pane: root.pane;
             model-label: root.model-pill != "" ? root.model-pill : root.pane.active ? MentionBridge.model-pill-label : "";
             open-picker(right) => { root.open-picker(right); }
@@ -610,7 +618,7 @@ export component Pane inherits Rectangle {
           }
           // Scrolled up from the end: a button back to the latest, as
           // Ctrl+End. It floats over the chat's corner and moves no row.
-          if !root.zen-reading && root.pane.session != "" && !transcript.at-end && root.pane.messages.length > 0: PaneJumpButton {
+          if !root.zen-reading && !root.instant-here && root.pane.session != "" && !transcript.at-end && root.pane.messages.length > 0: PaneJumpButton {
             x: Math.max(0px, parent.width - self.width - Math.max(Grid.u3 + Grid.u7,
                  transcript.scrollbar-space + Space.small));
             y: parent.height - Grid.u3 - self.height - Grid.u5;
@@ -759,11 +767,11 @@ export component Pane inherits Rectangle {
     if root.pane.is-artifact: ArtifactSidePanel {
         pane-mode: true;
         docked: false;
-        x: Grid.pixel;
-        y: Grid.pixel;
-        width: Math.max(0px, parent.width - Grid.u1);
-        height: Math.max(0px, parent.height - Grid.u1);
-        workspace-width: Math.max(0px, parent.width - Grid.u1);
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        workspace-width: parent.width;
         visible: root.pane.shown && !ArtifactPanelBridge.fullscreen && ArtifactPanelBridge.open;
         pane-activated => { root.activate(); }
     }

@@ -304,7 +304,13 @@ pub fn project_profile(
             }
         })
         .collect();
-    let number = |key: &str| plan.get(key).and_then(Value::as_i64).unwrap_or(0);
+    // The Host may send a partial list without aggregate progress.
+    // Counting the visible items would give a misleading denominator.
+    let number = |key: &str| plan.get(key).and_then(Value::as_u64);
+    let plan_progress = match (number("completed_count"), number("total_count")) {
+        (Some(done), Some(total)) if total > 0 && done <= total => format!("{done}/{total}"),
+        _ => String::new(),
+    };
 
     let prompts: Vec<PromptItemVm> = port
         .profile_prompts()
@@ -425,8 +431,17 @@ pub fn project_profile(
         } else {
             let model = value("model");
             let (ids, labels, index) = profile_choices(port.models_for_backend(&backend), &model);
-            let (efforts, effort_labels, effort_index) =
-                profile_choices(port.efforts_for_model(&backend, &model), &value("effort"));
+            let current = value("effort");
+            let offered = port.efforts_for_model(&backend, &model);
+            let count = offered.len();
+            let (efforts, mut effort_labels, effort_index) = profile_choices(offered, &current);
+            // Only the current choice appended for a missing catalog entry
+            // needs a fallback. Never translate the model ID or a supplied label.
+            if efforts.len() > count
+                && let Some(label) = clarp_core::catalog::effort_label(&current)
+            {
+                effort_labels[count] = label;
+            }
             (ids, labels, index, efforts, effort_labels, effort_index)
         };
 
@@ -485,7 +500,7 @@ pub fn project_profile(
         plan_shown: port.profile_loading() || !plan.is_empty(),
         plan_loading: port.profile_loading(),
         plan_title: text_obj(plan, "title"),
-        plan_progress: format!("{}/{}", number("completed_count"), number("total_count")),
+        plan_progress,
         // i18n: agent profile, beside the Heartbeat switch: the heartbeat is set but sleeping (adjective)
         heartbeat_note: if scheduled("dormant") {
             // i18n: Agent profile, status shown when the agent is dormant

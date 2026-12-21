@@ -217,7 +217,7 @@ export component AppWindow inherits Window {
     property <bool> prism-still: LiquidPrism.enabled && ChatLook.reduced-motion;
     changed prism-still => { if (self.prism-still) { LiquidPrism.settle(); } }
     out property <bool> prism-running: LiquidPrism.enabled && !root.prism-still && ChatLook.window-shown
-        && root.surface == "chats" && !PlaybackBridge.fullscreen;
+        && (root.surface == "chats" || root.surface == "updates") && !PlaybackBridge.fullscreen;
     property <duration> prism-tick: LiquidPrism.gpu && root.prism-running ? animation-tick() : 0ms;
     changed prism-tick => { if (LiquidPrism.gpu && root.prism-running) { LiquidPrism.advance(); } }
     Timer {
@@ -647,6 +647,7 @@ export component AppWindow inherits Window {
                                 UpdatesBridge.snooze-decision(session, artifact, decision, revision, seconds);
                             }
                             jobs: UpdatesBridge.jobs;
+                            active-jobs: UpdatesBridge.active-jobs;
                             artifacts: UpdatesBridge.artifacts;
                             selected-artifact <=> UpdatesBridge.selected-artifact;
                             loading: UpdatesBridge.loading;
@@ -696,7 +697,13 @@ export component AppWindow inherits Window {
                             height: parent.height;
                             close => { root.surface-chosen("chats"); }
                         }
-                        if !root.zen-active && root.error != "": ErrorBanner {
+                        // Suppress only the error already shown in the active dialog.
+                        // Keep a different banner or one still due after close.
+                        if !root.zen-active && root.error != ""
+                            && !((root.overlay == "rename-agent" || root.overlay == "assign-agent")
+                                && root.error == AgentDialogs.error)
+                            && !(root.overlay == "quick-summon"
+                                && root.error == QuickSummonBridge.feedback): ErrorBanner {
                             height: workspace-view.visible ? workspace-view.banner-height : Grid.u18;
                             x: 0;
                             y: 0;

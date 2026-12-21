@@ -25,8 +25,9 @@ pub enum MediaKind {
 
 /// Media publication rows and story envelopes use the same file reference.
 pub fn artifact_file_url(artifact: &Value) -> Option<&str> {
-    artifact["url"]
-        .as_str()
+    ["url", "file_url", "download_url"]
+        .into_iter()
+        .find_map(|key| artifact[key].as_str().filter(|url| !url.trim().is_empty()))
         .or_else(|| {
             (artifact["type"] == "story").then_some(())?;
             artifact["media_url"]
@@ -187,7 +188,8 @@ pub(super) fn file_route(artifact: &Value, check: FileCheck) -> Option<PanelRout
     let mime = artifact
         .get("mime_type")
         .and_then(Value::as_str)
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .split(';').next().unwrap_or_default().trim();
     if check != FileCheck::Image && ends_with_ignore_ascii_case(mime, "/pdf") {
         return Some(PanelRoute::Pdf);
     }
@@ -200,7 +202,7 @@ pub(super) fn file_route(artifact: &Value, check: FileCheck) -> Option<PanelRout
         if image && check == FileCheck::Image {
             return Some(PanelRoute::ImageFile);
         }
-        if let Some(path) = path.map(before_query) {
+        if let Some(path) = path.map(before_query).and_then(|s| s.split('#').next()) {
             if check != FileCheck::Image && ends_with_ignore_ascii_case(path.trim_end(), ".pdf") {
                 return Some(PanelRoute::Pdf);
             }
@@ -251,7 +253,7 @@ pub fn panel_route_for_artifact(artifact: &Value, has_detail: bool) -> PanelRout
     }
     if (matches!(kind, "plan" | "code_change" | "data" | "release") && has_detail)
         || (kind == "plan" && clarp_core::artifact_summary::plan_marker(artifact).is_some())
-        || kind == "html_form"
+        || (kind == "html_form" && !clarp_core::artifact_summary::complete(artifact))
         || artifact
             .as_object()
             .is_some_and(clarp_core::text::artifact_is_viewable_report)

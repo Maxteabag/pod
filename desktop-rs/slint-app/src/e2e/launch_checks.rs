@@ -439,6 +439,7 @@ pub(super) fn launch_check(out: String) {
 pub(super) fn agent_dialogs_check(out: String) {
     use slint::platform::Key;
     let (o1, o2, o3, o4) = (out.clone(), out.clone(), out.clone(), out.clone());
+    let mut refusal_frame = None;
     let terminal_log = std::env::var_os("CLARP_TEST_TERMINAL_LOG").map(std::path::PathBuf::from).unwrap_or_default();
     let project = terminal_log.parent().map(|p| p.join("project")).unwrap_or_default();
     let project2 = project.clone();
@@ -459,6 +460,11 @@ pub(super) fn agent_dialogs_check(out: String) {
             let dialogs = window.global::<AgentDialogs>();
             check(dialogs.get_rename_name() == "Rachel" && dialogs.get_rename_session() == "rachel", "F2 opens the rename with the contact's name");
             super::gallery::sheets::form("rename", "rename-field");
+            // i18n: Agent menu, button to change the agent name
+            let rename = clarp_core::tr!("Rename");
+            check(super::native_ui_checks::element("rename-submit")
+                .is_some_and(|b| b.accessible_label().as_deref() == Some(rename.as_str())),
+                &format!("rename action {rename:?}"));
             shot(&o1, "agent-dialogs-01-rename");
             // The name is selected: typing replaces it.
             headless::type_text("Rae");
@@ -572,16 +578,41 @@ pub(super) fn agent_dialogs_check(out: String) {
             if dialogs.get_error().is_empty() || !waited(elapsed, 200) {
                 return false;
             }
+            // The Host response can arrive during the same poll that reads
+            // the error. Capture the next paint with the refusal visible.
+            let frame = headless::frames_drawn();
+            if *refusal_frame.get_or_insert(frame) == frame {
+                headless::full_frame();
+                return false;
+            }
             check(window.get_overlay() == "assign-agent" && !dialogs.get_submitting(), &format!("a refused name stays open with the Host's reason: {}", dialogs.get_error()));
+            check(window.get_error() == dialogs.get_error()
+                && super::labelled(&dialogs.get_error()).is_some()
+                // i18n: Accessibility label of the app error notification
+                && super::labelled(&clarp_core::tr!("Error banner")).is_none(),
+                "the active dialog shows the refusal without a duplicate banner");
             shot(&o3, "agent-dialogs-03-assign-refused");
             headless::press(Key::Escape);
             true
         })),
-        ("assign closed", Box::new(|app, window, _| {
+        ("assign closed", Box::new(|_, window, _| {
             if !window.get_overlay().is_empty() || !typing_ready() {
                 return false;
             }
-            app.engine.borrow_mut().clear_error();
+            check(!window.get_error().is_empty()
+                // i18n: Accessibility label of the app error notification
+                && super::labelled(&clarp_core::tr!("Error banner")).is_some(),
+                "the outstanding error is accessible again after the dialog closes");
+            headless::press(Key::Escape);
+            true
+        })),
+        ("dismiss refusal banner", Box::new(|_, window, elapsed| {
+            if !waited(elapsed, 200) || !window.get_error().is_empty() || !typing_ready() {
+                return false;
+            }
+            // i18n: Accessibility label of the app error notification
+            check(super::labelled(&clarp_core::tr!("Error banner")).is_none(),
+                "a second Escape dismisses the assignment refusal before retrying");
             headless::press_with(&[Key::Control, Key::Shift], "A");
             true
         })),
@@ -675,11 +706,13 @@ pub(super) fn agent_dialogs_check(out: String) {
             if !window.get_switcher_open() || !waited(elapsed, 200) {
                 return false;
             }
-            headless::type_text("shared filesystem");
+            // i18n: Command palette, open the shared filesystem
+            headless::type_text(&clarp_core::tr!("Shared filesystem").to_lowercase());
             true
         })),
         ("setting", Box::new(|_, window, elapsed| {
-            if window.get_switcher_query() != "shared filesystem" || !waited(elapsed, 200) {
+            // i18n: Command palette, open the shared filesystem
+            if window.get_switcher_query() != clarp_core::tr!("Shared filesystem").to_lowercase().as_str() || !waited(elapsed, 200) {
                 return false;
             }
             headless::press(Key::Return);

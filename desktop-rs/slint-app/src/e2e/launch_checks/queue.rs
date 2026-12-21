@@ -3,36 +3,42 @@
 use super::{AgentDialogs, Stage, check, control, headless, json, report, requests, shot, waited};
 use crate::{
     AppWindow,
-    e2e::{
-        labelled,
-        native_ui_checks::{click as click_id, element},
-    },
+    e2e::native_ui_checks::{click as click_id, element},
 };
-use i_slint_backend_testing::ElementQuery;
+use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
 use slint::{ComponentHandle, Model, platform::Key};
 
 const EDIT: &str = "/turn-queue/q1";
 
-fn contents(w: &AppWindow) -> Option<String> {
+// The heading and editor can have identical translations. Match the
+// editor by role as well as its localized label.
+fn first_editor(w: &AppWindow) -> Option<ElementHandle> {
+    // i18n: Queue editor, single message field label
+    let label = clarp_core::tr!("Queued message");
     ElementQuery::from_root(w)
-        .match_predicate(|e| {
-            e.accessible_label().as_deref() == Some("Queued message") && e.size().width > 0.
+        .match_predicate(move |e| {
+            e.accessible_role() == Some(AccessibleRole::TextInput)
+                && e.accessible_label().as_deref() == Some(label.as_str())
+                && e.size().width > 0. && e.size().height > 0.
         })
         .find_first()
-        .and_then(|e| e.accessible_value())
-        .map(|s| s.to_string())
 }
 
-fn click(label: &str) -> bool {
-    let Some((x, y, w, h)) = labelled(label) else {
+fn contents(w: &AppWindow) -> Option<String> {
+    first_editor(w)?.accessible_value().map(|s| s.to_string())
+}
+
+fn click_editor() -> bool {
+    let Some(editor) = crate::window().and_then(|w| first_editor(&w)) else {
         return false;
     };
+    let (x, y, w, h) = crate::e2e::rect(&editor);
     headless::click(x + w / 2., y + h / 2.);
     true
 }
 
 fn draft(text: &str) {
-    check(click("Queued message"), "focus the first queued message");
+    check(click_editor(), "focus the first queued message");
     headless::press_with(&[Key::Control], "a");
     headless::type_text(text);
 }
@@ -111,6 +117,17 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
                     "the queue dialog names Rachel",
                 );
                 check(!report().composer_focused, "the queue takes the keyboard");
+                // i18n: Queue editor, title of the list of pending messages
+                let title = clarp_core::tr!("Queued messages");
+                let expected = title.clone();
+                let heading = ElementQuery::from_root(w)
+                    .match_predicate(move |e| {
+                        e.accessible_role() == Some(AccessibleRole::Text)
+                            && e.accessible_label().as_deref() == Some(expected.as_str())
+                            && e.size().width > 0. && e.size().height > 0.
+                    })
+                    .find_first();
+                check(heading.is_some(), &format!("queue heading {title:?}"));
                 shot(&out, "agent-dialogs-04-queue");
                 check_counts(w, 2);
                 hold(true);
@@ -240,7 +257,7 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
                     first.is_some_and(|i| i.draft == "unsaved for q1"),
                     "the virtualized list has the draft before the next reload",
                 );
-                let Some((x, y, width, height)) = labelled("Queued message") else {
+                let Some((x, y, width, height)) = first_editor(w).map(|e| crate::e2e::rect(&e)) else {
                     return false;
                 };
                 headless::wheel(x + width / 2., y + height + 14., -3300.);
@@ -288,7 +305,7 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
                     contents(w).as_deref() == Some("unsaved for q1"),
                     "the first editor has an unsaved change",
                 );
-                check(click("Queued message"), "focus the row before removing it");
+                check(click_editor(), "focus the row before removing it");
                 check(click_id("queue-send:q1"), "send the first saved item");
                 true
             }),

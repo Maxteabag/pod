@@ -104,6 +104,7 @@ export component TabPill inherits Rectangle {
     accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
     pill-text := Text {
+        font-family: Palette.chrome-family;
         text: root.label;
         color: root.active ? Palette.chrome-text : touch.has-hover ? Palette.text : Palette.muted;
         animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -129,10 +130,7 @@ export component AuxTabPill inherits Rectangle {
     width: inner.preferred-width;
     border-radius: Look.r-chip;
     background: touch.pressed ? Palette.accent.with-alpha(0.26) : root.active ? Palette.accent.with-alpha(0.18) : touch.has-hover ? Palette.hover : transparent;
-    border-width: root.active ? Grid.pixel : 0px;
-    border-color: Palette.accent.with-alpha(0.4);
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;
     accessible-id: root.key-id;
     accessible-label: root.count > 0 ? root.label + " (" + root.count + ")" : root.label;
@@ -142,6 +140,7 @@ export component AuxTabPill inherits Rectangle {
         padding-right: Space.normal;
         spacing: Space.tight;
         Text {
+            font-family: Palette.chrome-family;
             text: root.label;
             color: root.active ? Palette.accent : touch.has-hover ? Palette.chrome-text : Palette.muted;
             animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
@@ -156,6 +155,7 @@ export component AuxTabPill inherits Rectangle {
             border-radius: Design.control;
             background: Palette.control;
             cnt := Text {
+                font-family: Palette.chrome-family;
                 text: root.count;
                 color: Palette.muted;
                 font-size: 9.5 * Look.unit;
@@ -188,10 +188,7 @@ export component CanvasActionPill inherits Rectangle {
         : root.active
             ? (touch.pressed ? Palette.accent.with-alpha(0.26) : Palette.accent.with-alpha(0.18))
             : (touch.pressed ? Palette.control.darker(0.12) : touch.has-hover ? Palette.hover : Palette.control);
-    border-width: root.primary ? 0px : Grid.pixel;
-    border-color: root.active ? Palette.accent.with-alpha(0.5) : touch.has-hover ? Palette.accent.with-alpha(0.4) : Palette.border;
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     accessible-role: button;
     accessible-id: root.key-id;
     accessible-label: root.label;
@@ -210,6 +207,7 @@ export component CanvasActionPill inherits Rectangle {
             accessible-role: none;
         }
         Text {
+            font-family: Palette.chrome-family;
             text: root.label;
             min-width: 0px;
             wrap: root.label-limit < Grid.unbounded ? word-wrap : no-wrap;
