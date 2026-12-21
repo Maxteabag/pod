@@ -211,7 +211,12 @@ pub fn project_artifact_detail(
                 text(plan, "title"),
                 plan_outcome(plan).to_owned(),
                 // i18n: Artifact details, count of completed plan steps
-                tr!("{} done", card.progress_count),
+                if card.progress_count.is_empty() {
+                    String::new()
+                } else {
+                    // i18n: Plan viewer summary, steps completed out of the total, such as 1/3
+                    tr!("{} done", card.progress_count)
+                },
             ]
             .into_iter()
             .filter(|p| !p.is_empty())

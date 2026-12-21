@@ -388,6 +388,16 @@ pub(super) fn extras_check(out: String) {
             check(cells[0].lines.row_data(1).is_some_and(|l| l.text == "stderr  1 warning" && l.kind == "error"), "a labelled line keeps its label");
             let tools: Vec<String> = reply.tools.iter().map(|t| t.name.to_string()).collect();
             check(tools == ["Edit"], &format!("cells stand in for the tool calls except edits: {tools:?}"));
+            use i_slint_core::{item_tree::ItemRc, window::WindowInner};
+            let plan = reply.artifacts.row_data(0).expect("plan card");
+            let root = ItemRc::new_root(WindowInner::from_pub(window.window()).component());
+            let chat = super::chrome_layout_checks::descendant(&root, &format!("chat:{}", app_now().active_id()));
+            let count = chat.and_then(|pane| super::gallery::errorbar::label_bounds(&pane, "1/3"));
+            check(
+                plan.progress_count == "1/3" && (plan.progress_value - 1.0 / 3.0).abs() < 0.001
+                    && count.is_some(),
+                &format!("the visible plan count and bar match the summary without a step list {count:?}"),
+            );
             shot(&out1, "extras-01-cells");
             check(crate::commands::run(&app_now(), window, "setting:showWhenReady"), "Show when ready turns on");
             let thinking = json!({"session": "rachel", "set": {"latest_state": "thinking"}});
