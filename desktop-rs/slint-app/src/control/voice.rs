@@ -1,7 +1,10 @@
 use super::*;
+pub(super) mod stage;
 use tokio::sync::oneshot;
 
 struct Call {
+    lease: Rc<clarp_core::audio::RecordingLease>,
+    started: Instant,
     session: String,
     generation: u64,
     oracle: bool,
@@ -14,9 +17,30 @@ struct Call {
 // participant suspends both directions without losing the call-wide mute.
 thread_local! {static LIVE: RefCell<Vec<Call>>=const{RefCell::new(Vec::new())};}
 
+thread_local! {static CONNECTING:Cell<bool>=const{Cell::new(false)};}
+struct Connecting;
+impl Drop for Connecting {
+    fn drop(&mut self) {
+        CONNECTING.set(false);
+    }
+}
+
 pub fn retire(generation: Option<u64>) {
     LIVE.with_borrow_mut(|calls| {
-        calls.retain(|c| Some(c.generation) == generation && !c.task.is_finished())
+        calls.retain(|c| {
+            if Some(c.generation) != generation {
+                c.controls.hold(true);
+                return false;
+            }
+            if c.task.is_finished() {
+                if let Some(w) = crate::window() {
+                    w.global::<crate::StageBridge>()
+                        .set_problem("Voice connection ended".into());
+                }
+                return false;
+            }
+            true
+        })
     });
 }
 
@@ -53,6 +77,7 @@ pub(super) async fn execute(
         field(&c["params"], "session")?.to_owned()
     };
     if matches!(action, "oracle.stop" | "call.end" | "call.remove_agent") {
+        stage::invalidate();
         let removed = LIVE.with_borrow_mut(|calls| {
             let (removed, keep): (Vec<_>, Vec<_>) = std::mem::take(calls)
                 .into_iter()
@@ -65,6 +90,7 @@ pub(super) async fn execute(
         }
         let mut tasks = Vec::new();
         for c in removed {
+            c.controls.hold(true);
             let _ = c.stop.send(());
             tasks.push(c.task);
         }
@@ -73,7 +99,12 @@ pub(super) async fn execute(
         }
         return Ok(());
     }
+    if CONNECTING.replace(true) {
+        return Err("Already connecting".into());
+    }
+    let _guard = Connecting;
     let controls = clarp_net::control_voice::AudioControl::default();
+    controls.hold(c["params"]["held"] == true);
     LIVE.with_borrow(|calls| -> Result<(), String> {
         if let Some(first) = calls.first() {
             if action != "call.add_agent"
@@ -91,32 +122,63 @@ pub(super) async fn execute(
         }
         Ok(())
     })?;
+    let lease =
+        if let Some(lease) = LIVE.with_borrow(|calls| calls.first().map(|c| c.lease.clone())) {
+            lease
+        } else {
+            let mut lease = clarp_core::audio::RecordingLease::new(None);
+            if !lease.acquire("calls") {
+                return Err("Microphone in use".into());
+            }
+            Rc::new(lease)
+        };
     let rt = app.engine.borrow().runtime();
     let (base, token) = app.engine.borrow().endpoint().ok_or("no voice endpoint")?;
     let (net, c) = (net.clone(), c.clone());
     let (stop, rx) = oneshot::channel();
     let worker = controls.clone();
+    let epoch = stage::epoch();
+    let mut command = c;
+    if !oracle
+        && let Some(agent) = app.engine.borrow().roster().find(&session)
+        && !agent.agent_id.is_empty()
+    {
+        command["params"]["session"] = json!(agent.agent_id);
+    }
+    let c = command;
     let task = rt
         .spawn(async move {
             tokio::time::timeout(Duration::from_secs(35), async move {
-                let audio = crate::platform::call_audio::open().await?;
+                let audio = crate::platform::call_audio::open(worker.clone()).await?;
                 let voice = clarp_net::control_voice::Voice::connect(&net, base, token, &c).await?;
-                Ok::<_, String>(tokio::spawn(voice.with_controls(worker).run(
-                    audio.input,
-                    audio.output,
-                    rx,
-                )))
+                Ok::<_, String>((voice.with_controls(worker), audio))
             })
             .await
             .map_err(|_| "voice timeout")?
         })
         .await
         .map_err(|_| "voice worker stopped")??;
-    if !current(app, generation) {
+    if app.engine.borrow().voice_generation() != Some(generation) || epoch != stage::epoch() {
         return Err("Host changed".into());
     }
+    let started = LIVE.with_borrow(|calls| match calls.first() {
+        Some(first) if action == "call.add_agent" => {
+            controls.mute(first.controls.muted());
+            if controls.speaker() != first.controls.speaker() {
+                controls.toggle_speaker();
+            }
+            Ok(first.started)
+        }
+        None if action != "call.add_agent" => Ok(Instant::now()),
+        _ => Err("Call changed"),
+    })?;
+    let (voice, mut audio) = task;
+    while audio.input.try_recv().is_ok() {}
+    let task = rt.spawn(voice.run(audio.input, audio.output, rx));
     LIVE.with_borrow_mut(|s| {
         s.push(Call {
+            started,
+            lease,
             session,
             generation,
             oracle,
@@ -138,7 +200,7 @@ pub(super) fn active() -> Option<&'static str> {
 }
 
 pub(super) fn audio(speaker: bool, muted: bool) -> Result<(), String> {
-    if active() != Some("call") {
+    if active().is_none() {
         return Err("no active call".into());
     }
     LIVE.with_borrow(|calls| {

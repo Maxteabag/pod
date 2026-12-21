@@ -1,0 +1,108 @@
+import { Grid } from "@beauty/tokens.slint";
+import { ScrollView } from "std-widgets.slint";
+import { Palette, ChromeText } from "theme.slint";
+import { TextButton } from "kit/buttons.slint";
+import { Field } from "fields.slint";
+import { StageBridge, StageAgent, Pane, CenterStage, Label, Wave } from "calls/stage.slint";
+
+component Person inherits Rectangle {
+    in property <StageAgent> agent;
+    in property <bool> member;
+    height: member ? Grid.u48 : Grid.u26;
+    border-radius: Grid.optical15;
+    background: agent.speaking ? Palette.accent.with-alpha(0.14) : Palette.control.with-alpha(0.55);
+    VerticalLayout {
+        padding: Grid.optical9;
+        spacing: Grid.optical5;
+        HorizontalLayout {
+            spacing: Grid.optical9;
+            Rectangle {
+                width: Grid.u17; height: Grid.u17; border-radius: Grid.optical17;
+                background: Palette.accent.with-alpha(0.18);
+                Label { text: root.agent.initial; horizontal-alignment: center; color: Palette.accent; }
+            }
+            Label { text: root.agent.name; horizontal-stretch: 1; }
+            if root.member: Rectangle {
+                background: Palette.window.with-alpha(0.7); border-radius: Grid.optical13;
+                width: Grid.u45;
+                Label {
+                    text: root.agent.status; horizontal-alignment: center; font-size: ChromeText.small;
+                    color: root.agent.speaking ? Palette.accent : Palette.muted;
+                }
+            }
+            if !root.member: TextButton {
+                text: StageBridge.mode == "calls" ? @tr("Add") : @tr("Call");
+                primary: true;
+                enabled: !StageBridge.busy && StageBridge.mode != "oracle";
+                clicked => { StageBridge.stage-action("dial", root.agent.session); }
+            }
+        }
+        if root.member: HorizontalLayout {
+            spacing: Grid.u3;
+            TextButton {
+                text: root.agent.held ? @tr("Resume") : @tr("Hold");
+                clicked => { StageBridge.stage-action("hold", root.agent.session); }
+            }
+            TextButton {
+                text: @tr("Solo");
+                clicked => { StageBridge.stage-action("solo", root.agent.session); }
+            }
+            TextButton {
+                text: @tr("Drop"); danger: true;
+                clicked => { StageBridge.stage-action("drop", root.agent.session); }
+            }
+        }
+    }
+}
+
+export component Calls inherits Rectangle {
+    HorizontalLayout {
+        padding: Grid.u8;
+        spacing: Grid.u7;
+        CenterStage { horizontal-stretch: 1; }
+        Pane {
+            width: Math.min(parent.width * 0.46, Grid.u195);
+            VerticalLayout {
+                padding: Grid.u7;
+                spacing: Grid.u5;
+                Label { text: @tr("Participants"); font-size: Grid.optical19; }
+                if StageBridge.mode == "": TextButton { text: @tr("Join existing group"); enabled: !StageBridge.busy; clicked => { StageBridge.stage-action("join", ""); } }
+                if StageBridge.people.length > 0: ScrollView {
+                    max-height: Grid.u150;
+                    VerticalLayout {
+                        spacing: Grid.u3;
+                        for a in StageBridge.people: Person { agent: a; member: true; }
+                    }
+                }
+                Field { text <=> StageBridge.query; placeholder-text: @tr("Find an agent"); search-icon: true; clearable: true; }
+                if StageBridge.choices.length == 0: Label { text: @tr("No other agents"); color: Palette.muted; }
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        spacing: Grid.u3;
+                        for a in StageBridge.choices: Person { agent: a; }
+                        Rectangle { vertical-stretch: 1; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component CallPill inherits Pane {
+    height: Grid.u25;
+    HorizontalLayout {
+        padding: Grid.optical7;
+        spacing: Grid.u3;
+        Wave { width: Grid.u26; level: StageBridge.level; }
+        TextButton {
+            text: (StageBridge.mode == "oracle" ? @tr("Oracle") : @tr("Call")) + "  " + StageBridge.elapsed;
+            clicked => { StageBridge.stage-action("open", ""); }
+        }
+        TextButton {
+            text: StageBridge.muted ? @tr("Unmute") : @tr("Mute");
+            clicked => { StageBridge.stage-action("mute", ""); }
+        }
+        TextButton { text: @tr("End"); danger: true; clicked => { StageBridge.stage-action("end", ""); } }
+    }
+}

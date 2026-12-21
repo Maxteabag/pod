@@ -14,6 +14,8 @@ use std::{
 
 #[derive(Default)]
 struct State {
+    level: AtomicU64,
+    metadata: std::sync::Mutex<Option<serde_json::Value>>,
     paused: AtomicBool,
     millis: AtomicU64,
     stop: AtomicBool,
@@ -21,6 +23,7 @@ struct State {
 }
 
 pub(super) struct Capture {
+    pub meeting: bool,
     pub directory: PathBuf,
     state: Arc<State>,
     pub done: mpsc::Receiver<Result<bool, String>>,
@@ -33,6 +36,16 @@ impl Drop for Capture {
 }
 
 impl Capture {
+    pub fn level(&self) -> f32 {
+        if self.paused() {
+            0.
+        } else {
+            self.state.level.swap(0, Ordering::Relaxed) as f32 / 1000.
+        }
+    }
+    pub fn metadata(&self, value: serde_json::Value) {
+        *self.state.metadata.lock().unwrap() = Some(value);
+    }
     pub fn paused(&self) -> bool {
         self.state.paused.load(Ordering::Relaxed)
     }
@@ -49,7 +62,7 @@ impl Capture {
     pub fn stopping(&self) -> bool {
         self.state.stop.load(Ordering::Acquire)
     }
-    pub fn start(dir: PathBuf) -> Result<Self, String> {
+    pub fn start(dir: PathBuf, meeting: bool, mix: bool) -> Result<Self, String> {
         let mut lease = RecordingLease::new(None);
         if !lease.acquire("recordings") {
             return Err("Microphone in use".into());
@@ -61,12 +74,13 @@ impl Capture {
         std::thread::Builder::new()
             .name("recording".into())
             .spawn(move || {
-                let result = capture(dir, &worker);
+                let result = capture(dir, &worker, mix);
                 drop(lease);
                 let _ = tx.send(result);
             })
             .map_err(|e| e.to_string())?;
         Ok(Self {
+            meeting,
             directory,
             state,
             done,
@@ -74,25 +88,38 @@ impl Capture {
     }
 }
 
-fn capture(dir: PathBuf, state: &State) -> Result<bool, String> {
+fn capture(dir: PathBuf, state: &State, mix: bool) -> Result<bool, String> {
     let input = std::env::var("CLARP_AUDIO_INPUT").unwrap_or_default();
     if input == "none" {
         return Err("No microphone".into());
     }
     let fixture = input.strip_prefix("file:");
-    let source: Box<dyn rodio::Source> = if let Some(path) = fixture {
-        Box::new(
-            rodio::Decoder::try_from(fs::File::open(path).map_err(|e| e.to_string())?)
-                .map_err(|e| e.to_string())?,
+    let (source, format): (Box<dyn Iterator<Item = f32>>, PcmFormat) = if mix {
+        (
+            Box::new(super::mix::Mixed::open()?),
+            PcmFormat {
+                sample_rate: 24000,
+                channels: 1,
+                bytes_per_sample: 2,
+                float: false,
+            },
         )
     } else {
-        Box::new(crate::platform::audio_input::open_microphone()?)
-    };
-    let format = PcmFormat {
-        sample_rate: source.sample_rate().get(),
-        channels: source.channels().get(),
-        bytes_per_sample: 2,
-        float: false,
+        let source: Box<dyn rodio::Source> = if let Some(path) = fixture {
+            Box::new(
+                rodio::Decoder::try_from(fs::File::open(path).map_err(|e| e.to_string())?)
+                    .map_err(|e| e.to_string())?,
+            )
+        } else {
+            Box::new(crate::platform::audio_input::open_microphone()?)
+        };
+        let format = PcmFormat {
+            sample_rate: source.sample_rate().get(),
+            channels: source.channels().get(),
+            bytes_per_sample: 2,
+            float: false,
+        };
+        (Box::new(source), format)
     };
     let id = uuid::Uuid::new_v4().to_string();
     let tmp = dir.join(format!("{id}.part"));
@@ -120,6 +147,9 @@ fn capture(dir: PathBuf, state: &State) -> Result<bool, String> {
             if count > u32::MAX - 46 {
                 return Err(io::Error::other("WAV size limit reached"));
             }
+            state
+                .level
+                .fetch_max((sample.abs() * 3200.).min(1000.) as u64, Ordering::Relaxed);
             file.write_all(&((sample.clamp(-1., 1.) * 32767.).round() as i16).to_le_bytes())?;
             count += 2;
             if count.is_multiple_of(512) {
@@ -150,7 +180,13 @@ fn capture(dir: PathBuf, state: &State) -> Result<bool, String> {
         file.flush()?;
         file.get_ref().sync_all()?;
         drop(file);
-        fs::rename(&tmp, dir.join(format!("{id}_{duration}.wav")))?;
+        let destination = dir.join(format!("{id}_{duration}.wav"));
+        if let Some(data) = state.metadata.lock().unwrap().as_ref() {
+            let mut side = options.open(destination.with_extension("json"))?;
+            serde_json::to_writer(&mut side, data)?;
+            side.sync_all()?;
+        }
+        fs::rename(&tmp, destination)?;
         #[cfg(unix)]
         fs::File::open(&dir)?.sync_all()?;
         Ok(true)

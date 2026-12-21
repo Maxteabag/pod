@@ -508,3 +508,5 @@ VoiceBridge preview void string
 RecordingsBridge recording_action void string,string,string
 UploadsBridge upload_action void string,string
 UploadsBridge open_upload void string,string
+StageBridge stage_action void string,string
+MeetingBridge meeting_action void string,string
