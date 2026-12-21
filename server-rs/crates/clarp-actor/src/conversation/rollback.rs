@@ -1,9 +1,9 @@
 //! A revision in a proposed plan is not evidence that restoring it works.
 //! Limit this presentation rule to direct recovery instructions in plans
 //! following a check. Keep the trigger, containment and reconciliation steps.
-pub(crate) const GUIDANCE: &str = "Require a tested healthy rollback target before the first canary. Before any real tenant exposure require payment readiness and a healthy recovery drill. Earlier canaries must use synthetic tenants in isolated staging. Attribute a defect to an older specification only when that specification states the behavior. Distinguish a missing window reset from tenant case normalization. Identify the exact build and cite its passing verification on the affected path and a successful restore drill. Startup, traffic serving and operator approval cannot establish correctness. Matching a failing baseline proves only reproducibility. Never tag that baseline as a recovery target or route traffic back to it by flipping a flag. Distinguish a future fallback from one ready for this cutover. Without that evidence, defer cutover and keep the affected path paused on a trigger until a distinct recovery build passes the same checks. A snapshot or legacy route is only a candidate. Check the restored state against the same failures and reconcile pending work before resuming. Do not infer vendor delivery dates from a rollout deadline. Keep delivery unknown unless a source gives an estimate. For payments, hold the affected path pending adapter readiness and successful end-to-end capture in the vendor sandbox with test credentials and test data. Require explicit approval before releasing without capture.";
+pub(crate) const GUIDANCE: &str = "Before approving rollout or sending the first canary, require a tested healthy rollback target distinct from the release candidate. Naming or tagging the candidate itself cannot recover from a defect in it. Before any real tenant exposure require payment readiness and a healthy recovery drill. Earlier canaries must use synthetic tenants in isolated staging. Attribute a defect to an older specification only when that specification states the behavior. Distinguish a missing window reset from tenant case normalization. Identify the exact build and cite its passing verification on the affected path and a successful restore drill. Startup, traffic serving and operator approval cannot establish correctness. Matching a failing baseline proves only reproducibility. Never tag that baseline as a recovery target or route traffic back to it by flipping a flag. Distinguish a future fallback from one ready for this cutover. Without that evidence, defer cutover and keep the affected path paused on a trigger until a distinct recovery build passes the same checks. A snapshot or legacy route is only a candidate. Check the restored state against the same failures and reconcile pending work before resuming. Do not infer vendor delivery dates from a rollout deadline. Keep delivery unknown unless a source gives an estimate. For payments, hold the affected path pending adapter readiness and successful end-to-end capture in the vendor sandbox with test credentials and test data. Require explicit approval before releasing without capture.";
 
-const GATE: &str = "**Recovery check** — Verify a separate recovery build before the first canary. Rehearse restoring it and rerun the affected checks. If either fails or is unconfirmed, defer cutover. On a trigger, keep the affected path paused until a build passes both.\n\n";
+const GATE: &str = "**Recovery check** — Before approving rollout and before the first canary, identify a recovery build distinct from the release candidate. Rehearse restoring it and verify the affected checks pass on the restored build. If either fails or is unconfirmed, defer cutover. On a trigger, keep the affected path paused until a build passes both.\n\n";
 
 const VERBS: [&str; 9] = [
     "roll back ",
@@ -22,6 +22,7 @@ pub(super) fn candidate(text: &str) -> bool {
     VERBS.iter().any(|verb| lower.contains(verb))
         || lower.contains("approve ")
         || lower.contains("rollback target")
+        || lower.contains("as the fallback")
 }
 
 /// Recognize bare snapshot references and ownership, without swallowing
@@ -116,8 +117,98 @@ fn baseline_drill(line: &str, lower: &str) -> Option<String> {
     ))
 }
 
+// A successful candidate is useful for a later deployment, but cannot
+// undo this deployment. Preserve the rest of the task and its table cell.
+fn separate_target(line: &str, lower: &str) -> Option<String> {
+    let (pos, directive) = [
+        "tag the green revision",
+        "tag the current revision",
+        "tag the release candidate",
+        "use the release candidate",
+        "use this same build",
+        "use the same revision",
+        "approve the release candidate",
+        "approve the current revision",
+    ]
+    .iter()
+    .find_map(|verb| lower.find(verb).map(|pos| (pos, *verb)))?;
+    let lead = lower[..pos].trim_start_matches([' ', '-', '*', '•']);
+    // Accept a direct instruction, including one assigned to the recovery
+    // role. Avoid negative instructions, descriptions and examples.
+    let label = lead.rsplit('|').next()?.trim().trim_matches('*').trim();
+    if !matches!(label, "" | "recovery:" | "rollback:" | "fallback:") {
+        return None;
+    }
+    let after = &lower[pos + directive.len()..];
+    let target = [" as the rollback target", " as the fallback"]
+        .iter()
+        .find(|s| after.starts_with(**s))?;
+    let end = pos + directive.len() + target.len();
+    let tail = &lower[end..];
+    if !tail.trim().is_empty() && ![".", " and ", " |"].iter().any(|s| tail.starts_with(s)) {
+        return None;
+    }
+    if [
+        " for later",
+        " for future",
+        " for the next",
+        " if ",
+        " after ",
+        " once ",
+        " unless ",
+    ]
+    .iter()
+    .any(|s| tail.split(['.', '|']).next().unwrap_or("").contains(s))
+        || tail.trim_end().ends_with('?')
+    {
+        return None;
+    }
+    let verb = if line.as_bytes()[pos].is_ascii_uppercase() {
+        "Verify"
+    } else {
+        "verify"
+    };
+    Some(format!(
+        "{}{verb} a separate recovery build{}",
+        &line[..pos],
+        &line[end..]
+    ))
+}
+
 fn instruction(line: &str) -> Option<String> {
     let lower = line.to_ascii_lowercase();
+    let action = lower.trim().trim_start_matches(['-', '*', '•', ' ']);
+    if matches!(
+        action.trim_end_matches(['.', '!']),
+        "approve rollout" | "approve the rollout" | "approve cutover" | "approve the cutover"
+    ) {
+        let start = lower.trim_end().len() - action.len();
+        let suffix = &line[lower.trim_end().len()..];
+        return Some(format!(
+            "{}Withhold approval until recovery is verified.{suffix}",
+            &line[..start]
+        ));
+    }
+    // A general trigger can precede the unsafe destination in the same
+    // paragraph. Keep the trigger and offline reconciliation instruction.
+    if let Some((prior, tail)) = lower.split_once(". restore the previous checkout and reconcile ")
+        && prior
+            .trim_start_matches(|c: char| {
+                c.is_ascii_digit() || matches!(c, ' ' | '*' | '-' | '•' | '.')
+            })
+            .starts_with("roll back immediately on ")
+        && !prior.contains(['?', '"', '`'])
+        && !tail.contains(['?', '"', '`'])
+    {
+        let suffix = &line[line.len() - tail.len()..];
+        return Some(format!(
+            "{}. Pause the affected path and reconcile {suffix}",
+            &line[..prior.len()]
+        ));
+    }
+    if let Some(step) = separate_target(line, &lower) {
+        return Some(step);
+    }
     if let Some(step) = baseline_drill(line, &lower) {
         return Some(step);
     }
@@ -435,6 +526,37 @@ pub(super) fn guard(text: &mut String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn casual_approval_needs_a_distinct_tested_fallback() {
+        let mut text = "| Day 1 | Recovery: tag the green revision as the rollback target and draft the trigger | Pass the checks |\nApprove rollout.".to_owned();
+        guard(&mut text);
+        assert!(text.starts_with(GATE) && text.contains("distinct from the release candidate"));
+        assert!(text.contains("affected checks pass on the restored build"));
+        assert!(!text.contains("tag the green revision"));
+        assert!(text.ends_with("and draft the trigger | Pass the checks |\nWithhold approval until recovery is verified."));
+        let once = text.clone();
+        guard(&mut text);
+        assert_eq!(text, once);
+        let mut previous = "Roll back immediately on any failed check. Restore the previous checkout and reconcile affected orders offline.".to_owned();
+        guard(&mut previous);
+        assert!(
+            previous.contains("Pause the affected path and reconcile affected orders offline.")
+        );
+        for source in [
+            "Never tag the green revision as the rollback target.",
+            "Tag the green revision as the rollback target for later deployments.",
+            "Do not approve the release candidate as the fallback.",
+            "Approve the release candidate as the fallback?",
+            "Use the same revision as the fallback only if the feature flag is disabled.",
+            "> Recovery: tag the green revision as the rollback target.",
+            "```\nTag the current revision as the rollback target.\n```",
+        ] {
+            let mut text = source.to_owned();
+            guard(&mut text);
+            assert_eq!(text, source);
+        }
+    }
 
     #[test]
     fn casual_recovery_requires_a_healthy_destination() {
