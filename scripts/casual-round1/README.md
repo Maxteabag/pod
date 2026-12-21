@@ -616,6 +616,14 @@ type-check that copy in the VM and confirm targeted duplicate-submit
 guidance in the real Host's provider input. Its scripted provider records
 the prompt without making edits. No captures or model grades are produced.
 
+For the synchronous failure regression, place the CommonJS build of
+`shared-submit.ts` alongside `shared-submit.test.cjs` in the isolated
+fixture. The Node test uses in-memory callbacks only. It checks that
+two callers and a synchronous re-entry share the failure, two retry
+callers make one fresh attempt, and the next independent order runs.
+The reference implementation defers the callback to a microtask so a
+throw cannot clear the pending slot before the assignment finishes.
+
 ## Preserving checks when the edit changes
 
 Run `pivot-guard`, `pivot-guard-late` and `pivot-guard-silent` to sample

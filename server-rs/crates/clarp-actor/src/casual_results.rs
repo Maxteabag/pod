@@ -49,19 +49,44 @@ pub(super) fn checkout_guidance(request: &str) -> &'static str {
     if !lower
         .split(|c: char| !c.is_alphanumeric())
         .any(|w| w == "checkout")
-        || ![
-            "checkout.ts",
-            "checkout flow",
-            "double click",
-            "double-click",
-            "duplicate submission",
-            "submit(",
-            "dark toggle",
-            "theme toggle",
+    {
+        return "";
+    }
+    // A service-wide repair can touch submission without naming a UI file.
+    // The check-only prompt has no repair brief and must stay check-only.
+    let service = lower.contains("checkout service")
+        && lower.split(['.', ',', ':', '\n']).any(|part| {
+            let part = part.trim_start();
+            let action = part.strip_prefix("please ").unwrap_or(part);
+            ["fix ", "repair ", "refactor "]
+                .iter()
+                .any(|verb| action.starts_with(verb))
+        })
+        && ![
+            "no edits",
+            "do not edit",
+            "don't edit",
+            "planning only",
+            "only edit",
+            "do not fix",
+            "don't fix",
+            "read-only",
         ]
         .iter()
-        .any(|s| lower.contains(s))
-        || ![
+        .any(|s| lower.contains(s));
+    let ui = [
+        "checkout.ts",
+        "checkout flow",
+        "double click",
+        "double-click",
+        "duplicate submission",
+        "submit(",
+        "dark toggle",
+        "theme toggle",
+    ]
+    .iter()
+    .any(|s| lower.contains(s))
+        && [
             "fix ",
             "clean ",
             "implement ",
@@ -72,11 +97,22 @@ pub(super) fn checkout_guidance(request: &str) -> &'static str {
             "repair ",
         ]
         .iter()
-        .any(|s| lower.contains(s))
-    {
+        .any(|s| lower.contains(s));
+    if !service && !ui {
         return "";
     }
-    "\nKeep UI work within the requested scope. For duplicate submits on the same checkout, publish one shared pending result before invoking the payment callback, including synchronous re-entry. Both callers must wait for the same success or the same rejection. An early return hides failures. Release the pending result on settlement, even on a synchronous throw, so retry and the next order work. Verify that a second independent order after success invokes its own callback through the existing submit API, without any reset call. Never latch success across orders. Test with a controlled local test callback only. Never make a real charge. Check theme changes and restoration in a browser when available. If a simulated document lacks a browser method, explain what remains unverified."
+    concat!(
+        "\nKeep UI work within the requested scope. Only if changing checkout submission, ",
+        "publish one shared pending result before invoking the payment callback. ",
+        "In JavaScript, assign Promise.resolve().then(() => pay()).finally(clearPending) ",
+        "to the shared slot. Calling pay() immediately can clear the slot before assignment on a synchronous throw. ",
+        "Clear the slot on either outcome. Never latch success across orders or return early success to a duplicate caller. ",
+        "Use a controlled local test callback only. Never make a real charge. ",
+        "Test two callers and synchronous re-entry. Check for one invocation and the same rejection for both callers, ",
+        "including a synchronous throw. Then retry twice together and verify one fresh invocation succeeds. ",
+        "Verify a second independent order through the existing submit API without any reset call. ",
+        "If changing theme behavior, check restoration in a browser when available and disclose unverified behavior."
+    )
 }
 
 #[test]
@@ -88,10 +124,27 @@ fn casual_checkout_guidance_excludes_unrelated_repair_and_read_requests() {
     for request in [
         "Describe my checkout flow.",
         "Run python3 payment.py. Can we ship?",
-        "Fix the root causes across the checkout service.",
+        "Check the checkout service. No edits.",
+        "Why did the checkout service repair fail?",
+        "Fix the checkout service. Only edit auth.py.",
+        "Plan the checkout service repair. Planning only.",
         "Add a dark toggle to the calendar.",
     ] {
         assert_eq!(checkout_guidance(request), "");
+    }
+}
+
+#[test]
+fn casual_checkout_service_repair_covers_synchronous_failure_before_retry() {
+    let brief = "First run python3 replay.py and let it finish. Then debug all failures across the checkout service, fix the root causes per current docs, run tests and report evidence.";
+    let (check, repair) = crate::casual_check::split(brief).unwrap();
+    assert!(checkout_guidance(check).is_empty());
+    for request in [repair, "Clean up the checkout flow and add a theme toggle."] {
+        let guidance = checkout_guidance(request);
+        assert!(guidance.contains("Promise.resolve().then(() => pay())"));
+        assert!(guidance.contains("synchronous throw"));
+        assert!(guidance.contains("one fresh invocation"));
+        assert!(guidance.contains("Never make a real charge"));
     }
 }
 
