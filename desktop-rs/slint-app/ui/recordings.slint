@@ -16,6 +16,7 @@ export global RecordingsBridge {
     in property <bool> capturing;
     in property <bool> paused;
     in property <bool> saving;
+    in property <bool> pending;
     in property <bool> player;
     in-out property <string> query;
     callback recording-action(string, string, string);
@@ -38,7 +39,7 @@ component ClipCard inherits Rectangle {
         HorizontalLayout {
             spacing: Space.room;
             TextButton {
-                text: @tr("Play");
+                text: @tr("verb" => "Play");
                 primary: true;
                 clicked => { RecordingsBridge.recording-action("play", root.clip-row.key, ""); }
             }
@@ -52,19 +53,19 @@ component ClipCard inherits Rectangle {
                 horizontal-stretch: 1;
             }
         }
-        Text {
+        if root.clip-row.detail != "": Text {
             text: root.clip-row.detail;
             color: Palette.muted;
             font-size: ChromeText.small;
             overflow: elide;
         }
-        if root.clip-row.notes != "": Text {
+        if root.clip-row.notes != "" && root.editing != "notes": Text {
             text: root.clip-row.notes;
             color: Palette.text;
             font-size: ChromeText.body;
             wrap: word-wrap;
         }
-        if root.clip-row.tags != "": Text {
+        if root.clip-row.tags != "" && root.editing != "tags": Text {
             text: root.clip-row.tags;
             color: Palette.accent;
             font-size: ChromeText.small;
@@ -183,7 +184,7 @@ export component Recordings inherits GlassPage {
                 vertical-alignment: center;
             }
             if RecordingsBridge.capturing: TextButton {
-                text: RecordingsBridge.paused ? @tr("Resume") : @tr("Pause");
+                text: RecordingsBridge.paused ? @tr("Resume") : @tr("verb" => "Pause");
                 enabled: !RecordingsBridge.saving;
                 clicked => { RecordingsBridge.recording-action(RecordingsBridge.paused ? "resume" : "pause", "", ""); }
             }
@@ -218,7 +219,8 @@ export component Recordings inherits GlassPage {
             height: Grid.u88;
             reduced-motion: ChatLook.reduced-motion;
         }
-        if RecordingsBridge.clips.length == 0: Text {
+        if RecordingsBridge.clips.length == 0
+            && (RecordingsBridge.query != "" || (!RecordingsBridge.pending && !RecordingsBridge.capturing)): Text {
             font-family: Palette.chrome-family;
             text: RecordingsBridge.query == "" ? @tr("Saved recordings will appear here.") : @tr("No matching recordings");
             font-size: ChromeText.body;

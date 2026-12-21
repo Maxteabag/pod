@@ -11,6 +11,7 @@ use crate::{
     playback,
 };
 use capture::Capture;
+use clarp_core::{i18n::format, tr};
 use serde_json::{Value, json};
 use slint::ComponentHandle;
 use std::{cell::RefCell, rc::Rc, time::Duration};
@@ -66,6 +67,29 @@ fn clock(ms: u64) -> String {
     format!("{:02}:{:02}", ms / 60000, ms / 1000 % 60)
 }
 
+fn recording_detail(clip: &Value, language: &str, clock_format: format::Clock) -> String {
+    let duration = clip["duration_ms"].as_u64().map(clock);
+    let recorded = clip["recorded_at_ms"]
+        .as_i64()
+        .filter(|ms| *ms > 0)
+        .and_then(chrono::DateTime::from_timestamp_millis)
+        .map(|utc| {
+            let at = utc.with_timezone(&chrono::Local);
+            let day = format::date(language, at.date_naive());
+            let time = format::time(language, at.time(), clock_format);
+            format!("{day} {time}")
+        });
+    let filename = ["original_filename", "filename"]
+        .into_iter()
+        .filter_map(|key| clip[key].as_str())
+        .find(|name| !name.trim().is_empty());
+    [duration.as_deref(), recorded.as_deref(), filename]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("  ·  ")
+}
+
 fn update(app: &App, w: &AppWindow) {
     let visible = w.get_surface() == "recordings";
     let bridge = w.global::<RecordingsBridge>();
@@ -81,7 +105,8 @@ fn update(app: &App, w: &AppWindow) {
                 Ok(Ok(false)) => {}
                 Ok(Err(e)) => bridge.set_problem(e.into()),
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    bridge.set_problem("Microphone stopped".into())
+                    // i18n: Recordings, a microphone disconnected while recording
+                    bridge.set_problem(tr!("Microphone stopped").into())
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
                     bridge.set_elapsed(clock(mic.elapsed()).into());
@@ -105,19 +130,18 @@ fn update(app: &App, w: &AppWindow) {
     bridge.set_player(playback::recording_active());
     let engine = app.engine.borrow();
     let state = engine.recordings();
-    let status = if state.uploading.is_some() {
-        format!("Uploading · {} pending", state.pending)
-    } else if state.pending > 0 {
-        format!("{} saved locally", state.pending)
-    } else if state.items.len() == 1 {
-        "1 recording".into()
-    } else {
-        format!("{} recordings", state.items.len())
-    };
-    bridge.set_status(if state.notice.is_empty() {
-        status.into()
-    } else {
+    bridge.set_pending(state.pending > 0);
+    bridge.set_status(if !state.notice.is_empty() {
         state.notice.as_str().into()
+    } else if state.uploading.is_some() {
+        // i18n: Recordings, uploads still in the queue including the current clip
+        tr!("Uploading · {n} recording pending" | "Uploading · {n} recordings pending" % state.pending).into()
+    } else if state.pending > 0 {
+        // i18n: Recordings, clips waiting to sync
+        tr!("{n} recording saved locally" | "{n} recordings saved locally" % state.pending).into()
+    } else {
+        // i18n: Recordings, number of clips matching the current search
+        tr!("{n} recording" | "{n} recordings" % state.items.len()).into()
     });
     if bridge.get_query() != state.query.as_str() {
         bridge.set_query(state.query.as_str().into())
@@ -125,46 +149,28 @@ fn update(app: &App, w: &AppWindow) {
     if !state.take_rows_changed() {
         return;
     }
+    let (h24, language) = crate::look::clock_key();
+    let clock_format = if h24 { format::Clock::H24 } else { format::Clock::H12 };
     let rows = state
         .items
         .iter()
-        .map(|v| {
-            let time = v["recorded_at_ms"]
-                .as_i64()
-                .and_then(chrono::DateTime::from_timestamp_millis)
-                .map(|d| {
-                    d.with_timezone(&chrono::Local)
-                        .format("%b %d, %H:%M")
-                        .to_string()
-                })
-                .unwrap_or_default();
-            let duration = clock(v["duration_ms"].as_u64().unwrap_or_default());
-            let detail = [
-                duration.as_str(),
-                time.as_str(),
-                v["original_filename"]
-                    .as_str()
-                    .or_else(|| v["filename"].as_str())
-                    .unwrap_or_default(),
-            ]
-            .into_iter()
-            .filter(|value| !value.is_empty())
-            .collect::<Vec<_>>()
-            .join("  ·  ");
-            RecordingRow {
-                key: v["id"].as_str().unwrap_or_default().into(),
-                title: v["title"].as_str().unwrap_or("Recording").into(),
-                detail: detail.into(),
-                notes: v["notes"].as_str().unwrap_or_default().into(),
-                tags: v["tags"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_str)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-                    .into(),
-            }
+        .map(|v| RecordingRow {
+            key: v["id"].as_str().unwrap_or_default().into(),
+            title: v["title"].as_str().filter(|s| !s.trim().is_empty()).map_or_else(
+                // i18n: Recordings, fallback title when the Host supplied none
+                || tr!("Recording").into(),
+                Into::into,
+            ),
+            detail: recording_detail(v, language, clock_format).into(),
+            notes: v["notes"].as_str().unwrap_or_default().into(),
+            tags: v["tags"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(", ")
+                .into(),
         })
         .collect();
     crate::model_sync::sync_model_rc(&bridge.get_clips(), rows, |rows| bridge.set_clips(rows));
@@ -307,4 +313,30 @@ pub fn apply(cmd: DesktopCommand, app: &Rc<App>, w: &AppWindow, p: &Value) -> Re
     }
     update(app, w);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recording_detail_omits_missing_values_and_preserves_real_zero() {
+        let describe = |v: Value| recording_detail(&v, "en", format::Clock::H24);
+        assert_eq!(describe(json!({"recorded_at_ms":0})), "");
+        assert_eq!(describe(json!({"duration_ms":0})), "00:00");
+        assert_eq!(describe(json!({"duration_ms":-1, "filename":"bird.wav"})), "bird.wav");
+        let clip = json!({"duration_ms":61000, "original_filename":" ", "filename":"bird.wav"});
+        assert_eq!(describe(clip), "01:01  ·  bird.wav");
+    }
+
+    #[test]
+    fn recording_detail_uses_local_date_and_selected_clock() {
+        let clip = json!({"recorded_at_ms":1773742920000_i64, "original_filename":"Dawn.wav"});
+        let at = chrono::DateTime::from_timestamp_millis(1773742920000).unwrap().with_timezone(&chrono::Local);
+        let nb = recording_detail(&clip, "nb", format::Clock::H24);
+        assert!(nb.starts_with(&format::date("nb", at.date_naive())));
+        assert!(nb.ends_with(&format!("{}  ·  Dawn.wav", at.format("%H:%M"))));
+        assert_ne!(nb, recording_detail(&clip, "en", format::Clock::H24));
+        assert_ne!(nb, recording_detail(&clip, "nb", format::Clock::H12));
+    }
 }

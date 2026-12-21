@@ -36,9 +36,8 @@ component UploadCard inherits Rectangle {
     border-color: Palette.border;
     border-width: Grid.pixel;
     border-radius: Look.r-control;
-    height: body.preferred-height + Space.room;
+    height: body.preferred-height;
     body := VerticalLayout {
-        height: parent.height - Space.room;
         padding: Space.room;
         spacing: Space.small;
         HorizontalLayout {
@@ -131,14 +130,14 @@ export component Uploads inherits Rectangle {
             TypeChip { text: @tr("Images"); index: 2; }
             if root.width >= Grid.u300: TypeChip { text: @tr("Documents"); index: 3; }
             if root.width >= Grid.u300: TypeChip { text: @tr("Video"); index: 4; }
-            if root.width >= Grid.u300: TypeChip { text: @tr("Other"); index: 5; }
+            if root.width >= Grid.u300: TypeChip { text: @tr("filter" => "Other"); index: 5; }
             Rectangle { horizontal-stretch: 1; }
         }
         if root.width < Grid.u300: HorizontalLayout {
             spacing: Space.small;
             TypeChip { text: @tr("Documents"); index: 3; }
             TypeChip { text: @tr("Video"); index: 4; }
-            TypeChip { text: @tr("Other"); index: 5; }
+            TypeChip { text: @tr("filter" => "Other"); index: 5; }
             Rectangle { horizontal-stretch: 1; }
         }
         if UploadsBridge.status != "": Text {
@@ -148,7 +147,11 @@ export component Uploads inherits Rectangle {
         }
         ListView {
             vertical-stretch: 1;
-            for file in UploadsBridge.files: UploadCard { file: file; width: parent.width; }
+            for file in UploadsBridge.files: Rectangle {
+                width: parent.width;
+                height: card.height + Space.room;
+                card := UploadCard { file: file; width: parent.width; }
+            }
         }
     }
 }

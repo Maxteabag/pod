@@ -1,5 +1,6 @@
 //! Primary Host directory. Chat downloads use the pane's own pairing.
 use crate::{App, AppWindow, UploadRow, UploadsBridge, control::bindings::*, platform};
+use clarp_core::tr;
 use clarp_engine::MediaPairing;
 use clarp_net::uploads::{Library, Record, Uploads};
 use slint::{ComponentHandle, SharedString};
@@ -27,6 +28,33 @@ fn size(n: u64) -> String {
         }
     }
     format!("{n} B")
+}
+
+fn owner(name: &str, session: &str) -> String {
+    let name = name.trim();
+    let session = session.trim();
+    if name.is_empty() {
+        session.to_owned()
+    } else if session.is_empty() || name.to_lowercase() == session.to_lowercase() {
+        name.to_owned()
+    } else {
+        format!("{name} · {session}")
+    }
+}
+
+// Translate display text here, keeping transcript file type identifiers stable.
+fn badge(filename: &str) -> String {
+    match clarp_presenter::transcript::badge(filename) {
+        // i18n: Uploads, audio file badge
+        "Audio" => tr!("Audio"),
+        // i18n: Uploads, video file badge
+        "Video" => tr!("Video"),
+        // i18n: Uploads, image file badge
+        "Image" => tr!("Image"),
+        // i18n: Uploads, generic file badge
+        "File" => tr!("File"),
+        other => other.to_owned(),
+    }
 }
 
 fn matches(file: &Record, query: &str, session: &str, kind: i32) -> bool {
@@ -62,20 +90,23 @@ fn filter(w: &AppWindow) {
             .map(|f| UploadRow {
                 key: f.id.as_str().into(),
                 filename: f.filename.as_str().into(),
-                detail: format!("{} · {} · {}", f.agent_name, f.session, size(f.size_bytes)).into(),
-                badge: clarp_presenter::transcript::badge(&f.filename).into(),
+                detail: [owner(&f.agent_name, &f.session), size(f.size_bytes)]
+                    .into_iter()
+                    .filter(|part| !part.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+                    .into(),
+                badge: badge(&f.filename).into(),
             })
             .collect::<Vec<_>>()
     });
     if !b.get_busy() {
-        b.set_status(
-            if rows.is_empty() {
-                "No matching uploads"
-            } else {
-                ""
-            }
-            .into(),
-        );
+        b.set_status(if rows.is_empty() {
+            // i18n: Uploads, empty search or filter result
+            tr!("No matching uploads").into()
+        } else {
+            SharedString::new()
+        });
     }
     b.set_files(Rc::new(slint::VecModel::from(rows)).into());
 }
@@ -83,25 +114,16 @@ fn filter(w: &AppWindow) {
 fn publish(w: &AppWindow, library: Library) {
     let b = w.global::<UploadsBridge>();
     let count = library.total;
-    b.set_totals(
-        format!(
-            "{count} {} · {}",
-            if count == 1 { "file" } else { "files" },
-            size(library.total_bytes)
-        )
-        .into(),
-    );
+    // i18n: Uploads, total number of files before filtering
+    let files = tr!("{n} file" | "{n} files" % count);
+    b.set_totals(format!("{files} · {}", size(library.total_bytes)).into());
     let mut agents = library
         .uploads
         .iter()
-        .map(|r| {
-            (
-                r.session.clone(),
-                format!("{} · {}", r.agent_name, r.session),
-            )
-        })
+        .map(|r| (r.session.clone(), owner(&r.agent_name, &r.session)))
         .collect::<std::collections::BTreeMap<_, _>>();
-    agents.insert(String::new(), "All agents".into());
+    // i18n: Uploads, clear the agent filter
+    agents.insert(String::new(), tr!("All agents"));
     let (sessions, labels): (Vec<_>, Vec<SharedString>) = agents
         .into_iter()
         .map(|(s, label)| (s, label.into()))
@@ -149,14 +171,17 @@ pub fn wire(w: &AppWindow) {
 fn client(app: &App, session: &str) -> Result<(MediaPairing, Uploads), String> {
     let engine = app.engine.borrow();
     if !engine.uploads_supported(session) {
-        return Err("Uploads require a Host with uploads_library (281 or later).".into());
+        // i18n: Uploads, waiting for the Host to confirm support or using an older Host
+        return Err(tr!("Reconnect to the Host. If Uploads is still unavailable, update the Host."));
     }
     let pairing = engine
         .media_pairing_for(session)
-        .ok_or("Connect to a Host first")?;
+        // i18n: Uploads, there is no paired Host for this conversation
+        .ok_or_else(|| tr!("Connect to a Host first"))?;
     Ok((
         pairing,
-        Uploads::new(engine.endpoint_for(session).ok_or("Host unavailable")?)?,
+        // i18n: Uploads, the paired Host has no usable address
+        Uploads::new(engine.endpoint_for(session).ok_or_else(|| tr!("Host unavailable"))?)?,
     ))
 }
 
@@ -167,14 +192,16 @@ fn download(app: &App, session: &str, reference: &str, name: &str) -> Result<(),
         || name.contains(['/', '\\', ':'])
         || name.chars().any(char::is_control)
     {
-        return Err("Invalid upload filename".into());
+        // i18n: Uploads, file cannot be downloaded under the given name
+        return Err(tr!("Invalid upload filename"));
     }
     let session = session.to_owned();
     let reference = reference.to_owned();
     let name = name.to_owned();
     platform::runtime::handle().spawn(async move {
         let result = async {
-            let dir = tempfile::tempdir().map_err(|_| "Cannot create download folder")?;
+            // i18n: Uploads, failed to prepare the download
+            let dir = tempfile::tempdir().map_err(|_| tr!("Cannot create download folder"))?;
             let path = dir.path().join(&name);
             let prefix = api.download(&reference, &path).await?;
             // As with artifacts, reveal unfamiliar files without executing them.
@@ -261,7 +288,8 @@ fn load(app: &App, w: &AppWindow, delete: Option<String>) {
         }
     };
     b.set_busy(true);
-    b.set_status("Loading uploads…".into());
+    // i18n: Uploads, waiting for the Host to send the file list
+    b.set_status(tr!("Loading uploads…").into());
     platform::runtime::handle().spawn(async move {
         let result = async {
             if let Some(id) = delete {
@@ -293,7 +321,8 @@ fn load(app: &App, w: &AppWindow, delete: Option<String>) {
 
 pub fn action(app: &Rc<App>, w: &AppWindow, op: &str, id: &str) -> Result<(), String> {
     if w.get_surface() != "uploads" {
-        return Err("Open Uploads first".into());
+        // i18n: Uploads, file action unavailable
+        return Err(tr!("Open Uploads first"));
     }
     let b = w.global::<UploadsBridge>();
     if op == "refresh" {
@@ -304,7 +333,8 @@ pub fn action(app: &Rc<App>, w: &AppWindow, op: &str, id: &str) -> Result<(), St
     if !engine.uploads_supported("")
         || STATE.with_borrow(|s| s.pairing != engine.media_pairing_for(""))
     {
-        return Err("Uploads unavailable on this Host".into());
+        // i18n: Uploads, file action unavailable
+        return Err(tr!("Uploads unavailable on this Host"));
     }
     drop(engine);
     if op == "filter" {
@@ -316,11 +346,13 @@ pub fn action(app: &Rc<App>, w: &AppWindow, op: &str, id: &str) -> Result<(), St
         return Ok(());
     }
     if b.get_busy() {
-        return Err("Wait for uploads to finish loading".into());
+        // i18n: Uploads, file action unavailable
+        return Err(tr!("Wait for uploads to finish loading"));
     }
     let file = STATE
         .with_borrow(|s| s.library.uploads.iter().find(|r| r.id == id).cloned())
-        .ok_or("Unknown upload")?;
+        // i18n: Uploads, the selected file is no longer listed
+        .ok_or_else(|| tr!("Unknown upload"))?;
     match op {
         "open" => download(app, "", id, &file.filename)?,
         "send" => {
@@ -333,7 +365,8 @@ pub fn action(app: &Rc<App>, w: &AppWindow, op: &str, id: &str) -> Result<(), St
         }
         "delete" => b.set_confirming(id.into()),
         "confirm" if b.get_confirming() == id && !id.is_empty() => load(app, w, Some(id.into())),
-        _ => return Err("Unknown or unconfirmed upload action".into()),
+        // i18n: Uploads, file action was not recognized or confirmed
+        _ => return Err(tr!("Unknown or unconfirmed upload action")),
     }
     Ok(())
 }
@@ -341,6 +374,15 @@ pub fn action(app: &Rc<App>, w: &AppWindow, op: &str, id: &str) -> Result<(), St
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn upload_owner_keeps_distinct_sessions_and_omits_repeated_names() {
+        assert_eq!(owner("Anna", "anna"), "Anna");
+        assert_eq!(owner(" Åse ", "åse"), "Åse");
+        assert_eq!(owner("Field Team", "rachel"), "Field Team · rachel");
+        assert_eq!(owner("", "rachel"), "rachel");
+        assert_eq!(owner("Anna", ""), "Anna");
+    }
+
     #[test]
     fn filters_combine_and_sizes_use_consistent_units() {
         let file = Record {
