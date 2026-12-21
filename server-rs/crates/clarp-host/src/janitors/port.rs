@@ -8,7 +8,10 @@ use clarp_kernel::python;
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 
-use super::routes::{JanitorsPort, as_sent, bad, changed, fields, no_route, refusal, revision, tool_can_change, unavailable};
+use super::routes::{
+    JanitorsPort, as_sent, bad, changed, fields, no_route, refusal, revision, tool_can_change,
+    unavailable,
+};
 use super::{Around, OWN_TOOL, keep};
 use crate::agent::Unavailable;
 use crate::edge::App;
@@ -183,12 +186,7 @@ impl JanitorsPort for App {
         })
     }
 
-    fn change_janitor(
-        &self,
-        key: String,
-        action: String,
-        asked: Asked,
-    ) -> BoxFuture<'_, Response> {
+    fn change_janitor(&self, key: String, action: String, asked: Asked) -> BoxFuture<'_, Response> {
         Box::pin(async move {
             let agent = match self
                 .janitors
@@ -200,9 +198,8 @@ impl JanitorsPort for App {
                 Err(why) => return unavailable(&why),
             };
             if agent["template_id"] == clarp_kernel::goals::keeper::ROLE
-                && let Err(refused) = crate::features::goals::module_janitor::legacy_policy(
-                    self, &action, &asked,
-                )
+                && let Err(refused) =
+                    crate::features::goals::module_janitor::legacy_policy(self, &action, &asked)
             {
                 return refusal(&refused);
             }
@@ -398,6 +395,32 @@ impl JanitorsPort for App {
                 .await
         })
     }
+
+    fn get_defaults(&self) -> BoxFuture<'_, Result<Value, Unavailable>> {
+        Box::pin(async move {
+            let defaults = crate::features::package_control::read_janitor_defaults(self);
+            Ok(json!(defaults))
+        })
+    }
+
+    fn set_defaults(
+        &self,
+        body: Asked,
+    ) -> BoxFuture<'_, Result<Result<Value, Refused>, Unavailable>> {
+        Box::pin(async move {
+            match crate::features::package_control::write_janitor_defaults(self, &body) {
+                Ok(defaults) => {
+                    changed(self);
+                    Ok(Ok(json!(defaults)))
+                }
+                Err((status, msg)) => Ok(Err(Refused::new(
+                    status.as_u16(),
+                    "invalid_janitor_defaults",
+                    msg,
+                ))),
+            }
+        })
+    }
 }
 
 /// The janitors a Host installs for itself, each once: an agent of its own for each job,
@@ -408,7 +431,8 @@ pub async fn install(app: &App, roles: &[String]) -> Result<(), Unavailable> {
     let Some(book) = held.as_mut() else {
         return Ok(());
     };
-    if roles.iter()
+    if roles
+        .iter()
         .all(|role| book.builtins.values().any(|installed| installed == role))
     {
         return Ok(());
@@ -425,14 +449,19 @@ pub async fn install(app: &App, roles: &[String]) -> Result<(), Unavailable> {
         let Some(agent_id) = rules::own_id(role) else {
             continue;
         };
-        let recommended = job["recommended_backend"].as_str().unwrap_or(OWN_TOOL);
+        let defaults = crate::features::package_control::read_janitor_defaults(app);
+        let recommended = if !defaults.backend.is_empty() {
+            defaults.backend.as_str()
+        } else {
+            job["recommended_backend"].as_str().unwrap_or(OWN_TOOL)
+        };
         let has = clarp_backend::by_id(recommended).is_some();
         let backend = clarp_janitors::resolve_builtin_backend(recommended, has);
-        let word = |key: &str| {
+        let word = |key: &str, fallback: &str| {
             job[key]
                 .as_str()
-                .filter(|_| has)
-                .unwrap_or_default()
+                .filter(|s| has && !s.trim().is_empty())
+                .unwrap_or(fallback)
                 .to_string()
         };
         let (wanted, plain) = clarp_janitors::builtin_execution_candidates(job, backend);
@@ -450,8 +479,8 @@ pub async fn install(app: &App, roles: &[String]) -> Result<(), Unavailable> {
             persona: job["name"].as_str().unwrap_or(role).to_string(),
             backend: backend.to_string(),
             cwd: String::new(),
-            model: word("recommended_model"),
-            effort: word("recommended_effort"),
+            model: word("recommended_model", &defaults.model),
+            effort: word("recommended_effort", &defaults.effort),
         };
         let Ok(made) = app.fleet.make_janitor(seed).await? else {
             continue;

@@ -1,7 +1,5 @@
 use super::super::*;
-use super::{
-    AgentRowContext, Families, Family, agent_row, busy_counts, default_model_for_backend,
-};
+use super::{AgentRowContext, Families, Family, agent_row, busy_counts, default_model_for_backend};
 
 /// Typed agent snapshot row built directly without allocating intermediate `serde_json::Value`
 /// `IndexMap` DOM trees for every agent on cold `/agents/snapshot` builds.
@@ -373,12 +371,7 @@ pub(in crate::edge) async fn agent_rows_typed(
             } else {
                 "classic"
             };
-            agent_row_typed(
-                member,
-                &context,
-                live_call_available,
-                call_mode,
-            )
+            agent_row_typed(member, &context, live_call_available, call_mode)
         })
         .collect();
     if directory.janitors.iter().any(|member| wanted(member)) {
@@ -704,4 +697,3 @@ pub(in crate::edge) async fn agent_rows(
         limits_after,
     }
 }
-

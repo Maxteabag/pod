@@ -438,7 +438,8 @@ pub(super) async fn authorize(
                     }
                 }
                 let turn = turn_of(request.headers()).or_else(|| {
-                    request.headers()
+                    request
+                        .headers()
                         .get("x-pod-turn")
                         .filter(|_| writes_update)
                         .and_then(|value| value.to_str().ok())

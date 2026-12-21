@@ -19,7 +19,6 @@ use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use clarp_actor::conversation::Which;
 use clarp_actor::{ByHand, ImportedRow, Steered, TakenOver};
-use clarp_kernel::{addressed, coordination, helpers, python, trust};
 use clarp_kernel::contacts::{self, Launch};
 use clarp_kernel::control::Control;
 use clarp_kernel::conversation::{Message, Sender};
@@ -27,6 +26,7 @@ use clarp_kernel::jobs::{Job, JobCommand};
 use clarp_kernel::journal::Reworded;
 use clarp_kernel::kept_portraits::{self, Portrait};
 use clarp_kernel::turn::{Admission, Origin};
+use clarp_kernel::{addressed, coordination, helpers, python, trust};
 use clarp_protocol::requests::{CreateAgentRequest, SendRequest, SessionRequest, StopRequest};
 use clarp_protocol::responses::{SelectResponse, SendResponse, StopResponse};
 use clarp_protocol::server_info::{
@@ -54,11 +54,11 @@ pub(crate) use commands::send as send_from_widget;
 mod conversation;
 mod devices;
 mod events;
+mod guards;
 mod jobs;
 mod make_agent;
 mod server_info;
 mod turn_queue;
-mod guards;
 mod types;
 
 // What the sliced sections offer the rest of the Host is still reached at `crate::edge::...`
@@ -75,14 +75,14 @@ pub(crate) use server_info::*;
 pub(crate) use devices::{
     IssueRequest, active_devices, issue_pairing, public_devices, revoke_pairing,
 };
-pub(crate) use guards::{no_route, too_large};
 use guards::{declared_framing, has_owner_token, json_body, looked_at_only, run_tool};
-pub use types::{ApiError, Asker, Door};
-pub(crate) use types::body_text;
+pub(crate) use guards::{no_route, too_large};
 use types::ErrorBody;
+pub(crate) use types::body_text;
+pub use types::{ApiError, Asker, Door};
 
 /// The contract this Host speaks. Apps discover available features in `FEATURES`.
-pub const HOST_CONTRACT: u64 = 284;
+pub const HOST_CONTRACT: u64 = 285;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// Advertise optional capabilities only when this Host can serve them.
@@ -90,6 +90,7 @@ const CHIP: &str = "live_activity_push";
 const SEATS: &str = "hotseat_desk";
 
 pub const FEATURES: &[(&str, u64)] = &[
+    ("janitor_defaults", 285),
     ("intentions_qa", 270),
     ("intentions_hygiene", 279),
     ("intentions_question_activity", 273),

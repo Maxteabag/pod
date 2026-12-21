@@ -496,7 +496,6 @@ pub(super) fn default_model_for_backend(owners: &toml::Table, backend: &str) -> 
     }
 }
 
-
 mod handlers;
 mod rows;
 

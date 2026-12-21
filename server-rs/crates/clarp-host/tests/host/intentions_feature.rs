@@ -707,413 +707,247 @@ fn decision_catcher_publishes_once_and_rechecks_before_writing() {
     );
 }
 
-#[test]
-fn screenshot_reaches_model_immediately_then_reply_repairs_subject_after_tell_user() {
-    let place = Place::new("intentions-screenshot");
-    let (tokens, release, holds) = coordination::stand_in(&place);
-    let program = place.root.join("claude");
-    let answer = "No custom Home Screen widgets are published.";
-    let script = std::fs::read_to_string(&program)
-        .unwrap()
-        .replace("on it", answer);
-    std::fs::write(&program, script).unwrap();
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.set_nonblocking(true).unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let host = place.start_in(
-        "modules-owner-token",
-        &[],
-        &[
-            ("CLARP_MODULES_ENABLE", "intentions"),
-            ("CLARP_CLAUDE_PROGRAM", program.to_str().unwrap()),
-            ("POD_JANITOR_LOCAL_URL", &url),
-            ("POD_JANITOR_LOCAL_MODEL", "fixture"),
-        ],
-    );
-    patch_janitor(&host, "capture", json!({"debounce_seconds":0}));
-    patch_janitor(&host, "decision_catcher", json!({"enabled":false}));
-    host.post(
-        "/agents",
-        json!({"name":"Oak","session":"oak","backend":"claude"}),
-    );
-    std::fs::write(holds.join("oak"), "").unwrap();
-    let dir = place.root.join("data/uploads/oak");
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir
-        .canonicalize()
-        .unwrap()
-        .join("u-0123456789abcdef01234567-screen.data");
-    image::RgbImage::new(3, 2)
-        .save_with_format(&path, image::ImageFormat::Png)
-        .unwrap();
-    host.send(
-        "oak",
-        &format!("There's no widgets? {}", path.display()),
-        "widgets",
-    );
-    // The assistant is still blocked. The first request must carry actual pixels.
-    let (socket, parts) = janitor_content(&listener, "capture");
-    assert_eq!(parts.as_array().unwrap().len(), 2);
-    assert_eq!(parts[0]["type"], "text");
-    let input: Value = serde_json::from_str(parts[0]["text"].as_str().unwrap()).unwrap();
-    let prompt = "There's no widgets? [attachment]";
-    assert_eq!(input["messages"], json!([{"role":"user","text":prompt}]));
-    assert_eq!(parts[1]["type"], "image_url");
-    assert!(
-        parts[1]["image_url"]["url"]
-            .as_str()
-            .unwrap()
-            .starts_with("data:image/png;base64,iVBOR")
-    );
-    classify(
-        socket,
-        json!({"action":"create","kind":"question","title":"Quick Tiles",
-        "summary":"Are widgets available in Quick Tiles?"}),
-    );
-    wait_for("question created", || {
-        host.get("/intentions")["summary"]["total"] == 1
-    });
-    let id = host.get("/intentions")["items"][0]["id"].clone();
-    let token = || std::fs::read_to_string(tokens.join("oak")).unwrap_or_default();
-    wait_for("turn running", || !token().is_empty());
-    let note = "I'll check.";
-    let told = host.post(
-        "/tools/run",
-        json!({"tool":"clarp-admin",
-        "argv":["tell-user","--from","oak","--text",note],
-        "env":{"CLARP_PROVIDER_TURN":token()}}),
-    );
-    assert_eq!(told["exit"], 0, "{told}");
-    let (socket, input) = janitor_request(&listener, "capture");
-    assert_eq!(
-        input["messages"],
-        json!([{"role":"assistant","type":"note","text":note}])
-    );
-    assert_eq!(input["open_intentions"][0]["source_prompt"], prompt);
-    classify(
-        socket,
-        json!({"action":"set_state","id":id,"state":"in_progress"}),
-    );
-    wait_for("ack recorded", || {
-        host.get("/intentions")["items"][0]["status"] == "active"
-    });
-    std::fs::write(release.join("oak"), "").unwrap();
-    let (socket, input) = janitor_request(&listener, "capture");
-    assert_eq!(
-        input["messages"],
-        json!([{"role":"assistant","text":answer}])
-    );
-    assert_eq!(input["open_intentions"][0]["source_prompt"], prompt);
-    assert_eq!(input["open_intentions"][0]["title"], "Quick Tiles");
-    classify(
-        socket,
-        json!({"action":"answer_question","id":id,"title":"Home Screen widgets",
-        "summary":"Are widgets available?","answer":answer,"evidence":answer}),
-    );
-    wait_for("question answered", || {
-        host.get("/intentions")["summary"]["done"] == 1
-    });
-    let saved = host.get("/intentions");
-    assert_eq!(saved["items"][0]["id"], id);
-    assert_eq!(saved["items"][0]["title"], "Home Screen widgets");
-    assert_eq!(saved["items"][0]["summary"], "Are widgets available?");
-    assert_eq!(saved["items"][0]["answer"], answer);
-    assert_eq!(saved["items"][0]["status"], "verified_done");
-}
+const CLAUDE_JANITOR_HARNESS: &str = r#"#!/usr/bin/env python3
+import json
+import os
+import pathlib
+import sys
+import urllib.request
 
-#[test]
-fn tell_user_from_coordination_answers_the_question_before_idle_check() {
-    let place = Place::new("intentions-tell-user");
-    let (tokens, release, holds) = coordination::stand_in(&place);
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.set_nonblocking(true).unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let host = place.start_in(
-        "modules-owner-token",
-        &[],
-        &[
-            ("CLARP_MODULES_ENABLE", "intentions"),
-            (
-                "CLARP_CLAUDE_PROGRAM",
-                place.root.join("claude").to_str().unwrap(),
-            ),
-            ("POD_JANITOR_LOCAL_URL", &url),
-            ("POD_JANITOR_LOCAL_MODEL", "fixture"),
-        ],
-    );
-    patch_janitor(&host, "capture", json!({"debounce_seconds":0}));
-    patch_janitor(&host, "decision_catcher", json!({"debounce_seconds":0}));
-    host.post(
-        "/agents",
-        json!({"name":"Oak","session":"oak","backend":"claude"}),
-    );
-    let hold = || std::fs::write(holds.join("oak"), "").unwrap();
-    let finish = || {
-        std::fs::write(release.join("oak"), "").unwrap();
-        wait_for("Oak settled", || host.state("oak") == "done");
-    };
-    let token = || std::fs::read_to_string(tokens.join("oak")).unwrap_or_default();
-    let note = "42 tests passed. Want to explore further?";
-    let capture = |role: &str, text: &str, verdict: Value| {
-        let (socket, input) = janitor_request(&listener, "capture");
-        let mut message = json!({"role":role,"text":text});
-        if text == note {
-            message["type"] = json!("note");
-        }
-        assert_eq!(input["messages"], json!([message]));
-        classify(socket, verdict);
-        input
-    };
-    hold();
-    let question = "How many tests passed in the nightly build?";
-    host.send("oak", question, "nightly");
-    capture(
-        "user",
-        question,
-        json!({"action":"create","kind":"question",
-        "title":"Nightly results","summary":question}),
-    );
-    wait_for("question saved and turn running", || {
-        !token().is_empty() && host.get("/intentions")["summary"]["total"] == 1
-    });
-    let first = token();
-    let id = host.get("/intentions")["items"][0]["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let path = format!("/intentions/{id}");
-    finish();
-    capture("assistant", "on it", json!({"action":"ignore"}));
+if "--version" in sys.argv:
+    print("2.1.320 (Claude Code)")
+    raise SystemExit(0)
 
-    // The follow-up turn is hidden. Its note alone must reach the janitor,
-    // even before the turn finishes, with the original message ID as evidence.
-    hold();
-    let (exit, _, err) = tool(
-        &host,
-        &place.root,
-        None,
-        &[
-            "clarp-admin",
-            "prompt",
-            "--from",
-            "remote-helper",
-            "--to",
-            "oak",
-            "--text",
-            "Private result",
-        ],
-    );
-    assert_eq!(exit, 0, "{err}");
-    wait_for("coordination turn", || {
-        !token().is_empty() && token() != first
-    });
-    let told = host.post(
-        "/tools/run",
-        json!({"tool":"clarp-admin",
-        "argv":["tell-user","--from","oak","--text",note],
-        "env":{"CLARP_PROVIDER_TURN":token()}}),
-    );
-    assert_eq!(told["exit"], 0, "{told}");
-    let receipt: Value = serde_json::from_str(told["stdout"].as_str().unwrap()).unwrap();
-    assert!(receipt["message_id"].as_str().unwrap().contains("-tell-"));
-    let input = capture(
-        "assistant",
-        note,
-        json!({"action":"answer_question",
-        "id":id,"answer":"42","evidence":"42 tests passed."}),
-    );
-    assert_eq!(input["open_intentions"][0]["id"], id);
-    assert_eq!(input["open_intentions"][0]["source_prompt"], question);
-    wait_for("answered by note", || {
-        host.get(&path)["status"] == "verified_done"
-    });
-    finish();
+root = pathlib.Path(__file__).resolve().parent
+incoming = json.loads(sys.stdin.readline())
+text = "\n".join(
+    block["text"]
+    for block in incoming["message"]["content"]
+    if block.get("type") == "text"
+)
+session = os.environ.get("CLARP_SESSION", "")
+turn_token = os.environ.get("CLARP_PROVIDER_TURN", "")
+host_url = os.environ.get("CLARP_SERVER_URL", "")
+tools_token = os.environ.get("CLARP_TOOL_TOKEN", "")
 
-    // Wait for a real idle sweep by letting it flag a different open item.
-    let (status, body) = host.ask(
-        "PUT",
-        "/intentions/control",
-        Some(&json!({
-            "title":"Unanswered control","owner_session":"oak","status":"active"
-        })),
-    );
-    assert_eq!(status, 200, "{body}");
-    patch_janitor(
-        &host,
-        "idle",
-        json!({"enabled":true,"interval_seconds":1,"idle_threshold_seconds":0}),
-    );
-    wait_for("control flagged", || {
-        host.get("/intentions/control")["status"] == "possibly_dropped"
-    });
-    let saved = host.get(&path);
-    assert_eq!(saved["status"], "verified_done");
-    assert_eq!(saved["answer"], "42");
-    assert_eq!(saved["answer_message_id"], receipt["message_id"]);
-    assert_eq!(saved["evidence"][0]["label"], "42 tests passed.");
-    assert_eq!(host.get("/attention?decision_format=2")["count"], 0);
-    assert_eq!(
-        listener.accept().unwrap_err().kind(),
-        std::io::ErrorKind::WouldBlock
-    );
-}
+def send(kind, **fields):
+    print(json.dumps({"type": kind, "session_id": "jan-" + session, **fields}), flush=True)
 
-#[test]
-fn model_decides_whether_a_short_message_is_a_question() {
-    let place = Place::new("intentions-reaction");
-    let (host, listener) = catcher_host(&place);
-    patch_janitor(&host, "decision_catcher", json!({"enabled":false}));
-    patch_janitor(
-        &host,
-        "capture",
-        json!({"enabled":true,"debounce_seconds":0}),
-    );
-    let session = host.new_agent("Reader");
-    host.send(&session, "you lost the thread?", "reaction");
-    let (socket, input) = janitor_request(&listener, "capture");
-    assert_eq!(input["messages"][0]["text"], "you lost the thread?");
-    classify(socket, json!({"action":"ignore"}));
-    wait_for("reaction ignored", || {
-        host.get("/modules/intentions")["janitors"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|j| {
-                j["id"] == "capture"
-                    && j["run_log"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .any(|r| r["outcome"] == "ignored")
-            })
-    });
-    assert_eq!(host.get("/intentions")["summary"]["total"], 0);
-    assert_eq!(
-        listener.accept().unwrap_err().kind(),
-        std::io::ErrorKind::WouldBlock
-    );
-}
+def run_admin(argv):
+    req = urllib.request.Request(
+        host_url.rstrip("/") + "/tools/run",
+        data=json.dumps({
+            "tool": "clarp-admin",
+            "argv": argv,
+            "env": {"CLARP_PROVIDER_TURN": turn_token},
+        }).encode(),
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {tools_token}",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        return json.loads(resp.read().decode())
 
-#[test]
-fn two_fork_answers_reach_capture_before_main_finishes_and_survive_idle() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.set_nonblocking(true).unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let fixture = conversation_fork::Forking::with_env(
-        "intentions-forks",
-        None,
-        &[
-            ("CLARP_MODULES_ENABLE", "intentions"),
-            ("POD_JANITOR_LOCAL_URL", &url),
-            ("POD_JANITOR_LOCAL_MODEL", "fixture"),
-        ],
-    );
-    let host = &fixture.host;
-    patch_janitor(host, "decision_catcher", json!({"enabled":false}));
-    let main = fixture.busy_for_an_agent()["turn"]["turn_id"].clone();
-    std::fs::write(fixture.at("finish-fork"), "").unwrap();
-    let exchanges = [
-        (
-            "U: What happens on page 30?",
-            "Lucas returns to the empty house.",
-        ),
-        (
-            "U: And the stories?",
-            "He tells Erika about his childhood in fragments.",
-        ),
-    ];
-    let mut ids = Vec::new();
-    for (index, (ask, answer)) in exchanges.iter().enumerate() {
-        std::fs::write(fixture.at("fork-answer"), answer).unwrap();
-        host.send("oak", ask, &format!("ask-{index}"));
-        wait_for("fork replied and main still running", || {
-            let live = host.get("/live?session=oak");
-            live["turn"]["turn_id"] == main
-                && host.get("/log?session=oak&limit=100")["turns"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .any(|r| r["text"] == *answer)
-        });
-        let log = host.get("/log?session=oak&limit=100");
-        let reply = log["turns"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|r| r["text"] == *answer)
-            .unwrap();
-        ids.push(reply["id"].clone());
+reply = "Noted."
+if session == "clarp-intentions-janitor":
+    log_path = root / "janitor_turns.jsonl"
+    record = {
+        "session": session,
+        "has_turn_token": bool(turn_token),
+        "text": text,
     }
-    assert_ne!(ids[0], ids[1]);
-    // Both exchanges can arrive within the same debounce window. The model
-    // returns one action per request, with no technical receipt in either.
-    for (ask, answer) in exchanges {
-        let (socket, input) = janitor_request(&listener, "capture");
-        assert_eq!(
-            input["messages"],
-            json!([
-                {"role":"user","text":ask}, {"role":"assistant","text":answer}
+    if "Trigger: hygiene" in text:
+        listed = run_admin(["intention", "list", "--open-only"])
+        assert listed["exit"] == 0, f"list --open-only failed: {listed}"
+        hist = run_admin(["intention", "history", "oak", "--all"])
+        record["history_exit"] = hist["exit"]
+        if hist["exit"] == 0:
+            record["history_count"] = json.loads(hist["stdout"])["count"]
+        searched = run_admin(["intention", "history", "oak", "--search", "number 15"])
+        assert searched["exit"] == 0 and json.loads(searched["stdout"])["count"] == 1, f"history --search failed: {searched}"
+        if (root / "do_hygiene_mutations").exists():
+            (root / "do_hygiene_mutations").unlink()
+            for argv in [
+                ["intention", "merge", "--sources", "sub-mp,sub-mp-2", "--target", "parent-mp", "--note", "Sub-requirements belong in Managed Pod"],
+                ["intention", "verify", "todo", "--evidence", "Verified via git log: commit abc1234 landed"],
+                ["intention", "answer", "q1", "--answer", "42 tests passed", "--evidence", "Confirmed via pod-status-fork"],
+                ["intention", "close", "stale", "--reason", "No longer needed"],
+            ]:
+                res = run_admin(argv)
+                assert res["exit"] == 0, f"failed {argv}: {res}"
+        reply = "Hygiene sweep complete."
+    elif "Trigger: chat_activity" in text:
+        if "Check why the staging build failed" in text:
+            res = run_admin([
+                "intention", "create",
+                "--id", "int-staging-1",
+                "--owner", "oak",
+                "--kind", "task",
+                "--title", "Investigate staging build failure",
+                "--summary", "Check why the staging build failed",
+                "--status", "active",
             ])
-        );
-        classify(
-            socket,
-            json!({"action":"create","kind":"question","title":ask,
-            "summary":ask,"answer":answer,"evidence":answer}),
-        );
-    }
-    let questions = || host.get("/intentions?kind=question");
-    wait_for("both questions answered", || {
-        questions()["summary"]["done"] == 2
-    });
-    assert_eq!(host.get("/live?session=oak")["turn"]["turn_id"], main);
-    assert!(!fixture.at("main-gone").exists());
-    std::fs::write(fixture.at("finish-main"), "").unwrap();
-    wait_for("main settled", || host.state("oak") == "done");
-    let (status, body) = host.ask(
-        "PUT",
-        "/intentions/control",
-        Some(&json!({
-            "title":"Pending control","owner_session":"oak","status":"active"
-        })),
-    );
-    assert_eq!(status, 200, "{body}");
-    patch_janitor(
-        host,
-        "idle",
-        json!({"enabled":true,"interval_seconds":1,"idle_threshold_seconds":0}),
-    );
-    wait_for("idle sweep", || {
-        host.get("/intentions/control")["status"] == "possibly_dropped"
-    });
-    let saved = questions();
-    assert_eq!(saved["summary"]["total"], 2);
-    for ((ask, answer), id) in exchanges.iter().zip(ids) {
-        let item = saved["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|r| r["title"] == *ask)
-            .unwrap();
-        assert_eq!(item["status"], "verified_done");
-        assert_eq!(item["answer"], *answer);
-        assert_eq!(item["answer_message_id"], id);
-        assert_eq!(item["evidence"][0]["label"], *answer);
-    }
-    assert_eq!(
-        listener.accept().unwrap_err().kind(),
-        std::io::ErrorKind::WouldBlock
-    );
-}
+            assert res["exit"] == 0, f"create failed: {res}"
+        reply = "Captured."
+    with log_path.open("a") as f:
+        f.write(json.dumps(record) + "\n")
+
+send("system", subtype="init")
+send("assistant", message={"id": "msg_1", "role": "assistant", "content": [
+    {"type": "text", "text": reply}
+]})
+send("result", subtype="success", is_error=False, result=reply)
+"#;
 
 #[test]
-fn hygiene_obeys_settings_guards_edits_and_skips_unchanged_chats() {
-    let place = Place::new("intentions-hygiene");
-    let (host, listener) = catcher_host(&place);
-    patch_janitor(&host, "decision_catcher", json!({"enabled":false}));
+fn intentions_janitor_runs_as_real_pod_agent_with_full_tools_and_no_vetoes() {
+    let place = Place::new("intentions-agent-janitor-hygiene");
+    let claude = place.root.join("claude");
+    program(&claude, CLAUDE_JANITOR_HARNESS);
+    let host = place.start_in(
+        "modules-owner-token",
+        &[],
+        &[
+            ("CLARP_MODULES_ENABLE", "intentions"),
+            ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
+        ],
+    );
+    patch_janitor(&host, "decision_catcher", json!({"enabled": false}));
+    patch_janitor(&host, "capture", json!({"enabled": false}));
+    patch_janitor(&host, "hygiene", json!({"enabled": false}));
     host.post(
         "/agents",
-        json!({"name":"Oak","session":"oak","backend":"claude"}),
+        json!({"name": "Oak", "session": "oak", "backend": "claude"}),
     );
+
+    // Send 15 user turns (30 committed messages total: > 24 message old blind spot!).
+    for i in 1..=15 {
+        host.send(
+            "oak",
+            &format!("Turn message number {i}"),
+            &format!("m-{i}"),
+        );
+        wait_for("oak turn settled", || host.state("oak") == "done");
+    }
+
+    // Hygiene disabled -> 409.
+    let run = || {
+        host.ask(
+            "POST",
+            "/modules/intentions/janitors/hygiene/run",
+            Some(&json!({})),
+        )
+        .0
+    };
+    assert_eq!(run(), 409);
+
+    // Enable hygiene in manual mode and seed open intentions that old hard-coded
+    // Rust vetoes used to block (different-word merge, non-verbatim verify/answer, close real task).
+    patch_janitor(&host, "hygiene", json!({"enabled": true, "hook": "manual"}));
+    for (id, body) in [
+        (
+            "parent-mp",
+            json!({"title": "Managed Pod enterprise rollout", "summary": "Core rollout plan", "owner_session": "oak", "status": "active"}),
+        ),
+        (
+            "sub-mp",
+            json!({"title": "Add OAuth token refresh", "owner_session": "oak", "status": "captured"}),
+        ),
+        (
+            "sub-mp-2",
+            json!({"title": "Enforce org residency tiers", "owner_session": "oak", "status": "captured"}),
+        ),
+        (
+            "todo",
+            json!({"title": "Publish the budget", "owner_session": "oak", "status": "captured"}),
+        ),
+        (
+            "q1",
+            json!({"kind": "question", "title": "How many tests passed?", "owner_session": "oak", "status": "active"}),
+        ),
+        (
+            "stale",
+            json!({"title": "Old placeholder task", "owner_session": "oak", "status": "active"}),
+        ),
+    ] {
+        assert_eq!(
+            host.ask("PUT", &format!("/intentions/{id}"), Some(&body)).0,
+            200
+        );
+    }
+
+    std::fs::write(place.root.join("do_hygiene_mutations"), "").unwrap();
+    assert_eq!(run(), 202);
+
+    wait_for("hygiene agent applied all mutations", || {
+        host.get("/intentions/sub-mp")["status"] == "closed"
+            && host.get("/intentions/todo")["status"] == "verified_done"
+            && host.get("/intentions/q1")["status"] == "verified_done"
+            && host.get("/intentions/stale")["status"] == "closed"
+    });
+
+    // Verify all mutations succeeded without brittle Rust vetoes, and batch merge
+    // preserved existing parent summary while appending both merged bullets.
+    assert_eq!(host.get("/intentions/sub-mp")["superseded_by"], "parent-mp");
+    assert_eq!(
+        host.get("/intentions/sub-mp-2")["superseded_by"],
+        "parent-mp"
+    );
+    let parent = host.get("/intentions/parent-mp");
+    assert_eq!(parent["status"], "active");
+    let parent_summary = parent["summary"].as_str().unwrap();
+    assert!(parent_summary.contains("Core rollout plan"), "{parent}");
+    assert!(
+        parent_summary.contains("- Add OAuth token refresh"),
+        "{parent}"
+    );
+    assert!(
+        parent_summary.contains("- Enforce org residency tiers"),
+        "{parent}"
+    );
+    assert_eq!(host.get("/intentions/q1")["answer"], "42 tests passed");
+    assert_eq!(
+        host.get("/intentions/todo")["evidence"][0]["label"],
+        "Verified via git log: commit abc1234 landed"
+    );
+
+    // Verify the janitor ran as a real Pod agent with turn token, full toolkit prompt,
+    // and full chat history (> 24 messages).
+    let log_path = place.root.join("janitor_turns.jsonl");
+    let first_line = std::fs::read_to_string(&log_path)
+        .unwrap()
+        .lines()
+        .next()
+        .unwrap()
+        .to_string();
+    let turn: Value = serde_json::from_str(&first_line).unwrap();
+    assert_eq!(turn["session"], "clarp-intentions-janitor");
+    assert_eq!(turn["has_turn_token"], true);
+    assert_eq!(turn["history_exit"], 0);
+    assert!(
+        turn["history_count"].as_u64().unwrap() >= 30,
+        "history must exceed old 24-message cap: {turn}"
+    );
+    let prompt_text = turn["text"].as_str().unwrap();
+    assert!(prompt_text.contains("pod-status-fork"), "{prompt_text}");
+    assert!(prompt_text.contains("pod-sub-agent"), "{prompt_text}");
+    assert!(
+        prompt_text.contains("pod-admin intention history"),
+        "{prompt_text}"
+    );
+    assert!(
+        prompt_text.contains("Strict false-close guard"),
+        "{prompt_text}"
+    );
+    assert!(
+        prompt_text.contains("Fast-path answered questions"),
+        "{prompt_text}"
+    );
+    assert!(prompt_text.contains("authoritative"), "{prompt_text}");
+
+    // Verify telemetry recorded in /modules/intentions run_log.
     let hygiene = || {
         host.get("/modules/intentions")["janitors"]
             .as_array()
@@ -1123,125 +957,65 @@ fn hygiene_obeys_settings_guards_edits_and_skips_unchanged_chats() {
             .unwrap()
             .clone()
     };
-    let cfg = hygiene()["current_config"].clone();
-    assert_eq!(cfg["enabled"], true);
-    assert_eq!(cfg["interval_seconds"], 1800);
-    let run = || {
-        host.ask(
-            "POST",
-            "/modules/intentions/janitors/hygiene/run",
-            Some(&json!({})),
-        )
-        .0
-    };
-    patch_janitor(&host, "hygiene", json!({"enabled":false}));
-    assert_eq!(run(), 409);
-    patch_janitor(&host, "hygiene", json!({"enabled":true,"hook":"manual"}));
-    for (id, title, status) in [
-        ("todo", "Publish the budget", "captured"),
-        ("noise", "Say the requested phrase", "captured"),
-        ("old", "Old title", "closed"),
-    ] {
-        assert_eq!(
-            host.ask(
-                "PUT",
-                &format!("/intentions/{id}"),
-                Some(&json!({"title":title,"owner_session":"oak","status":status}))
-            )
-            .0,
-            200
-        );
-    }
+    wait_for("hygiene run receipt recorded", || {
+        hygiene()["run_log"]
+            .as_array()
+            .is_some_and(|log| !log.is_empty() && log[0]["outcome"] == "completed")
+    });
+
+    // Running hygiene a second time must NOT skip forever with a static SHA-256 checkpoint!
     assert_eq!(run(), 202);
-    let (socket, input) = janitor_request(&listener, "hygiene");
-    assert_eq!(input["open_intentions"].as_array().unwrap().len(), 2);
-    classify(
-        socket,
-        json!({"actions":[
-            {"action":"dismiss","id":"todo","reason":"mistake"},
-            {"action":"dismiss","id":"noise","reason":"voice test"},
-            {"action":"clarify","id":"old","title":"Old title changed"},
-            {"action":"verify_done","id":"todo","evidence":"Build 3514"}
-        ]}),
-    );
-    wait_for("dismissal", || {
-        host.get("/intentions/noise")["status"] == "closed"
-    });
-    assert_eq!(host.get("/intentions/todo")["status"], "captured");
-    assert_eq!(host.get("/intentions/old")["title"], "Old title");
-    assert_eq!(run(), 202);
-    wait_for("unchanged receipt", || {
-        hygiene()["run_log"][0]["reason"] == "unchanged"
-    });
-    assert!(listener.accept().is_err());
-    patch_janitor(
-        &host,
-        "hygiene",
-        json!({"hook":"interval","interval_seconds":1}),
-    );
-    host.ask(
-        "PUT",
-        "/intentions/todo",
-        Some(&json!({"title":"Publish revised budget"})),
-    );
-    let (socket, _) = janitor_request(&listener, "hygiene");
-    patch_janitor(&host, "hygiene", json!({"hook":"manual"}));
-    classify(
-        socket,
-        json!({"action":"clarify","id":"todo","title":"Budget"}),
-    );
-    wait_for("stale response", || {
-        hygiene()["run_log"][0]["reason"] == "audit_snapshot_changed"
-    });
-    assert_eq!(
-        host.get("/intentions/todo")["title"],
-        "Publish revised budget"
+    wait_for(
+        "second hygiene run executed (no SHA-256 skip-forever)",
+        || {
+            std::fs::read_to_string(&log_path)
+                .map(|s| s.lines().count() >= 2)
+                .unwrap_or(false)
+        },
     );
 }
 
 #[test]
-fn capture_uses_prior_messages_only_for_context_and_applies_multiple_actions() {
-    let place = Place::new("intentions-context");
-    let (host, listener) = catcher_host(&place);
-    patch_janitor(&host, "decision_catcher", json!({"enabled":false}));
+fn capture_and_idle_trigger_real_pod_agent_janitor() {
+    let place = Place::new("intentions-agent-janitor-capture");
+    let claude = place.root.join("claude");
+    program(&claude, CLAUDE_JANITOR_HARNESS);
+    let host = place.start_in(
+        "modules-owner-token",
+        &[],
+        &[
+            ("CLARP_MODULES_ENABLE", "intentions"),
+            ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
+        ],
+    );
+    patch_janitor(&host, "decision_catcher", json!({"enabled": false}));
+    patch_janitor(&host, "hygiene", json!({"enabled": false}));
     patch_janitor(
         &host,
         "capture",
-        json!({"enabled":true,"hook":"on_user_message","debounce_seconds":0}),
+        json!({"enabled": true, "hook": "on_user_message", "debounce_seconds": 0}),
     );
-    let s = host.new_agent("Recorder");
-    let first = "Design a recording module and document its API.";
-    host.send(&s, first, "first");
-    let (socket, input) = janitor_request(&listener, "capture");
-    assert_eq!(input["recent_context"], json!([]));
-    classify(
-        socket,
-        json!({"actions":[
-            {"action":"create","title":"Design recording module","summary":"Design the recording module"},
-            {"action":"create","title":"Document API","summary":"Document the API"}
-        ]}),
+    host.post(
+        "/agents",
+        json!({"name": "Oak", "session": "oak", "backend": "claude"}),
     );
-    wait_for("two tasks", || {
-        host.get("/intentions")["summary"]["total"] == 2 && host.state(&s) == "done"
+
+    host.send("oak", "Check why the staging build failed", "stage-1");
+    wait_for("intentions janitor agent captured the task", || {
+        host.get("/intentions/int-staging-1")["status"] == "active"
     });
-    let follow = "Make it easy for agents to access and document automatic upload.";
-    host.send(&s, follow, "second");
-    let (socket, input) = janitor_request(&listener, "capture");
-    let context = input["recent_context"].as_array().unwrap();
-    assert_eq!(context[0]["text"], first);
-    assert!(context.iter().all(|r| r["text"] != follow));
-    assert_eq!(input["messages"], json!([{"role":"user","text":follow}]));
-    let actions=input["open_intentions"].as_array().unwrap().iter().map(|r|
-        json!({"action":"refine_merge","id":r["id"],"title":format!("Recordings: {}",r["title"].as_str().unwrap()),"summary":"Support automatic upload of recordings"})
-    ).collect::<Vec<_>>();
-    classify(socket, json!({"actions":actions}));
-    wait_for("both titles updated", || {
-        host.get("/intentions")["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|r| r["title"].as_str().unwrap().starts_with("Recordings:"))
-            .count()
-            == 2
+    assert_eq!(
+        host.get("/intentions/int-staging-1")["title"],
+        "Investigate staging build failure"
+    );
+
+    // Idle check still flags stale open items as possibly_dropped.
+    patch_janitor(
+        &host,
+        "idle",
+        json!({"enabled": true, "interval_seconds": 1, "idle_threshold_seconds": 0}),
+    );
+    wait_for("idle check flags staging task", || {
+        host.get("/intentions/int-staging-1")["status"] == "possibly_dropped"
     });
 }

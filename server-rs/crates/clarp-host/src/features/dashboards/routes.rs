@@ -176,7 +176,9 @@ impl DashboardsPort for App {
 }
 
 /// `GET /dashboards` — list all custom dashboards served by this Host.
-async fn list_dashboards<P: DashboardsPort>(State(port): State<P>) -> Result<Json<Value>, ApiError> {
+async fn list_dashboards<P: DashboardsPort>(
+    State(port): State<P>,
+) -> Result<Json<Value>, ApiError> {
     port.list_dashboards().await.map(Json)
 }
 
@@ -240,10 +242,7 @@ async fn get_asset<P: DashboardsPort>(
     let (bytes, content_type) = port.read_asset(id, rel_path).await?;
     let mut response = (StatusCode::OK, bytes).into_response();
     let headers = response.headers_mut();
-    headers.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static(content_type),
-    );
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
     headers.insert(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),

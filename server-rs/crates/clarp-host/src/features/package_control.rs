@@ -27,7 +27,10 @@ pub(crate) fn routes() -> Router<App> {
         .route("/modules/{id}", get(one))
         .route("/modules/{id}/enable", post(enable))
         .route("/modules/{id}/disable", post(disable))
-        .route("/modules/{id}/janitors/{janitor}", patch(edit).put(edit_goal))
+        .route(
+            "/modules/{id}/janitors/{janitor}",
+            patch(edit).put(edit_goal),
+        )
         .route("/modules/{id}/janitors/{janitor}/reset", post(reset))
 }
 
@@ -75,11 +78,161 @@ pub(super) fn db(data: &Path) -> rusqlite::Result<Connection> {
         "CREATE TABLE IF NOT EXISTS module_choices (id TEXT PRIMARY KEY, enabled INTEGER NOT NULL);
          CREATE TABLE IF NOT EXISTS module_factory (id TEXT PRIMARY KEY, enabled INTEGER NOT NULL);
          CREATE TABLE IF NOT EXISTS janitor_overrides (module TEXT, id TEXT, config TEXT NOT NULL, PRIMARY KEY (module,id));
+         CREATE TABLE IF NOT EXISTS janitor_defaults (id INTEGER PRIMARY KEY CHECK (id = 1), backend TEXT NOT NULL, model TEXT NOT NULL, effort TEXT NOT NULL);
          CREATE TABLE IF NOT EXISTS janitor_runs (module TEXT, id TEXT, at_ms INTEGER, outcome TEXT,
            tokens INTEGER, latency_ms INTEGER, reason TEXT);
          CREATE INDEX IF NOT EXISTS janitor_runs_recent ON janitor_runs(module,id,at_ms);",
     )?;
     Ok(db)
+}
+
+/// Host-level default backend, model, and effort inherited by all janitors unless an
+/// explicit per-janitor override is set. Empty fields inherit the Host/backend default.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct JanitorDefaults {
+    pub backend: String,
+    pub model: String,
+    pub effort: String,
+}
+
+/// Read the persisted Host-level janitor defaults from `modules.db`.
+pub(crate) fn read_janitor_defaults(app: &App) -> JanitorDefaults {
+    let Ok(db) = db(&app.config.data_dir) else {
+        return JanitorDefaults::default();
+    };
+    db.query_row(
+        "SELECT backend, model, effort FROM janitor_defaults WHERE id = 1",
+        [],
+        |r| {
+            Ok(JanitorDefaults {
+                backend: r.get(0)?,
+                model: r.get(1)?,
+                effort: r.get(2)?,
+            })
+        },
+    )
+    .optional()
+    .ok()
+    .flatten()
+    .unwrap_or_default()
+}
+
+/// Patch and persist Host-level janitor defaults (`backend`, `model`, `effort`).
+pub(crate) fn write_janitor_defaults(
+    app: &App,
+    patch: &serde_json::Map<String, Value>,
+) -> Result<JanitorDefaults, (StatusCode, String)> {
+    let mut current = read_janitor_defaults(app);
+    let parse_field = |key: &str, target: &mut String| -> Result<(), (StatusCode, String)> {
+        let Some(value) = patch.get(key) else {
+            return Ok(());
+        };
+        match value {
+            Value::Null => {
+                target.clear();
+                Ok(())
+            }
+            Value::String(text) => {
+                *target = text.trim().to_string();
+                Ok(())
+            }
+            _ => Err((
+                StatusCode::BAD_REQUEST,
+                format!("{key} must be a string or null"),
+            )),
+        }
+    };
+    parse_field("backend", &mut current.backend)?;
+    parse_field("model", &mut current.model)?;
+    parse_field("effort", &mut current.effort)?;
+    if !current.backend.is_empty() {
+        if clarp_backend::by_id(&current.backend).is_none() {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "Unsupported Janitor backend".to_string(),
+            ));
+        }
+        current.backend = clarp_backend::canonical_id(&current.backend).to_string();
+    }
+    if current.model.len() > 160 {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Model name is too long".to_string(),
+        ));
+    }
+    if current.effort.len() > 64 {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Effort value is too long".to_string(),
+        ));
+    }
+    let db = db(&app.config.data_dir).map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Module settings are unavailable".to_string(),
+        )
+    })?;
+    db.execute(
+        "INSERT INTO janitor_defaults (id, backend, model, effort) VALUES (1, ?1, ?2, ?3)
+         ON CONFLICT(id) DO UPDATE SET backend=excluded.backend, model=excluded.model, effort=excluded.effort",
+        params![current.backend, current.model, current.effort],
+    )
+    .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Module settings are unavailable".to_string()))?;
+    Ok(current)
+}
+
+/// Resolve the effective `(backend, model, effort)` for a janitor by layering explicit
+/// per-janitor overrides over the Host-level `JanitorDefaults` and finally the Host's
+/// available backend (with no hardcoded model downgrades).
+pub(crate) fn resolve_janitor_runtime(
+    app: &App,
+    override_backend: &str,
+    override_model: &str,
+    override_effort: &str,
+) -> JanitorDefaults {
+    let defaults = read_janitor_defaults(app);
+    let pick_backend = |candidate: &str| -> Option<String> {
+        let trimmed = candidate.trim();
+        (!trimmed.is_empty() && clarp_backend::by_id(trimmed).is_some())
+            .then(|| clarp_backend::canonical_id(trimmed).to_string())
+    };
+    let backend = pick_backend(override_backend)
+        .or_else(|| pick_backend(&defaults.backend))
+        .or_else(|| {
+            if std::env::var_os("CLARP_CLAUDE_PROGRAM").is_some()
+                && clarp_backend::by_id("claude").is_some()
+            {
+                return Some("claude".to_string());
+            }
+            if std::env::var_os("CLARP_CODEX_PROGRAM").is_some()
+                && clarp_backend::by_id("codex").is_some()
+            {
+                return Some("codex".to_string());
+            }
+            if clarp_backend::by_id("claude").is_some() {
+                return Some("claude".to_string());
+            }
+            if clarp_backend::by_id(clarp_janitors::OWN_TOOL).is_some() {
+                return Some(clarp_janitors::OWN_TOOL.to_string());
+            }
+            Some("claude".to_string())
+        })
+        .unwrap_or_else(|| "claude".to_string());
+    let model = if !override_model.trim().is_empty() {
+        override_model.trim().to_string()
+    } else {
+        defaults.model
+    };
+    let effort = if !override_effort.trim().is_empty() {
+        override_effort.trim().to_string()
+    } else {
+        defaults.effort
+    };
+    JanitorDefaults {
+        backend,
+        model,
+        effort,
+    }
 }
 
 fn preference(db: &Connection, id: &str) -> rusqlite::Result<Option<bool>> {
@@ -222,7 +375,15 @@ pub(super) fn record(
         let db = db(&app.config.data_dir)?;
         db.execute(
             "INSERT INTO janitor_runs VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![module, id, app.clock.now_ms(), outcome, tokens, latency_ms, reason],
+            params![
+                module,
+                id,
+                app.clock.now_ms(),
+                outcome,
+                tokens,
+                latency_ms,
+                reason
+            ],
         )?;
         Ok(())
     };
@@ -239,7 +400,12 @@ pub(super) fn token_count(content: &str) -> Result<usize, ApiError> {
     Ok(bpe.encode_ordinary(content).len())
 }
 
-fn manifest(app: &App, db: &Connection, d: &FeatureDescriptor, keeper: Option<&Value>) -> Result<Value, ApiError> {
+fn manifest(
+    app: &App,
+    db: &Connection,
+    d: &FeatureDescriptor,
+    keeper: Option<&Value>,
+) -> Result<Value, ApiError> {
     let policy_result = policy(app, d.id());
     let ready = policy_result.is_ok();
     let policy = policy_result.unwrap_or_default();
@@ -382,7 +548,11 @@ async fn one(
 ) -> Result<Json<Value>, ApiError> {
     owner(&app, by, &headers)?;
     let d = descriptor(&id)?;
-    let keeper = if d.module == Module::Goals { Some(module_janitor::manifest(&app).await?) } else { None };
+    let keeper = if d.module == Module::Goals {
+        Some(module_janitor::manifest(&app).await?)
+    } else {
+        None
+    };
     let db = db(&app.config.data_dir).map_err(internal)?;
     manifest(&app, &db, d, keeper.as_ref()).map(Json)
 }
@@ -409,7 +579,11 @@ async fn disable(
 
 async fn toggle(app: &App, id: &str, enabled: bool) -> Result<Json<Value>, ApiError> {
     let d = descriptor(id)?;
-    let keeper = if d.module == Module::Goals { Some(module_janitor::manifest(app).await?) } else { None };
+    let keeper = if d.module == Module::Goals {
+        Some(module_janitor::manifest(app).await?)
+    } else {
+        None
+    };
     let mut db = db(&app.config.data_dir).map_err(internal)?;
     let tx = db
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -479,7 +653,10 @@ async fn edit_goal(
 ) -> Result<Json<Value>, ApiError> {
     owner(&app, by, &headers)?;
     if module != "goals" {
-        return Err(ApiError::new(StatusCode::METHOD_NOT_ALLOWED, "Use PATCH for this module"));
+        return Err(ApiError::new(
+            StatusCode::METHOD_NOT_ALLOWED,
+            "Use PATCH for this module",
+        ));
     }
     update_goal(&app, &id, Some(body)).await
 }
@@ -489,7 +666,13 @@ async fn update_goal(app: &App, id: &str, body: Option<Value>) -> Result<Json<Va
     janitor(d, id)?;
     module_janitor::update(app, body).await?;
     let keeper = module_janitor::manifest(app).await?;
-    manifest(app, &db(&app.config.data_dir).map_err(internal)?, d, Some(&keeper)).map(Json)
+    manifest(
+        app,
+        &db(&app.config.data_dir).map_err(internal)?,
+        d,
+        Some(&keeper),
+    )
+    .map(Json)
 }
 
 async fn reset(

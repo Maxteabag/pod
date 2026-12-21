@@ -8,10 +8,10 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 
+use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::Router;
 use clarp_kernel::devices::Refused;
 use clarp_kernel::spoken::Meant;
 use clarp_search::{NormalizedQuery, Whole};
@@ -30,7 +30,12 @@ use crate::push::{PushDevicesPort, routes_for as push_routes_for};
 use crate::search::{SearchPort, routes_for as search_routes_for};
 use crate::voice::{VoiceClipsPort, routes_for as voice_clips_routes_for};
 
-async fn send(router: &Router, method: Method, uri: &str, body: Option<&str>) -> (StatusCode, Value) {
+async fn send(
+    router: &Router,
+    method: Method,
+    uri: &str,
+    body: Option<&str>,
+) -> (StatusCode, Value) {
     let req_body = body.map_or_else(Body::empty, |b| Body::from(b.to_owned()));
     let request = Request::builder()
         .method(method)
@@ -505,10 +510,10 @@ impl OracleDelegationsPort for MockOracleDelegationsPort {
             if session.is_empty() {
                 return Err(ApiError::new(StatusCode::BAD_REQUEST, "session required"));
             }
-            self.rows
-                .lock()
-                .unwrap()
-                .insert(delegation_id.clone(), (session.clone(), request.clone(), false));
+            self.rows.lock().unwrap().insert(
+                delegation_id.clone(),
+                (session.clone(), request.clone(), false),
+            );
             Ok(json!({"delegation_id": delegation_id, "session": session, "request": request}))
         })
     }
@@ -571,14 +576,8 @@ async fn oracle_delegations_port_crud_validation_auth_and_isolation() {
         device_id: "dev-lim".into(),
         scope: Scope::Limited,
     };
-    let (status, _) = send_with_principal(
-        &router,
-        Method::GET,
-        "/oracle/delegations",
-        limited,
-        None,
-    )
-    .await;
+    let (status, _) =
+        send_with_principal(&router, Method::GET, "/oracle/delegations", limited, None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
     // Hand a delegation
@@ -746,9 +745,7 @@ impl VoiceClipsPort for MockVoiceClipsPort {
     }
 
     fn recoverable(&self, session: String) -> BoxFuture<'_, Result<Value, ApiError>> {
-        Box::pin(async move {
-            Ok(json!({"events": [{"session": session, "clip_id": 7}]}))
-        })
+        Box::pin(async move { Ok(json!({"events": [{"session": session, "clip_id": 7}]})) })
     }
 
     fn of_message(
@@ -784,11 +781,18 @@ async fn voice_clips_port_guards_paths_validates_ack_and_isolates_when_off() {
     // Valid audio fetch
     let resp = router
         .clone()
-        .oneshot(Request::builder().uri("/audio/clip-1.mp3").body(Body::empty()).unwrap())
+        .oneshot(
+            Request::builder()
+                .uri("/audio/clip-1.mp3")
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
-    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
     assert_eq!(bytes.as_ref(), b"ID3AUDIO");
 
     // Clip stream & complete validation
@@ -1001,14 +1005,8 @@ async fn push_devices_port_registration_conflicts_prefix_unregister_and_presence
         device_id: "dev-lim".into(),
         scope: Scope::Limited,
     };
-    let (status, _) = send_with_principal(
-        &router,
-        Method::GET,
-        "/devices/push-tokens",
-        limited,
-        None,
-    )
-    .await;
+    let (status, _) =
+        send_with_principal(&router, Method::GET, "/devices/push-tokens", limited, None).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 
     // Admin sees both tokens

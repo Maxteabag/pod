@@ -27,19 +27,17 @@ pub(crate) trait JanitorsPort: Clone + Send + Sync + 'static {
         &self,
         key: String,
     ) -> BoxFuture<'_, Result<Result<Value, Refused>, Unavailable>>;
-    fn effective_model_chain(&self, key: String) -> BoxFuture<'_, Result<Option<Value>, Unavailable>>;
+    fn effective_model_chain(
+        &self,
+        key: String,
+    ) -> BoxFuture<'_, Result<Option<Value>, Unavailable>>;
     fn list_runs(
         &self,
         key: String,
         limit: i64,
     ) -> BoxFuture<'_, Result<Result<Vec<Value>, Refused>, Unavailable>>;
     fn create_janitor(&self, asked: Asked) -> BoxFuture<'_, Response>;
-    fn change_janitor(
-        &self,
-        key: String,
-        action: String,
-        asked: Asked,
-    ) -> BoxFuture<'_, Response>;
+    fn change_janitor(&self, key: String, action: String, asked: Asked) -> BoxFuture<'_, Response>;
     fn remove_janitor(
         &self,
         key: String,
@@ -56,7 +54,10 @@ pub(crate) trait JanitorsPort: Clone + Send + Sync + 'static {
         summary: String,
     ) -> BoxFuture<'_, Result<Result<Value, Refused>, Unavailable>>;
     fn get_policy(&self) -> BoxFuture<'_, Result<Value, Unavailable>>;
-    fn set_policy(
+    fn set_policy(&self, body: Asked)
+    -> BoxFuture<'_, Result<Result<Value, Refused>, Unavailable>>;
+    fn get_defaults(&self) -> BoxFuture<'_, Result<Value, Unavailable>>;
+    fn set_defaults(
         &self,
         body: Asked,
     ) -> BoxFuture<'_, Result<Result<Value, Refused>, Unavailable>>;
@@ -352,10 +353,33 @@ async fn set_policy<P: JanitorsPort>(State(port): State<P>, body: Bytes) -> Resp
     }
 }
 
+async fn get_defaults<P: JanitorsPort>(State(port): State<P>) -> Response {
+    match port.get_defaults().await {
+        Ok(value) => Json(value).into_response(),
+        Err(why) => unavailable(&why),
+    }
+}
+
+async fn set_defaults<P: JanitorsPort>(State(port): State<P>, body: Bytes) -> Response {
+    let Some(body) = object(&body) else {
+        return bad("Expected a JSON object");
+    };
+    match port.set_defaults(body).await {
+        Ok(Ok(value)) => Json(value).into_response(),
+        Ok(Err(why)) if why.code.is_empty() => bad(&why.message),
+        Ok(Err(why)) => refusal(&why),
+        Err(why) => unavailable(&why),
+    }
+}
+
 pub(crate) fn routes_for<P: JanitorsPort>() -> Router<P> {
     Router::new()
         .route("/janitor-policy", get(policy::<P>).post(set_policy::<P>))
         .route("/janitors", get(list::<P>).post(make::<P>))
+        .route(
+            "/janitors/defaults",
+            get(get_defaults::<P>).patch(set_defaults::<P>),
+        )
         .route("/janitors/{session}", get(one::<P>).delete(remove::<P>))
         .route(
             "/janitors/{session}/{action}",

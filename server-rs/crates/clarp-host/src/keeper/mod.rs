@@ -32,7 +32,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use clarp_actor::conversation::{Versioned, Which};
-use clarp_backend::Reading;
 use clarp_kernel::conversation::Entry;
 use clarp_kernel::goals::Goal;
 use clarp_kernel::goals::keeper::{self as rules, ROLE};
@@ -46,8 +45,6 @@ use crate::agent::Unavailable;
 use crate::edge::App;
 use crate::fleet::{Directory, Member};
 use crate::goaltool::{self, Ask, Written};
-use crate::model_fallbacks::{Failure, execute};
-use crate::once;
 use crate::tools::ToolAnswer;
 use crate::wire;
 
@@ -67,8 +64,6 @@ use clarp_goals_domain::keeper::{
     HELD_STEP_DETAIL as HELD, RECEIPTS_PRUNE_CHUNK, STALLED_NEXT_WORK as STALLED_NEXT,
     project_receipt_summary, prune_receipts, receipt_order_key as order,
 };
-/// How long a model is given for one goal. A run is given up after three minutes.
-const WITHIN: Duration = Duration::from_secs(150);
 /// How many rows are asked of an agent at once.
 const PAGE: usize = 200;
 /// The maximum number of simultaneous model reads per keeper run.
@@ -257,7 +252,6 @@ impl Desk {
     }
 }
 
-
 // ---- what is told of the keeper ----------------------------------------------------------------
 
 /// Says on each plan that has a goal how the Goal keeper stands to it (`plan.updater`, the
@@ -387,7 +381,6 @@ pub(crate) async fn with_receipts(app: &App, runs: &mut [Value]) {
         }
     }
 }
-
 
 mod run_loop;
 pub(crate) mod stale;

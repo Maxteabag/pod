@@ -14,7 +14,7 @@ use clarp_kernel::media as kernel_media;
 use clarp_stories::payload::StoryPublishMeta;
 use clarp_stories::{
     DeleteArgs, ListArgs, MAX_STORY_VIDEO_DURATION_MS, MAX_STORY_VIDEO_DURATION_SECS, MediaKind,
-    PartLabel, PublishArgs, StoryCommand, StorySlideInput, StoredAssetMeta, USAGE,
+    PartLabel, PublishArgs, StoredAssetMeta, StoryCommand, StorySlideInput, USAGE,
     build_batch_publish_output, build_delete_output, build_list_output, build_media_slide_body,
     build_story_output, build_text_story_body, declared_mime_for_path, media_kind_for_mime,
     over_limit_video_error, parse_command, plan_video_splits, resolve_session,
@@ -262,7 +262,14 @@ async fn read_and_validate_media(
             reading.mime, raw_path
         ));
     };
-    Ok((resolved, bytes, file_name, declared, media_kind, reading.mime))
+    Ok((
+        resolved,
+        bytes,
+        file_name,
+        declared,
+        media_kind,
+        reading.mime,
+    ))
 }
 
 async fn prepare_story_slides<'a>(
@@ -351,7 +358,9 @@ async fn store_story_thumbnail(
     let (_resolved, bytes, file_name, declared, media_kind, mime) =
         read_and_validate_media(cwd, raw_path).await?;
     if media_kind == MediaKind::Video {
-        return Err(format!("thumbnail '{raw_path}' must be an image, got '{mime}'"));
+        return Err(format!(
+            "thumbnail '{raw_path}' must be an image, got '{mime}'"
+        ));
     }
     let stored = crate::media::store_bytes(
         app,
@@ -426,7 +435,8 @@ async fn publish(app: &App, call: &ToolCall, parsed: PublishArgs) -> Result<Valu
 
     for (index, slide) in slides.into_iter().enumerate() {
         let media_kind = slide.asset.media_kind;
-        let body = build_media_slide_body(&meta, &slide, index, slide_count, story_group.as_deref());
+        let body =
+            build_media_slide_body(&meta, &slide, index, slide_count, story_group.as_deref());
         let artifact = library::create(app, &body, turn(call))
             .await
             .map_err(|error| api_refusal(&error))?;

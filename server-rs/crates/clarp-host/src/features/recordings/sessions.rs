@@ -472,9 +472,7 @@ enum FinalizeStep {
 }
 
 fn concat_list_line(path: &FsPath) -> Answer<String> {
-    let raw = path
-        .to_str()
-        .ok_or_else(|| bad("invalid chunk path"))?;
+    let raw = path.to_str().ok_or_else(|| bad("invalid chunk path"))?;
     let escaped = raw.replace('\'', "'\\''");
     Ok(format!("file '{escaped}'\n"))
 }

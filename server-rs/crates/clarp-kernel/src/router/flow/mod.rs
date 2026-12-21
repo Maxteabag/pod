@@ -438,7 +438,6 @@ pub struct Plan {
     error: String,
 }
 
-
 mod apply;
 mod book;
 mod helpers;

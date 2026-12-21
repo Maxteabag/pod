@@ -14,6 +14,15 @@ voice recipients. An existing agent can be converted explicitly, preserving its
 identity, model and conversation. New and converted Janitors are always paused.
 Use `pod-admin sessions` to resolve the exact session and stable agent ID first.
 
+## Host Janitor Defaults (contract 284, `janitor_defaults`)
+
+All Host-managed janitors (`intentions`, `decision_catcher`, `storyteller`,
+`goal-keeper`, and catalog janitors) run as real Pod agents and inherit the
+Host-level Janitor Defaults unless an explicit per-janitor override is set.
+Read or update the defaults via:
+- `GET /janitors/defaults` → `{"backend": "...", "model": "...", "effort": "..."}`
+- `PATCH /janitors/defaults` with any subset of `backend`, `model`, `effort` (string or `null` to clear).
+
 ## Janitors owned by Host modules
 
 On Desktop, open **Settings → Connected Host → Modules** on an owner
@@ -46,20 +55,30 @@ The manual `pod-story` command remains available with Stories enabled.
 
 ## Intentions and Q&A
 
+The Intentions Janitor (`clarp-intentions-janitor`, `is_janitor: true`) runs as a
+real Pod agent (inheriting the Host/user's configured default model unless
+explicitly overridden in module settings) with full tool access (shell, git,
+filesystem, `pod-status-fork`, `pod-sub-agent`, `pod-admin search`,
+`pod-admin sessions`, and `pod-admin intention`).
 With `intentions_hygiene` (Host contract 279), Desktop Modules shows
 **Intentions and Q&A hygiene**. The owner can edit it with
 `PATCH /modules/intentions/janitors/hygiene` (enabled by default,
 `hook` of `interval`, `interval_seconds` of 1800). Use `manual` to stop the timer
 while allowing owner `POST /modules/intentions/janitors/hygiene/run`.
-A 202 queues a review. Check `GET /modules/intentions` for run receipts.
-Unchanged chats skip inference even on manual runs. Reviews can clarify,
-merge duplicates, dismiss chatter and verify delivered tasks and answers
-against committed assistant quotes. They never create requests.
+A 202 queues a hygiene trigger turn (single-flight coalesced). Check
+`GET /modules/intentions` for run receipts.
 
-Capture uses up to eight prior messages as read-only reference context.
-Custom prompts may return a single action or `{"actions":[...]}` and
-include a repaired title on `refine_merge`. Quote the substantive content
-of delivered writing or research as task evidence. A promise is insufficient.
+Available `pod-admin intention` commands for agents and the Intentions Janitor:
+- `pod-admin intention list [--open-only] [--status S] [--owner O] [--kind task|question]`
+- `pod-admin intention get ID`
+- `pod-admin intention history SESSION [--all] [--search TERM] [--limit N] [--before MESSAGE_ID]` (uncapped full chat history with `--all` / `--search`, or paginated up to 500/page)
+- `pod-admin intention create --owner SESSION --title "…" [--kind task|question] [--summary "…"] [--prompt "…"] [--status S] [--answer "…"] [--evidence "…"]`
+- `pod-admin intention update ID [--title "…"] [--summary "…"] [--status S] [--kind K] [--owner O] [--answer "…"] [--note "…"]`
+- `pod-admin intention verify ID --evidence "…" [--title "…"] [--summary "…"] [--note "…"]`
+- `pod-admin intention answer ID --answer "…" [--evidence "…"] [--answer-message-id MSG] [--title "…"] [--summary "…"]`
+- `pod-admin intention merge --target DST_ID --sources SRC_ID[,SRC_ID2,...] [--summary "…"] [--note "…"]` (batch merge; preserves and appends merged bullets onto parent summary when `--summary` is omitted)
+- `pod-admin intention close ID [--reason "…"] [--note "…"]`
+- `pod-admin intention triage|checkpoint|complete|promote|delete|dismiss ...`
 
 With `decision_catcher_janitor` (Host contract 272), **Intentions → Decision
 catcher** is on by default when Intentions is installed. It waits six seconds
