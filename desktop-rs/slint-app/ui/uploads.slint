@@ -90,7 +90,7 @@ component UploadCard inherits Rectangle {
 
 export component Uploads inherits Rectangle {
     callback refresh();
-    background: LiquidPrism.gpu ? Palette.window.with-alpha(0.52) : Palette.window;
+    background: Palette.screen;
     VerticalLayout {
         width: Math.min(parent.width, Grid.u620);
         x: (parent.width - self.width) / 2;
@@ -99,7 +99,7 @@ export component Uploads inherits Rectangle {
         padding: Space.room;
         HorizontalLayout {
             spacing: Space.room;
-            Text { text: @tr("Uploads"); font-size: ChromeText.body; font-weight: 600; color: Palette.text; vertical-alignment: center; }
+            Text { font-family: Palette.chrome-family; text: @tr("Uploads"); font-size: ChromeText.body; font-weight: 600; color: Palette.text; vertical-alignment: center; }
             Text {
                 text: UploadsBridge.totals;
                 min-width: 0px;

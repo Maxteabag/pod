@@ -69,10 +69,11 @@ component SettingValue inherits Rectangle {
 }
 
 component StepHint inherits Text {
+    font-family: Palette.chrome-family;
     text: "−  +";
     color: Palette.accent;
     font-size: ChromeText.label;
-    font-weight: 700;
+    font-weight: 600;
     vertical-alignment: center;
     // i18n: quick switcher, accessibility label of the "−  +" sign on a setting that steps: the minus and plus keys change its value
     accessible-label: @tr("Minus or plus steps it");
@@ -281,10 +282,11 @@ export component Switcher inherits Rectangle {
                         accessible-label: self.label;
                         accessible-action-default => { root.tab-chosen(index); }
                         tab-text := Text {
+                            font-family: Palette.chrome-family;
                             text: parent.label;
                             color: index == root.tab ? Palette.text : Palette.muted;
                             font-size: ChromeText.detail;
-                            font-weight: index == root.tab ? 700 : 400;
+                            font-weight: index == root.tab ? 600 : 400;
                             vertical-alignment: center;
                         }
                         Rectangle {

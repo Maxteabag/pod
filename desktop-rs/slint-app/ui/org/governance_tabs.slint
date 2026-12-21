@@ -285,7 +285,7 @@ export component OrgMcpTab inherits VerticalLayout {
                     spacing: Space.small;
                     HorizontalLayout {
                         spacing: Space.normal;
-                        Text { text: apr.server-id + " / " + apr.tool-name; color: Palette.text; font-size: ChromeText.label; font-weight: 700; horizontal-stretch: 1; }
+                        Text { text: apr.server-id + " / " + apr.tool-name; color: Palette.text; font-size: ChromeText.label; font-family: Palette.chrome-family; font-weight: 600; horizontal-stretch: 1; }
                         Badge {
                             label: apr.status;
                             tone: apr.status == "approved" ? "good" : apr.status == "pending" ? "warn" : "danger";
@@ -337,7 +337,7 @@ export component OrgMcpTab inherits VerticalLayout {
                     spacing: Space.tight;
                     HorizontalLayout {
                         spacing: Space.small;
-                        Text { text: srv.name + " (" + srv.id + ")"; color: Palette.text; font-size: ChromeText.label; font-weight: 700; horizontal-stretch: 1; }
+                        Text { text: srv.name + " (" + srv.id + ")"; color: Palette.text; font-size: ChromeText.label; font-family: Palette.chrome-family; font-weight: 600; horizontal-stretch: 1; }
                         Badge { label: srv.scope; tone: "accent"; }
                         Badge { label: srv.policy; tone: srv.policy == "denied" ? "danger" : srv.policy == "required" ? "good" : "muted"; }
                     }
@@ -447,17 +447,17 @@ export component OrgAuditTab inherits VerticalLayout {
                 padding-left: Space.normal;
                 padding-right: Space.normal;
                 // i18n: Organization activity log, narrow column heading for ascending sequence numbers
-                Text { width: Grid.u23; text: @tr("Seq"); color: Palette.muted; font-size: ChromeText.note; font-weight: 700; }
+                Text { width: Grid.u23; text: @tr("Seq"); color: Palette.muted; font-size: ChromeText.note; font-family: Palette.chrome-family; font-weight: 600; }
                 // i18n: Organization activity log, column heading for the time an event occurred
-                Text { width: Grid.u60; text: @tr("Time"); color: Palette.muted; font-size: ChromeText.note; font-weight: 700; }
+                Text { width: Grid.u60; text: @tr("Time"); color: Palette.muted; font-size: ChromeText.note; font-weight: 600; }
                 // i18n: Organization activity log, column heading for the member who took the action
-                Text { width: Grid.u70; text: @tr("Member"); color: Palette.muted; font-size: ChromeText.note; font-weight: 700; }
+                Text { width: Grid.u70; text: @tr("Member"); color: Palette.muted; font-size: ChromeText.note; font-weight: 600; }
                 // i18n: Organization activity log, column heading for the operation recorded
-                Text { width: Grid.u85; text: @tr("Action"); color: Palette.muted; font-size: ChromeText.note; font-weight: 700; }
+                Text { width: Grid.u85; text: @tr("Action"); color: Palette.muted; font-size: ChromeText.note; font-family: Palette.chrome-family; font-weight: 600; }
                 // i18n: Organization activity log, column heading for the item affected by an action
-                Text { horizontal-stretch: 1; text: @tr("Resource"); color: Palette.muted; font-size: ChromeText.note; font-weight: 700; }
+                Text { horizontal-stretch: 1; text: @tr("Resource"); color: Palette.muted; font-size: ChromeText.note; font-weight: 600; }
                 // i18n: Organization activity log, column heading indicating how the operation ended
-                Text { width: Grid.u50; text: @tr("Outcome"); color: Palette.muted; font-size: ChromeText.note; font-weight: 700; }
+                Text { width: Grid.u50; text: @tr("Outcome"); color: Palette.muted; font-size: ChromeText.note; font-weight: 600; }
             }
             Rectangle { height: Grid.pixel; background: Palette.rule; }
 

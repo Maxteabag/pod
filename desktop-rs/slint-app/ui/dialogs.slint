@@ -103,7 +103,7 @@ export component KeymapEditor inherits Modal {
         HorizontalLayout {
             spacing: Space.medium;
             // i18n: Key bindings editor, title (noun, plural: which keys do what)
-            Text { accessible-id: "keymap-heading"; text: @tr("Key bindings"); color: Palette.text; font-size: ChromeText.title; font-weight: 600; vertical-alignment: center; }
+            Text { font-family: Palette.chrome-family; accessible-id: "keymap-heading"; text: @tr("Key bindings"); color: Palette.text; font-size: ChromeText.title; font-weight: 600; vertical-alignment: center; }
             Rectangle { horizontal-stretch: 1; }
             // Clickable context stepper (‹ Everywhere ›)
             Rectangle {
@@ -236,7 +236,7 @@ export component KeymapEditor inherits Modal {
                                 color: row.custom ? Palette.accent : Palette.text;
                                 font-family: Palette.code-family;
                                 font-size: ChromeText.detail;
-                                font-weight: row.custom ? 700 : 400;
+                                font-weight: row.custom ? 600 : 400;
                                 vertical-alignment: center;
                                 horizontal-alignment: right;
                                 overflow: elide;
@@ -742,6 +742,7 @@ export component SelectTextPage inherits Modal {
             spacing: Space.normal;
             Text {
                 text: root.title;
+                font-family: Palette.chrome-family;
                 color: Palette.text;
                 font-size: ChromeText.body;
                 font-weight: 600;

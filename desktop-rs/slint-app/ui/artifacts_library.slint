@@ -108,10 +108,11 @@ component KindPill inherits Rectangle {
             colorize: root.tint;
         }
         Text {
+            font-family: Palette.chrome-family;
             text: root.label;
             color: root.tint;
             font-size: ChromeText.caption;
-            font-weight: 700;
+            font-weight: 600;
             vertical-alignment: center;
         }
     }
@@ -393,7 +394,7 @@ component ArtifactLibraryCard inherits Rectangle {
 export component ArtifactsLibrary inherits Rectangle {
     callback close();
 
-    background: Palette.window;
+    background: Palette.screen;
     public function take-focus() { keys.focus(); }
     public function focus-search() { search-field.focus(); }
     out property <bool> focused: keys.has-focus;
@@ -517,6 +518,7 @@ export component ArtifactsLibrary inherits Rectangle {
                 padding-right: Space.section;
                 spacing: Space.room;
                 Text {
+                    font-family: Palette.chrome-family;
                     // i18n: Artifacts Library page, title at the top (noun, plural)
                     text: @tr("Artifacts");
                     color: Palette.text;
@@ -534,6 +536,7 @@ export component ArtifactsLibrary inherits Rectangle {
                     border-width: Grid.pixel;
                     border-color: Palette.rule;
                     count-badge := Text {
+                        font-family: Palette.chrome-family;
                         text: ArtifactsLibraryBridge.items.length;
                         color: Palette.muted;
                         font-size: ChromeText.note;

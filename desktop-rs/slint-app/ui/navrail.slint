@@ -40,7 +40,7 @@ component RailButton inherits Rectangle {
     in property <bool> show-indicator: true;
     in property <int> badge;
     in property <bool> alert-badge;
-    property <length> count-span: root.badge > 99 ? Grid.u12 : root.badge > 9 ? Grid.u10 : Grid.u8;
+    property <length> count-span: root.badge > 99 ? Grid.u10 : root.badge > 9 ? Grid.u8 : Grid.u7;
     in property <string> tip;
     in property <string> shortcut-action;
     in property <string> shortcut-context: Keys.context;
@@ -82,19 +82,18 @@ component RailButton inherits Rectangle {
         muted: root.muted;
         width: Grid.optical19;
         height: Grid.optical19;
-        // The painted part of the mark spans 16 logical pixels. Leave
-        // two pixels clear even beside a single-digit count.
-        x: (parent.width - self.width) / 2 - (root.badge > 0 ? root.count-span - Grid.u7 : 0px);
+        accessible-id: "rail-icon:" + root.icon-key;
+        x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         colorize: root.selected ? Palette.text : touch.has-hover ? Palette.chrome-text : Palette.muted;
         animate colorize { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     }
     if root.badge > 0: Rectangle {
-        // Keep the top-right square of the Artifacts glyph unobscured.
-        x: parent.width - self.width;
-        y: Grid.u2;
+        // Use the rail gutter for the count, keeping the glyph centred.
+        x: parent.width + Space.tight - self.width;
+        y: 0px;
         width: root.count-span;
-        height: Grid.u8;
+        height: Grid.u7;
         border-radius: Design.control;
         background: root.alert-badge ? Palette.alert-surface : Palette.count-surface;
         Text {
@@ -123,6 +122,8 @@ export component NavRail inherits Rectangle {
     callback item-clicked(string, string);
     callback open-connection();
     in property <bool> live: true;
+    accessible-role: groupbox;
+    accessible-id: "navigation-rail";
     width: Grid.u28;
     horizontal-stretch: 0;
     background: Palette.sunken;
@@ -194,7 +195,7 @@ export component NavRail inherits Rectangle {
         }
 
         RailButton {
-            x: Space.tight;
+            x: (parent.width - self.width) / 2;
             y: (root.header-height - self.height) / 2;
             height: Math.min(Grid.u20, root.header-height - 2 * Space.pin);
             icon-key: "sidebar";
@@ -206,7 +207,7 @@ export component NavRail inherits Rectangle {
         }
 
         for item[index] in root.primary-items: RailButton {
-            x: Space.tight;
+            x: (parent.width - self.width) / 2;
             y: root.primary-top + index * root.pitch;
             height: root.target;
             icon-key: item.icon-key;
@@ -238,7 +239,7 @@ export component NavRail inherits Rectangle {
             animate opacity { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         }
         for item[index] in root.footer-items: RailButton {
-            x: Space.tight;
+            x: (parent.width - self.width) / 2;
             y: track.content-height - (root.footer-items.length + 1 - index) * root.pitch;
             height: root.target;
             icon-key: item.icon-key;
@@ -259,7 +260,7 @@ export component NavRail inherits Rectangle {
             clicked => { root.item-clicked(item.action-kind, item.action); }
         }
         Rectangle {
-            x: Space.tight;
+            x: (parent.width - self.width) / 2;
             y: track.content-height - root.pitch;
             width: Grid.u24;
             height: root.target;
@@ -275,6 +276,7 @@ export component NavRail inherits Rectangle {
                 border-width: Grid.optical1_5;
                 border-color: root.live ? Palette.success : Palette.warning;
                 Text {
+                    font-family: Palette.chrome-family;
                     text: root.server-initial;
                     color: Palette.chrome-text;
                     font-size: Math.min(ChromeText.hint, parent.height - 2 * Space.tight);

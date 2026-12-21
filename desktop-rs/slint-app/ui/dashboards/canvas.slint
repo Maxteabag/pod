@@ -162,6 +162,7 @@ export component NativeCanvas inherits VerticalLayout {
             if NativeBridge.title != "" || NativeBridge.badge != "": HorizontalLayout {
                 spacing: Design.gap;
                 Text {
+                    font-family: Palette.chrome-family;
                     text: NativeBridge.title;
                     font-size: ChromeText.title;
                     color: Palette.text;

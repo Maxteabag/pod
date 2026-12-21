@@ -460,3 +460,8 @@ impl Proof {
         line
     }
 }
+
+#[cfg(feature = "slint-audit")]
+mod ownership;
+#[cfg(feature = "slint-audit")]
+pub(crate) use ownership::SurfaceAudit;

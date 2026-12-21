@@ -128,7 +128,7 @@ export component ArtifactSidePanel inherits Rectangle {
         }
     }
     clip: true;
-    background: LiquidPrism.gpu ? Palette.window.with-alpha(0.50) : Palette.window;
+    background: LiquidPrism.gpu || Design.glass ? Palette.screen : Palette.sunken;
 
     out property <length> report-offset: fitted-table.visible ? fitted-table.content-y : report-body.content-y;
     property <length> report-height: fitted-table.visible ? fitted-table.visible-height : report-body.visible-height;

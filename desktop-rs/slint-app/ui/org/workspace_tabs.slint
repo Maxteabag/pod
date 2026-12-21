@@ -115,7 +115,8 @@ export component OrgRoomsTab inherits HorizontalLayout {
                             text: OrgBridge.selected-room-name != "" ? "# " + OrgBridge.selected-room-name : @tr("Select a room");
                             color: Palette.text;
                             font-size: ChromeText.body;
-                            font-weight: 700;
+                            font-family: Palette.chrome-family;
+                            font-weight: 600;
                             vertical-alignment: center;
                         }
                         if OrgBridge.selected-room-id != "" && !OrgBridge.room-stream-live: Badge {
@@ -290,7 +291,7 @@ export component OrgAgentsTab inherits VerticalLayout {
                         spacing: Space.tight;
                         HorizontalLayout {
                             spacing: Space.small;
-                            Text { text: ag.name; color: Palette.text; font-size: ChromeText.label; font-weight: 700; horizontal-stretch: 1; overflow: elide; }
+                            Text { text: ag.name; color: Palette.text; font-size: ChromeText.label; font-family: Palette.chrome-family; font-weight: 600; horizontal-stretch: 1; overflow: elide; }
                             if ag.group-slug != "": Badge { label: ag.group-slug; tone: "neutral"; }
                             if ag.redactions-count > 0: Badge { label: ag.redactions-count + " redacted"; tone: "warn"; }
                         }
@@ -550,7 +551,8 @@ export component OrgArtifactsTab inherits VerticalLayout {
                             text: OrgBridge.selected-artifact-title != "" ? OrgBridge.selected-artifact-title : @tr("Select an artifact to inspect");
                             color: Palette.text;
                             font-size: ChromeText.body;
-                            font-weight: 700;
+                            font-family: Palette.chrome-family;
+                            font-weight: 600;
                             overflow: elide;
                         }
                         if OrgBridge.selected-artifact-meta != "": Text {

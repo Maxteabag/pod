@@ -132,7 +132,7 @@ export component ComposerPlusMenuBody inherits Rectangle {
             padding-top: Space.tight;
             padding-bottom: Space.pin;
             // i18n: composer "+" menu section caption for mode toggle chips
-            Text { text: @tr("MODES"); color: Palette.faint; font-size: ChromeText.micro; font-weight: 700; letter-spacing: Grid.optical0_7; }
+            Text { text: @tr("MODES"); color: Palette.faint; font-size: ChromeText.micro; font-family: Palette.chrome-family; font-weight: 600; letter-spacing: Grid.optical0_7; }
         }
         // Plan mode toggle
         Rectangle {
@@ -424,7 +424,8 @@ export component ComposerModelMenuBody inherits Rectangle {
                     text: MentionBridge.managed-mode ? @tr("Tier") : @tr("MODEL");
                     color: Palette.faint;
                     font-size: ChromeText.micro;
-                    font-weight: 700;
+                    font-family: Palette.chrome-family;
+                    font-weight: 600;
                     letter-spacing: Grid.optical0_7;
                 }
                 picker-list := VerticalLayout {

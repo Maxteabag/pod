@@ -12,7 +12,7 @@ export { IntentionRow, IntentionPromptView, IntentionEvidenceView, IntentionHist
 
 export component Intentions inherits Rectangle {
     callback close();
-    background: Palette.window;
+    background: Palette.screen;
     public function take-focus() { keys.focus(); }
     out property <bool> focused: keys.has-focus;
     out property <bool> search-focused: search-field.has-focus;
@@ -51,6 +51,7 @@ export component Intentions inherits Rectangle {
                 padding-right: Space.large;
                 spacing: Space.room;
                 Text {
+                    font-family: Palette.chrome-family;
                     // i18n: Intentions list, page heading for tracked requests, uppercase and regular styles
                     text: @tr("Intentions");
                     color: Palette.text;
@@ -60,6 +61,7 @@ export component Intentions inherits Rectangle {
                     vertical-alignment: center;
                 }
                 Text {
+                    font-family: Palette.chrome-family;
                     // i18n: Intentions list, total number of requests being tracked
                     text: @tr("{n} tracked" | "{n} tracked" % IntentionsBridge.count-all);
                     color: Palette.muted;
@@ -439,10 +441,11 @@ export component Intentions inherits Rectangle {
                             VerticalLayout {
                                 spacing: Space.small;
                                 Text {
+                                    font-family: Palette.chrome-family;
                                     text: IntentionsBridge.sel-title;
                                     color: Palette.text;
                                     font-size: ChromeText.heading;
-                                    font-weight: 700;
+                                    font-weight: 600;
                                     wrap: word-wrap;
                                 }
                                 if IntentionsBridge.sel-summary != "" && IntentionsBridge.sel-summary != IntentionsBridge.sel-checkpoint: Text {
