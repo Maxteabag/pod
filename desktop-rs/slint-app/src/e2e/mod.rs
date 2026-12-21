@@ -467,6 +467,37 @@ fn url_host(base: &str) -> Option<String> {
 
 type Stage = (&'static str, Box<dyn FnMut(&crate::App, &crate::AppWindow, Duration) -> bool>);
 
+/// A bridge can already hold the filtered rows while the software buffer
+/// still shows the previous list. Wait for a paint with the new state.
+fn media_capture(
+    out: &str,
+    surface: &'static str,
+    name: &'static str,
+    ready: impl Fn(&crate::AppWindow, Duration) -> bool + 'static,
+    inspect: impl Fn(&crate::AppWindow) + 'static,
+) -> Stage {
+    let out = out.to_owned();
+    let mut first = None;
+    (name, Box::new(move |_, w, elapsed| {
+        if w.get_surface() != surface || !ready(w, elapsed) {
+            first = None;
+            return false;
+        }
+        let frame = headless::frames_drawn();
+        if *first.get_or_insert(frame) == frame {
+            headless::full_frame();
+            return false;
+        }
+        if let Ok(theme) = std::env::var("CLARP_CHECK_THEME") {
+            gallery::verify_theme(name, &theme);
+        }
+        inspect(w);
+        println!("{surface} locale {name} {}", clarp_core::i18n::current());
+        shot(&out, name);
+        true
+    }))
+}
+
 /// Runs `stages` in order: each is polled every 100 ms until it returns
 /// true, and fails the run if it takes over 15 s.
 fn run_stages(stages: Vec<Stage>) {
@@ -607,7 +638,7 @@ pub fn start_check(name: &str, out: String) {
     if let Some(app) = crate::app() {
         // Exercise actual message hit targets and sibling controls at the
         // same interface and text scales as the theme matrix.
-        if matches!(name, "recordings" | "settings" | "settings-scope" | "conversation-view" | "conversation-branches" | "branch-siblings" | "branch-loading" | "branch-reply" | "fleet-brief")
+        if matches!(name, "uploads" | "recordings" | "settings" | "settings-scope" | "conversation-view" | "conversation-branches" | "branch-siblings" | "branch-loading" | "branch-reply" | "fleet-brief")
             && let Ok(theme) = std::env::var("CLARP_CHECK_THEME")
             && let Some(window) = crate::window()
         {
