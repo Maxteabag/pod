@@ -94,7 +94,7 @@ impl Actor {
                         "I don’t have a confirmed replay result or a fresh sign that it’s running."
                             .into()
                     } else {
-                        "I can’t confirm a completed batch from the output I have.".into()
+                        casual_updates::observation::UNKNOWN.into()
                     }
                 });
         }
@@ -190,7 +190,11 @@ impl Actor {
             }
         }
         if !report_only {
-            batch.item(written(&note, now)?);
+            let mut item = written(&note, now)?;
+            if let Action::Progress { turn, replay_status: false } = action {
+                casual_updates::observation::mark(&mut item, turn)?;
+            }
+            batch.item(item);
         }
         batch.commit()?;
         if let Some(mut question) = pending

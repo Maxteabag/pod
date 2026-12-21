@@ -420,6 +420,9 @@ impl Actor {
                         && message.sender.is_none() && !message.in_call()
                         && self.mark(turn.0)?.is_none()
                     {
+                        if casual_updates::observation::uncertain(self.recorder.log(), turn.0, message_seq, Seq::MAX)? {
+                            reminder.push_str(casual_updates::observation::GUIDANCE);
+                        }
                         reminder.push_str(&self.casual_results(turn, message_seq, attempt)?);
                     }
                     reminder

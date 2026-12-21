@@ -294,7 +294,7 @@ impl Actor {
                             {
                                 conversation::casual::plain_failure(text);
                                 if steering.separate.is_none() {
-                                    casual_updates::present(self.recorder.log(), turn.0, message_seq, message.trace_id.as_deref(), text)?;
+                                    casual_updates::present(self.recorder.log(), turn.0, message_seq, message.trace_id.as_deref(), None, text)?;
                                 }
                                 if steering.separate.is_none() && let Some(check) = &release {
                                     check.present(text);
