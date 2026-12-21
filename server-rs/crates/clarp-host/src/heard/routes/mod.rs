@@ -19,9 +19,9 @@ async fn transcribe(State(app): State<App>, request: Request) -> Response {
     }
 }
 
+pub(crate) use clarp_heard::CLOUD_EARS_OFF;
 /// The chat a client says a recording is for.
 use clarp_heard::NAMED_CHAT;
-pub(crate) use clarp_heard::CLOUD_EARS_OFF;
 
 /// Whether the agent of this session keeps its conversation off cloud speech: what is said
 /// to it is heard only by an engine of this Host's own.
@@ -51,7 +51,9 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, Told> {
         heard::LARGEST_CLIP,
     ) {
         clarp_heard::ContentLengthOutcome::Valid(length) => length,
-        clarp_heard::ContentLengthOutcome::Invalid(clarp_heard::AudioSizeError::BadContentLength) => {
+        clarp_heard::ContentLengthOutcome::Invalid(
+            clarp_heard::AudioSizeError::BadContentLength,
+        ) => {
             corrupt(json!({"reasons":["bad_content_length"]}));
             return Err(refuse(StatusCode::BAD_REQUEST, heard::BAD_SIZE));
         }
@@ -161,7 +163,14 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, Told> {
         .map(|s| s.session.as_str())
         .or_else(|| recorded_for.map(|m| m.record.session.as_str()))
         .unwrap_or("");
-    let upload = upload::plan(app, &directory, &parts, session, &requested, scope.is_some())?;
+    let upload = upload::plan(
+        app,
+        &directory,
+        &parts,
+        session,
+        &requested,
+        scope.is_some(),
+    )?;
     let personal = upload.is_none();
     // A managed retry cannot replay a different agent's cached transcript.
     let scoped_model = if personal {
@@ -219,7 +228,10 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, Told> {
         err
     };
     let (said, report, run_id, engine_fallback) = if let Some(upload) = upload {
-        let (said, report) = upload.hear(app, &audio, &content_type).await.map_err(failed)?;
+        let (said, report) = upload
+            .hear(app, &audio, &content_type)
+            .await
+            .map_err(failed)?;
         (said, Some(report), 0, None)
     } else if scope.is_some() {
         let (said, report, id) = call::hear(
@@ -269,14 +281,10 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, Told> {
         .and_then(|r| r["effective_engine"].as_str())
         .unwrap_or(model_used)
         .to_string();
-    // What the engine was sure was speech, unless it is something engines invent on silence.
+    // Keep trimmed speech text filtered by STT no_speech_prob and VAD;
+    // no phrase blocklist or cheap-model junk judge.
     let joined = heard::joined(&said.segments);
-    let text = if personal {
-        crate::vocabulary::judge::kept(app, joined).await
-    } else {
-        // Never submit managed transcripts to a personal judgment provider.
-        heard::kept(&joined)
-    };
+    let text = heard::kept(&joined);
     let mut answer = heard::answer(&text, &trace, hands_free);
     // A yes or a no to an agent whose hand is up is a word to the herald, and no message:
     // the app is told, and sends nothing.
@@ -285,7 +293,11 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, Told> {
     }
     let duration = clarp_heard::format_duration_ms(said.seconds);
     let model_label = clarp_heard::effective_model_label(
-        if personal { &requested } else { &retained_model },
+        if personal {
+            &requested
+        } else {
+            &retained_model
+        },
         engine_fallback.as_ref().and_then(|r| r["to"].as_str()),
     );
     crate::voice_timeline::record(
@@ -454,14 +466,22 @@ async fn chat_attempt(
         .then(std::time::Instant::now);
     let gemini_vocab;
     let effective_listen_for = if clarp_heard::is_gemini_transcribe_model(model) {
-        gemini_vocab = Ears::gemini_custom_vocabulary(&app.fleet.directory(), listen_for).join(", ");
+        gemini_vocab =
+            Ears::gemini_custom_vocabulary(&app.fleet.directory(), listen_for).join(", ");
         gemini_vocab.as_str()
     } else {
         listen_for
     };
     let mut observed = Observation::default();
     let result = ears
-        .try_hearing(model, language, effective_listen_for, clip, &mut observed, more)
+        .try_hearing(
+            model,
+            language,
+            effective_listen_for,
+            clip,
+            &mut observed,
+            more,
+        )
         .await;
     app.capture.transcription(
         app.clock.now_ms(),
@@ -570,11 +590,11 @@ pub(in crate::heard) async fn forget_job(app: &App, job: String) {
 }
 
 mod settings;
+use settings::spoken_to;
 pub(in crate::heard) use settings::{
     capabilities_value, long_form_threshold, set_providers, set_providers_map, status_value,
     vocabulary_budgets_value,
 };
-use settings::spoken_to;
 
 pub fn routes() -> Router<App> {
     Router::new()

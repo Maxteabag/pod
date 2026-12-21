@@ -11,9 +11,10 @@ pub(in crate::edge) fn replayed(
 ) -> bool {
     previews.is_none_or(|previews| {
         !matches!(
-            crate::chat_previews::fate_meta_refs(published.preview.as_ref(), |session, agent_id| {
-                previews.full_refs(followed, session, agent_id)
-            }),
+            crate::chat_previews::fate_meta_refs(
+                published.preview.as_ref(),
+                |session, agent_id| { previews.full_refs(followed, session, agent_id) }
+            ),
             crate::chat_previews::FateRef::Preview { .. }
         )
     })

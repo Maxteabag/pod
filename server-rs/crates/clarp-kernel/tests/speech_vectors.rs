@@ -103,24 +103,16 @@ fn a_clip_goes_to_the_engine_the_python_host_would_send_it_to() {
 }
 
 #[test]
-fn what_an_engine_invents_on_silence_is_what_the_python_host_throws_away() {
-    let vectors = vectors();
-    let cases = vectors["invented"]["texts"].as_array().unwrap();
-    assert!(cases.len() >= 120);
-    for case in cases {
-        let text = case["text"].as_str().unwrap();
-        assert_eq!(
-            invented(text),
-            case["invented"].as_bool().unwrap(),
-            "{text:?}"
+fn short_user_replies_are_kept_without_phrase_blocklist() {
+    assert!(invented(""));
+    assert!(invented("   \t\n "));
+    for real_reply in ["Okay.", "Yeah.", "Thanks.", "Thank you.", "status"] {
+        assert!(
+            !invented(real_reply),
+            "{real_reply:?} should not be dropped"
         );
+        assert_eq!(clarp_kernel::heard::kept(real_reply), real_reply);
     }
-    // The list itself is the Python Host's: every phrase of it, by itself, is thrown away,
-    // and so is nothing else that is one plain word of real speech.
-    for phrase in texts(&vectors["invented"]["phrases"]) {
-        assert!(invented(&phrase), "{phrase:?}");
-    }
-    assert!(!invented("status"));
 }
 
 #[test]

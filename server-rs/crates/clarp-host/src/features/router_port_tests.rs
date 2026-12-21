@@ -232,10 +232,7 @@ async fn dashboards_router_zero_disk_mock_port_contract() {
         "nosniff"
     );
     assert_eq!(
-        asset_resp
-            .headers()
-            .get(header::REFERRER_POLICY)
-            .unwrap(),
+        asset_resp.headers().get(header::REFERRER_POLICY).unwrap(),
         "no-referrer"
     );
     assert_eq!(
@@ -329,7 +326,10 @@ impl IntentionsPort for MockIntentionsPort {
     ) -> BoxFuture<'_, Result<(), ApiError>> {
         Box::pin(async move {
             if self.fail_save {
-                return Err(ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "write failed"));
+                return Err(ApiError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "write failed",
+                ));
             }
             let mut items = self.items.lock().unwrap();
             let item = items.get_mut(&id).unwrap();
@@ -444,8 +444,14 @@ impl IntentionsPort for MockIntentionsPort {
 
 #[tokio::test]
 async fn intentions_follow_up_reports_delivery_even_when_the_store_fails() {
-    let port = MockIntentionsPort { fail_save: true, ..Default::default() };
-    port.items.lock().unwrap().insert("ship".into(), sample_intention_view("ship", "Ship Wave 5"));
+    let port = MockIntentionsPort {
+        fail_save: true,
+        ..Default::default()
+    };
+    port.items
+        .lock()
+        .unwrap()
+        .insert("ship".into(), sample_intention_view("ship", "Ship Wave 5"));
     let router = intention_routes_for::<MockIntentionsPort>().with_state(port);
     let (status, body) = send_with_principal(
         &router,
@@ -453,7 +459,8 @@ async fn intentions_follow_up_reports_delivery_even_when_the_store_fails() {
         "/intentions/ship/action",
         Principal::Administrator,
         Some(r#"{"action":"resume"}"#),
-    ).await;
+    )
+    .await;
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(body["dispatched_session"], "alpha");
     assert!(body["error"].as_str().unwrap().contains("Follow-up sent"));
@@ -522,7 +529,10 @@ async fn intentions_router_zero_disk_mock_port_contract() {
     assert_eq!(body["items"].as_array().unwrap().len(), 1);
     let clipped_title = body["uncaptured_activity"][0]["title"].as_str().unwrap();
     assert!(clipped_title.ends_with('…'));
-    assert_eq!(clipped_title.chars().count(), UNCAPTURED_TITLE_MAX_CHARS + 1);
+    assert_eq!(
+        clipped_title.chars().count(),
+        UNCAPTURED_TITLE_MAX_CHARS + 1
+    );
 
     let (status, body) = send_json(
         &router,
@@ -602,7 +612,9 @@ impl OracleHandoffsPort for MockOracleHandoffsPort {
                     handoff: None,
                 }));
             }
-            Ok(Ok(json!({ "ok": true, "principal": who, "target": target })))
+            Ok(Ok(
+                json!({ "ok": true, "principal": who, "target": target }),
+            ))
         })
     }
 
@@ -631,14 +643,8 @@ async fn oracle_handoffs_router_zero_disk_mock_port_contract() {
         device_id: "watch-1".into(),
         scope: Scope::Limited,
     };
-    let (status, body) = send_with_principal(
-        &router,
-        Method::GET,
-        "/oracle/handoff",
-        limited,
-        None,
-    )
-    .await;
+    let (status, body) =
+        send_with_principal(&router, Method::GET, "/oracle/handoff", limited, None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert_eq!(body["error"], clarp_oracle::FULL_HANDOFF_ONLY);
 
@@ -653,7 +659,10 @@ async fn oracle_handoffs_router_zero_disk_mock_port_contract() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["principal"], "phone-7");
-    assert_eq!(port.seen_principal.lock().unwrap().as_deref(), Some("phone-7"));
+    assert_eq!(
+        port.seen_principal.lock().unwrap().as_deref(),
+        Some("phone-7")
+    );
 
     // Connect happy path and 409 Refused mapping.
     let (status, body) = send_with_principal(
@@ -709,6 +718,10 @@ async fn disabled_optional_features_mount_zero_routes_and_return_404() {
         (Method::POST, "/oracle/handoffs/ack"),
     ] {
         let (status, _) = send_json(&disabled_router, method, path, None).await;
-        assert_eq!(status, StatusCode::NOT_FOUND, "disabled path {path} must 404");
+        assert_eq!(
+            status,
+            StatusCode::NOT_FOUND,
+            "disabled path {path} must 404"
+        );
     }
 }

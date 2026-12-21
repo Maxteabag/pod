@@ -146,6 +146,7 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/janitor-triggers", Words(Query)),
     ("/janitor-triggers/preview", Words(Query)),
     ("/janitors", Words(Query)),
+    ("/janitors/defaults", NoWords),
     ("/janitors/{session}", Words(Segment(1))),
     ("/janitors/{session}/{action}", Words(Segment(1))),
     ("/judgments/settings", NoWords),

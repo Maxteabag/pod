@@ -36,7 +36,6 @@ fn the_least_receipt_keeps_what_the_first_answer_said_where_it_fits() {
     let least = least_receipt(&long, "clarify");
     assert_eq!(least, json!({ "status": "clarify", "answer_status": 200 }));
     // Where even that does not fit, the action alone.
-    let id =
-        json!({ "status": "route", "target_agent_id": "i".repeat(501), "answer_status": 200 });
+    let id = json!({ "status": "route", "target_agent_id": "i".repeat(501), "answer_status": 200 });
     assert_eq!(least_receipt(&id, "route"), json!({ "status": "route" }));
 }

@@ -324,4 +324,3 @@ pub(super) fn status_of(agent: &Member) -> String {
         (None, None) => format!("{persona} is active, but I do not have recent work details yet."),
     }
 }
-

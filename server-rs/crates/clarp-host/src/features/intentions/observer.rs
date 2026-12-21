@@ -6,9 +6,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use clarp_actor::conversation::{Page, Versioned, Which};
-use clarp_intentions::model::IngressCapture;
-use clarp_intentions::store::capture_batch_at;
-use clarp_intentions::text::agent_message_asks_question;
 use clarp_kernel::conversation::Entry;
 use tokio::sync::mpsc;
 
@@ -27,7 +24,6 @@ const OBSERVER_SEEN_MAX: usize = 2_048;
 struct ObserverCursor {
     revision: u64,
     begins_after: u64,
-    last_agent_message_was_question: bool,
     // Only Decision Catcher needs the last reply of the main turn.
     pending_decision: Option<(u64, Row)>,
     conversation: String,
@@ -77,12 +73,12 @@ fn next_cursor_revision(current: u64, page: &Page) -> u64 {
     }
 }
 
-/// Starts the out-of-band intentions observer task: committed human messages of awake agents
-/// are classified off the async runtime and captured into `items.json`.
-pub(super) fn start(app: &App, legacy: bool) -> Inbox {
+/// Starts the out-of-band intentions observer task: committed human messages and replies
+/// of awake agents are forwarded to the real Pod-Agent Intentions Janitor and Decision Catcher.
+pub(super) fn start(app: &App) -> Inbox {
     let started_ms = app.clock.now_ms();
     let (sender, inbox, overflowed) = inbox::channel();
-    let observer = Observer::new(app.clone(), started_ms, legacy);
+    let observer = Observer::new(app.clone(), started_ms);
     tokio::spawn(observer.run(inbox, overflowed));
     sender
 }
@@ -92,18 +88,16 @@ struct Observer {
     started_ms: i64,
     cursors: HashMap<String, ObserverCursor>,
     seen: SeenMessageIds,
-    legacy: bool,
     chats: HashMap<String, mpsc::UnboundedSender<Row>>,
 }
 
 impl Observer {
-    fn new(app: App, started_ms: i64, legacy: bool) -> Self {
+    fn new(app: App, started_ms: i64) -> Self {
         Self {
             app,
             started_ms,
             cursors: HashMap::new(),
             seen: SeenMessageIds::default(),
-            legacy,
             chats: HashMap::new(),
         }
     }
@@ -130,17 +124,8 @@ impl Observer {
                 continue;
             }
             let pending: Vec<String> = dirty.drain().collect();
-            let mut captures: Vec<IngressCapture> = Vec::new();
             for agent_id in pending {
-                self.observe_agent(&agent_id, &mut captures).await;
-            }
-            if !captures.is_empty()
-                && super::super::package_control::runtime_config(&self.app, "intentions", "capture")
-                    .is_some()
-            {
-                let root = super::root(&self.app);
-                let _ =
-                    tokio::task::spawn_blocking(move || capture_batch_at(&root, &captures)).await;
+                self.observe_agent(&agent_id).await;
             }
         }
     }
@@ -183,7 +168,7 @@ impl Observer {
         }
     }
 
-    async fn observe_agent(&mut self, agent_id: &str, captures: &mut Vec<IngressCapture>) {
+    async fn observe_agent(&mut self, agent_id: &str) {
         let member = {
             let directory = self.app.fleet.directory();
             directory.anyone(agent_id).cloned()
@@ -213,11 +198,10 @@ impl Observer {
                 let mut fresh = ObserverCursor {
                     revision: 0,
                     begins_after: page.begins_after,
-                    last_agent_message_was_question: false,
                     conversation: member.record.conversation_id.clone(),
                     ..Default::default()
                 };
-                self.process_entries(&member, &page.entries, &mut fresh, captures);
+                self.process_entries(&member, &page.entries, &mut fresh);
                 fresh.revision = next_cursor_revision(0, &page);
                 self.emit_settled_decision(&member, &mut fresh);
                 self.cursors.insert(agent_id.to_string(), fresh);
@@ -237,15 +221,14 @@ impl Observer {
                 cursor = ObserverCursor {
                     revision: 0,
                     begins_after: tail_page.begins_after,
-                    last_agent_message_was_question: false,
                     conversation: member.record.conversation_id.clone(),
                     ..Default::default()
                 };
-                self.process_entries(&member, &tail_page.entries, &mut cursor, captures);
+                self.process_entries(&member, &tail_page.entries, &mut cursor);
                 cursor.revision = next_cursor_revision(0, &tail_page);
                 break;
             }
-            self.process_entries(&member, &page.entries, &mut cursor, captures);
+            self.process_entries(&member, &page.entries, &mut cursor);
             let next_rev = next_cursor_revision(since, &page);
             cursor.revision = next_rev;
             cursor.begins_after = page.begins_after;
@@ -296,21 +279,13 @@ impl Observer {
         member: &Member,
         entries: &[Versioned],
         cursor: &mut ObserverCursor,
-        captures: &mut Vec<IngressCapture>,
     ) {
-        let owner_name = if member.record.persona.is_empty() {
-            member.record.session.clone()
-        } else {
-            member.record.persona.clone()
-        };
         for version in entries {
             if version.live {
                 continue;
             }
             match &version.entry {
                 Entry::Reply(reply) => {
-                    cursor.last_agent_message_was_question =
-                        agent_message_asks_question(&reply.text);
                     let agent = &member.record.agent_id;
                     if version.coordination.is_some()
                         || version.ts_ms < self.started_ms
@@ -326,9 +301,6 @@ impl Observer {
                         user: false,
                         is_note: false,
                     };
-                    // Forks commit under their own turn number. The main turn's
-                    // status.last may never name that turn. Send every committed
-                    // reply through the chat FIFO, in order with its user message.
                     let view = member.agent.view();
                     if view
                         .status
@@ -343,28 +315,15 @@ impl Observer {
                     {
                         cursor.pending_decision = Some((reply.turn, row.clone()));
                     }
-                    if !self.legacy {
-                        self.queue(agent, row);
-                    }
+                    self.queue(agent, row);
                 }
                 Entry::Note(note) => {
-                    // tell-user is committed and visible immediately, even during
-                    // coordination. It neither replaces a pending final reply nor
-                    // triggers Decision Catcher.
-                    cursor.last_agent_message_was_question =
-                        agent_message_asks_question(&note.text);
                     let agent = &member.record.agent_id;
-                    if !self.legacy
-                        && version.ts_ms >= self.started_ms
+                    if version.ts_ms >= self.started_ms
                         && self.seen.insert(format!("{agent}:note:{}", note.id))
                     {
                         self.queue(agent, Row::note(note, &cursor.conversation, version.ts_ms));
                     }
-                }
-                Entry::Imported(imported) if imported.row["role"] == "assistant" => {
-                    cursor.last_agent_message_was_question = imported.row["text"]
-                        .as_str()
-                        .is_some_and(agent_message_asks_question);
                 }
                 Entry::Message(message) => {
                     if version.coordination.is_some()
@@ -380,37 +339,20 @@ impl Observer {
                         message.id.clone()
                     };
                     let seen_key = format!("{}:{message_id}", member.record.agent_id);
-                    if !self.seen.insert(seen_key) {
+                    if !self.seen.insert(seen_key) || version.ts_ms < self.started_ms {
                         continue;
                     }
-                    let last_was_question = cursor.last_agent_message_was_question;
-                    cursor.last_agent_message_was_question = false;
-                    if version.ts_ms < self.started_ms {
-                        continue;
-                    }
-                    if !self.legacy {
-                        self.queue(
-                            &member.record.agent_id,
-                            Row {
-                                text: message.text.clone(),
-                                id: message_id,
-                                at_ms: version.ts_ms,
-                                user: true,
-                                is_note: false,
-                                conversation: member.record.conversation_id.clone(),
-                            },
-                        );
-                        continue;
-                    }
-                    captures.push(IngressCapture {
-                        text: message.text.clone(),
-                        session: member.record.session.clone(),
-                        owner_name: owner_name.clone(),
-                        message_id,
-                        timestamp_ms: version.ts_ms,
-                        is_human_user: true,
-                        last_agent_message_was_question: last_was_question,
-                    });
+                    self.queue(
+                        &member.record.agent_id,
+                        Row {
+                            text: message.text.clone(),
+                            id: message_id,
+                            at_ms: version.ts_ms,
+                            user: true,
+                            is_note: false,
+                            conversation: member.record.conversation_id.clone(),
+                        },
+                    );
                 }
                 _ => {}
             }

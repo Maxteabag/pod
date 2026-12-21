@@ -8,11 +8,11 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
+use axum::Json;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 use clarp_goals_domain::validation::PlanActionRequest;
 use clarp_kernel::janitors::Refused;
 use clarp_kernel::janitors::book::Asked;
@@ -33,7 +33,12 @@ use crate::native_goal_routes::{
 use crate::plans::{PlansPort, routes_for as plan_routes_for};
 use crate::schedules::{SchedulesPort, routes_for as schedule_routes_for};
 
-async fn send(router: &Router, method: Method, uri: &str, body: Option<&str>) -> (StatusCode, Value) {
+async fn send(
+    router: &Router,
+    method: Method,
+    uri: &str,
+    body: Option<&str>,
+) -> (StatusCode, Value) {
     let req_body = body.map_or_else(Body::empty, |b| Body::from(b.to_owned()));
     let request = Request::builder()
         .method(method)
@@ -159,10 +164,7 @@ impl SchedulesPort for MockSchedulesPort {
         })
     }
 
-    fn delete_schedule(
-        &self,
-        schedule_id: String,
-    ) -> BoxFuture<'_, Result<bool, Unavailable>> {
+    fn delete_schedule(&self, schedule_id: String) -> BoxFuture<'_, Result<bool, Unavailable>> {
         Box::pin(async move {
             if let Some(err) = &self.fail {
                 return Err(Unavailable::new(err.clone()));
@@ -202,7 +204,10 @@ async fn schedules_router_mock_port_crud_validation_and_503() {
     .await;
     assert_eq!(st, StatusCode::CREATED);
     assert_eq!(created["ok"], true);
-    let sid = created["schedule"]["schedule_id"].as_str().unwrap().to_owned();
+    let sid = created["schedule"]["schedule_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
 
     let (st, toggled) = send(
         &app,
@@ -290,7 +295,13 @@ async fn managed_skills_router_mock_port_access_validation_and_toggle() {
     assert_eq!(st, StatusCode::BAD_REQUEST);
     assert_eq!(body["error"], clarp_skills::BAD_JSON);
 
-    let (st, body) = send(&app, Method::POST, "/managed-skills", Some(r#"{"skill_id":"x"}"#)).await;
+    let (st, body) = send(
+        &app,
+        Method::POST,
+        "/managed-skills",
+        Some(r#"{"skill_id":"x"}"#),
+    )
+    .await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
     assert_eq!(body["error"], clarp_skills::REQUIRED);
 
@@ -612,7 +623,13 @@ async fn plans_router_mock_port_routes_validation_and_ledger() {
     let (st, _) = send(&app, Method::GET, "/goal-ledger", None).await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
 
-    let (st, body) = send(&app, Method::GET, "/goal-ledger?plan_id=p-1&after=5&limit=10", None).await;
+    let (st, body) = send(
+        &app,
+        Method::GET,
+        "/goal-ledger?plan_id=p-1&after=5&limit=10",
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(body["next_after"], 5);
 
@@ -667,7 +684,10 @@ impl JanitorsPort for MockJanitorsPort {
         })
     }
 
-    fn effective_model_chain(&self, key: String) -> BoxFuture<'_, Result<Option<Value>, Unavailable>> {
+    fn effective_model_chain(
+        &self,
+        key: String,
+    ) -> BoxFuture<'_, Result<Option<Value>, Unavailable>> {
         Box::pin(async move {
             let has = self.janitors.lock().unwrap().contains_key(&key);
             Ok(has.then(|| json!({ "session": key, "chain": ["codex"] })))
@@ -734,7 +754,9 @@ impl JanitorsPort for MockJanitorsPort {
         summary: String,
     ) -> BoxFuture<'_, Result<Result<Value, Refused>, Unavailable>> {
         Box::pin(async move {
-            Ok(Ok(json!({ "run_id": run_id, "activity": activity, "summary": summary })))
+            Ok(Ok(
+                json!({ "run_id": run_id, "activity": activity, "summary": summary }),
+            ))
         })
     }
 
@@ -751,7 +773,33 @@ impl JanitorsPort for MockJanitorsPort {
         &self,
         body: Asked,
     ) -> BoxFuture<'_, Result<Result<Value, Refused>, Unavailable>> {
-        Box::pin(async move { Ok(Ok(json!({ "revision": 2, "saved": body.contains_key("configuration") }))) })
+        Box::pin(async move {
+            Ok(Ok(
+                json!({ "revision": 2, "saved": body.contains_key("configuration") }),
+            ))
+        })
+    }
+
+    fn get_defaults(&self) -> BoxFuture<'_, Result<Value, Unavailable>> {
+        Box::pin(async move {
+            if let Some(err) = &self.fail {
+                return Err(Unavailable::new(err.clone()));
+            }
+            Ok(json!({ "backend": "", "model": "", "effort": "" }))
+        })
+    }
+
+    fn set_defaults(
+        &self,
+        body: Asked,
+    ) -> BoxFuture<'_, Result<Result<Value, Refused>, Unavailable>> {
+        Box::pin(async move {
+            Ok(Ok(json!({
+                "backend": body.get("backend").and_then(Value::as_str).unwrap_or(""),
+                "model": body.get("model").and_then(Value::as_str).unwrap_or(""),
+                "effort": body.get("effort").and_then(Value::as_str).unwrap_or(""),
+            })))
+        })
     }
 }
 
@@ -781,7 +829,13 @@ async fn janitors_router_mock_port_routes_validation_and_module_off_404() {
     assert_eq!(st, StatusCode::OK);
     assert_eq!(body["runs"][0]["limit"], 5);
 
-    let (st, body) = send(&app, Method::GET, "/janitors/j1/effective-model-chain", None).await;
+    let (st, body) = send(
+        &app,
+        Method::GET,
+        "/janitors/j1/effective-model-chain",
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(body["chain"], json!(["codex"]));
 
@@ -838,6 +892,10 @@ async fn janitors_router_mock_port_routes_validation_and_module_off_404() {
         (Method::GET, "/task-plan?session=a"),
     ] {
         let (st, _) = send(&disabled_router, method, path, None).await;
-        assert_eq!(st, StatusCode::NOT_FOUND, "unmounted {path} must return 404");
+        assert_eq!(
+            st,
+            StatusCode::NOT_FOUND,
+            "unmounted {path} must return 404"
+        );
     }
 }

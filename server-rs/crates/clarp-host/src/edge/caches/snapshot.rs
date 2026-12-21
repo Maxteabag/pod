@@ -470,7 +470,13 @@ pub(in crate::edge) fn lookup_owner_snapshot(
                 )
                 && views_and_alive_match(&entry.views, entry.alive_hash, directory, now_ms)
         })
-        .map(|entry| (Arc::clone(&entry.etag), entry.exact_digest, entry.body.clone()))
+        .map(|entry| {
+            (
+                Arc::clone(&entry.etag),
+                entry.exact_digest,
+                entry.body.clone(),
+            )
+        })
 }
 
 pub(in crate::edge) fn lookup_scoped_snapshot(
@@ -500,7 +506,13 @@ pub(in crate::edge) fn lookup_scoped_snapshot(
                 )
                 && views_and_alive_match(&entry.views, entry.alive_hash, directory, now_ms)
         })
-        .map(|entry| (Arc::clone(&entry.etag), entry.exact_digest, entry.body.clone()))
+        .map(|entry| {
+            (
+                Arc::clone(&entry.etag),
+                entry.exact_digest,
+                entry.body.clone(),
+            )
+        })
 }
 
 pub(in crate::edge) fn store_scoped_snapshot(cache: &SnapshotCache, entry: ScopedCachedSnapshot) {
