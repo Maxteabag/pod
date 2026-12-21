@@ -315,6 +315,44 @@ fn release_metadata_and_plan_outcomes_preserve_only_available_values() {
 }
 
 #[test]
+fn plan_summary_counts_match_the_bar_and_detail_without_all_steps() {
+    clarp_core::i18n::set_current("en");
+    for (items, current) in [
+        (json!([]), "In progress"),
+        (json!([{"title":"Build", "status":"in_progress"}]), "Build"),
+    ] {
+        let art = json!({"type":"plan","status":"active","plan":{
+            "total_count":3, "completed_count":1, "items":items
+        }});
+        let card = project_artifact_card(&art, |_| false);
+        assert_eq!(card.progress, "1 / 3 completed");
+        assert_eq!(card.progress_count, "1/3");
+        assert!((card.progress_value - 1.0 / 3.0).abs() < 0.001);
+        assert_eq!(card.current, current);
+        let detail = project_artifact_detail(&art, "p", Hydration::Ready, None, |_| false).unwrap();
+        assert!(detail["summary"].as_str().unwrap().contains("1/3 done"));
+    }
+    let nested = json!({"type":"plan","plan":{"items":[
+        {"status":"completed", "subtasks":[{"status":"blocked","title":"Sign"}]}
+    ]}});
+    let card = project_artifact_card(&nested, |_| false);
+    assert_eq!(card.progress_count, "1/2");
+    assert!(card.current_blocked && card.current == "Sign");
+    for plan in [
+        json!({}), json!({"total_count":3}), json!({"completed_count":1}),
+        json!({"total_count":3, "items":[{"status":"completed"}]}),
+        json!({"total_count":3, "completed_count":-1}),
+        json!({"total_count":3,"completed_count":4}), json!({"total_count":0,"completed_count":0}),
+    ] {
+        let art = json!({"type":"plan","status":"active","plan":plan});
+        let card = project_artifact_card(&art, |_| false);
+        assert!(card.progress_count.is_empty() && card.progress_value < 0.);
+        let detail = project_artifact_detail(&art, "p", Hydration::Ready, None, |_| false).unwrap();
+        assert!(!detail["summary"].as_str().unwrap().contains("done"));
+    }
+}
+
+#[test]
 fn artifacts_countdown_decisions_plans_tables_and_detail_projection() {
     clarp_core::i18n::set_current("en");
     let pair = |a: &str, b: &str| (a.to_owned(), b.to_owned());

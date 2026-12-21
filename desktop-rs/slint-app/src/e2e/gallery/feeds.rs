@@ -265,6 +265,18 @@ pub(super) fn goal(stages: &mut Vec<Stage>, out: &str) {
             })
         },
         |w| {
+            check(
+                rows(w).iter().any(|row| {
+                    row.artifacts.iter().any(|card| {
+                        card.id == "rail-guide"
+                            && card.progress_count == "1/3"
+                            && (card.progress_value - 1.0 / 3.0).abs() < 0.001
+                            && card.current == "Verify the step-free walk to the quay with luggage"
+                            && !card.current_blocked
+                    })
+                }),
+                "the full plan shows one third and names the active step",
+            );
             w.global::<crate::ArtifactBridge>()
                 .invoke_open("rail-guide".into())
         },
@@ -282,6 +294,11 @@ pub(super) fn goal(stages: &mut Vec<Stage>, out: &str) {
                     .any(|b| b.kind == "heading" && b.text == "Goal history")
         },
         |w| {
+            let summary = w.global::<crate::ReportBridge>().get_summary();
+            check(
+                summary.ends_with(" · 1/3 done"),
+                &format!("the viewer agrees with the inline count {summary:?}"),
+            );
             let outcome = native_ui_checks::element("reader-plan-outcome");
             check(
                 in_window(w, outcome.as_ref().map(rect))
