@@ -91,7 +91,7 @@ export struct PillBounds { left: length, top: length, span: length, extent: leng
 export component GlassSegment inherits Rectangle {
     in property <bool> highlighted;
     in-out property <PillBounds> target-bounds;
-    property <PillBounds> bounds: { left: self.x, top: self.y, span: self.width, extent: self.height };
+    out property <PillBounds> bounds: { left: self.x, top: self.y, span: self.width, extent: self.height };
     function measure() {
         if (self.highlighted && self.width > 0px) { self.target-bounds = self.bounds; }
     }
