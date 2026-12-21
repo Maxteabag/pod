@@ -99,6 +99,7 @@ pub(super) fn profile_check(out: String) {
             check(bridge.get_artifacts().row_count() == 2, "its artifacts");
             check(info.portrait.size().width > 0, "and its portrait");
             check(app.engine.borrow().selected_session() == "rachel", "the profile's chat is selected");
+            check(info.plan_progress.is_empty(), "a plan without totals shows no invented progress");
             shot(&out1, "profile-01");
             bridge.invoke_set_heartbeat(false);
             true
@@ -154,6 +155,9 @@ pub(super) fn profile_check(out: String) {
             let statuses: Vec<String> = bridge.get_voices().iter().map(|v| v.status.to_string()).collect();
             check(statuses == ["Used by Mike", "Available"], &format!("the voices show who uses them: {statuses:?}"));
             check(bridge.get_bio() == "Warm and clear" && bridge.get_agent_name() == "Rachel", "with the agent's voice bio");
+            check(bridge.get_voices().row_data(0).is_some_and(|v| v.label == "Warm")
+                && bridge.get_voices().row_data(1).is_some_and(|v| v.label == "Voice 2" && v.id == "v2"),
+                "the voice list keeps supplied names and labels unnamed choices by position");
             shot(&out2, "profile-02-voices");
             bridge.invoke_preview("v2".into());
             bridge.invoke_choose("v2".into());
@@ -254,6 +258,21 @@ pub(super) fn profile_check(out: String) {
                 texts(|t| t == "Session").is_empty() && texts(|t| t == "rachel" || t.contains("·  rachel")).is_empty(),
                 &format!("no session row, and no subtitle repeating the name: {:?}", texts(|t| t.contains("rachel"))),
             );
+            check(texts(|t| t == "Loading plan…").is_empty(), "a loaded plan shows no loading message");
+            if info.plan_shown {
+                let title = if info.plan_title.is_empty() { "Untitled plan".into() } else { info.plan_title.clone() };
+                let titles = boxes(move |t| t == title.as_str());
+                let counts = info.plan_progress.clone();
+                let progress = boxes(move |t| t == counts.as_str());
+                let size = window.window().size().to_logical(window.window().scale_factor());
+                check(matches!(titles.as_slice(), [b] if b.0 >= 0. && b.0 + b.2 <= size.width),
+                    &format!("the plan title stays inside the profile {titles:?}"));
+                if !info.plan_progress.is_empty() {
+                    check(matches!((titles.as_slice(), progress.as_slice()), ([a], [b])
+                        if a.0 + a.2 <= b.0 && b.0 + b.2 <= size.width),
+                        &format!("progress {progress:?} fits beside the plan title {titles:?}"));
+                }
+            }
             shot(&out4, "profile-04-no-prompt-history");
             let broken = json!({"path": "/task-plan", "status": 500});
             check(control("/__control/fail", &broken).is_ok(), "the Host's plan fails next");

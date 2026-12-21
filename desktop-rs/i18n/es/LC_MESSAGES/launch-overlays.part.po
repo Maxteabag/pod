@@ -1,0 +1,26 @@
+msgid "Untitled plan"
+msgstr "Plan sin título"
+
+msgid "Last active"
+msgstr "Último activo"
+
+msgid "New quick chat"
+msgstr "Nuevo chat rápido"
+
+msgid "Open in Pod"
+msgstr "Abrir en Pod"
+
+msgid "Capturing…"
+msgstr "Capturando…"
+
+msgid "Attach window screenshot"
+msgstr "Adjuntar captura de la ventana"
+
+msgid "Enter send · Tab switch agent · Ctrl+Enter open in Pod · Esc close"
+msgstr "Enter enviar · Tab cambiar de agente · Ctrl+Enter abrir en Pod · Esc cerrar"
+
+msgid "Reply to {}…"
+msgstr "Responder a {}…"
+
+msgid "Left/Right Navigate  ·  Space Pause  ·  Esc Close"
+msgstr "Izquierda/derecha navegar  ·  Espacio pausar  ·  Esc cerrar"

@@ -1,0 +1,26 @@
+msgid "Untitled plan"
+msgstr "无标题计划"
+
+msgid "Last active"
+msgstr "最近使用"
+
+msgid "New quick chat"
+msgstr "新建快捷对话"
+
+msgid "Open in Pod"
+msgstr "在 Pod 中打开"
+
+msgid "Capturing…"
+msgstr "正在截图…"
+
+msgid "Attach window screenshot"
+msgstr "附加窗口截图"
+
+msgid "Enter send · Tab switch agent · Ctrl+Enter open in Pod · Esc close"
+msgstr "Enter 发送 · Tab 切换智能体 · Ctrl+Enter 在 Pod 中打开 · Esc 关闭"
+
+msgid "Reply to {}…"
+msgstr "回复 {}…"
+
+msgid "Left/Right Navigate  ·  Space Pause  ·  Esc Close"
+msgstr "左右键切换  ·  空格暂停  ·  Esc 关闭"

@@ -43,6 +43,8 @@ fn voices_mark_current_and_hide_its_owner() {
     );
     assert_eq!(voices.len(), 2);
     assert!(voices[0].current && voices[0].taken_by.is_empty());
-    assert_eq!(voices[1].label, "v2", "label falls back to the id");
+    assert_eq!(voices[0].label, "Warm");
+    assert_eq!(voices[1].id, "v2");
+    assert!(voices[1].label.is_empty(), "an absent display name stays absent");
     assert_eq!(voices[1].taken_by, "Bella");
 }

@@ -232,6 +232,27 @@ fn profile_transit_cursor_skips_disabled_and_stays_at_ends() {
 }
 
 #[test]
+fn profile_progress_requires_a_valid_pair_of_counts() {
+    for (counts, expected) in [
+        (json!({}), ""),
+        (json!({"total_count": 3}), ""),
+        (json!({"completed_count": 1}), ""),
+        (json!({"completed_count": 0, "total_count": 0}), ""),
+        (json!({"completed_count": -1, "total_count": 2}), ""),
+        (json!({"completed_count": 4, "total_count": 3}), ""),
+        (json!({"completed_count": 0, "total_count": 3}), "0/3"),
+        (json!({"completed_count": 3, "total_count": 3}), "3/3"),
+    ] {
+        let mut plan = counts.as_object().unwrap().clone();
+        plan.insert("items".into(), json!([{"title": "Probe"}]));
+        let port = FakeProfilePort { plan, ..FakeProfilePort::default() };
+        let projection = ProfilePresenter.project((&port, "ada-1", &Object::new()));
+        assert_eq!(projection.info.plan_progress, expected, "{counts}");
+        assert_eq!(projection.plan_items[0].title, "Probe");
+    }
+}
+
+#[test]
 fn profile_presenter_projects_complete_agent_state_and_transit() {
     clarp_core::i18n::set_current("en");
     let mut port = FakeProfilePort {
@@ -350,6 +371,22 @@ fn profile_presenter_projects_complete_agent_state_and_transit() {
     };
     let line = moving_line(&port, "ada-1", "claude", "sonnet");
     assert!(!line.is_empty());
+}
+
+#[test]
+fn profile_effort_fallback_preserves_ids_and_provider_labels() {
+    let port = FakeProfilePort {
+        efforts: vec![json!({"id":"high", "label":"Detailed"})],
+        ..FakeProfilePort::default()
+    };
+    for (id, expected) in [("high", "Detailed"), ("xhigh", "Extra high"), ("custom-ID", "custom-ID")] {
+        let details = json!({"backend":"claude", "model":"high", "effort":id});
+        let vm = ProfilePresenter.project((&port, "ada-1", details.as_object().unwrap()));
+        let selected = vm.info.effort_index as usize;
+        assert_eq!(vm.effort_ids[selected], id);
+        assert_eq!(vm.effort_labels[selected], expected);
+        assert_eq!(vm.model_labels[vm.info.model_index as usize], "high");
+    }
 }
 
 #[test]

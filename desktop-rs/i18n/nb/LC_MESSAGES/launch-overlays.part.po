@@ -1,0 +1,26 @@
+msgid "Untitled plan"
+msgstr "Plan uten navn"
+
+msgid "Last active"
+msgstr "Sist aktiv"
+
+msgid "New quick chat"
+msgstr "Ny hurtigchat"
+
+msgid "Open in Pod"
+msgstr "Åpne i Pod"
+
+msgid "Capturing…"
+msgstr "Tar skjermbilde …"
+
+msgid "Attach window screenshot"
+msgstr "Legg ved bilde av vinduet"
+
+msgid "Enter send · Tab switch agent · Ctrl+Enter open in Pod · Esc close"
+msgstr "Enter send · Tab bytt agent · Ctrl+Enter åpne i Pod · Esc lukk"
+
+msgid "Reply to {}…"
+msgstr "Svar {} …"
+
+msgid "Left/Right Navigate  ·  Space Pause  ·  Esc Close"
+msgstr "Venstre/høyre bla  ·  Mellomrom pause  ·  Esc lukk"
