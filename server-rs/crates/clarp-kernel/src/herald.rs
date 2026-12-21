@@ -4,8 +4,8 @@
 //! not played over whatever the user is doing. A short clip is played instead, "<name>
 //! here, ready for an update.", and the reply is held until the user turns to that agent:
 //! opens it, writes to it, or says yes and its name. A reply of a few words is played at
-//! once. The user is with an agent when it is the open one; and for a minute after a
-//! message, with the agent the message went to and with no other, not even the open one.
+//! once. The user is with an agent when it is the open/focused one, or for a minute after a
+//! message went to it. A focused agent never raises a herald, even while awaiting another.
 //!
 //! This is the Python Host's rule (`server/lib/herald.py`, `server/lib/intent.py`), and it
 //! is on there unless the owner turns it off. Here it is a machine without clocks, voices
@@ -295,10 +295,17 @@ impl<C: Clone> Herald<C> {
     }
 
     /// Whether the user is with this session's agent now.
+    ///
+    /// The user is always with the currently focused/open agent (so it never raises a
+    /// herald like "<name> here, ready for an update." while the user is already in its
+    /// chat), as well as any agent a message was sent to within [`AWAITING_MS`].
     fn with(&self, session: &str, at: Moment) -> bool {
+        if !at.open.is_empty() && session == at.open {
+            return true;
+        }
         match &self.awaiting {
             Some((awaited, since)) if at.now_ms - since < AWAITING_MS => awaited == session,
-            _ => session == at.open,
+            _ => false,
         }
     }
 

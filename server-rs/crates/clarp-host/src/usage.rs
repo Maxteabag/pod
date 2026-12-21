@@ -236,13 +236,6 @@ async fn told(
     Json(view_for(&app, force, accounts).await)
 }
 
-/// What `GET /backend-usage` answers: the providers are asked first only on a Host that was
-/// told to ask them (`--ask-usage`), and asked again before their time only where `force`.
-/// What the Quota keeper reads, as the Python Host's reads `get_backend_usage()`.
-pub(crate) async fn view(app: &App, force: bool) -> Value {
-    view_for(app, force, false).await
-}
-
 async fn view_for(app: &App, force: bool, accounts: bool) -> Value {
     let home = crate::config::home();
     let mut events = Vec::new();

@@ -15,7 +15,7 @@
 //! the janitor's own mailbox as a message the Host sends by itself, and tells the book how
 //! the turn stands. The janitor that finds whom a spoken message is for runs too, once for
 //! each message, when it is on ([`crate::router`]). The Quota keeper looks when its look is
-//! due, in this runner too ([`crate::quota_keeper`]). Every job of
+//! due, in this runner too. Every job of
 //! [`clarp_kernel::janitors::RUN_HERE`] runs; no other yet: turning such a
 //! janitor on is refused in words, with the Python Host's word for a Host that cannot run
 //! it (`janitor_runtime_unavailable`), and the janitors of the Host's own are installed
@@ -297,27 +297,6 @@ impl Desk {
         Ok(held)
     }
 
-    /// Hold the same ownership fence as a configure/pause while the checker publishes.
-    pub(crate) async fn label_document(
-        &self,
-        app: &App,
-        run: &str,
-        member: &crate::fleet::Member,
-        doc: &Value,
-    ) -> Result<bool, Unavailable> {
-        let held = self.held(app).await?;
-        if !held
-            .as_ref()
-            .is_some_and(|b| b.is_current(run, &Around::new(app), app.clock.now_ms()))
-        {
-            return Ok(false);
-        }
-        crate::library::label_document(member, doc)
-            .await
-            .map_err(|_| Unavailable::new("label report could not be saved".into()))?;
-        Ok(true)
-    }
-
     /// Keeps what the owner is shown of the janitors as the book has it now.
     fn mirror(&self, book: &Book) {
         if let Ok(mut shown) = self.attention.write() {
@@ -487,28 +466,6 @@ impl Desk {
     ) -> Result<T, Unavailable> {
         let changed = self.update(app, |book, around, now_ms| change(book, around, now_ms));
         Ok(changed.await?.0)
-    }
-
-    /// One change of the book by a desk of the Host that keeps records of its own beside
-    /// it: what the change answers, with the records to write and to let go, which are kept
-    /// in the same write as the book. Nobody else reads or changes the book meanwhile.
-    pub(crate) async fn with_kept<T>(
-        &self,
-        app: &App,
-        change: impl FnOnce(&mut Book, &dyn World, i64) -> (T, Vec<Row>, Vec<Gone>),
-    ) -> Result<T, Unavailable> {
-        let mut held = self.held(app).await?;
-        let Some(book) = held.as_mut() else {
-            return Err(Unavailable::new(
-                "the janitors' book could not be read".to_string(),
-            ));
-        };
-        let before = book.clone();
-        let (done, rows, gone) = change(book, &Around::new(app), app.clock.now_ms());
-        if *book != before || !rows.is_empty() || !gone.is_empty() {
-            keep(app, Some(&before), book, (rows, gone)).await?;
-        }
-        Ok(done)
     }
 
     /// One change of the book by the Host itself, kept when it changed anything. Answers

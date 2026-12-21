@@ -407,10 +407,6 @@ fn event_module_classifies_optional_modules_and_preserves_core_events() {
         (json!({"type": "janitor_run"}), Module::Janitors),
         (json!({"type": "goal_due"}), Module::Goals),
         (json!({"type": "oracle-handoff"}), Module::Oracle),
-        (
-            json!({"type": "artifact-updated", "artifact_type": "podcast"}),
-            Module::Podcasts,
-        ),
         (json!({"type": "meeting-started"}), Module::Meetings),
         (json!({"type": "car_mode_on"}), Module::CarMode),
         (json!({"type": "watch-x"}), Module::Watch),

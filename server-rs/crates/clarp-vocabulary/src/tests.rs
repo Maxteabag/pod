@@ -153,7 +153,7 @@ fn junk_probability_and_settings_validation_enforce_contracts() {
         "timeout_ms": 1500,
         "provider": "gemini",
         "model": " gemini-2.5-flash ",
-        "sites": { "junk": true, "labels": false }
+        "sites": { "junk": true }
     }));
     assert!(ok.is_ok());
     if let Ok(changes) = ok {
@@ -162,8 +162,9 @@ fn junk_probability_and_settings_validation_enforce_contracts() {
         assert!(changes.contains(&("judgments.provider".into(), "google".into())));
         assert!(changes.contains(&("judgments.model".into(), "gemini-2.5-flash".into())));
         assert!(changes.contains(&("judgments.junk".into(), "true".into())));
-        assert!(changes.contains(&("judgments.labels".into(), "false".into())));
     }
+
+    assert!(validate_settings_patch(&json!({"sites": {"labels": true}})).is_err());
 
     assert!(validate_settings_patch(&json!(["not-object"])).is_err());
     assert!(validate_settings_patch(&json!({"timeout_ms": 50})).is_err());

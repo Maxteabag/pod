@@ -303,16 +303,11 @@ impl Book {
                 lane,
             )
         };
-        match config.template_id.as_str() {
-            "label-auditor" => return vec![own("label-auditor", "interval_seconds")],
-            "quota-monitor" => return vec![own("quota-keeper", "interval_seconds")],
-            "account-hotseat" => {
-                return vec![
-                    own("hotseat-switcher.claude", "interval_seconds"),
-                    own("hotseat-switcher.codex", "codex_interval_seconds"),
-                ];
-            }
-            _ => {}
+        if config.template_id == "account-hotseat" {
+            return vec![
+                own("hotseat-switcher.claude", "interval_seconds"),
+                own("hotseat-switcher.codex", "codex_interval_seconds"),
+            ];
         }
         let mut lanes = Vec::new();
         for (id, kept) in self.triggers_of(agent_id) {

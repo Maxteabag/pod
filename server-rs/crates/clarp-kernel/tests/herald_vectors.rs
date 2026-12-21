@@ -366,7 +366,59 @@ fn the_herald_does_what_the_python_hosts_does_step_by_step() {
         scripts.len()
     );
     assert!(
-        raised >= 20 && let_speak >= 5,
+        raised >= 18 && let_speak >= 5,
         "{raised} hands raised, {let_speak} let speak"
     );
+}
+
+#[test]
+fn focused_session_suppresses_herald_even_while_awaiting_another_agent() {
+    let mut herald: Herald<u64> = Herald::default();
+    let settings = Settings::default();
+    let now = 1_000_000;
+
+    // User is in Rachel's chat and recently sent a message to Mike.
+    assert!(herald.opened("rachel").is_empty());
+    assert!(herald.sent("mike", now).is_empty());
+
+    // Rachel replies with a long message while Rachel is still the focused session:
+    // she must speak directly and never raise a herald ("Rachel here, ready for an update.").
+    let at = Moment {
+        open: "rachel",
+        now_ms: now + 5_000,
+    };
+    let taken = herald.ingest(("rachel", 1), (Some(400), true), at, settings);
+    assert_eq!(
+        taken,
+        Taken::Decided(vec![Play::Clip {
+            session: "rachel".to_string(),
+            clip: 1,
+            across: false,
+        }])
+    );
+    assert!(herald.pending().is_empty());
+    assert!(herald.held("rachel").is_empty());
+
+    // A third agent (Bella) that is neither focused nor awaited still raises a herald.
+    let taken = herald.ingest(("bella", 2), (Some(400), true), at, settings);
+    let Taken::Raise(attempt) = taken else {
+        panic!("expected Bella to raise a herald");
+    };
+
+    // If the user switches focus to Bella while her herald clip is being generated,
+    // made() suppresses the herald and flushes her clip directly.
+    let at_bella = Moment {
+        open: "bella",
+        now_ms: now + 6_000,
+    };
+    let plays = herald.made(&attempt, true, at_bella);
+    assert_eq!(
+        plays,
+        vec![Play::Clip {
+            session: "bella".to_string(),
+            clip: 2,
+            across: true,
+        }]
+    );
+    assert!(herald.pending().is_empty());
 }
