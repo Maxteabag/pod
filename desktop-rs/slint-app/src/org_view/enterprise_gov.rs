@@ -52,6 +52,15 @@ fn active_scope_filter(filter: &str, group_input: &str) -> String {
     }
 }
 
+#[cfg(feature = "e2e")]
+pub(super) fn gallery_skills(w: &AppWindow, skills: Vec<clarp_core::org_client::OrgSkill>) {
+    let org = w.global::<OrgBridge>();
+    sync_governance_roles(w, &org.get_user_role(), &[]);
+    EDITORS.with_borrow_mut(|editors| editors.gov_skills = skills);
+    sync_skills_model(w);
+    org.set_active_tab("skills".into());
+}
+
 pub(super) fn sync_skills_model(window: &AppWindow) {
     let gov = window.global::<OrgGovBridge>();
     let filter = active_scope_filter(&gov.get_skills_scope_filter(), &gov.get_skills_group_filter());

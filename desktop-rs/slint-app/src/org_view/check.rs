@@ -9,6 +9,10 @@ use i_slint_core::item_tree::ItemRc;
 use i_slint_core::window::WindowInner;
 use slint::{ComponentHandle, Model};
 
+pub(crate) fn gallery_skills(w: &AppWindow, skills: Vec<clarp_core::org_client::OrgSkill>) {
+    super::enterprise_gov::gallery_skills(w, skills);
+}
+
 pub(crate) fn item(w: &AppWindow, id: &str) -> Option<ItemRc> {
     fn find(item: ItemRc, id: &str) -> Option<ItemRc> {
         if item

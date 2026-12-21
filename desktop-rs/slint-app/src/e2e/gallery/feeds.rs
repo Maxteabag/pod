@@ -171,7 +171,7 @@ fn console_visible(w: &AppWindow, tab: &str) -> bool {
 }
 
 // Only the rendered console is exercised. No credentials, invitation or budget changes.
-fn organization(w: &AppWindow) {
+pub(super) fn organization(w: &AppWindow) {
     crate::org_view::open(&app_now(), w);
     let org = w.global::<crate::OrgBridge>();
     org.set_server_url("https://transit.invalid".into());
