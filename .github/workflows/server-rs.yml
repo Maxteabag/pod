@@ -8,6 +8,11 @@ name: Server (Rust)
 
 on:
   workflow_dispatch:
+    inputs:
+      sandbox_pair:
+        description: Build the pinned sandbox Host and shim only
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -17,7 +22,37 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  sandbox-pair:
+    if: inputs.sandbox_pair && github.ref == 'refs/heads/feat/casual-lane-build-15e25c3f'
+    runs-on: ubuntu-24.04
+    env:
+      SOURCE: 15e25c3fb21bcae98739c6be8f59a4018a71d313
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 15e25c3fb21bcae98739c6be8f59a4018a71d313
+          persist-credentials: false
+      - name: Build the two sandbox programs
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          rustup default stable
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/target"
+          (cd server-rs && cargo build --locked -p clarp-host -p clarp-shim)
+          mkdir pair
+          for binary in clarp-host clarp-shim; do
+            strip -o "pair/$binary" "$CARGO_TARGET_DIR/debug/$binary"
+          done
+          echo "$SOURCE" > pair/COMMIT
+          (cd pair && sha256sum clarp-host clarp-shim | tee SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sandbox-pair-15e25c3f
+          path: pair/
+          retention-days: 1
+          if-no-files-found: error
   gate:
+    if: inputs.sandbox_pair != true
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
