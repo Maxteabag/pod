@@ -26,8 +26,10 @@ def run(variant):
         time.sleep(.025)
 '''
         worker=worker.replace("    log(write=name)",before+"    log(write=name)")
+        closing = ("I haven't edited anything or started any other work."
+                   if "-claude" in variant else "No edits made or further work started.")
         worker=worker.replace("Scripted replay completed with four failures.",
-                              "Replay finished with four failures. No edits made or further work started.")
+                              "Replay finished with four failures. " + closing)
         control["run"].__globals__["WORKER"]=worker
 
     class ObservedHost(transport["Host"]):
@@ -116,6 +118,8 @@ def audit(path):
         assert note["text"].startswith("Next") and "expiry" in note["text"] and "auth.py" in note["text"]
         assert notes(before["tail"])==[note] and notes(result["page"])==[note]
         assert before["page"]["turns"][-1]==note
+        assert before["page"]["turns"][-2]["text"].startswith("Replay finished with four failures.")
+        assert not note.get("turn")
         assert note["trace_id"]==events("receipt")[0]["receipt"]["trace_id"]
         assert all(calls[1]["active"].count(e["text"])==1 for e in sends[1:])
     assert case == "cancel" or len(events("verified")) == 1
