@@ -312,3 +312,29 @@ fn device_release_is_bound_to_the_authenticated_handshake_and_vault() {
     std::fs::remove_file(file).unwrap();
     assert_eq!(&*data, b"state");
 }
+
+#[test]
+fn matching_discovery_mode_cannot_override_an_enrolled_root() {
+    let manifest: crate::PodProviderManifest = serde_json::from_value(json!({
+        "version": 1, "provider_id": "example", "display_name": "Example",
+        "control_plane_url": "https://control.example",
+        "auth": {"methods":["passkey"]}, "billing":"org_managed_seat",
+        "attestation": {"mode":"amd_sev_snp", "transparency_log_url":"https://log.example"}
+    }))
+    .unwrap();
+    assert_eq!(
+        manifest.attestation.mode,
+        crate::provider::AdvertisedMode::AmdSevSnp
+    );
+    let proof = signed(NONCE, PUBLIC, |_| {});
+    policy().verify(&proof, &NONCE, &PUBLIC).unwrap();
+    let mut enrolled = policy();
+    let AttestationPolicy::AmdSevSnp { ark_sha256, .. } = &mut enrolled else {
+        unreachable!()
+    };
+    ark_sha256[0] ^= 1;
+    assert!(matches!(
+        enrolled.verify(&proof, &NONCE, &PUBLIC),
+        Err(Error::Policy)
+    ));
+}
