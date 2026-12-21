@@ -1,0 +1,43 @@
+import { Grid } from "@beauty/tokens.slint";
+import { Palette, ChromeText } from "../theme.slint";
+import { HubBridge as Hub } from "../hub/models.slint";
+import { Glass, Label, Caption, Meter, Pill, Action, Section } from "../hub/kit.slint";
+
+export component Hero inherits Glass {
+    VerticalLayout {
+        padding: Grid.u10; spacing: Grid.u6;
+        HorizontalLayout {
+            spacing: Grid.u6;
+            Caption { text: Hub.item.subtitle; color: Palette.link; font-weight: 650; horizontal-stretch: 1; }
+            Pill { value: Hub.item.status; tone: Hub.item.tone; }
+        }
+        Label { text: Hub.item.title; font-weight: 700; font-size: ChromeText.body * 1.35; wrap: word-wrap; max-height: Grid.u40; }
+        if Hub.item.summary != "": Label { text: Hub.item.summary; wrap: word-wrap; max-height: Grid.u42; }
+        if Hub.page == "goals": Meter { fraction: Hub.item.progress; }
+        HorizontalLayout {
+            spacing: Grid.u4;
+            Caption { text: Hub.item.meta; horizontal-stretch: 1; }
+            if Hub.item.wake != "": Pill { value: Hub.item.wake; }
+        }
+        HorizontalLayout {
+            spacing: Grid.u4;
+            if Hub.item.operation != "": Action { label: Hub.item.operation; verb: "toggle"; chosen: true; available: !Hub.busy; }
+            if Hub.item.key == "module/intentions/hygiene" && Hub.item.status == "Active": Action { label: @tr("Run Now"); verb: "sweep"; available: !Hub.busy; }
+            if Hub.item.session != "": Action { label: Hub.page == "goals" ? @tr("Open agent chat") : @tr("Open session"); verb: "chat"; }
+            Rectangle { horizontal-stretch: 1; }
+        }
+    }
+}
+export component GoalDetail inherits VerticalLayout {
+    spacing: Grid.u7;
+    Hero {}
+    if Hub.item.checkpoint != "": Glass {
+        VerticalLayout {
+            padding: Grid.u9; spacing: Grid.u4;
+            Caption { text: @tr("Latest checkpoint"); color: Palette.link; font-weight: 650; }
+            Label { text: Hub.item.checkpoint; wrap: word-wrap; }
+        }
+    }
+    Section { title: @tr("Done when"); lines: Hub.first; empty: @tr("No criteria recorded"); }
+    Section { title: @tr("Steps"); lines: Hub.second; empty: @tr("No steps recorded"); }
+}

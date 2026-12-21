@@ -1,0 +1,11 @@
+import { Grid } from "@beauty/tokens.slint";
+import { HubBridge as Hub } from "../hub/models.slint";
+import { Section } from "../hub/kit.slint";
+import { Hero } from "../goals/detail.slint";
+
+export component JanitorDetail inherits VerticalLayout {
+    spacing: Grid.u7;
+    Hero {}
+    Section { title: @tr("Triggers"); lines: Hub.first; empty: @tr("No triggers attached"); }
+    Section { title: @tr("Recent runs"); lines: Hub.second; empty: @tr("No runs recorded"); }
+}

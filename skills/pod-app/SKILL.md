@@ -26,6 +26,23 @@ Use `do` with **any** advertised ID and a JSON object matching its `params_schem
 
 `commands` and `ui` return the last report even offline. Check `devices` for freshness. Schema includes `device_commands` and `ui` for the most recently seen online device matching the selector. UI can include the active sheet, chat and item, draft, search, tabs, Theme Studio and focus. Treat drafts as private. Check the active chat before sending. `composer get` reads the reported text. A missing UI or draft returns null.
 
+### Desktop Host workspaces
+
+On Desktop builds listing these tabs, use `nav.open` with a `route` of
+`goals`, `janitors`, `explorer`, `terminal` or `processes` on the selected Host.
+Goals and Janitors follow the enabled modules. Use `open.goal` with the durable
+plan ID to select a goal. Goal actions use the displayed revision (contract 21+).
+Janitor runs and triggers come from the Host. Only the enabled Intentions
+hygiene worker supports **Run Now** (`intentions_hygiene`, contract 279, owner access).
+An accepted sweep can still be pending. Check its run log before reporting success.
+
+Explorer needs an agent session to list `@home`. Remote previews and downloads
+use the Host text reader. Local image previews require a shared home filesystem.
+Referencing a file edits the selected chat draft without sending it.
+Server Terminal opens an authenticated home shell (contract 48, full-device
+access). Leaving it disconnects the stream. Processes opens Host jobs and
+their existing output and stop controls.
+
 ### Shortcuts
 
 Use `--device ID` on each call. For commands that return data, such as `chat list` and `call status`, use `--wait-ms 5000` and read the receipt result.

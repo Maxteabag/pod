@@ -274,6 +274,7 @@ pub fn sync(app: &crate::App, window: &crate::AppWindow) {
         && (window.global::<crate::UpdatesBridge>().get_loading()
             || window.global::<crate::UpdatesBridge>().get_jobs().iter().any(|j| j.active)))
         || (surface == "artifacts" && window.global::<crate::ArtifactsLibraryBridge>().get_loading())
+        || (surface == "processes" && window.global::<crate::HubBridge>().get_item().tone == "live")
         || (surface == "intentions"
             && (window.global::<crate::IntentionsBridge>().get_loading()
                 || window.global::<crate::IntentionsBridge>().get_mutating()))

@@ -1,0 +1,548 @@
+//! Active Host workspaces. Each visit owns its response queue and PTY lifetime.
+mod explorer;
+mod shell;
+
+use crate::{App, AppWindow, HubBridge, HubLine, HubRow, control::bindings::*};
+use clarp_net::{ApiClient, ApiReply, ReplyScope};
+use clarp_presenter::hubs::{self as vm, Line, Row, array, field};
+use serde_json::Value;
+use slint::{ComponentHandle, ModelRc, SharedString};
+use std::{
+    cell::RefCell,
+    sync::mpsc,
+    time::{Duration, Instant},
+};
+
+struct Visit {
+    scope: ReplyScope,
+    api: ApiClient,
+    rx: mpsc::Receiver<ApiReply>,
+    page: String,
+    rows: Vec<Row>,
+    selected: String,
+    session: String,
+    path: String,
+    root: String,
+    pending: usize,
+    refresh: Instant,
+    failed: bool,
+    shell: Option<shell::Shell>,
+    _timer: slint::Timer,
+}
+thread_local! {static VISIT:RefCell<Option<Visit>>=const {RefCell::new(None)};}
+
+fn lines(v: &[Line]) -> ModelRc<HubLine> {
+    ModelRc::from(
+        v.iter()
+            .map(|(label, note, marker)| HubLine {
+                label: label.as_str().into(),
+                note: note.as_str().into(),
+                marker: marker.as_str().into(),
+            })
+            .collect::<Vec<_>>()
+            .as_slice(),
+    )
+}
+fn view(r: &Row) -> HubRow {
+    HubRow {
+        key: r.key.as_str().into(),
+        title: r.title.as_str().into(),
+        subtitle: r.subtitle.as_str().into(),
+        status: r.status.as_str().into(),
+        meta: r.meta.as_str().into(),
+        progress: r.progress,
+        tone: r.tone.as_str().into(),
+        kind: r.kind.into(),
+        summary: r.summary.as_str().into(),
+        session: r.session.as_str().into(),
+        checkpoint: r.checkpoint.as_str().into(),
+        wake: r.wake.as_str().into(),
+        operation: r.operation.into(),
+    }
+}
+fn choices(page: &str) -> ModelRc<SharedString> {
+    let names: &[&str] = match page {
+        "goals" => &["All", "Active", "Blocked", "Paused", "Completed"],
+        "janitors" => &["All", "Active", "Paused"],
+        "explorer" => &["Home", "GIT", "Shared"],
+        _ => &[],
+    };
+    ModelRc::from(
+        names
+            .iter()
+            .map(|x| SharedString::from(*x))
+            .collect::<Vec<_>>()
+            .as_slice(),
+    )
+}
+impl Visit {
+    fn render(&mut self, b: &HubBridge, auto: bool) {
+        let query = b.get_query().trim().to_lowercase();
+        let filter = b.get_filter();
+        let visible: Vec<_> = self
+            .rows
+            .iter()
+            .filter(|r| r.matches(&filter, &query))
+            .collect();
+        let item = visible.iter().find(|r| r.key == self.selected).or_else(|| {
+            if auto && self.page != "explorer" {
+                visible.first()
+            } else {
+                None
+            }
+        });
+        if let Some(r) = item {
+            self.selected.clone_from(&r.key);
+            b.set_item(view(r));
+            b.set_first(lines(&r.first));
+            b.set_second(lines(&r.second));
+        } else {
+            b.set_item(Default::default());
+        }
+        crate::model_sync::sync_model_rc(
+            &b.get_rows(),
+            visible.into_iter().map(view).collect(),
+            |m| b.set_rows(m),
+        );
+    }
+    fn jobs(&mut self, app: &App, b: &HubBridge) {
+        let e = app.engine.borrow();
+        let now = chrono::Utc::now().timestamp_millis();
+        self.rows = e
+            .background_jobs()
+            .iter()
+            .filter_map(Value::as_object)
+            .map(|job| {
+                let j = clarp_presenter::processes::project_job_row(&*e, job, now, true);
+                let status = job
+                    .get("status")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                Row {
+                    key: j.id,
+                    title: j.title,
+                    subtitle: j.detail,
+                    meta: j.elapsed,
+                    summary: if j.heartbeat.is_empty() {
+                        j.outcome
+                    } else {
+                        format!("Heartbeat · {}  {}", j.heartbeat, j.outcome)
+                    },
+                    status: status.into(),
+                    tone: if clarp_presenter::processes::is_active_job(status) {
+                        "live"
+                    } else {
+                        "quiet"
+                    }
+                    .into(),
+                    ..Default::default()
+                }
+            })
+            .collect();
+        drop(e);
+        self.render(b, true);
+        if let Some(w) = crate::window() {
+            crate::motion::sync(app, &w);
+        }
+    }
+    fn load(&mut self, app: &App, b: &HubBridge) {
+        self.refresh = Instant::now();
+        self.failed = false;
+        b.set_note("".into());
+        match self.page.as_str() {
+            "terminal" => {
+                self.shell = Some(shell::start(app, b));
+                return;
+            }
+            "processes" => {
+                app.engine.borrow_mut().load_background_jobs();
+                self.jobs(app, b);
+                return;
+            }
+            "goals" => {
+                self.rows.clear();
+                let e = app.engine.borrow();
+                for session in e.workspace_sessions() {
+                    self.pending += 1;
+                    self.api.get(
+                        &format!("plan:{session}"),
+                        "/task-plans",
+                        &[("session", session)],
+                    );
+                }
+                if self.pending == 0 {
+                    self.render(b, false);
+                    b.set_note("No agents on this Host".into());
+                    return;
+                }
+            }
+            "janitors" => {
+                self.pending = 1;
+                self.rows.clear();
+                self.api.get("list", "/janitors", &[]);
+                if app.engine.borrow().modules().offered == Some(true) {
+                    self.pending += 1;
+                    self.api.read_module("workers", "intentions");
+                }
+            }
+            "explorer" => {
+                if self.session.is_empty() {
+                    b.set_note("Home browsing requires an agent on this Host.".into());
+                    return;
+                }
+                self.pending = 1;
+                self.directory(b);
+            }
+            _ => return,
+        }
+        b.set_busy(true);
+        b.set_note("Loading…".into());
+    }
+    fn receive(&mut self, app: &App, b: &HubBridge, reply: ApiReply) {
+        let (tag, v) = match reply {
+            ApiReply::Json { tag, object } => (tag, Value::Object((*object).clone())),
+            ApiReply::Failed { tag, message, .. } => {
+                if let Some(path) = tag.strip_prefix("file:") {
+                    if self.selected == path {
+                        b.set_content(message.into());
+                    }
+                    return;
+                }
+                self.failed = true;
+                b.set_note(message.into());
+                (tag, Value::Null)
+            }
+            _ => return,
+        };
+        if tag.starts_with("file:") {
+            if tag.strip_prefix("file:") == Some(&self.selected) && v["content"].is_string() {
+                b.set_content(field(&v, "content").into());
+                b.set_readable(true);
+            }
+            return;
+        }
+        self.pending = self.pending.saturating_sub(1);
+        if let Some(session) = tag.strip_prefix("plan:") {
+            self.rows
+                .extend(array(&v, "plans").filter_map(|p| vm::goal(session, p)));
+        } else if tag == "list" {
+            self.rows.extend(array(&v, "janitors").map(vm::janitor));
+            for r in &self.rows {
+                if let Some(path) = vm::janitor_path(&r.session, "runs") {
+                    self.pending += 1;
+                    self.api
+                        .get(&format!("runs:{}", r.session), &path, &[("limit", "30")]);
+                }
+            }
+        } else if let Some(session) = tag.strip_prefix("runs:") {
+            if let Some(r) = self.rows.iter_mut().find(|r| r.key == session) {
+                r.second = vm::runs(&v);
+                if let Some(last) = r.second.first() {
+                    r.meta.clone_from(&last.0);
+                }
+            }
+        } else if tag == "workers" {
+            self.rows.extend(vm::workers(&v));
+        } else if tag == "sweep" && v["accepted"] == true {
+            b.set_busy(false);
+            b.set_note("Sweep accepted. Refresh to see its outcome.".into());
+            self.refresh = Instant::now();
+            return;
+        } else if tag == "dir" {
+            self.files(b, &v);
+        } else if tag == "change" && !self.failed {
+            self.load(app, b);
+            return;
+        }
+        if self.pending == 0 {
+            if self.page == "goals" {
+                self.rows.sort_by_key(|r| std::cmp::Reverse(r.updated));
+                if let Some(w) = crate::window() {
+                    let count = self
+                        .rows
+                        .iter()
+                        .filter(|r| matches!(r.status.as_str(), "Active" | "Blocked"))
+                        .count();
+                    crate::composition::set_goal_badge(&w, count);
+                }
+            }
+            if self.page == "janitors" {
+                self.rows.sort_by_cached_key(|r| r.title.to_lowercase());
+            }
+            self.render(b, true);
+            b.set_busy(false);
+            if !self.failed {
+                b.set_note("".into());
+            }
+        }
+    }
+}
+fn clear(b: &HubBridge) {
+    b.set_page("".into());
+    b.set_content("".into());
+    b.set_command("".into());
+    b.set_connected(false);
+    b.set_preview(Default::default());
+    b.set_readable(false);
+    b.set_rows(Default::default());
+    b.set_item(Default::default());
+    b.set_first(Default::default());
+    b.set_second(Default::default());
+    b.set_crumbs(Default::default());
+    b.set_query("".into());
+    b.set_busy(false);
+    b.set_note("".into());
+}
+pub fn processes_changed(app: &App, w: &AppWindow) {
+    if w.get_surface() != "processes" {
+        return;
+    }
+    VISIT.with_borrow_mut(|visit| {
+        if let Some(s) = visit
+            && s.page == "processes"
+            && app.engine.borrow().workspace_scope() == s.scope
+        {
+            s.jobs(app, &w.global::<HubBridge>());
+        }
+    });
+}
+
+pub fn reconcile(app: &App, w: &AppWindow) {
+    let b = w.global::<HubBridge>();
+    VISIT.with_borrow_mut(|visit| {
+        if visit.as_ref().is_some_and(|s| {
+            w.get_surface() != s.page.as_str() || app.engine.borrow().workspace_scope() != s.scope
+        }) {
+            if visit
+                .as_ref()
+                .is_some_and(|s| w.get_surface() == s.page.as_str())
+            {
+                w.set_surface("chats".into());
+            }
+            *visit = None;
+            clear(&b);
+        }
+    });
+}
+fn tick() {
+    let (Some(app), Some(w)) = (crate::app(), crate::window()) else {
+        return;
+    };
+    reconcile(&app, &w);
+    VISIT.with_borrow_mut(|visit| {
+        let Some(s) = visit else { return };
+        let b = w.global::<HubBridge>();
+        while let Ok(reply) = s.rx.try_recv() {
+            s.receive(&app, &b, reply);
+        }
+        if let Some(shell) = &mut s.shell {
+            shell.poll(&b);
+        }
+        let period = match s.page.as_str() {
+            "processes" => 3,
+            "janitors" | "goals" => 30,
+            _ => return,
+        };
+        if !s.failed && s.pending == 0 && s.refresh.elapsed() >= Duration::from_secs(period) {
+            s.load(&app, &b);
+        }
+    });
+}
+pub fn open(app: &App, w: &AppWindow, page: &str) {
+    w.set_surface(page.into());
+    crate::updates_view::clear_if_hidden(w);
+    crate::artifacts_library_view::clear_if_hidden(w);
+    crate::intentions_view::clear_if_hidden(w);
+    crate::dashboards_view::clear_if_hidden(w);
+    crate::org_view::clear_if_hidden(w);
+    crate::motion::sync(app, w);
+    VISIT.set(None);
+    let b = w.global::<HubBridge>();
+    clear(&b);
+    b.set_page(page.into());
+    b.set_choices(choices(page));
+    b.set_filter(
+        if matches!(page, "goals" | "janitors") {
+            "All"
+        } else {
+            ""
+        }
+        .into(),
+    );
+    let e = app.engine.borrow();
+    b.set_host(e.server_name().into());
+    let (tx, rx) = mpsc::channel();
+    let Some(api) = e.workspace_client(move |reply| {
+        let _ = tx.send(reply);
+    }) else {
+        b.set_note("Connect to a Host first.".into());
+        return;
+    };
+    let session = e
+        .workspace_sessions()
+        .find(|s| *s == e.selected_session())
+        .or_else(|| e.workspace_sessions().next())
+        .unwrap_or_default()
+        .to_owned();
+    let scope = e.workspace_scope();
+    drop(e);
+    let timer = slint::Timer::default();
+    timer.start(slint::TimerMode::Repeated, Duration::from_millis(80), tick);
+    let mut s = Visit {
+        scope,
+        api,
+        rx,
+        page: page.into(),
+        session,
+        selected: String::new(),
+        rows: vec![],
+        root: String::new(),
+        path: String::new(),
+        pending: 0,
+        failed: false,
+        refresh: Instant::now(),
+        shell: None,
+        _timer: timer,
+    };
+    s.load(app, &b);
+    VISIT.set(Some(s));
+}
+pub fn select_plan(w: &AppWindow, key: &str) {
+    VISIT.with_borrow_mut(|v| {
+        if let Some(s) = v {
+            s.selected = key.into();
+            s.render(&w.global::<HubBridge>(), false);
+        }
+    });
+}
+pub fn wire(w: &AppWindow) {
+    w.global::<HubBridge>().bind_hub_action(handle);
+}
+fn handle(verb: SharedString, arg: SharedString) {
+    let (Some(app), Some(w)) = (crate::app(), crate::window()) else {
+        return;
+    };
+    let b = w.global::<HubBridge>();
+    if verb == "close" {
+        crate::commands::run(&app, &w, "chats");
+        return;
+    }
+    reconcile(&app, &w);
+    let mut route = None;
+    VISIT.with_borrow_mut(|visit| {
+        let Some(s) = visit else { return };
+        let item = s
+            .rows
+            .iter()
+            .find(|r| r.key == s.selected && b.get_item().key == r.key.as_str());
+        match verb.as_str() {
+            "refresh" if !b.get_busy() => s.load(&app, &b),
+            "reconnect" if s.page == "terminal" => s.load(&app, &b),
+            "filter" => {
+                b.set_filter(arg);
+                s.render(&b, true);
+            }
+            "find" => {
+                b.set_query(arg);
+                s.render(&b, true);
+            }
+            "back" => {
+                s.selected.clear();
+                s.render(&b, false);
+            }
+            "pick" if s.page != "explorer" => {
+                s.selected = arg.to_string();
+                s.render(&b, false);
+            }
+            "sweep"
+                if !b.get_busy()
+                    && item.is_some_and(|r| {
+                        r.key == "module/intentions/hygiene" && r.status == "Active"
+                    }) =>
+            {
+                s.pending = 1;
+                b.set_busy(true);
+                b.set_note("Requesting sweep…".into());
+                s.api.post_json(
+                    "sweep",
+                    "/modules/intentions/janitors/hygiene/run",
+                    serde_json::json!({}),
+                    None,
+                );
+            }
+            "toggle" if !b.get_busy() => {
+                let Some(row) = item else { return };
+                if let Some((path, body)) = row.change() {
+                    s.api.post_json("change", &path, body, None);
+                } else if row.kind == "worker"
+                    && !row.operation.is_empty()
+                    && let Some(worker) = row.key.strip_prefix("module/intentions/")
+                {
+                    s.api.patch_module_janitor(
+                        "change",
+                        "intentions",
+                        worker,
+                        serde_json::json!({"enabled":row.operation=="Resume"}),
+                    );
+                } else {
+                    return;
+                }
+                s.pending = 1;
+                s.failed = false;
+                b.set_busy(true);
+                b.set_note("Updating…".into());
+            }
+            "chat" => {
+                let Some(r) = item else { return };
+                if app
+                    .engine
+                    .borrow()
+                    .workspace_sessions()
+                    .any(|x| x == r.session)
+                {
+                    route = Some(("chat", r.session.clone()));
+                } else {
+                    b.set_note("This session is outside the Host chat roster.".into());
+                }
+            }
+            "job" if s.page == "processes" => {
+                if let Some(r) = item {
+                    route = Some(("job", r.key.clone()));
+                }
+            }
+            "reference" if s.page == "explorer" => {
+                let Some(r) = item else { return };
+                let session = app.active_session();
+                if app
+                    .engine
+                    .borrow()
+                    .workspace_sessions()
+                    .any(|x| x == session)
+                {
+                    let mut draft = app.active_draft();
+                    if !draft.is_empty() {
+                        draft.push('\n');
+                    }
+                    draft.push_str(&format!("{}/{}", s.root, r.key));
+                    app.set_draft_at(&app.active_id(), &draft, draft.len());
+                    route = Some(("chat", session));
+                } else {
+                    b.set_note("Select a chat on this Host first.".into());
+                }
+            }
+            _ if s.page == "explorer" => s.explore(&app, &b, &verb, &arg),
+            _ => {
+                if let Some(shell) = &mut s.shell {
+                    shell.action(&b, &verb);
+                }
+            }
+        }
+    });
+    if let Some((kind, id)) = route {
+        if kind == "job" {
+            crate::processes_view::open_job(&app, &w, &id, false);
+        } else {
+            crate::updates_view::open_chat(&app, &w, &id);
+        }
+    }
+}
