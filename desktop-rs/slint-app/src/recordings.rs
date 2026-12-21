@@ -1,4 +1,7 @@
 mod capture;
+mod meetings;
+mod mix;
+use crate::MeetingBridge;
 use crate::{
     App, AppWindow, RecordingRow, RecordingsBridge,
     control::{
@@ -22,6 +25,7 @@ thread_local! {
 }
 
 pub fn wire(window: &AppWindow) {
+    meetings::wire(window);
     window
         .global::<RecordingsBridge>()
         .bind_recording_action(|action, id, value| {
@@ -91,17 +95,33 @@ fn recording_detail(clip: &Value, language: &str, clock_format: format::Clock) -
 }
 
 fn update(app: &App, w: &AppWindow) {
-    let visible = w.get_surface() == "recordings";
+    #[cfg(feature = "e2e")]
+    if std::env::var_os("CLARP_CHECK_VOICE_STAGES").is_some() {
+        return;
+    }
+    let meeting = w.get_surface() == "meetings";
+    let visible = w.get_surface() == "recordings" || meeting;
+    let mb = w.global::<MeetingBridge>();
+    meetings::scope(app, w);
     let bridge = w.global::<RecordingsBridge>();
     MIC.with_borrow_mut(|slot| {
         if let Some(mic) = slot.as_ref() {
             // Never keep capturing invisibly or resume on a different Host.
-            if !visible || app.engine.borrow().recording_directory().as_ref() != Ok(&mic.directory)
+            if !visible
+                || mic.meeting != meeting
+                || app.engine.borrow().recording_directory().as_ref() != Ok(&mic.directory)
             {
                 mic.pause(true);
             }
+            mb.set_active(mic.meeting);
+            mb.set_level(if mic.meeting { mic.level() } else { 0. });
             match mic.done.try_recv() {
-                Ok(Ok(true)) => app.engine.borrow_mut().recordings_saved(),
+                Ok(Ok(true)) => {
+                    if mic.meeting {
+                        meetings::clear(w);
+                    }
+                    app.engine.borrow_mut().recordings_saved();
+                }
                 Ok(Ok(false)) => {}
                 Ok(Err(e)) => bridge.set_problem(e.into()),
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
@@ -116,6 +136,8 @@ fn update(app: &App, w: &AppWindow) {
                     return;
                 }
             }
+            mb.set_active(false);
+            mb.set_level(0.);
             *slot = None;
             bridge.set_capturing(false);
         }
@@ -151,7 +173,7 @@ fn update(app: &App, w: &AppWindow) {
     }
     let (h24, language) = crate::look::clock_key();
     let clock_format = if h24 { format::Clock::H24 } else { format::Clock::H12 };
-    let rows = state
+    let rows: Vec<RecordingRow> = state
         .items
         .iter()
         .map(|v| RecordingRow {
@@ -173,6 +195,12 @@ fn update(app: &App, w: &AppWindow) {
                 .into(),
         })
         .collect();
+    let recent = rows
+        .iter()
+        .filter(|r| r.tags.split(',').any(|tag| tag.trim() == "meeting"))
+        .cloned()
+        .collect();
+    crate::model_sync::sync_model_rc(&mb.get_recent(), recent, |v| mb.set_recent(v));
     crate::model_sync::sync_model_rc(&bridge.get_clips(), rows, |rows| bridge.set_clips(rows));
 }
 
@@ -193,7 +221,7 @@ pub fn apply(cmd: DesktopCommand, app: &Rc<App>, w: &AppWindow, p: &Value) -> Re
             if playback::recording_active() {
                 playback::close()
             }
-            let mic = Capture::start(app.engine.borrow().recording_directory()?)?;
+            let mic = Capture::start(app.engine.borrow().recording_directory()?, false, false)?;
             MIC.set(Some(mic));
             open(app, w);
         }
@@ -203,6 +231,12 @@ pub fn apply(cmd: DesktopCommand, app: &Rc<App>, w: &AppWindow, p: &Value) -> Re
                 .filter(|m| !m.stopping())
                 .ok_or("No active recording")?;
             if matches!(cmd, ClipStopSave | ClipDiscard) {
+                if mic.meeting && cmd == ClipStopSave {
+                    if app.engine.borrow().recording_directory()? != mic.directory {
+                        return Err("Switch back to the meeting Host to save".into());
+                    }
+                    mic.metadata(meetings::metadata(w));
+                }
                 mic.finish(cmd == ClipStopSave)
             } else {
                 if cmd == ClipResume && app.engine.borrow().recording_directory()? != mic.directory
@@ -284,6 +318,17 @@ pub fn apply(cmd: DesktopCommand, app: &Rc<App>, w: &AppWindow, p: &Value) -> Re
                         clip["title"].as_str().unwrap_or_default(),
                         clip["file_path"].as_str().unwrap_or_default()
                     ));
+                    if w.get_surface() == "meetings" {
+                        draft.push_str(
+                            "
+Summarize this meeting, including decisions, owners and next steps.",
+                        );
+                        let mb = w.global::<MeetingBridge>();
+                        if mb.get_preview_id() == id && !mb.get_working() {
+                            draft.push('\n');
+                            draft.push_str(&mb.get_preview());
+                        }
+                    }
                     crate::commands::run(app, w, "chats");
                     app.set_draft_at(&app.active_id(), &draft, draft.len());
                     app.focus_composer();

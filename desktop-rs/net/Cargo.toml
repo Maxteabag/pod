@@ -5,6 +5,7 @@ edition = "2024"
 description = "Qt-free HTTP and SSE clients for the Clarp Rust desktop client"
 
 [dependencies]
+uuid = { version = "1", features = ["v4"] }
 base64 = "0.22"
 clarp-core = { path = "../core" }
 httpdate = "1"
@@ -36,5 +37,4 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time",
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-uuid = { version = "1", features = ["v4"] }
 windows-sys = { version = "0.61", features = ["Win32_Security_Cryptography", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock"] }

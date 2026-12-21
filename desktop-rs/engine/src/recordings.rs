@@ -236,18 +236,53 @@ impl Engine {
         {
             return true;
         }
-        if let Some(name) = tag.strip_prefix("recordings:save:") {
+        let patched = tag.strip_prefix("recordings:metadata:");
+        if let Some(name) = patched.or_else(|| tag.strip_prefix("recordings:save:")) {
             if self.recordings.uploading.as_deref() != Some(name) {
                 return true;
             }
             self.recordings.uploading = None;
+            let sidecar = self
+                .recording_directory()
+                .ok()
+                .map(|dir| dir.join(name).with_extension("json"));
             let ack = result.and_then(|o| {
+                if patched.is_some() {
+                    return Ok("");
+                }
                 o.get("id")
                     .or_else(|| o.get("recording")?.get("id"))
                     .and_then(Value::as_str)
                     .filter(|id| !id.is_empty())
                     .ok_or("Missing recording ID")
             });
+            // Reuse the stable upload key until both audio and meeting notes are acknowledged.
+            let mut ack = ack;
+            if patched.is_none()
+                && let Ok(id) = ack
+                && let Some(path) = &sidecar
+                && path.exists()
+            {
+                match fs::read(path)
+                    .ok()
+                    .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                {
+                    Some(data)
+                        if id
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')) =>
+                    {
+                        self.recordings.uploading = Some(name.into());
+                        self.api.patch_recording(
+                            &format!("recordings:metadata:{name}"),
+                            &format!("/recordings/{id}"),
+                            data,
+                        );
+                        return true;
+                    }
+                    _ => ack = Err("Meeting metadata unavailable"),
+                }
+            }
             let removed = ack.map_err(str::to_owned).and_then(|_| {
                 fs::remove_file(self.recording_directory()?.join(name)).map_err(|e| e.to_string())
             });
@@ -261,6 +296,9 @@ impl Engine {
                 }
                 self.recordings.next_scan = None;
             } else {
+                if let Some(path) = sidecar {
+                    let _ = fs::remove_file(path);
+                }
                 self.recordings.notice.clear();
                 self.recordings.next_scan = None;
                 self.recordings.refresh = true;
@@ -349,6 +387,20 @@ mod tests {
         e.recordings.uploading = Some(name.clone());
         e.recording_reply(&tag, Ok(ack.as_object().unwrap()));
         assert!(!dir.join(&name).exists());
+        let audio = dir.join(&name);
+        let sidecar = audio.with_extension("json");
+        fs::write(&audio, b"meeting").unwrap();
+        fs::write(&sidecar, br#"{"title":"Meeting","tags":["meeting"]}"#).unwrap();
+        e.recordings.uploading = Some(name.clone());
+        e.recording_reply(&tag, Ok(ack.as_object().unwrap()));
+        assert!(audio.exists() && sidecar.exists());
+        let patch = format!("recordings:metadata:{name}");
+        e.recording_reply(&patch, Err("offline"));
+        assert!(audio.exists() && sidecar.exists());
+        e.recordings.uploading = Some(name.clone());
+        e.recording_reply(&tag, Ok(ack.as_object().unwrap()));
+        e.recording_reply(&patch, Ok(&Object::new()));
+        assert!(!audio.exists() && !sidecar.exists());
         fs::remove_dir_all(root).unwrap();
     }
 }

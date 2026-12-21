@@ -1,0 +1,161 @@
+import { Grid } from "@beauty/tokens.slint";
+import { Palette, Look, ChromeText, ChatLook } from "../theme.slint";
+import { LiquidPrism } from "../liquid_backdrop.slint";
+import { TextButton } from "../kit/buttons.slint";
+
+export struct StageAgent { session: string, name: string, initial: string, status: string, held: bool, speaking: bool }
+export global StageBridge {
+    in property <[StageAgent]> people;
+    in property <[StageAgent]> choices;
+    in property <string> mode;
+    in property <string> elapsed;
+    in property <string> status;
+    in property <string> problem;
+    in property <string> caption;
+    in property <string> handoff;
+    in property <bool> muted;
+    in property <bool> busy;
+    in property <bool> speaker;
+    in property <float> level;
+    in-out property <string> query;
+    callback stage-action(string, string);
+}
+
+export component Pane inherits Rectangle {
+    background: @linear-gradient(155deg, Palette.control.with-alpha(LiquidPrism.gpu ? 0.68 : 0.94), Palette.window.with-alpha(0.52));
+    border-radius: Grid.u11;
+    border-width: Grid.pixel;
+    border-color: Palette.text.with-alpha(0.14);
+    backdrop-blur: LiquidPrism.gpu ? Grid.u8 : 0px;
+    clip: true;
+}
+
+export component Label inherits Text {
+    color: Palette.text;
+    font-size: ChromeText.body;
+    font-weight: 600;
+    overflow: elide;
+    vertical-alignment: center;
+}
+
+export component Wave inherits Rectangle {
+    in property <float> level;
+    in property <color> tint: Palette.accent;
+    property <angle> phase: ChatLook.reduced-motion || root.level == 0 ? 0deg : animation-tick() / 1500ms * 360deg;
+    for i in 37: Rectangle {
+        width: parent.width / 60;
+        x: i * parent.width / 37;
+        height: Grid.optical3 + (parent.height - Grid.optical3) * root.level * (0.24 + 0.76 * Math.abs(Math.sin(root.phase + i * 28deg))) * Math.sin((i + 1) * 180deg / 38);
+        animate height { duration: Look.t-fast; }
+        y: (parent.height - self.height) / 2;
+        background: root.tint;
+        border-radius: self.width / 2;
+    }
+}
+
+export component Orb inherits Rectangle {
+    in property <bool> oracle;
+    in property <float> level;
+    property <angle> phase: ChatLook.reduced-motion ? 0deg : animation-tick() / 7800ms * 360deg;
+    property <color> ice: oracle ? Palette.warning.brighter(0.48) : Palette.success.brighter(0.56);
+    property <color> base: oracle ? Palette.accent : Palette.link;
+    property <length> size: Math.min(self.width, self.height) * (0.55 + 0.11 * level + 0.024 * Math.sin(phase));
+    animate size { duration: Look.t-fast; }
+    for i in 4: Rectangle {
+        width: root.size * (1.18 + i * 0.17 + 0.04 * Math.sin(root.phase + i * 32deg));
+        height: self.width;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: self.width / 2;
+        border-width: Grid.pixel;
+        border-color: root.base.with-alpha(0.30 - i * 0.065);
+        background: root.base.with-alpha(0.04);
+    }
+    Rectangle {
+        width: root.size;
+        height: self.width;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: self.width / 2;
+        background: @linear-gradient(145deg + 35deg * Math.sin(root.phase), Palette.accent-text, root.ice 15%, root.base 52%, Palette.accent.darker(0.62) 79%, root.ice);
+        drop-shadow-blur: Grid.u17;
+        drop-shadow-color: root.base.with-alpha(0.62);
+        border-width: Grid.pixel;
+        border-color: Palette.accent-text.with-alpha(0.68);
+        clip: true;
+        for i in 3: Rectangle {
+            width: parent.width * 1.33;
+            height: parent.height * 1.12;
+            border-radius: self.height / 2;
+            x: parent.width * (-0.16 + 0.22 * Math.sin(root.phase + i * 74deg));
+            y: parent.height * (-0.54 + i * 0.09 + 0.09 * Math.cos(root.phase + i * 84deg));
+            background: @linear-gradient(158deg, transparent 55%, root.ice.with-alpha(0.27) 94%, Palette.accent-text.with-alpha(0.54));
+        }
+        Wave { width: parent.width * 0.68; height: parent.height * 0.42; level: root.level; tint: Palette.accent-text; }
+    }
+}
+
+export component Actions inherits HorizontalLayout {
+    spacing: Grid.u4;
+    alignment: center;
+    TextButton {
+        text: StageBridge.muted ? @tr("Unmute") : @tr("Mute");
+        primary: StageBridge.muted;
+        clicked => { StageBridge.stage-action("mute", ""); }
+    }
+    TextButton {
+        text: StageBridge.speaker ? @tr("Speaker on") : @tr("Speaker off");
+        clicked => { StageBridge.stage-action("speaker", ""); }
+    }
+    TextButton {
+        text: @tr("End call");
+        danger: true;
+        clicked => { StageBridge.stage-action("end", ""); }
+    }
+}
+
+export component CenterStage inherits Pane {
+    in property <bool> oracle;
+    property <bool> here: StageBridge.mode == (oracle ? "oracle" : "calls");
+    VerticalLayout {
+        padding: Grid.u9;
+        spacing: Grid.u5;
+        Label {
+            text: root.here ? StageBridge.elapsed : root.oracle ? @tr("HANDS FREE") : @tr("VOICE");
+            horizontal-alignment: center;
+            color: Palette.muted;
+            font-size: ChromeText.small;
+            letter-spacing: Grid.u1;
+        }
+        Orb { oracle: root.oracle; level: root.here ? StageBridge.level : 0; vertical-stretch: 1; }
+        Label {
+            text: root.here && StageBridge.handoff != "" ? StageBridge.handoff : root.oracle ? @tr("Oracle") : StageBridge.people.length > 1 ? @tr("Group call") : root.here && StageBridge.people.length > 0 ? StageBridge.people[0].name : @tr("Calls");
+            font-size: Grid.u14;
+            horizontal-alignment: center;
+        }
+        Text {
+            color: StageBridge.problem != "" ? Palette.danger : Palette.muted;
+            font-size: ChromeText.body;
+            text: StageBridge.problem != "" ? StageBridge.problem : StageBridge.busy ? @tr("Connecting…") : root.here ? StageBridge.status : StageBridge.mode != "" ? @tr("Another call is in progress") : root.oracle ? @tr("Speak naturally. Ask Oracle to bring in an agent.") : @tr("Choose an agent to start a call.");
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        if root.here && StageBridge.caption != "": Text {
+            color: Palette.text; text: StageBridge.caption; font-size: ChromeText.body;
+            wrap: word-wrap; max-height: Grid.u32; overflow: elide; horizontal-alignment: center;
+        }
+        if root.here && root.oracle && StageBridge.handoff != "": TextButton {
+            primary: true; text: @tr("Return to Oracle");
+            clicked => { StageBridge.stage-action("return", ""); }
+        }
+        if root.here: Actions {}
+        if !root.here && root.oracle && StageBridge.mode == "": TextButton {
+            primary: true; text: @tr("Start Oracle"); enabled: !StageBridge.busy;
+            clicked => { StageBridge.stage-action("oracle", ""); }
+        }
+        if !root.here && StageBridge.mode != "": TextButton {
+            text: @tr("Back to active call");
+            clicked => { StageBridge.stage-action("open", ""); }
+        }
+    }
+}

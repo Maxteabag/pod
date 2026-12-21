@@ -1,0 +1,115 @@
+import { Grid } from "@beauty/tokens.slint";
+import { ScrollView } from "std-widgets.slint";
+import { Pane, Label, Wave } from "calls/stage.slint";
+import { Palette, ChromeText } from "theme.slint";
+import { Field, Editor } from "fields.slint";
+import { TextButton } from "kit/buttons.slint";
+import { RecordingsBridge, RecordingRow } from "recordings.slint";
+
+export global MeetingBridge {
+    in-out property <string> title;
+    in-out property <string> notes;
+    in-out property <string> tags;
+    in property <string> preview;
+    in property <string> preview-id;
+    in property <float> level;
+    in property <[RecordingRow]> recent;
+    in property <bool> active;
+    in property <bool> working;
+    in property <bool> can-mix;
+    in-out property <bool> mix;
+    callback meeting-action(string, string);
+}
+
+export component Meetings inherits Rectangle {
+    background: Palette.screen;
+    VerticalLayout {
+        padding: Grid.u11;
+        spacing: Grid.u7;
+        HorizontalLayout {
+            Label { text: @tr("Meetings"); font-size: Grid.u12; horizontal-stretch: 1; }
+            Label { text: RecordingsBridge.status; color: Palette.muted; }
+        }
+        Pane {
+            height: Math.min(Grid.u150, root.height * 0.46);
+            HorizontalLayout {
+                padding: Grid.u9; spacing: Grid.u9;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: Grid.u5;
+                    Label {
+                        text: MeetingBridge.active ? (RecordingsBridge.paused ? @tr("Paused") : @tr("Recording")) : MeetingBridge.mix ? @tr("Mic + system audio") : @tr("Default microphone");
+                        color: MeetingBridge.active ? Palette.danger : Palette.muted;
+                        horizontal-alignment: center;
+                    }
+                    Label {
+                        text: MeetingBridge.active ? RecordingsBridge.elapsed : "00:00";
+                        font-size: Grid.u20; horizontal-alignment: center;
+                    }
+                    Wave { level: MeetingBridge.level; vertical-stretch: 1; }
+                    if MeetingBridge.can-mix && !MeetingBridge.active: TextButton {
+                        text: MeetingBridge.mix ? @tr("Use mic only") : @tr("Include system audio");
+                        clicked => { MeetingBridge.mix = !MeetingBridge.mix; }
+                    }
+                    if !MeetingBridge.active: TextButton {
+                        text: @tr("Start meeting"); primary: true;
+                        enabled: !RecordingsBridge.capturing;
+                        clicked => { MeetingBridge.meeting-action("start", ""); }
+                    }
+                    if MeetingBridge.active: HorizontalLayout {
+                        spacing: Grid.u3;
+                        TextButton {
+                            text: RecordingsBridge.paused ? @tr("Resume") : @tr("Pause");
+                            enabled: !RecordingsBridge.saving;
+                            clicked => { RecordingsBridge.recording-action(RecordingsBridge.paused ? "resume" : "pause", "", ""); }
+                        }
+                        TextButton {
+                            text: @tr("Stop & save"); primary: true; enabled: !RecordingsBridge.saving;
+                            clicked => { RecordingsBridge.recording-action("stop_save", "", ""); }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 2;
+                    spacing: Grid.u4;
+                    Field { text <=> MeetingBridge.title; placeholder-text: @tr("Meeting title"); }
+                    Label { text: @tr("Notes"); color: Palette.muted; }
+                    Editor { text <=> MeetingBridge.notes; wrap: word-wrap; vertical-stretch: 1; }
+                    Field { text <=> MeetingBridge.tags; placeholder-text: @tr("Tags, comma separated"); }
+                }
+            }
+        }
+        if RecordingsBridge.problem != "": Label { text: RecordingsBridge.problem; color: Palette.danger; }
+        Label { text: @tr("Recent meetings"); font-size: Grid.u9; }
+        if MeetingBridge.recent.length == 0: Label {
+            text: @tr("Saved meetings sync to Recordings on this Host."); color: Palette.muted;
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                spacing: Grid.u5;
+                for row in MeetingBridge.recent: Pane {
+                    height: details.preferred-height;
+                    details := VerticalLayout {
+                        padding: Grid.u7; spacing: Grid.optical7;
+                        HorizontalLayout {
+                            Label { text: row.title; horizontal-stretch: 1; }
+                            Label { text: row.detail; color: Palette.muted; font-size: ChromeText.small; }
+                        }
+                        if row.notes != "" || MeetingBridge.preview-id == row.key: Text {
+                            text: MeetingBridge.preview-id == row.key ? MeetingBridge.preview : row.notes;
+                            color: Palette.text; font-size: ChromeText.body; wrap: word-wrap; overflow: elide; max-height: Grid.u41;
+                        }
+                        HorizontalLayout {
+                            spacing: Grid.u3;
+                            TextButton { enabled: !MeetingBridge.working; text: @tr("Transcribe"); clicked => { MeetingBridge.meeting-action("transcribe", row.key); } }
+                            TextButton { text: @tr("Open in Recordings"); clicked => { MeetingBridge.meeting-action("open", row.key); } }
+                            TextButton { text: @tr("Send to Agent"); primary: true; clicked => { MeetingBridge.meeting-action("send", row.key); } }
+                        }
+                    }
+                }
+                Rectangle { vertical-stretch: 1; }
+            }
+        }
+    }
+}

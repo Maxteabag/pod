@@ -117,6 +117,7 @@ struct Sync {
 }
 
 pub(super) fn start(app: &Rc<App>, w: &AppWindow) -> slint::Timer {
+    voice::stage::wire(w);
     settings::audio(app);
     menu::sync(app, w);
     let timer = slint::Timer::default();
@@ -199,7 +200,8 @@ fn tick(app: &Rc<App>, state: &Rc<RefCell<Sync>>, busy: &Rc<Cell<bool>>) {
         return;
     };
     let scope = app.engine.borrow().control_revision();
-    voice::retire(scope.map(|s| s.0));
+    voice::retire(app.engine.borrow().voice_generation());
+    voice::stage::sync(app,&w);
     if busy.get() {
         return;
     }
