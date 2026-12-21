@@ -427,11 +427,12 @@ mod tests {
             canvas.peek_pixels().unwrap().bytes().unwrap().to_vec()
         };
         let opaque = draw(1.);
-        assert!(opaque.chunks_exact(4).all(|p| p[3] == 255));
-        assert!(opaque[32 * 96 * 4..].chunks_exact(4).any(|p| p[0] > 60));
+        let opaque = opaque.as_chunks::<4>().0;
+        assert!(opaque.iter().all(|p| p[3] == 255));
+        assert!(opaque[32 * 96..].iter().any(|p| p[0] > 60));
         for opacity in [0.99, 0.95, 0.85, 0.80] {
             let pixels = draw(opacity);
-            for (pixel, reference) in pixels.chunks_exact(4).zip(opaque.chunks_exact(4)) {
+            for (pixel, reference) in pixels.as_chunks::<4>().0.iter().zip(opaque) {
                 assert!(pixel[..3].iter().all(|&c| c <= pixel[3]));
                 for (&actual, &full) in pixel.iter().zip(reference) {
                     assert!(actual.abs_diff((f32::from(full) * opacity).round() as u8) <= 1);
