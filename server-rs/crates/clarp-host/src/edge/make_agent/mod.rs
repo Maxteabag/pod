@@ -512,6 +512,8 @@ pub(super) async fn made_as(app: &App, record: &AgentRecord) -> Value {
                     quota: &unasked,
                     forks: &crate::conversation_forks::Named::read(),
                     at: &crate::availability::At::of(app),
+                    mcp_strict: app.config.mcp_strict,
+                    org_active: app.org_mcp_active(),
                 },
             )
         })

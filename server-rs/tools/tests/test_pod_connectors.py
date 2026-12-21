@@ -238,6 +238,20 @@ class Connectors(unittest.TestCase):
         reply = self.command("connect", "notes", fails=True)
         self.assertEqual(reply["error"], "http_error")
         self.assertNotIn("private", str(reply))
+        self.api.override = (502, {
+            "error": "connector_upstream_failed",
+            "upstream_status": 400,
+            "rpc_code": -32000,
+            "detail": "Bad Request: Unsupported protocol version",
+        })
+        reply = self.command("tools", "notes", fails=True)
+        self.assertEqual(reply["error"], "connector_upstream_failed")
+        self.assertEqual(reply["status"], 502)
+        self.assertEqual(reply["upstream_status"], 400)
+        self.assertEqual(reply["rpc_code"], -32000)
+        self.assertIn("upstream HTTP 400", reply["message"])
+        self.assertIn("JSON-RPC -32000", reply["message"])
+        self.assertIn("Unsupported protocol version", reply["message"])
 
     def test_catalog_is_validated_before_one_declarative_apply(self):
         path = self.home / "catalog.toml"

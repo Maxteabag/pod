@@ -235,6 +235,60 @@ pub(crate) fn definitions(strict: bool, names: Option<&[String]>) -> Value {
     )
 }
 
+/// Effective Claude Code MCP configuration mode for a Host or agent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum McpMode {
+    /// `--strict-mcp-config` is unconditionally enforced by an active Org policy / managed Host.
+    OrgPolicy,
+    /// `--strict-mcp-config` is active (default on personal Hosts); only explicitly selected
+    /// servers (if any) are passed via `--mcp-config`.
+    Strict,
+    /// `--strict-mcp-config` is omitted on a non-Org personal Host so Claude Code loads
+    /// `~/.claude.json`, `.mcp.json`, and `claude.ai` connectors.
+    UserConfig,
+}
+
+impl McpMode {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::OrgPolicy => "org_policy",
+            Self::Strict => "strict",
+            Self::UserConfig => "user_config",
+        }
+    }
+
+    pub(crate) fn is_strict(self) -> bool {
+        !matches!(self, Self::UserConfig)
+    }
+}
+
+/// Computes the effective MCP mode.
+///
+/// Precedence:
+/// 1. Active Org policy / managed Host ALWAYS enforces `OrgPolicy` (strict).
+/// 2. Janitors ALWAYS stay `Strict` so background maintenance never waits on user MCP servers.
+/// 3. Per-agent override (`claude_allow_user_mcp`) if explicitly set.
+/// 4. Host config (`claude_allow_user_mcp` / `[mcp] strict`), defaulting to `Strict`.
+pub(crate) fn effective_mode(
+    host_strict: bool,
+    agent_allow_user_mcp: Option<bool>,
+    org_active: bool,
+    is_janitor: bool,
+) -> McpMode {
+    if org_active {
+        return McpMode::OrgPolicy;
+    }
+    if is_janitor {
+        return McpMode::Strict;
+    }
+    match agent_allow_user_mcp {
+        Some(true) => McpMode::UserConfig,
+        Some(false) => McpMode::Strict,
+        None if !host_strict => McpMode::UserConfig,
+        None => McpMode::Strict,
+    }
+}
+
 pub(crate) fn configure(
     order: &mut ShimOrder,
     strict: bool,
@@ -257,5 +311,115 @@ pub(crate) fn configure(
             eprintln!("scopedMcpWriteFail: {error}");
             None
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    fn sample_order() -> ShimOrder {
+        ShimOrder {
+            before_stop: None,
+            opening: None,
+            turn: clarp_kernel::turn::TurnId(1),
+            attempt: 1,
+            spool: PathBuf::from("/tmp/test.spool"),
+            socket: PathBuf::from("/tmp/test.sock"),
+            stdin_file: PathBuf::from("/tmp/test.stdin"),
+            prompt_as_file: false,
+            streams_input: false,
+            named_session: None,
+            model: None,
+            effort: None,
+            cwd: PathBuf::from("/tmp"),
+            program: "claude".into(),
+            args: vec![
+                "-p".into(),
+                "--settings".into(),
+                "/tmp/deny-rules.json".into(),
+                "--strict-mcp-config".into(),
+            ],
+            env: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn effective_mode_enforces_default_strict_opt_in_user_config_org_policy_and_janitors() {
+        // Default on personal Host is strict.
+        assert_eq!(effective_mode(true, None, false, false), McpMode::Strict);
+        assert!(effective_mode(true, None, false, false).is_strict());
+        assert_eq!(effective_mode(true, None, false, false).as_str(), "strict");
+
+        // Host config opt-in (`claude_allow_user_mcp = true` -> host_strict = false).
+        assert_eq!(
+            effective_mode(false, None, false, false),
+            McpMode::UserConfig
+        );
+        assert!(!effective_mode(false, None, false, false).is_strict());
+        assert_eq!(
+            effective_mode(false, None, false, false).as_str(),
+            "user_config"
+        );
+
+        // Per-agent overrides on non-Org personal Host.
+        assert_eq!(
+            effective_mode(true, Some(true), false, false),
+            McpMode::UserConfig
+        );
+        assert_eq!(
+            effective_mode(false, Some(false), false, false),
+            McpMode::Strict
+        );
+
+        // Org policy ALWAYS takes precedence over Host opt-in and per-agent override.
+        assert_eq!(
+            effective_mode(false, Some(true), true, false),
+            McpMode::OrgPolicy
+        );
+        assert!(effective_mode(false, Some(true), true, false).is_strict());
+        assert_eq!(
+            effective_mode(false, Some(true), true, false).as_str(),
+            "org_policy"
+        );
+
+        // Janitors ALWAYS remain strict even when Host opts in.
+        assert_eq!(effective_mode(false, Some(true), false, true), McpMode::Strict);
+        assert_eq!(effective_mode(false, None, false, true), McpMode::Strict);
+    }
+
+    #[test]
+    fn configure_omits_strict_flag_only_in_user_config_mode_and_preserves_settings() {
+        let mut strict_order = sample_order();
+        let _ = configure(&mut strict_order, McpMode::Strict.is_strict(), None);
+        assert!(strict_order.args.iter().any(|a| a == "--strict-mcp-config"));
+        assert!(strict_order.args.iter().any(|a| a == "--settings"));
+
+        let mut org_order = sample_order();
+        let _ = configure(&mut org_order, McpMode::OrgPolicy.is_strict(), None);
+        assert!(org_order.args.iter().any(|a| a == "--strict-mcp-config"));
+
+        let mut user_order = sample_order();
+        let _ = configure(&mut user_order, McpMode::UserConfig.is_strict(), None);
+        assert!(!user_order.args.iter().any(|a| a == "--strict-mcp-config"));
+        assert!(user_order.args.iter().any(|a| a == "--settings"));
+        assert!(user_order.args.iter().any(|a| a == "/tmp/deny-rules.json"));
+    }
+
+    #[test]
+    fn router_one_shot_turns_always_keep_strict_mcp_config() {
+        use clarp_backend::{Backend as _, Question, claude::Claude};
+        let launch = Claude::new()
+            .once(&Question {
+                prompt: "route this".into(),
+                model: None,
+                effort: None,
+            })
+            .expect("claude once launch");
+        assert!(
+            launch.args.iter().any(|a| a == "--strict-mcp-config"),
+            "ephemeral one-shot turns must always pass --strict-mcp-config"
+        );
     }
 }

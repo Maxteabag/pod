@@ -159,6 +159,8 @@ pub(in crate::edge) async fn one_agent(
             quota: &quota,
             forks: &forks,
             at: &at,
+            mcp_strict: app.config.mcp_strict,
+            org_active: app.org_mcp_active(),
         };
         let mut row = if member.record.is_janitor {
             let jobs = crate::janitors::jobs(&app).await;

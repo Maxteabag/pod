@@ -20,6 +20,8 @@ pub(crate) fn agent_row_typed(
         quota,
         forks,
         at,
+        mcp_strict,
+        org_active,
     } = *context;
     let record = &member.record;
     let view = member.agent.view();
@@ -151,6 +153,15 @@ pub(crate) fn agent_row_typed(
         let servers = record.mcp_servers.clone().unwrap_or_default();
         (!archived || !servers.is_empty()).then_some(servers)
     };
+    let mcp_mode = (!archived).then(|| {
+        crate::mcp::effective_mode(
+            mcp_strict,
+            record.claude_allow_user_mcp,
+            org_active,
+            record.is_janitor,
+        )
+        .as_str()
+    });
     let last_message_id = newest
         .map(|row| row.entry.id())
         .unwrap_or_default()
@@ -197,6 +208,8 @@ pub(crate) fn agent_row_typed(
         avatar_generation_status: None,
         model_avatar_url: keep_str(model_avatar_url),
         mcp_servers,
+        mcp_mode,
+        claude_allow_user_mcp: record.claude_allow_user_mcp,
         heartbeat_enabled: keep_bool(record.heartbeat_enabled),
         muted: keep_bool(record.muted),
         snoozed_until: record.active_snoozed_until(at.now_ms),
@@ -345,6 +358,8 @@ pub(in crate::edge) async fn agent_rows_typed(
         quota: &quota,
         forks: &forks,
         at: &at,
+        mcp_strict: app.config.mcp_strict,
+        org_active: app.org_mcp_active(),
     };
     let wanted = |member: &Member| !(without_archived && member.record.archived_at_ms.is_some());
     let mut agents: Vec<wire::WireAgentRow> = directory
@@ -563,6 +578,8 @@ pub(in crate::edge) async fn agent_rows(
         quota: &quota,
         forks: &forks,
         at: &at,
+        mcp_strict: app.config.mcp_strict,
+        org_active: app.org_mcp_active(),
     };
     let mut agents: Vec<Value> = if let Some(target) = single {
         if target.record.is_janitor {

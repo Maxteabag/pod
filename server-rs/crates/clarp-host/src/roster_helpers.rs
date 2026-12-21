@@ -79,6 +79,8 @@ async fn archived(
         quota: &quota,
         forks: &forks,
         at: &at,
+        mcp_strict: app.config.mcp_strict,
+        org_active: app.org_mcp_active(),
     };
     if edge::is_owner_reader(&principal, &headers) {
         let agents: Vec<crate::wire::WireAgentRow> = order[page.start..page.end]

@@ -169,7 +169,10 @@ impl Worker {
         }
         // Who the turn is, for the Clarp tools it calls: the lane keeps it in its turn file.
         let token = self.setup.turns.token(&agent_id, order.turn.0);
-        let mcp: Mcp = (self.setup.mcp_strict, self.setup.record.mcp_servers.clone());
+        let mcp: Mcp = (
+            self.setup.effective_mcp_mode().is_strict(),
+            self.setup.record.mcp_servers.clone(),
+        );
         let lane = self.claude_lane();
         // Where no lane is there for it, the turn starts its Claude Code as the lane.
         let as_lane = AsLane {

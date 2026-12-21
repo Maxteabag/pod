@@ -152,6 +152,18 @@ impl App {
     pub(crate) fn oracle_internal_named(&self, key: &str) -> Option<Arc<Member>> {
         self.fleet.directory().oracle_internal_named(key).cloned()
     }
+
+    /// True when an Org MCP policy bundle or managed Host mode is active.
+    pub(crate) fn org_mcp_active(&self) -> bool {
+        let bundle = self.org.bundle();
+        self.config.org_url.is_some()
+            || bundle.is_some()
+            || self
+                .org
+                .gateway_for_bundle(&self.config.gateway, bundle.as_ref())
+                .host_mode
+                == crate::config::HostMode::Managed
+    }
 }
 
 pub fn router(app: App) -> Router {

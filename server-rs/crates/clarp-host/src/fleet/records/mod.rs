@@ -38,6 +38,10 @@ pub struct AgentRecord {
     /// An explicit empty selection is kept apart from an agent that was never configured.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mcp_servers: Option<Vec<String>>,
+    /// Per-agent opt-in/opt-out override for loading user/project Claude MCP config on
+    /// non-Org personal Hosts (`None` inherits the Host setting).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claude_allow_user_mcp: Option<bool>,
     /// Changes when the agent starts a new conversation: clients then drop what they cached.
     pub conversation_id: String,
     /// A conversation edge, independent of helper ownership.
@@ -407,6 +411,7 @@ pub enum Amend {
     },
     /// The MCP server names this agent's next turn may use.
     McpServers(Vec<String>),
+    ClaudeAllowUserMcp(Option<bool>),
     /// The Codex or Antigravity home and provider it is bound to (all empty: none), and whether
     /// what it says may be spoken by a speech provider in the cloud (`None`: as its kind has it).
     /// Whoever asks has checked them; its next turn runs with them.

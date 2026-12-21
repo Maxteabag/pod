@@ -248,6 +248,8 @@ pub(crate) struct AgentRowContext<'a> {
     pub quota: &'a crate::quota::Rows,
     pub forks: &'a crate::conversation_forks::Named,
     pub at: &'a crate::availability::At,
+    pub mcp_strict: bool,
+    pub org_active: bool,
 }
 
 /// An agent's row in the snapshot: who it is and what it is doing.
@@ -261,8 +263,16 @@ pub(crate) fn agent_row(member: &Member, context: &AgentRowContext<'_>) -> Value
         quota,
         forks,
         at,
+        mcp_strict,
+        org_active,
     } = *context;
     let view = member.agent.view();
+    let mcp_mode = crate::mcp::effective_mode(
+        mcp_strict,
+        member.record.claude_allow_user_mcp,
+        org_active,
+        member.record.is_janitor,
+    );
     let (
         mut row,
         OwnLine {
@@ -282,6 +292,10 @@ pub(crate) fn agent_row(member: &Member, context: &AgentRowContext<'_>) -> Value
         wire::mark_stall(&mut row["live_activity"], view.stalled_since);
     }
     row["moved"] = json!(view.status.moved);
+    row["mcp_mode"] = json!(mcp_mode.as_str());
+    if let Some(allow) = member.record.claude_allow_user_mcp {
+        row["claude_allow_user_mcp"] = json!(allow);
+    }
     row["goal"] = json!(
         view.native_goal
             .as_ref()

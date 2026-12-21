@@ -357,6 +357,25 @@ impl Setup {
             .iter()
             .find(|pool| pool.tool() == self.record.backend)
     }
+
+    /// Effective Claude Code MCP mode for this agent, honoring Org policy precedence and
+    /// keeping janitors strictly isolated.
+    pub(crate) fn effective_mcp_mode(&self) -> crate::mcp::McpMode {
+        let bundle = self.org.bundle();
+        let org_active = self.org_url.is_some()
+            || bundle.is_some()
+            || self
+                .org
+                .gateway_for_bundle(&self.gateway, bundle.as_ref())
+                .host_mode
+                == crate::config::HostMode::Managed;
+        crate::mcp::effective_mode(
+            self.mcp_strict,
+            self.record.claude_allow_user_mcp,
+            org_active,
+            self.record.is_janitor,
+        )
+    }
 }
 
 /// What an agent's tool is started with in a terminal, of what its turns are started with.

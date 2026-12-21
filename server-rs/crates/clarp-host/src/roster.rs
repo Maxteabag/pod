@@ -348,7 +348,8 @@ async fn llm(State(app): State<App>, body: Bytes) -> Answered {
     Ok(Json(tune(&app, &object(&body)?).await?))
 }
 
-/// `POST /agent-mcp` selects the catalog servers for the agent's next turn.
+/// `POST /agent-mcp` selects the catalog servers (and/or optional `claude_allow_user_mcp`
+/// per-agent override) for the agent's next turn.
 async fn mcp(State(app): State<App>, body: Bytes) -> Answered {
     let asked = object(&body)?;
     let session = edge::body_text(&asked, "session")?;
@@ -361,20 +362,61 @@ async fn mcp(State(app): State<App>, body: Bytes) -> Answered {
         .named(session)
         .map(|member| member.record.session.clone())
         .ok_or_else(no_such_agent)?;
-    let Some(Value::Array(requested)) = asked.get("mcp_servers") else {
-        return Err(bad("mcp_servers must be a list"));
+    let allow_override = match asked.get("claude_allow_user_mcp") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(Value::Bool(on)) => Some(Some(*on)),
+        Some(_) => return Err(bad("claude_allow_user_mcp must be a boolean or null")),
     };
-    let requested = requested.clone();
-    let (chosen, available) = tokio::task::spawn_blocking(move || crate::mcp::edit(&requested))
-        .await
-        .map_err(|why| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, why.to_string()))?;
-    let record = amend(&app, &target, Amend::McpServers(chosen)).await?;
-    Ok(Json(json!({
+    let has_servers = asked.contains_key("mcp_servers");
+    if !has_servers && allow_override.is_none() {
+        return Err(bad("mcp_servers must be a list"));
+    }
+    let (chosen_opt, available) = if has_servers {
+        let Some(Value::Array(requested)) = asked.get("mcp_servers") else {
+            return Err(bad("mcp_servers must be a list"));
+        };
+        let requested = requested.clone();
+        let (chosen, available) = tokio::task::spawn_blocking(move || crate::mcp::edit(&requested))
+            .await
+            .map_err(|why| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, why.to_string()))?;
+        (Some(chosen), available)
+    } else {
+        let available = tokio::task::spawn_blocking(crate::mcp::available)
+            .await
+            .map_err(|why| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, why.to_string()))?;
+        (None, available)
+    };
+    let mut record = if let Some(chosen) = chosen_opt {
+        amend(&app, &target, Amend::McpServers(chosen)).await?
+    } else {
+        app.fleet
+            .directory()
+            .named(&target)
+            .map(|member| member.record.clone())
+            .ok_or_else(no_such_agent)?
+    };
+    if let Some(allow) = allow_override {
+        record = amend(&app, &target, Amend::ClaudeAllowUserMcp(allow)).await?;
+    }
+    let mut response = json!({
         "ok": true,
         "session": session,
         "mcp_servers": record.mcp_servers.unwrap_or_default(),
         "available_mcp_servers": available,
-    })))
+    });
+    if allow_override.is_some() {
+        let org_active = app.org_mcp_active();
+        let mode = crate::mcp::effective_mode(
+            app.config.mcp_strict,
+            record.claude_allow_user_mcp,
+            org_active,
+            record.is_janitor,
+        );
+        response["claude_allow_user_mcp"] = json!(record.claude_allow_user_mcp);
+        response["mcp_mode"] = json!(mode.as_str());
+    }
+    Ok(Json(response))
 }
 
 /// Sets an agent's model and effort from what a request said, and answers what the route

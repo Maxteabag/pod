@@ -177,7 +177,7 @@ impl Broker {
         let grant = self.token(actor, &call, None).await?;
         // Only discovery is retried after a 401. Never repeat tools/call.
         let rotated;
-        let (mut rpc, mut tools) = match Session::discover(self.net, &grant).await {
+        let (active_grant, discover_result) = match Session::discover(self.net, &grant).await {
             Err(Error::Reconnect) => {
                 rotated = self.token(actor, &call, Some(&grant.access)).await?;
                 match Session::discover(self.net, &rotated).await {
@@ -196,10 +196,26 @@ impl Broker {
                         })?;
                         return Err(Error::Reconnect);
                     }
-                    other => other?,
+                    other => (&rotated, other),
                 }
             }
-            other => other?,
+            other => (&grant, other),
+        };
+        let (mut rpc, mut tools) = match discover_result {
+            Ok(pair) => pair,
+            Err(err) => {
+                let event = if action == "tools" {
+                    "tools_failed"
+                } else {
+                    "call_failed"
+                };
+                let detail = err.audit_detail();
+                let _ = self.authorized(actor, |db, p| {
+                    call.check(db, p, actor)?;
+                    store::audit_with_detail(db, &p.user, id, event, detail.as_deref())
+                });
+                return Err(err);
+            }
         };
         tools.retain(|tool| {
             tool["name"]
@@ -304,18 +320,23 @@ impl Broker {
             )
         })?;
         let result = rpc.call(name, args).await;
+        let (event, detail) = match &result {
+            Ok(v) if v["isError"] != true => ("call_succeeded", None),
+            Ok(v) => {
+                let text = v["content"]
+                    .as_array()
+                    .and_then(|arr| arr.iter().find_map(|c| c["text"].as_str()))
+                    .and_then(|s| sanitize_reason(s, Some(active_grant)));
+                let detail = text.and_then(|reason| {
+                    serde_json::to_string(&json!({"error":"tool_error","detail":reason})).ok()
+                });
+                ("call_failed", detail)
+            }
+            Err(err) => ("call_failed", err.audit_detail()),
+        };
         self.authorized(actor, |db, p| {
             call.check(db, p, actor)?;
-            audit(
-                db,
-                &p.user,
-                id,
-                if result.as_ref().is_ok_and(|v| v["isError"] != true) {
-                    "call_succeeded"
-                } else {
-                    "call_failed"
-                },
-            )
+            store::audit_with_detail(db, &p.user, id, event, detail.as_deref())
         })?;
         result
     }

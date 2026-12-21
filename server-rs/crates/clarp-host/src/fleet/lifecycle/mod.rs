@@ -219,6 +219,7 @@ impl Fleet {
             agy_provider,
             cloud_speech,
             mcp_servers: request.mcp_servers.or(before.mcp_servers.clone()),
+            claude_allow_user_mcp: before.claude_allow_user_mcp,
             voice_id,
             parent_agent_id,
             role: if role == "agent" {
