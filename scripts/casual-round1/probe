@@ -5,6 +5,10 @@ sha=$(git rev-parse --verify "$1^{commit}")
 model=$2
 case "$model" in
     scripted-pref-noedit|scripted-pref-docs|scripted-pref-send|scripted-pref-files|scripted-pref-renew|scripted-pref-quiet|scripted-pref-optout|scripted-pref-final|scripted-pref-green|scripted-pref-fast|scripted-pref-unrelated) ;;
+    scripted-stop-other|scripted-stop-other-plain|scripted-stop-other-claude|scripted-stop-other-claude-plain) ;;
+    scripted-stop-polite|scripted-stop-polite-plain|scripted-stop-polite-claude|scripted-stop-polite-claude-plain) ;;
+    scripted-stop-urgent|scripted-stop-urgent-plain|scripted-stop-urgent-claude|scripted-stop-urgent-claude-plain) ;;
+    scripted-stop-withdraw|scripted-stop-withdraw-plain|scripted-stop-withdraw-claude|scripted-stop-withdraw-claude-plain) ;;
     scripted-stop-please|scripted-stop-please-plain|scripted-stop-please-claude|scripted-stop-please-claude-plain) ;;
     scripted-stop-actually|scripted-stop-actually-plain|scripted-stop-actually-claude|scripted-stop-actually-claude-plain) ;;
     scripted-stop-named|scripted-stop-named-plain|scripted-stop-named-claude|scripted-stop-named-claude-plain|scripted-stop-question|scripted-stop-question-plain|scripted-stop-question-claude|scripted-stop-question-claude-plain|scripted-stop-scope|scripted-stop-scope-plain|scripted-stop-scope-claude|scripted-stop-scope-claude-plain) ;;

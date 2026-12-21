@@ -53,9 +53,29 @@ pub fn ordered_scope_note(brief: &str, text: &str) -> Option<String> {
     receipt(work, text)
 }
 
+pub(crate) fn withdraws_edits(text: &str) -> bool {
+    let normalized = text
+        .trim()
+        .trim_end_matches(['.', '!'])
+        .to_ascii_lowercase()
+        .replace('’', "'");
+    let request = normalized.strip_prefix("actually ").unwrap_or(&normalized);
+    matches!(
+        request,
+        "no edits at all"
+            | "no edits"
+            | "don't edit anything"
+            | "do not edit anything"
+            | "leave all files unchanged"
+    )
+}
+
 fn receipt(work: &str, text: &str) -> Option<String> {
     if super::planning(work) {
         return None;
+    }
+    if withdraws_edits(text) {
+        return Some("I’ll let the check finish and leave the files unchanged.".into());
     }
     if let Some(path) = exclusive(text) {
         return Some(format!("I’ll limit edits to `{path}`."));
@@ -141,6 +161,31 @@ pub(crate) fn handoff(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn withdrawal_is_explicit_and_unconditional() {
+        for sentence in [
+            "actually no edits at all",
+            "No edits!",
+            "Don’t edit anything.",
+        ] {
+            assert!(withdraws_edits(sentence));
+            assert!(
+                receipt("Then fix the code.", sentence)
+                    .unwrap()
+                    .contains("unchanged")
+            );
+        }
+        for sentence in [
+            "No edits?",
+            "No edits until it finishes",
+            "no edits outside auth.py",
+            "actually leave tax alone",
+            "Do not edit anything unless approved",
+        ] {
+            assert!(!withdraws_edits(sentence));
+        }
+    }
 
     #[test]
     fn exclusive_scope_never_implies_an_edit_by_itself() {

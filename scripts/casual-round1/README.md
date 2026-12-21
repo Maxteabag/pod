@@ -739,3 +739,15 @@ Verify that the final live output tail contains no batch line. The
 follow-up “any progress?” must still name the last observed completion
 and distinguish it from the pending final result. The replay should
 finish with four expected failures and no source edits.
+
+### Explicitly different check and withdrawal of all edits
+
+Run `scripted-stop-other`, `scripted-stop-polite` and
+`scripted-stop-urgent` with the four policy/protocol combinations above.
+These name export.py while replay.py is active. Check the immediate answer
+against the send trace, ensure the mismatched stop does not become a
+writer instruction, and verify the original replay completes before the
+authorized invoice-only edit. In `scripted-stop-withdraw`, the final
+correction withdraws all edits. Require immediate confirmation while the
+original child is alive, one withdrawal in the subsequent input and no
+write events, auth-only handoff or final changes.
