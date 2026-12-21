@@ -70,6 +70,7 @@ pub enum NavBadgeKind {
     Artifacts,
     Attention,
     IntentionsAttention,
+    Goals,
 }
 
 impl NavBadgeKind {
@@ -78,6 +79,7 @@ impl NavBadgeKind {
             Self::Artifacts => "artifacts",
             Self::Attention => "attention",
             Self::IntentionsAttention => "intentions",
+            Self::Goals => "goals",
         }
     }
 }

@@ -550,6 +550,10 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             if !app.features.borrow().is_command_allowed(action) { return false; }
             crate::recordings::open(app, window);
         }
+        "goals" | "janitors" | "explorer" | "terminal" | "processes" => {
+            if !app.features.borrow().is_command_allowed(action) { return false; }
+            crate::hubs::open(app, window, action);
+        }
         "intentions" => {
             if !app.features.borrow().is_command_allowed(action) {
                 return false;

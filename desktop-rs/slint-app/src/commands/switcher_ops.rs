@@ -294,6 +294,7 @@ pub fn close_switcher(app: &App, window: &AppWindow, restore: Option<bool>) {
 /// Settings); false while the chats show.
 pub(super) fn surface_takes_keyboard(window: &AppWindow) -> bool {
     match window.get_surface().as_str() {
+        "goals" | "janitors" | "explorer" | "terminal" | "processes" => return true,
         "updates" => window.invoke_focus_updates(),
         "artifacts" => window.invoke_focus_artifacts_library(),
         "intentions" => window.invoke_focus_intentions(),

@@ -1,0 +1,110 @@
+import { Grid, Space } from "@beauty/tokens.slint";
+import { Palette, ChromeText, Look } from "../theme.slint";
+import { Design } from "../design.slint";
+import { HubBridge as Hub, HubLine } from "models.slint";
+
+export component Label inherits Text {
+    color: Palette.text;
+    font-size: ChromeText.label;
+    vertical-alignment: center;
+    overflow: elide;
+    min-width: 0px;
+}
+export component Caption inherits Label {
+    color: Palette.muted;
+    font-size: ChromeText.detail;
+}
+export component Glass inherits Rectangle {
+    border-radius: Design.card;
+    border-width: Grid.pixel;
+    border-color: Palette.text.with-alpha(Palette.light ? 0.12 : 0.14);
+    background: @linear-gradient(155deg, Palette.raised.with-alpha(0.94), Palette.raised.with-alpha(0.78));
+}
+export component Action inherits Rectangle {
+    in property <string> label;
+    in property <string> verb;
+    in property <string> argument;
+    in property <bool> chosen;
+    in property <bool> available: true;
+    height: Grid.u17;
+    preferred-width: title.preferred-width + Grid.u12;
+    min-width: Grid.u14;
+    horizontal-stretch: 0;
+    opacity: root.available ? 1 : 0.55;
+    border-radius: Look.r-chip;
+    border-width: Grid.pixel;
+    border-color: root.chosen || tap.has-hover ? Palette.accent.with-alpha(0.6) : Palette.border;
+    background: root.chosen ? Palette.accent : tap.has-hover ? Palette.hover : Palette.control.with-alpha(0.84);
+    animate background { duration: Look.t-fast; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.available;
+    accessible-action-default => { if root.available { Hub.hub-action(root.verb, root.argument); } }
+    title := Label {
+        width: parent.width;
+        height: parent.height;
+        text: root.label;
+        color: root.chosen ? Palette.accent-text : Palette.chrome-text;
+        horizontal-alignment: center;
+        font-weight: 600;
+        font-size: ChromeText.detail;
+    }
+    tap := TouchArea {
+        enabled: root.available;
+        mouse-cursor: pointer;
+        clicked => { Hub.hub-action(root.verb, root.argument); }
+    }
+}
+export component Pill inherits Rectangle {
+    in property <string> value;
+    in property <string> tone;
+    property <color> ink: root.tone == "good" ? Palette.success : root.tone == "warn" ? Palette.warning
+        : root.tone == "bad" ? Palette.danger : root.tone == "quiet" ? Palette.muted : Palette.link;
+    preferred-width: title.preferred-width + Grid.u10;
+    horizontal-stretch: 0;
+    height: Grid.u12;
+    background: root.ink.with-alpha(0.13);
+    border-radius: Grid.u6;
+    title := Caption {
+        width: parent.width; height: parent.height;
+        horizontal-alignment: center;
+        text: root.value; color: root.ink; font-weight: 650;
+    }
+}
+export component Meter inherits Rectangle {
+    in property <float> fraction;
+    height: Grid.u3;
+    background: Palette.text.with-alpha(0.09);
+    border-radius: self.height / 2;
+    Rectangle {
+        width: parent.width * Math.clamp(root.fraction, 0, 1);
+        height: parent.height;
+        background: @linear-gradient(90deg, Palette.accent, Palette.link);
+        border-radius: self.height / 2;
+        animate width { duration: Look.t-panel; easing: ease-out; }
+    }
+}
+export component Section inherits Glass {
+    in property <string> title;
+    in property <[HubLine]> lines;
+    in property <string> empty;
+    VerticalLayout {
+        padding: Grid.u9; spacing: Grid.u7;
+        Label { text: root.title; font-weight: 700; font-size: ChromeText.body; }
+        if root.lines.length == 0: Caption { text: root.empty; }
+        for line in root.lines: HorizontalLayout {
+            spacing: Grid.u5;
+            Label {
+                width: Grid.u12; vertical-alignment: top;
+                text: line.marker;
+                color: line.marker == "✓" ? Palette.success : Palette.link;
+                font-weight: 650;
+            }
+            VerticalLayout {
+                spacing: Grid.u2;
+                Label { text: line.label; wrap: word-wrap; vertical-alignment: top; }
+                if line.note != "": Caption { text: line.note; wrap: word-wrap; }
+            }
+        }
+    }
+}

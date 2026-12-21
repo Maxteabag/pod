@@ -1,0 +1,117 @@
+import { ScrollView } from "std-widgets.slint";
+import { Grid } from "@beauty/tokens.slint";
+import { Palette, ChromeText, Look } from "theme.slint";
+import { LiquidBackdrop, LiquidPrism } from "liquid_backdrop.slint";
+import { RailIcon } from "navrail.slint";
+import { Field } from "fields.slint";
+import { HubBridge as Hub, HubRow } from "hub/models.slint";
+import { Glass, Label, Caption, Action, Meter, Pill } from "hub/kit.slint";
+import { GoalDetail } from "goals/detail.slint";
+import { JanitorDetail } from "janitors/detail.slint";
+import { ExplorerDetail } from "explorer/detail.slint";
+import { JobDetail } from "processes.slint";
+import { TerminalSurface } from "terminal_surface.slint";
+
+component Entry inherits Glass {
+    in property <HubRow> entry;
+    property <bool> selected: Hub.item.key == root.entry.key;
+    border-color: root.selected ? Palette.accent : tap.has-hover ? Palette.link : Palette.border;
+    background: root.selected ? Palette.accent.mix(Palette.raised, 84%) : tap.has-hover ? Palette.hover : Palette.raised.with-alpha(0.84);
+    animate background { duration: Look.t-fast; }
+    accessible-role: button;
+    accessible-label: root.entry.title;
+    accessible-action-default => { Hub.hub-action("pick", root.entry.key); }
+    VerticalLayout {
+        padding: Grid.u7; spacing: Grid.u4;
+        HorizontalLayout {
+            spacing: Grid.u4;
+            if Hub.page == "explorer": Image {
+                source: root.entry.kind == "folder" ? @image-url("icons/folder.svg") : @image-url("icons/artifacts.svg");
+                width: Grid.u9; height: Grid.u9;
+                colorize: root.entry.kind == "folder" ? Palette.link : Palette.muted;
+            }
+            Label { text: root.entry.title; font-weight: 650; horizontal-stretch: 1; }
+            if root.entry.status != "": Pill { value: root.entry.status; tone: root.entry.tone; }
+        }
+        Caption { text: root.entry.subtitle; }
+        if Hub.page == "goals": Meter { fraction: root.entry.progress; }
+        if root.entry.meta != "": Caption { text: root.entry.meta; }
+    }
+    tap := TouchArea { mouse-cursor: pointer; clicked => { Hub.hub-action("pick", root.entry.key); } }
+}
+
+export component HubSurface inherits Rectangle {
+    background: LiquidPrism.gpu ? transparent : Palette.window;
+    clip: true;
+    property <bool> shell: Hub.page == "terminal";
+    property <bool> narrow: self.width < Grid.u310;
+    property <bool> files: Hub.page == "explorer";
+    property <string> heading: Hub.page == "goals" ? @tr("Goals") : Hub.page == "janitors" ? @tr("Janitors")
+        : root.files ? @tr("Explorer") : root.shell ? @tr("Server Terminal") : @tr("Processes");
+    if LiquidPrism.enabled && !LiquidPrism.gpu: LiquidBackdrop { opacity: 0.45; }
+    if LiquidPrism.gpu: Rectangle { background: Palette.window.with-alpha(0.42); }
+    VerticalLayout {
+        padding: root.narrow ? Grid.u6 : Grid.u12;
+        spacing: Grid.u7;
+        HorizontalLayout {
+            spacing: Grid.u6; height: Grid.u24;
+            RailIcon { icon-key: Hub.page; width: Grid.u13; height: Grid.u13; y: (parent.height - self.height) / 2; colorize: Palette.link; }
+            Label { text: root.heading; font-weight: 750; font-size: ChromeText.body * 1.55; }
+            Caption { text: Hub.host; horizontal-stretch: 1; }
+            if !root.shell: Action { label: @tr("Refresh"); verb: "refresh"; available: !Hub.busy; }
+            Action { label: @tr("Chats"); verb: "close"; }
+        }
+        if !root.shell: HorizontalLayout {
+            spacing: Grid.u4;
+            for choice in Hub.choices: Action {
+                label: choice; verb: root.files ? "jump" : "filter";
+                argument: choice; chosen: choice == Hub.filter;
+            }
+            if !root.narrow: Field {
+                init => { self.focus(); }
+                text <=> Hub.query; clearable: true; search-icon: true;
+                placeholder-text: @tr("Search"); edited(q) => { Hub.hub-action("find", q); }
+            }
+        }
+        if root.narrow && !root.shell: Field {
+            init => { self.focus(); }
+            text <=> Hub.query; clearable: true; search-icon: true;
+            placeholder-text: @tr("Search"); edited(q) => { Hub.hub-action("find", q); }
+        }
+        if root.files: HorizontalLayout {
+            spacing: Grid.u3;
+            for crumb in Hub.crumbs: Action { label: crumb.label; verb: "crumb"; argument: crumb.note; }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        if Hub.note != "": Caption { text: Hub.note; wrap: word-wrap; color: Palette.link; }
+        if root.shell: TerminalSurface { vertical-stretch: 1; }
+        if !root.shell: HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: Grid.u8;
+            if !root.narrow || Hub.item.key == "": ScrollView {
+                preferred-width: root.narrow || Hub.item.key == "" ? root.width : Math.min(Grid.u180, root.width * 0.36);
+                horizontal-stretch: Hub.item.key == "" ? 1 : 0;
+                content-width: self.visible-width;
+                VerticalLayout {
+                    alignment: start;
+                    spacing: Grid.u5;
+                    for row in Hub.rows: Entry { entry: row; }
+                    if Hub.rows.length == 0 && Hub.note == "": Label { text: @tr("No matching items"); }
+                }
+            }
+            if Hub.item.key != "": ScrollView {
+                horizontal-stretch: 1;
+                content-width: self.visible-width;
+                VerticalLayout {
+                    alignment: start;
+                    spacing: Grid.u6;
+                    if root.narrow: Action { label: @tr("Back to list"); verb: "back"; }
+                    if Hub.page == "goals": GoalDetail {}
+                    if Hub.page == "janitors": JanitorDetail {}
+                    if root.files: ExplorerDetail {}
+                    if Hub.page == "processes": JobDetail {}
+                }
+            }
+        }
+    }
+}

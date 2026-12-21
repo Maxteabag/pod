@@ -74,6 +74,10 @@ impl Ended {
 /// The WebSocket address of `session`'s terminal on the Host at `base`
 /// (`http` becomes `ws`, `https` `wss`; a path prefix is kept).
 pub fn terminal_url(base: &str, session: &str) -> Result<Url, String> {
+    socket_url(base, &["terminal", session])
+}
+
+fn socket_url(base: &str, segments: &[&str]) -> Result<Url, String> {
     // i18n: agent terminal window, error: the saved Host address cannot be read; {0} is the address, {1} the technical reason
     let mut url = Url::parse(base.trim()).map_err(|error| tr!("{0} is not a Host address: {1}", base, error))?;
     let scheme = match url.scheme() {
@@ -91,7 +95,7 @@ pub fn terminal_url(base: &str, session: &str) -> Result<Url, String> {
     url.set_query(None);
     url.set_fragment(None);
     // i18n: agent terminal window, error: {} is the saved Host address
-    url.path_segments_mut().map_err(|()| tr!("{} is not a Host address", base))?.pop_if_empty().push("terminal").push(session);
+    url.path_segments_mut().map_err(|()| tr!("{} is not a Host address", base))?.pop_if_empty().extend(segments);
     Ok(url)
 }
 
@@ -190,7 +194,15 @@ pub fn dechunk(mut body: &[u8]) -> Vec<u8> {
 /// `token`. Err is a sentence to show: the Host's refusal, or why it could
 /// not be reached.
 pub async fn open(base: &str, session: &str, token: &str) -> Result<Terminal, String> {
-    let url = terminal_url(base, session)?;
+    open_url(base, terminal_url(base, session)?, token).await
+}
+
+/// The authenticated home shell shares the terminal frame protocol.
+pub async fn open_server(base: &str, token: &str) -> Result<Terminal, String> {
+    open_url(base, socket_url(base, &["server-terminal"])?, token).await
+}
+
+async fn open_url(base: &str, url: Url, token: &str) -> Result<Terminal, String> {
     match tokio::time::timeout(ANSWER_TIMEOUT, upgrade_ws(&url, token)).await {
         Ok(opened) => opened,
         // i18n: agent terminal window, error: {0} is the Host's address, {1} a number of seconds
@@ -430,6 +442,7 @@ mod tests {
         assert_eq!(terminal_url("http://127.0.0.1:7682", "rachel").unwrap().as_str(), "ws://127.0.0.1:7682/terminal/rachel");
         assert_eq!(terminal_url("https://host.example/", "rachel").unwrap().as_str(), "wss://host.example/terminal/rachel");
         assert_eq!(terminal_url("https://relay.example/h/abc?x=1#y", "a b/c").unwrap().as_str(), "wss://relay.example/h/abc/terminal/a%20b%2Fc");
+        assert_eq!(socket_url("https://relay.example/h/abc?x=1#y", &["server-terminal"]).unwrap().as_str(), "wss://relay.example/h/abc/server-terminal");
         assert!(terminal_url("ftp://host", "rachel").is_err());
         assert!(terminal_url("not a url", "rachel").is_err());
     }

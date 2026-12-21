@@ -23,6 +23,15 @@ impl App {
         let Some(window) = self.window.upgrade() else {
             return;
         };
+        if changes.contains(&Change::Processes) {
+            crate::hubs::processes_changed(self, &window);
+        }
+        if changes.contains(&Change::Updates) {
+            crate::composition::goal_badge(self, &window);
+        }
+        if changes.contains(&Change::Endpoint) || changes.contains(&Change::Connection) {
+            crate::hubs::reconcile(self, &window);
+        }
         let mut whole = perf::Laps::new();
         let searching = self.switcher.borrow().open && self.switcher.borrow().messages_only;
         let selected = self.engine.borrow().selected_session().to_owned();

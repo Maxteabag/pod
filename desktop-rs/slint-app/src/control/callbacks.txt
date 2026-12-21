@@ -508,3 +508,4 @@ VoiceBridge preview void string
 RecordingsBridge recording_action void string,string,string
 UploadsBridge upload_action void string,string
 UploadsBridge open_upload void string,string
+HubBridge hub_action void string,string
