@@ -300,7 +300,7 @@ if [ "$name" = gallery-values-fit ]; then
     export CLARP_CHECK_THEME=hacker CLARP_CHECK_SCALE=180 CLARP_HEADLESS_SIZE=480x480 CLARP_LANGUAGE=en
     fixture=tests/switcher_host.py
 fi
-[[ "$name" == gallery-values || "$name" == gallery-sheets ]] && fixture=tests/switcher_host.py
+[[ "$name" == gallery-values || "$name" == gallery-sheets || "$name" == gallery-inspector ]] && fixture=tests/switcher_host.py
 [ "$name" = decision-snooze ] && fixture=tests/decision_host.py
 [ "$name" = agent-dialogs ] && fixture=tests/queue_host.py
 case "$name" in
