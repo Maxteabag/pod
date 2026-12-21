@@ -3657,7 +3657,7 @@ itself is listed and controlled like any other (`/janitors`), template
 
 ### Host Janitor Defaults: `GET /janitors/defaults` and `PATCH /janitors/defaults`
 
-Added in contract 284 (`janitor_defaults`). Persists Host-level default runtime
+Added in contract 285 (`janitor_defaults`). Persists Host-level default runtime
 settings in `modules.db` (`janitor_defaults`) inherited by all Host-managed and
 built-in janitors (`intentions`, `decision_catcher`, `storyteller`, `goal-keeper`,
 and catalog janitors) unless an explicit per-janitor override is set.
