@@ -115,6 +115,8 @@ impl Worker {
             | Ask::TakeOver { .. }
             | Ask::Reword { .. }
             | Ask::Note { .. }
+            | Ask::AdmitCasualMessage { .. }
+            | Ask::CasualReply { .. }
             | Ask::TransitCheckpointHeld { .. }
             | Ask::TakeoverHeld { .. }
             | Ask::SpoolChanged

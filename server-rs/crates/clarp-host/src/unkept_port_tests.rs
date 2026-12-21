@@ -134,6 +134,7 @@ impl Place {
                 self.dir.clone(),
             ),
             controller_actions: Arc::default(),
+            casual_director: Arc::default(),
             connector: Arc::new(crate::connector::Connector::told(&config)),
             search: Arc::new(crate::search::Desk::new(
                 self.dir.join(crate::search::SEARCH_DB),
