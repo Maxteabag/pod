@@ -156,6 +156,7 @@ pub(super) fn run(out: String) {
 // Capture the private X display, since a snapshot on OpenGL can repaint
 // through a raster canvas and bypass the effects being checked.
 pub(super) fn native(out: String) {
+    if std::env::var_os("CLARP_CHECK_VOICE_STAGES").is_some() { return voice_stages::run(out); }
     use super::{control, rows};
     use std::process::Command;
     let wayland = std::env::var("CLARP_TEST_PRIVATE_WAYLAND").as_deref() == Ok("1")
@@ -403,3 +404,6 @@ pub(super) fn native(out: String) {
     }
     super::run_with_timeout(stages, Duration::from_secs(60));
 }
+
+#[path = "voice_stages.rs"]
+mod voice_stages;

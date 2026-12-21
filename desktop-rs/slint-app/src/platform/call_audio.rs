@@ -8,7 +8,7 @@ pub struct Audio {
     pub output: mpsc::Sender<Vec<u8>>,
 }
 
-pub async fn open() -> Result<Audio, String> {
+pub async fn open(controls: clarp_net::control_voice::AudioControl) -> Result<Audio, String> {
     if std::env::var_os("CLARP_AUDIO_INPUT").is_some() {
         return Err("live microphone unavailable".into());
     }
@@ -47,7 +47,17 @@ pub async fn open() -> Result<Audio, String> {
                 if tx.is_closed() {
                     break;
                 }
-                let _ = tx.try_send(std::mem::replace(&mut chunk, Vec::with_capacity(960)));
+                if controls.held() || !controls.speaker() {
+                    if !player.empty() {
+                        player.clear();
+                    }
+                    for _ in rx.try_iter() {}
+                }
+                if controls.muted() || controls.held() {
+                    chunk.clear();
+                } else {
+                    let _ = tx.try_send(std::mem::replace(&mut chunk, Vec::with_capacity(960)));
+                }
                 for data in rx.try_iter() {
                     if data.is_empty() {
                         player.clear();

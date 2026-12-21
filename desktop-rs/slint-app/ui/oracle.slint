@@ -1,0 +1,11 @@
+import { Grid } from "@beauty/tokens.slint";
+import { Palette } from "theme.slint";
+import { CenterStage } from "calls/stage.slint";
+export component Oracle inherits Rectangle {
+    background: Palette.screen;
+    CenterStage {
+        oracle: true;
+        width: Math.min(Grid.u310, parent.width - Grid.u24);
+        height: Math.min(Grid.u320, parent.height - Grid.u24);
+    }
+}

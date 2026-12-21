@@ -56,6 +56,11 @@ import { ArtifactSidePanel, ArtifactPanelBridge, PanelArtifactItem, PdfPageItem 
 export { ArtifactPanelBridge, PanelArtifactItem, PdfPageItem }
 import { Uploads, UploadsBridge, UploadRow } from "uploads.slint";
 export { UploadsBridge, UploadRow }
+import { Calls, CallPill } from "calls.slint";
+import { Oracle } from "oracle.slint";
+import { Meetings, MeetingBridge } from "meetings.slint";
+import { StageBridge, StageAgent } from "calls/stage.slint";
+export { StageBridge, StageAgent, MeetingBridge }
 import { Recordings, RecordingsBridge, RecordingRow } from "recordings.slint";
 import { Intentions, IntentionsBridge, IntentionRow, IntentionPromptView, IntentionEvidenceView, IntentionHistoryView } from "intentions.slint";
 import { Dashboards, NativeBridge, DashBand, DashColumn, DashChoice, DashboardsBridge, DashboardListItem, DashBlockView, DashMetricTile, DashProgressRow, DashChartBar, DashListRow, DashPillItem, DashActionButton, DashTableRow } from "dashboards.slint";
@@ -581,7 +586,7 @@ export component AppWindow inherits Window {
                         min-width: 0px;
                         clip: true;
                         workspace-view := Workspace {
-                            visible: !root.hub-open && root.surface != "settings" && root.surface != "updates" && root.surface != "artifacts" && root.surface != "uploads" && root.surface != "recordings" && root.surface != "intentions" && root.surface != "dashboards" && root.surface != "organization";
+                            visible: !root.hub-open && root.surface != "settings" && root.surface != "updates" && root.surface != "artifacts" && root.surface != "uploads" && root.surface != "calls" && root.surface != "oracle" && root.surface != "meetings" && root.surface != "recordings" && root.surface != "intentions" && root.surface != "dashboards" && root.surface != "organization";
                             width: parent.width;
                             height: parent.height;
                             panes: root.panes;
@@ -675,7 +680,7 @@ export component AppWindow inherits Window {
                             cancel-delete-artifact => { UpdatesBridge.cancel-delete-artifact(); }
                             close => { root.surface-chosen("chats"); }
                         }
-                        if !root.zen-active && HostDownBridge.full-page && !HostDownBridge.device-offline && !root.hub-open && root.surface != "settings" && root.surface != "updates" && root.surface != "artifacts" && root.surface != "uploads" && root.surface != "recordings" && root.surface != "intentions" && root.surface != "dashboards" && root.surface != "organization": HostDownPage {
+                        if !root.zen-active && HostDownBridge.full-page && !HostDownBridge.device-offline && !root.hub-open && root.surface != "settings" && root.surface != "updates" && root.surface != "artifacts" && root.surface != "uploads" && root.surface != "calls" && root.surface != "oracle" && root.surface != "meetings" && root.surface != "recordings" && root.surface != "intentions" && root.surface != "dashboards" && root.surface != "organization": HostDownPage {
                             width: parent.width;
                             height: parent.height;
                             panel: HostDownBridge.page;
@@ -689,6 +694,14 @@ export component AppWindow inherits Window {
                         if root.surface == "uploads": Uploads {
                             width: parent.width; height: parent.height;
                             refresh => { UploadsBridge.upload-action("refresh", ""); }
+                        }
+                        if root.surface == "calls": Calls { width: parent.width; height: parent.height; }
+                        if root.surface == "oracle": Oracle { width: parent.width; height: parent.height; }
+                        if root.surface == "meetings": Meetings { width: parent.width; height: parent.height; }
+                        if root.surface == "chats" && StageBridge.mode != "": CallPill {
+                            width: Math.min(Grid.u190, parent.width);
+                            x: (parent.width - self.width) / 2;
+                            y: Grid.u4;
                         }
                         if root.surface == "recordings": Recordings { width: parent.width; height: parent.height; }
                         if root.hub-open: HubSurface { width: parent.width; height: parent.height; }
