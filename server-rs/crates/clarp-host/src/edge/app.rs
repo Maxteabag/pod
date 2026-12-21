@@ -83,16 +83,11 @@ pub struct App {
     pub janitors: Arc<crate::janitors::Desk>,
     /// The router of spoken messages: what it decided, and what it holds.
     pub router: Arc<crate::router::Desk>,
-    /// The explainer of the use of tools: what it learned, and what waits for its model.
-    pub explain: Arc<crate::explain::Desk>,
     pub experience: Arc<crate::experience_watch::Signals>,
     /// The Oracle's desk: its contact and the voice it speaks with are read and written in turn.
     pub oracle: Arc<crate::oracle::Desk>,
     /// The Goal keeper: its own state of the goals it keeps, and its receipts.
     pub keeper: Arc<crate::keeper::Desk>,
-    /// The Quota keeper: when it looks next, and its receipts.
-    pub label_checker: Arc<crate::label_checker::Desk>,
-    pub quota_keeper: Arc<crate::quota_keeper::Desk>,
     /// The turns that started their tool anew in the last hour, which every agent counts in.
     pub cold_starts: Arc<crate::cold_starts::ColdStarts>,
     /// How far this Host's start has come: what a request waits for (issue 935).

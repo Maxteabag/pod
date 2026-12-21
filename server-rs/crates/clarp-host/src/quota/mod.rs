@@ -55,7 +55,6 @@ mod rows;
 mod tests;
 
 use rollout::Known;
-pub(crate) use rows::{pool_cancels, verdicts};
 pub use rows::{Rows, look_again, rows, watch};
 
 /// What this desk keeps, declared once (`kept.rs`: the registry walks it at every start).

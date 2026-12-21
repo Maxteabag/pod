@@ -73,7 +73,7 @@ mod tests;
 mod type_tests;
 
 pub use actor_ops::{carry_out, settle};
-pub(crate) use artifact_routes::{change, create, label_document, posted, posted_with_library, report_history};
+pub(crate) use artifact_routes::{change, create, posted, posted_with_library, report_history};
 pub use cache::LibraryCache;
 pub(crate) use cache::{
     ArtifactsCacheHint, ArtifactsCacheKey, BookWatch, cached_library_response,

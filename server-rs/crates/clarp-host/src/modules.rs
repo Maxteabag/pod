@@ -4,7 +4,7 @@
 //! - Always-on core (3): `chats`, `settings`, `core`
 //! - Standard baseline (+2): `updates`, `notifications`
 //! - Optional (+15): `voice`, `calls`, `oracle`, `meetings`, `stories`, `dashboards`,
-//!   `goals`, `intentions`, `janitors`, `podcasts`, `recordings`, `car_mode`, `watch`, `flic`, `widgets`
+//!   `goals`, `intentions`, `janitors`, `recordings`, `car_mode`, `watch`, `flic`, `widgets`
 //!
 //! When `[modules]` is omitted from `config.toml` and no preset flag/env override is given,
 //! the Host defaults to `Preset::Full` so existing installations and tests remain 100%
@@ -242,7 +242,6 @@ mod tests {
                 "meetings",
                 "notifications",
                 "oracle",
-                "podcasts",
                 "recordings",
                 "settings",
                 "stories",
@@ -278,7 +277,7 @@ mod tests {
         assert!(standard.search_enabled());
 
         let full = ModulesConfig::from_preset(Preset::Full);
-        assert_eq!(full.manifest().len(), 20);
+        assert_eq!(full.manifest().len(), 19);
         assert!(full.is_enabled(Module::Janitors));
         assert!(full.is_enabled(Module::CarMode));
         assert!(full.search_enabled());
@@ -288,7 +287,7 @@ mod tests {
     fn omitted_modules_config_defaults_to_full_for_backward_compatibility() {
         let resolved = ModulesConfig::resolve(None, None, None, None, None, &[]).unwrap();
         assert_eq!(resolved.preset(), Preset::Full);
-        assert_eq!(resolved.manifest().len(), 20);
+        assert_eq!(resolved.manifest().len(), 19);
         assert!(resolved.search_enabled());
     }
 

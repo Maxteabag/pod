@@ -353,19 +353,6 @@ pub const CATALOG: &[FeatureEntry] = &[
     },
     FeatureEntry {
         descriptor: FeatureDescriptor {
-            module: Module::Podcasts,
-            package: packages::PODCASTS,
-            capabilities: events_only::CAPABILITIES,
-            event_kinds: &events_only::PODCASTS_EVENTS,
-            shared_parts: &[],
-            admin_command: None,
-            agent_tool: None,
-        },
-        shared: &[],
-        build: events_only::build_podcasts,
-    },
-    FeatureEntry {
-        descriptor: FeatureDescriptor {
             module: Module::Recordings,
             package: packages::RECORDINGS,
             capabilities: recordings::CAPABILITIES,

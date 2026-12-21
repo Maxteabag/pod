@@ -25,8 +25,6 @@ fn supported(key: &str) -> bool {
             | "coordination.visibility"
             | "diagnostics.capture.v1"
             | "personalities.enabled"
-            | "tool_explanations.detail_level"
-            | "tool_explanations.enabled"
             | "voice.agent_humanness"
             | "voice.humanness"
             // herald and speech settings
@@ -36,18 +34,12 @@ fn supported(key: &str) -> bool {
             | "speech.fallback"
             | "speech.local_voice"
             | "speech.provider"
-            // the sites and controls of the optional judgment service
+            // transcript junk filtering settings
             | "judgments.enabled"
-            | "judgments.errors"
-            | "judgments.explanations"
             | "judgments.junk"
-            | "judgments.labels"
             | "judgments.model"
-            | "judgments.naming"
             | "judgments.provider"
-            | "judgments.router"
             | "judgments.timeout_ms"
-            | "judgments.watch"
             // the router's addressing mode and the Oracle's two kept selections
             | "orchestrator.addressing_mode"
             | "oracle.contact_session"

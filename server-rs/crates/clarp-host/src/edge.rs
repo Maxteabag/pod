@@ -296,14 +296,6 @@ pub const FEATURES: &[(&str, u64)] = &[
     ("tts_google_id_guard", 70),
     // The clips of a reply, to play it again (`GET /clips/message`).
     ("message_audio_replay", 1),
-    // The use of a tool explained in plain words (`POST /tool-explanations`): by a template,
-    // by what was learned (`GET /tool-explanations/stats`), or by the model of the janitor
-    // that explains, each with its source and, asked for, its provenance; the owner's
-    // setting (`/tool-explanations/settings`), off here until the owner turns it on.
-    ("tool_explanations", 1),
-    ("tool_explanation_sources", 10),
-    ("tool_explanation_stats", 20),
-    ("tool_explanation_setting", 43),
     // How speech in is set from an app (`/transcription-providers`): the Host's language,
     // an agent's own language or set of up to three, an agent's own engines in the order
     // they are tried, Google's Chirp 3 among them; and the chat a recording is for, the one

@@ -203,7 +203,12 @@ impl Shelf {
     }
 
     /// The rows of `GET /managed-skills`.
-    fn status(&self, on: &[String], off: &[String]) -> Result<Vec<Value>, Malformed> {
+    fn status(
+        &self,
+        on: &[String],
+        off: &[String],
+        modules: &crate::modules::ModulesConfig,
+    ) -> Result<Vec<Value>, Malformed> {
         let roots = self.read_roots();
         let items = self.items()?;
         let on = rules::migrate_renamed_ids(on, &items)?;
@@ -217,8 +222,13 @@ impl Shelf {
                 .map(|root| (*root, self.link(*root, &skill)))
                 .collect();
             let requirements = rules::requirements(&item, &mut found)?;
-            let gated = rules::gated_by_requirements(&item, &skill, &on, &off, requirements.0);
-            let active = rules::active_with(&item, &skill, &on, &off, requirements.0);
+            let (active, gated) = match module_managed_enabled(&skill, modules) {
+                Some(module_on) => (module_on, false),
+                None => (
+                    rules::active_with(&item, &skill, &on, &off, requirements.0),
+                    rules::gated_by_requirements(&item, &skill, &on, &off, requirements.0),
+                ),
+            };
             let facts = Facts {
                 links,
                 enabled: active,
@@ -580,13 +590,24 @@ pub(crate) async fn status(app: &App) -> Result<Vec<Value>, ApiError> {
     let _one = app.skill_links.lock().await;
     let path = app.config.data_dir.join("install.json");
     let seed = app.config.skills_chosen_before.clone();
+    let modules = app.config.modules.clone();
     blocking(move || {
         let state = InstallState::load(&path, seed.as_deref()).map_err(disk_error)?;
         shelf
-            .status(&state.skills_on, &state.skills_off)
+            .status(&state.skills_on, &state.skills_off, &modules)
             .map_err(|Malformed| unavailable())
     })
     .await?
+}
+
+fn module_managed_enabled(
+    skill: &str,
+    modules: &crate::modules::ModulesConfig,
+) -> Option<bool> {
+    crate::features::CATALOG_DESCRIPTORS
+        .iter()
+        .find(|descriptor| descriptor.package.instructions.contains(&skill))
+        .map(|descriptor| modules.is_enabled(descriptor.module))
 }
 
 /// `POST /managed-skills`: a skill switched on or off, where this Host keeps the tools.
@@ -628,6 +649,7 @@ async fn changed(app: &App, shelf: Shelf, skill: String, enabled: bool) -> Resul
     let _one = app.skill_links.lock().await;
     let path = app.config.data_dir.join("install.json");
     let seed = app.config.skills_chosen_before.clone();
+    let modules = app.config.modules.clone();
     blocking(move || {
         let items = shelf.items().map_err(|Malformed| unavailable())?;
         let skill = rules::resolve_skill_id(&items, &skill).map_err(|Malformed| unavailable())?;
@@ -664,6 +686,15 @@ async fn changed(app: &App, shelf: Shelf, skill: String, enabled: bool) -> Resul
         state.skills =
             rules::enrolled_with(&state.skills_on, &state.skills_off, &items, &mut found)
                 .map_err(|Malformed| unavailable())?;
+        for descriptor in &crate::features::CATALOG_DESCRIPTORS {
+            for &managed_skill in descriptor.package.instructions {
+                state.skills.retain(|name| name != managed_skill);
+                if modules.is_enabled(descriptor.module) && shelf.has_source(managed_skill) {
+                    state.skills.push(managed_skill.to_owned());
+                }
+            }
+        }
+        state.skills.sort_unstable();
         let undo = shelf.apply(&skill, &acts).map_err(disk_error)?;
         let unflushed = shelf.flush_folders(&written);
         let (after, unlisted) = shelf.linked_releases(&written);

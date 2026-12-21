@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::rollout::{
     claude_marker, completed_at, keyed, name_of, named, newest_record, taken,
 };
-use super::rows::{POOL_NOT_KNOWN, POOL_TAKES_IT, Verdicts, judge};
+use super::rows::judge;
 use super::*;
 
 fn hex(bytes: &[u8]) -> String {
@@ -259,46 +259,6 @@ fn a_warning_is_told_through_the_seats_only_where_the_pool_is_near_its_end() {
     set(old.clone());
     assert!(desk.pooled(CLAUDE, warning, at + 2 * 3_600_000).is_none());
     assert!(desk.release(CLAUDE, &old, at + 2 * 3_600_000).is_none());
-}
-
-#[test]
-fn the_keeper_judges_only_the_tools_with_a_pool_by_it() {
-    use clarp_kernel::quota_near::Failover;
-    let verdict = |near, used_up| Verdicts { near, used_up };
-    let one = |tool: &str, near, used_up| -> BTreeMap<String, Vec<Verdicts>> {
-        [(tool.to_string(), vec![verdict(near, used_up)])].into()
-    };
-    // A tool the Host keeps no pool of: told, runs low or spent.
-    for spent in [false, true] {
-        let any = one(CLAUDE, Failover::Spare, Failover::Spare);
-        assert_eq!(pool_cancels(&any, "agy", spent), None);
-    }
-    // Not known: a warning is not given; a spent window is.
-    let unknown = one(CLAUDE, Failover::Unknown, Failover::Unknown);
-    assert_eq!(pool_cancels(&unknown, CLAUDE, false), Some(POOL_NOT_KNOWN));
-    assert_eq!(pool_cancels(&unknown, CLAUDE, true), None);
-    // Another seat would take the turn: neither.
-    let spare = one(CODEX, Failover::Spare, Failover::Spare);
-    assert_eq!(pool_cancels(&spare, CODEX, false), Some(POOL_TAKES_IT));
-    assert_eq!(pool_cancels(&spare, CODEX, true), Some(POOL_TAKES_IT));
-    // No seat would: both are told.
-    let none = one(CODEX, Failover::None, Failover::None);
-    assert_eq!(pool_cancels(&none, CODEX, false), None);
-    assert_eq!(pool_cancels(&none, CODEX, true), None);
-    // Each agent's model: told where the turn of any one of them would find no seat; where
-    // one would move and another's cannot be told, what is known is that it is not known.
-    let both = |first, second| -> BTreeMap<String, Vec<Verdicts>> {
-        let all = vec![verdict(first, first), verdict(second, second)];
-        [(CLAUDE.to_string(), all)].into()
-    };
-    let one_left = both(Failover::Spare, Failover::None);
-    assert_eq!(pool_cancels(&one_left, CLAUDE, false), None);
-    let mixed = both(Failover::Spare, Failover::Unknown);
-    assert_eq!(pool_cancels(&mixed, CLAUDE, false), Some(POOL_NOT_KNOWN));
-    assert_eq!(
-        pool_cancels(&both(Failover::Spare, Failover::Spare), CLAUDE, false),
-        Some(POOL_TAKES_IT)
-    );
 }
 
 #[test]

@@ -1677,3 +1677,65 @@ fn pod_rebrand_prunes_obsolete_clarp_release_links_migrates_prefs_and_preserves_
     assert!(std::fs::symlink_metadata(claude.join("pod-goal")).is_err());
     host.kill();
 }
+
+#[test]
+fn module_managed_optional_skills_report_enabled_and_healthy() {
+    let place = Place::new("module-skills-healthy");
+    let root = &place.root;
+    let home = root.join("home");
+    let tree = root.join("share/releases/r1/skills");
+    let module_skills = [
+        "pod-widgets",
+        "pod-oracle-contact",
+        "pod-goal",
+        "pod-transcription",
+        "pod-transcription-model-installation",
+        "pod-voice-adapters",
+    ];
+    let manifest_skills: Vec<Value> = module_skills
+        .iter()
+        .map(|id| {
+            json!({
+                "id": id,
+                "pack": "optional",
+                "default_enabled": false,
+                "description": id,
+            })
+        })
+        .collect();
+    std::fs::create_dir_all(&tree).unwrap();
+    std::fs::write(
+        tree.join("manifest.json"),
+        json!({ "version": 1, "skills": manifest_skills }).to_string(),
+    )
+    .unwrap();
+    for id in module_skills {
+        skill(&tree, id);
+    }
+
+    let args = ["--skills", tree.to_str().unwrap(), "--accounts", "select"];
+    let world = [("HOME", home.to_str().unwrap())];
+    let without = [
+        "CODEX_HOME",
+        "CLARP_CLAUDE_SKILLS",
+        "CLARP_CODEX_SKILLS",
+        "CLARP_AGY_SKILLS",
+        "POD_CLAUDE_SKILLS",
+        "POD_CODEX_SKILLS",
+        "POD_AGY_SKILLS",
+    ];
+    let host = place.start_without("fixture", &args, &world, &without);
+    wait_for("module skills reconciled", || reconciled(&host) > 0);
+
+    let listed = host.get("/managed-skills");
+    let rows = listed["skills"].as_array().unwrap();
+    for id in module_skills {
+        let row = rows.iter().find(|r| r["id"] == id).unwrap();
+        assert_eq!(row["enabled"], true, "{id} should be enabled by its module");
+        assert_eq!(
+            row["health"], "healthy",
+            "{id} with healthy symlinks must not report modified: {row}"
+        );
+    }
+    host.kill();
+}

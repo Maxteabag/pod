@@ -78,41 +78,6 @@ pub(crate) async fn create(
     made(app, data, false, render_spec::Access::default(), turn, true).await
 }
 
-/// Internal publication to the claimed checker. Public artifact POSTs cannot select a Janitor.
-pub(crate) async fn label_document(member: &Member, row: &Value) -> Result<(), ApiError> {
-    let row = row
-        .as_object()
-        .ok_or_else(|| refused(StatusCode::BAD_REQUEST, "invalid label document"))?;
-    let id = said(row, "artifact_id", "");
-    if member.agent.view().books.artifacts.get(&id).is_some() {
-        return Ok(());
-    }
-    let new = New {
-        kind: "document".into(),
-        status: "completed".into(),
-        title: said(row, "title", ""),
-        summary: said(row, "summary", ""),
-        reference_id: said(row, "reference_id", ""),
-        payload: row.get("payload").cloned(),
-        artifact_id: id,
-        expected_version: None,
-        validate_only: false,
-        // The Host's own: published in no turn.
-        library_id: None,
-        source_trace_id: String::new(),
-    };
-    ask_agent(
-        member,
-        Want::Create {
-            new,
-            taken_elsewhere: false,
-            live_elsewhere: false,
-        },
-    )
-    .await?;
-    Ok(())
-}
-
 /// Makes an artifact, or only checks a render spec when `validate_only` says so; the row as
 /// this client is shown it.
 pub(in crate::library) async fn made(

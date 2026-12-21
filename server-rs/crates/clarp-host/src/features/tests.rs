@@ -70,7 +70,7 @@ const PROBE_CATALOG: &[FeatureEntry] = &[FeatureEntry {
 }];
 
 /// Every optional module in `Module::ALL` (every module outside `Module::STANDARD`).
-const OPTIONAL: [Module; 15] = [
+const OPTIONAL: [Module; 14] = [
     Module::Calls,
     Module::CarMode,
     Module::Dashboards,
@@ -80,7 +80,6 @@ const OPTIONAL: [Module; 15] = [
     Module::Janitors,
     Module::Meetings,
     Module::Oracle,
-    Module::Podcasts,
     Module::Recordings,
     Module::Stories,
     Module::Voice,
@@ -312,17 +311,6 @@ fn every_event_a_feature_declares_is_owned_by_it_whether_or_not_it_is_registered
         (json!({"type": "meetings-changed"}), Module::Meetings),
         (json!({"type": "meeting_ended"}), Module::Meetings),
         (json!({"type": "recording.created"}), Module::Recordings),
-        (json!({"type": "podcast-started"}), Module::Podcasts),
-        (json!({"type": "podcasts-changed"}), Module::Podcasts),
-        (json!({"type": "podcast_ready"}), Module::Podcasts),
-        (
-            json!({"type": "artifact-updated", "artifact_type": "podcast"}),
-            Module::Podcasts,
-        ),
-        (
-            json!({"type": "artifact-updated", "kind": "podcast"}),
-            Module::Podcasts,
-        ),
         (json!({"type": "car-mode-on"}), Module::CarMode),
         (json!({"type": "car_mode-off"}), Module::CarMode),
         (json!({"type": "car_mode_on"}), Module::CarMode),
@@ -424,20 +412,16 @@ fn a_shared_part_is_prepared_once_for_every_feature_that_declares_it() {
 fn disabled_events_only_features_are_never_registered_and_still_classify_events() {
     let config = config_with(
         "no-events-only",
-        without(&["podcasts", "car_mode", "watch", "flic"]),
+        without(&["car_mode", "watch", "flic"]),
     );
     let registry = compose(&config);
-    for key in ["podcasts", "car_mode", "watch", "flic"] {
+    for key in ["car_mode", "watch", "flic"] {
         assert!(!registry.has(key), "{key}");
         assert!(!registry.manifest().contains(&key.to_string()), "{key}");
     }
-    assert_eq!(registry.features().count(), OPTIONAL.len() - 4);
+    assert_eq!(registry.features().count(), OPTIONAL.len() - 3);
     assert_eq!(registry.manifest(), config.modules.manifest());
     // Their events remain classified so `/events` filters them out while they are off.
-    assert_eq!(
-        crate::hub::event_module(&json!({"type": "podcast-ready"})),
-        Some(Module::Podcasts)
-    );
     assert_eq!(
         crate::hub::event_module(&json!({"type": "car_mode_on"})),
         Some(Module::CarMode)

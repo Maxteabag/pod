@@ -43,13 +43,21 @@ fn judgments_settings_and_openai_decision_model_dispatch() {
     assert_eq!(aliased["settings"]["provider"], "typesafe");
     assert_eq!(aliased["settings"]["credential_present"], false);
 
+    let (labels_status, labels_err) = host.ask(
+        "POST",
+        "/judgments/settings",
+        Some(&json!({"sites": { "labels": true }})),
+    );
+    assert_eq!(labels_status, 400);
+    assert_eq!(labels_err["error"], "unknown judgment site: labels");
+
     let updated = host.post(
         "/judgments/settings",
         json!({
             "enabled": true,
             "provider": "openai",
             "model": "gpt-4o-mini",
-            "sites": { "junk": true, "labels": true }
+            "sites": { "junk": true }
         }),
     );
     assert_eq!(updated["ok"], true);
