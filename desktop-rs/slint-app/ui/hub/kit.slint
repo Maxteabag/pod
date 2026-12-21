@@ -77,6 +77,7 @@ export component Meter inherits Rectangle {
     background: Palette.text.with-alpha(0.09);
     border-radius: self.height / 2;
     Rectangle {
+        x: 0px;
         width: parent.width * Math.clamp(root.fraction, 0, 1);
         height: parent.height;
         background: @linear-gradient(90deg, Palette.accent, Palette.link);

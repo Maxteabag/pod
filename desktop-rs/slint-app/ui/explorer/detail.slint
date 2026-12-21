@@ -12,7 +12,7 @@ export component ExplorerDetail inherits Glass {
             spacing: Grid.u4;
             Action { label: @tr("Reference in chat"); verb: "reference"; chosen: true; }
             if Hub.readable: Action { label: @tr("Save as…"); verb: "save"; }
-            if Hub.readable: Action { label: @tr("Save and reveal"); verb: "open"; }
+            if Hub.readable: Action { label: @tr("Save and open"); verb: "open"; }
             Rectangle { horizontal-stretch: 1; }
         }
         if Hub.preview.width > 0: Image { source: Hub.preview; height: Grid.u140; image-fit: contain; }
