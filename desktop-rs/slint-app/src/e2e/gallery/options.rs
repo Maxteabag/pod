@@ -129,6 +129,7 @@ fn inspect(w: &AppWindow) -> bool {
 
 pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push(("full effort catalog", Box::new(|app,_,_| {
+        // i18n: Model picker, use the provider default
         let same_name = clarp_core::tr!("model" => "Default");
         let catalog = json!({"providers":{"claude":{"label":"Claude","models":[
             {"id":"luna","label":same_name},{"id":"atlas","label":"Atlas","supported_efforts":LEVELS}
@@ -159,6 +160,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             else {
                 return false;
             };
+            // i18n: Composer model picker, high reasoning effort option
             let high = clarp_core::tr!("High");
             let label = pill.accessible_label().unwrap_or_default();
             let pane = view();
@@ -181,6 +183,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             }
             let bridge = w.global::<MentionBridge>();
             let labels = bridge.get_model_labels();
+            // i18n: Model picker, use the provider default
             let default = clarp_core::tr!("model" => "Default");
             let qualified = format!("{default} (Claude)");
             check(

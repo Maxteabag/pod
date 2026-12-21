@@ -50,6 +50,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         quick_summon::OVERLAY,
         |window| {
             let bridge = window.global::<QuickSummonBridge>();
+            // i18n: Quick summon, prompt placeholder
             let hint = clarp_core::tr!("Ask an agent anything…");
             let area = summon_text(window, &hint);
             check(
@@ -78,6 +79,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         quick_summon::OVERLAY,
         |window| {
             let bridge = window.global::<QuickSummonBridge>();
+            // i18n: Quick summon, attachment chip while capturing a window
             let pending = clarp_core::tr!("Capturing…");
             check(
                 bridge.get_capturing_screenshot()
@@ -105,6 +107,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         "overlays-00-required",
         quick_summon::OVERLAY,
         |window| {
+            // i18n: Quick summon, inline hint for an empty submission
             let warning = clarp_core::tr!("Type a prompt or attach a screenshot");
             check(
                 window.global::<QuickSummonBridge>().get_prompt_required()
@@ -135,14 +138,20 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             let bridge = window.global::<QuickSummonBridge>();
             check(
                 !bridge.get_prompt_required()
+                    // i18n: Quick summon, inline hint for an empty submission
                     && labelled(&clarp_core::tr!("Type a prompt or attach a screenshot")).is_none(),
                 "editing the draft clears the empty hint",
             );
             for label in [
+                // i18n: Quick summon, accessible name of the floating panel
                 clarp_core::tr!("Quick summon"),
+                // i18n: Quick summon, accessible name of the prompt field
                 clarp_core::tr!("Quick summon prompt"),
+                // i18n: Quick summon, checkbox to open the chat after sending
                 clarp_core::tr!("Open in main window"),
+                // i18n: Quick summon, button to attach an image of the active window
                 clarp_core::tr!("Attach active window screenshot"),
+                // i18n: Quick summon, checkbox to include the active window title
                 clarp_core::tr!("Include active window context"),
             ] {
                 check(in_window(window, labelled(&label)), &format!("summon control {label:?}"));
@@ -179,6 +188,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         "edit with a simulated capture error",
         Box::new(|_, window, _| {
             let bridge = window.global::<QuickSummonBridge>();
+            // i18n: Quick summon, error when the active window could not be captured
             bridge.set_status_note(clarp_core::tr!("Could not capture window screenshot").into());
             headless::type_text("!");
             true
@@ -190,6 +200,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         quick_summon::OVERLAY,
         |window| {
             let bridge = window.global::<QuickSummonBridge>();
+            // i18n: Quick summon, error when the active window could not be captured
             let warning = clarp_core::tr!("Could not capture window screenshot");
             check(
                 bridge.get_prompt().as_str().strip_suffix('!') == Some(PROMPT)
@@ -206,6 +217,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             let bridge = window.global::<QuickSummonBridge>();
             headless::press(slint::platform::Key::Backspace);
             bridge.set_status_note("".into());
+            // i18n: Quick summon, attached screenshot with width and height in pixels
             bridge.set_screenshot_label(clarp_core::tr!("Window screenshot · {}×{}", 1920, 1080).into());
             bridge.set_has_screenshot(true);
             true
@@ -216,7 +228,9 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         "overlays-01-window",
         quick_summon::OVERLAY,
         |window| {
+            // i18n: Quick summon, attached screenshot with width and height in pixels
             let name = clarp_core::tr!("Window screenshot · {}×{}", 1920, 1080);
+            // i18n: Quick summon, button to discard the attached image
             let remove = clarp_core::tr!("Remove screenshot");
             let button = labelled(&remove);
             let label = summon_text(window, &name);
@@ -301,9 +315,11 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             check(
                 bridge.get_target_is_new()
                     && bridge.get_prompt() == PROMPT
+                    // i18n: Quick summon, choose a new backend when a saved one has been retired
                     && reason.as_str() == clarp_core::tr!("Choose a backend in New Session")
                     && reason == window.get_error()
                     && in_window(window, summon_text(window, &reason))
+                    // i18n: Accessibility label of the app error notification
                     && labelled(&clarp_core::tr!("Error banner")).is_none()
                     && posts("/agents").is_empty(),
                 &format!("a refused quick chat keeps the draft and shows one reason {reason:?}"),
@@ -350,6 +366,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             }
             check(
                 !window.get_error().is_empty()
+                    // i18n: Accessibility label of the app error notification
                     && labelled(&clarp_core::tr!("Error banner")).is_some(),
                 "the outstanding startup warning returns after dismissal",
             );
@@ -451,6 +468,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 &format!("story badge {badge:?}"),
             );
             check(
+                // i18n: Story viewer, button to pause playback
                 in_window(window, labelled(&clarp_core::tr!("Pause story"))),
                 "the playing story exposes its pause control",
             );
@@ -480,6 +498,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         stories_view::OVERLAY,
         |window| {
             let story = window.global::<StoryViewerBridge>();
+            // i18n: Story viewer, status while media downloads
             let status = labelled(&clarp_core::tr!("Loading media…"));
             let caption = labelled(story.get_caption().as_str());
             check(
@@ -521,9 +540,11 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 story.get_paused() && !story.get_reply_text().is_empty(),
                 "paused with an unsent reply",
             );
+            // i18n: Story viewer, buttons to resume playback or close the viewer
             for label in [clarp_core::tr!("Resume story"), clarp_core::tr!("Close stories")] {
                 check(in_window(window, labelled(&label)), &format!("story control {label:?}"));
             }
+            // i18n: Story viewer, button to start video playback
             let play = labelled(&clarp_core::tr!("Play video"));
             let title = labelled(story.get_title().as_str());
             let caption = labelled(story.get_caption().as_str());
