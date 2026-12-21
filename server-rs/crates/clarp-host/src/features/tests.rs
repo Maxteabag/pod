@@ -9,8 +9,7 @@ use crate::modules::{ModulesConfig, Preset};
 
 /// A Host's configuration over its own folder, with `modules`.
 fn config_with(name: &str, modules: ModulesConfig) -> Config {
-    let dir =
-        std::env::temp_dir().join(format!("clarp-features-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("clarp-features-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let at = dir.to_str().unwrap();
@@ -112,7 +111,10 @@ fn every_catalog_entry_builds_the_feature_it_describes() {
             entry.descriptor.id()
         );
     }
-    let mut modules: Vec<Module> = CATALOG.iter().map(|entry| entry.descriptor.module).collect();
+    let mut modules: Vec<Module> = CATALOG
+        .iter()
+        .map(|entry| entry.descriptor.module)
+        .collect();
     modules.sort();
     assert_eq!(modules, OPTIONAL, "one catalog entry per optional module");
     let expected_optional: Vec<Module> = Module::ALL
@@ -134,7 +136,12 @@ fn full_profile_registers_every_optional_feature_and_publishes_the_same_manifest
     }
     assert_eq!(registry.features().count(), OPTIONAL.len());
     assert_eq!(registry.manifest_entries().len(), OPTIONAL.len());
-    assert!(registry.manifest_entries().iter().all(|entry| entry.enabled));
+    assert!(
+        registry
+            .manifest_entries()
+            .iter()
+            .all(|entry| entry.enabled)
+    );
     assert_eq!(registry.manifest(), config.modules.manifest());
     assert!(registry.admin_command("intention").is_some());
     assert!(registry.agent_tool("pod-story").is_some());
@@ -148,9 +155,7 @@ fn full_profile_registers_every_optional_feature_and_publishes_the_same_manifest
     );
     assert!(registry.shares(speech::SPEECH_KEY));
     assert!(registry.shares(speech::GENERATION_KEY));
-    for capability in oracle::CAPABILITIES.iter()
-        .chain(janitors::CAPABILITIES)
-    {
+    for capability in oracle::CAPABILITIES.iter().chain(janitors::CAPABILITIES) {
         assert!(registry.advertises(capability), "{capability}");
     }
 }
@@ -271,7 +276,10 @@ fn a_feature_that_cannot_build_stops_the_composition() {
         tables: &tables,
     };
     let refused = HostFeatureRegistry::compose_from(REFUSING, &build);
-    assert_eq!(refused.err().as_deref(), Some("stories could not be opened"));
+    assert_eq!(
+        refused.err().as_deref(),
+        Some("stories could not be opened")
+    );
 }
 
 #[test]
@@ -652,7 +660,10 @@ fn feature_catalog_full_parity_and_isolation() {
     let _ = std::fs::remove_dir_all(&full_cfg.data_dir);
 
     // minimal (all optional off)
-    let min_cfg = config_with("parity-minimal", ModulesConfig::from_preset(Preset::Minimal));
+    let min_cfg = config_with(
+        "parity-minimal",
+        ModulesConfig::from_preset(Preset::Minimal),
+    );
     let min_reg = HostFeatureRegistry::compose(&FeatureBuild {
         config: &min_cfg,
         tables: &tables,

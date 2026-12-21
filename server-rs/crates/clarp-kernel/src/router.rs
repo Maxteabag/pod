@@ -32,8 +32,8 @@ pub const CLARIFY_CONFIDENCE: f64 = 0.45;
 const SURE_IT_IS_NOISE: f64 = 0.85;
 /// The provider, model, effort, time and voice of a router nobody has set.
 pub const DEFAULT_PROVIDER: &str = "openai";
-pub const DEFAULT_MODEL: &str = "gpt-5.4-mini";
-pub const DEFAULT_EFFORT: &str = "low";
+pub const DEFAULT_MODEL: &str = "";
+pub const DEFAULT_EFFORT: &str = "";
 pub const DEFAULT_TIMEOUT_MS: i64 = 30_000;
 pub const DEFAULT_VOICE: &str = "79f8b5fb-2cc8-479a-80df-29f7a7cf1a3e";
 /// Maximum time spent collecting transcript evidence before asking a model.

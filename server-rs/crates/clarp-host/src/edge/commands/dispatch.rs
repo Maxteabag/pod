@@ -670,7 +670,12 @@ pub(in crate::edge) async fn select(
     let selected = match data.get("read") {
         None | Some(Value::Bool(true)) => app.fleet.select(session.to_owned()).await?,
         Some(Value::Bool(false)) => app.fleet.open(session.to_owned()).await?,
-        Some(_) => return Err(ApiError::new(StatusCode::BAD_REQUEST, "read must be boolean")),
+        Some(_) => {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "read must be boolean",
+            ));
+        }
     };
     match selected {
         Some(record) => {

@@ -223,18 +223,15 @@ pub(in crate::heard) async fn set_providers_map(
             heard::is_cloud(engine),
         )
     };
-    let engine = clarp_heard::validate_engine_choice(
-        data.get("engine").and_then(Value::as_str),
-        unknown,
-    )
-    .map_err(|why| bad(&why))?;
+    let engine =
+        clarp_heard::validate_engine_choice(data.get("engine").and_then(Value::as_str), unknown)
+            .map_err(|why| bad(&why))?;
     if let Some(engine) = &engine {
         settings.push((ENGINE_KEY.to_string(), engine.clone()));
     }
-    let strategy = clarp_heard::validate_turn_taking(
-        data.get("turn_taking").and_then(Value::as_str),
-    )
-    .map_err(|why| bad(&why))?;
+    let strategy =
+        clarp_heard::validate_turn_taking(data.get("turn_taking").and_then(Value::as_str))
+            .map_err(|why| bad(&why))?;
     if let Some(value) = clarp_heard::validate_retain_audio(named("retain_audio")).map_err(bad)? {
         settings.push((clarp_heard::RETAIN_AUDIO_KEY.into(), value.to_string()));
     }
@@ -243,15 +240,13 @@ pub(in crate::heard) async fn set_providers_map(
     {
         settings.push((LIVE_STREAMING_KEY.into(), value.to_string()));
     }
-    if let Some(model) =
-        clarp_heard::validate_long_form_model(named("long_form_model"), unknown)
-            .map_err(|why| bad(&why))?
+    if let Some(model) = clarp_heard::validate_long_form_model(named("long_form_model"), unknown)
+        .map_err(|why| bad(&why))?
     {
         settings.push((LONG_FORM_MODEL_KEY.to_string(), model));
     }
     if let Some(seconds) =
-        clarp_heard::validate_long_form_threshold(named("long_form_threshold_sec"))
-            .map_err(bad)?
+        clarp_heard::validate_long_form_threshold(named("long_form_threshold_sec")).map_err(bad)?
     {
         settings.push((LONG_FORM_THRESHOLD_KEY.to_string(), seconds.to_string()));
     }
@@ -316,4 +311,3 @@ pub(in crate::heard) async fn set_providers_map(
     told["ok"] = json!(true);
     Ok(told)
 }
-

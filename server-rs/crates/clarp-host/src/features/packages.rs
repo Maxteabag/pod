@@ -86,7 +86,7 @@ pub(super) const INTENTIONS: Package = Package {
         JanitorSpec {
             id: "capture",
             name: "Intention capture",
-            description: "Capture requests, merge steering, and verify completion from committed chat messages.",
+            description: "Run the Intentions Janitor agent on committed chat activity to capture requests, merge follow-ups, and verify completion.",
             scope: "chat",
             hook: Hook::OnMessageOrTurnSettled,
             debounce_seconds: 4,
@@ -112,8 +112,8 @@ pub(super) const INTENTIONS: Package = Package {
         JanitorSpec {
             id: "hygiene",
             name: "Intentions and Q&A hygiene",
-            description: "Review changed chats for missed answers, delivered work, unclear titles and duplicates.",
-            scope: "chat",
+            description: "Run the Intentions Janitor agent to investigate open items with full chat history, git/files, and status-fork.",
+            scope: "fleet",
             hook: Hook::Interval,
             debounce_seconds: 0,
             interval_seconds: 1800,
@@ -162,7 +162,11 @@ pub(super) const ORACLE: Package = package(
     &["pod-oracle-contact"],
 );
 pub(super) const RECORDINGS: Package = package(
-    &[surface("library", "Recordings", "Record audio, sync automatically to the Host, play and search recordings, and give agents access to audio files with pod-recordings.")],
+    &[surface(
+        "library",
+        "Recordings",
+        "Record audio, sync automatically to the Host, play and search recordings, and give agents access to audio files with pod-recordings.",
+    )],
     &["pod-recordings"],
 );
 pub(super) const STORIES: Package = Package {
@@ -216,9 +220,21 @@ pub(super) const WATCH: Package = package(
 
 pub(super) const WIDGETS: Package = package(
     &[
-        surface("ios_home_screen", "iOS Home Screen Widget", "Place a native widget on the Home Screen."),
-        surface("chat", "In-Chat Preview", "Open and interact with a widget in a conversation."),
-        surface("settings", "Widgets Manager", "Browse and manage published widgets."),
+        surface(
+            "ios_home_screen",
+            "iOS Home Screen Widget",
+            "Place a native widget on the Home Screen.",
+        ),
+        surface(
+            "chat",
+            "In-Chat Preview",
+            "Open and interact with a widget in a conversation.",
+        ),
+        surface(
+            "settings",
+            "Widgets Manager",
+            "Browse and manage published widgets.",
+        ),
     ],
     &["pod-widgets"],
 );

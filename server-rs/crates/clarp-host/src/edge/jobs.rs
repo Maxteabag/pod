@@ -91,7 +91,13 @@ async fn background_jobs(
                         && now >= entry.cached_at_ms
                         && now - entry.cached_at_ms < entry.ttl_ms
                 })
-                .map(|entry| (Arc::clone(&entry.etag), entry.exact_digest, entry.body.clone()))
+                .map(|entry| {
+                    (
+                        Arc::clone(&entry.etag),
+                        entry.exact_digest,
+                        entry.body.clone(),
+                    )
+                })
         };
         if let Some((etag, exact_digest, body)) = hit {
             if if_none_match_hits(&headers, &etag) {

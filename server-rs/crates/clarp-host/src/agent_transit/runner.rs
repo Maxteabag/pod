@@ -35,7 +35,13 @@ pub(super) fn plain_reason(stage: &str, backend: &str, shown: &str) -> String {
     clarp_transit::plain_reason(stage, backend, shown)
 }
 
-pub(super) async fn fail(app: &App, member: &crate::fleet::Member, goal: &Goal, stage: &str, why: String) {
+pub(super) async fn fail(
+    app: &App,
+    member: &crate::fleet::Member,
+    goal: &Goal,
+    stage: &str,
+    why: String,
+) {
     eprintln!(
         "clarp-host: moving agent {} to {} failed at {stage}: {why}",
         member.record.session, goal.backend
@@ -59,7 +65,12 @@ pub(super) async fn fail(app: &App, member: &crate::fleet::Member, goal: &Goal, 
 }
 
 /// Carries out a change that began: to `done`, or to `failed` with nothing changed.
-pub(super) async fn run(app: &App, member: &crate::fleet::Member, before: &AgentRecord, goal: Goal) {
+pub(super) async fn run(
+    app: &App,
+    member: &crate::fleet::Member,
+    before: &AgentRecord,
+    goal: Goal,
+) {
     // The same tool: only the model or the effort changes.
     if goal.backend == before.backend {
         let mut tune = Fields::new();
@@ -85,8 +96,8 @@ pub(super) async fn run(app: &App, member: &crate::fleet::Member, before: &Agent
         Ok(carried) => carried,
         Err((stage, why)) => return fail(app, member, &goal, stage, why).await,
     };
-    let counts = serde_json::to_value(clarp_transit::CarriedWire::from(&carried))
-        .unwrap_or_else(|_| {
+    let counts =
+        serde_json::to_value(clarp_transit::CarriedWire::from(&carried)).unwrap_or_else(|_| {
             json!({
                 "turns": carried.carried,
                 "user": carried.user,
@@ -228,7 +239,7 @@ const MODEL_WITHIN: Duration = Duration::from_secs(180);
 /// How much of the older part of the conversation another model is given to summarize.
 const MODEL_READS: usize = 300_000;
 /// Summary calls run outside the mailbox so they cannot delay its first turn by joining it.
-const SUMMARIZERS: [(&str, &str); 2] = [("codex", ""), ("claude", "haiku")];
+const SUMMARIZERS: [(&str, &str); 2] = [("codex", ""), ("claude", "")];
 
 async fn summarized(
     app: &App,
@@ -307,4 +318,3 @@ pub(crate) async fn summarize_for_session_compaction(
     let markdown = format_summary_markdown(&summary);
     (!markdown.trim().is_empty()).then_some(markdown)
 }
-

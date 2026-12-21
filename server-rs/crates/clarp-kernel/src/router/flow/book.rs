@@ -353,7 +353,14 @@ impl Book {
 
     /// Keeps what the router gave an agent. `once`: only if nothing is kept for the agent
     /// under this trace yet.
-    pub(super) fn gave(&mut self, session: &str, text: &str, trace_id: &str, once: bool, around: &Around<'_>) {
+    pub(super) fn gave(
+        &mut self,
+        session: &str,
+        text: &str,
+        trace_id: &str,
+        once: bool,
+        around: &Around<'_>,
+    ) {
         let text = python::strip(text);
         let Some(agent) = lookup(around.agents, session).filter(|_| !text.is_empty()) else {
             return;
@@ -695,7 +702,12 @@ impl Book {
     /// The held message a decision names, taken to be given: once, while it is held and
     /// its time is not up, and only in the session it was held in (one held while speaking
     /// to another agent is not released from here; its time runs out).
-    pub(super) fn claim(&mut self, pending_id: &str, requested: &str, now_ms: i64) -> Option<Pending> {
+    pub(super) fn claim(
+        &mut self,
+        pending_id: &str,
+        requested: &str,
+        now_ms: i64,
+    ) -> Option<Pending> {
         let waiting = |held: &&mut Pending| {
             held.pending_id == pending_id
                 && held.status == "pending"
@@ -706,5 +718,4 @@ impl Book {
         held.status = "sent".to_string();
         Some(held.clone())
     }
-
 }

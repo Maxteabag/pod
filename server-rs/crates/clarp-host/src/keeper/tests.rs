@@ -1,7 +1,7 @@
-use clarp_goals_domain::keeper::{RECEIPTS_MAX_AGE_MS, RECEIPTS_MAX_TOTAL};
 use super::run_loop::next_sleep;
 use super::world::keeper_event;
 use super::*;
+use clarp_goals_domain::keeper::{RECEIPTS_MAX_AGE_MS, RECEIPTS_MAX_TOTAL};
 
 #[test]
 fn the_keeper_uses_the_recorded_owner_local_event_id() {

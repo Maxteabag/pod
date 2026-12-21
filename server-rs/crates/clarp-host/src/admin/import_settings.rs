@@ -34,9 +34,8 @@ fn supported(key: &str) -> bool {
             | "speech.fallback"
             | "speech.local_voice"
             | "speech.provider"
-            // transcript junk filtering settings
+            // judgment model settings
             | "judgments.enabled"
-            | "judgments.junk"
             | "judgments.model"
             | "judgments.provider"
             | "judgments.timeout_ms"

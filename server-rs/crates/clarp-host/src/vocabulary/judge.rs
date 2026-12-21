@@ -2,15 +2,14 @@
 //! Delegates provider resolution, circuit breaking, request/response framing, and settings
 //! validation to [`clarp_vocabulary::judge`] while keeping only HTTP transport here.
 use crate::edge::App;
-use clarp_vocabulary::judge::{
-    self as domain, JUNK_SYSTEM_PROMPT, ProviderAvailability, SITES, SettingsSnapshot,
-};
+use clarp_vocabulary::judge::{self as domain, ProviderAvailability, SITES, SettingsSnapshot};
 use serde_json::{Value, json};
+#[cfg(test)]
 use std::time::Duration;
 
-pub(crate) use clarp_vocabulary::judge::{Judge, Provider, Resolved};
+pub(crate) use clarp_vocabulary::judge::{Judge, Resolved};
 #[cfg(test)]
-pub(crate) use clarp_vocabulary::judge::{normalize_provider, parse_json_text, parse_junk_probability};
+pub(crate) use clarp_vocabulary::judge::{Provider, normalize_provider, parse_json_text};
 
 fn budget(dir: &crate::fleet::Directory) -> u64 {
     domain::parse_timeout_setting(dir.setting("judgments.timeout_ms"))
@@ -36,25 +35,7 @@ pub(crate) fn resolve(app: &App) -> Option<Resolved> {
     domain::resolve_provider(configured, &model_override, |name| app.ears.key(name))
 }
 
-fn provider_endpoint(app: &App, provider: Provider, model: &str) -> String {
-    domain::provider_endpoint(&app.config.judge_endpoint, provider, model)
-}
-
-pub(crate) async fn post(
-    url: String,
-    key: String,
-    state: Value,
-    timeout: u64,
-) -> Result<Value, bool> {
-    post_headers(
-        url,
-        vec![("Authorization".into(), format!("Bearer {key}"))],
-        state,
-        timeout,
-    )
-    .await
-}
-
+#[cfg(test)]
 async fn post_headers(
     url: String,
     headers: Vec<(String, String)>,
@@ -83,6 +64,7 @@ async fn post_headers(
     .unwrap_or(Err(false))
 }
 
+#[cfg(test)]
 async fn call_chat_json(
     url: String,
     provider: Provider,
@@ -96,60 +78,6 @@ async fn call_chat_json(
         .ok_or(false)?;
     let raw = post_headers(url, spec.headers, spec.body, timeout).await?;
     domain::parse_chat_response(provider, &raw).ok_or(false)
-}
-
-pub async fn kept(app: &App, text: String) -> String {
-    let directory = app.fleet.directory();
-    let enabled = |k: &str| directory.setting(k) == Some("true");
-    let judge = &app.ears.judge;
-    let fallback = || clarp_kernel::heard::kept(&text);
-    if !enabled("judgments.enabled") || !enabled("judgments.junk") || judge.remaining() > 0.0 {
-        return fallback();
-    }
-    let Some(resolved) = resolve(app) else {
-        return fallback();
-    };
-    let timeout = budget(&directory);
-    let url = provider_endpoint(app, resolved.provider, &resolved.model);
-    let verdict = match resolved.provider {
-        Provider::TypeSafe => {
-            let state = json!({
-                "model": resolved.model,
-                "state": {"transcript": text},
-                "questions": {"junk": *clarp_kernel::vocabulary::JUNK_QUESTION}
-            });
-            post(url, resolved.key, state, timeout)
-                .await
-                .and_then(|answer| domain::parse_junk_probability(&answer).ok_or(false))
-        }
-        other => {
-            let payload = json!({
-                "state": {"transcript": text},
-                "question": *clarp_kernel::vocabulary::JUNK_QUESTION
-            });
-            call_chat_json(
-                url,
-                other,
-                resolved.key,
-                resolved.model,
-                JUNK_SYSTEM_PROMPT,
-                payload,
-                timeout,
-            )
-            .await
-            .and_then(|(parsed, _, _)| domain::parse_junk_probability(&parsed).ok_or(false))
-        }
-    };
-    match verdict {
-        Ok(n) => {
-            judge.record(true, false);
-            clarp_kernel::vocabulary::judged_text(&text, Some(n))
-        }
-        Err(billing) => {
-            judge.record(false, billing);
-            fallback()
-        }
-    }
 }
 
 pub(super) fn provider_availability(app: &App) -> ProviderAvailability {
@@ -194,7 +122,7 @@ mod tests {
 
     #[test]
     fn advertised_sites_only_include_implemented_ones() {
-        assert_eq!(SITES, ["junk"]);
+        assert!(SITES.is_empty());
     }
 
     #[test]
@@ -211,33 +139,14 @@ mod tests {
     }
 
     #[test]
-    fn junk_probability_parses_typed_api_and_llm_json_shapes() {
-        assert_eq!(
-            parse_junk_probability(&json!({"answers":{"junk":{"noul":0.85}}})),
-            Some(0.85)
-        );
-        assert_eq!(
-            parse_junk_probability(&json!({"answers":{"junk":{"noul":null}}})),
-            Some(0.0)
-        );
-        assert_eq!(
-            parse_junk_probability(&json!({"answers":{"junk":"0.75"}})),
-            Some(0.75)
-        );
-        assert_eq!(parse_junk_probability(&json!({"junk": 0.9})), Some(0.9));
-        assert_eq!(parse_junk_probability(&json!({"noul": 0.1})), Some(0.1));
-        assert_eq!(parse_junk_probability(&json!({"other": 1})), None);
-    }
-
-    #[test]
     fn strip_code_fences_unwraps_markdown_json() {
-        let fenced = "```json\n{\"answers\":{\"junk\":{\"noul\":0.92}}}\n```";
+        let fenced = "```json\n{\"answers\":{\"l_a1\":{\"choice\":\"accurate\"}}}\n```";
         let parsed = parse_json_text(fenced).unwrap();
-        assert_eq!(parse_junk_probability(&parsed), Some(0.92));
+        assert_eq!(parsed["answers"]["l_a1"]["choice"], "accurate");
     }
 
     #[tokio::test]
-    async fn openai_chat_json_dispatch_parses_junk_and_tokens() {
+    async fn openai_chat_json_dispatch_parses_labels_and_tokens() {
         let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let url = format!(
             "http://{}/v1/chat/completions",
@@ -265,12 +174,11 @@ mod tests {
             let mut bytes = vec![0; length];
             reader.read_exact(&mut bytes).unwrap();
             let request: Value = serde_json::from_slice(&bytes).unwrap();
-            assert_eq!(request["model"], "gpt-4.1-nano");
             assert_eq!(request["response_format"]["type"], "json_object");
             let body = json!({
                 "choices": [{
                     "message": {
-                        "content": "{\"answers\":{\"junk\":{\"noul\":0.91}}}"
+                        "content": "{\"answers\":{\"l_a1\":{\"choice\":\"accurate\"}}}"
                     }
                 }],
                 "usage": { "prompt_tokens": 42, "completion_tokens": 11 }
@@ -288,14 +196,14 @@ mod tests {
             url,
             Provider::OpenAi,
             "sk-test".into(),
-            "gpt-4.1-nano".into(),
-            JUNK_SYSTEM_PROMPT,
-            json!({"state":{"transcript":"Thank you for watching!"}}),
+            "gpt-5.4".into(),
+            "Respond with JSON.",
+            json!({"state":{},"questions":{}}),
             2000,
         )
         .await
         .unwrap();
-        assert_eq!(parse_junk_probability(&parsed), Some(0.91));
+        assert_eq!(parsed["answers"]["l_a1"]["choice"], "accurate");
         assert_eq!((input_tokens, output_tokens), (42, 11));
         let req = peer.join().unwrap();
         assert_eq!(req["messages"][0]["role"], "system");
@@ -325,9 +233,9 @@ mod tests {
             url,
             Provider::OpenAi,
             "sk-test".into(),
-            "gpt-4.1-nano".into(),
-            JUNK_SYSTEM_PROMPT,
-            json!({"state":{"transcript":"hello"}}),
+            "gpt-5.4".into(),
+            "Respond with JSON.",
+            json!({"state":{},"questions":{}}),
             2000,
         )
         .await

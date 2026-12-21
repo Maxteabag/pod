@@ -17,12 +17,13 @@
 //! saved tracked intentions via `POST /intentions/promote`.
 
 mod cli;
+mod cli_history;
+mod cli_merge;
 mod decision_catcher;
 mod delivery;
 pub(crate) use delivery::Delivery;
-mod live;
-use super::inference;
 mod janitor;
+mod live;
 mod observer;
 pub(super) mod routes;
 
@@ -52,9 +53,8 @@ pub const EVENT_KINDS: EventKinds = EventKinds {
 };
 
 /// Builds the feature; the registry calls it only when the `intentions` module is enabled.
-pub fn build(build: &FeatureBuild<'_>) -> Result<Arc<dyn PodHostFeature>, String> {
+pub fn build(_build: &FeatureBuild<'_>) -> Result<Arc<dyn PodHostFeature>, String> {
     Ok(Arc::new(Intentions {
-        auto_capture: build.config.intentions_auto_capture,
         observer: OnceLock::new(),
         deliveries: Arc::default(),
         hygiene: Arc::default(),
@@ -64,8 +64,6 @@ pub fn build(build: &FeatureBuild<'_>) -> Result<Arc<dyn PodHostFeature>, String
 struct Intentions {
     hygiene: Arc<janitor::hygiene::Worker>,
     deliveries: Arc<delivery::Deliveries>,
-    /// `intentions.auto_capture`: allow legacy capture without a model.
-    auto_capture: bool,
     /// The running observer's inbox, once its worker started.
     observer: OnceLock<super::inbox::Inbox>,
 }
@@ -88,13 +86,8 @@ impl PodHostFeature for Intentions {
     }
 
     fn start_workers(&self, ctx: &FeatureContext<'_>) {
-        let legacy = self.auto_capture
-            && !super::package_control::managed(ctx.app)
-            && std::env::var_os("POD_JANITOR_LOCAL_URL").is_none()
-            && std::env::var_os("POD_JANITOR_API_URL").is_none()
-            && !inference::has_personal_codex_subscription_lane();
-        self.observer.get_or_init(|| observer::start(ctx.app, legacy));
-        tokio::spawn(janitor::idle_loop(ctx.app.clone()));
+        self.observer.get_or_init(|| observer::start(ctx.app));
+        tokio::spawn(janitor::idle_loop(ctx.app.clone(), self.hygiene.clone()));
         tokio::spawn(self.hygiene.clone().periodic(ctx.app.clone()));
     }
 

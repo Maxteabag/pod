@@ -73,31 +73,34 @@ fn judge_breaker_opens_after_three_failures_or_billing_and_resets_on_success() {
 
 #[test]
 fn chat_request_and_response_parsers_cover_all_llm_providers() {
-    let payload = json!({"state": {"transcript": "Thank you for watching!"}});
+    let payload = json!({"state": {}, "questions": {}});
     let openai_req = build_chat_request(
         Provider::OpenAi,
         "sk-test",
-        "gpt-4.1-nano",
-        JUNK_SYSTEM_PROMPT,
+        "gpt-5.4",
+        "Respond with JSON.",
         &payload,
     );
     assert!(openai_req.is_some());
     if let Some(spec) = openai_req {
-        assert_eq!(spec.headers, vec![("Authorization".into(), "Bearer sk-test".into())]);
-        assert_eq!(spec.body["model"], "gpt-4.1-nano");
+        assert_eq!(
+            spec.headers,
+            vec![("Authorization".into(), "Bearer sk-test".into())]
+        );
+        assert_eq!(spec.body["model"], "gpt-5.4");
         assert_eq!(spec.body["response_format"]["type"], "json_object");
     }
 
     let openai_resp = parse_chat_response(
         Provider::OpenAi,
         &json!({
-            "choices": [{ "message": { "content": "```json\n{\"answers\":{\"junk\":{\"noul\":0.91}}}\n```" } }],
+            "choices": [{ "message": { "content": "```json\n{\"answers\":{\"l_a1\":{\"choice\":\"accurate\"}}}\n```" } }],
             "usage": { "prompt_tokens": 42, "completion_tokens": 11 }
         }),
     );
     assert!(openai_resp.is_some());
     if let Some((parsed, inp, out)) = openai_resp {
-        assert_eq!(parse_junk_probability(&parsed), Some(0.91));
+        assert_eq!(parsed["answers"]["l_a1"]["choice"], "accurate");
         assert_eq!((inp, out), (42, 11));
     }
 
@@ -119,13 +122,13 @@ fn chat_request_and_response_parsers_cover_all_llm_providers() {
     let google_resp = parse_chat_response(
         Provider::Google,
         &json!({
-            "candidates": [{ "content": { "parts": [{ "text": "{\"junk\":0.8}" }] } }],
+            "candidates": [{ "content": { "parts": [{ "text": "{\"answers\":{\"l_a1\":{\"choice\":\"accurate\"}}}" }] } }],
             "usageMetadata": { "promptTokenCount": 7, "candidatesTokenCount": 3 }
         }),
     );
     assert!(google_resp.is_some());
     if let Some((parsed, inp, out)) = google_resp {
-        assert_eq!(parse_junk_probability(&parsed), Some(0.8));
+        assert_eq!(parsed["answers"]["l_a1"]["choice"], "accurate");
         assert_eq!((inp, out), (7, 3));
     }
 
@@ -133,27 +136,13 @@ fn chat_request_and_response_parsers_cover_all_llm_providers() {
 }
 
 #[test]
-fn junk_probability_and_settings_validation_enforce_contracts() {
-    assert_eq!(
-        parse_junk_probability(&json!({"answers":{"junk":{"noul":0.85}}})),
-        Some(0.85)
-    );
-    assert_eq!(
-        parse_junk_probability(&json!({"answers":{"junk":{"noul":null}}})),
-        Some(0.0)
-    );
-    assert_eq!(
-        parse_junk_probability(&json!({"answers":{"junk":"0.75"}})),
-        Some(0.75)
-    );
-    assert_eq!(parse_junk_probability(&json!({"other": 1})), None);
-
+fn settings_validation_enforces_contracts() {
     let ok = validate_settings_patch(&json!({
         "enabled": true,
         "timeout_ms": 1500,
         "provider": "gemini",
         "model": " gemini-2.5-flash ",
-        "sites": { "junk": true }
+        "sites": {}
     }));
     assert!(ok.is_ok());
     if let Ok(changes) = ok {
@@ -161,10 +150,10 @@ fn junk_probability_and_settings_validation_enforce_contracts() {
         assert!(changes.contains(&("judgments.timeout_ms".into(), "1500".into())));
         assert!(changes.contains(&("judgments.provider".into(), "google".into())));
         assert!(changes.contains(&("judgments.model".into(), "gemini-2.5-flash".into())));
-        assert!(changes.contains(&("judgments.junk".into(), "true".into())));
     }
 
     assert!(validate_settings_patch(&json!({"sites": {"labels": true}})).is_err());
+    assert!(validate_settings_patch(&json!({"sites": {"junk": true}})).is_err());
 
     assert!(validate_settings_patch(&json!(["not-object"])).is_err());
     assert!(validate_settings_patch(&json!({"timeout_ms": 50})).is_err());
@@ -322,6 +311,9 @@ fn run_indexing_provider_selection_pack_totals_and_git_parsers() {
         parse_git_branches("* main\n  remotes/origin/main\n  remotes/origin/HEAD\n  feat/x\n"),
         vec!["main", "feat/x"]
     );
-    assert_eq!(parse_git_subjects("fix one\n\nadd two\n"), vec!["fix one", "add two"]);
+    assert_eq!(
+        parse_git_subjects("fix one\n\nadd two\n"),
+        vec!["fix one", "add two"]
+    );
     assert_eq!(parse_git_paths("a.rs\0b.rs"), vec!["a.rs", "b.rs"]);
 }
