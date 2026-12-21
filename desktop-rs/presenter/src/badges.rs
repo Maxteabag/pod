@@ -10,6 +10,7 @@ use crate::ports::{BadgeSummaryPort, Presenter};
 /// stale counts into chrome or accessibility summaries.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct NavBadgesVm {
+    pub goals: i32,
     pub artifacts: i32,
     pub attention: i32,
     pub intentions_attention: i32,
@@ -18,6 +19,7 @@ pub struct NavBadgesVm {
 impl NavBadgesVm {
     pub fn count_for(&self, kind: NavBadgeKind) -> i32 {
         match kind {
+            NavBadgeKind::Goals => self.goals,
             NavBadgeKind::Artifacts => self.artifacts,
             NavBadgeKind::Attention => self.attention,
             NavBadgeKind::IntentionsAttention => self.intentions_attention,
@@ -62,7 +64,13 @@ pub fn project_nav_badges(
     } else {
         0
     };
+    let goals = if registry.is_feature_active(ClarpModule::Goals) {
+        port.active_goal_count() as i32
+    } else {
+        0
+    };
     NavBadgesVm {
+        goals,
         artifacts,
         attention,
         intentions_attention,

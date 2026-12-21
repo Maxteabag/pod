@@ -36,6 +36,9 @@ use serde_json::{Value, json};
 fn module_gating_respects_restricted_host_manifest_for_badges() {
     struct StaticBadges;
     impl BadgeSummaryPort for StaticBadges {
+        fn active_goal_count(&self) -> usize {
+            13
+        }
         fn artifact_library_count(&self) -> usize {
             7
         }

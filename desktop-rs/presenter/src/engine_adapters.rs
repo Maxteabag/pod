@@ -317,6 +317,13 @@ impl IntentionsDataPort for Engine {
 }
 
 impl BadgeSummaryPort for Engine {
+    fn active_goal_count(&self) -> usize {
+        self.update_artifacts().iter()
+            .filter_map(clarp_core::artifact_summary::plan_object)
+            .filter(|p| p["goal"].is_object() && matches!(p["status"].as_str(), Some("active" | "blocked")))
+            .count()
+    }
+
     fn artifact_library_count(&self) -> usize {
         // Same cross-Host rows as the library, before its search and kind filters.
         crate::updates::updates_listed(self.update_artifacts()).count()
