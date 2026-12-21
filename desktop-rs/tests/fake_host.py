@@ -2040,6 +2040,10 @@ class Handler(BaseHTTPRequestHandler):
             import modules_host_fixture
             with state_lock:
                 return self.reply(*modules_host_fixture.read(url.path))
+        if url.path == "/artifact-libraries" and os.environ.get("CLARP_TEST_CANVAS_LIBRARY"):
+            return self.reply(200, {"libraries": [
+                {"library_id": "books", "kind": "custom", "name": "Books", "artifact_count": 0}
+            ]})
         if url.path == "/server-info":
             if not chat_features_release.wait(30):
                 return self.reply(503, {"error": "fixture held server-info"})

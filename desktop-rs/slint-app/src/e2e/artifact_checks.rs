@@ -972,6 +972,8 @@ pub(super) fn canvas_check(out: String) {
     let hover = capture.clone();
     let overview = capture.clone();
     let mut stages = load_chat("art-canvas", &["canvas-cards"]);
+    let mut hover_target = None;
+    let mut moved_at = Duration::ZERO;
     stages.extend::<Vec<Stage>>(vec![
         ("size Canvas", Box::new(|app, window, _| {
             window.window().set_size(slint::PhysicalSize::new(1440, 900));
@@ -981,36 +983,49 @@ pub(super) fn canvas_check(out: String) {
             app.to_latest();
             true
         })),
-        ("hover file", Box::new(|app, window, elapsed| {
+        ("hover and click file", Box::new(move |app, window, elapsed| {
             let ids = ["brief", "proof", "episode", "book"];
             if !placed(window, &ids, elapsed) { return false; }
-            let Some((x,y,w,h)) = crate::artifacts_view::card_rect(app, "book") else { return false };
-            check(ids.iter().all(|id| card(window,id).is_some_and(|c| !c.action.is_empty())), "all four cards are actionable");
-            Command::new("xdotool").args(["mousemove", &((x+w*0.4) as i32).to_string(), &((y+h*0.5) as i32).to_string()])
-                .status().is_ok_and(|s| s.success())
-        })),
-        ("click file", Box::new(move |_, _, elapsed| {
-            if elapsed.as_millis() < 600 { return false; }
+            // The native window resize, theme change and jump to the latest
+            // reply can move the card after its first geometry report.
+            let Some((x, y, w, h)) = crate::artifacts_view::card_rect(app, "book") else { return false };
+            let target = ((x + w * 0.4).round() as i32, (y + h * 0.5).round() as i32);
+            if hover_target != Some(target) {
+                let moved = Command::new("xdotool")
+                    .args(["mousemove", &target.0.to_string(), &target.1.to_string()])
+                    .status().is_ok_and(|s| s.success());
+                check(moved, "move pointer to the file card");
+                hover_target = Some(target);
+                moved_at = elapsed;
+                return false;
+            }
+            if elapsed - moved_at < Duration::from_millis(600) { return false; }
+            check(ids.iter().all(|id| card(window, id).is_some_and(|c| !c.action.is_empty())), "all four cards are actionable");
             hover("chat");
             check(Command::new("xdotool").args(["click","1"]).status().is_ok_and(|s| s.success()), "click file card");
             true
         })),
-        ("open overflow", Box::new(move |_, window, elapsed| {
-            if elapsed.as_millis() < 900 || !window.global::<crate::ArtifactPanelBridge>().get_open() { return false; }
+        ("wait for file overview", Box::new(|_, window, _| {
+            let panel = window.global::<crate::ArtifactPanelBridge>();
+            panel.get_open() && panel.get_title() == "The Sixth Was First" && element("overview-open").is_some()
+        })),
+        ("open overflow", Box::new(move |_, _, elapsed| {
+            if elapsed < Duration::from_millis(900) { return false; }
             let Some(more) = element("artifact-panel-export") else { return false };
             overview("overview");
-            check(element("overview-open").is_some(), "overview offers an external open");
+            check(element("overview-move-library").is_some(), "overview offers Move to Library");
             let (p, s) = (more.absolute_position(), more.size());
             check(Command::new("xdotool").args(["mousemove", &((p.x+s.width/2.) as i32).to_string(),
                 &((p.y+s.height/2.) as i32).to_string(), "click", "1"]).status().is_ok_and(|s| s.success()), "open menu");
             true
         })),
+        ("wait for library action", Box::new(|_, _, _| element("export-move-library").is_some())),
         ("inspect overflow", Box::new(move |_, _, elapsed| {
-            if elapsed.as_millis() < 600 { return false; }
+            if elapsed < Duration::from_millis(600) { return false; }
             capture("menu");
             check(element("export-move-library").is_some(), "overflow offers Move to Library");
             true
         })),
     ]);
-    run_stages(stages);
+    super::run_with_timeout(stages, Duration::from_secs(60));
 }
