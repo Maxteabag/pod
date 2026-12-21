@@ -740,7 +740,7 @@
     "backend": "codex",
     "cwd": "{work}",
     "template_id": "audio-bookkeeper",
-    "model": ""
+    "model": "gpt-6-sol"
    },
    "refused": [
     400,

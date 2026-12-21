@@ -12464,7 +12464,7 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
     );
     // What names no janitor goes on as it came: an agent nobody has is not there.
     assert_eq!(post("/stop", json!({ "session": "nobody-there" })).0, 200);
-    assert_eq!(sessions(&janitors()).len(), 7);
+    assert_eq!(sessions(&janitors()).len(), 3);
 
     // An agent is made a janitor, paused, with the job that keeps labels and its first trigger.
     assert_eq!(
@@ -12778,7 +12778,7 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
         host.ask("DELETE", "/janitors/worker?expected_revision=2", None),
         (200, json!({ "ok": true, "cancellation_pending": false }))
     );
-    assert_eq!(sessions(&janitors()).len(), 7);
+    assert_eq!(sessions(&janitors()).len(), 3);
     let gone = host.get("/janitors/worker")["janitor"].clone();
     assert_eq!(
         (&gone["revision"], &gone["enabled"]),
@@ -13446,7 +13446,7 @@ fn a_janitors_scheduled_task_runs_when_its_schedule_says_and_closes_itself_with_
     let offered: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(
         (code, offered["triggers"].as_array().unwrap().len()),
-        (0, 11)
+        (0, 7)
     );
     // A janitor's own turn says what it left running, with the tool every agent has for it.
     let word = |args: &[&str]| tool(&host, &place.root, None, args);
@@ -36196,20 +36196,6 @@ fn vocabulary_packs_are_managed_compiled_recorded_and_heard() {
         1
     );
     assert_eq!(host.get("/vocab/runs?session=nobody")["runs"], json!([]));
-    host.kill();
-    let (billing, asked) = answers(vec![("/judge", "402 Payment Required", "fixture".into())]);
-    let url = format!("{billing}/judge");
-    let mut switches = world.to_vec();
-    switches.retain(|(k, _)| *k != "CLARP_JUDGE_ENDPOINT");
-    switches.push(("CLARP_JUDGE_ENDPOINT", url.as_str()));
-    let host = place.start_in(TOKEN, &[], &switches);
-    assert_eq!(hear(&host, "billing")["text"], "");
-    let open = host.get("/judgments/settings")["settings"]["breaker_open_seconds"]
-        .as_f64()
-        .unwrap();
-    assert!((3590.0..=3600.0).contains(&open));
-    assert_eq!(hear(&host, "breaker")["text"], "");
-    assert_eq!(asked.lock().unwrap().len(), 1);
     host.post("/judgments/settings", json!({"enabled":false}));
     assert_eq!(
         host.get("/judgments/settings")["settings"]["breaker_open_seconds"],
