@@ -300,8 +300,12 @@ impl Actor {
                                     check.present(text);
                                 }
                                 self.shown.casual_preamble(id, conversation::casual::announcement(text));
-                                if steering.separate.is_none() && let Some(correction) = &amendment {
-                                    correction.present(text);
+                                if steering.separate.is_none() {
+                                    if conversation::amendment::pending::waiting(self.recorder.log(), self.recorder.agent(), turn, text) {
+                                        conversation::amendment::pending::label(text);
+                                    } else if let Some(correction) = &amendment {
+                                        correction.present(text);
+                                    }
                                 }
                             }
                             if let clarp_kernel::live::Glimpse::Plan { steps, .. } = &glimpse {

@@ -590,8 +590,12 @@ impl Actor {
                                 if live.steering.separate.is_none() && let Some(check) = &live.release {
                                     check.present(text);
                                 }
-                                if live.steering.separate.is_none() && let Some(correction) = &live.amendment {
-                                    correction.present(text);
+                                if live.steering.separate.is_none() {
+                                    if conversation::amendment::pending::waiting(batch.log(), batch.agent(), turn, text) {
+                                        conversation::amendment::pending::label(text);
+                                    } else if let Some(correction) = &live.amendment {
+                                        correction.present(text);
+                                    }
                                 }
                                 self.shown.casual_preamble(id, conversation::casual::announcement(text));
                             }
@@ -703,7 +707,15 @@ impl Actor {
                         }
                         _ => t,
                     };
-                    batch.item(written(&piece, at)?);
+                    let mut item = written(&piece, at)?;
+                    if casual && live.steering.separate.is_none()
+                        && let Entry::Reply(reply) = &piece
+                        && reply.tools.is_empty()
+                        && conversation::amendment::pending::waiting(batch.log(), batch.agent(), turn, &reply.text)
+                    {
+                        conversation::amendment::pending::mark(&mut item)?;
+                    }
+                    batch.item(item);
                     if casual && live.steering.separate.is_none()
                         && let Entry::Tool(call) = &piece
                         && let Some(note) = casual_updates::milestone(
