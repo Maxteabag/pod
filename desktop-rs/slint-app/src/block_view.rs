@@ -9,6 +9,8 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::{App, AppWindow, BlockBridge, MessageBlock, TableRow};
 
+mod color;
+
 pub const OVERLAY: &str = "block";
 
 /// Formats the chat message sent (or drafted) when the user clicks
@@ -56,6 +58,7 @@ pub fn bind(window: &AppWindow) {
     bridge.on_message_sources_count(|pane, id, _rev| {
         crate::artifact_panel::message_sources_count(&pane, &id)
     });
+    bridge.on_color_code(color::color_code);
     bridge.on_message_sources_chips(|pane, id, _rev| {
         ModelRc::new(VecModel::from(crate::artifact_panel::message_sources_chips(&pane, &id)))
     });
