@@ -73,7 +73,10 @@ pub(super) fn run(out: String) {
                 );
                 check(
                     window.global::<Palette>().get_light()
-                        == matches!(id, "riso-halftone" | "compass-field" | "sunlit-muscat"),
+                        == matches!(
+                            id,
+                            "riso-halftone" | "compass-field" | "sunlit-muscat" | "arctic-glass"
+                        ),
                     "correct ink polarity",
                 );
                 true

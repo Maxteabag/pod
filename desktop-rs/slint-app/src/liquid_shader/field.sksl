@@ -3,6 +3,7 @@
 uniform float2 size;
 uniform float displayScale;
 uniform float3 base;
+uniform float3 previousBase;
 uniform float time;
 uniform float energy;
 uniform float theme;
@@ -43,7 +44,7 @@ float3 prismSpectrum(PrismSpectrum palette, float wavelength) {
     return mix(color, palette.peak, smoothstep(0.83, 1.0, wavelength));
 }
 
-float3 liquidFlutedGlass(float2 position, float paletteIndex) {
+float3 liquidFlutedGlass(float3 canvas, float2 position, float paletteIndex) {
     PrismSpectrum palette = prismPalette(paletteIndex);
     float2 uv = position / size;
     float ribs = max(1.0, ribCount);
@@ -88,7 +89,7 @@ float3 liquidFlutedGlass(float2 position, float paletteIndex) {
     float reflectedLight = exp(-reflectedDistance * reflectedDistance);
     glass += chatLight * spectrum * reflectedLight * (0.20 + 0.09 * normalZ + 0.08 * rim);
     float horizonFade = smoothstep(0.12, 0.56, uv.y);
-    float3 result = base
+    float3 result = canvas
                   + glass * mix(horizonFade, 1.0, ambient) * mix(0.88, 1.15, energy);
     return result;
 }
@@ -100,18 +101,17 @@ float2 backdropScale(float2 size) {
     return float2(aspect, 1.0) / max(min(aspect, 1.0), 0.001);
 }
 
-float3 litBackdrop(float3 light, float2 uv, float2 scale) {
+float3 litBackdrop(float3 canvas, float3 light, float2 uv, float2 scale, float dimming) {
     float edge = smoothstep(0.08, 0.49, length((uv - 0.5) * float2(0.65, 1.0)));
     float panorama = smoothstep(2.0, 3.5, scale.x);
-    float exposure = mix(0.32, 0.91, edge) - ambient * 0.08 - chatLight * 0.06;
+    float exposure = mix(0.32, 0.91, edge) - dimming * (ambient * 0.08 + chatLight * 0.06);
     exposure = mix(exposure, 0.92, panorama) * (1.0 + energy * 0.20);
-    float3 color = base + saturate(light) * exposure;
-    return saturate(color);
+    return saturate(canvas + saturate(light) * exposure);
 }
 
 float bell(float x) { return exp2(-x * x); }
 
-float3 silkAuroraBackdrop(float2 position) {
+float3 silkAuroraBackdrop(float3 canvas, float2 position) {
     float2 uv = position / size;
     float2 scale = backdropScale(size);
     float t = time * 0.24;
@@ -132,7 +132,7 @@ float3 silkAuroraBackdrop(float2 position) {
         light += hue * (0.54 * fold + 0.17 * bell(d * 6.0))
                + (hue + 0.24) * crest * (0.42 + 0.19 * cos(phase));
     }
-    return litBackdrop(light, uv, scale);
+    return litBackdrop(canvas, light, uv, scale, 1.0);
 }
 
 float2 meshAnchor(int i) {
@@ -150,7 +150,7 @@ float3 meshColor(int i) {
     return rgb(139, 92, 246);
 }
 
-float3 liquidMeshBackdrop(float2 position) {
+float3 liquidMeshBackdrop(float3 canvas, float2 position) {
     float2 uv = position / size;
     float2 scale = backdropScale(size);
     float field = 0.0, overlap = 0.0;
@@ -167,7 +167,7 @@ float3 liquidMeshBackdrop(float2 position) {
     float caustic = bell((field - 0.65) * 24.0) + 0.34 * bell((field - 0.59) * 48.0);
     light *= (0.55 + 0.44 * smoothstep(0.41, 0.85, field)) / max(field, 1.0);
     light += float3(0.95, 0.72, 1.0) * caustic * (0.06 + 1.6 * overlap);
-    return litBackdrop(light, uv, scale);
+    return litBackdrop(canvas, light, uv, scale, 1.0);
 }
 
 float3 orbitalLens(float2 p, float radius, float angle, float width, float3 tint) {
@@ -187,7 +187,7 @@ float3 orbitalLens(float2 p, float radius, float angle, float width, float3 tint
          + float3(0.95, 0.94, 0.82) * bell(length(p - radius * comet) * 72.0);
 }
 
-float3 orbitalRingsBackdrop(float2 position) {
+float3 orbitalRingsBackdrop(float3 canvas, float2 position) {
     float2 uv = position / size;
     float2 scale = backdropScale(size);
     float zoom = 1.0 + (scale.x - 1.0) * 0.24;
@@ -205,7 +205,7 @@ float3 orbitalRingsBackdrop(float2 position) {
     light += orbitalLens(q, 0.30, -t, width, blue);
     light += orbitalLens(q, 0.49, -1.2 + t, width, gold) * 0.73;
     light += orbitalLens(q, 0.55, -t, width, amber) * 0.52;
-    return litBackdrop(light, uv, scale);
+    return litBackdrop(canvas, light, uv, scale, 1.0);
 }
 
 float3 skyHash(float2 cell) {
@@ -223,7 +223,7 @@ float stars(float2 p, float spacing, float radius, float time) {
     return (core + 0.22 * bell(d / (radius * 2.2))) * pulse * (0.25 + seed.z);
 }
 
-float3 starfieldHorizonBackdrop(float2 position) {
+float3 starfieldHorizonBackdrop(float3 canvas, float2 position) {
     float2 uv = position / size;
     float2 scale = backdropScale(size);
     float2 p = (uv - 0.5) * scale;
@@ -240,7 +240,7 @@ float3 starfieldHorizonBackdrop(float2 position) {
                   + stars(points + drift * 1.9, 41.0, 1.04, time)
                   + stars(points + drift * 3.1, 86.0, 1.52, time);
     light += mix(rgb(219, 234, 254), rgb(253, 230, 255), 0.5 + 0.45 * sin(p.x * 7.0)) * sparkle;
-    return litBackdrop(light, uv, scale);
+    return litBackdrop(canvas, light, uv, scale, 1.0);
 }
 
 // Keep the lattice in points. Only the slowly moving field follows the bounds.
@@ -256,7 +256,7 @@ float printFold(float2 uv, float t) {
     return saturate(0.48 + 0.33 * sin(phase) + 0.2 * cos(phase * 1.6 + t + uv.y * 6.0));
 }
 
-float3 halftoneScreenBackdrop(float2 position, float paletteIndex) {
+float3 halftoneScreenBackdrop(float3 canvas, float2 position, float paletteIndex) {
     float2 uv = position / size;
     float2 grid = float2(position.x + position.y, position.y - position.x) * (0.70710678 / 5.6);
     float t = time * 0.21;
@@ -270,7 +270,7 @@ float3 halftoneScreenBackdrop(float2 position, float paletteIndex) {
                  * (1.0 - smoothstep(82.0, 152.0, inset));
     strength *= mix(1.0, paper ? 0.28 : 0.38, chrome);
     float3 shade = paper ? rgb(241, 233, 218) : (night ? rgb(15, 18, 24) : rgb(26, 11, 7));
-    float3 color = mix(base, shade, uv.y);
+    float3 color = mix(canvas, shade, uv.y);
     for (int i = 0; i < 3; ++i) {
         if (i > 0 && !paper) break;
         float2 offset = float2(0.32, 0.21) * float(i);
@@ -293,7 +293,7 @@ float3 halftoneScreenBackdrop(float2 position, float paletteIndex) {
     return color;
 }
 
-float3 compassFieldBackdrop(float2 position) {
+float3 compassFieldBackdrop(float3 canvas, float2 position) {
     float2 center = (floor(position / 16.0) + 0.5) * 16.0;
     float t = time * 0.18;
     float2 pole = size * float2(0.48 + 0.31 * cos(t), 0.48 + 0.29 * sin(t * 1.3));
@@ -311,7 +311,7 @@ float3 compassFieldBackdrop(float2 position) {
     float3 ink = mix(mix(rgb(216, 207, 196), rgb(193, 162, 148), saturate(2.0 * pull)),
                      rgb(201, 113, 90), smoothstep(0.45, 0.94, pull));
     float2 uv = position / size;
-    float3 stone = mix(base, rgb(245, 241, 236), uv.y);
+    float3 stone = mix(canvas, rgb(245, 241, 236), uv.y);
     return mix(stone, ink, mask * printStrength(uv, size, ambient, chatLight, 0.46));
 }
 
@@ -386,22 +386,207 @@ float3 sunlitMuscat(float2 position) {
     return mix(rgb(243, 247, 220), plaster, strength);
 }
 
+// Bring the glow up sooner outside the reading column. Keep it low under
+// status items and the floating tab bar, but leave short samples unobscured.
+float3 thermalBackdrop(float3 canvas, float3 light, float2 uv, float2 scale) {
+    float panorama = smoothstep(2.0, 3.5, scale.x);
+    float top = smoothstep(0.045, 0.18, uv.y);
+    float bottom = smoothstep(0.075, 0.20, 1.0 - uv.y);
+    float shade = mix(0.46, 1.0, top) * mix(0.40 + 0.31 * chatLight, 1.0, bottom);
+    float2 focus = 0.5 + (uv - 0.5) * float2(1.58, 1.46);
+    return litBackdrop(canvas, light * mix(shade, 1.0, panorama), focus, scale, 0.4);
+}
+
+// Distance and its two spatial derivatives travel together through the smooth
+// union. This keeps the glint continuous across a neck without extra SDF taps.
+float3 waxSmin(float3 a, float3 b, float k) {
+    float h = clamp(0.5 + 0.5 * (b.x - a.x) / k, 0.0, 1.0);
+    float3 wax = mix(b, a, h);
+    wax.x -= k * h * (1.0 - h);
+    return wax;
+}
+
+float3 lavaLampBackdrop(float3 canvas, float2 position) {
+    float2 uv = position / size;
+    float2 scale = backdropScale(size);
+    float wide = smoothstep(1.2, 3.6, scale.x);
+    float3 wax = float3(8.0, 0.0, 0.0);
+    for (int i = 0; i < 8; ++i) {
+        float n = float(i);
+        float phase = n * 2.41 + time * (0.148 + 0.049 * sin(n * 4.3));
+        float travel = cos(phase);
+        float drift = sin(phase * 0.71 + n);
+        float lane = mix(0.5 + 0.369 * cos(n * 3.47), (n + 0.5) * 0.125, wide);
+        float2 center = float2(lane + (0.12 * drift + 0.085 * travel) / scale.x,
+                               0.5 + (0.46 - wide * 0.14) * sin(phase));
+        float radius = (0.155 + 0.063 * cos(n * 2.55)) * (1.0 + 0.39 * wide + 0.04 * energy);
+        // Buoyancy stretches the wax in transit and it pools at either end.
+        float stretch = 0.89 + (0.54 + energy * 0.09) * travel * travel;
+        float2 shape = float2(sqrt(stretch), 1.0 / stretch);
+        float2 p = (uv - center) * scale * shape;
+        float r = length(p);
+        wax = waxSmin(wax, float3(r - radius, p * shape / max(r, 0.0001)), 0.117);
+    }
+    float d = wax.x;
+    float warmth = 0.90 + 0.25 * uv.y + 0.15 * energy;
+    float depth = max(0.0, -d) * warmth;
+    float3 body = mix(rgb(181, 3, 86), rgb(255, 55, 37), smoothstep(0.0, 0.053, depth));
+    body = mix(body, rgb(255, 190, 52), 1.0 - exp(-83.0 * depth * depth));
+    float facing = clamp(dot(wax.yz, float2(-0.64, -0.77)), 0.0, 1.0);
+    body += rgb(255, 202, 168) * (0.082 * facing + 0.61 * bell((d + 0.019) * 113.0)
+                            * smoothstep(0.75, 1.0, facing));
+    float3 light = rgb(64, 11, 73) * (0.5 + 0.5 * uv.y)
+                 + rgb(196, 17, 69) * 0.62 * exp(-max(0.0, d) * 10.5);
+    light = mix(light, body, 1.0 - smoothstep(-0.004, 0.004, d));
+    light += rgb(255, 100, 57) * (0.09 + 0.08 * energy) * bell(d * 12.0);
+    return thermalBackdrop(canvas, light, uv, scale);
+}
+
+// Quintic interpolation and rotated octaves keep the lattice out of the flames.
+float hearthNoise(float2 p) {
+    float2 cell = floor(p);
+    float2 u = fract(p);
+    u = u * u * u * (u * (6.0 * u - 15.0) + 10.0);
+    float a = skyHash(cell).x;
+    float b = skyHash(cell + float2(1.0, 0.0)).x;
+    float c = skyHash(cell + float2(0.0, 1.0)).x;
+    float d = skyHash(cell + 1.0).x;
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float hearthFbm(float2 p) {
+    float sum = 0.0;
+    float gain = 0.57;
+    for (int i = 0; i < 3; ++i) {
+        sum += gain * hearthNoise(p);
+        p = float2(1.64 * p.x - 1.23 * p.y, 1.23 * p.x + 1.64 * p.y) + 8.2;
+        gain *= 0.5;
+    }
+    return sum;
+}
+
+float hearthSparks(float2 p, float t, float radius) {
+    p.x += 0.21 * sin(p.y * 1.9 + t);
+    p.y -= t;
+    float3 seed = skyHash(floor(p));
+    float2 delta = fract(p) - (0.18 + 0.64 * seed.xy);
+    float d = length(delta * float2(1.0, 0.67)) / radius;
+    float pulse = 0.76 + 0.24 * sin(t * 5.0 + seed.z * 32.0);
+    return smoothstep(0.32, 0.95, seed.z) * pulse * (bell(d) + 0.19 * bell(d * 0.30));
+}
+
+float3 fireplaceBackdrop(float3 canvas, float2 position) {
+    float2 uv = position / size;
+    float2 scale = backdropScale(size);
+    float h = 1.0 - uv.y;
+    float x = uv.x * max(1.58, scale.x);
+    float t = time * 0.84;
+    float flicker = 0.92 + 0.055 * sin(t * 4.7) + 0.025 * sin(t * 9.2 + 1.1);
+    float3 light = rgb(139, 28, 6) * (flicker + 0.17 * energy) * exp(-2.55 * h);
+    float y = h / (1.0 + 0.075 * energy);
+    if (y < 0.77) {
+        float2 flow = float2(4.7 * x, 3.4 * y - t);
+        float curl = hearthFbm(flow * 0.87 + float2(0.0, t * 0.42)) - 0.5;
+        flow.x += (1.05 + 3.4 * y) * curl + 0.22 * sin(8.0 * y - t * 1.7);
+        flow.y += 0.57 * curl;
+        float veil = hearthFbm(flow + 17.0);
+        float tongue = hearthFbm(flow * float2(1.67, 0.91) + float2(veil * 1.8, -t * 0.34));
+        float heat = 0.73 * tongue + 0.39 * veil - 0.89 * y;
+        float flame = smoothstep(0.11, 0.34, heat);
+        float tip = smoothstep(0.33, 0.61, y) * smoothstep(0.18, 0.28, heat);
+        float3 fire = mix(rgb(195, 38, 4), rgb(255, 151, 33), smoothstep(0.17, 0.46, heat));
+        fire = mix(fire, rgb(255, 218, 137), max(tip, smoothstep(0.51, 0.79, heat)));
+        float3 wisps = rgb(222, 56, 5) * smoothstep(0.30, 0.67, veil - 0.53 * y);
+        light += (wisps * 0.75 + fire * flame) * (1.0 - smoothstep(0.55, 0.77, y));
+        if (y < 0.16) {
+            float coal = hearthFbm(float2(x * 19.0, y * 38.0));
+            float cracks = bell((coal - 0.47) * 16.0);
+            float3 bed = rgb(66, 9, 4) + rgb(244, 50, 4) * smoothstep(0.32, 0.64, coal)
+                       + rgb(255, 139, 25) * cracks * (0.55 + 0.55 * tongue + 0.14 * energy);
+            light = mix(bed * flicker, light, smoothstep(0.035, 0.15, y + 0.05 * (coal - 0.5)));
+        }
+    }
+    float2 p = float2(uv.x * scale.x, h * scale.y);
+    float radius = clamp(5.6 / min(size.x, size.y), 0.011, 0.038);
+    float sparks = hearthSparks(p * 5.3, t * 0.82, radius)
+                 + hearthSparks(p * 8.3 + 4.1, t * 1.77, radius * 1.2);
+    light += rgb(255, 202, 101) * sparks * (1.45 + 0.38 * energy) * (1.0 - smoothstep(0.39, 0.96, h));
+    return thermalBackdrop(canvas, light, uv, scale);
+}
+
+// Keep the centre quiet even on panoramas. Signed light lets the ice
+// refract toward slate as well as white without bleaching a paper canvas.
+float3 atmosphericBackdrop(float3 canvas, float2 position, float id) {
+    float2 uv = position / size;
+    float u = uv.x, v = uv.y, t = time * 0.10;
+    float edge = smoothstep(0.09, 0.52, length((uv - 0.5) * float2(1.1, 1.0)));
+    float3 light;
+    if (id < 17.5) {
+        float x = 8.0 * u + v + t;
+        float fold = x + 0.38 * sin(2.1 * x - 1.7 * t);
+        float d = v - 0.35 - 0.14 * sin(fold) - 0.035 * sin(3.0 * x - t);
+        float rays = 0.78 + 0.13 * sin(13.0 * x) + 0.09 * sin(29.0 * x + fold);
+        float3 tint = mix(rgb(0, 78, 59), rgb(68, 40, 102), smoothstep(-0.6, 0.8, cos(fold)));
+        light = tint * rays * (bell(d * (d < 0.0 ? 4.0 : 22.0)) + 0.23 * bell(d * 2.0));
+    } else if (id < 18.5) {
+        float2 p = uv * backdropScale(size);
+        float wet = sin(95.0 * v - 2.0 * t + sin(53.0 * v + t));
+        p.x += 0.009 * wet * smoothstep(0.52, 0.9, v);
+        light = float3(0);
+        for (int i = 0; i < 2; ++i) {
+            float2 grid = p * (3.6 + float(i) * 2.7) + float(i) * 4.3;
+            float3 seed = skyHash(floor(grid));
+            float2 q = fract(grid) - 0.32 - 0.36 * seed.xy;
+            float r = length(q) / (0.09 + 0.15 * seed.z);
+            float pulse = 0.7 + 0.23 * sin(32.0 * seed.x + t * 2.0);
+            float halo = 0.37 * bell(r) + 0.27 * bell((r - 0.85) * 4.0);
+            float streak = bell(q.x * 14.0) * bell(q.y * 6.0) * (0.5 + 0.2 * wet);
+            light += (seed.y < 0.5 ? rgb(238, 8, 123) : rgb(0, 159, 205))
+                   * pulse * (halo + streak * smoothstep(0.45, 0.9, v));
+        }
+        light *= smoothstep(0.14, 0.50, abs(u - 0.5));
+    } else if (id < 19.5) {
+        float x = 11.0 * u + 4.0 * v + t;
+        float y = 13.0 * v - 3.0 * u - t;
+        float ice = sin(x + sin(y)) + cos(y + 0.7 * sin(x - t));
+        light = rgb(36, 18, 7) * (ice * 0.35 - 0.74) + rgb(28, 23, 17) * bell(ice * 8.0);
+    } else if (id < 20.5) {
+        float smoke = sin(9.0 * v + t + sin(7.0 * u - t));
+        float beam = u - 0.82 + 0.46 * v + 0.05 * sin(t);
+        light = rgb(84, 53, 17) * bell(beam / (0.12 + 0.36 * v))
+              * (1.0 - v) * (0.86 + 0.14 * smoke)
+              + rgb(44, 20, 19) * bell((u - 0.06 * smoke) * 4.0);
+    } else if (id < 21.5) {
+        float2 lamp = (uv - float2(0.13, 0.08)) * float2(2.3, 1.8);
+        light = rgb(69, 39, 10) * bell(length(lamp)) * (0.86 + 0.11 * sin(t));
+    } else {
+        float scan = sin(2.094395 * position.y + t);
+        float glow = bell((u - 0.04 * sin(t)) * 4.0) + bell((1.0 - u) * 4.0);
+        light = rgb(3, 39, 23) * (glow * (0.74 + 0.10 * scan) + 0.07 * scan);
+    }
+    float exposure = (0.08 + 0.78 * edge) * (0.88 + 0.26 * energy - 0.12 * chatLight);
+    return saturate(canvas + clamp(light, -0.19, 0.22) * exposure);
+}
+
 // Indices follow liquid-prism, then fields::THEMES.
-float3 scene(float2 position, float id) {
-    if (id < 4.5) return liquidFlutedGlass(position, id);
-    if (id < 5.5) return silkAuroraBackdrop(position);
-    if (id < 6.5) return liquidMeshBackdrop(position);
-    if (id < 7.5) return orbitalRingsBackdrop(position);
-    if (id < 8.5) return starfieldHorizonBackdrop(position);
-    if (id < 11.5) return halftoneScreenBackdrop(position, id - 9.0);
-    if (id < 12.5) return compassFieldBackdrop(position);
+float3 scene(float3 canvas, float2 position, float id) {
+    if (id < 4.5) return liquidFlutedGlass(canvas, position, id);
+    if (id < 5.5) return silkAuroraBackdrop(canvas, position);
+    if (id < 6.5) return liquidMeshBackdrop(canvas, position);
+    if (id < 7.5) return orbitalRingsBackdrop(canvas, position);
+    if (id < 8.5) return starfieldHorizonBackdrop(canvas, position);
+    if (id < 11.5) return halftoneScreenBackdrop(canvas, position, id - 9.0);
+    if (id < 12.5) return compassFieldBackdrop(canvas, position);
     if (id < 13.5) return cobaltPool(position);
-    return sunlitMuscat(position);
+    if (id < 14.5) return sunlitMuscat(position);
+    if (id < 15.5) return lavaLampBackdrop(canvas, position);
+    if (id < 16.5) return fireplaceBackdrop(canvas, position);
+    return atmosphericBackdrop(canvas, position, id);
 }
 
 half4 main(float2 frag) {
     float2 position = frag / displayScale;
-    float3 color = scene(position, theme);
-    if (blend < 1.0) color = mix(scene(position, previous), color, blend);
+    float3 color = scene(base, position, theme);
+    if (blend < 1.0) color = mix(scene(previousBase, position, previous), color, blend);
     return half4(saturate(color), 1.0);
 }

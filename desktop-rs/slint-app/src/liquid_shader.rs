@@ -263,7 +263,7 @@ pub(crate) fn show_frame(window: &AppWindow, phase: f32, energy: f32) {
     prism.set_frame(Image::from_rgba8(image));
 }
 
-pub(crate) fn apply(window: &AppWindow, id: &str) {
+pub(crate) fn apply(window: &AppWindow, id: &str, previous_base: slint::Color) {
     let prism = window.global::<LiquidPrism>();
     let original = id == "liquid-prism";
     let active = original || fields::THEMES.iter().any(|(name, _)| *name == id);
@@ -271,7 +271,7 @@ pub(crate) fn apply(window: &AppWindow, id: &str) {
     if prism.get_theme() == theme {
         return;
     }
-    gpu::install(window, &prism.get_theme(), theme);
+    gpu::install(window, &prism.get_theme(), theme, previous_base);
     prism.set_theme(theme.into());
     prism.set_enabled(active);
     if !active {

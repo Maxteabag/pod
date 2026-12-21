@@ -93,3 +93,19 @@ msgstr "El archivo PDF no está disponible en este servidor."
 #. Document and media controls
 msgid "Could not open the floating player"
 msgstr "No se pudo abrir el reproductor flotante"
+
+#. Appearance, animated theme
+msgid "Lava Lamp"
+msgstr "Lámpara de lava"
+
+#. Appearance, animated theme
+msgid "Golden wax drifts through plum glass"
+msgstr "Cera dorada que flota tras un cristal color ciruela"
+
+#. Appearance, animated theme
+msgid "Fireplace"
+msgstr "Chimenea"
+
+#. Appearance, animated theme
+msgid "Amber flames and sparks over glowing coals"
+msgstr "Llamas de color ámbar y chispas sobre brasas incandescentes"

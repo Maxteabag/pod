@@ -59,7 +59,7 @@ pub(super) fn rings(s: Scene) -> SharedPixelBuffer<Rgba8Pixel> {
     })
 }
 
-fn hash(x: f32, y: f32) -> Color {
+pub(super) fn hash(x: f32, y: f32) -> Color {
     let fract = |x: f32| x - x.floor();
     let [a, b, c] = [x * 0.1031, y * 0.103, x * 0.0973].map(fract);
     let h = a * (b + 33.33) + b * (c + 33.33) + c * (a + 33.33);

@@ -93,3 +93,19 @@ msgstr "इस होस्ट पर PDF फ़ाइल उपलब्ध न
 #. Document and media controls
 msgid "Could not open the floating player"
 msgstr "फ़्लोटिंग प्लेयर नहीं खुल सका"
+
+#. Appearance, animated theme
+msgid "Lava Lamp"
+msgstr "लावा लैंप"
+
+#. Appearance, animated theme
+msgid "Golden wax drifts through plum glass"
+msgstr "जामुनी काँच में तैरता सुनहरा मोम"
+
+#. Appearance, animated theme
+msgid "Fireplace"
+msgstr "अंगीठी"
+
+#. Appearance, animated theme
+msgid "Amber flames and sparks over glowing coals"
+msgstr "दहकते अंगारों पर सुनहरी लपटें और चिंगारियाँ"
