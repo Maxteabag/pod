@@ -203,7 +203,7 @@ fn what_an_agent_made_and_asked_arrives_as_it_was() {
         let (shown, was) = (there.shown(id, 9_000), there.was(id));
         let arrived = here
             .book
-            .taken_over(VERA, &shown, &was, &|_| false)
+            .taken_over(VERA, &shown, &was, &|_| false, &MediaBook::new())
             .unwrap();
         for content in &arrived.pages {
             here.pages
@@ -242,14 +242,19 @@ fn what_an_agent_made_and_asked_arrives_as_it_was() {
         session: "omar",
         persona: "Omar",
     };
-    let refused = ArtifactBook::new().taken_over(other, &shown, &[], &|_| false);
+    let refused =
+        ArtifactBook::new().taken_over(other, &shown, &[], &|_| false, &MediaBook::new());
     assert_eq!(
         refused.unwrap_err().message,
         "the artifact is not this agent's"
     );
-    let refused = here
-        .book
-        .taken_over(VERA, &shown, &[], &|id| here.book.any(id).is_some());
+    let refused = here.book.taken_over(
+        VERA,
+        &shown,
+        &[],
+        &|id| here.book.any(id).is_some(),
+        &MediaBook::new(),
+    );
     assert_eq!(
         refused.unwrap_err().message,
         "an artifact with this id is here already"
