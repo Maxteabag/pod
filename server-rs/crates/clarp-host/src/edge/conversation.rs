@@ -266,7 +266,7 @@ pub(super) async fn log_answer(app: &App, query: LogQuery) -> Result<Value, ApiE
             View::parse(raw).ok_or_else(|| {
                 ApiError::new(
                     StatusCode::BAD_REQUEST,
-                    "view must be conversation or session",
+                    "view must be conversation, casual, or session",
                 )
             })
         })
@@ -299,7 +299,7 @@ pub(super) async fn log_answer(app: &App, query: LogQuery) -> Result<Value, ApiE
     } else {
         which
     };
-    let which = if view == Some(View::Conversation) {
+    let which = if matches!(view, Some(View::Conversation | View::Casual)) {
         which.conversation_view(hides)
     } else {
         which
@@ -387,6 +387,15 @@ pub(super) async fn log_answer(app: &App, query: LogQuery) -> Result<Value, ApiE
         && !answer["missing"].as_bool().unwrap_or_default()
     {
         answer["view"] = json!(view);
+        if view == View::Casual
+            && let Some(rows) = answer["turns"].as_array_mut()
+        {
+            for row in rows {
+                if let Some(fields) = row.as_object_mut() {
+                    fields.insert("view".into(), json!(View::Casual));
+                }
+            }
+        }
     }
     // The chat list's line of this chat as the Host has it now, made as the snapshot's row
     // makes it (feature `chat_preview_parts`): an app that read the chat shows it on the chat's
