@@ -62,7 +62,7 @@ export component Orb inherits Rectangle {
     property <length> size: Math.min(self.width, self.height) * (0.55 + 0.11 * level + 0.024 * Math.sin(phase));
     animate size { duration: Look.t-fast; }
     for i in 4: Rectangle {
-        width: root.size * (1.18 + i * 0.17 + 0.04 * Math.sin(root.phase + i * 32deg));
+        width: root.size * (1.12 + i * 0.13 + 0.04 * Math.sin(root.phase + i * 32deg));
         height: self.width;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
@@ -129,7 +129,7 @@ export component CenterStage inherits Pane {
         }
         Orb { oracle: root.oracle; level: root.here ? StageBridge.level : 0; vertical-stretch: 1; }
         Label {
-            text: root.here && StageBridge.handoff != "" ? StageBridge.handoff : root.oracle ? @tr("Oracle") : StageBridge.people.length > 1 ? @tr("Group call") : root.here && StageBridge.people.length > 0 ? StageBridge.people[0].name : @tr("Calls");
+            text: root.oracle && root.here && StageBridge.handoff != "" ? StageBridge.handoff : root.oracle ? @tr("Oracle") : StageBridge.people.length > 1 ? @tr("Group call") : root.here && StageBridge.people.length > 0 ? StageBridge.people[0].name : @tr("Calls");
             font-size: Grid.u14;
             horizontal-alignment: center;
         }
