@@ -3,6 +3,7 @@ use super::*;
 use crate::{AppWindow, OrgBridge, OrgGovBridge};
 use clarp_core::org_client::OrgSkill;
 use clarp_core::tr;
+use i_slint_core::{item_tree::ItemRc, window::WindowInner};
 
 fn wheel(bottom: bool) {
     let (width, height, _) = headless::size_from_env();
@@ -12,6 +13,24 @@ fn wheel(bottom: bool) {
 fn record_action(w: &AppWindow, scene: &str, label: &str) {
     let bounds = labelled(label);
     println!("org action {scene} {label:?} {bounds:?} in window {}", in_window(w, bounds));
+    check(in_window(w, bounds), &format!("{scene} action in view"));
+}
+
+fn inspect_rows(w: &AppWindow) {
+    let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    for (id, title, scope, policy) in [
+        ("style", "Brand style v1.2", tr!("Organization"), tr!("skills.policy" => "Required")),
+        ("brief", "Trip briefs", tr!("Group · {}", "design"), tr!("skills.policy" => "Approved")),
+        ("transfer", "Cross-border passenger transfer summary v2.1",
+            tr!("Group · {}", "travel-planning"), tr!("skills.policy" => "Denied")),
+    ] {
+        let row = chrome_layout_checks::descendant(&tree, &format!("org-skill-row:{id}"));
+        let fits = |label: &str| row.as_ref().is_some_and(|r| errorbar::label_bounds(r, label).is_some());
+        check(fits(title) && fits(&scope) && fits(&policy), &format!("{id} title and metadata fit"));
+        if id == "transfer" {
+            check(fits(&tr!("Disabled")), "disabled listed independently of policy");
+        }
+    }
 }
 
 fn ready(w: &AppWindow) -> bool {
@@ -48,18 +67,30 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push(feeds::capture(out, "org-skills-01-list", ready, |w| {
         record_action(w, "list", &tr!("Refresh"));
         check(w.global::<OrgGovBridge>().get_gov_skills().row_count() == 3, "three sample skills");
+        inspect_rows(w);
         wheel(true);
     }));
     stages.push(feeds::capture(out, "org-skills-02-create", ready, |w| {
         record_action(w, "create", &tr!("Save Skill"));
         let b = w.global::<OrgGovBridge>();
+        for (code, label) in [
+            ("required", tr!("skills.policy" => "Required")),
+            ("denied", tr!("skills.policy" => "Denied")),
+            ("approved", tr!("skills.policy" => "Approved")),
+        ] {
+            let id = format!("org-skill-policy-{code}");
+            labels::chip(w, &id, &label);
+            check(native_ui_checks::click(&id) && b.get_skill_policy() == code,
+                &format!("localized policy selects {code}"));
+        }
         b.invoke_edit_gov_skill("transfer".into());
         wheel(true);
     }));
     stages.push(feeds::capture(out, "org-skills-03-edit", ready, |w| {
         record_action(w, "edit", &tr!("Update Skill"));
         let b = w.global::<OrgGovBridge>();
-        check(b.get_skill_edit_id() == "transfer" && b.get_skill_policy() == "denied"
+        check(b.get_skill_edit_id() == "transfer" && b.get_skill_version() == "v2.1"
+            && b.get_skill_policy() == "denied"
             && !b.get_skill_enabled() && b.get_skill_scope() == "group:travel-planning",
             "editor retains the disabled skill and its policy");
         b.invoke_clear_skill_form();
@@ -100,6 +131,13 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push(feeds::capture(out, "org-skills-09-localized", ready, |w| {
         let b = w.global::<OrgGovBridge>();
         println!("org search localized {} | {}", b.get_skills_search(), b.get_gov_skills().row_count());
+        let rows = b.get_gov_skills();
+        check(rows.row_count() == 1 && rows.row_data(0).is_some_and(|sk| sk.id == "brief"),
+            "localized policy finds the approved skill");
+        filter(w, "all", &tr!("Group · {}", "design"));
+        let rows = b.get_gov_skills();
+        check(rows.row_count() == 1 && rows.row_data(0).is_some_and(|sk| sk.id == "brief"),
+            "localized scope finds the design skill");
         filter(w, "all", "approved");
     }));
     stages.push(feeds::capture(out, "org-skills-10-english", ready, |w| {
