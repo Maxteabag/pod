@@ -117,6 +117,12 @@ elif role in ('pivot', 'mixed'):
 elif role in ('reader','status'):
     text='Scripted read-only response. No command was run.'
 emit(type='text',part=dict(type='text',id='ans-'+role+'-'+str(os.getpid()),text=text))
+if role=='pivot' and (root/'recap').exists():
+    (root/'report-ready').touch()
+    deadline=time.monotonic()+30
+    while not (root/'report-observed').exists():
+        assert time.monotonic()<deadline
+        time.sleep(.025)
 emit(type='step_finish',part=dict(reason='stop'))
 if role == 'pivot' and (root/'fail').exists():
     time.sleep(.15)
@@ -335,6 +341,17 @@ def run(args):
                 check_status('returned','Is the replay still running?', 'reported an error')
                 check_status('cause','Was the replay interrupted?', 'reported an error')
                 (root/'bin/release').touch()
+            if args.recap:
+                lab['until'](lambda:(root/'bin/report-ready').exists(),75)
+                try:
+                    def live_report():
+                        return next((item for item in host.ask('/live?session='+session).get('items',[])
+                                     if item.get('turn_id')==receipts[0]['trace_id'] and
+                                     "Tax was left alone." in item.get('text','')),None)
+                    first_report=lab['until'](live_report,10)
+                    record('live_report',reply=first_report,page=host.ask(path))
+                finally:
+                    (root/'bin/report-observed').touch()
             def settled():
                 observe()
                 return not host.busy()
@@ -417,6 +434,7 @@ def run(args):
                         preserved="**batch 22**, after batch 8" in text and text.endswith("Tax was left alone."),
                         timing=not any(w in text.lower() for w in ("batch 8 was latest", "batch 22 was latest", "finished later")),
                         guidance=guidance[1]['uncertainty_guidance'] and guidance[1]['timestamp_guidance'],
+                        live=first_report['text']==text,
                         reread=tail['text']==text,
                     )
                     record('recap',checks=checks,question=status[0],report=pivot[0],raw=original,tail=tail)
