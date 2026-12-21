@@ -1,3 +1,5 @@
+import { LiquidPrism } from "liquid_backdrop.slint";
+import { ArtifactOverview } from "artifact_panel/overview.slint";
 import { ArtifactsLibraryBridge, MoveLibraryEditor } from "artifacts_library.slint";
 import { MediaPlayer } from "playback.slint";
 import { TextButton } from "kit/buttons.slint";
@@ -126,7 +128,7 @@ export component ArtifactSidePanel inherits Rectangle {
         }
     }
     clip: true;
-    background: Palette.sunken;
+    background: LiquidPrism.gpu ? Palette.window.with-alpha(0.50) : Palette.window;
 
     out property <length> report-offset: fitted-table.visible ? fitted-table.content-y : report-body.content-y;
     property <length> report-height: fitted-table.visible ? fitted-table.visible-height : report-body.visible-height;
@@ -406,20 +408,8 @@ export component ArtifactSidePanel inherits Rectangle {
             show-toolbar: root.show-toolbar;
             show-switcher: root.show-switcher;
         }
-        if root.on-canvas && ArtifactPanelBridge.can-move-library: VerticalLayout {
-            padding-left: Space.normal;
-            padding-right: Space.normal;
-            HorizontalLayout {
-                alignment: start;
-                TextButton {
-                    text: @tr("Move to Library…");
-                    enabled: !ArtifactsLibraryBridge.library-pending;
-                    clicked => { ArtifactPanelBridge.move-library(); }
-                }
-            }
-            if ArtifactsLibraryBridge.moving-in-detail && ArtifactsLibraryBridge.moving-title != "": MoveLibraryEditor { }
-        }
-        if root.on-canvas: Rectangle { height: Grid.pixel; background: Palette.rule; }
+        if root.on-canvas && ArtifactPanelBridge.can-move-library
+            && ArtifactsLibraryBridge.moving-in-detail && ArtifactsLibraryBridge.moving-title != "": MoveLibraryEditor { }
 
         // =====================================================================
         // TAB 1: CANVAS BODY
@@ -778,7 +768,8 @@ export component ArtifactSidePanel inherits Rectangle {
                         && self.entries[0].rows.length > 0 && TableFit.end(self.entries[0].columns,
                             Math.max(0px, self.width - Grid.u25) / Grid.pixel, self.text-size * 0.62 / Grid.pixel, 12) == 1;
                     accessible-id: root.active-body && self.reading ? "reader-viewport" : "";
-                    if ArtifactPanelBridge.blocks.length == 0 && report-container.visible: Text {
+                    if root.active-body && viewport.reading && ArtifactPanelBridge.overview-kind != "": ArtifactOverview { }
+                    if ArtifactPanelBridge.blocks.length == 0 && report-container.visible && ArtifactPanelBridge.overview-kind == "": Text {
                         x: Grid.u8;
                         y: Grid.u8;
                         // i18n: artifact side panel, empty report state
@@ -844,7 +835,7 @@ export component ArtifactSidePanel inherits Rectangle {
                                 self.requested = self.jump;
                             }
                         }
-                        visible: viewport.reading && !viewport.by-row;
+                        visible: viewport.reading && !viewport.by-row && ArtifactPanelBridge.overview-kind == "";
                         changed visible => { if (!self.visible) { self.requested = 0; } }
                         width: parent.width;
                         height: parent.height;

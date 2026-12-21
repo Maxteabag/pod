@@ -24,7 +24,7 @@ pub(super) fn plan_stages(out: &str) -> Vec<Stage> {
             check(blocked.badge == "Failed" && blocked.failed, &format!("a blocked plan shows as failed: {:?}", blocked.badge));
             check(blocked.current == "Wait for the DBA" && blocked.current_blocked, &format!("and names its blocked step: {:?}", blocked.current));
             let missing = card(window, "plan-missing").expect("missing");
-            check(missing.progress_value < 0.0 && missing.current == "Plan details unavailable" && missing.action.is_empty(), &format!("a plan without its details says so: {:?}", missing.current));
+            check(missing.progress_value < 0.0 && missing.current == "Plan details unavailable" && !missing.action.is_empty(), &format!("a plan without its details says so: {:?}", missing.current));
             app.focus_transcript();
             true
         })),
@@ -113,7 +113,7 @@ pub(super) fn document_stages(out: &str) -> Vec<Stage> {
                 &format!("its first lines as plain text: {:?}", spec.preview),
             );
             let summary = card(window, "doc-summary").expect("summary");
-            check(summary.badge == "Draft" && summary.preview.is_empty() && summary.summary.starts_with("Only a summary") && summary.action.is_empty(), &format!("without a body, its summary and nothing to open: {:?} {:?}", summary.preview, summary.action));
+            check(summary.badge == "Draft" && summary.preview.is_empty() && summary.summary.starts_with("Only a summary") && !summary.action.is_empty(), &format!("without a body, its summary and an overview action: {:?} {:?}", summary.preview, summary.action));
             app.focus_transcript();
             true
         })),
@@ -235,7 +235,7 @@ pub(super) fn code_change_stages(out: &str) -> Vec<Stage> {
             check(big.label == "CODE CHANGE" && big.repo == "clarp · slint-artifacts" && big.action == "Open change", &format!("a change says where: {:?} {:?}", big.repo, big.action));
             check(big.files == "12 files" && big.additions == "+840" && big.deletions == "−132", &format!("and how much: {:?} {:?} {:?}", big.files, big.additions, big.deletions));
             let bare = card(window, "cc-bare").expect("bare");
-            check(bare.repo == "Repository" && bare.files.is_empty() && bare.additions.is_empty() && bare.action.is_empty(), &format!("one without details names no repository and opens nothing: {:?} {:?}", bare.repo, bare.action));
+            check(bare.repo == "Repository" && bare.files.is_empty() && bare.additions.is_empty() && !bare.action.is_empty(), &format!("one without details names no repository and opens its details: {:?} {:?}", bare.repo, bare.action));
             let failed = card(window, "cc-failed").expect("failed");
             check(failed.badge == "Failed" && failed.files == "1 file" && failed.additions == "+0" && failed.deletions == "−3", &format!("a failed one keeps its numbers: {:?} {:?}", failed.badge, failed.files));
             app.focus_transcript();
@@ -308,7 +308,7 @@ pub(super) fn data_stages(out: &str) -> Vec<Stage> {
             let empty = card(window, "data-empty").expect("empty");
             check(empty.rows_count == "0 rows" && empty.first_row.row_count() == 0, &format!("an empty table: {:?}", empty.rows_count));
             let broken = card(window, "data-broken").expect("broken");
-            check(broken.data_note == "Structured data unavailable" && broken.head.row_count() == 0 && broken.action.is_empty(), &format!("no columns, no table: {:?}", broken.data_note));
+            check(broken.data_note == "Structured data unavailable" && broken.head.row_count() == 0 && !broken.action.is_empty(), &format!("no columns, no table: {:?}", broken.data_note));
             app.focus_transcript();
             true
         })),
