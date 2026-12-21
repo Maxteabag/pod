@@ -190,7 +190,8 @@ the behaviour instead. Owner rule of 23 Nov 2026.
 ## The Bitter Lesson
 
 Owner rule (21 Dec 2026): general methods that leverage capable models with real tools and
-full context beat hand-coded heuristics every time.
+full context beat hand-coded heuristics every time. See the full architectural thesis in
+[docs/vision/bitter-lesson-2027.md](docs/vision/bitter-lesson-2027.md).
 
 - **Never hardcode weak or downgraded models** (`haiku`, `mini`, `flash-lite`, or pinned
   `low`-effort overrides) for janitors, routers, or agent features. Always inherit the
