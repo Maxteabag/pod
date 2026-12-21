@@ -424,6 +424,30 @@ pub(super) fn reply_pill(w: &AppWindow, pane: &str, id: &str) -> Option<Box2> {
     Some(pill)
 }
 
+// The first paragraph can wrap independently of the full-width code below it.
+pub(super) fn code_reply_clearance(w: &AppWindow, pane: &str, id: &str, opening: &str) {
+    use i_slint_core::items::TextInput;
+    let Some(pill) = reply_pill(w, pane, id) else {
+        check(false, "missing code reply actions");
+        return;
+    };
+    let mut paragraph = None;
+    if let Some(row) = descendant(&root(w), &format!("row:{id}")) {
+        visit(&row, &mut |item| {
+            if item.is_visible()
+                && item.downcast::<TextInput>().is_some_and(|t| t.as_pin_ref().text() == opening)
+            {
+                paragraph = Some(bounds(item));
+            }
+            paragraph.is_some()
+        });
+    }
+    check(
+        paragraph.is_some_and(|p| p.2 > 0. && p.3 > 0. && pill.separates(p, 2.)),
+        &format!("reply actions {pill:?} clear opening prose {paragraph:?}"),
+    );
+}
+
 // An open reply keeps the action pill pinned. Its work steps show
 // Copy on hover, in a slot whose size must not depend on the pointer.
 fn work_prose(row: &ItemRc, id: &str, pill: Box2) {

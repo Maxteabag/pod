@@ -62,6 +62,18 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
             }),
         ),
         (
+            "hover the reply beside the code viewer",
+            Box::new(|_, _, elapsed| {
+                if elapsed < Duration::from_millis(350) {
+                    return false;
+                }
+                let Some(block) = element("code-block") else { return false };
+                let (x, y, width, _) = super::super::rect(&block);
+                headless::pointer_move(x + width / 2., y + 4.);
+                true
+            }),
+        ),
+        (
             "return to the editor beside the dock",
             Box::new(move |app, window, elapsed| {
                 if elapsed < Duration::from_millis(300) {
@@ -80,6 +92,13 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
                     app.active_draft().is_empty()
                         && element(&format!("composer-box:{id}")).is_some_and(|e| e.size().height >= 24.),
                     "the empty editor is visible and ready for typing",
+                );
+                check(
+                    element("msg-copy:a1").is_some_and(|e| e.computed_opacity() > 0.),
+                    "the code reply actions are shown",
+                );
+                crate::e2e::layout_proofs::code_reply_clearance(
+                    window, &id, "a1", "This sums the hours per team:",
                 );
                 shot(&returned, "codeblocks-04-returned");
                 headless::type_text("inspect 42");
