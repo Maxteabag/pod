@@ -4,7 +4,7 @@ use crate::{AppWindow, KeymapBridge};
 use i_slint_backend_testing::{AccessibleRole, ElementQuery};
 use slint::platform::Key;
 
-fn field(w: &AppWindow) -> Option<String> {
+fn field(w: &AppWindow) -> Option<i_slint_backend_testing::ElementHandle> {
     // i18n: Key bindings editor, search field accessibility label
     let label = clarp_core::tr!("Filter key bindings");
     ElementQuery::from_root(w)
@@ -15,7 +15,6 @@ fn field(w: &AppWindow) -> Option<String> {
                 && e.size().height > 0.
         })
         .find_first()
-        .map(|e| e.accessible_value().unwrap_or_default().to_string())
 }
 
 fn scene(
@@ -37,16 +36,46 @@ fn scene(
             return false;
         }
         let b = w.global::<KeymapBridge>();
-        let query = field(w);
+        let query = field(w).map(|e| e.accessible_value().unwrap_or_default().to_string());
+        let expected = match name {
+            "bindings-01-list" | "bindings-03-cleared" => "",
+            "bindings-02-empty" => "zzz-no-such-action",
+            _ => "next agent",
+        };
+        check(query.as_deref() == Some(expected), &format!("{name} shows the current filter"));
         let bounds = |id| native_ui_checks::element(id).map(|element| rect(&element));
         let card = bounds("keymap-card");
         let heading = bounds("keymap-heading");
         let reset = bounds("keymap-reset");
+        let done = bounds("keymap-done");
+        let scene_item = match name {
+            "bindings-02-empty" => bounds("keymap-no-results"),
+            "bindings-06-capture" => bounds("keymap-status"),
+            "bindings-07-conflict" => bounds("keymap-error"),
+            "bindings-09-profile" => {
+                // i18n: Key bindings editor, accessible name of the JSON field
+                let label = clarp_core::tr!("Keymap JSON");
+                // In Chinese the disclosure button and text area share a label.
+                ElementQuery::from_root(w)
+                    .match_predicate(move |e| {
+                        e.accessible_role() != Some(AccessibleRole::Button)
+                            && e.accessible_label().as_deref() == Some(label.as_str())
+                            && e.size().height > 0.
+                            && e.size().width > 0.
+                    })
+                    .find_first()
+                    .map(|e| rect(&e))
+            }
+            _ => field(w).map(|e| rect(&e)),
+        };
         let fits = card.is_some_and(|area| {
             in_window(w, card)
                 && heading.is_some_and(|r| within(&r, &area))
                 && reset.is_some_and(|r| within(&r, &area))
+                && done.is_some_and(|r| within(&r, &area))
+                && scene_item.is_some_and(|r| within(&r, &area))
         });
+        check(fits, &format!("{name} controls fit the card {scene_item:?} {done:?}"));
         println!("bindings bounds {name} fits={fits} card={card:?} heading={heading:?} reset={reset:?}");
         println!(
             "bindings {name} field {query:?} rows {} count {:?} status {:?} error {:?}",
@@ -97,7 +126,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push(scene(out, "bindings-09-profile", |w| {
         w.get_keymap_json_focused() && w.global::<KeymapBridge>().get_profile().contains("\"version\": 2")
     }, || headless::press(Key::Escape)));
-    stages.push(("close the editor", Box::new(|_, w, _| {
+    stages.push(("return to the search field", Box::new(|_, w, _| {
         if w.get_keymap_json_focused() {
             return false;
         }
@@ -106,6 +135,29 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 r.current && r.action == "next-agent" && !r.custom && !r.keys.contains("Ctrl+J")
             }),
             "declined conflict leaves the default binding unchanged",
+        );
+        let Some(field) = field(w) else { return false };
+        let (x, y, width, height) = rect(&field);
+        headless::click(x + width / 2., y + height / 2.);
+        true
+    })));
+    stages.push(("edit the filter directly", Box::new(|_, w, _| {
+        if !w.get_keymap_json_focused() {
+            return false;
+        }
+        headless::press_with(&[Key::Control], "a");
+        headless::type_text("previous agent");
+        headless::press(Key::Return);
+        true
+    })));
+    stages.push(("close the editor", Box::new(|_, w, _| {
+        if w.get_keymap_json_focused() {
+            return false;
+        }
+        check(
+            field(w).and_then(|e| e.accessible_value()).as_deref() == Some("previous agent")
+                && w.global::<KeymapBridge>().get_rows().iter().any(|r| r.current && r.action == "previous-agent"),
+            "a pointer edit replaces the slash filter and preserves the space",
         );
         headless::press(Key::Escape);
         true

@@ -13,6 +13,10 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 THEMES = ["obsidian-frost-dark", "studio-light", "cyber-terminal", "hacker", "lemon-pop"]
 WALKS = {
+    "bindings": ["bindings-" + name for name in (
+        "01-list", "02-empty", "03-cleared", "04-query", "05-selected",
+        "06-capture", "07-conflict", "08-kept", "09-profile",
+    )],
     "options": ["effort"],
     "connection": ["shortcut-live", "shortcut-unauthorized", "connection-saved", "connection-pair", "connection-work"] + ["connection-" + state for state in
                                        ("live", "reconnecting", "offline", "unauthorized", "connecting", "pairing")],
