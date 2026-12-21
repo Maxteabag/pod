@@ -11,12 +11,37 @@ import { OrgGovBridge } from "enterprise_models.slint";
 
 // i18n-screen: org skills
 
+component SkillSearch inherits Field {
+    input-id: "org-skill-search";
+    text <=> OrgGovBridge.skills-search;
+    placeholder-text: @tr("Filter skills…");
+    accessible-label: self.placeholder-text;
+    edited => { OrgGovBridge.filter-gov-skills(); }
+}
+
+component SkillName inherits Field {
+    input-id: "org-skill-name";
+    text <=> OrgGovBridge.skill-name;
+    placeholder-text: @tr("Skill name (e.g. sales-rfp)");
+    accessible-label: @tr("Name");
+    follow-caret: true;
+}
+
 export component OrgSkillsTab inherits VerticalLayout {
     min-width: 0px;
+    min-height: 0px;
+    property <bool> compact: root.width < 60 * ChromeText.label;
+    property <bool> groups: OrgGovBridge.skills-scope-filter == "group";
     ScrollView {
         vertical-stretch: 1;
         min-width: 0px;
-        VerticalLayout {
+        min-height: 0px;
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width;
+        content-height: column.preferred-height;
+        column := VerticalLayout {
+            width: parent.width;
+            height: self.preferred-height;
             spacing: Space.gutter;
             padding-right: Space.normal;
             padding-bottom: Space.section;
@@ -51,20 +76,8 @@ export component OrgSkillsTab inherits VerticalLayout {
                         active: OrgGovBridge.skills-scope-filter == "group";
                         clicked => { OrgGovBridge.skills-scope-filter = "group"; OrgGovBridge.filter-gov-skills(); }
                     }
-                    if OrgGovBridge.skills-scope-filter == "group": Field {
-                        width: Grid.u85;
-                        horizontal-stretch: 0;
-                        text <=> OrgGovBridge.skills-group-filter;
-                        // i18n: Organization Skills tab input placeholder to narrow by a specific group slug
-                        placeholder-text: @tr("Group slug (optional)");
-                        edited => { OrgGovBridge.filter-gov-skills(); }
-                    }
-                    Field {
-                        text <=> OrgGovBridge.skills-search;
-                        // i18n: Organization Skills tab search input placeholder
-                        placeholder-text: @tr("Filter skills…");
-                        edited => { OrgGovBridge.filter-gov-skills(); }
-                    }
+                    if !root.groups: SkillSearch {}
+                    if root.groups: Rectangle { horizontal-stretch: 1; }
                     TextButton {
                         // i18n: Organization Skills tab refresh button (verb)
                         text: @tr("Refresh");
@@ -72,15 +85,29 @@ export component OrgSkillsTab inherits VerticalLayout {
                         clicked => { OrgGovBridge.refresh-gov-skills(); }
                     }
                 }
+                if root.groups: HorizontalLayout {
+                    spacing: Space.normal;
+                    Field {
+                        input-id: "org-skill-group";
+                        text <=> OrgGovBridge.skills-group-filter;
+                        placeholder-text: @tr("Group slug (optional)");
+                        accessible-label: self.placeholder-text;
+                        edited => { OrgGovBridge.filter-gov-skills(); }
+                    }
+                    SkillSearch {}
+                }
 
                 if OrgGovBridge.gov-skills.length == 0: Text {
                     // i18n: Organization Skills tab empty state when no skills match
                     text: @tr("No organization or group skills found.");
                     color: Palette.muted;
                     font-size: ChromeText.detail;
+                    wrap: word-wrap;
                 }
 
                 for sk in OrgGovBridge.gov-skills: Rectangle {
+                    accessible-id: "org-skill-row:" + sk.id;
+                    accessible-role: groupbox;
                     border-radius: Look.r-control;
                     background: Palette.sunken;
                     border-width: Grid.pixel;
@@ -90,21 +117,16 @@ export component OrgSkillsTab inherits VerticalLayout {
                         spacing: Space.tight;
                         HorizontalLayout {
                             spacing: Space.normal;
+                            cross-axis-alignment: center;
                             Text {
-                                text: sk.name + " v" + sk.version;
+                                text: sk.title;
                                 color: Palette.text;
                                 font-size: ChromeText.label;
                                 font-weight: 600;
                                 horizontal-stretch: 1;
+                                min-width: 0px;
                                 vertical-alignment: center;
-                                overflow: elide;
-                            }
-                            Badge { label: sk.scope; tone: sk.scope-tone == "indigo" ? "accent" : "good"; }
-                            Badge {
-                                label: sk.policy;
-                                icon: @image-url("../icons/lock.svg");
-                                show-icon: sk.locked;
-                                tone: sk.policy == "denied" ? "danger" : sk.policy == "required" ? "accent" : "muted";
+                                wrap: word-wrap;
                             }
                             TextButton {
                                 // i18n: Organization Skills tab row button to load a skill into the editor (verb)
@@ -116,6 +138,25 @@ export component OrgSkillsTab inherits VerticalLayout {
                                 text: @tr("Delete");
                                 danger: true;
                                 clicked => { OrgGovBridge.delete-gov-skill(sk.id); }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: Space.small;
+                            cross-axis-alignment: center;
+                            alignment: start;
+                            Badge {
+                                label: sk.policy-label;
+                                icon: @image-url("../icons/lock.svg");
+                                show-icon: sk.locked;
+                                tone: sk.policy == "denied" ? "danger" : sk.policy == "required" ? "accent" : "muted";
+                            }
+                            if !sk.enabled: Badge { label: @tr("Disabled"); tone: "warn"; }
+                            Text {
+                                min-width: 0px;
+                                text: sk.scope-label;
+                                color: Palette.muted;
+                                font-size: ChromeText.detail;
+                                wrap: word-wrap;
                             }
                         }
                         for issue in OrgCompliance.for-keys(["skills." + sk.id + ".digest_matches"]): InlineWarning { entry: issue; }
@@ -136,22 +177,22 @@ export component OrgSkillsTab inherits VerticalLayout {
                 // i18n: Organization Skills tab form subtitle explaining scope and policy enforcement
                 subtitle: @tr("Org-wide required or denied policies take precedence over group overrides.");
 
+                if root.compact: SkillName {}
                 HorizontalLayout {
                     spacing: Space.normal;
+                    if !root.compact: SkillName {}
                     Field {
-                        text <=> OrgGovBridge.skill-name;
-                        // i18n: Organization Skills form placeholder for skill name
-                        placeholder-text: @tr("Skill name (e.g. sales-rfp)");
-                    }
-                    Field {
+                        accessible-label: @tr("Version");
                         width: Grid.u55;
                         horizontal-stretch: 0;
                         text <=> OrgGovBridge.skill-version;
                         placeholder-text: "1.0.0";
                     }
                     Field {
-                        width: Grid.u95;
-                        horizontal-stretch: 0;
+                        accessible-label: @tr("Skill scope");
+                        preferred-width: Grid.u95;
+                        horizontal-stretch: root.compact ? 1 : 0;
+                        follow-caret: true;
                         text <=> OrgGovBridge.skill-scope;
                         // i18n: Organization Skills form placeholder for scope (org or group:<slug>)
                         placeholder-text: @tr("org or group:sales");
@@ -160,6 +201,8 @@ export component OrgSkillsTab inherits VerticalLayout {
 
                 Field {
                     text <=> OrgGovBridge.skill-description;
+                    accessible-label: self.placeholder-text;
+                    follow-caret: true;
                     // i18n: Organization Skills form placeholder for 1-line skill description
                     placeholder-text: @tr("Short description of what this skill provides");
                 }
@@ -171,9 +214,27 @@ export component OrgSkillsTab inherits VerticalLayout {
                         text: @tr("Policy:");
                         vertical-alignment: center;
                     }
-                    Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: "required"; active: OrgGovBridge.skill-policy == "required"; clicked => { OrgGovBridge.skill-policy = "required"; } }
-                    Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: "approved"; active: OrgGovBridge.skill-policy == "approved"; clicked => { OrgGovBridge.skill-policy = "approved"; } }
-                    Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: "denied"; active: OrgGovBridge.skill-policy == "denied"; clicked => { OrgGovBridge.skill-policy = "denied"; } }
+                    Chip {
+                        accessible-id: "org-skill-policy-required";
+                        chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room;
+                        label: @tr("skills.policy" => "Required");
+                        active: OrgGovBridge.skill-policy == "required";
+                        clicked => { OrgGovBridge.skill-policy = "required"; }
+                    }
+                    Chip {
+                        accessible-id: "org-skill-policy-approved";
+                        chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room;
+                        label: @tr("skills.policy" => "Approved");
+                        active: OrgGovBridge.skill-policy == "approved";
+                        clicked => { OrgGovBridge.skill-policy = "approved"; }
+                    }
+                    Chip {
+                        accessible-id: "org-skill-policy-denied";
+                        chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room;
+                        label: @tr("skills.policy" => "Denied");
+                        active: OrgGovBridge.skill-policy == "denied";
+                        clicked => { OrgGovBridge.skill-policy = "denied"; }
+                    }
                     Chip {
                         chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room;
                         // i18n: Organization Skills form toggle chip for whether the skill is enabled

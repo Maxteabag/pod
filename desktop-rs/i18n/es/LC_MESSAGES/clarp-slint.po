@@ -10039,3 +10039,24 @@ msgstr "Aprobado"
 msgctxt "skills.policy"
 msgid "Denied"
 msgstr "Denegado"
+
+#. Organization navigation, summary tab
+msgctxt "org.navigation"
+msgid "Overview"
+msgstr "Resumen"
+
+#. Organization Skills editor
+msgid "Skill scope"
+msgstr "Ámbito de la habilidad"
+
+#. Organization Skills editor
+msgid "Enter a skill name, version and Markdown content."
+msgstr "Introduce el nombre, la versión y el contenido en Markdown de la habilidad."
+
+#. Organization Skills editor, {0} is the title and {1} is the scope
+msgid "Saved skill {0} ({1})."
+msgstr "Se guardó la habilidad {0} ({1})."
+
+#. Organization Skills editor, {} is the skill identifier
+msgid "Deleted skill {}."
+msgstr "Se eliminó la habilidad {}."

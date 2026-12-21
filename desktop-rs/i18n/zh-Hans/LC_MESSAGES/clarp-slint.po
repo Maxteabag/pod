@@ -9816,3 +9816,24 @@ msgstr "已批准"
 msgctxt "skills.policy"
 msgid "Denied"
 msgstr "已拒绝"
+
+#. Organization navigation, summary tab
+msgctxt "org.navigation"
+msgid "Overview"
+msgstr "概览"
+
+#. Organization Skills editor
+msgid "Skill scope"
+msgstr "技能范围"
+
+#. Organization Skills editor
+msgid "Enter a skill name, version and Markdown content."
+msgstr "请输入技能名称、版本和 Markdown 内容。"
+
+#. Organization Skills editor, {0} is the title and {1} is the scope
+msgid "Saved skill {0} ({1})."
+msgstr "已保存技能 {0}（{1}）。"
+
+#. Organization Skills editor, {} is the skill identifier
+msgid "Deleted skill {}."
+msgstr "已删除技能 {}。"

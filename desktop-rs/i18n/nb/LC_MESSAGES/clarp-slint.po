@@ -9997,3 +9997,24 @@ msgstr "Godkjent"
 msgctxt "skills.policy"
 msgid "Denied"
 msgstr "Avvist"
+
+#. Organization navigation, summary tab
+msgctxt "org.navigation"
+msgid "Overview"
+msgstr "Oversikt"
+
+#. Organization Skills editor
+msgid "Skill scope"
+msgstr "Virkeområde for ferdigheten"
+
+#. Organization Skills editor
+msgid "Enter a skill name, version and Markdown content."
+msgstr "Fyll inn navn, versjon og innhold i Markdown."
+
+#. Organization Skills editor, {0} is the title and {1} is the scope
+msgid "Saved skill {0} ({1})."
+msgstr "Lagret ferdigheten {0} ({1})."
+
+#. Organization Skills editor, {} is the skill identifier
+msgid "Deleted skill {}."
+msgstr "Slettet ferdigheten {}."

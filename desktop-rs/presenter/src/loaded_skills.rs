@@ -157,7 +157,7 @@ fn source_label(source: &str, label: &str) -> String {
     }
 }
 
-fn policy_label(policy: &str, locked: bool) -> String {
+pub(crate) fn policy_label(policy: &str, locked: bool) -> String {
     match policy {
         // i18n: Mandatory skill or tool, not a required form field.
         "required" => tr!("skills.policy" => "Required"),

@@ -8,6 +8,7 @@ use crate::control::bindings::*;
 use std::collections::BTreeMap;
 
 use clarp_core::host_mode::RoutingProfile;
+use clarp_core::tr;
 use clarp_core::org_client::{
     OrgCreateManagedHost, OrgRegisterMcpServer, OrgRoutingPolicy, OrgUpsertSkill,
 };
@@ -70,6 +71,9 @@ pub(super) fn sync_skills_model(window: &AppWindow) {
             .into_iter()
             .map(|sk| OrgGovSkillItem {
                 id: sk.id.into(),
+                title: sk.title.into(),
+                scope_label: sk.scope_label.into(),
+                policy_label: sk.policy_label.into(),
                 name: sk.name.into(),
                 description: sk.description.into(),
                 version: sk.version.into(),
@@ -361,7 +365,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
             content: g.get_skill_content().to_string(),
         };
         if req.name.trim().is_empty() || req.version.trim().is_empty() || req.content.trim().is_empty() {
-            set_error(&window, "Enter skill name, version, and markdown content.");
+            set_error(&window, tr!("Enter a skill name, version and Markdown content."));
             return;
         }
         set_busy(&window, true);
@@ -374,7 +378,9 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
                 match res {
                     Ok(sk) => {
                         window.global::<OrgGovBridge>().invoke_clear_skill_form();
-                        set_status(&window, format!("Saved skill {} v{} ({}).", sk.name, sk.version, sk.scope));
+                        let title = gov_presenter::skill_title(&sk.name, &sk.version);
+                        let scope = gov_presenter::skill_scope_label(&sk.scope);
+                        set_status(&window, tr!("Saved skill {0} ({1}).", title, scope));
                         run_refresh_gov_skills(&window);
                     }
                     Err(err) => set_error(&window, err),
@@ -395,7 +401,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
                 let Some(window) = crate::window() else { return };
                 match res {
                     Ok(()) => {
-                        set_status(&window, format!("Deleted skill {skill_id}."));
+                        set_status(&window, tr!("Deleted skill {}.", skill_id));
                         run_refresh_gov_skills(&window);
                     }
                     Err(err) => set_error(&window, err),

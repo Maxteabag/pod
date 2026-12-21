@@ -9976,3 +9976,24 @@ msgstr "मंज़ूर"
 msgctxt "skills.policy"
 msgid "Denied"
 msgstr "अस्वीकृत"
+
+#. Organization navigation, summary tab
+msgctxt "org.navigation"
+msgid "Overview"
+msgstr "अवलोकन"
+
+#. Organization Skills editor
+msgid "Skill scope"
+msgstr "कौशल का दायरा"
+
+#. Organization Skills editor
+msgid "Enter a skill name, version and Markdown content."
+msgstr "कौशल का नाम, संस्करण और Markdown सामग्री दर्ज करें।"
+
+#. Organization Skills editor, {0} is the title and {1} is the scope
+msgid "Saved skill {0} ({1})."
+msgstr "कौशल {0} ({1}) सहेजा गया।"
+
+#. Organization Skills editor, {} is the skill identifier
+msgid "Deleted skill {}."
+msgstr "कौशल {} हटाया गया।"

@@ -4,7 +4,9 @@
 
 use clarp_core::host_mode::RoutingProfile;
 use clarp_core::org_client::{OrgManagedHost, OrgMcpServer, OrgSkill};
+use clarp_core::tr;
 
+use crate::loaded_skills::policy_label;
 use crate::org::{format_ts_ms, short_hash};
 
 /// True when the caller is an organization-level administrator.
@@ -37,6 +39,9 @@ pub fn can_manage_scope(role: &str, admin_groups: &[String], scope: &str) -> boo
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OrgGovSkillVm {
     pub id: String,
+    pub title: String,
+    pub scope_label: String,
+    pub policy_label: String,
     pub name: String,
     pub description: String,
     pub version: String,
@@ -117,6 +122,27 @@ fn matches_scope_filter(scope: &str, scope_filter: &str) -> bool {
     scope_lc == filter || scope_lc == format!("group:{filter}")
 }
 
+/// The editor and Host keep the version exactly as supplied.
+pub fn skill_title(name: &str, version: &str) -> String {
+    let version = version.trim();
+    if version.is_empty() {
+        return name.to_owned();
+    }
+    let prefix = if version.starts_with(['v', 'V']) { "" } else { "v" };
+    format!("{name} {prefix}{version}")
+}
+
+pub fn skill_scope_label(scope: &str) -> String {
+    let scope = scope.trim();
+    if scope == "org" {
+        return tr!("Organization");
+    }
+    if let Some(group) = scope.strip_prefix("group:") {
+        return tr!("Group · {}", group.trim());
+    }
+    scope.to_owned()
+}
+
 /// Projects and filters org/group skills for the Skills Governance tab.
 pub fn project_governance_skills(
     skills: &[OrgSkill],
@@ -127,33 +153,39 @@ pub fn project_governance_skills(
     skills
         .iter()
         .filter(|sk| matches_scope_filter(&sk.scope, scope_filter))
-        .filter(|sk| {
-            needle.is_empty()
-                || sk.name.to_lowercase().contains(&needle)
-                || sk.description.to_lowercase().contains(&needle)
-                || sk.scope.to_lowercase().contains(&needle)
-                || sk.policy.to_lowercase().contains(&needle)
-        })
-        .map(|sk| OrgGovSkillVm {
-            id: if sk.id.is_empty() {
-                sk.name.clone()
-            } else {
-                sk.id.clone()
-            },
-            name: sk.name.clone(),
-            description: sk.description.clone(),
-            version: sk.version.clone(),
-            scope: sk.scope.clone(),
-            scope_tone: scope_tone(&sk.scope).to_owned(),
-            policy: if sk.policy.is_empty() {
-                "approved".to_owned()
-            } else {
-                sk.policy.clone()
-            },
-            locked: sk.locked || sk.policy == "required",
-            enabled: sk.enabled,
-            content: sk.content.clone(),
-            sha_short: short_hash(&sk.sha256),
+        .filter_map(|sk| {
+            let policy = if sk.policy.is_empty() { "approved" } else { sk.policy.as_str() };
+            let title = skill_title(&sk.name, &sk.version);
+            let scope_label = skill_scope_label(&sk.scope);
+            let policy_label = policy_label(policy, sk.locked);
+            // Both localized labels and canonical filter terms are searchable.
+            if !needle.is_empty()
+                && ![title.as_str(), &sk.description, &sk.scope, policy, &scope_label, &policy_label]
+                    .iter()
+                    .any(|field| field.to_lowercase().contains(&needle))
+            {
+                return None;
+            }
+            Some(OrgGovSkillVm {
+                title,
+                scope_label,
+                policy_label,
+                id: if sk.id.is_empty() {
+                    sk.name.clone()
+                } else {
+                    sk.id.clone()
+                },
+                name: sk.name.clone(),
+                description: sk.description.clone(),
+                version: sk.version.clone(),
+                scope: sk.scope.clone(),
+                scope_tone: scope_tone(&sk.scope).to_owned(),
+                policy: policy.to_owned(),
+                locked: sk.locked || sk.policy == "required",
+                enabled: sk.enabled,
+                content: sk.content.clone(),
+                sha_short: short_hash(&sk.sha256),
+            })
         })
         .collect()
 }
@@ -310,6 +342,39 @@ mod tests {
         assert!(!can_manage_scope("group_admin", &groups, "org"));
         assert!(can_manage_scope("group_admin", &groups, "group:sales"));
         assert!(!can_manage_scope("group_admin", &groups, "group:eng"));
+    }
+
+    #[test]
+    fn skill_titles_do_not_invent_or_double_a_version() {
+        for (version, expected) in [
+            ("", "Map"), ("  ", "Map"), ("1.2", "Map v1.2"),
+            ("v2.1", "Map v2.1"), (" V3 ", "Map V3"),
+        ] {
+            assert_eq!(skill_title("Map", version), expected);
+        }
+    }
+
+    #[test]
+    fn skill_search_keeps_display_labels_and_original_codes() {
+        let skills = [OrgSkill {
+            id: "map".into(),
+            name: "Trip map".into(),
+            version: "v3".into(),
+            scope: "group:East-Team".into(),
+            ..OrgSkill::default()
+        }];
+        for query in ["group:East-Team", "group · east-team", "APPROVED", "map v3"] {
+            let rows = project_governance_skills(&skills, "group", query);
+            assert_eq!(rows.len(), 1, "{query}");
+            let row = &rows[0];
+            assert_eq!(row.scope, "group:East-Team");
+            assert_eq!(row.scope_label, "Group · East-Team");
+            assert_eq!(row.policy, "approved");
+            assert_eq!(row.policy_label, "Approved");
+            assert_eq!(row.version, "v3");
+            assert!(!row.enabled);
+        }
+        assert!(project_governance_skills(&skills, "org", "approved").is_empty());
     }
 
     #[test]

@@ -202,7 +202,7 @@ export component OrgView inherits GlassPage {
                         height: parent.height;
                         spacing: Space.tight;
                         // i18n: Organization navigation, tab for the member's profile and current policies
-                        TabButton { target-bounds <=> selection.target-bounds; label: @tr("Overview"); tab-id: "connect"; active: OrgBridge.active-tab == "connect"; picked(t) => { OrgBridge.select-tab(t); } }
+                        TabButton { target-bounds <=> selection.target-bounds; label: @tr("org.navigation" => "Overview"); tab-id: "connect"; active: OrgBridge.active-tab == "connect"; picked(t) => { OrgBridge.select-tab(t); } }
                         if OrgConsole.allowed: TabButton {
                             target-bounds <=> selection.target-bounds;
                             accessible-id: "org-members";
