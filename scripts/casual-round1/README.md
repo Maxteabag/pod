@@ -366,9 +366,19 @@ Only the first variant supplies complete test evidence to the Host.
 Inspect `inputs` for the next prompt. A reported check must carry its
 counts, names and reuse guidance. Missing or clipped evidence must leave
 the outcome unverified and request inspection of existing output. No raw
-traceback belongs in either prompt. These controls establish what was
-available to the recovery writer. They cannot prove how a live model
-would act or how many commands ran in a recording without process IDs.
+traceback belongs in either prompt.
+
+The `visibility` event records the selected failure notice, a single-row
+page, a refresh and the two baseline views. Run
+`python3 -B scripts/casual-round1/recovery.py --audit <transcript.jsonl>`
+to compare them with the first visible notice and the writer input.
+Casual must identify the unfinished plan and its accepted time limit.
+Only complete evidence may supply counts and failed test names. The
+Session and Conversation notices must retain the original error.
+
+The scripted provider skips the command when it finds the recorded
+outcome. These controls cannot establish whether a live model would
+reuse that result.
 
 ## Fresh S01 delivery evidence
 
