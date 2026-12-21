@@ -386,6 +386,16 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
         |_| true,
         |w| {
             error_edge(w, true);
+            let label = clarp_core::tr!("Change…");
+            let action = region(w, |item| {
+                item.accessible_string_property(Property::Label).as_deref() == Some(label.as_str())
+            });
+            check(
+                action.as_ref().is_some_and(|(button, clips)| {
+                    button.3 > 0. && clips.iter().all(|clip| within(button, clip))
+                }),
+                &format!("the directory action fits above Search after resizing {action:?}"),
+            );
             focus(w, &clarp_core::tr!("Search contacts"));
             contact(w, 3);
             w.window()
