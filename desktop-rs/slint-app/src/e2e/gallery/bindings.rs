@@ -37,6 +37,10 @@ fn scene(
         }
         let b = w.global::<KeymapBridge>();
         let query = field(w).map(|e| e.accessible_value().unwrap_or_default().to_string());
+        check(
+            b.get_filtering() == matches!(name, "bindings-02-empty" | "bindings-04-query"),
+            &format!("{name} has the expected keyboard filter state"),
+        );
         let expected = match name {
             "bindings-01-list" | "bindings-03-cleared" => "",
             "bindings-02-empty" => "zzz-no-such-action",
@@ -150,7 +154,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         headless::press(Key::Return);
         true
     })));
-    stages.push(("close the editor", Box::new(|_, w, _| {
+    stages.push(("verify direct filter edit", Box::new(|_, w, _| {
         if w.get_keymap_json_focused() {
             return false;
         }
@@ -159,6 +163,31 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 && w.global::<KeymapBridge>().get_rows().iter().any(|r| r.current && r.action == "previous-agent"),
             "a pointer edit replaces the slash filter and preserves the space",
         );
+        headless::press("/");
+        headless::type_text("next agent");
+        true
+    })));
+    stages.push(("click the filtered action", Box::new(|_, w, elapsed| {
+        if elapsed < Duration::from_millis(250) || !next_agent(w) || !w.global::<KeymapBridge>().get_filtering() {
+            return false;
+        }
+        native_ui_checks::click("keymap-action:next-agent")
+    })));
+    stages.push(("cancel pointer capture", Box::new(|_, w, _| {
+        let b = w.global::<KeymapBridge>();
+        if b.get_status().is_empty() {
+            return false;
+        }
+        check(next_agent(w) && !b.get_filtering(), "clicking a filtered action leaves slash search");
+        headless::press(Key::Escape);
+        true
+    })));
+    stages.push(("close the editor", Box::new(|_, w, _| {
+        let b = w.global::<KeymapBridge>();
+        if !b.get_status().is_empty() {
+            return false;
+        }
+        check(next_agent(w) && !b.get_filtering(), "cancelling pointer capture returns to the filtered list");
         headless::press(Key::Escape);
         true
     })));

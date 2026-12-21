@@ -433,6 +433,7 @@ pub(super) fn keymap_check(out: String) {
         return keymap_restart_check();
     }
     let out2 = out.clone();
+    let mut refusal_frame = None;
     fn current(window: &crate::AppWindow) -> Option<crate::KeymapRow> {
         window.global::<crate::KeymapBridge>().get_rows().iter().find(|r| r.current)
     }
@@ -523,11 +524,19 @@ pub(super) fn keymap_check(out: String) {
             headless::press_with(&[Key::Control], "v");
             true
         })),
-        ("reserved", Box::new(move |_, window, elapsed| {
-            if !window.global::<crate::KeymapBridge>().get_error().contains("reserved") || elapsed < Duration::from_millis(200) {
+        ("reserved", Box::new(move |_, window, _| {
+            let error = window.global::<crate::KeymapBridge>().get_error();
+            if !error.contains("reserved") {
+                refusal_frame = None;
                 return false;
             }
-            check(true, &format!("a text editing key is refused: {}", window.global::<crate::KeymapBridge>().get_error()));
+            // The capture timer can update the bridge before the warning paints.
+            let frame = headless::frames_drawn();
+            if *refusal_frame.get_or_insert(frame) == frame {
+                headless::full_frame();
+                return false;
+            }
+            check(error == "Ctrl+V is reserved for text editing", &format!("a text editing key is refused: {error}"));
             shot(&out2, "keymap-01");
             headless::press(Key::Escape);
             true
