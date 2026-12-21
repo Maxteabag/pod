@@ -17,6 +17,7 @@
 //! saved tracked intentions via `POST /intentions/promote`.
 
 mod cli;
+mod cli_history;
 mod decision_catcher;
 mod delivery;
 pub(crate) use delivery::Delivery;
@@ -93,8 +94,9 @@ impl PodHostFeature for Intentions {
             && std::env::var_os("POD_JANITOR_LOCAL_URL").is_none()
             && std::env::var_os("POD_JANITOR_API_URL").is_none()
             && !inference::has_personal_codex_subscription_lane();
-        self.observer.get_or_init(|| observer::start(ctx.app, legacy));
-        tokio::spawn(janitor::idle_loop(ctx.app.clone()));
+        self.observer
+            .get_or_init(|| observer::start(ctx.app, legacy));
+        tokio::spawn(janitor::idle_loop(ctx.app.clone(), self.hygiene.clone()));
         tokio::spawn(self.hygiene.clone().periodic(ctx.app.clone()));
     }
 
