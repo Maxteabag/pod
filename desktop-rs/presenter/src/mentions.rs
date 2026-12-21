@@ -605,17 +605,12 @@ pub fn project_model_popover_for_session(
     }
 
     let backends = backend_choices(port);
-    let models = model_choices(port, backend);
+    let models = crate::launch::personal_models(&port.models_for_backend(backend));
     let efforts = effort_choices(port, backend, model);
 
     // i18n: Composer mentions, label for the default model option in the picker
     let default_label = tr!("model" => "Default");
-    let model_ids: Vec<String> = std::iter::once(String::new())
-        .chain(models.iter().map(|(id, _)| id.clone()))
-        .collect();
-    let model_labels: Vec<String> = std::iter::once(default_label.clone())
-        .chain(models.iter().map(|(_, l)| l.clone()))
-        .collect();
+    let (model_ids, model_labels): (Vec<_>, Vec<_>) = models.into_iter().unzip();
     let effort_ids: Vec<String> = std::iter::once(String::new())
         .chain(efforts.iter().map(|(id, _)| id.clone()))
         .collect();

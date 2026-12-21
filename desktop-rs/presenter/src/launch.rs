@@ -188,6 +188,21 @@ pub fn choices(values: &[Value]) -> Vec<(String, String)> {
         .collect()
 }
 
+// Preserve the catalog's qualified default when a provider model has
+// the same name as the translated default. Managed tiers have no such row.
+pub(crate) fn personal_models(values: &[Value]) -> Vec<(String, String)> {
+    let label = values.iter()
+        .find(|row| row["id"] == "")
+        .and_then(|row| row["label"].as_str())
+        .filter(|label| !label.is_empty())
+        .map(str::to_owned)
+        // i18n: Model picker, use the provider default when the catalog has no label
+        .unwrap_or_else(|| tr!("model" => "Default"));
+    let mut rows = choices(values);
+    rows.insert(0, (String::new(), label));
+    rows
+}
+
 pub fn raw_choices(values: &[Value]) -> Vec<(String, String)> {
     values
         .iter()
@@ -356,7 +371,7 @@ pub fn format_model_summary(
             .unwrap_or_else(|| id.to_owned())
     };
     // i18n: New Session dialog, model and effort choice: the backend's own default (noun-like choice)
-    let model_label = if model.is_empty() {
+    let model_label = if model.is_empty() && !models.iter().any(|(id, _)| id.is_empty()) {
         // i18n: New session, option to use the provider's default model
         tr!("model" => "Default")
     } else {
@@ -379,33 +394,31 @@ pub fn project_hub(
         .iter()
         .position(|(id, _)| *id == state.backend)
         .map_or(-1, |i| i as i32);
-    let models = choices(&port.models_for_backend(&state.backend));
-    let efforts = choices(&port.efforts_for_model(&state.backend, &state.model));
     let tiered = state.backend == GATEWAY;
+    let catalog = port.models_for_backend(&state.backend);
+    let models = if tiered { choices(&catalog) } else { personal_models(&catalog) };
+    let efforts = choices(&port.efforts_for_model(&state.backend, &state.model));
     let model_summary = if tiered {
         tier_label(port.launch_tiers(), &state.model, "")
     } else {
         format_model_summary(&models, &efforts, &state.model, &state.effort)
     };
-    // Project keys and labels from the same sequence. Personal Default has
-    // an empty ID and a real slot. Managed tiers start at the first tier.
-    let with_default = |list: Vec<(String, String)>| -> (Vec<String>, Vec<String>) {
-        // i18n: New Session dialog, model and effort choice: the backend's own default (noun-like choice)
-        (!tiered).then(|| (String::new(), tr!("model" => "Default"))).into_iter()
-            .chain(list)
-            .unzip()
-    };
     let model_index = models
         .iter()
         .position(|(id, _)| *id == state.model)
-        .map_or(if tiered { -1 } else { 0 }, |i| i as i32 + i32::from(!tiered));
+        .map_or(if tiered { -1 } else { 0 }, |i| i as i32);
     let effort_index = efforts
         .iter()
         .position(|(id, _)| *id == state.effort)
         .map_or(if tiered { -1 } else { 0 }, |i| i as i32 + i32::from(!tiered));
 
-    let (model_ids, model_labels) = with_default(models);
-    let (effort_ids, effort_labels) = with_default(efforts);
+    let (model_ids, model_labels) = models.into_iter().unzip();
+    let (effort_ids, effort_labels) = (!tiered)
+        // i18n: New chat, effort picker option to use the provider default
+        .then(|| (String::new(), tr!("model" => "Default")))
+        .into_iter()
+        .chain(efforts)
+        .unzip();
 
     let folders = directory_choices(port, &state.directory_query, directory_timer_running);
     let loading = directory_timer_running || port.launch_directories_loading();
@@ -637,7 +650,7 @@ pub fn instant_model_pill(
     if backend == GATEWAY {
         return tier_label(port.launch_tiers(), model, "");
     }
-    let models = choices(&port.models_for_backend(backend));
+    let models = personal_models(&port.models_for_backend(backend));
     let efforts = choices(&port.efforts_for_model(backend, model));
     format_model_summary(&models, &efforts, model, effort)
 }

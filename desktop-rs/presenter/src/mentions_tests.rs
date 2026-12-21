@@ -181,6 +181,20 @@ fn missing_effort_catalog_does_not_expose_known_wire_names() {
 }
 
 #[test]
+fn model_picker_preserves_the_qualified_default_and_provider_choice() {
+    let port = FakeMentionPort {
+        models: vec![json!({"id":"", "label":"Default (Claude)"}), json!({"id":"named", "label":"Default"})],
+        ..Default::default()
+    };
+    for instant in [false, true] {
+        let vm = project_model_popover(&port, instant, "claude", "named", "");
+        assert_eq!(vm.model_ids, ["", "named"]);
+        assert_eq!(vm.model_labels, ["Default (Claude)", "Default"]);
+        assert_eq!(vm.model_index, 1);
+    }
+}
+
+#[test]
 fn personal_picker_distinguishes_default_from_an_uncatalogued_model() {
     let mut port = FakeMentionPort {
         selected: "rachel".into(),
