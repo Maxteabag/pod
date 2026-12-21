@@ -419,6 +419,14 @@ export component TranscriptRow inherits TranscriptLane {
         (root.action-room + Space.pin) / root.action-columns - Space.pin);
     property <length> action-width: (root.action-cell + Space.pin) * root.action-columns - Space.pin + 2 * root.action-inset;
     property <length> action-height: (root.action-cell + Space.pin) * root.action-rows - Space.pin + 2 * root.action-inset;
+    // In a split the reply controls can sit over the opening paragraph.
+    // Reserve their corner before hover, keeping later blocks at full width.
+    property <bool> inline-actions: root.reply-body && root.panel-actions && !root.action-gutter
+        && !root.delivery && !root.folded && !root.byline && !root.work-actions
+        && root.message.spoken == "" && root.message.prompt.key == "";
+    property <length> opening-inset: Math.max(0px, root.action-width + root.action-right + Space.small - root.right-pad);
+    property <bool> opening-beside: root.inline-actions && root.message.blocks[0].kind == "prose"
+        && root.content-width >= root.opening-inset + 6 * ChatText.body;
     property <bool> user-work: root.message.author == "user" && root.message.work-key != "";
     // Preserve the Work / Copy column when there is no outer gutter.
     property <bool> stack-user-actions: root.user-work && root.has-icons && (root.align-end || root.tight-copy);
@@ -717,7 +725,10 @@ export component TranscriptRow inherits TranscriptLane {
                 block: block;
                 // Give each new editorial section more space above than
                 // below. The first heading starts level with its byline.
-                padding-top: Design.editorial && index > 0 && block.kind == "heading" ? root.paragraph-gap : 0px;
+                padding-right: index == 0 && root.opening-beside ? root.opening-inset : 0px;
+                padding-top: index == 0 && root.inline-actions && !root.opening-beside
+                    ? Math.max(0px, root.action-top + root.action-height + Space.small - root.top-pad)
+                    : Design.editorial && index > 0 && block.kind == "heading" ? root.paragraph-gap : 0px;
                 framed-code: !Design.borderless && !Design.log;
                 view-top: root.view-top;
                 view-bottom: root.view-bottom;
