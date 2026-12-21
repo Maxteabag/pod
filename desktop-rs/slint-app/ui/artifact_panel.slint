@@ -9,7 +9,7 @@ import { NativeCanvas } from "dashboards/canvas.slint";
 import { NativeBridge } from "dashboards/models.slint";
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Palette, Look, ChatText, ChromeText, ChatLook } from "theme.slint";
-import { FittedTableRow, TableFit } from "transcript/blocks.slint";
+import { FittedTableRow, TableFit, SourceColors } from "transcript/blocks.slint";
 import { Block, MessageBlock, TableRow, MessageImage } from "transcript.slint";
 import {
     PanelArtifactItem, PdfPageItem, PanelVersionItem, PanelDiffLine,
@@ -495,6 +495,20 @@ export component ArtifactSidePanel inherits Rectangle {
             accessible-label: ArtifactPanelBridge.title;
             content-width: ArtifactPanelBridge.wrap ? self.visible-width : Math.max(self.visible-width, code-input.preferred-width + Grid.u12);
             content-height: Math.max(self.visible-height, code-input.preferred-height + Grid.u12);
+            source-ink := SourceColors {
+                x: code-input.x;
+                y: code-input.y;
+                width: code-input.width;
+                // The editable hit area fills the scroll view. Match only the
+                // laid-out lines, excluding the blank space below them.
+                height: code-input.preferred-height;
+                language: ArtifactPanelBridge.code-block.language;
+                source: ArtifactPanelBridge.mode == "code" && !ArtifactPanelBridge.editing
+                    && ArtifactPanelBridge.code-block.text == ArtifactPanelBridge.edit-text
+                    ? ArtifactPanelBridge.code-block.text : "";
+                default-font-size: code-input.font-size;
+                native: code-input.has-selection || ArtifactPanelBridge.reader-active;
+            }
             code-input := ReaderText {
                 x: Grid.u6;
                 y: Grid.u6;
@@ -507,7 +521,7 @@ export component ArtifactSidePanel inherits Rectangle {
                 text-cursor-width: ArtifactPanelBridge.editing ? Grid.optical1_5 : 0px;
                 wrap: ArtifactPanelBridge.wrap ? TextWrap.word-wrap : TextWrap.no-wrap;
                 font-size: ChatText.body * 0.94 * ArtifactPanelBridge.zoom;
-                color: Palette.text;
+                color: source-ink.applied ? transparent : Palette.text;
                 request: ArtifactPanelBridge.reader-active && ArtifactPanelBridge.reader-kind == "source"
                     && ArtifactPanelBridge.reader-start >= 0 ? ArtifactPanelBridge.reader-jump : 0;
                 view-width: source-scroll.visible-width;

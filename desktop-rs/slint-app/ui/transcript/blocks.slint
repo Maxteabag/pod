@@ -14,6 +14,7 @@ import { MessageBlock, TableRow, MessageImage, CodeMark, CitationChip } from "mo
 // on the clipboard), open it in the side panel, open extracted sources,
 // or approve/revise a pre-flight plan card.
 export global BlockBridge {
+    pure callback color-code(string, string, color, color, color, color, color) -> styled-text;
     callback copy(string);
     callback open(MessageBlock);
     callback open-message(string, string);
@@ -28,6 +29,24 @@ export global BlockBridge {
     pure callback plan-steps-text(string) -> string;
     callback plan-approve(string, string, string);
     callback plan-request-changes(string, string, string);
+}
+
+// Use the input's measured box and scroll position. The input above this
+// layer owns hit testing, selection, accessible text, copying and Find.
+export component SourceColors inherits StyledText {
+    in property <string> source;
+    in property <string> language;
+    in property <bool> native;
+    property <styled-text> empty;
+    text: BlockBridge.color-code(root.language, root.source, Palette.text, Palette.sunken,
+        Palette.warning, Palette.success, Palette.muted);
+    default-color: Palette.text;
+    default-font-family: Palette.code-family;
+    selectable: false;
+    accessible-role: none;
+    out property <bool> applied: !root.native && root.text != root.empty
+        && Math.abs(root.preferred-height - root.height) < Grid.device;
+    visible: root.applied;
 }
 
 // A wide table's columns (table_fit.rs): which show and how wide, with
@@ -435,69 +454,83 @@ export component Block inherits VerticalLayout {
             color: Palette.text;
             wrap: no-wrap;
         }
-        // Keep the gutters fixed while the source and every search mark
-        // scroll together. A long line must never paint against the rim.
-        code-viewport := Rectangle {
-            x: Grid.u6;
-            width: Math.max(0px, parent.width - 2 * self.x);
-            y: code-text.y;
-            height: code-text.height;
-            clip: true;
-            if !root.measuring: code-input := TextInput {
-                x: -code-box.offset;
-                y: 0px;
-                width: code-text.width;
-                height: parent.height;
-                text: root.block.text;
-                read-only: true;
-                text-cursor-width: 0px;
-                single-line: false;
-                wrap: no-wrap;
-                font-family: Palette.code-family;
-                font-size: root.body-size * Look.code-scale;
-                color: Palette.text;
-                selection-background-color: Palette.selection;
-                selection-foreground-color: Palette.selected-text;
-                accessible-id: "code-input";
-            }
-            for mark in root.block.code-marks: Rectangle {
-                x: -code-box.offset + prefix.preferred-width - sentinel.preferred-width;
-                y: (mark.line-index + 1) * matched.preferred-height - Grid.u1;
-                height: Grid.u1;
-                width: matched.preferred-width;
-                background: Palette.warning;
-                prefix := Text {
-                    visible: false;
-                    // A trailing glyph keeps leading or trailing spaces in the measured prefix.
-                    text: mark.prefix + "|";
-                    font-family: Palette.code-family;
-                    font-size: root.body-size * Look.code-scale;
+        if !root.measuring: Rectangle {
+            width: parent.width;
+            height: parent.height;
+            // Keep the gutters fixed while the source and every search mark
+            // scroll together. A long line must never paint against the rim.
+            code-viewport := Rectangle {
+                x: Grid.u6;
+                width: Math.max(0px, parent.width - 2 * self.x);
+                y: code-text.y;
+                height: code-text.height;
+                clip: true;
+                ink := SourceColors {
+                    x: code-input.x;
+                    y: code-input.y;
+                    width: code-input.width;
+                    height: code-input.height;
+                    source: root.block.text;
+                    language: root.block.language;
+                    default-font-size: code-input.font-size;
+                    native: code-input.has-selection || root.block.code-marks.length > 0 || root.reader-line >= 0;
+                }
+                code-input := TextInput {
+                    x: -code-box.offset;
+                    y: 0px;
+                    width: code-text.width;
+                    height: parent.height;
+                    text: root.block.text;
+                    read-only: true;
+                    text-cursor-width: 0px;
+                    single-line: false;
                     wrap: no-wrap;
-                }
-                sentinel := Text {
-                    visible: false;
-                    text: "|";
                     font-family: Palette.code-family;
                     font-size: root.body-size * Look.code-scale;
+                    color: ink.applied ? transparent : Palette.text;
+                    selection-background-color: Palette.selection;
+                    selection-foreground-color: Palette.selected-text;
+                    accessible-id: "code-input";
                 }
-                matched := Text {
-                    visible: false;
-                    text: mark.matched;
-                    font-family: Palette.code-family;
-                    font-size: root.body-size * Look.code-scale;
-                    wrap: no-wrap;
+                for mark in root.block.code-marks: Rectangle {
+                    x: -code-box.offset + prefix.preferred-width - sentinel.preferred-width;
+                    y: (mark.line-index + 1) * matched.preferred-height - Grid.u1;
+                    height: Grid.u1;
+                    width: matched.preferred-width;
+                    background: Palette.warning;
+                    prefix := Text {
+                        visible: false;
+                        // A trailing glyph keeps leading or trailing spaces in the measured prefix.
+                        text: mark.prefix + "|";
+                        font-family: Palette.code-family;
+                        font-size: root.body-size * Look.code-scale;
+                        wrap: no-wrap;
+                    }
+                    sentinel := Text {
+                        visible: false;
+                        text: "|";
+                        font-family: Palette.code-family;
+                        font-size: root.body-size * Look.code-scale;
+                    }
+                    matched := Text {
+                        visible: false;
+                        text: mark.matched;
+                        font-family: Palette.code-family;
+                        font-size: root.body-size * Look.code-scale;
+                        wrap: no-wrap;
+                    }
                 }
             }
-        }
-        if !root.measuring && code-box.span > 0px: Rectangle {
-            property <length> travel: code-viewport.width - self.width;
-            x: code-viewport.x + self.travel * (code-box.offset / Math.max(Grid.pixel, code-box.span));
-            y: parent.height - Space.small;
-            height: Space.pin;
-            width: Math.min(code-viewport.width, Math.max(Space.large,
-                code-viewport.width * (code-viewport.width / Math.max(Grid.pixel, code-text.width))));
-            border-radius: Math.min(Design.fine, self.height / 2);
-            background: Palette.faint;
+            if code-box.span > 0px: Rectangle {
+                property <length> travel: code-viewport.width - self.width;
+                x: code-viewport.x + self.travel * (code-box.offset / Math.max(Grid.pixel, code-box.span));
+                y: parent.height - Space.small;
+                height: Space.pin;
+                width: Math.min(code-viewport.width, Math.max(Space.large,
+                    code-viewport.width * (code-viewport.width / Math.max(Grid.pixel, code-text.width))));
+                border-radius: Math.min(Design.fine, self.height / 2);
+                background: Palette.faint;
+            }
         }
         if root.reader-line >= 0: ReaderMark {
             height: code-text.height / Math.max(1, root.reader-lines);
