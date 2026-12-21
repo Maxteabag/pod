@@ -125,6 +125,21 @@ impl Actor {
         if duplicate_receipt(&self.recorder, &action, &reply)? {
             return Ok((true, out));
         }
+        // Admission captured the previous command before interrupting it.
+        // The replacement may own the live view by the time we get here.
+        if matches!(action, Action::Replace { .. })
+            && let Some(item) = self.recorder.log().find(&message.id)?
+            && matches!(item.kind, kind::MESSAGE | kind::WAITING)
+            && let Some(receipt) = casual_updates::replacement::read(self.recorder.log(), item.seq)?
+        {
+            let original = self.message_at(item.seq)?;
+            if original.trace_id.is_some()
+                && original.trace_id == message.trace_id
+                && original.text == message.text
+            {
+                receipt.acknowledge(&mut reply);
+            }
+        }
         if let Action::Progress {
             turn,
             replay_status,

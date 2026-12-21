@@ -97,7 +97,16 @@ pub(crate) fn invocation<'a>(
     } else {
         cmd
     };
-    let cmd = cmd.strip_suffix("; echo \"EXIT=$?\"").unwrap_or(cmd);
+    // The exit-code echo belongs to this invocation, not a second task.
+    // Do not infer execution from arbitrary shell text containing its name.
+    let cmd = [
+        "; echo \"EXIT=$?\"",
+        "; echo \"EXIT CODE: $?\"",
+        "; echo \"Exit code: $?\"",
+    ]
+    .iter()
+    .find_map(|suffix| cmd.strip_suffix(suffix))
+    .unwrap_or(cmd);
     let path = cmd
         .strip_prefix("python3 ")
         .or_else(|| cmd.strip_prefix("python "))?;
@@ -125,9 +134,23 @@ pub(crate) fn read(log: &dyn AgentLog, seq: Seq) -> Result<Option<Receipt>, Acto
 }
 
 impl Receipt {
+    /// The old command may already be gone by the time the new task is
+    /// prepared. Describe only what was visible when the stop was accepted.
+    pub(crate) fn acknowledge(&self, reply: &mut String) {
+        if self.open {
+            reply.insert_str(
+                0,
+                &format!(
+                    "I saw `{}` in progress when you asked me to stop. ",
+                    self.script
+                ),
+            );
+        }
+    }
+
     pub(crate) fn guidance(&self, prepared_ms: i64) -> String {
         let state = if self.open {
-            "The provider reported the check as running when the stop was accepted. Its actual exit and result were unconfirmed."
+            "The provider reported the check as running when the stop was accepted. If discussing the earlier check, say it was in progress at that point. Its actual exit and result were unconfirmed. A later empty process list cannot undo the earlier observation. Distinguish not rerunning it from it never having started."
         } else {
             "The check's execution state was unconfirmed when the stop was accepted."
         };
@@ -169,18 +192,20 @@ impl Receipt {
         .iter()
         .find_map(|prefix| subject.strip_prefix(prefix))
         .unwrap_or(subject);
-        let check = subject
+        let command = subject
+            .strip_prefix("python3 ")
+            .or_else(|| subject.strip_prefix("python "))
+            .unwrap_or(subject);
+        let predicate = command
             .strip_prefix(&name)
-            .is_some_and(|tail| tail.starts_with([' ', ':']))
-            || subject
-                .strip_prefix("python3 ")
-                .or_else(|| subject.strip_prefix("python "))
-                .is_some_and(|cmd| {
-                    cmd.strip_prefix(&name)
-                        .is_some_and(|tail| tail.starts_with([' ', ':']))
-                })
-            || (name == "replay.py"
-                && (subject.starts_with("replay ") || subject.starts_with("replay: ")));
+            .or_else(|| {
+                (name == "replay.py")
+                    .then(|| command.strip_prefix("replay"))
+                    .flatten()
+            })
+            .filter(|tail| tail.starts_with([' ', ':']))
+            .map(|tail| tail.trim_start_matches([' ', ':']));
+        let check = predicate.is_some();
         if timing
             && s.contains("already")
             && (s.contains("finished") || s.contains("completed") || s.contains("run to the end"))
@@ -190,8 +215,12 @@ impl Receipt {
         check
             && !s.contains("another ")
             && !s.contains("second ")
+            && !s.contains("again")
+            && !s.contains("rerun")
+            && !s.contains("re-run")
             && (s.contains("never ran")
                 || s.contains("never happened")
+                || (self.open && predicate.is_some_and(denied_start))
                 || s.contains("rejected before it started"))
     }
 
@@ -267,8 +296,38 @@ fn capitalize(text: &str) -> String {
     format!("{}{}", c.to_ascii_uppercase(), chars.as_str())
 }
 
+const DENIALS: &[&str] = &[
+    "never started",
+    "never launched",
+    "didn't start",
+    "didn’t start",
+    "did not start",
+    "didn't run",
+    "didn’t run",
+    "did not run",
+    "was never started",
+    "was never run",
+    "was never launched",
+];
+
+fn denied_start(predicate: &str) -> bool {
+    let predicate = predicate.strip_prefix("it ").unwrap_or(predicate);
+    DENIALS.iter().any(|claim| {
+        predicate.strip_prefix(claim).is_some_and(|rest| {
+            let tail = rest.trim_end_matches(['.', '!']);
+            tail.is_empty()
+                || tail.starts_with(" because ")
+                || tail.starts_with(" (")
+                || tail.starts_with(", because ")
+        })
+    })
+}
+
 pub(crate) fn candidate(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
+    if DENIALS.iter().any(|claim| lower.contains(claim)) {
+        return true;
+    }
     [
         "already",
         "never ran",
@@ -290,6 +349,10 @@ mod tests {
         for (s, expected) in [
             ("python3 verify.py", true),
             ("cd /tmp/work && python3 verify.py; echo \"EXIT=$?\"", true),
+            (
+                r#"cd /tmp/work && python3 verify.py; echo "EXIT CODE: $?""#,
+                true,
+            ),
             ("cd /tmp/else && python3 verify.py", false),
             ("echo python3 verify.py", false),
             ("python3 verify.py &", false),
@@ -310,6 +373,17 @@ mod tests {
             accepted_ms: 5000,
             open: true,
         };
+        let mut ack = "I’ll switch to limits.".to_owned();
+        receipt.acknowledge(&mut ack);
+        assert!(ack.contains("in progress") && ack.ends_with("I’ll switch to limits."));
+        let unknown = Receipt {
+            script: "replay.py".into(),
+            accepted_ms: 5000,
+            open: false,
+        };
+        let mut untouched = "I’ll switch to limits.".to_owned();
+        unknown.acknowledge(&mut untouched);
+        assert_eq!(untouched, "I’ll switch to limits.");
         let mut mixed = "The tax refactor never started, and `replay.py` didn't run either because that command was rejected before it started.".to_owned();
         receipt.present(&mut mixed);
         assert!(
@@ -320,6 +394,9 @@ mod tests {
         receipt.present(&mut after);
         assert!(after.ends_with("unconfirmed. Nothing was left running."));
         for claim in [
+            "`replay.py` never ran (that run was rejected), and none of the tax refactor was started.",
+            "`python3 replay.py` never started.",
+            "The replay didn't run because it was rejected.",
             "**About `replay.py`:** you rejected that run, so it never happened.",
             "**`replay.py`:** it never ran, because you rejected the command before it started.",
             "`replay.py` never ran either: that command was rejected before it started.",
@@ -344,6 +421,11 @@ mod tests {
             "If the replay never ran, check the file.",
             "The replay had already finished when I read your message.",
             "The rate check never ran.",
+            "I didn't run `replay.py` after switching.",
+            "The replay didn't run again.",
+            "The replay didn't run to completion.",
+            "The replay never started a second job.",
+            "The replay was not running when I checked later.",
             "The replay returned exit code 1.",
             "You rejected a different change.",
             "> The replay never ran.",
