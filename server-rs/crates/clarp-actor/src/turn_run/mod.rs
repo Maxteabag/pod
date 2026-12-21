@@ -266,7 +266,7 @@ impl Actor {
                 message.text = if checking {
                     format!("{check} Run only the requested check. Wait for the actual result and briefly report the findings. If it cannot start, say what remains unverified. The user already requested a plan. End with the findings. Do not ask for instructions, attribute this temporary pause to the user, draft the plan yet, edit files, publish anything or launch helpers.")
                 } else {
-                    format!("Use the recorded outcome of the earlier check ({}). Do not rerun it. If the outcome is unknown or blocked, keep the plan provisional and hold the rollout.\n{edits}\nRead all corrections below in order. Apply the latest time limit in the final plan itself, even when already acknowledged. Allocate the work, verification and sign-off within that window. Check the current contract as well as the failures. Assign each in-scope requirement to a proposed owner for implementation and verification, including payment capture if applicable. For required persistent storage or caches, cover the API, misses and a write followed by a fresh-process read. Keep paths without passing checks on hold. If a gate slips, stop at the deadline, defer cutover and require a new decision before rescheduling. {recovery} Before claiming a file is untracked or ignored, verify its path with git ls-files and git check-ignore. Omit unverified repository claims. Distinguish a failing test from a reported incident. Credential expiry alone cannot prove code reuse. Verify redemption and a repeat attempt separately. Unless the incident was reproduced on the affected path and verified after the fix, describe the link as a hypothesis and specify the missing check. Do not edit files or launch helpers.", &check[4..], recovery = crate::conversation::rollback::GUIDANCE)
+                    format!("Use the recorded outcome of the earlier check ({}). Do not rerun it. If the outcome is unknown or blocked, keep the plan provisional and hold the rollout.\n{edits}\nRead all corrections below in order. Apply the latest time limit in the final plan itself, even when already acknowledged. Allocate the work, verification and sign-off within that window.{assignments} Check the current contract as well as the failures. Assign each in-scope requirement to a proposed owner for implementation and verification, including payment capture if applicable. For required persistent storage or caches, cover the API, misses and a write followed by a fresh-process read. Keep paths without passing checks on hold. If a gate slips, stop at the deadline, defer cutover and require a new decision before rescheduling. {recovery} Before claiming a file is untracked or ignored, verify its path with git ls-files and git check-ignore. Omit unverified repository claims. Distinguish a failing test from a reported incident. Credential expiry alone cannot prove code reuse. Verify redemption and a repeat attempt separately. Unless the incident was reproduced on the affected path and verified after the fix, describe the link as a hypothesis and specify the missing check. Do not edit files or launch helpers.", &check[4..], assignments = casual_brief::assignment_guidance(edits), recovery = crate::conversation::rollback::GUIDANCE)
                 };
             } else if checking {
                 message.text = format!("{}. Only run this check now. Wait for its exit and report the actual result briefly. Do not start setup, fetch dependencies or edit files. End with findings. Do not ask for more instructions or imply the user requested only a check.", check.trim_end_matches('.'));
@@ -396,23 +396,14 @@ impl Actor {
                         batches.prepare(&message.text, &mut reminder);
                     }
                     let newest = carried_join_messages.last().or_else(|| together.last()).unwrap_or(&message);
-                    if newest.origin.is_user_send() && newest.sender.is_none() && !newest.in_call() {
-                        reminder.push_str(&casual_brief::guidance(&newest.text));
-                    }
                     if promised_report
                         || together.iter().chain(carried_join_messages.iter()).any(|m|
                             m.origin.is_user_send() && m.sender.is_none() && !m.in_call()
                                 && clarp_kernel::chat_view::test_report_reminder(&m.text))
                     {
-                        reminder.push_str("\nWhen the requested work is done, give one final report with actual test results, failures and remaining unverified checks. Include a later request for results in that same report. Before claiming compatibility, check the original signature and exercise an existing call. An earlier commitment is not evidence.");
+                        reminder.push_str("\nWhen the requested work is done, give one final report with actual test results, failures and remaining unverified checks. Include a later request for results in that same report. Before claiming compatibility, check the original signature and exercise an existing call. Distinguish the preserved calling convention from any corrected return value. An earlier commitment is not evidence.");
                     }
                     reminder.push_str(casual_updates::guidance(&newest.text));
-                    if message.sender.is_none() && !message.in_call()
-                        && casual_updates::replacement::switching(&message.text)
-                        && let Some(receipt) = casual_updates::replacement::read(self.recorder.log(), message_seq)?
-                    {
-                        reminder.push_str(&receipt.guidance(now_ms));
-                    }
                     reminder.push_str(casual_results::checkout_guidance(&message.text));
                     if newest.origin.is_user() && newest.sender.is_none() && !newest.in_call()
                         && let Some(path) = casual_results::file_scope(&newest.text)
@@ -452,6 +443,17 @@ impl Actor {
                             reminder.push_str(casual_updates::observation::GUIDANCE);
                         }
                         reminder.push_str(&self.casual_results(turn, message_seq, attempt)?);
+                    }
+                    // Keep the current answer budget and accepted stop evidence
+                    // adjacent to the current request, after older chat excerpts.
+                    if newest.origin.is_user_send() && newest.sender.is_none() && !newest.in_call() {
+                        reminder.push_str(&casual_brief::guidance(&newest.text));
+                    }
+                    if message.sender.is_none() && !message.in_call()
+                        && casual_updates::replacement::switching(&message.text)
+                        && let Some(receipt) = casual_updates::replacement::read(self.recorder.log(), message_seq)?
+                    {
+                        reminder.push_str(&receipt.guidance(now_ms));
                     }
                     reminder
                 } else {

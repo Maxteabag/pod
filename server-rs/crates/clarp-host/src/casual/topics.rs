@@ -192,6 +192,19 @@ pub(super) fn answer(text: &str, mirror: &Value) -> Option<(Action, String)> {
         ));
     }
     if helper_status
+        && mirror["direct_helpers"] == 0
+        && mirror["brief"].is_string()
+        && let Some(roles) = mirror["proposed_roles"].as_array()
+        && let [first, second] = roles.as_slice()
+        && let (Some(a), Some(b)) = (first.as_str(), second.as_str())
+        && public_words(a)
+        && public_words(b)
+    {
+        return reply(format!(
+            "The two proposed roles are {a} and {b}. I don’t see any helpers assigned yet."
+        ));
+    }
+    if helper_status
         && let Some(brief) = mirror["brief"].as_str()
         && brief.to_lowercase().contains("proposed")
         && mirror["direct_helpers"] == 0
@@ -264,24 +277,15 @@ pub(super) fn answer(text: &str, mirror: &Value) -> Option<(Action, String)> {
     }
     // Deliver the original constraint, even when the current worker cannot
     // accept it immediately. Don't claim it has already been applied.
+    if let Some(rule) = super::source::interface::Boundary::requested(text) {
+        return Some((Action::Work, rule.commitment().to_owned()));
+    }
     match normalized.trim_end_matches(['.', '!']) {
-        "keep the public api"
-        | "preserve the public api"
-        | "maintain the public api"
-        | "keep the public api unchanged" => {
-            return Some((Action::Work, "I’ll keep the public API unchanged.".into()));
-        }
         s if s.starts_with("and no new dependencies. ") && constraint(text) => {
             let detail = text.trim().split_once(". ")?.1;
             return Some((
                 Action::Work,
                 format!("No new dependencies. I’ve noted “{detail}”"),
-            ));
-        }
-        "and no new dependencies" | "no new dependencies" | "don't add dependencies" => {
-            return Some((
-                Action::Work,
-                "I’ll stick to the existing dependencies.".into(),
             ));
         }
         _ => {}
@@ -406,6 +410,8 @@ fn casual_switches_back_and_forth_without_promoting_the_interruption() {
         "Set up a different event"
     );
     snapshot["brief"] = anchor("meaning max 3 weeks", &recent).into();
+    snapshot["proposed_roles"] =
+        serde_json::json!(clarp_actor::casual_brief::proposed_roles(brief));
     assert!(
         answer("where are the helpers?", &snapshot)
             .is_some_and(|(a, r)| a == Action::Answer && r.contains("inventory"))

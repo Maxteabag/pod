@@ -248,6 +248,18 @@ pub(crate) async fn decide(
     // delayed by a model call. Work directives still carry the user's
     // original words to the worker.
     if let Some(decision) = topics::answer(text, &mirror) {
+        if can_read && decision.0 == Action::Work
+            && let Some(turn) = observed
+            && mirror["brief_turn"].as_u64() == Some(turn)
+            && let Some(rule) = source::interface::Boundary::requested(text)
+        {
+            let cwd = app.config.default_cwd.clone();
+            if let Ok(Some(evidence)) = tokio::task::spawn_blocking(move || rule.verify(&cwd)).await
+                && member.agent.view().status.live.as_ref().map(|l| l.turn.0) == Some(turn)
+            {
+                return Ok((Action::Work, evidence));
+            }
+        }
         return Ok(decision);
     }
     if !member.record.bound()
