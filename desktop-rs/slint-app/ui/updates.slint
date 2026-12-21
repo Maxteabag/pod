@@ -1,3 +1,4 @@
+import { NavBridge } from "features/nav_bridge.slint";
 import { ChromeText } from "theme.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
@@ -233,7 +234,7 @@ export component Updates inherits Rectangle {
                 spacing: Space.room;
                 Text {
                     // i18n: Updates page, title at the top (noun, plural)
-                    text: @tr("Updates");
+                    text: NavBridge.update-filter == "jobs" ? @tr("Background jobs") : NavBridge.update-filter == "decisions" ? @tr("Decisions") : @tr("Updates");
                     color: Palette.text;
                     font-size: ChromeText.body;
                     font-weight: 600;
@@ -510,7 +511,7 @@ export component Updates inherits Rectangle {
                         Image { source: @image-url("icons/check.svg"); width: ChromeText.subhead; height: ChromeText.subhead; colorize: Palette.chrome-text; accessible-role: none; }
                     }
                     // i18n: Updates page, empty state when nothing needs the user and nothing new was published
-                    Text { text: @tr("No updates"); color: Palette.text; font-size: ChromeText.control; horizontal-alignment: center; }
+                    Text { text: NavBridge.update-filter == "jobs" ? @tr("No background jobs") : NavBridge.update-filter == "decisions" ? @tr("No pending decisions") : @tr("No updates"); color: Palette.text; font-size: ChromeText.control; horizontal-alignment: center; }
                 }
             }
         }

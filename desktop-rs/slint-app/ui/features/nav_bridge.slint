@@ -1,9 +1,24 @@
 import { RailItem } from "../navrail.slint";
 
-// Data-driven navigation rail & sidebar footer models projected from DesktopFeatureRegistry.
+export struct ActivityTile {
+    id: string,
+    name: string,
+    description: string,
+    icon: string,
+}
+
 export global NavBridge {
     in property <[RailItem]> primary-items;
     in property <[RailItem]> footer-items;
     in property <[RailItem]> sidebar-footer-items;
     in property <[RailItem]> workspace-menu-items;
+    in property <[ActivityTile]> pinned;
+    in property <[ActivityTile]> available;
+    in property <string> update-filter;
+    in property <int> active-jobs;
+    in property <int> unanswered;
+    in property <int> unread;
+    in property <int> revision;
+    pure callback pinned-action([RailItem], string, int) -> string;
+    callback edit-activity(string, string);
 }

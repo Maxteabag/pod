@@ -124,6 +124,7 @@ impl App {
         // The local filter changes only this list and its accessibility
         // descriptions. Acknowledging a reply still requires displaying it.
         clarp_presenter::triage::suppress_snoozed_unread(&mut rows, &snoozes);
+        window.global::<crate::NavBridge>().set_unread(rows.iter().filter(|r| r.unread).count() as i32);
         let include = |row: &clarp_core::roster::AgentRow| {
             if watching { brief.watch.contains_key(row.session.as_str()) }
             else { triage::in_scope(&scope, row, &pending, snoozes.contains_key(&row.session)) }

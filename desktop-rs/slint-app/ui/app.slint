@@ -11,7 +11,7 @@ import { LiquidPrism } from "liquid_backdrop.slint";
 export { LiquidPrism }
 import { Sidebar, ChatRow, RowMenu, RowChoice } from "sidebar.slint";
 import { NavRail, RailItem } from "navrail.slint";
-import { NavBridge } from "features/nav_bridge.slint";
+import { NavBridge, ActivityTile } from "features/nav_bridge.slint";
 import { UpdatesBridge } from "features/updates_bridge.slint";
 import { PreviewBridge } from "features/preview_bridge.slint";
 import { ProcessesBridge } from "features/processes_bridge.slint";
@@ -22,7 +22,7 @@ import { ConnectionLabels } from "kit/connection_status.slint";
 export { ConnectionLabels }
 import { DialogsBridge } from "features/dialogs_bridge.slint";
 export {
-    RailItem, NavBridge, UpdatesBridge, PreviewBridge,
+    RailItem, NavBridge, ActivityTile, UpdatesBridge, PreviewBridge,
     Keys, ProcessesBridge, KeymapBridge, ReportBridge, ConnectionBridge, DialogsBridge,
 }
 import { Hint, HelpGroup, ShortcutBar, ErrorBanner } from "chrome_overlays.slint";
@@ -217,7 +217,7 @@ export component AppWindow inherits Window {
     property <bool> prism-still: LiquidPrism.enabled && ChatLook.reduced-motion;
     changed prism-still => { if (self.prism-still) { LiquidPrism.settle(); } }
     out property <bool> prism-running: LiquidPrism.enabled && !root.prism-still && ChatLook.window-shown
-        && root.surface == "chats" && !PlaybackBridge.fullscreen;
+        && (root.surface == "chats" || root.surface == "intentions") && !PlaybackBridge.fullscreen;
     property <duration> prism-tick: LiquidPrism.gpu && root.prism-running ? animation-tick() : 0ms;
     changed prism-tick => { if (LiquidPrism.gpu && root.prism-running) { LiquidPrism.advance(); } }
     Timer {
@@ -483,13 +483,35 @@ export component AppWindow inherits Window {
                     artifacts-count: ArtifactsLibraryBridge.total-count;
                     muted: root.muted;
                     server-initial: root.server-initial;
+                    customizable: true;
+                    unread: NavBridge.unread;
+                    archived: root.archived-count;
+                    working: root.triage-working;
+                    needs: root.triage-needs;
+                    snoozed: root.triage-snoozed;
+                    active-jobs: NavBridge.active-jobs;
+                    unanswered: NavBridge.unanswered;
+                    subview: NavBridge.pinned-action(NavBridge.primary-items,
+                        root.surface == "updates" ? "activity/" + NavBridge.update-filter
+                        : root.surface == "intentions" && IntentionsBridge.kind == "question" ? "activity/questions"
+                        : root.surface == "artifacts" && ArtifactsLibraryBridge.filter == "plans" ? "activity/goals"
+                        : root.surface == "dashboards" ? "nav/dashboards/" + DashboardsBridge.selected-id
+                        : root.surface == "chats" && root.sidebar-visible ? (root.showing-archive ? "list-archive"
+                            : root.showing-pairs ? "list-rooms" : "list-" + root.scope)
+                        : "", NavBridge.revision);
                     primary-items: NavBridge.primary-items;
                     footer-items: NavBridge.footer-items;
                     item-clicked(kind, action) => {
                         if (action == "settings" && root.desktop-update-ready) {
                             root.desktop-update-open();
                         } else if (kind == "surface") {
+                            if (action == "chats") { root.run-command("list-all"); }
+                            if (action == "intentions") { IntentionsBridge.choose-kind("all"); }
+                            if (action == "artifacts") { ArtifactsLibraryBridge.set-filter("all"); }
                             root.surface-chosen(action);
+                        } else if (action.starts-with("list-")) {
+                            root.surface-chosen("chats");
+                            root.run-command(action);
                         } else if (action == "toggle-artifacts") {
                             ArtifactPanelBridge.toggle-panel();
                         } else if (action == "mute") {

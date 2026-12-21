@@ -15,6 +15,8 @@ const PRIMARY: &[&str] = &[
     "updates",
     "intentions",
     "dashboards",
+    "uploads",
+    "recordings",
     "organization",
 ];
 const FOOTER: &[&str] = &["voice", "settings"];
@@ -242,7 +244,7 @@ fn buttons_are_separate_and_reachable_even_when_all_modules_are_loaded() {
 }
 
 #[test]
-fn wide_counts_leave_all_four_tiles_visible() {
+fn wide_counts_keep_the_icon_centered_and_digits_legible() {
     let sw = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(LabPlatform { window: sw.clone() })).unwrap();
     let window = LabWindow::new().unwrap();
@@ -278,25 +280,19 @@ fn wide_counts_leave_all_four_tiles_visible() {
             for n in &counts[1..] {
                 let bare = top(0);
                 let badged = top(*n);
-                // A wider badge may shift the icon left, but cannot erase
-                // any of the reference's top-right tile or any other edge.
-                let found = (0..=20).any(|dx| {
-                    (0..32).all(|dy| {
-                        (124..156).all(|x| {
-                            image.get_pixel(x, bare + dy) == image.get_pixel(x - dx, badged + dy)
-                        })
-                    })
-                });
-                assert!(
-                    found,
-                    "{id} at {scale}: count {n} covers part of the Artifacts glyph"
-                );
+                // Compare the entire exposed lower half at the same x.
+                for dy in 16..32 {
+                    for x in 124..156 {
+                        assert_eq!(image.get_pixel(x, bare + dy), image.get_pixel(x, badged + dy),
+                            "{id}/{scale}: count {n} moved the glyph");
+                    }
+                }
                 let color = window.global::<Palette>().get_count_text();
                 let ink = Rgba([color.red(), color.green(), color.blue(), 255]);
                 let y = (boxes[&format!("count-{n}")].1 * 2.).round() as u32;
-                let painted = (y + 10..y + 38)
+                let painted = (y + 4..y + 32)
                     .map(|py| {
-                        (154..186)
+                        (140..186)
                             .filter(|&x| color_dist(*image.get_pixel(x, py), ink) < 72)
                             .count()
                     })

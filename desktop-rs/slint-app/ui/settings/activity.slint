@@ -1,0 +1,124 @@
+import { ScrollView } from "std-widgets.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Palette, Look, ChromeText } from "../theme.slint";
+import { IconButton, TextButton } from "../kit/buttons.slint";
+import { ActivityTile, NavBridge } from "../features/nav_bridge.slint";
+import { RailIcon } from "../navrail.slint";
+import { LiquidPrism } from "../liquid_backdrop.slint";
+
+component FeatureRow inherits Rectangle {
+    in property <ActivityTile> tile;
+    in property <int> position: -1;
+    property <bool> pinned: root.position >= 0;
+    height: Math.max(Grid.u28, body.preferred-height);
+    border-radius: Look.r-control;
+    border-width: Grid.pixel;
+    border-color: Palette.rule;
+    background: LiquidPrism.gpu ? Palette.raised.with-alpha(0.82) : Palette.raised;
+    body := HorizontalLayout {
+        padding: Space.normal;
+        spacing: Space.normal;
+        cross-axis-alignment: center;
+        Rectangle {
+            width: Grid.u17;
+            height: self.width;
+            border-radius: Look.r-control;
+            background: root.pinned ? Palette.accent.with-alpha(0.14) : Palette.control;
+            RailIcon {
+                icon-key: root.tile.icon;
+                width: Grid.optical19;
+                height: self.width;
+                colorize: Palette.text;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0;
+            spacing: Space.pin;
+            Text { text: root.tile.name; color: Palette.text; font-size: ChromeText.hint; font-weight: 600; overflow: elide; }
+            Text { text: root.tile.description; color: Palette.chrome-text; font-size: ChromeText.note; overflow: elide; }
+        }
+        if root.pinned: IconButton {
+            icon: @image-url("../icons/chevron-up.svg");
+            label: @tr("Move {} up", root.tile.name);
+            enabled: root.position > 0;
+            clicked => { NavBridge.edit-activity("up", root.tile.id); }
+        }
+        if root.pinned: IconButton {
+            icon: @image-url("../icons/chevron-down.svg");
+            label: @tr("Move {} down", root.tile.name);
+            enabled: root.position + 1 < NavBridge.pinned.length;
+            clicked => { NavBridge.edit-activity("down", root.tile.id); }
+        }
+        TextButton {
+            text: root.pinned ? @tr("Remove") : @tr("Pin");
+            accessible-label: root.pinned ? @tr("Remove {}", root.tile.name) : @tr("Pin {}", root.tile.name);
+            accessible-id: (root.pinned ? "unpin-" : "pin-") + root.tile.id;
+            primary: !root.pinned;
+            clicked => { NavBridge.edit-activity(root.pinned ? "remove" : "pin", root.tile.id); }
+        }
+    }
+}
+
+component TileList inherits ScrollView {
+    in property <bool> pinned;
+    in property <[ActivityTile]> items;
+    horizontal-scrollbar-policy: always-off;
+    content-width: self.visible-width;
+    content-height: column.preferred-height;
+    column := VerticalLayout {
+        width: root.visible-width;
+        height: self.preferred-height;
+        padding-right: Space.normal;
+        spacing: Space.small;
+        for tile[i] in root.items: FeatureRow {
+            tile: tile;
+            position: root.pinned ? i : -1;
+        }
+    }
+}
+
+export component ActivityEditor inherits Rectangle {
+    property <bool> compact: root.width < Grid.u410;
+    property <bool> browsing;
+    VerticalLayout {
+        spacing: Space.room;
+        HorizontalLayout {
+            spacing: Space.normal;
+            cross-axis-alignment: center;
+            Text {
+                text: @tr("Activity Bar");
+                color: Palette.text;
+                font-size: ChromeText.heading;
+                font-weight: 700;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            TextButton {
+                text: @tr("Reset to defaults");
+                clicked => { NavBridge.edit-activity("reset", ""); }
+            }
+        }
+        if root.compact: HorizontalLayout {
+            alignment: start;
+            spacing: Space.normal;
+            TextButton { text: @tr("Pinned"); primary: !root.browsing; clicked => { root.browsing = false; } }
+            TextButton { text: @tr("Available"); primary: root.browsing; clicked => { root.browsing = true; } }
+        }
+        HorizontalLayout {
+            spacing: Space.large;
+            if !root.compact || !root.browsing: VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: Space.normal;
+                Text { text: @tr("Pinned · {}", NavBridge.pinned.length); font-size: ChromeText.detail; font-weight: 600; color: Palette.text; }
+                TileList { pinned: true; items: NavBridge.pinned; }
+            }
+            if !root.compact || root.browsing: VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: Space.normal;
+                Text { text: @tr("Available features · {}", NavBridge.available.length); font-size: ChromeText.detail; font-weight: 600; color: Palette.text; }
+                TileList { items: NavBridge.available; }
+            }
+        }
+    }
+}
