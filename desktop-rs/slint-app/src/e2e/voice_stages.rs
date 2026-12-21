@@ -32,9 +32,7 @@ fn populate(w: &AppWindow, mode: &str) {
         ][..],
     ));
     b.set_choices(ModelRc::from(&[person("Finn", ""), person("Leo", "")][..]));
-    if mode == "oracle" {
-        b.set_handoff("Mira".into())
-    }
+    b.set_handoff(if mode == "oracle" { "Mira" } else { "" }.into());
     if mode == "meetings" {
         let m = w.global::<MeetingBridge>();
         m.set_title("Launch review".into());
@@ -42,6 +40,8 @@ fn populate(w: &AppWindow, mode: &str) {
         m.set_notes(
             "Walk through the timeline.\nConfirm owners for release notes and follow-up.".into(),
         );
+        m.set_preview_id("meeting_1".into());
+        m.set_preview("Mira will review the new navigation with the team on Friday.".into());
         m.set_level(0.78);
         m.set_active(true);
         let r = w.global::<RecordingsBridge>();
@@ -50,12 +50,14 @@ fn populate(w: &AppWindow, mode: &str) {
         m.set_recent(ModelRc::from(
             &[
                 RecordingRow {
+                    key: "meeting_1".into(),
                     title: "Design check-in".into(),
                     detail: "22:14   ·   Dec 18".into(),
                     notes: "Review the new navigation with the team on Friday.".into(),
                     ..Default::default()
                 },
                 RecordingRow {
+                    key: "meeting_2".into(),
                     title: "Weekly planning".into(),
                     detail: "36:10   ·   Dec 15".into(),
                     notes: "The first release will include the audio workspace.".into(),
@@ -89,7 +91,11 @@ pub(super) fn run(out: String) {
             stages.push((
                 "capture stage",
                 Box::new(move |_, w, t| {
-                    if t < Duration::from_millis(1400) || !w.global::<LiquidPrism>().get_gpu() {
+                    let prism = w.global::<LiquidPrism>();
+                    if t < Duration::from_millis(1900)
+                        || !prism.get_gpu()
+                        || prism.get_theme() != theme
+                    {
                         return false;
                     }
                     check(w.get_surface() == mode, "correct surface");
@@ -101,6 +107,8 @@ pub(super) fn run(out: String) {
                             "-y",
                             "-f",
                             "x11grab",
+                            "-draw_mouse",
+                            "0",
                             "-video_size",
                             "1280x800",
                             "-i",
