@@ -82,6 +82,11 @@ impl ClientHandshake {
         &self.hello
     }
 
+    pub(crate) fn attestation_context(&self) -> Result<(&str, &[u8; 32])> {
+        let (_, nonce) = self.hello.split_last_chunk::<32>().ok_or(Error::Format)?;
+        Ok((&self.host_id, nonce))
+    }
+
     pub fn finish(self, reply: &[u8]) -> Result<E2eSession> {
         if reply.len() != 96 {
             return Err(Error::Format);
