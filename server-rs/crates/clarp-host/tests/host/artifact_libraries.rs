@@ -302,7 +302,10 @@ fn inbox_archived_deliverables_remain_counted_in_library_totals() {
 
     // Marking deliverables as read from the Attention Inbox sets `archived_at` on the artifact,
     // which must not drop them from either custom or agent library counts.
-    for (id, created) in [("custom-book", &custom_created), ("agent-note", &agent_created)] {
+    for (id, created) in [
+        ("custom-book", &custom_created),
+        ("agent-note", &agent_created),
+    ] {
         let updated_at = created["artifact"]["updated_at"].as_i64().unwrap();
         let (status, body) = host.ask(
             "POST",
@@ -313,8 +316,14 @@ fn inbox_archived_deliverables_remain_counted_in_library_totals() {
         assert!(body["artifact"]["archived_at"].is_i64(), "{body}");
     }
 
-    assert_eq!(ids(&host.get("/artifacts?library_id=lib-audiobooks")), ["custom-book"]);
-    assert_eq!(ids(&host.get(&format!("/artifacts?library_id={own}"))), ["agent-note"]);
+    assert_eq!(
+        ids(&host.get("/artifacts?library_id=lib-audiobooks")),
+        ["custom-book"]
+    );
+    assert_eq!(
+        ids(&host.get(&format!("/artifacts?library_id={own}"))),
+        ["agent-note"]
+    );
 
     let libraries = host.get("/artifact-libraries")["libraries"]
         .as_array()

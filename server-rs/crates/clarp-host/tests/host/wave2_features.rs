@@ -13,9 +13,17 @@ fn feature_routes() -> Vec<(&'static str, &'static str, Option<Value>)> {
     vec![
         ("GET", "/dashboards", None),
         ("GET", "/dashboards/ops", None),
-        ("PUT", "/dashboards/ops", Some(json!({ "html": "<p>x</p>" }))),
+        (
+            "PUT",
+            "/dashboards/ops",
+            Some(json!({ "html": "<p>x</p>" })),
+        ),
         ("DELETE", "/dashboards/ops", None),
-        ("POST", "/dashboards/ops/action", Some(json!({ "action": "go" }))),
+        (
+            "POST",
+            "/dashboards/ops/action",
+            Some(json!({ "action": "go" })),
+        ),
         ("GET", "/dashboards/ops/assets/a.png", None),
         ("GET", "/oracle/status", None),
         ("GET", "/janitors", None),
@@ -35,7 +43,10 @@ fn registered_dashboards_and_stories_serve_what_they_served() {
         assert!(modules.contains(&json!(key)), "{key}: {info}");
     }
     assert!(info["contract"]["features"]["oracle"].is_number(), "{info}");
-    assert!(info["contract"]["features"]["janitor_scheduled_tasks"].is_number(), "{info}");
+    assert!(
+        info["contract"]["features"]["janitor_scheduled_tasks"].is_number(),
+        "{info}"
+    );
 
     // Dashboards: written as a folder, listed, read with its HTML, an asset, deleted.
     let (status, saved) = host.ask(
@@ -87,7 +98,7 @@ fn disabled_dashboards_and_stories_are_never_registered_and_open_nothing() {
     let place = Place::new("wave2-features-off");
     let host = place.start_in(
         TOKEN,
-        &[],
+        &["--modules-preset", "full"],
         &[(
             "CLARP_MODULES_DISABLE",
             "dashboards,stories,oracle,goals,janitors",

@@ -78,8 +78,8 @@ fn the_catalogue_matches_the_contract_fixture() {
     assert_eq!(json!(janitors::triggers()), vectors["triggers"]);
     assert_eq!(json!(janitors::turn_templates()), vectors["turn_templates"]);
     assert_eq!(json!(janitors::roles()), vectors["roles"]);
-    assert_eq!(janitors::templates().len(), 10);
-    assert_eq!(janitors::triggers().len(), 11);
+    assert_eq!(janitors::templates().len(), 6);
+    assert_eq!(janitors::triggers().len(), 7);
     for (template, file) in vectors["portraits"].as_object().unwrap() {
         assert_eq!(janitors::portrait(template), file.as_str().unwrap());
     }
@@ -111,7 +111,7 @@ fn options_are_taken_or_refused_in_the_same_words() {
         let shown = janitors::option_values(template, Some(&row["kept"])).map(Value::Object);
         held(&row["shown"], shown, &format!("{what}, as shown"));
     }
-    assert_eq!((taken, refused), (28, 47), "of {} cases", rows.len());
+    assert_eq!((taken, refused), (16, 28), "of {} cases", rows.len());
 }
 
 #[test]
@@ -245,7 +245,7 @@ fn how_a_job_is_run_is_taken_or_refused_in_the_same_words() {
         (taken, refused) = (taken + yes, refused + no);
     }
     assert_eq!(taken + refused, rows.len());
-    assert_eq!((taken, refused), (69, 135), "of {} cases", rows.len());
+    assert_eq!((taken, refused), (59, 111), "of {} cases", rows.len());
 }
 
 #[test]

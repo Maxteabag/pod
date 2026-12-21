@@ -310,7 +310,7 @@ fn claude_allow_user_mcp_in_config_toml_and_per_agent_override_and_status_api() 
     .unwrap();
     let host = place.start_in(
         "secret",
-        &["--config-dir", config_dir.to_str().unwrap()],
+        &["--config", config_dir.to_str().unwrap()],
         &world,
     );
     let made = make(&host, json!({ "name": "User MCP" }));

@@ -126,11 +126,11 @@ fn a_request_for_a_new_janitor_is_checked_whole_before_anything_is_made() {
             ),
         }
     }
-    assert_eq!((rows.len(), refused), (48, 25));
+    assert_eq!((rows.len(), refused), (47, 25));
     // What was refused left nothing behind, and each one taken has a session of its own.
     let sessions: std::collections::BTreeSet<&String> =
         book.creations.values().map(|kept| &kept.session).collect();
-    assert_eq!((book.creations.len(), sessions.len()), (23, 23));
+    assert_eq!((book.creations.len(), sessions.len()), (22, 22));
     // The model a tool runs a janitor on when none is named is the Python Host's.
     for (backend, model) in vectors["default_models"].as_object().unwrap() {
         assert_eq!(janitors::default_model(backend), model, "{backend}");

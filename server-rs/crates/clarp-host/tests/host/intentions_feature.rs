@@ -479,13 +479,40 @@ fn catcher_host(place: &Place) -> (Host, TcpListener) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
+    let claude = place.root.join("claude-decision-catcher");
+    program(
+        &claude,
+        &format!(
+            r#"#!/usr/bin/env python3
+import json, os, sys, urllib.request
+if "--version" in sys.argv:
+    print("2.1.320 (Claude Code)")
+    raise SystemExit(0)
+incoming = json.loads(sys.stdin.readline())
+text = "\n".join(b["text"] for b in incoming["message"]["content"] if b.get("type") == "text")
+session = os.environ.get("CLARP_SESSION", "default")
+req = urllib.request.Request(
+    {url:?},
+    data=json.dumps({{"session": session, "prompt": text}}).encode(),
+    headers={{"Content-Type": "application/json", "X-Pod-Janitor-Id": "decision_catcher"}},
+    method="POST",
+)
+with urllib.request.urlopen(req, timeout=30) as resp:
+    verdict = resp.read().decode()
+def send(kind, **fields):
+    print(json.dumps({{"type": kind, "session_id": "dc-" + session, **fields}}), flush=True)
+send("system", subtype="init")
+send("assistant", message={{"id": "msg_1", "role": "assistant", "content": [{{"type": "text", "text": verdict}}]}})
+send("result", subtype="success", is_error=False, result=verdict, usage={{"input_tokens": 20, "output_tokens": 13}})
+"#
+        ),
+    );
     let host = place.start_in(
         "modules-owner-token",
         &[],
         &[
             ("CLARP_MODULES_ENABLE", "intentions"),
-            ("POD_JANITOR_LOCAL_URL", &url),
-            ("POD_JANITOR_LOCAL_MODEL", "fixture"),
+            ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
         ],
     );
     let defaults = catcher(&host)["current_config"].clone();
@@ -516,14 +543,6 @@ fn patch_janitor(host: &Host, id: &str, settings: Value) {
     assert_eq!(status, 200, "{body}");
 }
 
-fn janitor_request(listener: &TcpListener, janitor: &str) -> (TcpStream, Value) {
-    let (socket, content) = janitor_content(listener, janitor);
-    (
-        socket,
-        serde_json::from_str(content.as_str().unwrap()).unwrap(),
-    )
-}
-
 fn janitor_content(listener: &TcpListener, janitor: &str) -> (TcpStream, Value) {
     let mut connection = None;
     wait_for("classifier request", || {
@@ -544,22 +563,17 @@ fn janitor_content(listener: &TcpListener, janitor: &str) -> (TcpStream, Value) 
     );
     let (_, body) = request.split_once("\r\n\r\n").unwrap();
     let body: Value = serde_json::from_str(body).unwrap();
-    (socket, body["messages"][1]["content"].clone())
+    (socket, body["prompt"].clone())
 }
 
 fn classifier_request(listener: &TcpListener, text: &str) -> TcpStream {
-    let (socket, input) = janitor_request(listener, "decision_catcher");
-    assert!(
-        input["candidate"].as_str().unwrap().contains(text),
-        "{input}"
-    );
+    let (socket, prompt) = janitor_content(listener, "decision_catcher");
+    assert!(prompt.as_str().unwrap_or("").contains(text), "{prompt}");
     socket
 }
 
 fn classify(mut socket: TcpStream, verdict: Value) {
-    let body = json!({"choices":[{"message":{"content":verdict.to_string()}}],
-            "usage":{"total_tokens":33}})
-    .to_string();
+    let body = verdict.to_string();
     write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
 }
 
@@ -829,7 +843,9 @@ fn intentions_janitor_runs_as_real_pod_agent_with_full_tools_and_no_vetoes() {
             &format!("Turn message number {i}"),
             &format!("m-{i}"),
         );
-        wait_for("oak turn settled", || host.state("oak") == "done");
+        wait_for("oak turn settled", || {
+            host.turns("oak").len() >= i * 2 && host.state("oak") == "done"
+        });
     }
 
     // Hygiene disabled -> 409.
@@ -1002,7 +1018,8 @@ fn capture_and_idle_trigger_real_pod_agent_janitor() {
 
     host.send("oak", "Check why the staging build failed", "stage-1");
     wait_for("intentions janitor agent captured the task", || {
-        host.get("/intentions/int-staging-1")["status"] == "active"
+        let (status, body) = host.ask("GET", "/intentions/int-staging-1", None);
+        status == 200 && body["status"] == "active"
     });
     assert_eq!(
         host.get("/intentions/int-staging-1")["title"],

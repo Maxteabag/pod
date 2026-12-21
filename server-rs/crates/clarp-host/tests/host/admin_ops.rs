@@ -293,7 +293,10 @@ fn admin_doctor_backup_skills_and_release_guidance_work_end_to_end() {
 
         let (exit, _stdout, stderr) = run(&[admin, "rollback"]);
         assert_eq!(exit, 69, "{admin}: {stderr}");
-        assert!(stderr.contains("install-host --rollback"), "{admin}: {stderr}");
+        assert!(
+            stderr.contains("install-host --rollback"),
+            "{admin}: {stderr}"
+        );
         assert!(
             !stderr.contains("not available on this Host yet"),
             "{admin}: {stderr}"
