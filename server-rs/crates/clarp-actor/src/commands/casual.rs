@@ -145,6 +145,10 @@ impl Actor {
                 | Action::Inventory { .. }
         );
         let report_only = action == Action::ReportReminder;
+        let batch_owner = match &action {
+            Action::Progress { turn, replay_status: false } => Some(*turn),
+            _ => None,
+        };
         let inventory = match action {
             Action::Inventory { turn, snapshot } => {
                 self.inventory_item(turn, *snapshot, &reply, now)?
@@ -191,7 +195,7 @@ impl Actor {
         }
         if !report_only {
             let mut item = written(&note, now)?;
-            if let Action::Progress { turn, replay_status: false } = action {
+            if let Some(turn) = batch_owner {
                 casual_updates::observation::mark(&mut item, turn)?;
             }
             batch.item(item);

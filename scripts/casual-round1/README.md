@@ -716,3 +716,12 @@ archived-rule attribution. Require isolated staging with synthetic
 tenants until payment and restored behavior are verified. Keep the
 single-tenant observation and the distinction between missing reset
 logic and tenant-name normalization.
+
+Use `pivot-recap` for a separate retrospective attribution check. The
+scripted provider withholds its replay output, then deliberately
+misquotes the earlier status answer in the final repair report. Compare
+the live report with the selected history and one-row read. The summary
+must preserve the uncertainty of the earlier answer and the final batch
+result without assigning either batch to the time of the question. Raw
+Session and Conversation must retain the provider text. The recorder’s
+timestamps are independent evidence and are never supplied to the writer.
