@@ -77,6 +77,9 @@ pub(super) fn open_card(app: &App, window: &AppWindow, id: &str, target: Option<
             {
                 return Some((session, CardAction::Video(request)));
             }
+            if row["type"] == "audio" && media::request_for_row(&engine, &row).is_some() {
+                return Some((session, CardAction::Audio));
+            }
             let action = card_action(row, clarp_core::prefs::in_panel_webview_enabled(engine.settings()));
             Some((session, action))
         })
@@ -87,7 +90,7 @@ pub(super) fn open_card(app: &App, window: &AppWindow, id: &str, target: Option<
     };
     let moved = *app.artifact_cursor.borrow() != id;
     *app.artifact_cursor.borrow_mut() = id.to_owned();
-    let viewer = matches!(action, CardAction::Native | CardAction::Report | CardAction::Pdf | CardAction::Canvas(_));
+    let viewer = matches!(action, CardAction::Native | CardAction::Report | CardAction::Canvas(_));
     let return_to_chat = window.get_surface() == "chats"
         && window.get_overlay() != crate::publications_view::OVERLAY;
     match action {
@@ -108,9 +111,8 @@ pub(super) fn open_card(app: &App, window: &AppWindow, id: &str, target: Option<
             }
         }
         CardAction::Focus => app.focus_transcript(),
-        CardAction::Pdf => crate::artifact_panel::open_pdf(app, window, id),
         CardAction::Canvas(row) => crate::artifact_panel::open_artifact_row(app, window, id, row),
-        CardAction::Download(row, kind) => download(app, &row, kind),
+        CardAction::DownloadVideo(row) => download(app, &row, "video"),
         CardAction::Directory(row) => open_directory(app, &row),
         CardAction::Link(url) => crate::open_link(&url),
         CardAction::Video(request) => media::open_video(app, window, id, request),
@@ -118,7 +120,6 @@ pub(super) fn open_card(app: &App, window: &AppWindow, id: &str, target: Option<
             media::quick(app, id, window.get_surface() == "artifacts");
             if !moved { return; }
         }
-        CardAction::Select => {}
     }
     if viewer && window.get_overlay() == "report" {
         RETURN_TO_CHAT.with(|r| r.set(return_to_chat));
@@ -134,14 +135,12 @@ enum CardAction {
     Report,
     Browser,
     Focus,
-    Pdf,
     Canvas(Value),
-    Download(Value, &'static str),
+    DownloadVideo(Value),
     Directory(Value),
     Link(String),
     Audio,
     Video(crate::playback::Request),
-    Select,
 }
 
 fn card_action(row: Cow<'_, Value>, embedded: bool) -> CardAction {
@@ -149,29 +148,23 @@ fn card_action(row: Cow<'_, Value>, embedded: bool) -> CardAction {
     match row.get("type").and_then(Value::as_str).unwrap_or_default() {
         "native_ui" => Native,
         "html_form" if !clarp_core::artifact_summary::complete(&row) => Hydrate,
+        "html_form" if row["content"].as_str().is_none_or(|html| html.trim().is_empty()) =>
+            Canvas(row.into_owned()),
         // A cached inline hint can outlive a primary Host switch. Only the
         // selected page can decide whether to launch a browser on this click.
         "html_form" if !is_report(&row) || row["content"].as_str().is_some_and(rich_html) => {
             if embedded { Report } else { Browser }
         }
         "decision" | "question" => Focus,
-        "video" => Download(row.into_owned(), "video"),
-        "pdf" => Pdf,
-        "file" if embedded && crate::artifact_panel::is_pdf_artifact(&row) => Pdf,
-        "file" | "image" | "media" | "podcast" | "story"
-            if embedded && matches!(clarp_presenter::artifact_panel::inline_media_kind(&row),
-                Some(clarp_presenter::artifact_panel::MediaKind::Video
-                    | clarp_presenter::artifact_panel::MediaKind::Audio
-                    | clarp_presenter::artifact_panel::MediaKind::Image)) =>
-                Canvas(row.into_owned()),
-        "file" => Download(row.into_owned(), "file"),
+        "video" if host_path(&text(&row, "url")).is_some() => DownloadVideo(row.into_owned()),
         "directory" => Directory(row.into_owned()),
-        "workflow_run" => Link(text(&row, "run_url")),
-        "audio" => Audio,
+        "workflow_run" if text(&row, "run_url").starts_with("https://github.com/") => Link(text(&row, "run_url")),
         "plan" if clarp_core::artifact_summary::plan_marker(&row).is_some() => Report,
         "plan" | "code_change" | "data" | "release" if clarp_presenter::artifacts::has_artifact_detail(&row) => Report,
         _ if row.as_object().is_some_and(clarp_core::text::artifact_is_viewable_report) => Report,
-        _ => Select,
+        // Reuse the library viewer for file previews, render specs and
+        // summary-only cards, including publication kinds added by newer Hosts.
+        _ => Canvas(row.into_owned()),
     }
 }
 
@@ -624,4 +617,48 @@ pub fn html_report(artifact: &Value, id: &str) -> Option<clarp_core::json::Objec
     row.insert("body".into(), crate::updates_view::html_markdown(content).into());
     row.insert("rawSource".into(), content.into());
     Some(row)
+}
+
+#[cfg(test)]
+mod chat_open_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn artifact_chat_dispatches_every_card_to_a_viewer() {
+        for embedded in [true, false] {
+            for kind in [
+                "pdf", "file", "document", "research", "html_form", "podcast", "story",
+                "image", "media", "audio", "video", "plan", "code_change", "data", "release",
+                "native_ui", "render_spec", "future_kind",
+            ] {
+                let row = json!({"artifact_id":"card", "type":kind, "summary":"Overview"});
+                assert!(!artifact_item(&row).action.is_empty(), "{kind}");
+                let action = card_action(Cow::Borrowed(&row), embedded);
+                match kind {
+                    "native_ui" => assert!(matches!(action, CardAction::Native)),
+                    "code_change" | "release" => assert!(matches!(action, CardAction::Report)),
+                    _ => assert!(matches!(action, CardAction::Canvas(ref target) if target == &row), "{kind}"),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn artifact_chat_routes_lazy_and_inline_bodies() {
+        for kind in ["document", "research", "html_form"] {
+            let mut row = json!({"type":kind, "artifact_id":"card", "content_omitted":{"reason":"summary","bytes":42}});
+            let action = card_action(Cow::Borrowed(&row), true);
+            if kind == "html_form" {
+                assert!(matches!(action, CardAction::Hydrate));
+            } else {
+                assert!(matches!(action, CardAction::Report));
+            }
+            row["content"] = "Body".into();
+            if kind == "html_form" {
+                assert!(matches!(card_action(Cow::Borrowed(&row), false), CardAction::Browser));
+            }
+            assert!(matches!(card_action(Cow::Borrowed(&row), true), CardAction::Report));
+        }
+    }
 }

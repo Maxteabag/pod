@@ -6,7 +6,7 @@ use std::sync::{Arc, Weak};
 use clarp_engine::{Engine, MediaPairing, TranscriptImageReply, TranscriptImageRequest};
 
 use serde_json::Value;
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::ComponentHandle;
 
 use crate::{App, AppWindow, ArtifactPanelBridge, MessageImage, PdfPageItem};
 
@@ -703,18 +703,15 @@ fn selected(ticket: &Ticket, stage: Stage) -> Option<Rc<Selection>> {
 mod delivery;
 pub use delivery::settle_inline_fetches;
 
-pub(super) fn show_inline_summary(app: &App, window: &AppWindow, artifact: &Value, external_hint: bool) {
+pub(super) fn show_inline_summary(app: &App, window: &AppWindow, artifact: &Value) {
     crate::updates_view::clear_current_report();
     panel_webview::teardown();
     let id = artifact
         .get("artifact_id")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let title = artifact
-        .get("file_name")
-        .or_else(|| artifact.get("title"))
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
+    let title = ["title", "file_name"].into_iter()
+        .find_map(|key| artifact[key].as_str().filter(|s| !s.trim().is_empty()))
         .unwrap_or(id);
     let badge = kind_badge(artifact);
     let summary = artifact_summary(artifact);
@@ -726,38 +723,6 @@ pub(super) fn show_inline_summary(app: &App, window: &AppWindow, artifact: &Valu
         .get("mime_type")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let mut lines = Vec::new();
-    if !summary.is_empty() {
-        lines.push(summary.clone());
-    }
-    let meta: Vec<String> = [
-        (!mime.is_empty()).then(|| format!("**Type:** `{mime}`")),
-        (size > 0).then(|| format!("**Size:** {}", format_file_size(size))),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    if !meta.is_empty() {
-        lines.push(meta.join(" · "));
-    }
-    let can_external = matches!(
-        artifact
-            .get("type")
-            .and_then(Value::as_str)
-            .unwrap_or_default(),
-        "file" | "video" | "audio" | "podcast" | "story" | "image" | "media" | "directory" | "workflow_run"
-    );
-    if can_external && external_hint {
-        // i18n: PDF viewer, guidance for switching to an external application
-        lines.push(clarp_core::tr!(
-            "Use the header button to open this artifact in an external application."
-        ));
-    }
-    let markdown = lines.join("\n\n");
-    let blocks: Vec<MessageBlock> = clarp_engine::blocks::blocks(&markdown)
-        .iter()
-        .map(|b| crate::view::message_block(b, false))
-        .collect();
     if *app.overlay.borrow() != "report" {
         crate::commands::open_overlay(app, window, "report");
     }
@@ -771,17 +736,24 @@ pub(super) fn show_inline_summary(app: &App, window: &AppWindow, artifact: &Valu
         false,
         false,
         0,
-        ModelRc::new(VecModel::from(blocks)),
+        Default::default(),
         "",
     );
     let bridge = window.global::<ArtifactPanelBridge>();
     bridge.set_read_only(true);
-    bridge.set_can_open_external(can_external);
+    let kind = artifact["type"].as_str().unwrap_or_default();
+    bridge.set_overview_kind(if kind.is_empty() { "item" } else { kind }.into());
+    bridge.set_overview_mime(mime.into());
+    bridge.set_overview_size(if size > 0 { format_file_size(size).into() } else { Default::default() });
     let engine = app.engine.borrow();
-    bridge.set_can_save_file(can_external && engine.form_owner(id).is_some_and(|owner| {
-        clarp_presenter::artifact_panel::artifact_file_url(artifact)
-            .and_then(|url| crate::artifacts_view::artifact_host_url(owner, url)).is_some()
-    }));
+    let file = matches!(kind, "file" | "video" | "audio" | "podcast" | "story" | "image" | "media")
+        && engine.form_owner(id).is_some_and(|owner| {
+            clarp_presenter::artifact_panel::artifact_file_url(artifact)
+                .and_then(|url| crate::artifacts_view::artifact_host_url(owner, url)).is_some()
+        });
+    bridge.set_can_save_file(file);
+    bridge.set_can_open_external(file || kind == "directory"
+        || (kind == "workflow_run" && artifact["run_url"].as_str().is_some_and(|s| s.starts_with("https://github.com/"))));
 }
 
 pub(super) fn sanitize_path_part(s: &str) -> String {

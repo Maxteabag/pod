@@ -326,7 +326,7 @@ export component VideoBody inherits VerticalLayout {
             source: root.artifact.poster;
             image-fit: contain;
         }
-        if root.artifact.action != "": Rectangle {
+        if root.artifact.action != "" && root.artifact.media-text == "": Rectangle {
             width: Grid.u22 * ChatText.scale;
             height: Grid.u22 * ChatText.scale;
             border-radius: self.width / 2;
@@ -364,7 +364,7 @@ export component MediaBody inherits VerticalLayout {
     property <string> position: ArtifactBridge.media-position(root.played, -1, 0);
     spacing: Space.tight;
     // Played from the keyboard (its hints): the bar and the clock.
-    if root.artifact.action != "": HorizontalLayout {
+    if root.artifact.player-key != "": HorizontalLayout {
         spacing: Space.room;
         height: Grid.u10 * ChatText.scale;
         Rectangle {

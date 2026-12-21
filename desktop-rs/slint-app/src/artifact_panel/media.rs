@@ -110,6 +110,9 @@ pub(super) fn open(app: &App, window: &AppWindow, row: &Value, kind: MediaKind) 
         .unwrap_or_default();
     let source = artifact_file_url(row)
         .and_then(|raw| source_for(raw, name, row["mime_type"].as_str().unwrap_or_default(), true));
+    if source.as_ref().is_some_and(|source| source.is_local()) {
+        window.global::<crate::ArtifactPanelBridge>().set_can_open_external(true);
+    }
     let audiobook = if kind == MediaKind::Audio && row["type"] == "audio" && let Some(fields) = row.as_object() {
         let chapters: Vec<_> = audio_chapters(fields).iter().filter_map(|value| {
             let source = match value["url"].as_str().filter(|url| !url.is_empty()) {
@@ -361,6 +364,7 @@ pub(super) fn open_local_copy(app: &App, window: &AppWindow, id: &str) -> bool {
                 .and_then(|path| path.keep().map_err(|error| error.to_string()))
                 .and_then(|path| crate::platform::opener::open_path(&path));
             if let Err(error) = opened {
+                // i18n: Canvas local file open error, {} is the reason.
                 super::show_save_toast(&window, &clarp_core::tr!("Couldn't open it: {}", error));
             }
         });

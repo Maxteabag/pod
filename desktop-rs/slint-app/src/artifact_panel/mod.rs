@@ -50,7 +50,7 @@ pub use citations::{
 };
 #[allow(unused_imports)]
 pub use external::open_external;
-pub use pdf::{open_pdf, settle_inline_fetches};
+pub use pdf::settle_inline_fetches;
 #[allow(unused_imports)]
 pub use zoom::{
     pointer_in_panel, set_zoom, should_handle_zoom, step_zoom, zoom_in, zoom_out, zoom_reset,
@@ -408,7 +408,7 @@ pub(crate) fn open_audio_player(app: &App, window: &AppWindow, id: &str) -> Resu
         .map(|chapter| chapter["title"].as_str().unwrap_or_default().into())
         .collect();
     crate::artifacts_view::cancel_pending_open(app);
-    pdf::show_inline_summary(app, window, &row, false);
+    pdf::show_inline_summary(app, window, &row);
     let bridge = window.global::<ArtifactPanelBridge>();
     bridge.set_audio_chapters(slint::ModelRc::new(slint::VecModel::from(chapters)));
     bridge.set_mode("audio".into());

@@ -55,16 +55,23 @@ export component ArtifactCard inherits Rectangle {
     accessible-id: root.artifact.kind == "native_ui" && !root.measuring ? "native-card:" + root.artifact.id : "";
     accessible-label: root.artifact.label + " " + root.artifact.title;
     accessible-description: root.artifact.action;
+    function activate-card() {
+        if (root.measuring || root.artifact.action == "") { return; }
+        if (root.artifact.player-key != "") {
+            ArtifactBridge.media-action(root.pane-id, root.artifact.id, root.artifact.player-key, "open");
+        } else {
+            ArtifactBridge.open(root.artifact.id);
+        }
+    }
+    accessible-action-default => { root.activate-card(); }
+    // Keep this behind links, form controls and delete so they retain their
+    // own actions. Passive layout and text leave the card hit area exposed.
     touch := TouchArea {
+        width: root.width;
+        height: root.height;
         enabled: !root.measuring && root.artifact.action != "";
         mouse-cursor: self.enabled ? pointer : default;
-        clicked => {
-            if (root.artifact.player-key != "") {
-                ArtifactBridge.media-action(root.pane-id, root.artifact.id, root.artifact.player-key, "open");
-            } else {
-                ArtifactBridge.open(root.artifact.id);
-            }
-        }
+        clicked => { root.activate-card(); }
     }
     VerticalLayout {
         padding-left: Space.room;
