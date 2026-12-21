@@ -2,6 +2,44 @@
 use super::super::*;
 use clarp_kernel::chat_view::Action;
 
+// These are receipts, never evidence of a lookup, decision or outcome.
+// Match complete messages only. A real answer can start with the same words.
+fn filler(text: &str) -> Option<&'static str> {
+    match text
+        .trim()
+        .trim_end_matches(['.', '!'])
+        .to_ascii_lowercase()
+        .replace('’', "'")
+        .as_str()
+    {
+        "let me check" => Some("check"),
+        "i'll take that into account" => Some("ack"),
+        "got it, i'll change course" => Some("steer"),
+        "i'll check that without stopping the current work" => Some("lookup"),
+        _ => None,
+    }
+}
+
+fn duplicate_receipt(recorder: &Recorder, action: &Action, text: &str) -> Result<bool, ActorError> {
+    if !matches!(action, Action::Work | Action::Steer) {
+        return Ok(false);
+    }
+    let Some(key) = filler(text) else {
+        return Ok(false);
+    };
+    // Check at commit time. Rapid sends can have taken the same mirror
+    // snapshot before either decision was published. A new conversation
+    // starts a separate sequence, even when it reuses this actor.
+    let prior = recorder
+        .log()
+        .read_before(Seq::MAX, Kinds::only(kind::AGENT_NOTE), 1)?;
+    let Some(item) = prior.last().filter(|item| item.seq > recorder.floor()) else {
+        return Ok(false);
+    };
+    Ok(matches!(Entry::from_item(item), Ok(Some(Entry::Note(note)))
+        if note.turn == 0 && note.id.starts_with("casual-u-") && filler(&note.text)==Some(key)))
+}
+
 impl Actor {
     /// Recover the original receipt for an identical owner retry. An
     /// unrelated row sharing a client key must never disclose its trace.
@@ -82,6 +120,11 @@ impl Actor {
         if self.has_message(&id)? || self.has_message(&message.id)? == chat {
             return Ok((true, out));
         }
+        // Work has already been accepted. Coalesce only its optional
+        // receipt, leaving both original messages and queue entries intact.
+        if duplicate_receipt(&self.recorder, &action, &reply)? {
+            return Ok((true, out));
+        }
         if let Action::Progress {
             turn,
             replay_status,
@@ -146,7 +189,10 @@ impl Actor {
         );
         let report_only = action == Action::ReportReminder;
         let batch_owner = match &action {
-            Action::Progress { turn, replay_status: false } => Some(*turn),
+            Action::Progress {
+                turn,
+                replay_status: false,
+            } => Some(*turn),
             _ => None,
         };
         let inventory = match action {
@@ -210,6 +256,50 @@ impl Actor {
         out.changed.conversation = true;
         Ok((true, out))
     }
+}
+
+#[test]
+fn casual_duplicate_receipts_are_local_to_the_conversation_and_preserve_answers() {
+    use clarp_ports::log::LogEngine;
+    let log = clarp_store_mem::MemEngine::new()
+        .open(
+            Path::new("/agents/receipts"),
+            clarp_codec::standard_set("zstd").unwrap(),
+        )
+        .unwrap();
+    let mut recorder = Recorder::open(log).unwrap();
+    let mut count = 0;
+    for index in 0..52 {
+        if !duplicate_receipt(&recorder, &Action::Work, "Let me check.").unwrap() {
+            count += 1;
+            let note = Entry::Note(AgentNote {
+                turn: 0,
+                id: format!("casual-u-{index}"),
+                trace_id: Some(format!("trace-{index}")),
+                text: "Let me check.".into(),
+            });
+            let mut batch = recorder.batch();
+            batch.item(written(&note, index).unwrap());
+            batch.commit().unwrap();
+        }
+    }
+    assert_eq!(count, 1);
+    for (action, text) in [
+        (Action::Work, "Let me check. The rollback image is missing."),
+        (Action::Work, "I’ll keep the public API unchanged."),
+        (Action::Answer, "Let me check."),
+        (Action::Citation, "Let me check."),
+        (Action::Steer, "Keep exports offline."),
+        (Action::Cancel, "Let me check."),
+    ] {
+        assert!(!duplicate_receipt(&recorder, &action, text).unwrap());
+    }
+    assert_eq!(
+        filler("I’ll take that into account."),
+        filler("I'll take that into account!")
+    );
+    recorder.start_again(100).unwrap();
+    assert!(!duplicate_receipt(&recorder, &Action::Work, "Let me check.").unwrap());
 }
 
 impl Actor {
