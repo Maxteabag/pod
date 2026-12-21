@@ -697,7 +697,11 @@ export component AppWindow inherits Window {
                             height: parent.height;
                             close => { root.surface-chosen("chats"); }
                         }
-                        if !root.zen-active && root.error != "": ErrorBanner {
+                        // Rename and Assign already show this error in the active
+                        // dialog. Keep a different banner or one still due after close.
+                        if !root.zen-active && root.error != ""
+                            && !((root.overlay == "rename-agent" || root.overlay == "assign-agent")
+                                && root.error == AgentDialogs.error): ErrorBanner {
                             height: workspace-view.visible ? workspace-view.banner-height : Grid.u18;
                             x: 0;
                             y: 0;
