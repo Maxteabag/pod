@@ -458,6 +458,13 @@ pub fn observed_check<'a>(
     })
 }
 
+pub(crate) const CHECK_REUSE: &str = concat!(
+    "\nReuse a verified baseline for the original prerequisite. This is an execution decision. ",
+    "Only attribute a prohibition on repeats to the user if they explicitly gave one. ",
+    "Distinguish baseline results from checks run after changes. A question arriving during ",
+    "the check did not arrive after its completion merely because you read it later.",
+);
+
 fn evidence<'a>(
     calls: impl Iterator<Item = &'a ToolCall>,
     turn: u64,

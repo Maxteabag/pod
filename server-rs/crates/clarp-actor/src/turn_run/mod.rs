@@ -285,7 +285,7 @@ impl Actor {
                     casual_check::effective(edits, inputs)
                 };
                 message.text = format!(
-                    "Before editing, verify that the earlier check finished. If its exit is unknown, establish that first. Earlier requirement (do not repeat a completed check): {}\nFollow-up: {edits}\nRead all later instructions below in order before acting. Later corrections supersede earlier requests. Never perform a withdrawn edit. Resolve the latest scope before setup, downloads, installation or file changes. Do not prepare even a temporary version of a rejected choice.",
+                    "Before editing, verify that the earlier check finished. If its exit is unknown, establish that first. Original prerequisite: {}\nFollow-up: {edits}\nRead all later instructions below in order before acting. Later corrections supersede earlier requests. Never perform a withdrawn edit. Resolve the latest scope before setup, downloads, installation or file changes. Do not prepare even a temporary version of a rejected choice.",
                     &check[4..]
                 );
             }
@@ -438,6 +438,9 @@ impl Actor {
                     ) && writer == Some(attempt)
                         && self.recorder.agent().carried_joins().is_empty();
                     reminder.push_str(&self.casual_context(&current, repair, advice_only)?);
+                    if writer.is_some() {
+                        reminder.push_str(casual_results::CHECK_REUSE);
+                    }
                     if message.sender.is_none() && !message.in_call() && self.mark(turn.0)?.is_none() {
                         reminder.push_str(&self.inventory_context(turn)?);
                     }
