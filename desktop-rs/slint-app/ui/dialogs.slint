@@ -271,7 +271,6 @@ export component KeymapEditor inherits Modal {
             }
         }
         if root.status != "": Rectangle {
-            accessible-id: "keymap-status";
             height: Grid.u16;
             border-radius: Look.r-chip;
             background: Palette.accent.with-alpha(0.12);
@@ -280,7 +279,14 @@ export component KeymapEditor inherits Modal {
             HorizontalLayout {
                 padding-left: Space.room;
                 padding-right: Space.room;
-                Text { font-size: ChromeText.detail; text: root.status; color: Palette.text; vertical-alignment: center; overflow: elide; }
+                Text {
+                    accessible-id: "keymap-status";
+                    font-size: ChromeText.detail;
+                    text: root.status;
+                    color: Palette.text;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
             }
         }
         if root.error != "": Text {
