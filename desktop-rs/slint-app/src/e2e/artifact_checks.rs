@@ -950,3 +950,67 @@ pub(super) fn artifact_summary_check(out: String) {
     ]);
     run_stages(stages);
 }
+
+// Use the private X display so the screenshot includes the actual Skia surface.
+pub(super) fn canvas_check(out: String) {
+    use super::native_ui_checks::element;
+    use std::process::Command;
+
+    if std::env::var("CLARP_TEST_PRIVATE_X11").as_deref() != Ok("1") {
+        check(false, "artifact-canvas requires a private X display");
+        super::finish();
+        return;
+    }
+    let capture = move |name: &str| {
+        let saved = Command::new("ffmpeg")
+            .args(["-nostdin", "-loglevel", "error", "-y", "-f", "x11grab", "-video_size",
+                "1440x900", "-i", &std::env::var("DISPLAY").unwrap(), "-frames:v", "1",
+                &format!("{out}/{name}.png")])
+            .status().is_ok_and(|s| s.success());
+        check(saved, &format!("captured {name}"));
+    };
+    let hover = capture.clone();
+    let overview = capture.clone();
+    let mut stages = load_chat("art-canvas", &["canvas-cards"]);
+    stages.extend::<Vec<Stage>>(vec![
+        ("size Canvas", Box::new(|app, window, _| {
+            window.window().set_size(slint::PhysicalSize::new(1440, 900));
+            window.window().set_position(slint::PhysicalPosition::new(0, 0));
+            app.engine.borrow_mut().set_reading_theme(&std::env::var("CLARP_CHECK_THEME").unwrap_or_else(|_| "liquid-prism".into()));
+            crate::pump();
+            app.to_latest();
+            true
+        })),
+        ("hover file", Box::new(|app, window, elapsed| {
+            let ids = ["brief", "proof", "episode", "book"];
+            if !placed(window, &ids, elapsed) { return false; }
+            let Some((x,y,w,h)) = crate::artifacts_view::card_rect(app, "book") else { return false };
+            check(ids.iter().all(|id| card(window,id).is_some_and(|c| !c.action.is_empty())), "all four cards are actionable");
+            Command::new("xdotool").args(["mousemove", &((x+w*0.4) as i32).to_string(), &((y+h*0.5) as i32).to_string()])
+                .status().is_ok_and(|s| s.success())
+        })),
+        ("click file", Box::new(move |_, _, elapsed| {
+            if elapsed.as_millis() < 600 { return false; }
+            hover("chat");
+            check(Command::new("xdotool").args(["click","1"]).status().is_ok_and(|s| s.success()), "click file card");
+            true
+        })),
+        ("open overflow", Box::new(move |_, window, elapsed| {
+            if elapsed.as_millis() < 900 || !window.global::<crate::ArtifactPanelBridge>().get_open() { return false; }
+            let Some(more) = element("artifact-panel-export") else { return false };
+            overview("overview");
+            check(element("overview-open").is_some(), "overview offers an external open");
+            let (p, s) = (more.absolute_position(), more.size());
+            check(Command::new("xdotool").args(["mousemove", &((p.x+s.width/2.) as i32).to_string(),
+                &((p.y+s.height/2.) as i32).to_string(), "click", "1"]).status().is_ok_and(|s| s.success()), "open menu");
+            true
+        })),
+        ("inspect overflow", Box::new(move |_, _, elapsed| {
+            if elapsed.as_millis() < 600 { return false; }
+            capture("menu");
+            check(element("export-move-library").is_some(), "overflow offers Move to Library");
+            true
+        })),
+    ]);
+    run_stages(stages);
+}

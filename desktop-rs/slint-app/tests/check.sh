@@ -13,6 +13,7 @@ case $1 in codeblocks-en|codeblocks-nb|codeblocks-zh-Hans|codeblocks-hi|codebloc
     set -- codeblocks "${2:-slint-app/docs/checks/$1}"
 esac
 name=$1; out=$(realpath -m "${2:-slint-app/docs/checks}"); mkdir -p "$out"
+if [[ "$name" == artifact-canvas ]]; then export CLARP_TEST_CANVAS_LIBRARY=1; fi
 case $name in
     themes)
         # run_stages gives each theme 15 seconds for both captures. Allow
@@ -345,7 +346,7 @@ fi
 wrap=(); [ -n "${CLARP_CHECK_WRAP:-}" ] && read -ra wrap <<< "$CLARP_CHECK_WRAP"
 # A real native child needs a parent on a display. The outer env below
 # removes both inherited displays before xvfb-run creates the private one.
-if [[ "$name" == native-glass ]]; then
+if [[ "$name" == native-glass || "$name" == artifact-canvas ]]; then
     export CLARP_TEST_PRIVATE_X11=1 WINIT_UNIX_BACKEND=x11 SLINT_BACKEND=winit-skia XDG_SESSION_TYPE=x11
     wrap=(xvfb-run -a --server-args="-screen 0 1440x900x24 -nolisten tcp" "${wrap[@]}")
 fi

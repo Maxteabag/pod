@@ -142,7 +142,7 @@ fn artifact_card_handles_file_video_audio_directory_and_code_change_edge_cases()
         |_| false,
     );
     assert!(file_missing_url.file_info.contains("File unavailable"));
-    assert!(file_missing_url.action.is_empty());
+    assert_eq!(file_missing_url.action, "Open canvas");
 
     let audio_ok = project_artifact_card(
         &json!({"artifact_id": "2", "type": "audio", "url": "/media/clip", "duration_ms": 125_000, "status": "completed", "updated_at": 42}),
@@ -288,4 +288,45 @@ fn triage_snooze_entry_and_refresh_portraits_only_classification() {
     let long = "a".repeat(200);
     let wide = compute_compact_width([(long.as_str(), 1)], 16.0, 32.0, 1.0);
     assert!((wide - 320.0).abs() < 1e-4);
+}
+
+#[test]
+fn artifact_chat_cards_offer_an_action_even_before_hydration() {
+    for kind in [
+        "pdf", "file", "document", "research", "html_form", "podcast", "story", "image",
+        "media", "audio", "video", "plan", "code_change", "data", "release", "native_ui",
+        "render_spec", "future_kind",
+    ] {
+        let mut row = json!({"artifact_id":"card", "type":kind, "summary":"Overview"});
+        for content in [None, Some("Body")] {
+            if let Some(body) = content {
+                row["content"] = body.into();
+            }
+            let card = project_artifact_card(&row, |_| false);
+            assert!(!card.action.is_empty(), "{row}");
+        }
+    }
+}
+
+#[test]
+fn artifact_file_aliases_route_to_inline_previews() {
+    use clarp_presenter::artifact_panel::{MediaKind, artifact_file_url};
+    for key in ["file_url", "download_url"] {
+        for (name, mime, route) in [
+            ("a.pdf#page=1", "", PanelRoute::Pdf),
+            ("a", "application/pdf; version=1.4", PanelRoute::Pdf),
+            ("a.md", "", PanelRoute::Media(MediaKind::Markdown)),
+            ("a", "text/markdown", PanelRoute::Media(MediaKind::Markdown)),
+            ("a.txt", "", PanelRoute::Media(MediaKind::Text)),
+            ("a", "text/plain", PanelRoute::Media(MediaKind::Text)),
+            ("a.html", "", PanelRoute::Media(MediaKind::Html)),
+            ("a", "text/html", PanelRoute::Media(MediaKind::Html)),
+        ] {
+            let url = format!("/media/{name}");
+            let row = json!({"artifact_id":"card", "type":"file", "url":"", (key):url, "mime_type":mime});
+            assert_eq!(artifact_file_url(&row), Some(url.as_str()));
+            assert_eq!(panel_route_for_artifact(&row, false), route);
+            assert!(!project_artifact_card(&row, |_| false).action.is_empty());
+        }
+    }
 }

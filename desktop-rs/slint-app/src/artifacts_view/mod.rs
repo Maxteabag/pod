@@ -290,7 +290,8 @@ pub fn card_with_overrides(
     }
     if item.kind == "audio" && !item.action.is_empty() {
         if item.player_key.is_empty() {
-            item.action = Default::default();
+            // i18n: Open the audio overview when playback is unavailable.
+            item.action = tr!("Open canvas").into();
             // i18n: Audio card status when the source cannot be opened.
             item.media_text = tr!("Audio unavailable").into();
         } else {
@@ -370,6 +371,7 @@ fn card_hints(item: &ArtifactItem, overrides: &crate::keymap::Overrides) -> Vec<
     };
     let mut hints: Vec<_> = presenter::project_card_hints(&input, |action| card_key(action, overrides))
         .into_iter()
+        .filter(|h| !item.player_key.is_empty() || !matches!(h.action.as_str(), "seek" | "stop"))
         .map(|h| CardHint {
             key: h.key.into(),
             label: h.label.into(),

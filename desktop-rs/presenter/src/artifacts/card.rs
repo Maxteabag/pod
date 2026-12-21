@@ -188,7 +188,7 @@ pub(super) fn project_card(
                 .filter(|p| !p.is_empty())
                 .collect::<Vec<_>>()
                 .join(" · ");
-            if host_path(&text(artifact, "url")).is_some() {
+            if crate::artifact_panel::artifact_file_url(artifact).and_then(host_path).is_some() {
                 item.file_info = info;
                 // i18n: file card, button (imperative)
                 item.action = tr!("Open file");
@@ -306,6 +306,14 @@ pub(super) fn project_card(
             item.browser = report && !opens_in_browser(artifact);
         }
         _ => {}
+    }
+    // Canvas can show the publication even without an inline body or a
+    // playable source. Keep decision controls and invalid paths separate.
+    if item.action.is_empty() && !item.id.is_empty()
+        && !matches!(kind.as_str(), "decision" | "question" | "directory" | "countdown")
+    {
+        // i18n: Open an artifact in the Canvas panel.
+        item.action = tr!("Open canvas");
     }
     item
 }
