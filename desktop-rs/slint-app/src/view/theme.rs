@@ -231,5 +231,5 @@ pub(crate) fn apply_theme(window: &AppWindow, id: &str, chosen: Option<&FontOver
     if !scheme_changed && previous != controls() {
         begin_change();
     }
-    crate::liquid_shader::apply(window, id);
+    crate::liquid_shader::apply(window, id, previous.3);
 }

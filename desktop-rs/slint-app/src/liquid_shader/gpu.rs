@@ -93,6 +93,7 @@ struct Scene {
     programs: Rc<Programs>,
     theme: f32,
     previous: f32,
+    previous_base: [f32; 3],
     clock: Cell<Clock>,
     announced: Cell<bool>,
 }
@@ -107,7 +108,7 @@ fn index(id: &str) -> Option<f32> {
         .map(|i| (i + 1) as f32)
 }
 
-pub(super) fn install(window: &AppWindow, old: &str, id: &str) {
+pub(super) fn install(window: &AppWindow, old: &str, id: &str, old_color: slint::Color) {
     let prism = window.global::<LiquidPrism>();
     let Some(theme) = index(id) else {
         effects::set(window.window(), None);
@@ -115,6 +116,9 @@ pub(super) fn install(window: &AppWindow, old: &str, id: &str) {
         return;
     };
     let previous = index(old).unwrap_or(theme);
+    // Use the displayed canvas, including any personal colour override.
+    let previous_base =
+        [old_color.red(), old_color.green(), old_color.blue()].map(|x| f32::from(x) / 255.);
     let programs = PROGRAMS.with(Clone::clone);
     let Some(programs) = programs else { return };
     let animate = prism.get_gpu() && !window.global::<ChatLook>().get_reduced_motion();
@@ -134,6 +138,7 @@ pub(super) fn install(window: &AppWindow, old: &str, id: &str) {
             programs,
             theme,
             previous,
+            previous_base,
             clock: Cell::new(clock),
             announced: Cell::new(prism.get_gpu()),
         })),
@@ -175,6 +180,7 @@ impl Scene {
             base: [color.red(), color.green(), color.blue()].map(|x| f32::from(x) / 255.),
             theme: self.theme,
             previous: self.previous,
+            previous_base: self.previous_base,
             blend: clock.blend.x,
             energy: clock.energy.x,
             time: clock.phase as f32,
@@ -201,6 +207,7 @@ struct FieldFrame {
     base: [f32; 3],
     theme: f32,
     previous: f32,
+    previous_base: [f32; 3],
     blend: f32,
     energy: f32,
     time: f32,
@@ -215,6 +222,8 @@ impl FieldFrame {
         let mut b = Builder::new(effect.clone());
         b.set_uniform_float("size", &size).ok()?;
         b.set_uniform_float("base", &self.base).ok()?;
+        b.set_uniform_float("previousBase", &self.previous_base)
+            .ok()?;
         for (name, value) in [
             ("displayScale", self.scale),
             ("ribCount", super::rib_count(size[0])),
@@ -349,6 +358,7 @@ mod tests {
             physical: [160., 100.],
             scale: 2.,
             base: [0.02, 0.03, 0.05],
+            previous_base: [0.02, 0.03, 0.05],
             theme: 0.,
             previous: 0.,
             blend: 1.,
@@ -358,19 +368,33 @@ mod tests {
         };
         let draw = |f: &FieldFrame| raster(f.shader(&programs.field).unwrap(), (160, 100));
         let mut images = std::collections::HashSet::new();
-        let liquid = draw(&frame);
-        images.insert(liquid.as_bytes().to_vec());
+        let mut previous = draw(&frame);
+        images.insert(previous.as_bytes().to_vec());
         for (key, _) in fields::THEMES {
             frame.theme = index(key).unwrap();
+            let theme = clarp_core::reading_theme::effective(key);
+            let color = crate::view::color(theme["window"].as_str().unwrap()).unwrap();
+            frame.base = [color.red(), color.green(), color.blue()].map(|v| f32::from(v) / 255.);
             frame.blend = 1.;
             let current = draw(&frame);
             assert!(images.insert(current.as_bytes().to_vec()), "{key}");
+            if frame.theme >= index("lava-lamp").unwrap() {
+                frame.energy = WORKING;
+                assert_ne!(draw(&frame).as_bytes(), current.as_bytes(), "{key} energy");
+                frame.energy = IDLE;
+                frame.time = STILL_PHASE + 0.6;
+                assert_ne!(draw(&frame).as_bytes(), current.as_bytes(), "{key} motion");
+                frame.time = STILL_PHASE;
+            }
             frame.blend = 0.;
-            assert_eq!(draw(&frame).as_bytes(), liquid.as_bytes(), "{key}");
+            assert_eq!(draw(&frame).as_bytes(), previous.as_bytes(), "{key}");
             frame.blend = 0.5;
             let middle = draw(&frame);
             assert_ne!(middle.as_bytes(), current.as_bytes(), "{key}");
-            assert_ne!(middle.as_bytes(), liquid.as_bytes(), "{key}");
+            assert_ne!(middle.as_bytes(), previous.as_bytes(), "{key}");
+            frame.previous = frame.theme;
+            frame.previous_base = frame.base;
+            previous = current;
         }
     }
 
@@ -381,6 +405,7 @@ mod tests {
             physical: [96., 64.],
             scale: 1.,
             base: [0.02, 0.03, 0.05],
+            previous_base: [0.02, 0.03, 0.05],
             theme: index("orbital-rings").unwrap(),
             previous: index("arctic-prism").unwrap(),
             blend: 0.5,

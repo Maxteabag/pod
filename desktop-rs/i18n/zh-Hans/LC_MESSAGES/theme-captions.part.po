@@ -93,3 +93,19 @@ msgstr "此主机上没有可用的 PDF 文件。"
 #. Document and media controls
 msgid "Could not open the floating player"
 msgstr "无法打开浮动播放器"
+
+#. Appearance, animated theme
+msgid "Lava Lamp"
+msgstr "熔岩灯"
+
+#. Appearance, animated theme
+msgid "Golden wax drifts through plum glass"
+msgstr "金色蜡液在梅紫色玻璃中缓缓流动"
+
+#. Appearance, animated theme
+msgid "Fireplace"
+msgstr "壁炉"
+
+#. Appearance, animated theme
+msgid "Amber flames and sparks over glowing coals"
+msgstr "炽热的炭火上跃动着琥珀色火焰和火星"

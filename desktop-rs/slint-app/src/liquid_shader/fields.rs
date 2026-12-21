@@ -3,10 +3,12 @@
 use super::{Rgba8Pixel, SharedPixelBuffer, mix, smooth};
 use rayon::prelude::*;
 
+mod atmosphere;
 mod glass;
 mod organic;
 mod print;
 mod sky;
+mod thermal;
 
 type Color = [f32; 3];
 const fn rgb(hex: u32) -> Color {
@@ -39,8 +41,16 @@ pub(super) enum Field {
     Compass,
     Pool,
     Muscat,
+    Lava,
+    Fireplace,
+    Aurora,
+    Tokyo,
+    Arctic,
+    Jazz,
+    Studio,
+    Terminal,
 }
-pub(super) const THEMES: [(&str, Field); 14] = [
+pub(super) const THEMES: [(&str, Field); 22] = [
     ("aurora-prism", Field::Glass(0)),
     ("solar-prism", Field::Glass(1)),
     ("crimson-prism", Field::Glass(2)),
@@ -55,6 +65,14 @@ pub(super) const THEMES: [(&str, Field); 14] = [
     ("compass-field", Field::Compass),
     ("cobalt-pool", Field::Pool),
     ("sunlit-muscat", Field::Muscat),
+    ("lava-lamp", Field::Lava),
+    ("fireplace", Field::Fireplace),
+    ("obsidian-aurora", Field::Aurora),
+    ("tokyo-neon", Field::Tokyo),
+    ("arctic-glass", Field::Arctic),
+    ("midnight-jazz-noir", Field::Jazz),
+    ("nocturne-studio", Field::Studio),
+    ("cyber-terminal", Field::Terminal),
 ];
 
 #[derive(Clone, Copy)]
@@ -107,7 +125,9 @@ impl Field {
         let (w, h) = match self {
             // Align every rim with the same subpixel phase, even on wide screens.
             Self::Glass(_) => (16 * ribs as usize, super::HEIGHT),
-            Self::Silk | Self::Mesh | Self::Pool | Self::Muscat => (super::WIDTH, super::HEIGHT),
+            Self::Silk | Self::Mesh | Self::Pool | Self::Muscat | Self::Fireplace | Self::Lava => {
+                (super::WIDTH, super::HEIGHT)
+            }
             _ => (512, 288),
         };
         let s = Scene { w, h, base, t, e };
@@ -117,6 +137,14 @@ impl Field {
             Self::Mesh => organic::mesh(s),
             Self::Pool => organic::pool(s),
             Self::Muscat => organic::muscat(s),
+            Self::Lava => thermal::lava(s),
+            Self::Fireplace => thermal::fireplace(s),
+            Self::Aurora
+            | Self::Tokyo
+            | Self::Arctic
+            | Self::Jazz
+            | Self::Studio
+            | Self::Terminal => atmosphere::render(s, self),
             Self::Rings => sky::rings(s),
             Self::Stars => sky::stars(s),
             Self::Compass => print::compass(s),
@@ -143,7 +171,10 @@ mod tests {
             assert_eq!(theme["id"], id);
             assert_eq!(
                 theme["light"],
-                matches!(field, Field::Riso | Field::Compass | Field::Muscat)
+                matches!(
+                    field,
+                    Field::Riso | Field::Compass | Field::Muscat | Field::Arctic
+                )
             );
             let c = crate::view::color(theme["window"].as_str().unwrap()).unwrap();
             let base = [c.red(), c.green(), c.blue()];
