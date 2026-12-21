@@ -286,3 +286,4 @@ WorkspacePopover.dismiss - void window.pointer
 WorkspacePopover.open_surface string void ui.appwindow.surface_chosen
 WorkspacePopover.show_nav_rail - void setting.set
 Uploads.refresh - void uploads.refresh
+ScopeBar.choose string void ui.appwindow.settings_scope_chosen

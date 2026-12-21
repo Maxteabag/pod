@@ -61,12 +61,12 @@ fn totals_are_neutral_and_only_attention_feeds_use_the_alert_pair() {
                 _ => (p.count_surface, p.count_text),
             };
             // 56dp rail centered at x=70, 4dp inset, 48×40 buttons, 4dp gap.
-            // Sample inside the 16dp badge to avoid antialiased corners.
-            let top = row + 4;
+            // Sample inside the 18dp badge to avoid antialiased corners.
+            let top = row;
             let mut paper = 0;
             let mut digits = 0;
-            for y in (top + 3) * 2..(top + 13) * 2 {
-                for x in 81 * 2..91 * 2 {
+            for y in (top + 3) * 2..(top + 15) * 2 {
+                for x in 79 * 2..91 * 2 {
                     let [r, g, b, a] = image.get_pixel(x, y).0;
                     let pixel = [a, r, g, b];
                     paper += usize::from(pixel == fill);
@@ -77,22 +77,12 @@ fn totals_are_neutral_and_only_attention_feeds_use_the_alert_pair() {
                     }
                 }
             }
-            for dy in 12..52 {
-                // Reserve a two-pixel optical gap between the translated
-                // four-tile mark and every count, including one digit.
-                for x in 76 * 2..78 * 2 {
-                    let [r, g, b, a] = image.get_pixel(x, top * 2 + dy).0;
-                    assert_eq!(
-                        [a, r, g, b],
-                        p.sunken,
-                        "{id}/{feed}: no clear badge gutter at {x},{dy}"
-                    );
-                }
+            for dy in 40..56 {
                 for x in 62 * 2..78 * 2 {
                     assert_eq!(
-                        image.get_pixel(x - 4, top * 2 + dy),
-                        image.get_pixel(x, (reference + 4) * 2 + dy),
-                        "{id}/{feed}: count obscures the glyph at {x},{dy}"
+                        image.get_pixel(x, top * 2 + dy),
+                        image.get_pixel(x, reference * 2 + dy),
+                        "{id}/{feed}: count moved the glyph at {x},{dy}"
                     );
                 }
             }

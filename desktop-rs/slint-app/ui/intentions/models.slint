@@ -56,6 +56,7 @@ export global IntentionsBridge {
     in property <bool> show-uncaptured;
     in property <string> filter: "active";
     in-out property <string> query;
+    in property <int> count-blocked;
     in property <int> count-active;
     in property <int> count-attention;
     in property <int> count-done;
@@ -73,6 +74,8 @@ export global IntentionsBridge {
     in property <string> sel-id;
     in property <string> sel-title;
     in property <string> sel-summary;
+    in property <bool> sel-question;
+    in property <bool> sel-assigned;
     in property <string> sel-answer;
     in property <string> kind: "all";
     in property <int> count-questions;

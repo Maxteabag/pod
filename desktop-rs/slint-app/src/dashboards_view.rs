@@ -276,6 +276,7 @@ pub fn refresh(app: &App, window: &AppWindow, changes: &[Change]) {
         .iter()
         .any(|c| matches!(c, Change::Dashboards | Change::Connection))
     {
+        crate::control::menu::sync(app, window);
         show(app, window);
     }
 }

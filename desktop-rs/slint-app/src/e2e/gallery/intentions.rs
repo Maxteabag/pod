@@ -41,6 +41,9 @@ fn capture(
 }
 
 pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
+    if std::env::var("CLARP_NATIVE_RAIL").as_deref() == Ok("1") && std::env::var("CLARP_TEST_PRIVATE_X11").as_deref() == Ok("1") {
+        return native(stages, out);
+    }
     stages.push((
         "open intentions",
         Box::new(|app, w, _| {
@@ -129,5 +132,125 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 && b.get_query() == "no matching route"
         },
         |_| {},
+    ));
+}
+
+fn native_shot(out: &str, name: &str) {
+    verify_theme(name, &preset());
+    let display = std::env::var("DISPLAY").unwrap();
+    let saved = std::process::Command::new("ffmpeg")
+        .args([
+            "-nostdin",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "x11grab",
+            "-draw_mouse",
+            "0",
+            "-video_size",
+            "1280x800",
+            "-i",
+            &display,
+            "-frames:v",
+            "1",
+            &format!("{out}/{name}.png"),
+        ])
+        .status();
+    check(saved.is_ok_and(|s| s.success()), name);
+}
+
+fn native(stages: &mut Vec<Stage>, out: &str) {
+    stages.push((
+        "open native intentions",
+        Box::new(|app, w, _| {
+            w.window().set_size(slint::PhysicalSize::new(1280, 800));
+            w.window().set_position(slint::PhysicalPosition::new(0, 0));
+            w.set_nav_rail_visible(true);
+            w.set_sidebar_visible(false);
+            crate::intentions_view::open(app, w);
+            true
+        }),
+    ));
+    stages.push((
+        "select task",
+        Box::new(|_, w, _| {
+            let b = w.global::<IntentionsBridge>();
+            if b.get_count_tasks() != 1 || b.get_loading() {
+                return false;
+            }
+            b.invoke_select("route".into());
+            true
+        }),
+    ));
+    let path = out.to_owned();
+    stages.push((
+        "capture task",
+        Box::new(move |_, w, elapsed| {
+            w.set_nav_rail_visible(true);
+            w.set_attention(17);
+            if elapsed.as_secs() < 2 || w.global::<IntentionsBridge>().get_sel_id() != "route" {
+                return false;
+            }
+            native_shot(&path, "intentions");
+            true
+        }),
+    ));
+
+    stages.push((
+        "customize rail",
+        Box::new(|_, w, _| {
+            w.invoke_run_command("nav/settings/activity".into());
+            let nav = w.global::<crate::NavBridge>();
+            for id in ["questions", "decisions", "jobs"] {
+                nav.invoke_edit_activity("pin".into(), id.into());
+                let index = nav.get_pinned().iter().position(|t| t.id == id);
+                check(index.is_some(), &format!("pinned {id}"));
+                for _ in 1..index.unwrap_or(0) {
+                    nav.invoke_edit_activity("up".into(), id.into());
+                }
+            }
+            true
+        }),
+    ));
+    let path = out.to_owned();
+    stages.push((
+        "capture editor",
+        Box::new(move |_, w, elapsed| {
+            if elapsed.as_secs() < 2 || w.get_settings_category() != "activity" {
+                return false;
+            }
+            native_shot(&path, "activity");
+            let nav = w.global::<crate::NavBridge>();
+            check(
+                nav.get_primary_items()
+                    .row_data(1)
+                    .is_some_and(|r| r.id == "jobs"),
+                "custom order on rail",
+            );
+            nav.invoke_edit_activity("down".into(), "jobs".into());
+            nav.invoke_edit_activity("remove".into(), "jobs".into());
+            check(
+                !nav.get_pinned().iter().any(|t| t.id == "jobs"),
+                "removed jobs",
+            );
+            w.invoke_run_command("activity/questions".into());
+            check(
+                w.get_surface() == "intentions"
+                    && w.global::<IntentionsBridge>().get_kind() == "question",
+                "Q&A opens the question filter",
+            );
+            w.invoke_run_command("activity/decisions".into());
+            check(
+                w.get_surface() == "updates" && nav.get_update_filter() == "decisions",
+                "Decisions opens filtered Updates",
+            );
+            nav.invoke_edit_activity("reset".into(), "".into());
+            check(
+                !nav.get_pinned().iter().any(|t| t.id == "questions"),
+                "reset defaults",
+            );
+            true
+        }),
     ));
 }

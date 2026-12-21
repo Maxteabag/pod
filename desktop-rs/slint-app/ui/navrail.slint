@@ -20,6 +20,26 @@ export component RailIcon inherits Image {
     in property <string> icon-key;
     in property <bool> muted;
     source: root.icon-key == "chats" ? @image-url("icons/rail-chats.svg")
+        : root.icon-key == "decisions" ? @image-url("icons/decision.svg")
+        : root.icon-key == "questions" ? @image-url("icons/question.svg")
+        : root.icon-key == "jobs" ? @image-url("icons/queue.svg")
+        : root.icon-key == "processes" ? @image-url("icons/work.svg")
+        : root.icon-key == "goals" ? @image-url("icons/diamond.svg")
+        : root.icon-key == "summon" ? @image-url("icons/bolt.svg")
+        : root.icon-key == "unread" ? @image-url("icons/circle-filled.svg")
+        : root.icon-key == "archive" ? @image-url("icons/folder.svg")
+        : root.icon-key == "terminal" ? @image-url("icons/terminal.svg")
+        : root.icon-key == "customize" ? @image-url("icons/sort.svg")
+        : root.icon-key == "janitors" ? @image-url("icons/sparkle.svg")
+        : root.icon-key == "switcher" ? @image-url("icons/keyboard.svg")
+        : root.icon-key == "recent" ? @image-url("icons/history.svg")
+        : root.icon-key == "working" ? @image-url("icons/clock.svg")
+        : root.icon-key == "needs" ? @image-url("icons/watch.svg")
+        : root.icon-key == "rooms" ? @image-url("icons/rooms.svg")
+        : root.icon-key == "new" ? @image-url("icons/plus.svg")
+        : root.icon-key == "snoozed" ? @image-url("icons/down-moon.svg")
+        : root.icon-key == "meetings" ? @image-url("icons/mic.svg")
+        : root.icon-key == "oracle" ? @image-url("icons/voice.svg")
         : root.icon-key == "sidebar" ? @image-url("icons/sidebar.svg")
         : root.icon-key == "search" ? @image-url("icons/rail-search.svg")
         : root.icon-key == "artifacts" ? @image-url("icons/artifacts.svg")
@@ -40,7 +60,7 @@ component RailButton inherits Rectangle {
     in property <bool> show-indicator: true;
     in property <int> badge;
     in property <bool> alert-badge;
-    property <length> count-span: root.badge > 99 ? Grid.u10 : root.badge > 9 ? Grid.u8 : Grid.u7;
+    property <length> count-span: root.badge > 99 ? Grid.u14 : root.badge > 9 ? Grid.u11 : Grid.u9;
     in property <string> tip;
     in property <string> shortcut-action;
     in property <string> shortcut-context: Keys.context;
@@ -89,12 +109,14 @@ component RailButton inherits Rectangle {
         animate colorize { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     }
     if root.badge > 0: Rectangle {
-        // Use the rail gutter for the count, keeping the glyph centred.
-        x: parent.width + Space.tight - self.width;
+        // Overlay with a cutout matching the surface behind the digits.
+        x: parent.width - self.width;
         y: 0px;
         width: root.count-span;
-        height: Grid.u7;
-        border-radius: Design.control;
+        height: Grid.u9;
+        border-width: Grid.optical1_5;
+        border-color: root.selected ? Palette.control : touch.has-hover ? Palette.hover : Palette.sunken;
+        border-radius: self.height / 2;
         background: root.alert-badge ? Palette.alert-surface : Palette.count-surface;
         Text {
             text: root.badge > 99 ? "99+" : root.badge;
@@ -128,30 +150,32 @@ export component NavRail inherits Rectangle {
     horizontal-stretch: 0;
     background: Palette.sunken;
 
-    pure function is-primary-active(i: int) -> bool {
-        if (i < 0 || i >= root.primary-items.length) { return false; }
-        if (root.primary-items[i].action-kind == "surface") {
-            return root.surface == root.primary-items[i].action;
-        }
-        if (root.primary-items[i].action == "toggle-artifacts") {
-            return root.artifacts-open;
-        }
-        return root.primary-items[i].selected;
+    in property <bool> customizable;
+    in property <string> subview;
+    in property <int> unanswered;
+    in property <int> active-jobs;
+    in property <int> unread;
+    in property <int> archived;
+    in property <int> working;
+    in property <int> needs;
+    in property <int> snoozed;
+    // Each repeated button reports its own model position, including after
+    // reorder. Validate it against the current model when rows disappear.
+    property <int> reported-index: -1;
+    pure function active(item: RailItem) -> bool {
+        if (root.subview != "") { return item.action == root.subview; }
+        if (item.action-kind == "surface") { return root.surface == item.action; }
+        if (item.action == "toggle-artifacts") { return root.artifacts-open; }
+        return item.selected;
     }
-    property <int> active-primary-index:
-        root.is-primary-active(0) ? 0
-        : root.is-primary-active(1) ? 1
-        : root.is-primary-active(2) ? 2
-        : root.is-primary-active(3) ? 3
-        : root.is-primary-active(4) ? 4
-        : root.is-primary-active(5) ? 5
-        : root.is-primary-active(6) ? 6
-        : root.is-primary-active(7) ? 7 : -1;
+    property <int> active-primary-index: root.reported-index >= 0
+        && root.reported-index < root.primary-items.length
+        && root.active(root.primary-items[root.reported-index]) ? root.reported-index : -1;
 
     // Primary actions and the footer share a single height budget. Keep
     // their normal size when possible, then reduce the gap and scroll
     // to keep every control reachable at the minimum target size.
-    property <int> action-count: root.primary-items.length + root.footer-items.length + 1;
+    property <int> action-count: root.primary-items.length + root.footer-items.length + (root.customizable ? 2 : 1);
     // Reserve one header-height slot before the indexed primary actions.
     property <length> header-height: Look.header-height;
     property <length> room: Math.max(0px, root.height - root.header-height);
@@ -212,18 +236,29 @@ export component NavRail inherits Rectangle {
             height: root.target;
             icon-key: item.icon-key;
             shortcut-action: item.action;
-            tip: item.tip;
+            muted: root.muted;
+            tip: item.action == "mute" && root.muted ? @tr("Voice replies muted") : item.tip;
             show-indicator: false;
-            accessible-id: item.accessible-id;
+            accessible-id: item.action == "settings" ? "rail-settings" : item.accessible-id;
             // Unclassified and future counts are passive by default.
-            alert-badge: item.badge-kind == "attention" || item.badge-kind == "intentions";
-            badge: item.badge-kind == "artifacts" ? 0
+            property <bool> update-ready: item.action == "settings" && (root.host-update-available || root.desktop-update-ready);
+            alert-badge: self.update-ready || item.badge-kind == "attention" || item.badge-kind == "intentions";
+            badge: self.update-ready ? 1
+                : item.badge-kind == "working" ? root.working
+                : item.badge-kind == "needs" ? root.needs
+                : item.badge-kind == "snoozed" ? root.snoozed
+                : item.badge-kind == "unread" ? root.unread
+                : item.badge-kind == "archive" ? root.archived
+                : item.badge-kind == "questions" ? root.unanswered
+                : item.badge-kind == "jobs" ? root.active-jobs
+                : item.badge-kind == "artifacts" ? 0
                 : item.badge-kind == "attention" ? root.attention
                 : item.badge-kind == "intentions" ? root.intentions-attention
                 : item.badge;
-            selected: item.action-kind == "surface" ? root.surface == item.action
-                : item.action == "toggle-artifacts" ? root.artifacts-open
-                : item.selected;
+            selected: root.active(item);
+            property <int> position-if-active: self.selected ? index : -1;
+            init => { if (self.selected) { root.reported-index = index; } }
+            changed position-if-active => { if (self.selected) { root.reported-index = index; } }
             clicked => { root.item-clicked(item.action-kind, item.action); }
         }
         // Keep the moving selection mark centred on the actual target.
@@ -237,6 +272,15 @@ export component NavRail inherits Rectangle {
             opacity: root.active-primary-index >= 0 ? 1 : 0;
             animate y { duration: Design.duration; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             animate opacity { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        }
+        if root.customizable: RailButton {
+            x: (parent.width - self.width) / 2;
+            y: track.content-height - (root.footer-items.length + 2) * root.pitch;
+            height: root.target;
+            icon-key: "customize";
+            accessible-id: "rail-customize";
+            tip: @tr("Customize Activity Bar");
+            clicked => { root.item-clicked("command", "nav/settings/activity"); }
         }
         for item[index] in root.footer-items: RailButton {
             x: (parent.width - self.width) / 2;
