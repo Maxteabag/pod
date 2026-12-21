@@ -5,8 +5,8 @@
    "name": "Heartbeat keeper",
    "description": "Decide whether, when and how an idle agent should continue current commitments.",
    "recommended_backend": "codex",
-   "recommended_model": "gpt-6-sol",
-   "recommended_effort": "low",
+   "recommended_model": null,
+   "recommended_effort": null,
    "allowed_effects": [
     "heartbeat_decision"
    ],
@@ -49,8 +49,8 @@
    "name": "Quota keeper",
    "description": "Monitor provider quota, notify and coordinate authorized runtime account recovery.",
    "recommended_backend": "codex",
-   "recommended_model": "gpt-6-sol",
-   "recommended_effort": "low",
+   "recommended_model": null,
+   "recommended_effort": null,
    "allowed_effects": [
     "quota_monitor"
    ],
@@ -122,8 +122,8 @@
    "name": "Hotseat switcher",
    "description": "Switch the default Claude or Codex account through Hotseat before its quota window runs out.",
    "recommended_backend": "codex",
-   "recommended_model": "gpt-6-sol",
-   "recommended_effort": "low",
+   "recommended_model": null,
+   "recommended_effort": null,
    "allowed_effects": [
     "account_switch"
    ],
@@ -222,8 +222,8 @@
    "name": "Task labels",
    "description": "Keep agents' current task labels clear and useful.",
    "recommended_backend": "codex",
-   "recommended_model": "gpt-6-sol",
-   "recommended_effort": "low",
+   "recommended_model": null,
+   "recommended_effort": null,
    "allowed_effects": [
     "task_label"
    ],
@@ -286,8 +286,8 @@
    "name": "Message delegator",
    "description": "Choose an eligible recipient for an explicitly requested message route.",
    "recommended_backend": "codex",
-   "recommended_model": "gpt-6-sol",
-   "recommended_effort": "low",
+   "recommended_model": null,
+   "recommended_effort": null,
    "allowed_effects": [
     "message_route"
    ],
@@ -416,7 +416,7 @@
    "name": "Goal keeper",
    "description": "Keep agents' durable goals current beside them: after a turn, a helper's report, a job or a pause, restate the goal's steps and write a short checkpoint. The agents are never prompted; it cannot complete, pause or cancel a goal or record evidence.",
    "recommended_backend": "agy",
-   "recommended_model": "gemini-4-hydrogen-low",
+   "recommended_model": null,
    "recommended_effort": null,
    "allowed_effects": [
     "goal_update"
@@ -476,8 +476,8 @@
    "name": "Tool explainer",
    "description": "Explain requested tool activity using bounded read-only input.",
    "recommended_backend": "codex",
-   "recommended_model": "gpt-6-sol",
-   "recommended_effort": "low",
+   "recommended_model": null,
+   "recommended_effort": null,
    "allowed_effects": [
     "tool_explanation"
    ],
@@ -667,7 +667,7 @@
   },
   "default_models": {
    "claude": "",
-   "codex": "gpt-6-sol",
+   "codex": "",
    "agy": "",
    "grok": "",
    "opencode": "",

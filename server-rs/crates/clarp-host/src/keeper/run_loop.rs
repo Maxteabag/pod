@@ -2,8 +2,8 @@
 
 use super::world::{Gathered, gather, light};
 use super::*;
-use clarp_protocol::module_policy::ModulePolicy;
 use crate::features::goals::module_janitor;
+use clarp_protocol::module_policy::ModulePolicy;
 
 // ---- one goal ----------------------------------------------------------------------------------
 
@@ -183,65 +183,67 @@ async fn keep(
         let given = (&[][..], Some(("stalled", stalled.code)), previous);
         return write(owner, plan_id, by_rule, given, receipt).await;
     }
-    let prompt = rules::prompt(&read.plan, &sheet, "");
-    let asked = prompt.strip_prefix(rules::SYSTEM).map(str::trim_start);
-    let word = |word: &str| (!word.is_empty()).then(|| word.to_string());
-    let reading = Reading {
-        instructions: rules::SYSTEM.to_string(),
-        asked: asked.unwrap_or(&prompt).to_string(),
-        schema: rules::schema(&read.plan).to_string(),
-        model: word(&run.model),
-        effort: word(&run.effort),
-    };
-    let primary = clarp_kernel::janitors::fallbacks::Pick {
-        backend: run.tool.clone(),
-        model: run.model.clone(),
-        effort: run.effort.clone(),
-    };
-    let plan = &read.plan;
+    let base_prompt = rules::prompt(&read.plan, &sheet, "");
+    let prompt = format!(
+        "{base_prompt}\n\n\
+         ---\n\
+         Trigger: goal_keeper (owner_session: {}, owner_cwd: {}, plan_id: {plan_id})\n\
+         You are running as a real Pod agent with read-only inspection tools \
+         (`pod-admin intention history {}`, `pod-admin sessions`, `pod-status-fork {}`, \
+         git status/log, and filesystem reads). Inspect actual conversation/git/file \
+         evidence as needed to verify whether steps are genuinely done or blocked. \
+         Never prompt or interrupt the owner agent. Return ONLY the final JSON object.",
+        owner.record.session, owner.record.cwd, owner.record.session, owner.record.session,
+    );
     if !current(app, run).await {
         return Ended::Cancelled;
     }
-    let mut attempts = 0;
-    let answer = execute(app, &run.run_id, plan_id, primary, |pick| {
-        attempts += 1;
-        let mut reading = reading.clone();
-        async move {
-            if !current(app, run).await {
-                return Err(Failure::model("cancelled", "Goal keeper policy changed"));
-            }
-            reading.model = (!pick.model.is_empty()).then_some(pick.model);
-            reading.effort = (!pick.effort.is_empty()).then_some(pick.effort);
-            let (answer, usage) = once::read_on_with_usage(app, &pick.backend, &reading, WITHIN)
-                .await
-                .map_err(Failure::runner)?;
-            let raw = clarp_kernel::router::extract_json(&answer)
-                .map_err(|e| Failure::model("parse_error", e))?;
-            let result = rules::decide(plan, &Value::Object(raw));
-            if result.1.is_empty() {
-                return Err(Failure::model("parse_error", "invalid keeper response"));
-            }
-            Ok((result, usage))
-        }
-    })
-    .await;
-    let (((steps, progress, next_work), usage), actual) = match answer {
-        Ok(value) => value,
-        Err(error) if error.code == "cancelled" => return Ended::Cancelled,
-        // The facts name a failed tool's exit (`<backend>_exit_<N>`), never its words.
-        Err(error) => {
-            let named = error
-                .facts
-                .as_deref()
-                .and_then(clarp_kernel::failures::keeper_code);
-            return Ended::Failed(named.map_or(Cow::Borrowed(error.code), Cow::Owned));
-        }
+    let identity = crate::janitors::agent_runner::JanitorIdentity {
+        agent_id: "e24442f7-0e1e-57fb-9fce-ff579e87a2cf",
+        session: "clarp-goal-keeper",
+        persona: "Goal keeper",
+        trigger_prefix: "goal-keeper",
     };
-    if let Some((input, output)) = usage.filter(|_| attempts == 1) {
-        receipt["input_tokens"] = json!(input);
-        receipt["output_tokens"] = json!(output);
+    let defaults = crate::features::package_control::read_janitor_defaults(app);
+    let override_backend = if run.model.is_empty() && !defaults.backend.is_empty() {
+        ""
+    } else {
+        &run.tool
+    };
+    let resolved = crate::features::package_control::resolve_janitor_runtime(
+        app,
+        override_backend,
+        &run.model,
+        &run.effort,
+    );
+    let receipt_run = crate::janitors::agent_runner::run_trigger(
+        app,
+        identity,
+        "goal",
+        prompt,
+        override_backend,
+        &run.model,
+        &run.effort,
+    )
+    .await;
+    if receipt_run.outcome != "completed" {
+        return Ended::Failed(Cow::Borrowed("agent_run_failed"));
     }
-    receipt["model"] = json!(actual.model);
+    let Some(reply_text) = receipt_run.reply_text.as_deref() else {
+        return Ended::Failed(Cow::Borrowed("parse_error"));
+    };
+    let Ok(raw) = clarp_kernel::router::extract_json(reply_text) else {
+        return Ended::Failed(Cow::Borrowed("parse_error"));
+    };
+    let (steps, progress, next_work) = rules::decide(&read.plan, &Value::Object(raw));
+    if progress.is_empty() {
+        return Ended::Failed(Cow::Borrowed("parse_error"));
+    }
+    if let Some(total_tokens) = receipt_run.tokens {
+        receipt["input_tokens"] = json!(total_tokens);
+        receipt["output_tokens"] = json!(0);
+    }
+    receipt["model"] = json!(resolved.model);
     let progress = if line.is_empty() || progress.starts_with(&line) {
         progress
     } else {
@@ -255,7 +257,7 @@ async fn keep(
         .filter(|(_, _, note)| note.starts_with(rules::HELD_NOTE))
         .map(|(item_id, _, _)| item_id.clone())
         .collect();
-    let by_model = written(steps, progress, &next_work, &actual.model);
+    let by_model = written(steps, progress, &next_work, &resolved.model);
     write(owner, plan_id, by_model, (&held, None, previous), receipt).await
 }
 
@@ -299,7 +301,9 @@ async fn update(app: &App, run: &Run, plan_id: &str, at: (i64, bool)) -> Done {
     let tokens = if outcome == "skipped" || receipt["model"] == "rule" {
         Some(0)
     } else {
-        receipt["input_tokens"].as_u64().zip(receipt["output_tokens"].as_u64())
+        receipt["input_tokens"]
+            .as_u64()
+            .zip(receipt["output_tokens"].as_u64())
             .and_then(|(input, output)| input.checked_add(output))
     };
     app.keeper.keep_receipt(app, receipt).await;
@@ -358,7 +362,12 @@ async fn open_goals(
             open.push(Open {
                 owner: member.clone(),
                 plan_id: plan.plan_id.clone(),
-                needs_catch_up: rules::needs_catch_up(&read, &plan.status, plan.created_at, sweep.now),
+                needs_catch_up: rules::needs_catch_up(
+                    &read,
+                    &plan.status,
+                    plan.created_at,
+                    sweep.now,
+                ),
             });
         }
     }
@@ -376,7 +385,8 @@ async fn keep_goals(
     remaining: &mut usize,
 ) -> (bool, bool) {
     let mut watch = rules::watch(config);
-    let (_, effective) = module_janitor::effective(config, module_janitor::base_seconds(app), policy);
+    let (_, effective) =
+        module_janitor::effective(config, module_janitor::base_seconds(app), policy);
     if policy.locked_fields.contains("debounce_seconds") {
         watch.fold_ms = effective.debounce_seconds as i64 * 1000;
     }
@@ -490,7 +500,8 @@ async fn keep_goals(
             && let Some(row) = book.runs.get_mut(&run_id)
         {
             row.configuration.remove("effective_chain");
-            row.configuration.insert("model".into(), json!(effective.model));
+            row.configuration
+                .insert("model".into(), json!(effective.model));
         }
         Some(run)
     });
@@ -547,7 +558,9 @@ async fn keep_goals(
         (false, true) => "worked",
         (false, false) => "idle",
     };
-    let tokens = done.iter().try_fold(0_u64, |total, goal| total.checked_add(goal.tokens?));
+    let tokens = done
+        .iter()
+        .try_fold(0_u64, |total, goal| total.checked_add(goal.tokens?));
     let result = json!({
         "summary": summary, "item_count": updated, "target_count": ready.len(),
         "tokens_used": tokens.filter(|total| *total <= 1_000_000_000_000),
@@ -601,7 +614,8 @@ pub(super) async fn pass(
     let mut wait = every;
     let mut budget = None;
     for (janitor, config, scope) in keepers {
-        let (_, cfg) = module_janitor::effective(&config, module_janitor::base_seconds(app), &policy);
+        let (_, cfg) =
+            module_janitor::effective(&config, module_janitor::base_seconds(app), &policy);
         if !cfg.enabled {
             continue;
         }
@@ -611,7 +625,8 @@ pub(super) async fn pass(
         if let Some(seconds) = interval {
             let cadence = Duration::from_secs(seconds);
             if let Some(&(last, last_generation, last_interval, active)) = checks.get(&janitor)
-                && last_generation == generation && last_interval == seconds
+                && last_generation == generation
+                && last_interval == seconds
                 && let Some(remaining) = cadence.checked_sub(last.elapsed())
                 && !remaining.is_zero()
             {
@@ -625,8 +640,7 @@ pub(super) async fn pass(
         // budget across keepers and never refill it from this pass's withdrawals.
         let remaining = budget
             .get_or_insert_with(|| stale::capacity(&app.fleet.directory(), app.clock.now_ms()));
-        let (ran, has_open) =
-            keep_goals(app, &janitor, &config, &scope, &policy, remaining).await;
+        let (ran, has_open) = keep_goals(app, &janitor, &config, &scope, &policy, remaining).await;
         if let Some(seconds) = interval {
             checks.insert(janitor, (checked, generation, seconds, has_open));
         }
@@ -701,4 +715,3 @@ pub fn run(app: &App) {
         }
     });
 }
-

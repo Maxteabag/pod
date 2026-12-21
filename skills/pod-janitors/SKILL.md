@@ -14,6 +14,15 @@ voice recipients. An existing agent can be converted explicitly, preserving its
 identity, model and conversation. New and converted Janitors are always paused.
 Use `pod-admin sessions` to resolve the exact session and stable agent ID first.
 
+## Host Janitor Defaults (contract 284, `janitor_defaults`)
+
+All Host-managed janitors (`intentions`, `decision_catcher`, `storyteller`,
+`goal-keeper`, and catalog janitors) run as real Pod agents and inherit the
+Host-level Janitor Defaults unless an explicit per-janitor override is set.
+Read or update the defaults via:
+- `GET /janitors/defaults` → `{"backend": "...", "model": "...", "effort": "..."}`
+- `PATCH /janitors/defaults` with any subset of `backend`, `model`, `effort` (string or `null` to clear).
+
 ## Janitors owned by Host modules
 
 On Desktop, open **Settings → Connected Host → Modules** on an owner

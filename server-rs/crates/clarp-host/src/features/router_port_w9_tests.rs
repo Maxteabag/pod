@@ -22,7 +22,12 @@ use crate::edge::ApiError;
 use crate::heard::{HeardSettingsPort, settings_routes_for as heard_settings_routes_for};
 use crate::roster::{Fields, Refusal};
 
-async fn send(router: &Router, method: Method, uri: &str, body: Option<&str>) -> (StatusCode, Value) {
+async fn send(
+    router: &Router,
+    method: Method,
+    uri: &str,
+    body: Option<&str>,
+) -> (StatusCode, Value) {
     let req_body = body.map_or_else(Body::empty, |b| Body::from(b.to_owned()));
     let request = Request::builder()
         .method(method)
@@ -118,11 +123,7 @@ impl TransitPort for MockTransitPort {
         })
     }
 
-    fn read_transit(
-        &self,
-        transit_id: String,
-        session: String,
-    ) -> BoxFuture<'_, Option<Value>> {
+    fn read_transit(&self, transit_id: String, session: String) -> BoxFuture<'_, Option<Value>> {
         Box::pin(async move {
             self.book
                 .lock()
@@ -287,10 +288,9 @@ impl HeardSettingsPort for MockHeardSettingsPort {
                 |e| e != clarp_heard::NOVA && e != clarp_heard::SCRIBE,
             )
             .map_err(|why| bad(&why))?;
-            let strategy = clarp_heard::validate_turn_taking(
-                body.get("turn_taking").and_then(Value::as_str),
-            )
-            .map_err(|why| bad(&why))?;
+            let strategy =
+                clarp_heard::validate_turn_taking(body.get("turn_taking").and_then(Value::as_str))
+                    .map_err(|why| bad(&why))?;
             let effective_engine = engine
                 .clone()
                 .unwrap_or_else(|| self.engine.lock().unwrap().clone());
@@ -467,7 +467,13 @@ async fn heard_settings_port_router_covers_providers_capabilities_guidance_budge
         ..MockHeardSettingsPort::default()
     };
     let failing_router = heard_settings_routes_for::<MockHeardSettingsPort>().with_state(failing);
-    let (status, _) = send(&failing_router, Method::GET, "/transcription-capabilities", None).await;
+    let (status, _) = send(
+        &failing_router,
+        Method::GET,
+        "/transcription-capabilities",
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
 }
 

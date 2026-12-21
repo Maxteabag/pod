@@ -27,7 +27,12 @@ use crate::pairing::Scope;
 use crate::vocabulary::{VocabularyPort, routes_for as vocab_routes_for};
 use crate::voices::{VoiceCatalogPort, routes_for as voice_routes_for};
 
-async fn send(router: &Router, method: Method, uri: &str, body: Option<&str>) -> (StatusCode, Value) {
+async fn send(
+    router: &Router,
+    method: Method,
+    uri: &str,
+    body: Option<&str>,
+) -> (StatusCode, Value) {
     let req_body = body.map_or_else(Body::empty, |b| Body::from(b.to_owned()));
     let request = Request::builder()
         .method(method)
@@ -112,7 +117,8 @@ impl VocabularyPort for MockVocabularyPort {
             }
             if write && action == "packs" {
                 let mut packs = self.packs.lock().unwrap();
-                let pack = json!({"pack_id": format!("p{}", packs.len() + 1), "name": data["name"]});
+                let pack =
+                    json!({"pack_id": format!("p{}", packs.len() + 1), "name": data["name"]});
                 packs.push(pack.clone());
                 return Ok(json!({"ok": true, "pack": pack}));
             }
@@ -244,15 +250,29 @@ async fn vocabulary_port_router_crud_validation_ranges_and_errors() {
     assert_eq!(updated["settings"]["judgments.provider"], "openai");
 
     // Retained audio: 404 missing, 200 whole, 206 partial, 416 out-of-range
-    let (status, _, _) = send_raw(&router, Method::GET, "/transcription-audio?trace_id=nope", &[]).await;
+    let (status, _, _) = send_raw(
+        &router,
+        Method::GET,
+        "/transcription-audio?trace_id=nope",
+        &[],
+    )
+    .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
-    let (status, hdrs, bytes) =
-        send_raw(&router, Method::GET, "/transcription-audio?trace_id=trace-1", &[]).await;
+    let (status, hdrs, bytes) = send_raw(
+        &router,
+        Method::GET,
+        "/transcription-audio?trace_id=trace-1",
+        &[],
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(hdrs["content-type"], "audio/wav");
     assert_eq!(hdrs["x-content-type-options"], "nosniff");
-    assert_eq!(hdrs["content-security-policy"], "sandbox; default-src 'none'");
+    assert_eq!(
+        hdrs["content-security-policy"],
+        "sandbox; default-src 'none'"
+    );
     assert_eq!(hdrs["content-disposition"], "attachment");
     assert_eq!(&bytes[..], b"0123456789");
 
@@ -268,7 +288,10 @@ async fn vocabulary_port_router_crud_validation_ranges_and_errors() {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(hdrs["content-type"], "application/octet-stream");
         assert_eq!(hdrs["x-content-type-options"], "nosniff");
-        assert_eq!(hdrs["content-security-policy"], "sandbox; default-src 'none'");
+        assert_eq!(
+            hdrs["content-security-policy"],
+            "sandbox; default-src 'none'"
+        );
         assert_eq!(hdrs["content-disposition"], "attachment");
     }
 
@@ -511,7 +534,9 @@ impl CallsPort for MockCallsPort {
                 return Err(Unavailable::new(err.clone()));
             }
             let call = self.active_call.lock().unwrap().clone();
-            Ok(Ok(json!({"caller": caller, "principal": principal, "call": call})))
+            Ok(Ok(
+                json!({"caller": caller, "principal": principal, "call": call}),
+            ))
         })
     }
 
@@ -551,7 +576,9 @@ impl CallsPort for MockCallsPort {
         req: ChangeCallRequest,
     ) -> BoxFuture<'_, CallResult> {
         Box::pin(async move {
-            Ok(Ok(json!({"ok": true, "action": action, "agent": req.agent})))
+            Ok(Ok(
+                json!({"ok": true, "action": action, "agent": req.agent}),
+            ))
         })
     }
 
@@ -570,11 +597,19 @@ impl CallsPort for MockCallsPort {
         _said: Value,
         _headers: HeaderMap,
     ) -> BoxFuture<'_, CallResult> {
-        Box::pin(async move { Ok(Ok(json!({"answered": true, "caller": caller, "ring_id": ring_id}))) })
+        Box::pin(async move {
+            Ok(Ok(
+                json!({"answered": true, "caller": caller, "ring_id": ring_id}),
+            ))
+        })
     }
 
     fn ring_decline(&self, caller: String, ring_id: String) -> BoxFuture<'_, CallResult> {
-        Box::pin(async move { Ok(Ok(json!({"declined": true, "caller": caller, "ring_id": ring_id}))) })
+        Box::pin(async move {
+            Ok(Ok(
+                json!({"declined": true, "caller": caller, "ring_id": ring_id}),
+            ))
+        })
     }
 
     fn ring_cancel(&self, ring_id: String) -> BoxFuture<'_, CallResult> {
@@ -582,9 +617,7 @@ impl CallsPort for MockCallsPort {
     }
 
     fn ring_settings(&self) -> BoxFuture<'_, CallResult> {
-        Box::pin(async move {
-            Ok(Ok(json!({"enabled": *self.ring_enabled.lock().unwrap()})))
-        })
+        Box::pin(async move { Ok(Ok(json!({"enabled": *self.ring_enabled.lock().unwrap()}))) })
     }
 
     fn ring_settings_change(&self, said: Value) -> BoxFuture<'_, CallResult> {
@@ -604,7 +637,9 @@ impl CallsPort for MockCallsPort {
         _modes: Value,
     ) -> BoxFuture<'_, CallResult> {
         Box::pin(async move {
-            Ok(Ok(json!({"ok": true, "caller": caller, "token": token, "environment": environment})))
+            Ok(Ok(
+                json!({"ok": true, "caller": caller, "token": token, "environment": environment}),
+            ))
         })
     }
 }
@@ -812,8 +847,10 @@ impl ArtifactsPort for MockArtifactsPort {
         Box::pin(async move {
             let val: Value = serde_json::from_slice(&body)
                 .map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "bad json"))?;
-            Ok(Json(json!({"decision": {"decision_id": "d-1", "title": val["title"]}}))
-                .into_response())
+            Ok(
+                Json(json!({"decision": {"decision_id": "d-1", "title": val["title"]}}))
+                    .into_response(),
+            )
         })
     }
 
@@ -848,11 +885,23 @@ async fn artifacts_port_router_crud_catalogs_attention_and_errors() {
     let admin = Principal::Administrator;
 
     // Built-in pure render-spec catalogs serve without touching mock state
-    let (status, cat1) = send(&router, Method::GET, "/artifact-catalogs/clarp.form/1", None).await;
+    let (status, cat1) = send(
+        &router,
+        Method::GET,
+        "/artifact-catalogs/clarp.form/1",
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     assert!(cat1.is_object());
 
-    let (status, cat2) = send(&router, Method::GET, "/artifact-catalogs/clarp.form/2", None).await;
+    let (status, cat2) = send(
+        &router,
+        Method::GET,
+        "/artifact-catalogs/clarp.form/2",
+        None,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     assert!(cat2.is_object());
 
@@ -954,9 +1003,9 @@ impl VoiceCatalogPort for MockVoiceCatalogPort {
         query: HashMap<String, String>,
         _headers: HeaderMap,
     ) -> BoxFuture<'_, Response> {
-        Box::pin(async move {
-            Json(json!({"for": query.get("for"), "providers": []})).into_response()
-        })
+        Box::pin(
+            async move { Json(json!({"for": query.get("for"), "providers": []})).into_response() },
+        )
     }
 
     fn engines_status(&self) -> BoxFuture<'_, Value> {
@@ -1169,10 +1218,11 @@ async fn voice_catalog_port_router_validation_providers_and_narration() {
     assert_eq!(prev["ok"], true);
 
     // Google refusal maps to 409 Conflict before saving
-    let refused_router = voice_routes_for::<MockVoiceCatalogPort>().with_state(MockVoiceCatalogPort {
-        google_refusal: Some("google_tts_conflict"),
-        ..Default::default()
-    });
+    let refused_router =
+        voice_routes_for::<MockVoiceCatalogPort>().with_state(MockVoiceCatalogPort {
+            google_refusal: Some("google_tts_conflict"),
+            ..Default::default()
+        });
     let (status, _) = send(
         &refused_router,
         Method::POST,

@@ -17,14 +17,14 @@ pub const VOICE_ROSTER_MOST: usize = 40;
 /// How many active top-level user agents are included in the enriched router roster.
 pub const ROUTER_ROSTER_MOST: usize = 25;
 
-/// Compact character cap for personality and each recent message snippet in the router roster.
-pub const ROUTER_SNIPPET_SIGNS: usize = 240;
+/// Soft character cap for personality and each recent message snippet in the router roster.
+pub const ROUTER_SNIPPET_SIGNS: usize = 1_000;
 
 /// Number of newest user/assistant messages to include per agent in the router roster.
-pub const ROUTER_RECENT_MESSAGES: usize = 2;
+pub const ROUTER_RECENT_MESSAGES: usize = 5;
 
 /// How many raw non-automated rows to tail to find up to [`ROUTER_RECENT_MESSAGES`] talk rows.
-pub const ROUTER_TAIL_ROWS: usize = 6;
+pub const ROUTER_TAIL_ROWS: usize = 16;
 
 const ROUTER_ROSTER_NOTE: &str = "Top active user agents by recency. Route named agents or clear topic/repo owners via delegate_to_agent; route general requests, new work, or multi-agent coordination via investigate_with_oracle (handled automatically by Oracle's anonymous internal primary assistant).";
 

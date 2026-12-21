@@ -100,13 +100,22 @@ fn conflict(body: Value) -> Error {
     Error(StatusCode::CONFLICT, body)
 }
 fn missing() -> Error {
-    Error(StatusCode::NOT_FOUND, json!({"error": "recording not found"}))
+    Error(
+        StatusCode::NOT_FOUND,
+        json!({"error": "recording not found"}),
+    )
 }
 fn missing_session() -> Error {
-    Error(StatusCode::NOT_FOUND, json!({"error": "recording session not found"}))
+    Error(
+        StatusCode::NOT_FOUND,
+        json!({"error": "recording session not found"}),
+    )
 }
 fn disk(e: impl std::fmt::Display) -> Error {
-    Error(StatusCode::INTERNAL_SERVER_ERROR, json!({"error": e.to_string()}))
+    Error(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        json!({"error": e.to_string()}),
+    )
 }
 impl From<rusqlite::Error> for Error {
     fn from(e: rusqlite::Error) -> Self {

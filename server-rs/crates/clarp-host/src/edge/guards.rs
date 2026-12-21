@@ -133,7 +133,11 @@ pub(super) async fn json_body(request: Request, next: Next) -> Response {
 /// session or its id, is refused in the Python Host's word and words, whatever it asks
 /// (`server.py`, `_reject_janitor_control`). So is the removal of a janitor as an agent.
 /// Anything else goes on as it came.
-pub(super) async fn looked_at_only(State(app): State<App>, request: Request, next: Next) -> Response {
+pub(super) async fn looked_at_only(
+    State(app): State<App>,
+    request: Request,
+    next: Next,
+) -> Response {
     let refused = || {
         let told = json!({
             "error": "Janitors are inspection-only. Use their Pause or Configure controls.",
@@ -335,4 +339,3 @@ pub(super) async fn run_tool(
 }
 
 // ---- the stream of events: `edge/events.rs` ----
-

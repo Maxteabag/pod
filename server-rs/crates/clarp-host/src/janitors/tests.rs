@@ -82,8 +82,7 @@ fn a_change_of_the_book_is_shown_only_once_it_is_kept() {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .build()
             .unwrap();
-        let done =
-            runtime.block_on(kept_then_shown(written, || said.borrow_mut().push("shown")));
+        let done = runtime.block_on(kept_then_shown(written, || said.borrow_mut().push("shown")));
         (done, said.into_inner())
     };
     // Kept, then shown.

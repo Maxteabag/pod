@@ -104,9 +104,9 @@ fn open_item(r: &TrackedIntentionRecord) -> Value {
         "id": r.id,
         "kind": r.kind,
         "title": clip(&r.title, 240),
-        "summary": clip(&r.summary, 1600),
+        "summary": clip(&r.summary, 4000),
         "state": r.status,
-        "source_prompt": source.map(|text| context::prompt(text, 1600)),
+        "source_prompt": source.map(|text| context::prompt(text, 4000)),
     })
 }
 

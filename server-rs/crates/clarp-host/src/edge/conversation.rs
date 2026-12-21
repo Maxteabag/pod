@@ -47,68 +47,60 @@ pub(super) async fn log(
         }
     );
     let after_revision = query.after_revision.filter(|rev| *rev > 0);
-    let cache_key =
-        if owner_reader
-            && no_delivery_params
-            && let Some(member) = app.anyone(&query.session)
+    let cache_key = if owner_reader
+        && no_delivery_params
+        && let Some(member) = app.anyone(&query.session)
+    {
+        let view = member.agent.view();
+        if !view.glanced
+            && member
+                .agent
+                .kept_while_opening(&member.record.agent_id)
+                .is_empty()
         {
-            let view = member.agent.view();
-            if !view.glanced
-                && member
-                    .agent
-                    .kept_while_opening(&member.record.agent_id)
-                    .is_empty()
-            {
-                let directory = app.fleet.directory();
-                let mutation_epoch = app.snapshot_cache.mutation_epoch.load(Ordering::Acquire);
-                let limit = query.limit.unwrap_or(100).clamp(1, 5_000);
-                let include_automated = !query.include_automated.as_deref().is_some_and(|said| {
-                    said == "0"
-                        || said.eq_ignore_ascii_case("false")
-                        || said.eq_ignore_ascii_case("no")
-                });
-                let include_tool_details =
-                    !query.include_tool_details.as_deref().is_some_and(|said| {
-                        said == "0"
-                            || said.eq_ignore_ascii_case("false")
-                            || said.eq_ignore_ascii_case("no")
-                    });
-                let budget = query.budget.as_deref().is_some_and(|said| {
-                    said == "1"
-                        || said.eq_ignore_ascii_case("true")
-                        || said.eq_ignore_ascii_case("yes")
-                });
-                Some((
-                    LogCacheKey {
-                        agent_id: member.record.agent_id.clone(),
-                        limited,
-                        mutation_epoch,
-                        head_revision: view.status.head_revision,
-                        after_revision,
-                        limit,
-                        before: query.before.clone(),
-                        view_param: query
-                            .view
-                            .as_deref()
-                            .map(python::strip)
-                            .filter(|s| !s.is_empty())
-                            .map(str::to_owned),
-                        include_automated,
-                        include_tool_details,
-                        budget,
-                        coordination: query.coordination.clone(),
-                        coordination_read: query.coordination_read.clone(),
-                    },
-                    member,
-                    view,
-                    directory,
-                ))
-            } else {
-                None
-            }
+            let directory = app.fleet.directory();
+            let mutation_epoch = app.snapshot_cache.mutation_epoch.load(Ordering::Acquire);
+            let limit = query.limit.unwrap_or(100).clamp(1, 5_000);
+            let include_automated = !query.include_automated.as_deref().is_some_and(|said| {
+                said == "0" || said.eq_ignore_ascii_case("false") || said.eq_ignore_ascii_case("no")
+            });
+            let include_tool_details = !query.include_tool_details.as_deref().is_some_and(|said| {
+                said == "0" || said.eq_ignore_ascii_case("false") || said.eq_ignore_ascii_case("no")
+            });
+            let budget = query.budget.as_deref().is_some_and(|said| {
+                said == "1" || said.eq_ignore_ascii_case("true") || said.eq_ignore_ascii_case("yes")
+            });
+            Some((
+                LogCacheKey {
+                    agent_id: member.record.agent_id.clone(),
+                    limited,
+                    mutation_epoch,
+                    head_revision: view.status.head_revision,
+                    after_revision,
+                    limit,
+                    before: query.before.clone(),
+                    view_param: query
+                        .view
+                        .as_deref()
+                        .map(python::strip)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned),
+                    include_automated,
+                    include_tool_details,
+                    budget,
+                    coordination: query.coordination.clone(),
+                    coordination_read: query.coordination_read.clone(),
+                },
+                member,
+                view,
+                directory,
+            ))
         } else {
             None
-        };
+        }
+    } else {
+        None
+    };
     if let Some((key, _, view, directory)) = &cache_key {
         let hit = {
             let entries = app
@@ -123,7 +115,13 @@ pub(super) async fn log(
                         && weak_arc_eq(&entry.view, view)
                         && weak_arc_eq(&entry.directory, directory)
                 })
-                .map(|entry| (Arc::clone(&entry.etag), entry.exact_digest, entry.body.clone()))
+                .map(|entry| {
+                    (
+                        Arc::clone(&entry.etag),
+                        entry.exact_digest,
+                        entry.body.clone(),
+                    )
+                })
         };
         if let Some((etag, exact_digest, body)) = hit {
             if if_none_match_hits(&headers, &etag) {

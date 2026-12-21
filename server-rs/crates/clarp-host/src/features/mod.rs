@@ -44,15 +44,14 @@ pub mod dashboards;
 pub mod events_only;
 pub mod goals;
 mod inbox;
-mod inference;
 pub mod intentions;
 pub mod janitors;
 pub mod meetings;
 pub mod oracle;
-mod packages;
 pub mod package_control;
-pub mod speech;
+mod packages;
 pub mod recordings;
+pub mod speech;
 pub mod stories;
 pub mod voice;
 pub mod widgets;
@@ -474,7 +473,10 @@ impl HostFeatureRegistry {
         }
         let mut features = Vec::with_capacity(spec.enabled_modules.len());
         for &module in &spec.enabled_modules {
-            if let Some(entry) = catalog.iter().find(|entry| entry.descriptor.module == module) {
+            if let Some(entry) = catalog
+                .iter()
+                .find(|entry| entry.descriptor.module == module)
+            {
                 features.push((entry.build)(build)?);
             }
         }
@@ -542,10 +544,14 @@ impl HostFeatureRegistry {
             }
             router.merge(routes.route_layer(axum::middleware::from_fn(
                 move |request: axum::extract::Request, next: axum::middleware::Next| async move {
-                    let blocked = request.extensions().get::<PackagePolicyCtx>()
+                    let blocked = request
+                        .extensions()
+                        .get::<PackagePolicyCtx>()
                         .is_some_and(|ctx| !package_control::module_allowed(&ctx.0, id));
                     if blocked {
-                        return axum::response::IntoResponse::into_response(axum::http::StatusCode::NOT_FOUND);
+                        return axum::response::IntoResponse::into_response(
+                            axum::http::StatusCode::NOT_FOUND,
+                        );
                     }
                     next.run(request).await
                 },
@@ -615,7 +621,10 @@ impl HostFeatureRegistry {
         let alias = tool
             .strip_prefix("clarp-")
             .map(|rest| format!("pod-{rest}"))
-            .or_else(|| tool.strip_prefix("pod-").map(|rest| format!("clarp-{rest}")));
+            .or_else(|| {
+                tool.strip_prefix("pod-")
+                    .map(|rest| format!("clarp-{rest}"))
+            });
         self.features.iter().find(|feature| {
             feature.agent_tool().is_some_and(|registered| {
                 registered == tool || alias.as_deref() == Some(registered)

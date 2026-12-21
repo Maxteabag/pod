@@ -170,7 +170,7 @@ fn summarize_open(r: &TrackedIntentionRecord, member: Option<&Arc<Member>>, now_
     let prompts: Vec<&str> = r
         .prompt_entries
         .iter()
-        .map(|p| clip(&p.text, 1200))
+        .map(|p| clip(&p.text, 4000))
         .collect();
     json!({
         "id": r.id,
@@ -181,7 +181,7 @@ fn summarize_open(r: &TrackedIntentionRecord, member: Option<&Arc<Member>>, now_
         "owner_cwd": member.map(|m| m.record.cwd.as_str()).unwrap_or(""),
         "worker_sessions": r.worker_sessions,
         "title": clip(&r.title, 240),
-        "summary": clip(&r.summary, 1600),
+        "summary": clip(&r.summary, 4000),
         "updated_age_minutes": age_minutes,
         "prompts": prompts,
     })

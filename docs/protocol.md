@@ -3655,6 +3655,23 @@ checkpoint with a `continuation` answers 409 and saves nothing. The Janitor
 itself is listed and controlled like any other (`/janitors`), template
 `goal-keeper`, effect `goal_update`.
 
+### Host Janitor Defaults: `GET /janitors/defaults` and `PATCH /janitors/defaults`
+
+Added in contract 284 (`janitor_defaults`). Persists Host-level default runtime
+settings in `modules.db` (`janitor_defaults`) inherited by all Host-managed and
+built-in janitors (`intentions`, `decision_catcher`, `storyteller`, `goal-keeper`,
+and catalog janitors) unless an explicit per-janitor override is set.
+
+- `GET /janitors/defaults` → `200 OK`:
+  ```json
+  {"backend": "agy-acp", "model": "gemini-helium-medium", "effort": "medium"}
+  ```
+  Unset fields are empty strings (`""`), meaning inherit the Host/backend default.
+- `PATCH /janitors/defaults` accepts a JSON object with any subset of `backend`,
+  `model`, and `effort` (string or `null` to clear to `""`). Validates non-empty
+  `backend` against known backends (canonicalizing aliases) and returns `200 OK`
+  with the updated defaults object, or `400 Bad Request` on invalid input.
+
 ### Tool explanation hit rate: `GET /tool-explanations/stats`
 
 How tool calls were explained over a window, for watching the learning cache

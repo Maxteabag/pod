@@ -41,7 +41,11 @@ impl Default for Door {
 impl Door {
     /// Checks whether `source` is already rate-limited BEFORE running any secret verification.
     /// Uses an atomic fast-path flag so unthrottled traffic incurs no lock or source allocation.
-    pub(super) fn limited(&self, source: impl FnOnce() -> String, too_many: &str) -> Option<Response> {
+    pub(super) fn limited(
+        &self,
+        source: impl FnOnce() -> String,
+        too_many: &str,
+    ) -> Option<Response> {
         if !self.any_limited.load(Ordering::Acquire) {
             return None;
         }
@@ -274,7 +278,10 @@ mod tests {
     #[test]
     fn door_pre_check_blocks_caller_before_verifying_secrets() {
         let door = Door::default();
-        assert!(door.limited(|| "198.51.100.77".into(), "too many").is_none());
+        assert!(
+            door.limited(|| "198.51.100.77".into(), "too many")
+                .is_none()
+        );
 
         for _ in 0..trust::FAILURES_MOST {
             assert!(door.refused("198.51.100.77", "too many").is_none());
@@ -282,13 +289,19 @@ mod tests {
 
         // Next call must be blocked immediately via pre-check with 429 + Retry-After.
         let blocked = door
-            .limited(|| "198.51.100.77".into(), "too many authentication failures")
+            .limited(
+                || "198.51.100.77".into(),
+                "too many authentication failures",
+            )
             .expect("exhausted source must be pre-blocked");
         assert_eq!(blocked.status(), StatusCode::TOO_MANY_REQUESTS);
         assert!(blocked.headers().contains_key(header::RETRY_AFTER));
 
         // Different source is not blocked.
-        assert!(door.limited(|| "198.51.100.78".into(), "too many").is_none());
+        assert!(
+            door.limited(|| "198.51.100.78".into(), "too many")
+                .is_none()
+        );
     }
 
     #[test]
@@ -304,4 +317,3 @@ mod tests {
         );
     }
 }
-

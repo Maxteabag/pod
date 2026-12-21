@@ -21,7 +21,11 @@ use crate::edge::App;
 use crate::modules::Module;
 
 /// The `FEATURES` entries this feature owns, advertised only while its routes are there.
-pub const CAPABILITIES: &[&str] = &["janitor_scheduled_tasks", "janitor_adaptive_intervals"];
+pub const CAPABILITIES: &[&str] = &[
+    "janitor_scheduled_tasks",
+    "janitor_adaptive_intervals",
+    "janitor_defaults",
+];
 
 /// The hub events that belong to Janitors.
 pub const EVENT_KINDS: EventKinds = EventKinds {

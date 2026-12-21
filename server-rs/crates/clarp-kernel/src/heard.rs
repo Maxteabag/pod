@@ -428,116 +428,16 @@ pub fn joined(segments: &[Segment]) -> String {
     strip(&kept).to_string()
 }
 
-/// What an engine trained on subtitles writes when nobody speaks: thanks to viewers, calls to
-/// subscribe, the captions of music, single stray words. In lower case, without the signs
-/// around them.
-const INVENTED: &[&str] = &[
-    "(applause)",
-    "(music)",
-    ".",
-    "..",
-    "...",
-    "[applause]",
-    "[music]",
-    "a",
-    "and",
-    "bye",
-    "bye bye",
-    "don't forget to subscribe",
-    "good evening",
-    "good morning",
-    "good night",
-    "goodbye",
-    "goodnight",
-    "have a good night",
-    "hm",
-    "hmm",
-    "hope you enjoyed it",
-    "i hope you enjoyed",
-    "i hope you enjoyed it",
-    "i hope you enjoyed this video",
-    "i'll see you in the next one",
-    "like and subscribe",
-    "like comment and subscribe",
-    "mm-hmm",
-    "mmm",
-    "music",
-    "ok",
-    "okay",
-    "please",
-    "please subscribe",
-    "please transfer",
-    "see you",
-    "see you in the next video",
-    "see you next time",
-    "subscribe",
-    "thank you",
-    "thank you for watching",
-    "thank you so much",
-    "thank you very much",
-    "thanks",
-    "thanks a lot",
-    "thanks for watching",
-    "thanks so much",
-    "the",
-    "uh-huh",
-    "uhm",
-    "um",
-    "yeah",
-    "you",
-    "you know",
-    "you know what i mean",
-    "♪",
-    "♪ ♪",
-    "♪♪",
-];
-
-/// A sentence in lower case and without the space and the signs around it.
-fn bare(sentence: &str) -> String {
-    let lower = sentence.to_lowercase();
-    let signs = [' ', '.', ',', '!', '?', '\u{2014}', '\u{2013}', '-'];
-    strip(strip(&lower).trim_matches(signs)).to_string()
-}
-
-/// Whether a sentence is nothing but one stage direction, as subtitles have them: `(music)`,
-/// `[applause]`. Words in brackets inside real speech are none.
-fn is_caption(sentence: &str) -> bool {
-    let sentence = strip(sentence);
-    let inside = |open: char, close: char| {
-        sentence
-            .strip_prefix(open)
-            .and_then(|rest| rest.strip_suffix(close))
-            .is_some_and(|inner| !inner.contains(['(', ')', '[', ']', '\r', '\n']))
-    };
-    inside('(', ')') || inside('[', ']')
-}
-
-/// Whether a text is something an engine invented on silence or noise, every sentence of it.
-/// Such a text is thrown away: nobody said it. (The list cannot tell an invented "Okay."
-/// from one that was said, and throws both away.)
+/// Whether a text is empty after trimming. The legacy 58-phrase blocklist was retired
+/// because it silently dropped genuine short user replies ("Okay.", "Yeah.", "Thanks.").
+/// Silence filtering relies on deterministic VAD and STT `no_speech_prob`.
 pub fn invented(text: &str) -> bool {
-    let known = |sentence: &str| INVENTED.contains(&sentence) || is_caption(sentence);
-    let whole = bare(text);
-    if whole.is_empty() || known(&whole) {
-        return true;
-    }
-    let sentences: Vec<String> = text
-        .split(['.', '!', '?'])
-        .filter(|sentence| !strip(sentence).is_empty())
-        .map(bare)
-        .filter(|sentence| !sentence.is_empty())
-        .collect();
-    !sentences.is_empty() && sentences.iter().all(|sentence| known(sentence))
+    strip(text).is_empty()
 }
 
-/// What is kept of what an engine heard: nothing, when the engine invented it.
+/// What is kept of what an engine heard: trimmed speech text, with no phrase blocklist.
 pub fn kept(heard: &str) -> String {
-    let heard = strip(heard);
-    if invented(heard) {
-        String::new()
-    } else {
-        heard.to_string()
-    }
+    strip(heard).to_string()
 }
 
 /// Whether what was said ends as a sentence ends. An app that listens on waits less after
