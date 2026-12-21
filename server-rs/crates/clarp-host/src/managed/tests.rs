@@ -658,14 +658,16 @@ async fn managed_mode_uses_short_lived_gateway_bearer_token_rotation() {
 
     // Verify /server-info advertises managed_pod_v1 and local_computer_bridge.
     let mut cfg = (*app.config).clone();
-    cfg.auth_token.clear();
+    cfg.auth_token = "managed-info-admin-token".to_owned();
     app.config = Arc::new(cfg);
+    let dev = pair_device(&app, "Managed Phone", Scope::Full, false).await;
     let router = crate::edge::router(app.clone());
     let resp = router
         .oneshot(
             Request::builder()
                 .method("GET")
                 .uri("/server-info")
+                .header(header::AUTHORIZATION, format!("Bearer {}", dev.token))
                 .body(Body::empty())
                 .unwrap(),
         )
