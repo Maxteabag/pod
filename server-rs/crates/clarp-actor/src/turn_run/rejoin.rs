@@ -114,6 +114,10 @@ impl Actor {
         let message = self.message_at(message_seq)?;
         let amendment = self.accepted_amendment(turn, &message)?;
         let mut release = conversation::release::Check::new(&message);
+        let mut batches = crate::commands::progress::BatchMemory::default();
+        let casual = message.sender.is_none() && message.origin.is_user_send()
+            && self.turn_settings.as_ref().is_some_and(|read|
+                read().chat_view == clarp_kernel::chat_view::View::Casual);
         let mut last_row = message.id.clone();
         let mut per_turn_cost = None;
         let mut provider_usage = Vec::new();
@@ -287,10 +291,10 @@ impl Actor {
                         Signal::ProviderUsage(used) => provider_usage = used,
                         Signal::Cost { micros } => cost = Some(micros),
                         Signal::Glimpse(mut glimpse) => {
-                            if let clarp_kernel::live::Glimpse::Message { id, text, .. } = &mut glimpse
-                                && message.sender.is_none() && message.origin.is_user_send()
-                                && self.turn_settings.as_ref().is_some_and(|read|
-                                    read().chat_view == clarp_kernel::chat_view::View::Casual)
+                            if casual && steering.separate.is_none() {
+                                batches.observe(&glimpse);
+                            }
+                            if casual && let clarp_kernel::live::Glimpse::Message { id, text, .. } = &mut glimpse
                             {
                                 conversation::casual::plain_failure(text);
                                 if steering.separate.is_none() {
@@ -394,6 +398,7 @@ impl Actor {
         let told_speech = launched || steering.joined_told;
         let input_skipped = steering.input_skipped;
         self.live = Some(LiveTurn {
+            batches,
             checking: self.checking(message_seq, &message.text)?,
             amendment,
             release,

@@ -578,6 +578,9 @@ impl Actor {
                             continue;
                         }
                         Signal::Glimpse(mut glimpse) => {
+                            if casual && live.steering.separate.is_none() {
+                                live.batches.observe(&glimpse);
+                            }
                             if casual
                                 && let clarp_kernel::live::Glimpse::Message { id, text, .. } = &mut glimpse
                             {

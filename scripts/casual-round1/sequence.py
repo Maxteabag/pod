@@ -22,6 +22,23 @@ def run(root, scenario):
         host.start()
         seed(repo)
         binary = root / "bin/opencode"
+        scroll = sys.argv[-1]=="scripted-scroll-status"
+        if scroll:
+            # The diagnostic noise comes from the same child and only
+            # after the observer has received its first batch 22 answer.
+            script = repo/"replay.py"
+            contents = script.read_text()
+            marker = "print(time.monotonic_ns(), tick, file=f)"
+            assert contents.count(marker)==1, contents
+            script.write_text(contents.replace(marker, marker + """
+            if tick==22:
+                deadline=time.monotonic()+10
+                while not Path('.git/scroll').exists():
+                    assert time.monotonic()<deadline
+                    time.sleep(.01)
+                for line in range(100):
+                    print('Diagnostic',line,flush=True)
+"""))
         binary.write_text(PROVIDER)
         binary.chmod(0o700)
         session = host.create("Sequence", "opencode")
@@ -70,6 +87,16 @@ def run(root, scenario):
             record("answer", row=row, last_batch=batch, pid=active(), delay_ms=delay)
             assert active() == pid and delay <= 5000 and not receipt["queued"]
             answers.append((batch, row["text"].lower()))
+            if scroll and i==3:
+                assert batch==22 and "batch 22" in row["text"].lower()
+                (repo/".git/scroll").touch()
+            if scroll and i==4:
+                live=host.ask("/live?session="+session)
+                item,=[v for v in live["items"] if v["status"]=="running" and v.get("tool")]
+                output=item["tool"]["output"]
+                record("after_scroll",pid=active(),call=item["tool"]["call_id"],output=output)
+                assert active()==pid and output["tail"][-1]=="Diagnostic 99"
+                assert all("Batch" not in line for line in output["tail"])
         lab["until"](lambda: not host.busy(), 85)
         watcher.drain(observe, start)
         calls = worker()
@@ -85,6 +112,8 @@ def run(root, scenario):
         if scenario == "B-STATUS":
             assert not paths and len(prompts) == 1 and "FAILED (failures=4)" in tests.stderr
             assert [n for n,_ in answers] == [None, 8, 22, 22]
+            assert "batch 22" in answers[-1][1] and "final result yet" in answers[-1][1]
+            assert answers[-1][1] != answers[0][1]
             for n, text in answers:
                 assert (f"batch {n}" in text if n else "batch" in text and "finish" in text), text
         else:

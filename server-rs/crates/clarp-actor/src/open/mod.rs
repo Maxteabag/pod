@@ -675,6 +675,7 @@ impl Actor {
                 .map(|one| actor.message_at(one.message_seq))
                 .transpose()?;
             actor.live = Some(LiveTurn {
+                batches: Default::default(),
                 checking: actor.checking(message_seq, &message.text)?,
                 amendment: actor.accepted_amendment(turn, &message)?,
                 release: conversation::release::Check::new(&message),
