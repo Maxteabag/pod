@@ -385,6 +385,7 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
         "search-return",
         |_| true,
         |w| {
+            error_edge(w, true);
             focus(w, &clarp_core::tr!("Search contacts"));
             contact(w, 3);
             w.window()
@@ -405,6 +406,7 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
         "search-priority",
         |_| true,
         |w| {
+            error_edge(w, true);
             shallow_search(w);
             if let Some(b) = actions(w) {
                 headless::click(b.0 + b.2 / 2., b.1 + b.3 / 2.);
