@@ -4,9 +4,12 @@
 pub mod attestation;
 pub mod device_key;
 pub mod hosting;
+pub mod provider;
 pub mod skr;
 pub mod tunnel;
 pub mod vault;
+
+pub use provider::PodProviderManifest;
 
 use ring::{aead, hkdf, rand};
 use std::fmt;
