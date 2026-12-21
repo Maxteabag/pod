@@ -572,6 +572,7 @@ mod tests {
                 "Build again"
             }
             .into(),
+            is_note: false,
             user: id == "ask",
             at_ms: 1,
             conversation: "c".into(),
