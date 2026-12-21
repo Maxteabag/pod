@@ -8,7 +8,7 @@ fn storyteller_claude(place: &Place, url: &str, png: Option<&[u8]>) -> PathBuf {
     let png_code = match png {
         Some(bytes) => format!(
             r#"
-if session != "clarp-storyteller":
+if session != "clarp-storyteller-janitor":
     open("shadow.png", "wb").write(bytes({bytes:?}))
     send("system", subtype="init")
     send("assistant", message=dict(id="msg_1", role="assistant", content=[dict(type="text", text="Look at shadow.png")]))

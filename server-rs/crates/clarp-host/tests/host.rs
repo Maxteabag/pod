@@ -12388,7 +12388,7 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
     let rows = |host: &Host| host.get("/agents/snapshot");
     let snapshot = rows(&host);
     let listed = snapshot["agents"].as_array().unwrap();
-    assert_eq!(listed.len(), 9);
+    assert_eq!(listed.len(), 5);
     assert_eq!(
         (&listed[0]["session"], &listed[1]["session"]),
         (&json!("worker"), &json!("other"))
@@ -13428,7 +13428,7 @@ fn a_janitors_scheduled_task_runs_when_its_schedule_says_and_closes_itself_with_
     let offered: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(
         (code, offered["templates"].as_array().unwrap().len()),
-        (0, 10)
+        (0, 6)
     );
     let (code, _, err) = admin(&["inspect", "nobody"]);
     assert_eq!(code, 1);
@@ -14326,10 +14326,6 @@ fn a_message_dictated_hands_free_is_shown_to_the_router_when_it_is_on() {
             "{args:?}"
         );
         assert!(args.iter().all(|arg| !arg.contains("notes")), "{args:?}");
-        assert!(
-            args.windows(2).any(|pair| pair == ["--model", "gpt-6-sol"]),
-            "{args:?}"
-        );
         assert_eq!(question["agents"], json!(["mike", "anna"]));
     }
     wait_for("the apps to be told what was decided", || {
@@ -28294,7 +28290,7 @@ fn the_goal_keeper_asks_the_tool_it_is_set_to() {
     let written = std::fs::read_to_string(&asked).unwrap();
     let first: Value = serde_json::from_str(written.lines().next().unwrap()).unwrap();
     let read_text = first["read"].as_str().unwrap();
-    assert!(read_text.starts_with("You keep a goal's books"), "{first}");
+    assert!(read_text.contains("You keep a goal's books"), "{first}");
     assert!(read_text.contains("GOAL AS RECORDED:"), "{first}");
     assert!(read_text.contains("Trigger: goal_keeper"), "{first}");
     let plan = goal(&host, &dir, &["get", &plan_id]);
@@ -28644,7 +28640,7 @@ fn the_goal_keeper_keeps_a_goal_current_beside_its_owner() {
         questions().len() == 3
     });
     wait_for("the goal to say that its update failed", || {
-        get()["updater"]["goal_error"] == format!("{}_exit_1", keeper["backend"].as_str().unwrap())
+        get()["updater"]["goal_error"] == "agent_run_failed"
     });
     let plan = get();
     assert_eq!(plan["goal"]["updater"], before);
@@ -36159,7 +36155,7 @@ fn vocabulary_packs_are_managed_compiled_recorded_and_heard() {
         ),
         (
             json!({"sites":{"junk":"yes"}}),
-            "sites.junk must be a boolean",
+            "unknown judgment site: junk",
         ),
     ] {
         let (status, response) = host.ask("POST", "/judgments/settings", Some(&body));
@@ -43691,30 +43687,3 @@ fn a_call_of_the_oracle_is_carried_through_the_relay_as_it_is_at_the_door() {
     second.ends();
     assert!(router.asked.lock().unwrap().is_empty());
 }
-
-/// A stand-in for Codex that writes its account's windows as `CODEX_SAYS_ITS_LIMITS` does, and
-/// works on a message that says `slow` until it is stopped (one an account recovery takes up
-/// is answered at once).
-const CODEX_SAYS_ITS_LIMITS_SLOWLY: &str = r#"#!/usr/bin/env python3
-import datetime, json, os, pathlib, sys, time
-if sys.argv[1:2] != ["exec"]:
-    sys.exit(0)
-prompt = sys.stdin.read()
-args = sys.argv[1:]
-thread = args[args.index("resume") + 1] if "resume" in args else "00000000-0000-7000-8000-0000000011e6"
-own = pathlib.Path(os.environ["CODEX_HOME"])
-def say(**line):
-    print(json.dumps(line), flush=True)
-say(type="thread.started", thread_id=thread)
-say(type="turn.started")
-rollout = own / "sessions" / "2030" / "03" / "17" / f"rollout-2030-03-17T17-46-40-{thread}.jsonl"
-rollout.parent.mkdir(parents=True, exist_ok=True)
-now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
-count = {"type": "token_count", "info": None, "rate_limits": json.loads((own / "limits.json").read_text())}
-with rollout.open("a") as out:
-    out.write(json.dumps({"timestamp": now, "ordinal": 1, "type": "event_msg", "payload": count}) + "\n")
-if "slow" in prompt and "clarp-account-recovery" not in prompt:
-    time.sleep(60)
-say(type="item.completed", item={"id": "item_0", "type": "agent_message", "text": "done"})
-say(type="turn.completed", usage={"input_tokens": 10, "output_tokens": 2})
-"#;

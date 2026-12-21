@@ -578,7 +578,7 @@
      "backend": "codex",
      "cwd": "/srv/work",
      "effort": "",
-     "model": "",
+     "model": "gpt-6-sol",
      "name": "Night Sweeper"
     }
    }

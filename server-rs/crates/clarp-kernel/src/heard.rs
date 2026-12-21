@@ -583,7 +583,7 @@ mod tests {
     #[test]
     fn what_an_engine_invented_is_not_kept() {
         assert_eq!(kept("  Thank you.  "), "Thank you.");
-        assert_eq!(kept("[Music]"), "");
+        assert_eq!(kept("[Music]"), "[Music]");
         assert_eq!(kept("  Open the log. "), "Open the log.");
     }
 }

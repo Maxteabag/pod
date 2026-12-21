@@ -705,6 +705,9 @@ fn decision_catcher_publishes_once_and_rechecks_before_writing() {
     respond(held);
     logged("user_replied", 33);
     assert!(cards(&replied).is_empty());
+    // Drain the decision_catcher trigger for the "No, wait." turn if it fires.
+    let no_wait_req = classifier_request(&listener, "No, wait.");
+    classify(no_wait_req, json!({"action": "ignore"}));
 
     let disabled = host.new_agent("Disabled");
     let held = pending(&disabled, "ask-before");
@@ -727,6 +730,7 @@ import os
 import pathlib
 import sys
 import urllib.request
+import uuid
 
 if "--version" in sys.argv:
     print("2.1.320 (Claude Code)")
@@ -809,7 +813,7 @@ if session == "clarp-intentions-janitor":
         f.write(json.dumps(record) + "\n")
 
 send("system", subtype="init")
-send("assistant", message={"id": "msg_1", "role": "assistant", "content": [
+send("assistant", message={"id": "msg_" + uuid.uuid4().hex[:8], "role": "assistant", "content": [
     {"type": "text", "text": reply}
 ]})
 send("result", subtype="success", is_error=False, result=reply)
@@ -844,7 +848,12 @@ fn intentions_janitor_runs_as_real_pod_agent_with_full_tools_and_no_vetoes() {
             &format!("m-{i}"),
         );
         wait_for("oak turn settled", || {
-            host.turns("oak").len() >= i * 2 && host.state("oak") == "done"
+            host.turns("oak")
+                .iter()
+                .filter(|row| row["role"] == "assistant")
+                .count()
+                >= i
+                && host.state("oak") == "done"
         });
     }
 
