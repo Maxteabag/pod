@@ -233,6 +233,14 @@ fn locate(root: &Path, session: &str, name: &str) -> std::io::Result<Opened> {
     })
 }
 
+/// A transcript is untrusted. Resolve only the exact upload named in this
+/// session and give the caller the checked descriptor, never a path to reopen.
+pub(crate) fn open_chat_upload(root: &Path, session: &str, path: &Path) -> Option<File> {
+    let name = path.file_name()?.to_str()?;
+    let opened = locate(root, session, name).ok()?;
+    (opened.path == path).then_some(opened.file)
+}
+
 impl UploadRecord {
     fn refresh(&mut self, app: &App) {
         if let Some(name) = current_name(app, &self.session) {

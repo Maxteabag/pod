@@ -21,6 +21,38 @@ pub(in crate::features::intentions) fn has_attachment(text: &str) -> bool {
     ATTACHMENT.is_match(text)
 }
 
+// Only current user rows can supply image arguments. Match an entire token
+// so a URL or a longer filename cannot select another upload by prefix.
+pub(super) fn images(rows: &[Row]) -> Vec<std::path::PathBuf> {
+    let mut paths = Vec::new();
+    for word in rows.iter().filter(|r| r.user).flat_map(|r| {
+        let visible = clip(&r.text, 16000);
+        let complete = if visible.len() < r.text.len() {
+            visible
+                .rsplit_once(char::is_whitespace)
+                .map_or("", |(head, _)| head)
+        } else {
+            visible
+        };
+        complete.split_whitespace()
+    }) {
+        let token = word.trim_matches(['(', ')', '[', ']', '<', '>', '"', '\'', '`', ',', ';']);
+        let path = std::path::Path::new(token.strip_prefix("file://").unwrap_or(token));
+        if path.is_absolute()
+            && ATTACHMENT
+                .captures(token)
+                .is_some_and(|m| m.get(1).is_some() && &m[0] == token)
+            && !paths.iter().any(|p| p == path)
+        {
+            paths.push(path.to_owned());
+            if paths.len() == 2 {
+                break;
+            }
+        }
+    }
+    paths
+}
+
 pub(super) fn prompt(text: &str, chars: usize) -> String {
     let clean = ATTACHMENT.replace_all(text, |m: &regex::Captures<'_>| {
         if m.get(1).or(m.get(2)).is_some() || m[0].eq_ignore_ascii_case("<image>") {
