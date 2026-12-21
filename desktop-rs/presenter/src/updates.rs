@@ -321,6 +321,27 @@ pub fn project_attention(port: &(impl UpdatesDataPort + ?Sized), item: &Object) 
     }
 }
 
+// Keep the shared compact card labels in their original form on other surfaces.
+fn sentence_label(label: &str) -> String {
+    let mut chars = label.chars();
+    let Some(first) = chars.next() else { return String::new() };
+    first.to_uppercase().chain(chars.flat_map(char::to_lowercase)).collect()
+}
+
+fn update_status(status: &str) -> String {
+    match status {
+        // i18n: Updates, status of an artifact available to read.
+        "ready" => tr!("Ready"),
+        // i18n: Updates, a job or publication waiting to start.
+        "queued" | "waiting" | "pending" => tr!("Waiting"),
+        // i18n: Updates, completed background work.
+        "completed" | "done" => tr!("Done"),
+        // i18n: Updates, work in progress.
+        "active" | "running" | "in_progress" => tr!("Running"),
+        other => sentence_label(&status_word(other).replace('_', " ")),
+    }
+}
+
 pub fn project_update_job(port: &(impl UpdatesDataPort + ?Sized), job: &Object) -> UpdateJobVm {
     let id = text(job, "job_id");
     let status = text(job, "status");
@@ -331,7 +352,7 @@ pub fn project_update_job(port: &(impl UpdatesDataPort + ?Sized), job: &Object) 
         detail: text(job, "detail"),
         active: is_active_job(&status),
         failed: status == "failed",
-        status: status_word(&status).to_uppercase(),
+        status: update_status(&status),
         progress: port.background_job_progress(job) as f32,
         can_cancel: job.get("can_cancel") != Some(&Value::Bool(false)),
         id,
@@ -401,7 +422,12 @@ pub fn project_update_artifact(
     let confirm_delete = can_delete && !deleting && armed_delete == Some((artifact_id.as_str(), session.as_str()));
     UpdateArtifactVm {
         id: artifact_id,
-        kind: card_label(&kind),
+        kind: match kind.as_str() {
+            // i18n: Updates, category for a publication without a specific type.
+            "item" | "unknown" => tr!("Artifact"),
+            "pdf" => "PDF".into(),
+            _ => sentence_label(&card_label(&kind)),
+        },
         failed: matches!(
             outcome,
             "failed" | "failure" | "timed_out" | "action_required"
@@ -412,7 +438,7 @@ pub fn project_update_artifact(
             "success" => tr!("Successful"),
             // i18n: updates, a failed artifact outcome
             "failure" => tr!("Failed"),
-            other => status_word(other),
+            other => update_status(other),
         },
         // i18n: Updates, default title for a shared item without its own name
         title: first(artifact, &["file_name", "title"], &tr!("Artifact")),
