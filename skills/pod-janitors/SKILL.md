@@ -47,9 +47,10 @@ The manual `pod-story` command remains available with Stories enabled.
 ## Intentions and Q&A
 
 The Intentions Janitor (`clarp-intentions-janitor`, `is_janitor: true`) runs as a
-real Pod agent (defaulting to Claude Haiku with a Tool-First Structured prompt)
-with full tool access (shell, git, filesystem, `pod-status-fork`,
-`pod-sub-agent`, `pod-admin search`, `pod-admin sessions`, and `pod-admin intention`).
+real Pod agent (inheriting the Host/user's configured default model unless
+explicitly overridden in module settings) with full tool access (shell, git,
+filesystem, `pod-status-fork`, `pod-sub-agent`, `pod-admin search`,
+`pod-admin sessions`, and `pod-admin intention`).
 With `intentions_hygiene` (Host contract 279), Desktop Modules shows
 **Intentions and Q&A hygiene**. The owner can edit it with
 `PATCH /modules/intentions/janitors/hygiene` (enabled by default,
