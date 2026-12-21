@@ -152,6 +152,9 @@ pub(super) async fn snapshot(member: &Member) -> Result<Value, Unavailable> {
     {
         let subject = super::topics::anchor(&message.text, &mirror["recent"]);
         let brief = clarp_kernel::chat_view::excerpt(subject, 1800);
+        if let Some(roles) = clarp_actor::casual_brief::proposed_roles(subject) {
+            mirror["proposed_roles"] = json!(roles);
+        }
         mirror["brief"] = brief.into();
         mirror["brief_turn"] = live.turn.0.into();
         mirror["amendments"] = amendments(&page, &live.message_id, live.turn.0).into();

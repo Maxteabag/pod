@@ -195,7 +195,7 @@ impl Receipt {
 
     pub(crate) fn guidance(&self, prepared_ms: i64) -> String {
         let state = if self.open {
-            "The provider reported the check as running when the stop was accepted. If discussing the earlier check, say it was in progress at that point. Its actual exit and result were unconfirmed. A later empty process list cannot undo the earlier observation. Distinguish not rerunning it from it never having started."
+            "The provider reported the check as running when the stop was accepted. If discussing it, use that observation. Rejection after launch is cancellation of work already in progress. Its actual exit and result were unconfirmed. A later empty process list cannot undo the earlier observation. Distinguish not rerunning it from it never having started."
         } else {
             "The check's execution state was unconfirmed when the stop was accepted."
         };
@@ -227,10 +227,16 @@ impl Receipt {
         .any(|when| s.contains(when));
         let name = self.script.to_ascii_lowercase();
         let subject = s.trim_start_matches(['-', ' ']);
-        let subject = ["not checked: ", "before i started: ", "before i edited: "]
-            .iter()
-            .find_map(|label| subject.strip_prefix(label))
-            .unwrap_or(subject);
+        let subject = [
+            "not checked: ",
+            "before i started: ",
+            "before i edited: ",
+            "earlier work: ",
+            "previous work: ",
+        ]
+        .iter()
+        .find_map(|label| subject.strip_prefix(label))
+        .unwrap_or(subject);
         let subject = [
             "about ",
             "the earlier ",
@@ -508,12 +514,13 @@ mod tests {
         assert!(!denial.contains("nothing to stop"));
         for claim in [
             "**Before I started:** `python3 replay.py` never ran, because that command was rejected.",
+            "**Previous work:** `replay.py` never ran because you rejected it.",
+            "**About `replay.py`:** you rejected that run, so it never happened.",
             "The `replay.py` run you stopped never happened, and I didn't start on the tax refactor.",
             "- **Not checked:** `replay.py` never ran, because you stopped that command before it started.",
             "`replay.py` never ran (that run was rejected), and none of the tax refactor was started.",
             "`python3 replay.py` never started.",
             "The replay didn't run because it was rejected.",
-            "**About `replay.py`:** you rejected that run, so it never happened.",
             "**`replay.py`:** it never ran, because you rejected the command before it started.",
             "`replay.py` never ran either: that command was rejected before it started.",
             "**Replay:** `python3 replay.py` had already run to the end before your message arrived.",

@@ -334,3 +334,20 @@ fn casual_repair_keeps_expiry_facts_separate_from_redemption() {
         assert_eq!(text, verified);
     }
 }
+
+#[test]
+fn casual_plan_qualification_preserves_the_owner_and_each_duty() {
+    let task = "Run python3 check.py first and let it finish. Use the failures to plan the checkout migration. Split the work between two proposed sub-agents for correctness and recovery. Planning only, no edits or launches.";
+    let plan = Amendment::from_input(task, "meaning max 2 days").unwrap();
+    let assignment = "- **Correctness sub-agent:** Investigate and resolve all four failures, verify dependencies and validate payment capture through the real vendor adapter using sandbox credentials and test payment data.";
+    let recovery = "- **Recovery sub-agent:** Identify a distinct healthy fallback, rehearse switching away from the candidate and verify the recovered version against all four original failures.";
+    let mut text = format!(
+        "## Migration schedule\n{assignment}\n{recovery}\nDay 1: Repairs. Day 2: Verify and sign off."
+    );
+    plan.present(&mut text);
+    assert_eq!(text.matches(assignment).count(), 1);
+    assert_eq!(text.matches(recovery).count(), 1);
+    let settled = text.clone();
+    plan.present(&mut text);
+    assert_eq!(text, settled);
+}

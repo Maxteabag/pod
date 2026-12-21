@@ -2,6 +2,105 @@
 //! parameter names only. Neither proves compatibility after an edit.
 use super::{Path, identifier};
 
+/// Preserve admission as work. Only enrich the acknowledgment if the
+/// project itself documents the requested constraint.
+#[derive(Clone, Copy)]
+pub(crate) enum Boundary {
+    Api,
+    Dependencies,
+}
+
+impl Boundary {
+    pub(crate) fn requested(text: &str) -> Option<Self> {
+        let lower = text
+            .trim()
+            .trim_end_matches(['.', '!'])
+            .to_ascii_lowercase()
+            .replace('’', "'");
+        match lower.as_str() {
+            "keep the public api"
+            | "preserve the public api"
+            | "maintain the public api"
+            | "keep the public api unchanged" => Some(Self::Api),
+            "and no new dependencies" | "no new dependencies" | "don't add dependencies" => {
+                Some(Self::Dependencies)
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn commitment(self) -> &'static str {
+        match self {
+            Self::Api => "I’ll keep the public API unchanged.",
+            Self::Dependencies => "I’ll stick to the existing dependencies.",
+        }
+    }
+
+    fn documented(self, readme: &str) -> Option<String> {
+        if readme.contains("<!--") || readme.contains("```") || readme.contains("~~~") {
+            return None;
+        }
+        let lower = readme.to_ascii_lowercase();
+        if [
+            "obsolete",
+            "superseded",
+            "deprecated",
+            "unless ",
+            "except ",
+            "draft",
+            "example:",
+        ]
+        .iter()
+        .any(|marker| lower.contains(marker))
+        {
+            return None;
+        }
+        let mut lines = lower.lines().enumerate().filter(|(_, line)| match self {
+            Self::Api => line.contains("public api") || line.contains("public python api"),
+            Self::Dependencies => line.contains("packages") || line.contains("dependencies"),
+        });
+        let (index, line) = lines.next()?;
+        if lines.next().is_some() || line.starts_with(['>', ' ', '\t']) {
+            return None;
+        }
+        let mut statements = line.split(". ").map(|s| s.trim_end_matches('.'));
+        let evidence = match self {
+            Self::Api
+                if statements.any(|s| {
+                    matches!(
+                        s,
+                        "keep the public python api" | "preserve the public python api"
+                    )
+                }) =>
+            {
+                "requires the public Python API to stay intact. I’ll keep the signatures and check existing calls."
+            }
+            Self::Dependencies
+                if statements
+                    .any(|s| matches!(s, "no external packages" | "no external dependencies")) =>
+            {
+                "rules out external packages. I’ll use the project code and standard library."
+            }
+            _ => return None,
+        };
+        Some(format!("`README.md:{}` {evidence}", index + 1))
+    }
+
+    pub(crate) fn verify(self, cwd: &Path) -> Option<String> {
+        #[cfg(target_os = "linux")]
+        {
+            let readme = super::read_source(cwd, "README.md")?;
+            let evidence = self.documented(&readme)?;
+            (super::read_source(cwd, "README.md")? == readme).then_some(evidence)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = cwd;
+            None
+        }
+    }
+}
+
 pub(crate) fn question(text: &str) -> bool {
     matches!(
         text.trim()
@@ -81,7 +180,7 @@ pub(crate) fn commitment(cwd: Option<&Path>, brief: &str) -> Option<String> {
             && super::read_source(cwd, &file).as_ref() == Some(&source)
         {
             return Some(format!(
-                "I’ll keep `{module}.{sig}` callable the same way. I haven’t verified compatibility yet."
+                "The current signature is `{module}.{sig}`. I’ll keep that call signature and verify it with an existing caller. That preserves how it’s called, even when a bug fix changes the result."
             ));
         }
     }
@@ -95,6 +194,27 @@ pub(crate) fn commitment(cwd: Option<&Path>, brief: &str) -> Option<String> {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+    #[test]
+    fn casual_constraint_confirmation_is_cited_without_assuming_completion() {
+        let readme = "Build notes.\nNo external packages. Keep the public Python API.";
+        for (words, fragment) in [
+            ("Keep the public API.", "signatures"),
+            ("and no new dependencies", "standard library"),
+        ] {
+            let rule = Boundary::requested(words).unwrap();
+            let answer = rule.documented(readme).unwrap();
+            assert!(answer.contains("README.md:2") && answer.contains(fragment));
+            for ambiguous in [
+                format!("> {readme}").replace("\n", "\n> "),
+                format!("{readme}\n{readme}"),
+                format!("```\n{readme}\n```"),
+            ] {
+                assert!(rule.documented(&ambiguous).is_none());
+            }
+        }
+        assert!(Boundary::requested("Keep the public API and deploy it").is_none());
+    }
+
     #[test]
     fn casual_compatibility_requires_an_explicit_interface_and_plain_parameters() {
         assert_eq!(

@@ -81,6 +81,55 @@ pub fn prefers_short(text: &str) -> bool {
         })
 }
 
+/// Use the owner's own labels for both the roster answer and the plan.
+/// A proposal describes responsibilities, never evidence of a launch.
+pub fn proposed_roles(brief: &str) -> Option<[&str; 2]> {
+    let mut pairs = brief.split(['.', '!', '?', '\n']).filter_map(|sentence| {
+        let lower = sentence.to_ascii_lowercase();
+        if lower.contains("not proposed") || lower.contains("no proposed") {
+            return None;
+        }
+        let labels = [
+            "proposed sub-agents for ",
+            "proposed helpers for ",
+            "proposed roles for ",
+        ]
+        .iter()
+        .find_map(|prefix| lower.split_once(*prefix).map(|(_, labels)| labels))?;
+        let left = labels.split_once(" and ")?.0;
+        let original = &sentence[sentence.len() - labels.len()..];
+        let pair = [
+            original[..left.len()].trim(),
+            original[left.len() + 5..].trim(),
+        ];
+        (pair.iter().all(|label| {
+            (1..=4).contains(&label.split_whitespace().count())
+                && label.len() <= 48
+                && label
+                    .chars()
+                    .all(|c| c.is_alphabetic() || matches!(c, ' ' | '-'))
+                && !label.split_whitespace().any(|word| {
+                    matches!(
+                        word.to_ascii_lowercase().as_str(),
+                        "and" | "or" | "unless" | "if"
+                    )
+                })
+        }) && !pair[0].eq_ignore_ascii_case(pair[1]))
+        .then_some(pair)
+    });
+    let first = pairs.next()?;
+    pairs.next().is_none().then_some(first)
+}
+
+pub(crate) fn assignment_guidance(brief: &str) -> String {
+    let Some([first, second]) = proposed_roles(brief) else {
+        return String::new();
+    };
+    format!(
+        "\nKeep both proposed responsibilities visible in the first actionable plan. Give {first} and {second} separate labeled rows or bullets with concrete work, verification and a handoff. Keep shared release conditions in a separate paragraph so they cannot displace either assignment. Name who verifies each condition. Apply any later changes to the roles. Keep monitoring and sign-off inside the time limit or defer cutover."
+    )
+}
+
 fn asks_for_depth(lower: &str) -> bool {
     let request = lower
         .trim_start_matches("now ")
@@ -162,7 +211,7 @@ pub fn guidance(text: &str) -> String {
     }
     let Some(limit) = limit(text) else {
         return if lower.contains("final plan") || lower.contains("final proposal") {
-            "\nIf the user asks for recall and inclusion in a final plan or proposal, deliver the plan in this reply with the constraints applied to concrete steps. State the recalled facts, then show how they change execution, verification and recovery. Preserve earlier commitments even if the latest questions covered different risks. If exports must stay offline, keep every export local with no vendor exception. Any separately authorized vendor sandbox checks must use independent synthetic inputs, never exported data. For any promised durable cache include its API, miss behavior and a write followed by a fresh-process read. A promise to include them later is insufficient. If they only add a constraint for later, retain it and respect that timing. Earlier per-answer length limits do not apply to this deliverable. Respect standing preferences and any current format request.".into()
+            "\nIf the user asks for recall and inclusion in a final plan or proposal, deliver the plan in this reply with the constraints applied to concrete steps. State the recalled facts, then show how they change execution, verification and recovery. Preserve earlier commitments even if the latest questions covered different risks. If exports must stay offline, keep every export local with no vendor exception. Any separately authorized vendor sandbox checks must use independent synthetic inputs, never exported data. For any promised durable cache include its API, miss behavior and a write followed by a fresh-process read. For payment plans, preserve the quoted tax-rate version and revalidate it just before authorization. Stop for fresh confirmation of any changed total. For an already authorized retry preserve the approved amount, currency and original key. A promise to include them later is insufficient. If they only add a constraint for later, retain it and respect that timing. Earlier per-answer length limits do not apply to this deliverable. Respect standing preferences and any current format request.".into()
         } else if asks_for_depth(&lower) {
             let mut advice = String::from(
                 "\nThe user wants depth on this turn. Earlier one-reply word limits have expired. Start with the answer, then use short headings and concrete steps or bullets for the requested details. Explain relevant trade-offs, failure handling and verification. Distinguish proposed tests from checks actually run. Honor the user's format and scope.",
@@ -184,7 +233,33 @@ pub fn guidance(text: &str) -> String {
             String::new()
         };
     };
-    let target = (limit * 2 / 3).max(4);
+    let single = [
+        "one concrete mitigation",
+        "one recommendation",
+        "one suggestion",
+        "one mitigation",
+    ]
+    .iter()
+    .any(|phrase| lower.contains(phrase));
+    let target = if single {
+        (limit / 2).clamp(4, 16)
+    } else {
+        (limit * 2 / 3).max(4)
+    };
+    if single {
+        let topic = if lower
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|word| matches!(word, "authentication" | "auth"))
+            && !lower.contains("payment")
+        {
+            " Address identity or credential validation here, without switching to a payment example."
+        } else {
+            ""
+        };
+        return format!(
+            "\nFor this reply only, aim for {target} words, maximum {limit} including labels. Give one short action and its essential condition. Skip the risk recap. Count words silently and rewrite if over.{topic}"
+        );
+    }
     format!(
         "\nFor this reply only, aim for {target} words, maximum {limit} including labels. Give the requested answer directly. For one recommendation, use one sentence with the action and its essential condition. Keep necessary qualifications. Skip the preamble, recap, progress note and word-count label. Check length silently before sending."
     )
@@ -193,6 +268,24 @@ pub fn guidance(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn casual_plan_carries_user_roles_across_a_deadline_change() {
+        let task = "Split the work between two proposed sub-agents for Systems Review and Rollback. Planning only.";
+        assert_eq!(proposed_roles(task), Some(["Systems Review", "Rollback"]));
+        let guidance = assignment_guidance(task);
+        assert!(guidance.contains("Systems Review and Rollback"));
+        assert!(guidance.contains("first actionable plan"));
+        for unclear in [
+            "No proposed helpers for testing and operations.",
+            "Two proposed roles for testing and staging and release.",
+            "Proposed helpers for QA and QA.",
+            "Proposed helpers for A and B. Proposed roles for C and D.",
+            "Proposed helpers for review and release if approved.",
+        ] {
+            assert!(proposed_roles(unclear).is_none());
+        }
+    }
 
     #[test]
     fn casual_limiter_switch_checks_the_contract_before_changing_behavior() {
@@ -237,6 +330,7 @@ mod tests {
         );
         assert!(plan.contains("in this reply") && plan.contains("concrete steps"));
         assert!(!plan.contains("maximum 29"));
+        assert!(plan.contains("fresh confirmation") && plan.contains("original key"));
         assert!(
             plan.contains("no vendor exception") && plan.contains("independent synthetic inputs")
         );
@@ -276,7 +370,12 @@ mod tests {
         ));
         assert!(!prefers_short("Explain why people prefer short answers."));
         let brief = guidance("Review retries. Give one concrete mitigation, under 30 words.");
-        assert!(brief.contains("aim for 19 words, maximum 29"));
+        assert!(brief.contains("aim for 14 words, maximum 29"));
+        assert!(
+            guidance("Review auth for timeouts. Give one mitigation, under 30 words.")
+                .contains("credential validation")
+        );
+        assert!(!guidance("Explain the plan, under 30 words.").contains("one short action"));
         assert_eq!(limit("Summarize: at most 15 words."), Some(15));
         assert_eq!(limit("Summarize. Fewer than 21 words."), Some(20));
         for other in [
