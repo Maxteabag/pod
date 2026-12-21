@@ -174,6 +174,15 @@ pub(super) fn of_the_oracle(request: &Request, path: &str) -> bool {
 
 /// Whether this caller is kept from this request by its device scope.
 pub(super) fn out_of_scope(principal: &Principal, method: &Method, path: &str) -> bool {
+    if method == Method::POST && matches!(path, "/agent-file" | "/agent-files/mkdir") {
+        return !matches!(
+            principal,
+            Principal::Device {
+                scope: Scope::Full,
+                ..
+            }
+        );
+    }
     if path == "/connectors"
         || path.starts_with("/connectors/")
         || path.starts_with("/client-control/")

@@ -164,6 +164,12 @@ fn a_limited_device_may_read_and_send_and_nothing_else() {
         device_id: "device_2".to_string(),
         scope: Scope::Full,
     };
+    for path in ["/agent-file", "/agent-files/mkdir"] {
+        assert!(!out_of_scope(&full, &Method::POST, path));
+        for denied in [&limited, &Principal::Tools, &Principal::Administrator] {
+            assert!(out_of_scope(denied, &Method::POST, path));
+        }
+    }
     for (method, path, kept_out) in [
         (Method::GET, "/log", false),
         (Method::GET, "/agents/snapshot", false),
