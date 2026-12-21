@@ -22,6 +22,7 @@ listed below.
 
 | Host contract | Min iOS contract | Host release | What changed |
 |---|---|---|---|
+| `282` (Rust only) | 1 | File Explorer editing | `file_explorer_edit` allows a paired full-access device to send `session`, optional `root` and relative `path` to `POST /agent-files/mkdir` (one new folder, 409 if present) or `POST /agent-file` (atomic save with UTF-8 `content` up to 2 MiB, optional `create: true` permits a missing file). Both return `ok`, `path` and `root_path`. Saves also return byte `size` and `modified_ms`. Reads and writes accept `@home` and `@workspace` roots. |
 | `281` (Rust only) | 1 | Uploads directory | `uploads_library` adds upload records to direct and chunked receipts, session-scoped idempotency, filtered `GET /uploads`, `GET` and `DELETE /uploads/{id}`, and byte ranges at `/uploads/{id}/content` and `/upload-file/{session}/{stored_name}`. |
 | `280` (Rust only) | 1 | Audio-only Recordings | `recordings_audio_only` removes the transcript and transcribe routes, transcript fields and recording.transcribed event. Existing audio and metadata stay available. Search covers title, notes, tags and filenames. |
 | `279` (Rust only) | 1 | Intentions and Q&A | `intentions_hygiene` provides contextual capture, multiple actions, periodic review and owner POST /modules/intentions/janitors/hygiene/run. |
