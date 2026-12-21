@@ -1985,9 +1985,17 @@ msgid ""
 "Everything else: Space k or {0} (key bindings)  ·  Space Space or {1} (commands)  ·  ? or Esc closes"
 msgstr "其他：Space k 或 {0}（按键绑定）  ·  Space Space 或 {1}（命令）  ·  ? 或 Esc 关闭"
 
-#. Keys help (?), footer: where to find the rest; {0} the key of the key-binding editor, {1} the key of the command palette; ? and Esc are keys
-msgid "Everything else: {0} (key bindings)  ·  {1} (commands)  ·  ? or Esc closes"
-msgstr "其他：{0}（按键绑定）  ·  {1}（命令）  ·  ? 或 Esc 关闭"
+#. Keyboard help footer, {} opens the shortcut editor.
+msgid "{} (key bindings)"
+msgstr "{}（按键绑定）"
+
+#. Keyboard help footer, {} opens the command palette.
+msgid "{} (commands)"
+msgstr "{}（命令）"
+
+#. Keyboard help footer, either key closes this panel.
+msgid "? or Esc closes"
+msgstr "按 ? 或 Esc 关闭"
 
 #. Key-binding editor and Keys help, the name of a key context (where a key works): everywhere in the window (its surfaces, not dialogs)
 msgid "Everywhere"

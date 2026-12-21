@@ -143,6 +143,12 @@ pub fn resolve(state_name: &str, overrides: &Overrides, facts: Option<Facts>) ->
     resolve_with(state_name, overrides, facts, facts.is_some())
 }
 
+/// Show all contextual shortcuts, even for temporarily unavailable actions,
+/// but omit defaults displaced by a user's binding, as the dispatcher does.
+pub fn help_bindings(state_name: &str, overrides: &Overrides) -> Vec<Binding> {
+    resolve_with(state_name, overrides, None, true)
+}
+
 fn resolve_with(state_name: &str, overrides: &Overrides, facts: Option<Facts>, yielding: bool) -> Vec<Binding> {
     let chain = chain(state_name);
     let (mut result, mut seen) = (Vec::new(), HashSet::new());
