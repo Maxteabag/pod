@@ -271,7 +271,10 @@ mod paths;
 pub use gateway::{EffectiveGateway, GatewayConfig, HostMode};
 pub use paths::{directories, home, requested_working_dir, stand_in, typed_path, working_dir, name_config_dir};
 pub(crate) use paths::{CONFIG_FILE, host_config_file};
-use paths::{intentions_auto_capture_in, live_model_min_client_of, live_model_of, parse_bool_env};
+use paths::{
+    intentions_auto_capture_in, live_model_min_client_of, live_model_of, mcp_strict_in,
+    parse_bool_env,
+};
 
 fn load_auth_token() -> Result<String, String> {
     const MAX_TOKEN_FILE_BYTES: u64 = 4096;
@@ -669,11 +672,12 @@ impl Config {
             name,
             default_cwd,
             keep_spools,
-            mcp_strict: owners
-                .as_ref()
-                .and_then(|file| file.get("mcp"))
-                .and_then(|table| table.get("strict"))
-                .and_then(toml_edit::Item::as_bool)
+            mcp_strict: std::env::var("CLARP_CLAUDE_ALLOW_USER_MCP")
+                .ok()
+                .and_then(|raw| parse_bool_env(&raw))
+                .map(|allow| !allow)
+                .or_else(|| mcp_strict_in(host_config_doc.as_ref()))
+                .or_else(|| mcp_strict_in(owners.as_ref()))
                 .unwrap_or(true),
             accounts,
             ask_usage,

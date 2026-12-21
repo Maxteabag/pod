@@ -30,10 +30,11 @@ OAUTH_FAILURES = {
 class Failure(Exception):
     """Only fixed, public messages belong here. A remote error can contain a code or URL."""
 
-    def __init__(self, code, message, status=None):
+    def __init__(self, code, message, status=None, details=None):
         super().__init__(message)
         self.code = code
         self.status = status
+        self.details = details or {}
 
 
 def require(condition, message, code="invalid_input"):
@@ -197,6 +198,35 @@ class Api:
                     code = failure.get("error") if isinstance(failure, dict) else None
                     if isinstance(code, str) and (response.status, code) in OAUTH_FAILURES:
                         raise Failure(code, OAUTH_FAILURES[response.status, code], response.status)
+                if response.status == 502:
+                    try:
+                        failure = read_json(response.read(2048))
+                    except (ValueError, RecursionError):
+                        failure = None
+                    if isinstance(failure, dict) and failure.get("error") == "connector_upstream_failed":
+                        meta = []
+                        details = {}
+                        upstream_status = failure.get("upstream_status")
+                        if type(upstream_status) is int:
+                            meta.append(f"upstream HTTP {upstream_status}")
+                            details["upstream_status"] = upstream_status
+                        rpc_code = failure.get("rpc_code")
+                        if type(rpc_code) is int:
+                            meta.append(f"JSON-RPC {rpc_code}")
+                            details["rpc_code"] = rpc_code
+                        detail = failure.get("detail")
+                        if isinstance(detail, str):
+                            clean = re.sub(r"[\x00-\x1f\x7f]+", " ", detail).strip()[:200]
+                            if clean:
+                                details["detail"] = clean
+                        summary = "Connector API returned HTTP 502"
+                        if meta:
+                            summary += f" ({', '.join(meta)})"
+                        if "detail" in details:
+                            summary += f": {details['detail']}"
+                        else:
+                            summary += "."
+                        raise Failure("connector_upstream_failed", summary, response.status, details)
                 raise Failure("http_error", f"Connector API returned HTTP {response.status}.", response.status)
             result = read_json(response.read())
             require(isinstance(result, dict), "Expected a JSON object from the connector API.", "bad_response")
@@ -717,6 +747,7 @@ def main():
         reply = {"error": failure.code, "message": str(failure)}
         if failure.status is not None:
             reply["status"] = failure.status
+        reply.update(failure.details)
         output(reply, True)
     else:
         print(f"pod-connectors: {failure}", file=sys.stderr)

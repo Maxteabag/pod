@@ -65,7 +65,24 @@ impl MemberHost<'_> {
                 });
             }
             422 => return Err(Error::Registration),
-            _ => return Err(Error::Upstream),
+            status => {
+                let detail = if response.content_length().is_none_or(|n| n <= 2048) {
+                    response.json::<Value>().await.ok()
+                } else {
+                    None
+                };
+                if let Some(v) = detail {
+                    if v["error"].as_str() == Some("connector_upstream_failed") {
+                        let upstream_status = v["upstream_status"]
+                            .as_u64()
+                            .and_then(|n| u16::try_from(n).ok());
+                        let rpc_code = v["rpc_code"].as_i64();
+                        let reason = v["detail"].as_str().and_then(|s| sanitize_reason(s, None));
+                        return Err(Error::upstream_detail(upstream_status, rpc_code, reason));
+                    }
+                }
+                return Err(Error::upstream_detail(Some(status), None, None));
+            }
         }
         let content = net::json_response(response).await?;
         Ok(([("cache-control", "no-store")], Json(content)).into_response())

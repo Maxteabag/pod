@@ -13,16 +13,16 @@ pub(crate) struct Challenge {
 fn decode(raw: &str) -> Result<String> {
     let Some(quoted) = raw.strip_prefix('"') else {
         if raw.is_empty() || raw.contains([' ', '\t', '"']) {
-            return Err(Error::Upstream);
+            return Err(Error::upstream());
         }
         return Ok(raw.to_owned());
     };
     let mut value = String::new();
-    let mut chars = quoted.strip_suffix('"').ok_or(Error::Upstream)?.chars();
+    let mut chars = quoted.strip_suffix('"').ok_or_else(Error::upstream)?.chars();
     while let Some(c) = chars.next() {
         match c {
-            '\\' => value.push(chars.next().ok_or(Error::Upstream)?),
-            '"' => return Err(Error::Upstream),
+            '\\' => value.push(chars.next().ok_or_else(Error::upstream)?),
+            '"' => return Err(Error::upstream()),
             _ => value.push(c),
         }
     }
@@ -33,7 +33,7 @@ pub(crate) fn bearer(headers: &HeaderMap) -> Result<Challenge> {
     let mut choices = Vec::new();
     let mut active = false;
     for field in headers.get_all(WWW_AUTHENTICATE) {
-        let line = field.to_str().map_err(|_| Error::Upstream)?;
+        let line = field.to_str().map_err(|_| Error::upstream())?;
         let (mut quoted, mut escaped) = (false, false);
         for part in line.split(|c| {
             if escaped {
@@ -65,7 +65,7 @@ pub(crate) fn bearer(headers: &HeaderMap) -> Result<Challenge> {
             let Some((key, value)) = param.split_once('=') else {
                 continue;
             };
-            let selected = choices.last_mut().ok_or(Error::Upstream)?;
+            let selected = choices.last_mut().ok_or_else(Error::upstream)?;
             let slot = match key.trim().to_ascii_lowercase().as_str() {
                 "resource_metadata" => &mut selected.metadata,
                 "scope" => &mut selected.scope,
@@ -73,11 +73,11 @@ pub(crate) fn bearer(headers: &HeaderMap) -> Result<Challenge> {
                 _ => continue,
             };
             if slot.replace(decode(value.trim())?).is_some() {
-                return Err(Error::Upstream);
+                return Err(Error::upstream());
             }
         }
         if quoted || escaped {
-            return Err(Error::Upstream);
+            return Err(Error::upstream());
         }
     }
     // Prefer an advertised metadata URL, even after a realm-only Bearer.

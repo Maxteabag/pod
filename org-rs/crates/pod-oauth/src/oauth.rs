@@ -14,6 +14,8 @@ pub struct Pending {
     token: String,
     revoke: Option<String>,
     resource: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    resource_indicator: Option<String>,
     scopes: Vec<String>,
     expires: i64,
 }
@@ -31,6 +33,8 @@ pub struct Grant {
     token: String,
     revoke: Option<String>,
     pub resource: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    resource_indicator: Option<String>,
     #[serde(default)]
     issuer: String,
 }
@@ -39,7 +43,7 @@ fn field<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
     v[key]
         .as_str()
         .filter(|v| !v.is_empty())
-        .ok_or(Error::Upstream)
+        .ok_or_else(Error::upstream)
 }
 fn strings(v: &Value) -> Vec<String> {
     v.as_array()
@@ -60,7 +64,33 @@ fn well_known(url: &Url, kind: &str) -> String {
         }
     )
 }
-async fn discover(net: Network, config: &Config, policy: &Policy) -> Result<(Value, Vec<String>)> {
+/// Verifies that the `resource` advertised in protected resource metadata
+/// matches the configured endpoint URL or is an origin-identical path-segment
+/// prefix of it (for example `https://mcp.exa.ai` for `https://mcp.exa.ai/mcp`).
+pub(crate) fn resource_matches(advertised: &Url, endpoint: &Url) -> bool {
+    if advertised.scheme() != endpoint.scheme()
+        || advertised.host() != endpoint.host()
+        || advertised.port_or_known_default() != endpoint.port_or_known_default()
+        || advertised.query().is_some()
+        || advertised.fragment().is_some()
+    {
+        return false;
+    }
+    let adv_path = advertised.path().trim_end_matches('/');
+    let ep_path = endpoint.path().trim_end_matches('/');
+    if adv_path == ep_path || adv_path.is_empty() {
+        return true;
+    }
+    ep_path
+        .strip_prefix(adv_path)
+        .is_some_and(|rest| rest.starts_with('/'))
+}
+
+async fn discover(
+    net: Network,
+    config: &Config,
+    policy: &Policy,
+) -> Result<(Value, Vec<String>, String)> {
     let resource = net.url(&config.url)?;
     let probe = net
         .client(&config.url)
@@ -93,8 +123,11 @@ async fn discover(net: Network, config: &Config, policy: &Policy) -> Result<(Val
         }
     };
     let advertised = field(&prm, "resource")?;
-    if advertised != config.url && !(resource.path() == "/" && net.url(advertised)? == resource) {
-        return Err(Error::Upstream);
+    let advertised_url = net.url(advertised)?;
+    if !resource_matches(&advertised_url, &resource) {
+        return Err(Error::upstream_reason(
+            "protected resource metadata resource does not match endpoint",
+        ));
     }
     let scopes = if let Some(challenge) = challenge.scope {
         let mut required = config.scopes.clone();
@@ -111,19 +144,19 @@ async fn discover(net: Network, config: &Config, policy: &Policy) -> Result<(Val
     };
     let servers = prm["authorization_servers"]
         .as_array()
-        .ok_or(Error::Upstream)?;
+        .ok_or_else(Error::upstream)?;
     let issuer = match config.issuer.as_deref() {
         Some(expected) if servers.iter().any(|v| v.as_str() == Some(expected)) => expected,
         Some(_) => return Err(Error::Issuer),
         None => servers
             .first()
             .and_then(Value::as_str)
-            .ok_or(Error::Upstream)?,
+            .ok_or_else(Error::upstream)?,
     };
     policy.allow_url(issuer)?;
     let url = net.url(issuer)?;
     if url.query().is_some() {
-        return Err(Error::Upstream);
+        return Err(Error::upstream());
     }
     let mut docs = vec![
         well_known(&url, "oauth-authorization-server"),
@@ -143,11 +176,11 @@ async fn discover(net: Network, config: &Config, policy: &Policy) -> Result<(Val
                 .iter()
                 .any(|s| s == "S256")
         {
-            return Err(Error::Upstream);
+            return Err(Error::upstream());
         }
-        return Ok((doc, scopes));
+        return Ok((doc, scopes, advertised.to_owned()));
     }
-    Err(Error::Upstream)
+    Err(Error::upstream())
 }
 pub(crate) fn valid_redirect(raw: &str) -> bool {
     if raw == "pod://connector-callback" {
@@ -171,7 +204,7 @@ impl Pending {
         if !valid_redirect(redirect) {
             return Err(Error::Invalid);
         }
-        let (doc, scopes) = discover(net, config, policy).await?;
+        let (doc, scopes, advertised_resource) = discover(net, config, policy).await?;
         let mut auth = net.url(field(&doc, "authorization_endpoint")?)?;
         if auth.query_pairs().any(|(name, _)| {
             matches!(
@@ -186,7 +219,7 @@ impl Pending {
                     | "code_challenge_method"
             )
         }) {
-            return Err(Error::Upstream);
+            return Err(Error::upstream());
         }
         policy.allow_url(auth.as_str())?;
         net.client(auth.as_str()).await?;
@@ -235,7 +268,7 @@ impl Pending {
             ("client_id", &client),
             ("redirect_uri", redirect),
             ("state", state),
-            ("resource", &config.url),
+            ("resource", &advertised_resource),
             ("code_challenge", &challenge),
             ("code_challenge_method", "S256"),
         ]);
@@ -243,6 +276,7 @@ impl Pending {
             auth.query_pairs_mut()
                 .append_pair("scope", &scopes.join(" "));
         }
+        let resource_indicator = (advertised_resource != config.url).then_some(advertised_resource);
         Ok((
             Self {
                 verifier,
@@ -252,12 +286,18 @@ impl Pending {
                 revoke,
                 scopes,
                 resource: config.url.clone(),
+                resource_indicator,
                 issuer: field(&doc, "issuer")?.to_string(),
                 require_iss: doc["authorization_response_iss_parameter_supported"] == true,
                 expires: now() + 600,
             },
             auth.into(),
         ))
+    }
+    fn oauth_resource(&self) -> &str {
+        self.resource_indicator
+            .as_deref()
+            .unwrap_or(&self.resource)
     }
     pub async fn exchange(self, net: Network, policy: &Policy, body: &Value) -> Result<Grant> {
         policy.allow_url(&self.resource)?;
@@ -272,13 +312,14 @@ impl Pending {
             .as_str()
             .filter(|s| !s.is_empty())
             .ok_or(Error::Invalid)?;
+        let oauth_resource = self.oauth_resource().to_owned();
         let form = [
             ("grant_type", "authorization_code"),
             ("code", code),
             ("code_verifier", &self.verifier),
             ("redirect_uri", &self.redirect),
             ("client_id", &self.client),
-            ("resource", &self.resource),
+            ("resource", oauth_resource.as_str()),
         ];
         let response = json_response(
             net.client(&self.token)
@@ -299,6 +340,7 @@ impl Pending {
             token: self.token,
             revoke: self.revoke,
             resource: self.resource,
+            resource_indicator: self.resource_indicator,
             issuer: self.issuer,
         };
         grant.update(response)?;
@@ -308,14 +350,14 @@ impl Pending {
 impl Grant {
     fn update(&mut self, v: Value) -> Result<()> {
         if !field(&v, "token_type")?.eq_ignore_ascii_case("Bearer") {
-            return Err(Error::Upstream);
+            return Err(Error::upstream());
         }
         let bearer = field(&v, "access_token")?;
         if !bearer
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"-._~+/=".contains(&b))
         {
-            return Err(Error::Upstream);
+            return Err(Error::upstream());
         }
         self.prior_access
             .retain(|(token, expiry)| token != bearer && expiry.is_none_or(|t| t > now()));
@@ -336,21 +378,47 @@ impl Grant {
                 t.as_i64()
                     .filter(|n| *n >= 0)
                     .and_then(|n| now().checked_add(n))
-                    .ok_or(Error::Upstream)?,
+                    .ok_or_else(Error::upstream)?,
             ),
         };
         if let Some(scope) = v["scope"].as_str() {
             self.scopes = scope.split_ascii_whitespace().map(str::to_owned).collect();
         }
         if self.scopes.iter().any(|s| self.contains_secret(s)) {
-            return Err(Error::Upstream);
+            return Err(Error::upstream());
         }
         Ok(())
     }
+    pub fn oauth_resource(&self) -> &str {
+        self.resource_indicator
+            .as_deref()
+            .unwrap_or(&self.resource)
+    }
     pub fn contains_secret(&self, text: &str) -> bool {
-        text.contains(&self.access)
-            || self.refresh.as_ref().is_some_and(|t| text.contains(t))
-            || self.prior_access.iter().any(|(t, _)| text.contains(t))
+        (!self.access.is_empty() && text.contains(&self.access))
+            || self
+                .refresh
+                .as_ref()
+                .is_some_and(|t| !t.is_empty() && text.contains(t))
+            || self
+                .prior_access
+                .iter()
+                .any(|(t, _)| !t.is_empty() && text.contains(t))
+    }
+    pub fn redact(&self, text: &str) -> String {
+        let mut out = text.to_owned();
+        if !self.access.is_empty() {
+            out = out.replace(&self.access, "[redacted]");
+        }
+        if let Some(refresh) = self.refresh.as_deref().filter(|t| !t.is_empty()) {
+            out = out.replace(refresh, "[redacted]");
+        }
+        for (old, _) in &self.prior_access {
+            if !old.is_empty() {
+                out = out.replace(old, "[redacted]");
+            }
+        }
+        out
     }
     pub fn usable(&self) -> bool {
         self.refresh.is_some() || self.expires.is_none_or(|t| t > now())
@@ -366,7 +434,7 @@ impl Grant {
             ("grant_type", "refresh_token"),
             ("refresh_token", refresh),
             ("client_id", &self.client),
-            ("resource", &self.resource),
+            ("resource", self.oauth_resource()),
         ];
         let r = net
             .client(&self.token)
@@ -384,7 +452,7 @@ impl Grant {
         self.revoke.is_some()
     }
     pub async fn revoke(&mut self, net: Network) -> Result<bool> {
-        let endpoint = self.revoke.as_deref().ok_or(Error::Upstream)?;
+        let endpoint = self.revoke.as_deref().ok_or_else(Error::upstream)?;
         let client = net.client(endpoint).await?;
         let send = async |hint: &str, token: &str| {
             client

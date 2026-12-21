@@ -215,7 +215,12 @@ impl Worker {
                 // beside the turn to take the session after it.
                 let muse = self.muse_beside(&order);
                 let claude_mcp = (self.setup.record.backend == "claude")
-                    .then(|| (self.setup.mcp_strict, self.setup.record.mcp_servers.clone()));
+                    .then(|| {
+                        (
+                            self.setup.effective_mcp_mode().is_strict(),
+                            self.setup.record.mcp_servers.clone(),
+                        )
+                    });
                 // While the owner runs Claude turns on kept processes, this turn's process takes
                 // its conversation's lock shared, and the agent's lane is started once it is
                 // gone, for the next turn.

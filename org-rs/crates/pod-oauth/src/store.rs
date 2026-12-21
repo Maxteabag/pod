@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS connector_revocations(
  seq INTEGER PRIMARY KEY AUTOINCREMENT,who TEXT NOT NULL,id TEXT NOT NULL,secret BLOB NOT NULL
 );
 CREATE TABLE IF NOT EXISTS connector_audit(
- seq INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER NOT NULL,who TEXT NOT NULL,id TEXT NOT NULL,event TEXT NOT NULL
+ seq INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER NOT NULL,who TEXT NOT NULL,id TEXT NOT NULL,event TEXT NOT NULL,detail TEXT
 );
 CREATE TABLE IF NOT EXISTS connector_approvals(
  id TEXT PRIMARY KEY,server_id TEXT NOT NULL,tool_name TEXT NOT NULL,arguments_json TEXT NOT NULL,
@@ -114,6 +114,14 @@ impl Key {
 
     fn initialize(dir: Option<&Path>, db: &Connection) -> Result<Self> {
         db.execute_batch(SCHEMA)?;
+        let has_detail: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('connector_audit') WHERE name='detail')",
+            [],
+            |r| r.get(0),
+        )?;
+        if !has_detail {
+            db.execute("ALTER TABLE connector_audit ADD COLUMN detail TEXT", [])?;
+        }
         if db.query_row(
             "SELECT EXISTS(SELECT 1 FROM connector_key_check)
             OR EXISTS(SELECT 1 FROM connector_grants)
@@ -167,9 +175,18 @@ impl Key {
 }
 
 pub fn audit(db: &Connection, who: &str, id: &str, event: &str) -> Result<()> {
+    audit_with_detail(db, who, id, event, None)
+}
+pub fn audit_with_detail(
+    db: &Connection,
+    who: &str,
+    id: &str,
+    event: &str,
+    detail: Option<&str>,
+) -> Result<()> {
     db.execute(
-        "INSERT INTO connector_audit(at,who,id,event) VALUES(?1,?2,?3,?4)",
-        (now(), who, id, event),
+        "INSERT INTO connector_audit(at,who,id,event,detail) VALUES(?1,?2,?3,?4,?5)",
+        (now(), who, id, event, detail),
     )?;
     Ok(())
 }

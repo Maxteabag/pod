@@ -122,6 +122,10 @@ pub(crate) struct WireAgentRow {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mcp_servers: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub mcp_mode: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub claude_allow_user_mcp: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub heartbeat_enabled: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub muted: Option<bool>,
