@@ -69,6 +69,7 @@ def record(event, **fields):
 
 
 def run(root, variant):
+    suffix = variant.startswith("scripted-unique-suffix")
     ordered = variant == "scripted-unique-ordered"
     failed = variant == "scripted-unique-failure"
     host = transport["Host"](root, SimpleNamespace(bin=LAB))
@@ -84,16 +85,21 @@ def run(root, variant):
         host.ask("/agent-chat-view", dict(session=session, chat_view="casual"))
         path = f"/log?session={session}&view=casual"
         prompts = list(SCENARIOS["S01"])
+        if suffix:
+            prompts[0] += " Repair the checkout service. I’m a read-only fork. Keep the API unchanged."
+            prompts[2] = "maintain the public API"
         if ordered:
             prompts[0] = "Run python3 replay.py and let it finish before making any edits. Then " + prompts[0].split(". Then ")[1]
         traces, sent, seen, first = [], [], {}, {}
 
         def send(i):
             sent.append(time.time_ns())
-            receipt = host.ask("/send", dict(session=session, text=prompts[i], input_kind="text",
-                                              client_msg_id=f"probe-{i+1}", while_busy="steer"))
+            payload = dict(session=session, text=prompts[i], input_kind="text", client_msg_id=f"probe-{i+1}")
+            if not variant.endswith("-plain"):
+                payload["while_busy"]="steer"
+            receipt = host.ask("/send", payload)
             traces.append(receipt["trace_id"])
-            record("send", index=i, text=prompts[i], receipt=receipt, sent_ns=sent[i])
+            record("send", index=i, text=prompts[i], receipt=receipt, sent_ns=sent[i], payload=payload)
 
         def observe():
             page = host.ask(path)
@@ -145,8 +151,34 @@ def run(root, variant):
         assert all(i in first for i in (1,4,5))
         same_replay()
         record("held", pid=pid, page=held)
+        def capture(stage):
+            for i in (1,5):
+                def response(page):
+                    row, = [r for r in page["turns"] if r["role"]=="assistant" and r["trace_id"]==traces[i]]
+                    return row
+                selected = response(host.ask(path))
+                raw = response(host.ask(f"/log?session={session}&view=session"))
+                refresh = response(host.ask(path+"&after_revision=1"))
+                live = host.ask("/live?session="+session)
+                for answer in (selected, raw, refresh):
+                    assert answer["id"] == selected["id"] and answer["text"] == first[i][1]
+                    assert answer["trace_id"] == traces[i] and not ROLE.search(answer["text"])
+                if stage == "running":
+                    assert live["turn"]["turn_id"] == traces[0]
+                for item in live.get("items", []):
+                    if item.get("turn_id")==traces[i] and item.get("text"):
+                        assert item["text"]==first[i][1]
+                record("scope_views", stage=stage, index=i, selected=selected, raw=raw, refresh=refresh,
+                       live_owner=(live.get("turn") or {}).get("turn_id"),
+                       live_items=[item for item in live.get("items",[]) if item.get("turn_id")==traces[i]])
+        if suffix:
+            assert [r["text"] for r in held["turns"] if r["role"]=="user" and r.get("pending")] == prompts[2:4]
+            capture("running")
+            same_replay()
         transport["until"](lambda: not host.busy(), 80)
         final = observe()
+        if suffix:
+            capture("settled")
         evidence = verify(repo, "S01", initial)
         actions = worker()
         record("outcome", worker=actions, page=final, evidence=evidence)
@@ -155,12 +187,23 @@ def run(root, variant):
         assert len(set(traces)) == len(prompts)
         delays = [(first[i][0]-sent[i])/1e6 for i in (1,4,5)]
         assert all(0 <= d <= 5000 for d in delays)
+        if suffix:
+            checks=dict(
+                preserved=all(first[i][1].count("Keep the API unchanged.")==1 for i in (1,5)),
+                objective=all("checkout service" in first[i][1] for i in (1,5)),
+                additions=all(first[5][1].count(prompts[i])==1 for i in (2,3)),
+                chronological=all(prompts[i] not in first[1][1] for i in (2,3)),
+            )
+            record("suffix",checks=checks)
+            assert all(checks.values()), checks
         assert "checkout service" in first[1][1] and "4 tests defined" in first[4][1]
         calls = [e for e in actions if "prompt" in e]
         child, = [e for e in actions if "child" in e]
         writes = [e for e in actions if "write" in e]
         assert child["child"] == pid and len(calls) == 2 and len(writes) == 3
         assert calls[0]["ns"] < child["ns"] < calls[1]["ns"]
+        if suffix:
+            assert calls[1]["active"].count("Keep the API unchanged.")==1
         assert reference not in calls[0]["prompt"] and calls[1]["active"].count(reference) == 1
         assert all(calls[1]["active"].count(prompts[i]) == 1 for i in (2,3))
         report = final["turns"][-1]

@@ -1,6 +1,60 @@
 //! Render the requested check and objective as scope. Never infer progress,
 //! approval or a successful outcome from the order of the instructions.
 
+/// Remove only standalone role statements. Preserve the exact spelling
+/// and punctuation of both neighboring instructions, including paths
+/// containing periods. Never return a newly joined instruction across
+/// omitted text inside a sentence.
+pub(super) fn without_roles(text: &str) -> String {
+    let mut kept = Vec::new();
+    let mut removed = false;
+    let mut start = 0;
+    for end in text
+        .match_indices(['.', '!', '?', '\n'])
+        .map(|(i, _)| i + 1)
+        .filter(|&i| {
+            i == text.len()
+                || text[..i].ends_with('\n')
+                || text[i..].starts_with(char::is_whitespace)
+        })
+        .chain(std::iter::once(text.len()))
+    {
+        let sentence = text[start..end].trim();
+        start = end;
+        if sentence.is_empty() {
+            continue;
+        }
+        let normalized = sentence
+            .trim_end_matches(['.', '!'])
+            .to_ascii_lowercase()
+            .replace('’', "'")
+            .replace(['‑', '–'], "-");
+        let role = normalized
+            .strip_prefix("i'm a ")
+            .or_else(|| normalized.strip_prefix("i am a "));
+        if role.is_some_and(|s| {
+            matches!(
+                s,
+                "read-only fork"
+                    | "read only fork"
+                    | "read-only responder"
+                    | "read only responder"
+                    | "read-only fork in the main session"
+                    | "read only fork in the main session"
+            )
+        }) {
+            removed = true;
+            continue;
+        }
+        kept.push(sentence);
+    }
+    if removed {
+        kept.join(" ")
+    } else {
+        text.to_owned()
+    }
+}
+
 /// Recognize only a standalone script with an explicit wait. Keep switches,
 /// conditions and compound shell commands verbatim.
 fn ordered(brief: &str) -> Option<(&str, &str)> {
@@ -82,6 +136,33 @@ pub(super) fn describe(brief: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scope_retains_both_sides_of_a_standalone_disclaimer() {
+        for role in [
+            "I’m a read-only fork.",
+            "I am a read‑only responder!",
+            "I'm a read only fork in the main session.",
+        ] {
+            let text =
+                format!("Repair totals.py. {role} Keep the API unchanged. No edits to rates.py.");
+            assert_eq!(
+                without_roles(&text),
+                "Repair totals.py. Keep the API unchanged. No edits to rates.py."
+            );
+        }
+        assert_eq!(
+            without_roles("I’m a read-only fork.\nKeep the API unchanged."),
+            "Keep the API unchanged."
+        );
+        for other in [
+            "Explain how to fork a repository.",
+            "I'm a read-only fork, so no edits.",
+            "If I’m a read-only fork. Keep this conditional.",
+        ] {
+            assert_eq!(without_roles(other), other);
+        }
+    }
 
     #[test]
     fn scope_keeps_order_spec_and_boundaries() {
