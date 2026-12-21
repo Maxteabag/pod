@@ -1,6 +1,9 @@
 //! Privacy primitives shared by the Host and paired clients.
 #![forbid(unsafe_code)]
 
+pub mod attestation;
+pub mod device_key;
+pub mod hosting;
 pub mod skr;
 pub mod tunnel;
 pub mod vault;

@@ -140,7 +140,8 @@ impl Config {
                 runtime_data: STANDARD.encode(&data),
             },
         )?;
-        self.verify_token(&token.token, &data)?;
+        self.maa_key
+            .verify_token(&self.issuer, &self.policy, &token.token, &data)?;
         let released: Released = self.post(
             &agent,
             "key/release",
@@ -190,54 +191,6 @@ impl Config {
         Ok(())
     }
 
-    fn verify_token(&self, token: &str, runtime_data: &[u8]) -> Result<()> {
-        let (signed, signature) = token.rsplit_once('.').ok_or(Error::Authentication)?;
-        let (header, payload) = signed.split_once('.').ok_or(Error::Authentication)?;
-        let header: Header =
-            serde_json::from_slice(&decode(header)?).map_err(|_| Error::Authentication)?;
-        if header.alg != "RS256" || header.kid != self.maa_key.kid || header.crit.is_some() {
-            return Err(Error::Authentication);
-        }
-        let key = RsaPublicKeyComponents {
-            n: decode(&self.maa_key.n)?,
-            e: decode(&self.maa_key.e)?,
-        };
-        key.verify(
-            &RSA_PKCS1_2048_8192_SHA256,
-            signed.as_bytes(),
-            &decode(signature)?,
-        )
-        .map_err(|_| Error::Authentication)?;
-        let claims: Claims =
-            serde_json::from_slice(&decode(payload)?).map_err(|_| Error::Policy)?;
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|_| Error::Policy)?
-            .as_secs();
-        self.verify_claims(&claims, now, runtime_data)
-    }
-
-    fn verify_claims(&self, claims: &Claims, now: u64, runtime_data: &[u8]) -> Result<()> {
-        let mut reportdata = String::with_capacity(128);
-        for byte in digest(&SHA256, runtime_data)
-            .as_ref()
-            .iter()
-            .copied()
-            .chain([0; 32])
-        {
-            use std::fmt::Write;
-            write!(reportdata, "{byte:02x}").map_err(|_| Error::Policy)?;
-        }
-        if issuer_without_slash(&claims.iss) != issuer_without_slash(&self.issuer)
-            || claims.nbf > now
-            || now >= claims.exp
-            || !claims.reportdata.eq_ignore_ascii_case(&reportdata)
-        {
-            return Err(Error::Policy);
-        }
-        self.policy.verify(&claims.snp)
-    }
-
     fn post<T: DeserializeOwned>(
         &self,
         agent: &ureq::Agent,
@@ -261,6 +214,70 @@ impl Config {
             .read_to_end(&mut bytes)
             .map_err(|_| Error::Sidecar)?;
         serde_json::from_slice(&bytes).map_err(|_| Error::Sidecar)
+    }
+}
+
+impl MaaKey {
+    pub(crate) fn verify_token(
+        &self,
+        issuer: &str,
+        policy: &Policy,
+        token: &str,
+        runtime_data: &[u8],
+    ) -> Result<()> {
+        let (signed, signature) = token.rsplit_once('.').ok_or(Error::Authentication)?;
+        let (header, payload) = signed.split_once('.').ok_or(Error::Authentication)?;
+        let header: Header =
+            serde_json::from_slice(&decode(header)?).map_err(|_| Error::Authentication)?;
+        if header.alg != "RS256" || header.kid != self.kid || header.crit.is_some() {
+            return Err(Error::Authentication);
+        }
+        let key = RsaPublicKeyComponents {
+            n: decode(&self.n)?,
+            e: decode(&self.e)?,
+        };
+        key.verify(
+            &RSA_PKCS1_2048_8192_SHA256,
+            signed.as_bytes(),
+            &decode(signature)?,
+        )
+        .map_err(|_| Error::Authentication)?;
+        let claims: Claims =
+            serde_json::from_slice(&decode(payload)?).map_err(|_| Error::Policy)?;
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| Error::Policy)?
+            .as_secs();
+        policy.verify_claims(issuer, &claims, now, runtime_data)
+    }
+}
+
+impl Policy {
+    fn verify_claims(
+        &self,
+        issuer: &str,
+        claims: &Claims,
+        now: u64,
+        runtime_data: &[u8],
+    ) -> Result<()> {
+        let mut reportdata = String::with_capacity(128);
+        for byte in digest(&SHA256, runtime_data)
+            .as_ref()
+            .iter()
+            .copied()
+            .chain([0; 32])
+        {
+            use std::fmt::Write;
+            write!(reportdata, "{byte:02x}").map_err(|_| Error::Policy)?;
+        }
+        if issuer_without_slash(&claims.iss) != issuer_without_slash(issuer)
+            || claims.nbf > now
+            || now >= claims.exp
+            || !claims.reportdata.eq_ignore_ascii_case(&reportdata)
+        {
+            return Err(Error::Policy);
+        }
+        self.verify(&claims.snp)
     }
 }
 
@@ -526,7 +543,9 @@ mod tests {
         });
         let verify = |value| {
             let claims = serde_json::from_value(value).unwrap();
-            config.verify_claims(&claims, 100, b"abc")
+            config
+                .policy
+                .verify_claims(&config.issuer, &claims, 100, b"abc")
         };
         verify(valid.clone()).unwrap();
         for (name, invalid) in [

@@ -216,7 +216,7 @@ fn record_aad(header: &[u8], record: &str) -> Result<Vec<u8>> {
     Ok(aad)
 }
 
-fn protect(master: &Secret, aad: &[u8], plaintext: &[u8]) -> Result<Vec<u8>> {
+pub(crate) fn protect(master: &Secret, aad: &[u8], plaintext: &[u8]) -> Result<Vec<u8>> {
     // Each encryption gets an independent key from a 256-bit random salt. The nonce is
     // always zero under that one-use key, including across restarts and concurrent writers.
     let salt = crate::random::<32>()?;
@@ -226,7 +226,7 @@ fn protect(master: &Secret, aad: &[u8], plaintext: &[u8]) -> Result<Vec<u8>> {
     Ok(record)
 }
 
-fn unprotect(master: &Secret, aad: &[u8], record: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
+pub(crate) fn unprotect(master: &Secret, aad: &[u8], record: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
     let (salt, ciphertext) = record.split_first_chunk::<32>().ok_or(Error::Format)?;
     let key = derive(salt, master.as_ref(), &[aad])?;
     decrypt(&key, [0; 12], aad, ciphertext)

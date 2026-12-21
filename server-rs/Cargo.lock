@@ -349,6 +349,8 @@ version = "0.0.1"
 dependencies = [
  "base64 0.22.1",
  "ring",
+ "rustls-pki-types",
+ "rustls-webpki",
  "serde",
  "serde_json",
  "ureq",
