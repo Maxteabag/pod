@@ -1692,6 +1692,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "pod-provider"
+version = "0.0.1"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "clarp-e2e",
+ "ring",
+ "rusqlite",
+ "rustls-pki-types",
+ "rustls-webpki",
+ "serde",
+ "serde_json",
+ "subtle",
+ "time",
+ "tokio",
+ "toml",
+ "tower",
+ "tracing",
+ "ureq",
+ "url",
+]
+
+[[package]]
 name = "pod-ui-v1"
 version = "1.0.0"
 dependencies = [
