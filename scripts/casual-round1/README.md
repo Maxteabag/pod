@@ -674,3 +674,13 @@ planning input must receive the correction once. Check the response to
 the unrelated scan alert, the proposed reviewer duties, location recall,
 the unchanged raw views, and the corrected schedule on refresh. This
 scripted control cannot assess the quality of a live model’s plan.
+
+### Recovery targets in draft and final schedules
+
+Use `scripted-plan-claude-flag` to feed the Host a premature schedule and
+then a revised plan. Both propose tagging the failing seed and using a
+flag to return traffic to it. Inspect the draft while the deadline is
+pending and re-read it after handoff. Check that both replies keep the
+trigger conditions, require a separate passing destination and retain the
+instruction to leave the flag off until verification. Compare the original
+responses in Session and Conversation. No flag is operated by this probe.
