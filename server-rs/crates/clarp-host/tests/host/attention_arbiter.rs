@@ -1,0 +1,213 @@
+//! End-to-end integration tests for the Shift-Left Frontier Attention Arbiter.
+
+use super::*;
+
+const OWNER: &str = "arbiter-owner-token";
+
+fn register_phone(host: &Host) {
+    let (phone, _) = pair(host, "Phone", "full");
+    let grant = format!(
+        "pg1.{}.{}.{}",
+        "a".repeat(64),
+        "b".repeat(16),
+        "c".repeat(64)
+    );
+    let registered = host.ask_as(
+        &phone,
+        "POST",
+        "/devices",
+        Some(&json!({ "token": "d4".repeat(32), "push_grant": grant })),
+    );
+    assert_eq!(registered, (200, json!({ "ok": true })));
+}
+
+#[test]
+fn attention_arbiter_handles_all_four_outcomes_and_catches_needs_only_urgent_outage() {
+    let relay = StandInRelay::start();
+    let place = Place::new("attention-arbiter-outcomes");
+    let codex = place.root.join("fake-codex");
+    let script = r#"#!/bin/sh
+input=$(cat)
+case "$input" in
+  *"OUTAGE_CRITICAL"*)
+    decision="RING_URGENT"
+    reason="Production outage on needs-only agent"
+    ;;
+  *"ACTION_NEEDED"*)
+    decision="PUSH_NOW"
+    reason="Genuine human action needed"
+    ;;
+  *"ROUTINE_DIGEST"*)
+    decision="AMBIENT_DIGEST"
+    reason="Routine completion belongs in digest"
+    ;;
+  *)
+    decision="SILENT"
+    reason="No interruption needed"
+    ;;
+esac
+printf '{"type":"item.completed","item":{"type":"agent_message","text":"{\\"decision\\":\\"%s\\",\\"banner_title\\":null,\\"banner_body\\":null,\\"reasoning\\":\\"%s\\"}"}}\n' "$decision" "$reason"
+"#;
+    program(&codex, script);
+    let relay_url = format!("http://{}", relay.address);
+    let host = place.start_in(
+        OWNER,
+        &["--push-relay", &relay_url],
+        &[("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())],
+    );
+    register_phone(&host);
+
+    // Create an agent and configure it as needs-only (reply=false).
+    let session = host.new_agent("Infra Monitor");
+    host.post(
+        "/notification-settings",
+        json!({ "agent": session, "events": { "reply": false } }),
+    );
+
+    // 1. RING_URGENT on a needs-only agent reply MUST push as time-sensitive with sound.
+    host.send(&session, "OUTAGE_CRITICAL prod host crashed", "m-urgent");
+    wait_for("RING_URGENT push for needs-only agent", || {
+        relay.taken().iter().any(|p| {
+            p["payload"]["aps"]["interruption-level"] == "time-sensitive"
+                && p["payload"]["attention_decision"] == "RING_URGENT"
+        })
+    });
+    let urgent = relay
+        .taken()
+        .into_iter()
+        .find(|p| p["payload"]["attention_decision"] == "RING_URGENT")
+        .unwrap();
+    assert_eq!(urgent["payload"]["aps"]["sound"], "default");
+    assert_eq!(urgent["payload"]["aps"]["relevance-score"], 1.0);
+    assert_eq!(urgent["payload"]["needs_response"], true);
+
+    // 2. AMBIENT_DIGEST and SILENT on normal replies produce ZERO pushes.
+    host.post(
+        "/notification-settings",
+        json!({ "agent": session, "events": { "reply": true } }),
+    );
+    let count_before_suppressed = relay
+        .taken()
+        .iter()
+        .filter(|p| p["payload"]["kind"] == "user-notification")
+        .count();
+
+    host.send(&session, "ROUTINE_DIGEST 18/18 tests passed", "m-digest");
+    wait_for("digest turn completed", || {
+        let log = host.get(&format!("/log?session={session}"));
+        log["turns"].as_array().is_some_and(|turns| {
+            turns.iter().any(|t| {
+                t["role"] == "assistant"
+                    && t["text"].as_str().unwrap_or("").contains("ROUTINE_DIGEST")
+            })
+        })
+    });
+
+    host.send(&session, "QUIET_PING transient recovered", "m-silent");
+    wait_for("silent turn completed", || {
+        let log = host.get(&format!("/log?session={session}"));
+        log["turns"].as_array().is_some_and(|turns| {
+            turns.iter().any(|t| {
+                t["role"] == "assistant" && t["text"].as_str().unwrap_or("").contains("QUIET_PING")
+            })
+        })
+    });
+
+    // 3. PUSH_NOW pushes cleanly after the two suppressed turns.
+    host.send(
+        &session,
+        "ACTION_NEEDED please confirm deploy",
+        "m-push-now",
+    );
+    wait_for("PUSH_NOW delivered", || {
+        relay.taken().iter().any(|p| {
+            p["payload"]["aps"]["alert"]["body"]
+                .as_str()
+                .unwrap_or("")
+                .contains("ACTION_NEEDED")
+        })
+    });
+
+    let user_pushes: Vec<_> = relay
+        .taken()
+        .into_iter()
+        .filter(|p| p["payload"]["kind"] == "user-notification")
+        .collect();
+    assert_eq!(
+        user_pushes.len(),
+        count_before_suppressed + 1,
+        "AMBIENT_DIGEST and SILENT must emit zero pushes, got: {user_pushes:?}"
+    );
+}
+
+#[test]
+fn lockdown_suppresses_before_arbiter_runs_and_fail_safe_preserves_approval_gates() {
+    let relay = StandInRelay::start();
+    let place = Place::new("attention-arbiter-safety");
+    let marker = place.root.join("arbiter-called");
+    let codex = place.root.join("failing-codex");
+    let script = format!(
+        "#!/bin/sh\necho called >> \"{}\"\nexit 1\n",
+        marker.display()
+    );
+    program(&codex, &script);
+    let relay_url = format!("http://{}", relay.address);
+    let host = place.start_in(
+        OWNER,
+        &["--push-relay", &relay_url],
+        &[("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())],
+    );
+    register_phone(&host);
+    let session = host.new_agent("Ops");
+
+    // Part A: When arbiter fails (exit 1), explicit approval gate MUST still push safely.
+    let (status, created) = host.ask(
+        "POST",
+        "/decisions",
+        Some(&json!({
+            "session": session,
+            "title": "Send external email",
+            "question": "Approve sending email to vendor and $45 spend?",
+            "response_type": "approval",
+        })),
+    );
+    assert_eq!(status, 201, "{created}");
+    wait_for("explicit approval push preserved on arbiter error", || {
+        relay
+            .taken()
+            .iter()
+            .any(|p| p["payload"]["kind"] == "decision")
+    });
+
+    // Part B: Activate Lockdown Mode — zero pushes AND arbiter is never invoked.
+    let _ = std::fs::remove_file(&marker);
+    let pushes_before_lockdown = relay.taken().len();
+    let (status, started) = host.ask(
+        "POST",
+        "/lockdown/start",
+        Some(&json!({ "duration_seconds": 1800, "label": "Deep focus" })),
+    );
+    assert_eq!(status, 200, "{started}");
+
+    let (status, _) = host.ask(
+        "POST",
+        "/decisions",
+        Some(&json!({
+            "session": session,
+            "title": "Blocked during lockdown",
+            "question": "Should not push during lockdown",
+            "response_type": "approval",
+        })),
+    );
+    assert_eq!(status, 201);
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(
+        relay.taken().len(),
+        pushes_before_lockdown,
+        "Lockdown must suppress 100% of pushes unconditionally"
+    );
+    assert!(
+        !marker.exists(),
+        "Lockdown must suppress before the Attention Arbiter ever runs"
+    );
+}

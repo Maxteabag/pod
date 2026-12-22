@@ -1,7 +1,5 @@
 //! Pure push wire types, delivery counts, monotonic observation ordering, and constants.
 
-use std::time::Duration;
-
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -13,9 +11,6 @@ pub const FAILED_CATEGORY: &str = "turn-failed";
 pub const WITHHELD_FAILURE: &str = "notify.body.failed_withheld";
 /// Collapse identifier for silent badge refresh pushes.
 pub const BADGE_SYNC_COLLAPSE_ID: &str = "badge-sync";
-
-/// Wait duration before a desk-suppressed decision escalates to mobile pushes.
-pub const ESCALATE_AFTER: Duration = Duration::from_secs(180);
 
 /// APNs / FCM push priority wire level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

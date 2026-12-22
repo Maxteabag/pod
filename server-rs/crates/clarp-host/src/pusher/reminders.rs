@@ -1,7 +1,7 @@
 //! A queued clear, decision, desk hold or confirmed refusal can outlive
 //! the Host. No user text, device token or authorization grant is stored.
 
-use super::{Dispatch, ESCALATE_AFTER, Job, Order, Pusher, Requested, Works, retry, waits};
+use super::{Dispatch, Job, Order, Pusher, Requested, Works, retry, waits};
 use crate::edge::App;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -21,7 +21,6 @@ pub(crate) struct Reminder {
     pub(crate) due_ms: i64,
     #[serde(skip)]
     claim_failures: u32,
-    escalated: bool,
     target: Option<retry::Ticket>,
 }
 
@@ -45,7 +44,6 @@ impl Reminder {
             time_sensitive: asked.time_sensitive,
             due_ms: now.saturating_add(i64::try_from(wait.as_millis()).unwrap_or(i64::MAX)),
             claim_failures: 0,
-            escalated: asked.escalated || target.is_none(),
             target,
         }
     }
@@ -80,7 +78,6 @@ impl Reminder {
             time_sensitive: false,
             due_ms: now.saturating_add(i64::try_from(wait.as_millis()).unwrap_or(i64::MAX)),
             claim_failures: 0,
-            escalated: false,
             target: Some(target),
         }
     }
@@ -124,7 +121,6 @@ impl Reminder {
         // A read of a pre-restart reply can still cover this question
         // during a refusal. Keep the original order on any new timer.
         asked.issued = Some(self.issued);
-        asked.escalated = self.escalated;
         let job = Job::Request(asked);
         Some(match self.target {
             None => Dispatch::First(job),
@@ -137,32 +133,22 @@ impl Pusher {
     /// Save each still-unattempted target before acknowledging the question.
     /// A blocked first phone must not make a later phone or question vanish
     /// on restart. No provider call is made on the request's thread.
-    pub(crate) async fn offer_decision(&self, app: &App, mut asked: Requested) {
+    pub(crate) async fn offer_decision(&self, app: &App, asked: Requested) {
         let directory = app.fleet.directory();
         let now = app.clock.now_ms();
-        let at_desk = app
-            .desks
-            .lock()
-            .is_ok_and(|d| d.active(now, &|id| directory.can_receive(id)));
-        let wait = if at_desk {
-            ESCALATE_AFTER
-        } else {
-            Duration::ZERO
-        };
-        asked.escalated = at_desk;
         let pending: Vec<_> = directory
             .push
             .alert_routes()
             .filter(|row| directory.can_receive(&row.principal))
-            .map(|row| Reminder::new(&asked, now, wait, Some(retry::Ticket::new(row, 0))))
+            .map(|row| {
+                Reminder::new(&asked, now, Duration::ZERO, Some(retry::Ticket::new(row, 0)))
+            })
             .collect();
         if pending.is_empty() {
             return;
         }
         if let Err(why) = app.fleet.defer_deliveries(pending, asked.order).await {
             app.fleet.unkept("push-reminder", &why.0);
-            // Keep the ordinary in-memory fallback and its desk policy.
-            asked.escalated = false;
             self.requested(asked);
         }
     }
