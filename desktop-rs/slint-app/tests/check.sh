@@ -98,6 +98,7 @@ fi
 [ "$name" = scroll-send ] && export CLARP_HEADLESS_SIZE="${CLARP_HEADLESS_SIZE:-1280x820}"
 # Exercise fractional device-pixel rounding and the picker's viewport cap.
 [ "$name" = chrome ] && export CLARP_HEADLESS_SIZE="${CLARP_HEADLESS_SIZE:-1280x600@1.25}"
+[ "$name" = pod-ui-v2-visual ] && export CLARP_TEST_POD_UI_V2=1 CLARP_LANGUAGE=en
 [ "$name" = frame-budget ] && { host_args=(--roster 180); export CLARP_HEADLESS_SIZE=1600x1000@1.5; }
 cp slint-app/docs/screens/markdown-paper.png "$scratch/photo.png"
 # Exercise ordinary preset discovery in this check's disposable config.
