@@ -16,7 +16,8 @@ export component OrgRoomsTab inherits HorizontalLayout {
     min-height: 0px;
     min-width: 0px;
 
-    // Left: Rooms list & Create Room
+    // The split sets both panel sizes. Size each inner layout explicitly so
+    // its compact padding and wrapped labels cannot resize the split.
     Rectangle {
         width: Math.min(Grid.u155, root.width * 0.44);
         min-height: 0px;
@@ -25,6 +26,10 @@ export component OrgRoomsTab inherits HorizontalLayout {
         border-width: Grid.pixel;
         border-color: Palette.rule;
         VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
             padding: root.narrow || root.short-panel ? Space.small : Space.medium;
             spacing: root.short-panel ? Space.tight : Space.normal;
             HorizontalLayout {
@@ -134,6 +139,10 @@ export component OrgRoomsTab inherits HorizontalLayout {
         border-width: Grid.pixel;
         border-color: Palette.rule;
         VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
             padding: root.narrow || root.short-panel ? Space.small : Space.gutter;
             spacing: root.short-panel ? Space.tight : Space.normal;
             Text {
