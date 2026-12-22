@@ -339,6 +339,7 @@ dependencies = [
 name = "clarp-dashboards"
 version = "0.0.1"
 dependencies = [
+ "pod-ui-v1",
  "serde",
  "serde_json",
 ]

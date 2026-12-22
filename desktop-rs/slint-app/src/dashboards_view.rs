@@ -57,6 +57,24 @@ fn dispatch_native_action(app: &Rc<App>, window: &AppWindow, action: &NativeDash
                 crate::view::open_link(trimmed);
             }
         }
+        "drill_down" => {
+            let title = if action.title.is_empty() {
+                "Details"
+            } else {
+                action.title.as_str()
+            };
+            if let Some(spec) = &action.spec {
+                app.engine
+                    .borrow_mut()
+                    .push_dashboard_drill_inline(title, (**spec).clone());
+            } else if !action.id.is_empty() {
+                app.engine.borrow_mut().push_dashboard_drill_action(
+                    title,
+                    &action.id,
+                    action.payload.clone(),
+                );
+            }
+        }
         _ => {
             let dash_id = app.engine.borrow().selected_dashboard_id().to_owned();
             let action_id = if action.id.is_empty() {
@@ -200,6 +218,26 @@ pub fn wire(window: &AppWindow) {
             pump_now(&app);
         }
     });
+    bridge.bind_drill_back(|| {
+        if let Some(app) = crate::app() {
+            app.engine.borrow_mut().pop_dashboard_drill();
+            pump_now(&app);
+        }
+    });
+    bridge.bind_drill_jump(|level| {
+        if let Some(app) = crate::app()
+            && let Ok(idx) = usize::try_from(level)
+        {
+            app.engine.borrow_mut().jump_dashboard_drill(idx);
+            pump_now(&app);
+        }
+    });
+    bridge.bind_drill_retry(|| {
+        if let Some(app) = crate::app() {
+            app.engine.borrow_mut().retry_dashboard_drill();
+            pump_now(&app);
+        }
+    });
 }
 
 pub fn clear_if_hidden(window: &AppWindow) {
@@ -261,6 +299,14 @@ pub fn show(app: &App, window: &AppWindow) {
     bridge.set_html_has_content(vm.html_has_content);
     bridge.set_html_preview(vm.html_preview.into());
     bridge.set_html_length_label(vm.html_length_label.into());
+    bridge.set_drill_depth(vm.drill_depth as i32);
+    bridge.set_drill_loading(vm.drill_loading);
+    bridge.set_drill_error(vm.drill_error.into());
+    bridge.set_drill_can_retry(vm.drill_can_retry);
+    let crumbs: Vec<slint::SharedString> = vm.breadcrumbs.into_iter().map(Into::into).collect();
+    model_sync::sync_model_rc(&bridge.get_breadcrumbs(), crumbs, |m| {
+        bridge.set_breadcrumbs(m)
+    });
 
     ACTIONS.with(|a| *a.borrow_mut() = vm.actions);
     if vm.blocks.is_empty() {
