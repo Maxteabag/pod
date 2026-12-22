@@ -9,60 +9,75 @@ import { Badge } from "../kit/chips.slint";
 import { OrgBridge, OrgCard } from "models.slint";
 import { OrgConsole, ConsoleBar, ConsoleText, MemberRow } from "console.slint";
 
+// Show the complete value below an input that needs horizontal panning.
+component InviteField inherits VerticalLayout {
+    in property <string> input-id;
+    in property <string> hint;
+    in-out property <string> value;
+    spacing: Space.tight;
+    editor := Field {
+        input-id: root.input-id;
+        text <=> root.value;
+        placeholder-text: root.hint;
+        accessible-label: root.hint;
+        follow-caret: true;
+        enabled: OrgConsole.editable;
+    }
+    if editor.value-clipped: ConsoleText {
+        accessible-role: text;
+        accessible-id: root.input-id + "-full";
+        text: root.value;
+        color: Palette.muted;
+    }
+}
+
 component InviteForm inherits OrgCard {
     // i18n: Members, heading of the form to issue a one-time invitation
     title: @tr("Invite a member");
-    HorizontalLayout {
-        spacing: Space.normal;
-        Field {
+    VerticalLayout {
+        spacing: Space.tight;
+        InviteField {
             input-id: "invite-email";
-            text <=> OrgBridge.invite-email;
-            enabled: OrgConsole.editable;
+            value <=> OrgBridge.invite-email;
             // i18n: Members, email address of the person being invited
-            placeholder-text: @tr("Email address");
+            hint: @tr("Email address");
         }
-        Field {
+        InviteField {
             input-id: "invite-name";
-            text <=> OrgBridge.invite-name;
-            enabled: OrgConsole.editable;
+            value <=> OrgBridge.invite-name;
             // i18n: Members, how the invitee will appear in the directory
-            placeholder-text: @tr("Display name");
+            hint: @tr("Display name");
         }
-    }
-    HorizontalLayout {
-        spacing: Space.normal;
-        SelectBox {
-            accessible-id: "invite-role";
-            // i18n: Members, accessibility label for the invitee's access level
-            accessible-label: @tr("Invitation role");
-            model: OrgConsole.invite-roles;
-            enabled: OrgConsole.editable;
-            current-index <=> OrgConsole.invite-index;
-        }
-        Field {
+        InviteField {
             input-id: "invite-groups";
-            text <=> OrgBridge.invite-groups;
-            enabled: OrgConsole.editable;
+            value <=> OrgBridge.invite-groups;
             // i18n: Members, enter short group identifiers separated by commas
-            placeholder-text: @tr("Group slugs, comma-separated");
+            hint: @tr("Group slugs, comma-separated");
         }
-    }
-    HorizontalLayout {
-        spacing: Space.normal;
-        Field {
+        InviteField {
             input-id: "invite-rooms";
-            text <=> OrgBridge.invite-rooms;
-            enabled: OrgConsole.editable;
+            value <=> OrgBridge.invite-rooms;
             // i18n: Members, optional list of rooms to grant with this invitation
-            placeholder-text: @tr("Room IDs (optional)");
+            hint: @tr("Room IDs (optional)");
         }
-        TextButton {
-            accessible-id: "invite-create";
-            // i18n: Members, button issues a single-use code and link
-            text: @tr("Create invite");
-            primary: true;
-            enabled: OrgConsole.editable && OrgBridge.invite-email != "" && OrgBridge.invite-name != "";
-            clicked => { OrgBridge.submit-create-invite(); }
+        HorizontalLayout {
+            spacing: Space.normal;
+            SelectBox {
+                accessible-id: "invite-role";
+                // i18n: Members, accessibility label for the invitee's access level
+                accessible-label: @tr("Invitation role");
+                model: OrgConsole.invite-roles;
+                enabled: OrgConsole.editable;
+                current-index <=> OrgConsole.invite-index;
+            }
+            TextButton {
+                accessible-id: "invite-create";
+                // i18n: Members, button issues a single-use code and link
+                text: @tr("Create invite");
+                primary: true;
+                enabled: OrgConsole.editable && OrgBridge.invite-email != "" && OrgBridge.invite-name != "";
+                clicked => { OrgBridge.submit-create-invite(); }
+            }
         }
     }
 }
@@ -110,19 +125,14 @@ component PersonCard inherits Rectangle {
     VerticalLayout {
         padding: Space.medium;
         spacing: Space.small;
+        ConsoleText { text: root.person.name; font-weight: 600; }
+        ConsoleText { text: root.person.email; }
         HorizontalLayout {
+            alignment: start;
             spacing: Space.small;
-            ConsoleText {
-                text: root.person.name;
-                font-weight: 600;
-                horizontal-stretch: 1;
-                wrap: no-wrap;
-                overflow: elide;
-            }
             Badge { horizontal-stretch: 0; label: root.person.role; tone: "accent"; }
             Badge { horizontal-stretch: 0; label: root.person.status; tone: root.person.tone; dot: true; }
         }
-        ConsoleText { text: root.person.email; }
         ConsoleText { text: root.person.detail; color: Palette.muted; }
         for issue in OrgCompliance.for-keys([root.person.invitation ? "" : "members." + root.person.id + ".remaining_access", root.person.invitation ? "" : "budgets.user." + root.person.id + ".coverage"]): InlineWarning { entry: issue; }
         if root.person.manageable: HorizontalLayout {
@@ -142,6 +152,10 @@ component PersonCard inherits Rectangle {
                 enabled: OrgConsole.editable && picker.current-index != root.person.role-index;
                 clicked => { OrgConsole.change-role(root.person.id, picker.current-index); }
             }
+        }
+        if root.person.manageable: HorizontalLayout {
+            alignment: end;
+            spacing: Space.normal;
             TextButton {
                 accessible-id: "member-toggle:" + root.person.id;
                 // i18n: Members, button to disable or re-enable this account
@@ -182,10 +196,12 @@ export component MembersTab inherits VerticalLayout {
         min-width: 0px;
         min-height: 0px;
         vertical-stretch: 1;
+        horizontal-scrollbar-policy: always-off;
         content-width: self.visible-width;
         content-height: column.preferred-height;
         column := VerticalLayout {
             width: parent.width;
+            height: self.preferred-height;
             spacing: Space.room;
             padding-right: Space.normal;
             if OrgBridge.created-invite-code == "": InviteForm { accessible-role: groupbox; accessible-id: "invite-form"; }

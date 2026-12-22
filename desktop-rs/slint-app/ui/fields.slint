@@ -21,6 +21,7 @@ export component Field inherits Rectangle {
     in property <length> caret-width <=> inner.text-cursor-width;
     in property <length> font-size: ChromeText.label;
     out property <bool> has-focus: inner.has-focus;
+    out property <bool> value-clipped: root.text != "" && inner.preferred-width + root.caret-width > text-slot.width;
     callback accepted();
     callback edited(string);
     public function select-all() { inner.select-all(); }
@@ -59,7 +60,7 @@ export component Field inherits Rectangle {
         animate colorize { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         accessible-role: none;
     }
-    Rectangle {
+    text-slot := Rectangle {
         x: root.search-icon ? Grid.u15 : Design.input-inset;
         y: 0px;
         width: Math.max(0px, parent.width - self.x - Design.input-inset - (root.show-clear ? Grid.u12 : 0px));

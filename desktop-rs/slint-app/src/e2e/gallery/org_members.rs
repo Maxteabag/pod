@@ -51,9 +51,24 @@ fn example(w: &AppWindow, state: &str) {
     gallery_members(w, members, invites);
 }
 
+// Shape the populated field itself. A fixed-width TextInput can have the
+// same bounds as its clip while its value extends past the right inset.
+fn natural_width(node: &i_slint_core::item_tree::ItemRc, expected: &str) -> Option<f32> {
+    use i_slint_core::items::{TextInput, TextWrap};
+    let field = node.downcast::<TextInput>()?;
+    let input = field.as_pin_ref();
+    if input.text() != expected {
+        return None;
+    }
+    Some(node.window_adapter()?.renderer().text_size(input, node, None, TextWrap::NoWrap).width)
+}
+
 fn inspect(w: &AppWindow, scene: &str) {
     let c = w.global::<OrgConsole>();
     let rows = c.get_people();
+    let visible = |bounds: Option<Rect>, viewport: Option<Rect>| {
+        in_window(w, bounds) && bounds.zip(viewport).is_some_and(|(a, v)| within(&a, &v))
+    };
     println!("directory state {scene} rows={} loading={}", rows.row_count(), c.get_loading());
     for id in ["invite-email", "invite-name", "invite-role", "invite-groups",
         "invite-rooms", "invite-create", "members-search", "members-refresh"]
@@ -67,17 +82,46 @@ fn inspect(w: &AppWindow, scene: &str) {
             .find(|it| it.downcast::<Flickable>().is_some())
             .map(|it| row_overlap_checks::rect(&it));
         println!("directory control {scene} {id} {r:?} viewport {v:?}");
+        let on_form = matches!(scene, "loading" | "empty" | "draft" | "return");
+        let on_search = matches!(scene, "search" | "no-match");
+        if (on_form && matches!(id, "invite-role" | "invite-create"))
+            || (on_search && id == "members-refresh")
+        {
+            check(visible(Some(r), v), &format!("{scene} {id} control visible"));
+        }
         if id == "invite-role" {
             let role = usize::try_from(c.get_invite_index()).ok()
                 .and_then(|index| c.get_invite_roles().row_data(index));
             let label = role.as_ref().and_then(|value| errorbar::label_bounds(&node, value.as_str()));
+            if on_form {
+                check(visible(label, Some(r)), &format!("{scene} invitation role readable"));
+            }
             println!("directory picker {scene} {id} {role:?} {label:?}");
         }
         if matches!(id, "invite-name" | "invite-email" | "invite-groups" | "invite-rooms" | "members-search") {
-            let clip = chrome_layout_checks::ancestors(node)
+            let clip = chrome_layout_checks::ancestors(node.clone())
                 .find(|it| it.downcast::<Clip>().is_some_and(|c| c.as_pin_ref().clip()))
                 .map(|it| row_overlap_checks::rect(&it));
             println!("directory field {scene} {id} {r:?} clip {clip:?}");
+            let expected = match (scene, id) {
+                ("draft" | "return", "invite-name") => NAME,
+                ("draft" | "return", "invite-email") => EMAIL,
+                ("draft" | "return", "invite-groups") => GROUPS,
+                ("draft" | "return", "invite-rooms") => ROOMS,
+                ("no-match", "members-search") => "station",
+                _ => continue,
+            };
+            let width = natural_width(&node, expected);
+            let echo = item(w, &format!("{id}-full"))
+                .and_then(|label| errorbar::label_bounds(&label, expected));
+            let inline = width.zip(clip).is_some_and(|(width, slot)| {
+                r.0 >= slot.0 - 1. && r.0 + width <= slot.0 + slot.2 + 1.
+            });
+            println!("directory fit {scene} {id} width {width:?} slot {clip:?} inline {inline} echo {echo:?}");
+            check(
+                width.is_some() && visible(clip, v) && (inline || visible(echo, v)),
+                &format!("{scene} {id} value readable"),
+            );
         }
     }
     if let Some(person) = rows.row_data(0) {
@@ -93,6 +137,7 @@ fn inspect(w: &AppWindow, scene: &str) {
             ("role", &person.role), ("status", &person.status), ("detail", &person.detail)]
         {
             let bounds = errorbar::label_bounds(&card, text.as_str());
+            check(visible(bounds, viewport), &format!("{scene} {part} profile readable"));
             println!("directory label {scene} {part} {text:?} {bounds:?}");
         }
         for (part, expected) in [
@@ -120,6 +165,10 @@ fn inspect(w: &AppWindow, scene: &str) {
                     _ => unreachable!(),
                 };
                 let label = errorbar::label_bounds(&node, words.as_str());
+                check(
+                    visible(r, viewport) && visible(label, r),
+                    &format!("{scene} {part} action readable"),
+                );
                 println!("directory caption {scene} {part} {words:?} {label:?}");
             }
             println!("directory action {scene} {part} {r:?}");
