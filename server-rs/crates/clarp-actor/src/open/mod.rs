@@ -722,6 +722,7 @@ impl Actor {
                 answered: false,
                 ended_at: None,
                 primed_with: None,
+                casual_primed: false,
             });
         }
         Ok(())

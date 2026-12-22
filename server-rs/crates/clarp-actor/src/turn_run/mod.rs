@@ -322,6 +322,13 @@ impl Actor {
         };
         let fork_note = self.fork_note(turn, bare || opening.is_some(), out, now_ms)?;
         let told = self.profile.told.as_ref().filter(|_| !bare);
+        let fresh_context = takeover.is_some() || lost || carried_from.is_some();
+        let chat_view = self
+            .turn_settings
+            .as_ref()
+            .map(|settings| settings().chat_view)
+            .unwrap_or_default();
+        let casual_primed = !bare && chat_view == clarp_kernel::chat_view::View::Casual;
         let reminder = if !bare && self.profile.hides_coordination
             && told.is_some_and(|told| told.coordination_hidden)
             && let Ok(Some(agent_id)) = self.mark(turn.0)
@@ -338,13 +345,13 @@ impl Actor {
                     }
                 });
             clarp_kernel::hidden_coordination::reminder(&self.profile.session, sender)
-        } else if bare {
+        } else if bare
+            || (chat_view == clarp_kernel::chat_view::View::Casual
+                && self.casual_view_primed(backend_session.as_deref(), fresh_context))
+        {
             String::new()
         } else {
-            self.turn_settings
-                .as_ref()
-                .map(|settings| settings().chat_view.reminder(&self.profile.session))
-                .unwrap_or_default()
+            chat_view.reminder(&self.profile.session)
         };
         let prompt = clarp_kernel::chat_view::prompt_with_reminder(&prompt, &reminder);
         // What the agent's fork said and did while this session was busy opens its next turn.
@@ -361,7 +368,6 @@ impl Actor {
                     .unwrap_or_else(|| new_session.clone())
             })
             .filter(|id| !id.is_empty());
-        let fresh_context = takeover.is_some() || lost || carried_from.is_some();
         let (include_guidance, include_whose) = told.map_or((true, true), |told| {
             self.prompt_priming(backend_session.as_deref(), &told.persona, fresh_context)
         });
@@ -514,6 +520,7 @@ impl Actor {
             answered: false,
             ended_at: None,
             primed_with,
+            casual_primed,
         });
         // Never two sessions answer the user at once: a turn of the user's waits while the
         // agent's fork answers, and begins once the fork's turn is over, told what it said.

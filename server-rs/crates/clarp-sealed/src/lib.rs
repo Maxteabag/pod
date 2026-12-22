@@ -131,6 +131,9 @@ pub const ABSENT: &[(&str, &str)] = &[
     ("CLARP_AUDIO_CENTRAL_LANGUAGE", "model"),
     // A provider's key or credential.
     ("ANTHROPIC_API_KEY", "key"),
+    ("ANTHROPIC_AUTH_TOKEN", "key"),
+    ("ANTHROPIC_BASE_URL", "url"),
+    ("CLAUDE_CODE_OAUTH_TOKEN", "key"),
     ("OPENAI_API_KEY", "key"),
     ("OPENROUTER_API_KEY", "key"),
     ("GEMINI_API_KEY", "key"),

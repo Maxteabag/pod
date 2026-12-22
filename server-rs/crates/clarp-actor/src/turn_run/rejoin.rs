@@ -421,6 +421,7 @@ impl Actor {
             answered: false,
             ended_at: None,
             primed_with: None,
+            casual_primed: false,
         });
         Ok(input_skipped)
     }
@@ -470,15 +471,32 @@ impl Actor {
         (false, whose_changed)
     }
 
+    /// Whether `View::Casual` guidance has already been primed in this backend session.
+    pub(crate) fn casual_view_primed(
+        &self,
+        backend_session: Option<&str>,
+        fresh_context: bool,
+    ) -> bool {
+        if fresh_context {
+            return false;
+        }
+        let Some(session_id) = backend_session.filter(|id| !id.is_empty()) else {
+            return false;
+        };
+        self.primed
+            .as_ref()
+            .is_some_and(|primed| primed.backend_session == session_id && primed.casual_primed)
+    }
+
     /// Updates session prompt-priming state after a live turn finishes.
     pub(crate) fn settle_prompt_priming(&mut self, live: &LiveTurn) {
         if live.origin.name() == COMPACTION || live.compacted.is_some() {
             self.primed = None;
             return;
         }
-        let Some((persona, session)) = &live.primed_with else {
+        if live.primed_with.is_none() && !live.casual_primed {
             return;
-        };
+        }
         let completed = self
             .recorder
             .agent()
@@ -494,10 +512,20 @@ impl Actor {
             .backend_session()
             .filter(|id| !id.is_empty())
         {
+            let (persona, session) = live
+                .primed_with
+                .clone()
+                .unwrap_or_else(|| (String::new(), self.profile.session.clone()));
+            let previously_casual = self
+                .primed
+                .as_ref()
+                .filter(|p| p.backend_session == backend_session)
+                .is_some_and(|p| p.casual_primed);
             self.primed = Some(PrimedSession {
                 backend_session: backend_session.to_owned(),
-                persona: persona.clone(),
-                session: session.clone(),
+                persona,
+                session,
+                casual_primed: previously_casual || live.casual_primed,
             });
         }
     }
