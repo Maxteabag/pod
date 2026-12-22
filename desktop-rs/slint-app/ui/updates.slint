@@ -125,6 +125,7 @@ component ArtifactCard inherits UpdateCard {
     callback open(string);
     callback chat(string);
     callback scroll-visible(length, length);
+    in property <length> content-top;
     property <bool> scroll-pending;
     changed selected => { root.scroll-pending = root.selected; }
     Timer {
@@ -132,7 +133,7 @@ component ArtifactCard inherits UpdateCard {
         running: root.scroll-pending;
         triggered => {
             root.scroll-pending = false;
-            root.scroll-visible(root.y, root.height);
+            root.scroll-visible(root.content-top, root.height);
         }
     }
     callback delete(string);
@@ -684,12 +685,13 @@ export component Updates inherits GlassPage {
                         }
                         // i18n: Updates page, section heading over things agents published lately (reports, files, media; noun, written in capitals where the script has them)
                         if root.show-artifacts && root.artifacts.length > 0: SectionTitle { color: Palette.chrome-text; text: @tr("RECENT ARTIFACTS"); }
-                        for line in (root.show-artifacts ? Math.ceil(root.artifacts.length / root.columns) : 0): HorizontalLayout {
+                        for line in (root.show-artifacts ? Math.ceil(root.artifacts.length / root.columns) : 0): row := HorizontalLayout {
                             alignment: start;
                             spacing: Space.gutter;
                             for column in Math.min(root.columns, root.artifacts.length - line * root.columns): publication := ArtifactCard {
                                 property <int> index: line * root.columns + column;
                                 width: root.column-width;
+                                content-top: row.y + self.y;
                                 artifact: root.artifacts[self.index];
                                 accessible-role: groupbox;
                                 accessible-id: "updates-publication:" + self.index;
