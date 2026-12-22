@@ -34,6 +34,12 @@ WALKS = {
         "05-team", "06-private", "07-organization", "08-missing",
         "09-form", "10-draft", "11-group", "12-closed",
     )],
+    "org-connectors": ["links-" + name for name in (
+        "01-working", "02-empty", "03-request", "04-browser",
+        "05-declined", "06-timeout", "07-waiting", "08-off",
+        "09-on", "10-long", "11-enabled", "12-disabled",
+        "13-multiple",
+    )],
     "org-hosts": ["hosts-" + name for name in (
         "01-empty", "02-registry", "03-default", "04-user",
         "05-group", "06-local", "07-form", "08-member",
