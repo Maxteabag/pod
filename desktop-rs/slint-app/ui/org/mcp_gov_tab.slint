@@ -27,6 +27,12 @@ component ServerName inherits Field {
     follow-caret: true;
 }
 
+component ServerCaption inherits FormLabel {
+    width: 10 * ChromeText.detail;
+    vertical-alignment: center;
+    wrap: word-wrap;
+}
+
 component ServerChoice inherits Chip {
     chip-height: Grid.u14;
     chip-radius: Look.r-chip;
@@ -36,7 +42,7 @@ component ServerChoice inherits Chip {
 
 export component OrgMcpGovTab inherits VerticalLayout {
     min-height: 0px;
-    property <bool> compact: root.width < 60 * ChromeText.label;
+    property <bool> compact: root.width < 70 * ChromeText.label;
     property <bool> groups: OrgGovBridge.mcp-scope-filter == "group";
     min-width: 0px;
     ScrollView {
@@ -259,13 +265,18 @@ export component OrgMcpGovTab inherits VerticalLayout {
                 HorizontalLayout {
                     spacing: Space.normal;
                     Field {
+                        input-id: "org-server-id";
                         text <=> OrgGovBridge.mcp-id;
                         placeholder-text: @tr("Server ID");
                         accessible-label: self.placeholder-text;
                         follow-caret: true;
                     }
-                    if !root.compact: ServerName {}
+                    if !root.compact: ServerName {
+                        // Give the name room before sharing extra width with the ID and scope.
+                        min-width: 32 * ChromeText.label;
+                    }
                     Field {
+                        input-id: "org-server-scope";
                         text <=> OrgGovBridge.mcp-scope;
                         placeholder-text: @tr("org or group:sales");
                         accessible-label: @tr("Server scope");
@@ -281,11 +292,7 @@ export component OrgMcpGovTab inherits VerticalLayout {
                 }
                 HorizontalLayout {
                     spacing: Space.small;
-                    FormLabel {
-                        // i18n: Organization MCP form label for transport chips (noun)
-                        text: @tr("Transport:");
-                        vertical-alignment: center;
-                    }
+                    ServerCaption { text: @tr("Transport:"); }
                     ServerChoice {
                         accessible-id: "org-server-streamable-http";
                         label: @tr("Streamable HTTP");
@@ -298,15 +305,10 @@ export component OrgMcpGovTab inherits VerticalLayout {
                         active: OrgGovBridge.mcp-transport == "stdio";
                         clicked => { OrgGovBridge.mcp-transport = "stdio"; }
                     }
-                    ServerChoice {
-                        label: OrgGovBridge.mcp-enabled ? @tr("Enabled") : @tr("Disabled");
-                        active: OrgGovBridge.mcp-enabled;
-                        clicked => { OrgGovBridge.mcp-enabled = !OrgGovBridge.mcp-enabled; }
-                    }
                 }
                 HorizontalLayout {
                     spacing: Space.small;
-                    FormLabel { text: @tr("Policy:"); vertical-alignment: center; }
+                    ServerCaption { text: @tr("Policy:"); }
                     ServerChoice {
                         accessible-id: "org-server-required";
                         label: @tr("skills.policy" => "Required");
@@ -328,7 +330,7 @@ export component OrgMcpGovTab inherits VerticalLayout {
                 }
                 HorizontalLayout {
                     spacing: Space.small;
-                    FormLabel { text: @tr("Auth:"); vertical-alignment: center; }
+                    ServerCaption { text: @tr("Auth:"); }
                     ServerChoice {
                         accessible-id: "org-server-obo-entra";
                         label: "Entra (OBO)";
@@ -403,7 +405,15 @@ export component OrgMcpGovTab inherits VerticalLayout {
                 }
                 HorizontalLayout {
                     spacing: Space.normal;
-                    alignment: end;
+                    cross-axis-alignment: center;
+                    ServerChoice {
+                        accessible-id: "org-server-enabled";
+                        horizontal-stretch: 0;
+                        label: OrgGovBridge.mcp-enabled ? @tr("Enabled") : @tr("Disabled");
+                        active: OrgGovBridge.mcp-enabled;
+                        clicked => { OrgGovBridge.mcp-enabled = !OrgGovBridge.mcp-enabled; }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
                     if OrgGovBridge.mcp-edit-id != "": TextButton {
                         // i18n: Organization MCP form button to cancel editing (verb phrase)
                         text: @tr("Cancel Edit");
