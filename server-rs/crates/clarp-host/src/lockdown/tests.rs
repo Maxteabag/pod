@@ -469,8 +469,38 @@ fn device_only_scope_binds_single_device_and_cannot_be_weakened() {
         .unwrap_err(),
         StoreError::CannotModifyScope
     );
+    // Omitting scope from another device (or with no device_id) is also refused and leaves until_ms unchanged.
+    assert_eq!(
+        desk.start(
+            now + 2000,
+            until + 600_000,
+            None,
+            None,
+            None,
+            None,
+            Some("phone-b".into()),
+            None,
+        )
+        .unwrap_err(),
+        StoreError::CannotModifyScope
+    );
+    assert_eq!(
+        desk.start(
+            now + 2000,
+            until + 600_000,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap_err(),
+        StoreError::CannotModifyScope
+    );
+    assert_eq!(desk.summary(now + 2000).until_ms, Some(until));
 
-    // Extending with the same device_id succeeds and keeps scope intact.
+    // Extending with the same device_id succeeds (both with explicit scope and omitted scope).
     let extended = desk
         .start(
             now + 3000,
@@ -487,8 +517,27 @@ fn device_only_scope_binds_single_device_and_cannot_be_weakened() {
     assert_eq!(extended.locked_device_id.as_deref(), Some("phone-a"));
     assert_eq!(extended.until_ms, Some(until + 600_000));
 
+    let extended_omitted_scope = desk
+        .start(
+            now + 4000,
+            until + 900_000,
+            None,
+            None,
+            None,
+            None,
+            Some("phone-a".into()),
+            Some("Peter's iPhone".into()),
+        )
+        .unwrap();
+    assert_eq!(extended_omitted_scope.scope, LockdownScope::Device);
+    assert_eq!(
+        extended_omitted_scope.locked_device_id.as_deref(),
+        Some("phone-a")
+    );
+    assert_eq!(extended_omitted_scope.until_ms, Some(until + 900_000));
+
     // Natural expiry resets scope back to all_devices and clears locked_device_id.
-    let expired = desk.tick(until + 600_000).unwrap();
+    let expired = desk.tick(until + 900_000).unwrap();
     assert!(!expired.active);
     assert_eq!(expired.scope, LockdownScope::AllDevices);
     assert!(expired.locked_device_id.is_none());

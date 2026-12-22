@@ -515,6 +515,14 @@ fn lockdown_device_only_scope_locks_only_calling_device_and_keeps_other_devices_
     let (phone_b_token, phone_b_id) = pair(&host, "Peter iPad", "full");
     let writer = host.new_agent("Writer");
     let blocked_agent = host.new_agent("NeonFixer");
+    let events = host.listen_at(&format!("/events?token={OWNER}"));
+    wait_for("event stream open", || {
+        events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|ev| ev["type"] == "agent-roster")
+    });
 
     // Owner token without explicit device_id is rejected with 400.
     let (status, missing_id) = host.ask(
@@ -555,6 +563,18 @@ fn lockdown_device_only_scope_locks_only_calling_device_and_keeps_other_devices_
     assert_eq!(started["locked_device_id"], phone_a_id);
     assert_eq!(started["locked_device_name"], "Peter iPhone");
     assert_eq!(started["active_for_caller"], true);
+
+    // Shared `lockdown-changed` SSE carries scope + locked device metadata (no per-caller active_for_caller).
+    wait_for("device-scoped lockdown-changed SSE event", || {
+        events.lock().unwrap().iter().any(|ev| {
+            ev["type"] == "lockdown-changed"
+                && ev["active"] == true
+                && ev["scope"] == "device"
+                && ev["locked_device_id"] == phone_a_id
+                && ev["locked_device_name"] == "Peter iPhone"
+                && ev.get("active_for_caller").is_none()
+        })
+    });
 
     // Phone A sees active_for_caller == true across /lockdown, /status, /server-info, /agents/snapshot.
     let (_, a_lockdown) = host.ask_as(&phone_a_token, "GET", "/lockdown", None);
@@ -597,6 +617,7 @@ fn lockdown_device_only_scope_locks_only_calling_device_and_keeps_other_devices_
     assert_eq!(a_denied["scope"], "device");
 
     // Phone A still CANNOT cancel or drop its own device lock.
+    let initial_until = started["until_ms"].as_i64().unwrap();
     let (status, a_cancel) = host.ask_as(&phone_a_token, "POST", "/lockdown/cancel", None);
     assert_eq!(status, 403, "{a_cancel}");
     let (status, a_drop_scope) = host.ask_as(
@@ -607,6 +628,66 @@ fn lockdown_device_only_scope_locks_only_calling_device_and_keeps_other_devices_
     );
     assert_eq!(status, 409, "{a_drop_scope}");
     assert_eq!(a_drop_scope["error"], "cannot_modify_active_scope");
+
+    // Phone B MUST NOT be able to start or lengthen Phone A's active device-scoped lock
+    // regardless of whether scope is omitted, "device", or "all_devices" (on /start or /activate).
+    for (path, payload) in [
+        ("/lockdown/start", json!({ "duration_seconds": 7200 })),
+        ("/lockdown/activate", json!({ "duration_seconds": 7200 })),
+        (
+            "/lockdown/start",
+            json!({ "duration_seconds": 7200, "scope": "device" }),
+        ),
+        (
+            "/lockdown/start",
+            json!({ "duration_seconds": 7200, "scope": "all_devices" }),
+        ),
+    ] {
+        let (status, body) = host.ask_as(&phone_b_token, "POST", path, Some(&payload));
+        assert_eq!(status, 409, "Phone B {path} {payload}: {body}");
+        assert_eq!(body["error"], "cannot_modify_active_scope");
+    }
+
+    // Owner token without explicit matching device_id is also refused with 409.
+    let (status, owner_omitted) = host.ask(
+        "POST",
+        "/lockdown/start",
+        Some(&json!({ "duration_seconds": 7200 })),
+    );
+    assert_eq!(status, 409, "{owner_omitted}");
+    assert_eq!(owner_omitted["error"], "cannot_modify_active_scope");
+
+    // Verify Phone A's until_ms was completely unchanged by all refused calls.
+    let (_, a_unchanged) = host.ask_as(&phone_a_token, "GET", "/lockdown", None);
+    assert_eq!(a_unchanged["until_ms"], initial_until);
+    assert_eq!(a_unchanged["locked_device_id"], phone_a_id);
+
+    // Phone A CAN extend its own device-scoped lock (even omitting scope).
+    let (status, a_extended) = host.ask_as(
+        &phone_a_token,
+        "POST",
+        "/lockdown/start",
+        Some(&json!({ "duration_seconds": 3600 })),
+    );
+    assert_eq!(status, 200, "{a_extended}");
+    let extended_until = a_extended["until_ms"].as_i64().unwrap();
+    assert!(extended_until > initial_until);
+    assert_eq!(a_extended["scope"], "device");
+    assert_eq!(a_extended["locked_device_id"], phone_a_id);
+
+    // Owner token WITH explicit matching device_id CAN extend Phone A's device-scoped lock.
+    let (status, owner_extended) = host.ask(
+        "POST",
+        "/lockdown/start",
+        Some(&json!({
+            "duration_seconds": 5400,
+            "scope": "device",
+            "device_id": phone_a_id
+        })),
+    );
+    assert_eq!(status, 200, "{owner_extended}");
+    assert!(owner_extended["until_ms"].as_i64().unwrap() > extended_until);
+    assert_eq!(owner_extended["locked_device_id"], phone_a_id);
 
     // Phone A CAN still use Quick Notes while locked.
     let (status, a_note) = host.ask_as(
