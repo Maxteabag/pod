@@ -389,6 +389,7 @@ export component TabButton inherits GlassSegment {
     min-width: tab-lbl.preferred-width + Grid.u11;
     border-radius: Look.r-control;
     background: root.active ? (Glass.shared-pill ? transparent : Palette.accent) : touch.has-hover ? Palette.hover : transparent;
+    accessible-id: "org-" + root.tab-id;
     accessible-role: button;
     accessible-label: root.label;
     accessible-action-default => { root.picked(root.tab-id); }

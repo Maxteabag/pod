@@ -34,6 +34,7 @@ mod org_rooms;
 mod org_routing;
 mod org_servers;
 mod org_skills;
+mod org_tabs;
 mod overlays;
 mod panebar;
 mod presets;
@@ -140,6 +141,7 @@ pub(super) fn start(name: &str, out: String) {
         "gallery-org-routing" => org_routing::stages(&mut stages, &out),
         "gallery-org-servers" => org_servers::stages(&mut stages, &out),
         "gallery-org-skills" => org_skills::stages(&mut stages, &out),
+        "gallery-org-tabs" => org_tabs::stages(&mut stages, &out),
         "gallery-inspector" => inspector::stages(&mut stages, &out),
         "gallery-key-help" => key_help::stages(&mut stages, &out),
         "gallery-sheets" => sheets::stages(&mut stages, &out),
