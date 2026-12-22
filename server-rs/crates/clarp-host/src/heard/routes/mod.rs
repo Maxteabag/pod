@@ -215,6 +215,12 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, Told> {
             StatusCode::UNPROCESSABLE_ENTITY if err.1["error"] == language_set::UNSUPPORTED => {
                 Some(json!({"message":language_set::UNSUPPORTED,"stage":"stt"}))
             }
+            StatusCode::PAYMENT_REQUIRED | StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
+                let message = err.1["error"]
+                    .as_str()
+                    .unwrap_or_else(|| Failure::Failed.client_words().1);
+                Some(json!({"message":message,"stage":"stt"}))
+            }
             StatusCode::INTERNAL_SERVER_ERROR => Failure::Failed.voice_detail(),
             _ => None,
         };
