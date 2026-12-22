@@ -3,6 +3,7 @@
 use super::*;
 use crate::{AppWindow, OrgBridge, OrgGovBridge};
 use clarp_core::{org_client::OrgMcpServer, tr};
+use i_slint_core::items::Flickable;
 
 fn scroll(distance: f32) {
     let (width, height, _) = headless::size_from_env();
@@ -22,15 +23,40 @@ fn filter(w: &AppWindow, scope: &str, group: &str, query: &str) {
     b.invoke_filter_gov_mcp();
 }
 
-fn expect(w: &AppWindow, id: &str) {
+fn expect(w: &AppWindow, id: &str, title: &str, policy: &str, scope: &str) {
     let rows = w.global::<OrgGovBridge>().get_gov_mcp_servers();
     check(rows.row_count() == 1 && rows.row_data(0).is_some_and(|row| row.id == id),
         &format!("only {id} in inventory"));
+    let card = crate::org_view::check::item(w, &format!("org-server-row:{id}"));
+    let fits = |text: &str| {
+        let bounds = card.as_ref().and_then(|item| errorbar::label_bounds(item, text));
+        println!("server label {id} {text:?} {bounds:?}");
+        in_window(w, bounds)
+    };
+    check(fits(title) && fits(policy) && fits(scope), &format!("{id} labels in view"));
+    if id == "archive" {
+        check(fits(&tr!("Disabled")), "disabled server marked independently of policy");
+    }
 }
 
 fn action(w: &AppWindow, scene: &str, label: &str) {
     let bounds = labelled(label);
     println!("server action {scene} {label:?} {bounds:?} in window {}", in_window(w, bounds));
+    // The scroll area can clip a button even when it fits the outer window.
+    let viewport = crate::org_view::check::item(w, "org-server-save")
+        .and_then(|button| chrome_layout_checks::ancestors(button)
+            .find(|item| item.downcast::<Flickable>().is_some()))
+        .map(|item| row_overlap_checks::rect(&item));
+    check(in_window(w, bounds) && bounds.zip(viewport).is_some_and(|(r, v)| within(&r, &v)),
+        &format!("{scene} action inside server viewport {viewport:?}"));
+}
+
+fn policy_match(w: &AppWindow, mode: &str) {
+    let b = w.global::<OrgGovBridge>();
+    let rows = b.get_gov_mcp_servers();
+    println!("server search {mode} {} | {}", b.get_mcp_search(), rows.row_count());
+    check(rows.row_count() == 1 && rows.row_data(0).is_some_and(|row| row.id == "access-guide"),
+        &format!("{mode} policy finds access-guide"));
 }
 
 pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
@@ -73,7 +99,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         filter(w, "org", "", "");
     }));
     stages.push(feeds::capture(out, "servers-03-org", ready, |w| {
-        expect(w, "timetable");
+        expect(w, "timetable", "Timetable", &tr!("skills.policy" => "Required"), &tr!("Organization"));
         filter(w, "group", "", "");
     }));
     stages.push(feeds::capture(out, "servers-04-groups", ready, |w| {
@@ -81,25 +107,26 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         filter(w, "group", "travel-planning", "station");
     }));
     stages.push(feeds::capture(out, "servers-05-match", ready, |w| {
-        expect(w, "access-guide");
+        expect(w, "access-guide", "Step-free station access and transfer guide (access-guide)",
+            &tr!("skills.policy" => "Approved"), &tr!("Group · {}", "travel-planning"));
         filter(w, "group", "design", "");
     }));
     stages.push(feeds::capture(out, "servers-06-disabled", ready, |w| {
-        expect(w, "archive");
+        expect(w, "archive", "Archive", &tr!("skills.policy" => "Denied"), &tr!("Group · {}", "design"));
         filter(w, "all", "", "absent");
     }));
     stages.push(feeds::capture(out, "servers-07-empty", ready, |w| {
         check(w.global::<OrgGovBridge>().get_gov_mcp_servers().row_count() == 0, "no matching servers");
+        check(in_window(w, labelled(&tr!("No MCP servers match these filters."))),
+            "no results distinguished from no configured servers");
         filter(w, "all", "", &tr!("skills.policy" => "Approved"));
     }));
     stages.push(feeds::capture(out, "servers-08-localized", ready, |w| {
-        let b = w.global::<OrgGovBridge>();
-        println!("server search localized {} | {}", b.get_mcp_search(), b.get_gov_mcp_servers().row_count());
+        policy_match(w, "localized");
         filter(w, "all", "", "approved");
     }));
     stages.push(feeds::capture(out, "servers-09-english", ready, |w| {
-        let b = w.global::<OrgGovBridge>();
-        println!("server search English {} | {}", b.get_mcp_search(), b.get_gov_mcp_servers().row_count());
+        policy_match(w, "English");
         filter(w, "all", "", "");
     }));
     // Scroll after the list has been laid out again. An empty search result
@@ -134,5 +161,21 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             && b.get_mcp_policy() == "denied" && !b.get_mcp_enabled(), "remote draft retains disabled policy");
         b.invoke_clear_mcp_form();
         check(b.get_mcp_edit_id().is_empty() && b.get_mcp_name().is_empty(), "local draft cleared");
+        // Bring all three choice rows into the short window together.
+        scroll(110.);
+    }));
+    stages.push(feeds::capture(out, "servers-13-choices", ready, |w| {
+        for (id, label) in [
+            ("streamable-http", tr!("Streamable HTTP")),
+            ("stdio", tr!("Standard I/O")),
+            ("required", tr!("skills.policy" => "Required")),
+            ("approved", tr!("skills.policy" => "Approved")),
+            ("denied", tr!("skills.policy" => "Denied")),
+            ("obo-entra", "Entra (OBO)".to_owned()),
+            ("bearer", tr!("Bearer token")),
+            ("none", tr!("mcp.auth" => "None")),
+        ] {
+            labels::chip(w, &format!("org-server-{id}"), &label);
+        }
     }));
 }

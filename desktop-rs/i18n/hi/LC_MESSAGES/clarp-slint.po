@@ -9997,3 +9997,56 @@ msgstr "कौशल {0} ({1}) सहेजा गया।"
 #. Organization Skills editor, {} is the skill identifier
 msgid "Deleted skill {}."
 msgstr "कौशल {} हटाया गया।"
+
+#. Organization MCP server inventory and editor
+msgid "Streamable HTTP"
+msgstr "स्ट्रीमिंग HTTP"
+
+#. Organization MCP server inventory and editor
+msgid "Standard I/O"
+msgstr "मानक I/O"
+
+#. Organization MCP server inventory and editor
+msgid "Bearer token"
+msgstr "बेयरर टोकन"
+
+#. Organization MCP server inventory and editor
+msgctxt "mcp.auth"
+msgid "None"
+msgstr "कोई नहीं"
+
+#. Organization MCP server inventory and editor
+msgid "Configured"
+msgstr "कॉन्फ़िगर किया गया"
+
+#. Organization MCP server inventory and editor
+msgid "Allowed tools: {}"
+msgstr "अनुमत टूल: {}"
+
+#. Organization MCP server inventory and editor
+msgid "No MCP servers match these filters."
+msgstr "इन फ़िल्टर से कोई MCP सर्वर मेल नहीं खाता।"
+
+#. Organization MCP server inventory and editor
+msgid "Server name"
+msgstr "सर्वर का नाम"
+
+#. Organization MCP server inventory and editor
+msgid "Server ID"
+msgstr "सर्वर आईडी"
+
+#. Organization MCP server inventory and editor
+msgid "Server scope"
+msgstr "सर्वर का दायरा"
+
+#. Organization MCP server inventory and editor
+msgid "Upstream URL (HTTP)"
+msgstr "अपस्ट्रीम URL (HTTP)"
+
+#. Organization MCP server inventory and editor
+msgid "Command (stdio)"
+msgstr "कमांड (stdio)"
+
+#. Organization MCP server inventory and editor
+msgid "Enter MCP server ID and display name."
+msgstr "MCP सर्वर की आईडी और दिखाई देने वाला नाम दर्ज करें।"

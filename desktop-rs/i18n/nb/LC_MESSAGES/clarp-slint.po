@@ -10018,3 +10018,56 @@ msgstr "Lagret ferdigheten {0} ({1})."
 #. Organization Skills editor, {} is the skill identifier
 msgid "Deleted skill {}."
 msgstr "Slettet ferdigheten {}."
+
+#. Organization MCP server inventory and editor
+msgid "Streamable HTTP"
+msgstr "Strømmende HTTP"
+
+#. Organization MCP server inventory and editor
+msgid "Standard I/O"
+msgstr "Standard inn/ut"
+
+#. Organization MCP server inventory and editor
+msgid "Bearer token"
+msgstr "Bearer-token"
+
+#. Organization MCP server inventory and editor
+msgctxt "mcp.auth"
+msgid "None"
+msgstr "Ingen"
+
+#. Organization MCP server inventory and editor
+msgid "Configured"
+msgstr "Konfigurert"
+
+#. Organization MCP server inventory and editor
+msgid "Allowed tools: {}"
+msgstr "Tillatte verktøy: {}"
+
+#. Organization MCP server inventory and editor
+msgid "No MCP servers match these filters."
+msgstr "Ingen MCP-servere samsvarer med filtrene."
+
+#. Organization MCP server inventory and editor
+msgid "Server name"
+msgstr "Servernavn"
+
+#. Organization MCP server inventory and editor
+msgid "Server ID"
+msgstr "Server-ID"
+
+#. Organization MCP server inventory and editor
+msgid "Server scope"
+msgstr "Serverens virkeområde"
+
+#. Organization MCP server inventory and editor
+msgid "Upstream URL (HTTP)"
+msgstr "Oppstrøms URL (HTTP)"
+
+#. Organization MCP server inventory and editor
+msgid "Command (stdio)"
+msgstr "Kommando (stdio)"
+
+#. Organization MCP server inventory and editor
+msgid "Enter MCP server ID and display name."
+msgstr "Skriv inn server-ID og visningsnavn for MCP-serveren."

@@ -10060,3 +10060,56 @@ msgstr "Se guardó la habilidad {0} ({1})."
 #. Organization Skills editor, {} is the skill identifier
 msgid "Deleted skill {}."
 msgstr "Se eliminó la habilidad {}."
+
+#. Organization MCP server inventory and editor
+msgid "Streamable HTTP"
+msgstr "HTTP en streaming"
+
+#. Organization MCP server inventory and editor
+msgid "Standard I/O"
+msgstr "E/S estándar"
+
+#. Organization MCP server inventory and editor
+msgid "Bearer token"
+msgstr "Token Bearer"
+
+#. Organization MCP server inventory and editor
+msgctxt "mcp.auth"
+msgid "None"
+msgstr "Ninguna"
+
+#. Organization MCP server inventory and editor
+msgid "Configured"
+msgstr "Configurado"
+
+#. Organization MCP server inventory and editor
+msgid "Allowed tools: {}"
+msgstr "Herramientas permitidas: {}"
+
+#. Organization MCP server inventory and editor
+msgid "No MCP servers match these filters."
+msgstr "Ningún servidor MCP coincide con estos filtros."
+
+#. Organization MCP server inventory and editor
+msgid "Server name"
+msgstr "Nombre del servidor"
+
+#. Organization MCP server inventory and editor
+msgid "Server ID"
+msgstr "ID del servidor"
+
+#. Organization MCP server inventory and editor
+msgid "Server scope"
+msgstr "Ámbito del servidor"
+
+#. Organization MCP server inventory and editor
+msgid "Upstream URL (HTTP)"
+msgstr "URL ascendente (HTTP)"
+
+#. Organization MCP server inventory and editor
+msgid "Command (stdio)"
+msgstr "Comando (stdio)"
+
+#. Organization MCP server inventory and editor
+msgid "Enter MCP server ID and display name."
+msgstr "Introduce el ID y el nombre para mostrar del servidor MCP."

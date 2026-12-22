@@ -10088,3 +10088,56 @@ msgstr "Compétence {0} enregistrée ({1})."
 #. Organization Skills editor, {} is the skill identifier
 msgid "Deleted skill {}."
 msgstr "Compétence {} supprimée."
+
+#. Organization MCP server inventory and editor
+msgid "Streamable HTTP"
+msgstr "HTTP en continu"
+
+#. Organization MCP server inventory and editor
+msgid "Standard I/O"
+msgstr "E/S standard"
+
+#. Organization MCP server inventory and editor
+msgid "Bearer token"
+msgstr "Jeton Bearer"
+
+#. Organization MCP server inventory and editor
+msgctxt "mcp.auth"
+msgid "None"
+msgstr "Aucune"
+
+#. Organization MCP server inventory and editor
+msgid "Configured"
+msgstr "Configuré"
+
+#. Organization MCP server inventory and editor
+msgid "Allowed tools: {}"
+msgstr "Outils autorisés : {}"
+
+#. Organization MCP server inventory and editor
+msgid "No MCP servers match these filters."
+msgstr "Aucun serveur MCP ne correspond à ces filtres."
+
+#. Organization MCP server inventory and editor
+msgid "Server name"
+msgstr "Nom du serveur"
+
+#. Organization MCP server inventory and editor
+msgid "Server ID"
+msgstr "ID du serveur"
+
+#. Organization MCP server inventory and editor
+msgid "Server scope"
+msgstr "Portée du serveur"
+
+#. Organization MCP server inventory and editor
+msgid "Upstream URL (HTTP)"
+msgstr "URL amont (HTTP)"
+
+#. Organization MCP server inventory and editor
+msgid "Command (stdio)"
+msgstr "Commande (stdio)"
+
+#. Organization MCP server inventory and editor
+msgid "Enter MCP server ID and display name."
+msgstr "Saisissez l’identifiant et le nom d’affichage du serveur MCP."

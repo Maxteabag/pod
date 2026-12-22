@@ -98,6 +98,11 @@ pub(super) fn sync_mcp_model(window: &AppWindow) {
         gov_presenter::project_governance_mcp_servers(&s.borrow().gov_mcp_servers, &filter, &query)
             .into_iter()
             .map(|srv| OrgGovMcpItem {
+                title: srv.title.into(),
+                scope_label: srv.scope_label.into(),
+                policy_label: srv.policy_label.into(),
+                auth_label: srv.auth_label.into(),
+                transport_label: srv.transport_label.into(),
                 id: srv.id.into(),
                 name: srv.name.into(),
                 description: srv.description.into(),
@@ -489,7 +494,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
         }
         let name = g.get_mcp_name().to_string();
         if id.trim().is_empty() || name.trim().is_empty() {
-            set_error(&window, "Enter MCP server ID and display name.");
+            set_error(&window, tr!("Enter MCP server ID and display name."));
             return;
         }
         let mut upstream_headers = BTreeMap::new();

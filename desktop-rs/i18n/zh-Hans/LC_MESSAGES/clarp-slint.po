@@ -9837,3 +9837,56 @@ msgstr "已保存技能 {0}（{1}）。"
 #. Organization Skills editor, {} is the skill identifier
 msgid "Deleted skill {}."
 msgstr "已删除技能 {}。"
+
+#. Organization MCP server inventory and editor
+msgid "Streamable HTTP"
+msgstr "流式 HTTP"
+
+#. Organization MCP server inventory and editor
+msgid "Standard I/O"
+msgstr "标准输入输出"
+
+#. Organization MCP server inventory and editor
+msgid "Bearer token"
+msgstr "Bearer 令牌"
+
+#. Organization MCP server inventory and editor
+msgctxt "mcp.auth"
+msgid "None"
+msgstr "无"
+
+#. Organization MCP server inventory and editor
+msgid "Configured"
+msgstr "已配置"
+
+#. Organization MCP server inventory and editor
+msgid "Allowed tools: {}"
+msgstr "允许的工具：{}"
+
+#. Organization MCP server inventory and editor
+msgid "No MCP servers match these filters."
+msgstr "没有符合这些筛选条件的 MCP 服务器。"
+
+#. Organization MCP server inventory and editor
+msgid "Server name"
+msgstr "服务器名称"
+
+#. Organization MCP server inventory and editor
+msgid "Server ID"
+msgstr "服务器 ID"
+
+#. Organization MCP server inventory and editor
+msgid "Server scope"
+msgstr "服务器范围"
+
+#. Organization MCP server inventory and editor
+msgid "Upstream URL (HTTP)"
+msgstr "上游 URL (HTTP)"
+
+#. Organization MCP server inventory and editor
+msgid "Command (stdio)"
+msgstr "命令 (stdio)"
+
+#. Organization MCP server inventory and editor
+msgid "Enter MCP server ID and display name."
+msgstr "请输入 MCP 服务器的 ID 和显示名称。"
