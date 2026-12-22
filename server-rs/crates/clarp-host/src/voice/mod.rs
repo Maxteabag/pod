@@ -24,6 +24,7 @@
 //! words and headers.
 
 
+pub(crate) mod barge_in_arbiter;
 pub mod held;
 mod names;
 

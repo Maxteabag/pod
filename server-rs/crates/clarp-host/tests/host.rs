@@ -319,6 +319,8 @@ mod transcription_errors;
 mod transcription_inventory;
 #[path = "host/uploads.rs"]
 mod uploads;
+#[path = "host/voice_barge_in_arbiter.rs"]
+mod voice_barge_in_arbiter;
 #[path = "host/voice_events.rs"]
 mod voice_events;
 #[path = "host/voice_maps.rs"]
