@@ -34,9 +34,11 @@ export struct DashChartBar {
 export struct DashListRow {
     title: string,
     subtitle: string,
+    time: string,
     value: string,
     badge: string,
     tone: string,
+    copyable: bool,
     action-index: int,
 }
 
@@ -58,6 +60,7 @@ export struct DashTableRow {
 export struct DashChoice {
     key: string,
     label: string,
+    badge: string,
 }
 
 export struct DashBlockView {
@@ -77,10 +80,22 @@ export struct DashBlockView {
     selected-row: int,
     total: int,
     kind: string,
+    eyebrow: string,
     title: string,
     subtitle: string,
     body: string,
+    badge: string,
+    badge-count: int,
     tone: string,
+    language: string,
+    unit: string,
+    copyable: bool,
+    truncated-lines: int,
+    label: string,
+    placeholder: string,
+    button-label: string,
+    action-id: string,
+    payload-key: string,
     columns: int,
     metrics: [DashMetricTile],
     progress: [DashProgressRow],
@@ -127,8 +142,10 @@ export global NativeBridge {
     callback sort(bool, string, int);
     callback select-row(bool, string, int);
     callback choose(bool, string, string);
+    callback copy-text(string);
     callback expand(bool, string, bool);
     callback run-action(int);
+    callback submit-input(bool, string, string, string);
     callback refresh();
     callback save();
     callback cancel-naming();

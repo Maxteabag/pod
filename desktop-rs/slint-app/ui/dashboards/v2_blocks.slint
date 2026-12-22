@@ -1,0 +1,305 @@
+import { Glass } from "../glass.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Design } from "../design.slint";
+import { Palette, Look, ChromeText } from "../theme.slint";
+import { Field } from "../fields.slint";
+import { DashBlockView, NativeBridge, DashboardsBridge } from "models.slint";
+import { DashToneBadge } from "cards.slint";
+import { NativeButton } from "controls.slint";
+
+// i18n-screen: dashboards
+
+export component HeroBlock inherits Rectangle {
+    in property <DashBlockView> block;
+    in property <bool> artifact;
+    property <bool> busy: root.artifact ? NativeBridge.busy : DashboardsBridge.action-running;
+    property <color> accent-tint:
+        root.block.tone == "good" ? Palette.success
+        : root.block.tone == "warn" ? Palette.warning
+        : root.block.tone == "bad" ? Palette.danger
+        : root.block.tone == "accent" ? Palette.accent
+        : Palette.rule;
+
+    background: Glass.card;
+    border-width: Design.stroke;
+    border-color: root.block.tone == "muted" ? Palette.rule : root.accent-tint.with-alpha(0.4);
+    border-radius: Look.r-card;
+
+    VerticalLayout {
+        padding: Space.inset;
+        spacing: Space.small;
+        if root.block.eyebrow != "" || root.block.badge != "": HorizontalLayout {
+            spacing: Design.gap;
+            cross-axis-alignment: center;
+            if root.block.eyebrow != "": Text {
+                text: root.block.eyebrow;
+                color: root.block.tone == "muted" ? Palette.muted : root.accent-tint;
+                font-size: ChromeText.caption;
+                font-weight: 600;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            if root.block.eyebrow == "": Rectangle { horizontal-stretch: 1; }
+            if root.block.badge != "": DashToneBadge {
+                label: root.block.badge;
+                tone: root.block.tone;
+            }
+        }
+        Text {
+            font-family: Palette.chrome-family;
+            text: root.block.title;
+            color: Palette.text;
+            font-size: ChromeText.title;
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+        if root.block.subtitle != "": Text {
+            text: root.block.subtitle;
+            color: Palette.muted;
+            font-size: ChromeText.label;
+            wrap: word-wrap;
+        }
+        if root.block.actions.length > 0: HorizontalLayout {
+            padding-top: Space.small;
+            spacing: Space.small;
+            alignment: start;
+            for btn in root.block.actions: NativeButton {
+                text: btn.label;
+                primary: btn.style == "primary";
+                danger: btn.style == "destructive";
+                enabled: !root.busy && btn.action-index >= 0;
+                clicked => {
+                    if (root.artifact) { NativeBridge.run-action(btn.action-index); }
+                    else { DashboardsBridge.run-action(btn.action-index); }
+                }
+            }
+        }
+    }
+}
+
+export component DisclosureBlock inherits Rectangle {
+    in property <DashBlockView> block;
+    in property <bool> artifact;
+    property <bool> open: root.block.active == "true";
+
+    background: touch.has-hover ? Palette.hover : Glass.card;
+    border-width: keys.has-focus ? Math.max(Space.pin, Design.stroke) : Design.stroke;
+    border-color: keys.has-focus ? Palette.accent : Palette.rule;
+    border-radius: Look.r-control;
+    accessible-role: button;
+    accessible-label: root.block.title;
+    accessible-action-default => { NativeBridge.expand(root.artifact, root.block.key, !root.open); }
+
+    keys := FocusScope {
+        changed has-focus => { NativeBridge.keyboard = self.has-focus; }
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                if (!event.repeat) { NativeBridge.expand(root.artifact, root.block.key, !root.open); }
+                return accept;
+            }
+            reject
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { keys.focus(); NativeBridge.expand(root.artifact, root.block.key, !root.open); }
+    }
+    HorizontalLayout {
+        padding-left: Space.room;
+        padding-right: Space.room;
+        padding-top: Space.small;
+        padding-bottom: Space.small;
+        spacing: Space.small;
+        cross-axis-alignment: center;
+        Image {
+            source: root.open ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
+            width: ChromeText.detail;
+            height: ChromeText.detail;
+            colorize: Palette.muted;
+            accessible-role: none;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Space.pin;
+            Text {
+                // i18n: Native artifact canvas. Expandable disclosure heading fallback.
+                text: root.block.title == "" ? @tr("Details") : root.block.title;
+                color: Palette.text;
+                font-size: ChromeText.label;
+                font-weight: Design.weight;
+                wrap: word-wrap;
+            }
+            if root.block.subtitle != "": Text {
+                text: root.block.subtitle;
+                color: Palette.muted;
+                font-size: ChromeText.small;
+                wrap: word-wrap;
+            }
+        }
+        if root.block.badge != "": DashToneBadge {
+            label: root.block.badge;
+            tone: root.block.tone;
+        }
+    }
+}
+
+export component KvBlock inherits Rectangle {
+    in property <DashBlockView> block;
+
+    background: Glass.card;
+    border-width: Design.stroke;
+    border-color: Palette.rule;
+    border-radius: Look.r-card;
+
+    VerticalLayout {
+        padding: Space.room;
+        spacing: Space.small;
+        if root.block.title != "": Text {
+            text: root.block.title;
+            color: Palette.text;
+            font-size: ChromeText.key;
+            font-weight: Design.weight;
+        }
+        for row[idx] in root.block.rows: VerticalLayout {
+            spacing: Space.small;
+            if idx > 0: Rectangle { height: Design.stroke; background: Palette.rule; }
+            HorizontalLayout {
+                spacing: Space.room;
+                cross-axis-alignment: center;
+                Text {
+                    text: row.title;
+                    color: Palette.muted;
+                    font-size: ChromeText.detail;
+                    width: 36%;
+                    overflow: elide;
+                }
+                Text {
+                    text: row.value;
+                    color: row.tone == "good" ? Palette.success
+                        : row.tone == "warn" ? Palette.warning
+                        : row.tone == "bad" ? Palette.danger
+                        : row.tone == "accent" ? Palette.accent
+                        : Palette.text;
+                    font-family: Palette.code-family;
+                    font-size: ChromeText.detail;
+                    horizontal-stretch: 1;
+                    horizontal-alignment: right;
+                    wrap: char-wrap;
+                }
+                if row.copyable: NativeButton {
+                    // i18n: Native UI key-value inspector. Button to copy a value to clipboard.
+                    text: @tr("Copy");
+                    clicked => { NativeBridge.copy-text(row.value); }
+                }
+            }
+        }
+    }
+}
+
+export component CodeBlock inherits Rectangle {
+    in property <DashBlockView> block;
+
+    background: Glass.card;
+    border-width: Design.stroke;
+    border-color: Palette.rule;
+    border-radius: Look.r-card;
+
+    VerticalLayout {
+        padding: Space.room;
+        spacing: Space.small;
+        if root.block.title != "" || root.block.language != "" || root.block.copyable: HorizontalLayout {
+            spacing: Space.small;
+            cross-axis-alignment: center;
+            if root.block.title != "": Text {
+                text: root.block.title;
+                color: Palette.text;
+                font-size: ChromeText.detail;
+                font-weight: Design.weight;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            if root.block.title == "": Rectangle { horizontal-stretch: 1; }
+            if root.block.language != "": DashToneBadge {
+                label: root.block.language;
+                tone: "muted";
+            }
+            if root.block.copyable: NativeButton {
+                // i18n: Native UI code card. Button to copy code snippet to clipboard.
+                text: @tr("Copy");
+                clicked => { NativeBridge.copy-text(root.block.body); }
+            }
+        }
+        Rectangle {
+            background: Glass.inset;
+            border-radius: Look.r-control;
+            VerticalLayout {
+                padding: Space.room;
+                spacing: Space.pin;
+                for line in root.block.lines: Text {
+                    text: line == "" ? " " : line;
+                    color: root.block.kind == "diff" && line.starts-with("+") ? Palette.success
+                         : root.block.kind == "diff" && line.starts-with("-") ? Palette.danger
+                         : root.block.kind == "diff" && line.starts-with("@@") ? Palette.accent
+                         : Palette.text;
+                    font-family: Palette.code-family;
+                    font-size: ChromeText.detail;
+                    wrap: char-wrap;
+                }
+                if root.block.truncated-lines > 0: Text {
+                    // i18n: Native UI code card. Indicator when lines are capped by max_lines. {} is hidden line count.
+                    text: @tr("+{} more lines", root.block.truncated-lines);
+                    color: Palette.muted;
+                    font-size: ChromeText.note;
+                }
+            }
+        }
+    }
+}
+
+export component InputBlock inherits Rectangle {
+    in property <DashBlockView> block;
+    in property <bool> artifact;
+    property <bool> busy: root.artifact ? NativeBridge.busy : DashboardsBridge.action-running;
+
+    function submit() {
+        if (!root.busy && field.text != "") {
+            NativeBridge.submit-input(root.artifact, root.block.action-id, root.block.payload-key, field.text);
+            field.text = "";
+        }
+    }
+
+    background: Glass.card;
+    border-width: Design.stroke;
+    border-color: Palette.rule;
+    border-radius: Look.r-card;
+
+    VerticalLayout {
+        padding: Space.room;
+        spacing: Space.small;
+        if root.block.label != "": Text {
+            text: root.block.label;
+            color: Palette.muted;
+            font-size: ChromeText.detail;
+            font-weight: Design.weight;
+        }
+        HorizontalLayout {
+            spacing: Space.small;
+            cross-axis-alignment: center;
+            field := Field {
+                horizontal-stretch: 1;
+                input-id: "native-input:" + root.block.key;
+                placeholder-text: root.block.placeholder;
+                accessible-label: root.block.label != "" ? root.block.label : root.block.placeholder;
+                changed has-focus => { NativeBridge.keyboard = self.has-focus; }
+                accepted => { root.submit(); }
+            }
+            NativeButton {
+                // i18n: Native UI inline input block. Default submit button label.
+                text: root.block.button-label == "" ? @tr("Send") : root.block.button-label;
+                primary: true;
+                enabled: !root.busy && field.text != "";
+                clicked => { root.submit(); }
+            }
+        }
+    }
+}

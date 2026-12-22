@@ -276,6 +276,7 @@ Motion held_changed void bool
 NativeBridge answer_send void bool
 NativeBridge cancel_naming void -
 NativeBridge choose void bool,string,string
+NativeBridge copy_text void string
 NativeBridge expand void bool,string,bool
 NativeBridge filter void bool,string,string
 NativeBridge link void string
@@ -285,6 +286,7 @@ NativeBridge save void -
 NativeBridge select_row void bool,string,int
 NativeBridge share void -
 NativeBridge sort void bool,string,int
+NativeBridge submit_input void bool,string,string,string
 OrchestratorBridge close void -
 OrchestratorBridge save void -
 OrgBridge add_group_member void -

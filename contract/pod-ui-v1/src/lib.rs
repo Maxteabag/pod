@@ -3,9 +3,11 @@
 //! Bind once, on the Host. Clients see the same JSON types, never evaluate expressions,
 //! and never need to fetch a mutable registry entry to display an older instance.
 mod bind;
+mod diagnostics;
 mod identifiers;
 mod layout;
 mod portable;
+pub use diagnostics::{Diagnostic, compile_check, validate_spec_diagnostics};
 pub use identifiers::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -13,7 +15,12 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 pub const SCHEMA: &str = "pod_ui_v1";
+pub const SCHEMA_V2: &str = "pod_ui_v2";
 pub const KIND: &str = "native_ui";
+
+pub fn is_supported_schema(schema: &str) -> bool {
+    matches!(schema, SCHEMA | SCHEMA_V2)
+}
 pub const MAX_INSTANCE_BYTES: usize = 1024 * 1024;
 /// The Org returns complete templates in pages small enough for a Host to
 /// validate before it follows the next cursor.
@@ -92,7 +99,7 @@ impl Definition {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        if self.schema != SCHEMA {
+        if !is_supported_schema(&self.schema) {
             return Err("unsupported native UI schema".into());
         }
         if !self.type_id.is_empty()
@@ -176,7 +183,7 @@ impl Definition {
         let spec = render(&self.spec)?;
         let desktop = self.desktop_layout.as_ref().map(render).transpose()?;
         let mut out = json!({
-            "schema": SCHEMA, "revision":revision, "definition":self,
+            "schema": self.schema, "revision":revision, "definition":self,
             "spec":spec,"data":data,"desktop_only":self.desktop_only,
             "has_command":self.command.is_some(),"has_action_command":self.action_command.is_some(),
             "refresh_interval_sec":self.refresh_interval_sec,
