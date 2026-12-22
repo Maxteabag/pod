@@ -23,6 +23,10 @@ pub(crate) fn gallery_activity_result(w: &AppWindow, ok: bool, checked: i64) {
     org.set_error_message(if ok { "" } else { label.as_str() }.into());
 }
 
+pub(crate) fn gallery_bundle(w: &AppWindow, bundle: &clarp_core::org_client::OrgSignedBundle) {
+    super::apply_bundle_to_bridge(w, bundle);
+}
+
 pub(crate) fn gallery_hosts(w: &AppWindow, hosts: &[clarp_core::org_client::OrgManagedHost]) {
     let org = w.global::<OrgBridge>();
     super::enterprise_gov::sync_governance_roles(w, &org.get_user_role(), &[]);
