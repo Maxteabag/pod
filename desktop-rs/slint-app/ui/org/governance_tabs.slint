@@ -37,7 +37,7 @@ export component OrgPoliciesTab inherits VerticalLayout {
                         vertical-alignment: center;
                     }
                     // i18n: Organization profile, button to reload the current member and groups
-                    TextButton { text: @tr("Refresh"); clicked => { OrgBridge.refresh-policies(); } }
+                    TextButton { accessible-id: "profile-reload"; text: @tr("Refresh"); clicked => { OrgBridge.refresh-policies(); } }
                 }
                 Text { text: "Role: " + OrgBridge.user-role + " · ID: " + OrgBridge.user-id; color: Palette.muted; font-size: ChromeText.detail; wrap: word-wrap; }
                 Text { text: "Groups: " + (OrgBridge.user-groups-label != "" ? OrgBridge.user-groups-label : "none"); color: Palette.chrome-text; font-size: ChromeText.detail; wrap: word-wrap; }
@@ -55,7 +55,7 @@ export component OrgPoliciesTab inherits VerticalLayout {
                     Badge { label: OrgBridge.bundle-classification != "" ? OrgBridge.bundle-classification : "internal"; tone: OrgBridge.bundle-classification == "confidential_local" ? "warn" : "good"; }
                     if OrgBridge.bundle-local-stt != "": Badge { label: OrgBridge.bundle-local-stt; tone: "muted"; }
                     // i18n: Organization profile, button to reload the effective policies
-                    TextButton { text: @tr("Refresh"); primary: true; enabled: OrgBridge.signed-in; clicked => { OrgBridge.fetch-bundle(); } }
+                    TextButton { accessible-id: "bundle-reload"; text: @tr("Refresh"); primary: true; enabled: OrgBridge.signed-in; clicked => { OrgBridge.fetch-bundle(); } }
                 }
                 if OrgBridge.bundle-summary != "": Text {
                     text: OrgBridge.bundle-summary;
@@ -88,7 +88,7 @@ export component OrgPoliciesTab inherits VerticalLayout {
                 HorizontalLayout {
                     alignment: end;
                     // i18n: Organization group administration, button that saves a new group
-                    TextButton { text: @tr("Create Group"); primary: true; enabled: OrgBridge.signed-in; clicked => { OrgBridge.create-group(); } }
+                    TextButton { accessible-id: "group-create"; text: @tr("Create Group"); primary: true; enabled: OrgBridge.signed-in; clicked => { OrgBridge.create-group(); } }
                 }
             }
 
@@ -114,13 +114,15 @@ export component OrgPoliciesTab inherits VerticalLayout {
                         clicked => { OrgBridge.member-is-admin = !OrgBridge.member-is-admin; }
                     }
                     // i18n: Organization group administration, button to confirm the new group membership
-                    TextButton { text: @tr("Add Member"); primary: true; enabled: OrgBridge.signed-in; clicked => { OrgBridge.add-group-member(); } }
+                    TextButton { accessible-id: "group-add"; text: @tr("Add Member"); primary: true; enabled: OrgBridge.signed-in; clicked => { OrgBridge.add-group-member(); } }
                 }
                 if OrgBridge.directory-users.length > 0: VerticalLayout {
                     spacing: Space.tight;
                     // i18n: Organization group administration, label explaining that selecting an entry sets the member ID field
                     FormLabel { text: @tr("Directory (click a member to fill User ID)"); }
-                    for u in OrgBridge.directory-users: Rectangle {
+                    for u[idx] in OrgBridge.directory-users: Rectangle {
+                        accessible-role: groupbox;
+                        accessible-id: "policy-directory:" + idx;
                         border-radius: Look.r-chip;
                         background: dir-t.has-hover ? Palette.hover : Palette.sunken;
                         dir-t := TouchArea {
@@ -193,7 +195,7 @@ export component OrgPoliciesTab inherits VerticalLayout {
             }
             HorizontalLayout {
                 alignment: end;
-                TextButton {
+                TextButton { accessible-id: "policy-save";
                     // i18n: Organization policy editor, button applying rules at the selected scope
                     text: @tr("Save Policy");
                     primary: true;
@@ -227,9 +229,11 @@ export component OrgPoliciesTab inherits VerticalLayout {
             HorizontalLayout {
                 alignment: end;
                 // i18n: Organization skills, button that shares a skill with the chosen audience
-                TextButton { text: @tr("Publish Skill"); primary: true; enabled: OrgBridge.signed-in; clicked => { OrgBridge.publish-skill(); } }
+                TextButton { accessible-id: "skill-publish"; text: @tr("Publish Skill"); primary: true; enabled: OrgBridge.signed-in; clicked => { OrgBridge.publish-skill(); } }
             }
-            for sk in OrgBridge.skills: Rectangle {
+            for sk[idx] in OrgBridge.skills: Rectangle {
+                accessible-role: groupbox;
+                accessible-id: "policy-shared:" + idx;
                 border-radius: Look.r-control;
                 background: Palette.sunken;
                 border-width: Grid.pixel;

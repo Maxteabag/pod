@@ -24,6 +24,7 @@ mod onboarding;
 pub(super) mod options;
 mod org_activity;
 mod org_hosts;
+mod org_policies;
 mod org_routing;
 mod org_servers;
 mod org_skills;
@@ -123,6 +124,7 @@ pub(super) fn start(name: &str, out: String) {
         "gallery-settings" => settings::stages(&mut stages, &out),
         "gallery-org-activity" => org_activity::stages(&mut stages, &out),
         "gallery-org-hosts" => org_hosts::stages(&mut stages, &out),
+        "gallery-org-policies" => org_policies::stages(&mut stages, &out),
         "gallery-org-routing" => org_routing::stages(&mut stages, &out),
         "gallery-org-servers" => org_servers::stages(&mut stages, &out),
         "gallery-org-skills" => org_skills::stages(&mut stages, &out),
