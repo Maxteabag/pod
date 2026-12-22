@@ -32,6 +32,7 @@ mod org_members;
 mod org_overview;
 mod org_policies;
 mod org_report;
+mod org_reviews;
 mod org_rooms;
 mod org_routing;
 mod org_servers;
@@ -141,6 +142,7 @@ pub(super) fn start(name: &str, out: String) {
         "gallery-org-overview" => org_overview::stages(&mut stages, &out),
         "gallery-org-policies" => org_policies::stages(&mut stages, &out),
         "gallery-org-report" => org_report::stages(&mut stages, &out),
+        "gallery-org-reviews" => org_reviews::stages(&mut stages, &out),
         "gallery-org-rooms" => org_rooms::stages(&mut stages, &out),
         "gallery-org-routing" => org_routing::stages(&mut stages, &out),
         "gallery-org-servers" => org_servers::stages(&mut stages, &out),

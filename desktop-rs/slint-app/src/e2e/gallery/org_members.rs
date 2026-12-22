@@ -106,7 +106,7 @@ fn line_width(node: &i_slint_core::item_tree::ItemRc, value: &str) -> Option<f32
 
 // Shape the populated field itself. A fixed-width TextInput can have the
 // same bounds as its clip while its value extends past the right inset.
-fn value_size(node: &i_slint_core::item_tree::ItemRc, expected: &str) -> Option<(f32, f32, f32)> {
+pub(super) fn value_size(node: &i_slint_core::item_tree::ItemRc, expected: &str) -> Option<(f32, f32, f32)> {
     use i_slint_core::lengths::LogicalLength;
     use i_slint_core::items::{TextInput, TextWrap};
     let field = node.downcast::<TextInput>()?;
