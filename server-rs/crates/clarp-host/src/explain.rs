@@ -447,6 +447,7 @@ async fn ask(app: &App, batch: &Batch) -> Option<Said> {
         schema: rules::schema(&batch.requests, false).to_string(),
         model: word("model"),
         effort: word("effort"),
+        read_dir: None,
     };
     let tool = word("backend").unwrap_or_else(|| "codex".to_string());
     let primary = clarp_kernel::janitors::fallbacks::Pick {

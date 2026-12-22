@@ -271,7 +271,9 @@ pub async fn read(
     reading: &Reading,
     within: Duration,
 ) -> Result<String, Unanswered> {
-    read_answer(shim, backend, reading, within, false).await.map(|(answer, _)| answer)
+    read_answer(shim, backend, reading, within, false)
+        .await
+        .map(|(answer, _)| answer)
 }
 
 async fn read_answer(
@@ -292,13 +294,19 @@ async fn read_answer(
     let place = &scratch.0;
     // A tool that answers in a home of its own has it here, and works beside it: what it
     // reads for is not where its login is linked.
-    let (home, works_in) = match tool.own_home().map(|given| own_home(place, &given)) {
+    let (home, default_work) = match tool.own_home().map(|given| own_home(place, &given)) {
         Some(Ok(home)) => (Some(home), place.join("work")),
         Some(Err(why)) => {
             return Err(why);
         }
         None => (None, place.clone()),
     };
+    let works_in = reading
+        .read_dir
+        .as_ref()
+        .filter(|dir| dir.is_dir())
+        .cloned()
+        .unwrap_or(default_work);
     let at_home = |launch: &mut Launch| {
         if let Some(home) = &home {
             launch.env.push(("HOME".to_string(), home.clone()));
@@ -362,13 +370,22 @@ async fn read_answer(
         let mut usage = None;
         for line in printed.lines() {
             interpreter.on_record(
-                &clarp_spool::Record { t: 0, entry: clarp_spool::Entry::Out(line.to_owned()) },
+                &clarp_spool::Record {
+                    t: 0,
+                    entry: clarp_spool::Entry::Out(line.to_owned()),
+                },
                 &mut signals,
             );
             for signal in signals.drain(..) {
                 match signal {
-                    clarp_backend::Signal::Usage { tokens_in, tokens_out }
-                    | clarp_backend::Signal::Total { tokens_in, tokens_out } => {
+                    clarp_backend::Signal::Usage {
+                        tokens_in,
+                        tokens_out,
+                    }
+                    | clarp_backend::Signal::Total {
+                        tokens_in,
+                        tokens_out,
+                    } => {
                         usage = Some((tokens_in, tokens_out));
                     }
                     _ => {}

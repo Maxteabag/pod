@@ -5,7 +5,6 @@
 //! the reply as it is written piece by piece, each whole message, each tool result, and at the
 //! end a result. Everything this file knows is what those lines mean.
 
-
 mod interpreter;
 mod shown;
 #[cfg(test)]
@@ -332,16 +331,22 @@ impl Backend for Claude {
         })
     }
 
-    /// Lightweight isolated `claude -p` for read-only JSON decisions: disables all built-in
-    /// tools, MCP servers, slash commands/skills, and setting/CLAUDE.md sources while keeping
-    /// the agent's configured frontier model.
+    /// Lightweight isolated `claude -p` for read-only JSON decisions: disables MCP servers,
+    /// slash commands/skills, and setting/CLAUDE.md sources while keeping the agent's configured
+    /// frontier model. When `reading.read_dir` is set, enables strictly read-only workspace
+    /// inspection (`Read,Glob,Grep` in `plan` permission mode); otherwise disables all tools.
     fn reads(&self, reading: &Reading) -> Option<Apart> {
+        let tools_arg = if reading.read_dir.is_some() {
+            "Read,Glob,Grep"
+        } else {
+            ""
+        };
         let mut args: Vec<String> = [
             "-p",
             "--no-session-persistence",
             "--strict-mcp-config",
             "--tools",
-            "",
+            tools_arg,
             "--disable-slash-commands",
             "--setting-sources",
             "",
@@ -351,6 +356,10 @@ impl Backend for Claude {
         .iter()
         .map(|arg| (*arg).to_string())
         .collect();
+        if reading.read_dir.is_some() {
+            args.push("--permission-mode".to_string());
+            args.push("plan".to_string());
+        }
         for (flag, value) in [("--model", &reading.model), ("--effort", &reading.effort)] {
             if let Some(value) = value.as_ref().filter(|value| !value.trim().is_empty()) {
                 args.push(flag.to_string());

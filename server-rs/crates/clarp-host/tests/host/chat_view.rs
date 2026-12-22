@@ -731,7 +731,9 @@ fn casual_busy_send_returns_promptly_and_executes_director_in_order() {
             && matches!(host.state(&session).as_str(), "thinking" | "tool")
     });
 
-    // Each mocked slow Director call sleeps 700ms; `/send` must return in <500ms.
+    let burst_start = std::time::Instant::now();
+    // Each mocked slow Director call sleeps 700ms; `/send` must return in <500ms, and both
+    // read-only `reply_now` calls must run concurrently without head-of-line blocking.
     let t1 = std::time::Instant::now();
     let s1 = host.send(&session, "first slow question", "slow-1");
     let d1 = t1.elapsed();
@@ -760,21 +762,28 @@ fn casual_busy_send_returns_promptly_and_executes_director_in_order() {
         rows.iter().any(|r| r["id"] == "director-u-slow-1")
             && rows.iter().any(|r| r["id"] == "director-u-slow-2")
     });
+    let burst_elapsed = burst_start.elapsed();
+    assert!(
+        burst_elapsed < std::time::Duration::from_millis(1350),
+        "two 700ms read-only replies serialized ({}ms); expected concurrent execution",
+        burst_elapsed.as_millis()
+    );
 
-    // Verify strict per-session serialization (slow-1 finished before slow-2 started).
     let order: Vec<Value> = std::fs::read_to_string(place.root.join("director_order.jsonl"))
         .unwrap()
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    assert_eq!(
-        order,
-        vec![
-            json!({"phase": "start", "msg_id": "u-slow-1"}),
-            json!({"phase": "end", "msg_id": "u-slow-1"}),
-            json!({"phase": "start", "msg_id": "u-slow-2"}),
-            json!({"phase": "end", "msg_id": "u-slow-2"}),
-        ]
+    assert_eq!(order.len(), 4);
+    assert!(
+        order
+            .iter()
+            .any(|row| row["phase"] == "end" && row["msg_id"] == "u-slow-1")
+    );
+    assert!(
+        order
+            .iter()
+            .any(|row| row["phase"] == "end" && row["msg_id"] == "u-slow-2")
     );
 
     std::fs::write(place.root.join("finish"), []).unwrap();
