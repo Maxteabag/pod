@@ -2206,6 +2206,120 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, dict(intentions))
         if url.path == "/artifact-types":
             return self.reply(200, {"artifact_types": [], "org_connected": native_ui["org_connected"], "can_publish": native_ui["org_connected"]})
+        if os.environ.get("CLARP_TEST_POD_UI_V2") == "1" and url.path in (
+            "/dashboards", "/dashboards/dynamic-pulse", "/dashboards/pod-ui-v2",
+        ):
+            pulse_meta = {
+                "id": "dynamic-pulse", "kind": "native", "title": "Dynamic Pulse",
+                "subtitle": "Live fleet & agent status", "order": 1, "has_action_command": True,
+            }
+            v2_meta = {
+                "id": "pod-ui-v2", "kind": "native", "title": "Pod UI v2 Showcase",
+                "subtitle": "All 17 native blocks", "order": 2, "has_action_command": True,
+            }
+            if url.path == "/dashboards":
+                return self.reply(200, {"dashboards": [pulse_meta, v2_meta]})
+            if url.path == "/dashboards/dynamic-pulse":
+                return self.reply(200, {**pulse_meta, "spec": {
+                    "header": {
+                        "title": "Dynamic Pulse", "subtitle": "Live fleet & agent status",
+                        "badge": "Live", "badge_tone": "good", "badge_count": 4,
+                    },
+                    "sections": [
+                        {
+                            "title": "Fleet Overview",
+                            "blocks": [
+                                {"type": "metrics", "columns": 3, "items": [
+                                    {"label": "Active Agents", "value": "8", "delta": "+2 today", "tone": "good"},
+                                    {"label": "Queue Depth", "value": "3", "delta": "Normal", "tone": "accent"},
+                                    {"label": "p95 Latency", "value": "19 ms", "delta": "-4 ms", "tone": "good"},
+                                ]},
+                            ],
+                        },
+                        {
+                            "title": "Active Focus",
+                            "blocks": [
+                                {"type": "list", "items": [
+                                    {"title": "Triage", "action": {"type": "open_chat", "session": "rachel"}},
+                                    {"title": "Build", "subtitle": "CI green on main", "badge": "OK", "tone": "good", "action": {"type": "open_chat", "session": "rachel"}},
+                                    {"title": "Deploy API Gateway", "subtitle": "Waiting on canary verification across Oslo & Frankfurt nodes", "value": "14m", "badge": "Needs attention", "tone": "warn", "action": {"type": "action", "id": "inspect"}},
+                                    {"title": "Long-running multi-line task title that wraps cleanly across narrow and wide viewports without colliding vertically", "subtitle": "Detailed multi-line subtitle explaining the exact status of the migration worker and why the next row below must have clear breathing room and a crisp hairline divider.", "badge": "In Progress", "tone": "accent", "action": {"type": "action", "id": "open"}},
+                                    {"title": "Nightly Snapshot", "subtitle": "Completed with zero errors and uploaded to cold storage", "action": {"type": "refresh"}},
+                                ]},
+                            ],
+                        },
+                    ],
+                }})
+            return self.reply(200, {**v2_meta, "spec": {
+                "header": {
+                    "title": "Pod UI v2 Showcase", "subtitle": "All 17 native blocks",
+                    "badge": "v2", "badge_tone": "accent", "badge_count": 17,
+                },
+                "blocks": [
+                    {
+                        "type": "hero", "eyebrow": "POD UI V2", "title": "All 12 workers healthy",
+                        "subtitle": "Zero failed turns in the last 24 hours across the fleet.",
+                        "badge": "Healthy", "tone": "good",
+                        "primary_action": {"type": "action", "id": "deploy", "label": "Deploy"},
+                        "secondary_action": {"type": "refresh", "label": "Refresh"},
+                    },
+                    {"type": "grid", "columns": 2, "blocks": [
+                        {"type": "kv", "title": "Runtime", "items": [
+                            {"key": "Region", "value": "eu-north-1", "tone": "accent", "copyable": True},
+                            {"key": "Contract", "value": "288", "tone": "good"},
+                        ]},
+                        {"type": "code", "title": "Last Build", "language": "bash", "code": "cargo test -p pod-ui-v1\n33 passed; 0 failed\nbuild ok", "max_lines": 2, "copyable": True},
+                    ]},
+                    {
+                        "type": "disclosure", "id": "diag", "title": "Diagnostics",
+                        "subtitle": "Expanded inspector", "badge": "2", "tone": "accent", "expanded": True,
+                        "blocks": [{"type": "card", "title": "Health Note", "body": "All telemetry streams nominal.", "tone": "good"}],
+                    },
+                    {
+                        "type": "tabs", "id": "v2tabs", "selected": "events",
+                        "tabs": [
+                            {"id": "overview", "label": "Overview", "blocks": [{"type": "divider"}]},
+                            {"id": "events", "label": "Events", "badge": "2", "blocks": [
+                                {"type": "timeline", "items": [
+                                    {"time": "10:42", "title": "Release verified", "detail": "All suites green", "badge": "OK", "tone": "good"},
+                                    {"time": "10:15", "title": "Canary started", "detail": "Routing 10% traffic", "badge": "Live", "tone": "accent"},
+                                ]},
+                            ]},
+                        ],
+                    },
+                    {"type": "chart", "title": "Throughput", "subtitle": "Requests per second", "style": "bars", "unit": "req/s", "items": [
+                        {"label": "Mon", "value": 42, "tone": "accent"}, {"label": "Tue", "value": 68, "tone": "good"}, {"label": "Wed", "value": 55, "tone": "accent"},
+                    ]},
+                    {"type": "chart", "title": "Latency", "subtitle": "p95 by region", "style": "horizontal_bars", "unit": "ms", "items": [
+                        {"label": "Oslo", "value": 12, "tone": "good"}, {"label": "Frankfurt", "value": 24, "tone": "accent"},
+                    ]},
+                    {"type": "chart", "title": "Trend", "subtitle": "Last 4h", "style": "line", "unit": "%", "items": [
+                        {"label": "08:00", "value": 40}, {"label": "09:00", "value": 55}, {"label": "10:00", "value": 48}, {"label": "11:00", "value": 62},
+                    ]},
+                    {"type": "chart", "title": "Spark", "style": "sparkline", "items": [
+                        {"label": "1", "value": 10}, {"label": "2", "value": 18}, {"label": "3", "value": 14}, {"label": "4", "value": 22},
+                    ]},
+                    {"type": "input", "id": "cmd", "label": "Quick command", "placeholder": "Run a fleet command...", "button_label": "Run", "action_id": "exec"},
+                    {"type": "metrics", "columns": 2, "items": [
+                        {"label": "Uptime", "value": "99.98%", "delta": "+0.02%", "tone": "good"},
+                        {"label": "Memory", "value": "54%", "delta": "17/32 GB", "tone": "accent"},
+                    ]},
+                    {"type": "progress", "items": [
+                        {"label": "Disk", "value": 62, "max": 100, "detail": "62% used", "tone": "warn"},
+                    ]},
+                    {"type": "list", "items": [
+                        {"title": "Worker 01", "subtitle": "Idle", "badge": "Ready", "tone": "good", "action": {"type": "refresh"}},
+                    ]},
+                    {"type": "pills", "items": [
+                        {"label": "Rust Host", "tone": "good"}, {"label": "Slint Desktop", "tone": "accent"},
+                    ]},
+                    {"type": "actions", "items": [
+                        {"label": "Refresh Now", "style": "primary", "action": {"type": "refresh"}},
+                    ]},
+                    {"type": "table", "id": "nodes", "headers": ["Node", "State"], "rows": [["oslo-01", "Ready"], ["fra-02", "Busy"]]},
+                    {"type": "divider"},
+                ],
+            }})
         if native_ui["enabled"] and url.path in ("/dashboards", "/dashboards/health"):
             dashboard = {"id": "health", "kind": "native", "title": "Service health", "has_action_command": True}
             if url.path == "/dashboards":

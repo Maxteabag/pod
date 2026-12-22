@@ -17,6 +17,7 @@ export component NativeButton inherits Rectangle {
     in property <bool> wrap-label;
     callback clicked();
     property <length> inset: root.wrap-label ? Space.normal : Grid.u3;
+    horizontal-stretch: 0;
     height: Math.max(Design.target, ChromeText.detail * Design.ui-leading + Space.medium,
         root.wrap-label ? label.preferred-height + Space.medium : 0px);
     preferred-width: label.preferred-width + Grid.u12 + (root.icon.width > 0 ? ChromeText.detail + Space.small : 0px);
