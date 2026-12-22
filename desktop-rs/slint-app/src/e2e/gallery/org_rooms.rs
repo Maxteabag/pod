@@ -72,6 +72,20 @@ fn measure(w: &AppWindow, scene: &str) {
         check(in_window(w, text), &format!("{scene} {id} full label"));
     }
 
+    if b.get_rooms().row_data(0).is_some_and(|room| room.stopped) {
+        let status = crate::org_view::check::item(w, "room-paused:travel");
+        let viewport = status.as_ref().and_then(|it| {
+            chrome_layout_checks::ancestors(it.clone())
+                .find(|a| a.downcast::<i_slint_core::items::Flickable>().is_some())
+                .map(|a| row_overlap_checks::rect(&a))
+        });
+        let badge = status.as_ref().map(row_overlap_checks::rect);
+        let text = status.as_ref().and_then(|it| errorbar::label_bounds(it, &tr!("Paused")));
+        println!("room list {scene} badge {badge:?} viewport {viewport:?}");
+        check(in_window(w, badge) && text.is_some()
+            && badge.zip(viewport).is_some_and(|(r, view)| within(&r, &view)),
+            &format!("{scene} list status visible"));
+    }
     let Some(detail) = crate::org_view::check::item(w, "room-detail") else {
         return check(false, "missing conversation panel");
     };
@@ -97,8 +111,13 @@ fn measure(w: &AppWindow, scene: &str) {
             && !visible(&tr!("Say hello and share what you’re working on.")), "paused empty guidance"),
         "external" | "draft" => {
             let msg = b.get_room_messages().row_data(0).unwrap();
-            check(visible(&tr!("External"))
-                && visible(&format!("{} · {}", msg.from_display_name, msg.from_agent))
+            let trust = tr!("External");
+            let author = format!("{} · {}", msg.from_display_name, msg.from_agent);
+            let badge = errorbar::label_bounds(&detail, &trust);
+            let name = errorbar::label_bounds(&detail, &author);
+            check(badge.zip(name).is_some_and(|(b, n)| b.0 + b.2 <= n.0),
+                &format!("{scene} external status precedes author"));
+            check(visible(&trust) && visible(&author)
                 && !msg.time_label.is_empty() && visible(&msg.time_label),
                 &format!("{scene} external attribution"));
         }
