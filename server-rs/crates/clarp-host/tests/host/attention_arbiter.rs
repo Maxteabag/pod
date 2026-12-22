@@ -67,15 +67,16 @@ printf '{"type":"item.completed","item":{"type":"agent_message","text":"{\\"deci
     // 1. RING_URGENT on a needs-only agent reply MUST push as time-sensitive with sound.
     host.send(&session, "OUTAGE_CRITICAL prod host crashed", "m-urgent");
     wait_for("RING_URGENT push for needs-only agent", || {
-        relay.taken().iter().any(|p| {
-            p["payload"]["aps"]["interruption-level"] == "time-sensitive"
-                && p["payload"]["attention_decision"] == "RING_URGENT"
+        relay.taken().iter().any(|(_, _, body)| {
+            body["payload"]["aps"]["interruption-level"] == "time-sensitive"
+                && body["payload"]["attention_decision"] == "RING_URGENT"
         })
     });
     let urgent = relay
         .taken()
         .into_iter()
-        .find(|p| p["payload"]["attention_decision"] == "RING_URGENT")
+        .map(|(_, _, body)| body)
+        .find(|body| body["payload"]["attention_decision"] == "RING_URGENT")
         .unwrap();
     assert_eq!(urgent["payload"]["aps"]["sound"], "default");
     assert_eq!(urgent["payload"]["aps"]["relevance-score"], 1.0);
@@ -89,7 +90,7 @@ printf '{"type":"item.completed","item":{"type":"agent_message","text":"{\\"deci
     let count_before_suppressed = relay
         .taken()
         .iter()
-        .filter(|p| p["payload"]["kind"] == "user-notification")
+        .filter(|(_, _, body)| body["payload"]["kind"] == "user-notification")
         .count();
 
     host.send(&session, "ROUTINE_DIGEST 18/18 tests passed", "m-digest");
@@ -120,8 +121,8 @@ printf '{"type":"item.completed","item":{"type":"agent_message","text":"{\\"deci
         "m-push-now",
     );
     wait_for("PUSH_NOW delivered", || {
-        relay.taken().iter().any(|p| {
-            p["payload"]["aps"]["alert"]["body"]
+        relay.taken().iter().any(|(_, _, body)| {
+            body["payload"]["aps"]["alert"]["body"]
                 .as_str()
                 .unwrap_or("")
                 .contains("ACTION_NEEDED")
@@ -131,7 +132,8 @@ printf '{"type":"item.completed","item":{"type":"agent_message","text":"{\\"deci
     let user_pushes: Vec<_> = relay
         .taken()
         .into_iter()
-        .filter(|p| p["payload"]["kind"] == "user-notification")
+        .map(|(_, _, body)| body)
+        .filter(|body| body["payload"]["kind"] == "user-notification")
         .collect();
     assert_eq!(
         user_pushes.len(),
@@ -176,7 +178,7 @@ fn lockdown_suppresses_before_arbiter_runs_and_fail_safe_preserves_approval_gate
         relay
             .taken()
             .iter()
-            .any(|p| p["payload"]["kind"] == "decision")
+            .any(|(_, _, body)| body["payload"]["kind"] == "decision")
     });
 
     // Part B: Activate Lockdown Mode — zero pushes AND arbiter is never invoked.
