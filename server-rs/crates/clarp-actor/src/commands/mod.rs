@@ -486,8 +486,9 @@ impl Actor {
         Ok(Ok((true, out)))
     }
 
-    /// Writes an assistant-attributed casual reply row carrying the admitted user message's
-    /// canonical `trace_id` (serialized as an assistant `Entry::Note`, never a `SYSTEM` notice).
+    /// Writes a canonical assistant-attributed casual reply row carrying the admitted user
+    /// message's `trace_id` (serialized as `Entry::Reply` with `turn: 0`, so both
+    /// `/log?view=casual` and standard transcript/dialogue extractors preserve it cleanly).
     pub fn casual_reply(
         &mut self,
         id: &str,
@@ -498,16 +499,19 @@ impl Actor {
         if id.is_empty() || text.trim().is_empty() || self.row(id)?.is_some() {
             return Ok((false, Outputs::default()));
         }
-        let note = Entry::Note(AgentNote {
+        let reply = Entry::Reply(Reply {
             id: id.to_string(),
             turn: 0,
             text: text.to_string(),
             trace_id: trace_id
                 .filter(|trace| !trace.is_empty())
                 .map(str::to_owned),
+            origin: Origin::User,
+            tools: Vec::new(),
+            backend_session: None,
         });
         let mut batch = self.recorder.batch();
-        batch.item(written(&note, now_ms)?);
+        batch.item(written(&reply, now_ms)?);
         batch.commit()?;
         self.unstored_changes = 0;
         let out = Outputs {

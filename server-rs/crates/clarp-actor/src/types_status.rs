@@ -178,6 +178,8 @@ pub struct LiveStatus {
 pub struct Status {
     pub moved: Option<clarp_kernel::agent_moves::Mark>,
     pub live: Option<LiveStatus>,
+    /// Turn whose process is still lingering after the turn ended, if any.
+    pub lingering_turn: Option<TurnId>,
     /// The last turn that held the agent and ended.
     pub last: Option<Settled>,
     pub interrupted_since_ms: Option<i64>,

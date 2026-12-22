@@ -103,6 +103,11 @@ impl Actor {
         self.lingering.is_some()
     }
 
+    /// Which turn's process is still lingering after the turn ended, if any.
+    pub(super) fn lingering_turn(&self) -> Option<TurnId> {
+        self.lingering.as_ref().map(|lingering| lingering.turn)
+    }
+
     /// The live turn ended before its process: the actor follows that process to its exit.
     pub(super) fn linger(&mut self, now_ms: i64) {
         let Some(live) = self.live.take() else {

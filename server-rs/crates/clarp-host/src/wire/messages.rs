@@ -252,7 +252,7 @@ pub fn row(version: &Versioned) -> Value {
             if let Some(trace_id) = reply.trace_id.as_deref().filter(|s| !s.is_empty()) {
                 row["trace_id"] = json!(trace_id);
             }
-            if reply.origin.name() != "user" {
+            if !matches!(reply.origin.name(), "user" | "casual-director") {
                 row["origin"] = json!(reply.origin.name());
             }
             // An answer to another agent says whom it answers. It never names that agent

@@ -244,7 +244,7 @@ pub(crate) fn conversation_in(entry: &Entry, session_rows: Option<usize>, helper
                 | clarp_kernel::conversation::Notice::TURN_FAILED
                 | clarp_kernel::conversation::Notice::TRANSIT
         ),
-        Entry::Reply(_) => session_rows.is_some(),
+        Entry::Reply(reply) => reply.turn == 0 || session_rows.is_some(),
         Entry::Imported(import) => {
             session_rows.is_some()
                 || clarp_kernel::chat_view::imported_is_conversation(&import.row)

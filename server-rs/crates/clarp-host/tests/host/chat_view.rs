@@ -397,11 +397,22 @@ def say(value):
 if "--output-schema" in sys.argv:
     payload = json.loads(prompt)
     incoming = payload.get("incoming", {})
+    event_kind = incoming.get("event", "")
     msg_id = incoming.get("client_msg_id", "")
     steerable = payload.get("snapshot", {}).get("worker", {}).get("worker_steerable")
     with (root / "director_calls.jsonl").open("a") as log:
-        log.write(json.dumps({"msg_id": msg_id, "worker_steerable": steerable}) + "\n")
-    if "err-1" in msg_id:
+        log.write(json.dumps({"event": event_kind, "mode": incoming.get("mode"), "msg_id": msg_id, "worker_steerable": steerable}) + "\n")
+    if event_kind == "progress_check":
+        action = {
+            "action": "surface_urgent",
+            "text": "Replay finished; inspecting the four checkout failures now.",
+            "reason": None,
+            "mode": None,
+            "updated_brief": None,
+            "user_ack": None,
+            "kind": "milestone",
+        }
+    elif "err-1" in msg_id:
         sys.exit(1)
     if "slow-" in msg_id:
         with (root / "director_order.jsonl").open("a") as log:
@@ -462,8 +473,11 @@ def on_term(*_):
 signal.signal(signal.SIGTERM, on_term)
 say({"type": "thread.started", "thread_id": "00000000-0000-7000-8000-000000000513"})
 say({"type": "turn.started"})
-if "HOLD-MIGRATION" in prompt:
+if "HOLD-MIGRATION" in prompt or "HOLD-PROGRESS" in prompt:
     (root / "worker.started").write_text("started")
+    if "HOLD-PROGRESS" in prompt:
+        say({"type": "item.started", "item": {"id": "cmd_1", "type": "command_execution", "command": "python3 replay.py", "status": "in_progress"}})
+        say({"type": "item.completed", "item": {"id": "cmd_1", "type": "command_execution", "command": "python3 replay.py", "aggregated_output": "4 failures found", "exit_code": 1, "status": "completed"}})
     for _ in range(1000):
         if (root / "finish").exists():
             break
@@ -574,6 +588,20 @@ fn casual_busy_non_steerable_never_kills_worker_on_director_error_or_steer() {
     std::fs::write(place.root.join("finish"), []).unwrap();
     wait_for("worker finishes cleanly", || host.state(&session) == "done");
     assert!(!place.root.join("worker.killed").exists());
+
+    // Verify `dispatch_worker` NEVER emits duplicate visible User bubbles in `/log?view=casual`.
+    let casual_rows = host.get(&format!("/log?session={session}&view=casual&limit=50"))["turns"]
+        .as_array()
+        .cloned()
+        .unwrap();
+    assert!(
+        !casual_rows.iter().any(|r| {
+            r["id"]
+                .as_str()
+                .is_some_and(|id| id.starts_with("director-work-"))
+        }),
+        "internal worker briefs must NEVER appear as visible user rows in /log?view=casual: {casual_rows:?}"
+    );
 }
 
 #[test]
@@ -630,7 +658,15 @@ fn casual_busy_reply_now_and_surface_urgent_admit_user_and_emit_assistant_trace(
         .find(|r| r["id"] == "director-u-reply-1")
         .unwrap();
     assert_eq!(reply_1["role"], "assistant");
-    assert_ne!(reply_1["origin"], "system");
+    assert!(
+        reply_1.get("kind").is_none(),
+        "casual reply must be a canonical assistant Reply, not a Note: {reply_1:?}"
+    );
+    assert!(
+        reply_1.get("origin").is_none(),
+        "casual reply must not carry note/system origin: {reply_1:?}"
+    );
+    assert_eq!(reply_1["phase"], "final");
     assert_eq!(reply_1["trace_id"], trace_1);
     assert_eq!(reply_1["text"], "The printer is on the second floor.");
 
@@ -644,9 +680,27 @@ fn casual_busy_reply_now_and_surface_urgent_admit_user_and_emit_assistant_trace(
         .find(|r| r["id"] == "director-u-urgent-2")
         .unwrap();
     assert_eq!(reply_2["role"], "assistant");
-    assert_ne!(reply_2["origin"], "system");
+    assert!(reply_2.get("kind").is_none());
+    assert!(reply_2.get("origin").is_none());
+    assert_eq!(reply_2["phase"], "final");
     assert_eq!(reply_2["trace_id"], trace_2);
     assert_eq!(reply_2["text"], "Printer needs paper before printing.");
+
+    // Standard `/log` transcript view must ALSO preserve both canonical assistant rows.
+    let standard_rows = host.get(&format!("/log?session={session}&limit=20"))["turns"]
+        .as_array()
+        .cloned()
+        .unwrap();
+    assert!(standard_rows.iter().any(|r| r["id"] == "director-u-reply-1"
+        && r["role"] == "assistant"
+        && r.get("kind").is_none()));
+    assert!(
+        standard_rows
+            .iter()
+            .any(|r| r["id"] == "director-u-urgent-2"
+                && r["role"] == "assistant"
+                && r.get("kind").is_none())
+    );
 
     assert!(!place.root.join("worker.killed").exists());
     std::fs::write(place.root.join("finish"), []).unwrap();
@@ -719,6 +773,88 @@ fn casual_busy_send_returns_promptly_and_executes_director_in_order() {
             json!({"phase": "start", "msg_id": "u-slow-2"}),
             json!({"phase": "end", "msg_id": "u-slow-2"}),
         ]
+    );
+
+    std::fs::write(place.root.join("finish"), []).unwrap();
+    wait_for("worker finishes cleanly", || host.state(&session) == "done");
+}
+
+#[test]
+fn casual_busy_progress_heartbeat_emits_interim_milestone_update() {
+    let place = Place::new("casual-progress-heartbeat");
+    let codex = place.root.join("codex");
+    program(&codex, CASUAL_CODEX);
+    let host = place.start_in(
+        "",
+        &[],
+        &[
+            ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
+            ("CLARP_CASUAL_PROGRESS_INTERVAL_MS", "150"),
+        ],
+    );
+    let made = host.post("/agents", json!({"name": "Shop", "backend": "codex"}));
+    let session = made["session"].as_str().unwrap().to_string();
+    assert_eq!(
+        host.post(
+            "/agent-chat-view",
+            json!({"session": session, "chat_view": "casual"})
+        )["ok"],
+        true
+    );
+
+    let sent = host.send(&session, "HOLD-PROGRESS run replay and fix bugs", "prog-1");
+    let trace_id = sent["trace_id"].as_str().unwrap().to_string();
+    assert!(!trace_id.is_empty());
+
+    wait_for(
+        "progress heartbeat emits interim milestone while worker is still busy",
+        || {
+            let rows = host.get(&format!("/log?session={session}&view=casual&limit=20"))["turns"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            rows.iter().any(|r| {
+                r["id"]
+                    .as_str()
+                    .is_some_and(|id| id.starts_with("director-progress-"))
+            })
+        },
+    );
+
+    // Worker must still be running when the interim milestone appeared.
+    assert!(matches!(host.state(&session).as_str(), "thinking" | "tool"));
+
+    let rows = host.get(&format!("/log?session={session}&view=casual&limit=20"))["turns"]
+        .as_array()
+        .cloned()
+        .unwrap();
+    let progress_row = rows
+        .iter()
+        .find(|r| {
+            r["id"]
+                .as_str()
+                .is_some_and(|id| id.starts_with("director-progress-"))
+        })
+        .unwrap();
+    assert_eq!(progress_row["role"], "assistant");
+    assert!(progress_row.get("kind").is_none());
+    assert!(progress_row.get("origin").is_none());
+    assert_eq!(progress_row["phase"], "final");
+    assert_eq!(progress_row["trace_id"], trace_id);
+    assert_eq!(
+        progress_row["text"],
+        "Replay finished; inspecting the four checkout failures now."
+    );
+
+    let calls: Vec<Value> = std::fs::read_to_string(place.root.join("director_calls.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert!(
+        calls
+            .iter()
+            .any(|c| c["event"] == "progress_check" && c["mode"] == "progress_check")
     );
 
     std::fs::write(place.root.join("finish"), []).unwrap();
