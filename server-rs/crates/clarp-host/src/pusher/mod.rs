@@ -27,22 +27,22 @@ use clarp_kernel::notify_events::{Event, Loc, Settings};
 use clarp_kernel::presence::Presence;
 use clarp_kernel::push::{self, Asked, Told};
 use clarp_ports::clock::Clock;
-pub use clarp_push::{Counted, FAILED_CATEGORY, REPLY_CATEGORY, Rang, Read};
 use clarp_push::{BadgeWakePolicy, Reads, RingAlerts, WITHHELD_FAILURE};
+pub use clarp_push::{Counted, FAILED_CATEGORY, REPLY_CATEGORY, Rang, Read};
 use serde_json::Value;
 
 mod android_lanes;
 pub mod attention_arbiter;
 mod delivery;
-mod retry;
 mod reminders;
+mod retry;
 pub use attention_arbiter::PushHistory;
-pub(crate) use reminders::Reminder;
-use retry::Dispatch;
-use delivery::{Targets, called, deliver, live_rings};
+pub use delivery::live_rows;
 #[cfg(test)]
 use delivery::payload;
-pub use delivery::live_rows;
+use delivery::{Targets, called, deliver, live_rings};
+pub(crate) use reminders::Reminder;
+use retry::Dispatch;
 
 use crate::direct::Direct;
 use crate::fleet::{FleetHandle, Pushed};
@@ -321,7 +321,9 @@ impl Pusher {
     /// An agent calling is the one interruption its user asked for.
     pub fn rung(&self, rung: Rung) {
         self.android_ring(&rung);
-        let _ = self.tx.send(Dispatch::First(Job::Ring(Box::new(rung), None)));
+        let _ = self
+            .tx
+            .send(Dispatch::First(Job::Ring(Box::new(rung), None)));
     }
 
     /// The same, for the one who placed the ring and is told what became of its push. The
@@ -329,7 +331,9 @@ impl Pusher {
     pub fn rung_and_told(&self, rung: Rung) -> tokio::sync::oneshot::Receiver<Rang> {
         let (told, answer) = tokio::sync::oneshot::channel();
         self.android_ring(&rung);
-        let _ = self.tx.send(Dispatch::First(Job::Ring(Box::new(rung), Some(told))));
+        let _ = self
+            .tx
+            .send(Dispatch::First(Job::Ring(Box::new(rung), Some(told))));
         answer
     }
 }
@@ -418,7 +422,9 @@ impl Waiting {
                 for dispatch in apple_jobs {
                     let dispatch = match dispatch {
                         Dispatch::Due(key) => {
-                            let Some(next) = reminders::claim(&works, key) else { continue };
+                            let Some(next) = reminders::claim(&works, key) else {
+                                continue;
+                            };
                             next
                         }
                         ready => ready,
@@ -533,17 +539,24 @@ impl Waiting {
 /// revision it was asked at, and has not run out.
 fn still_waits(works: &Works, asked: &Requested, now_ms: i64) -> bool {
     let directory = works.fleet.directory();
-    directory.by_id(&asked.agent_id)
+    directory
+        .by_id(&asked.agent_id)
         .filter(|member| member.record.session == asked.session)
         .is_some_and(|member| {
-            member.agent.view().books.artifacts.of_decision(&asked.decision_id)
+            member
+                .agent
+                .view()
+                .books
+                .artifacts
+                .of_decision(&asked.decision_id)
                 .and_then(|artifact| artifact.decision.as_ref())
                 .is_some_and(|decision| {
-                    decision.needs_attention(now_ms) && waits(
-                        (&decision.status, decision.revision, decision.expires_at),
-                        asked.revision,
-                        now_ms,
-                    )
+                    decision.needs_attention(now_ms)
+                        && waits(
+                            (&decision.status, decision.revision, decision.expires_at),
+                            asked.revision,
+                            now_ms,
+                        )
                 })
         })
 }

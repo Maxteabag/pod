@@ -3,9 +3,7 @@
 use super::*;
 mod glance;
 
-pub(super) use glance::{
-    badge_chat, told_state, waits_for_an_account, working_for_badge,
-};
+pub(super) use glance::{badge_chat, told_state, waits_for_an_account, working_for_badge};
 
 impl Worker {
     /// Publishes the agent's view and tells the clients what changed since they were last told.
@@ -457,7 +455,8 @@ impl Worker {
                     clarp_kernel::notify_events::Event::Reply
                 };
                 let directory = hub.queue_directory();
-                let alert = crate::notify_settings::alerts_in(directory.as_deref(), event, &record, now);
+                let alert =
+                    crate::notify_settings::alerts_in(directory.as_deref(), event, &record, now);
                 told["event"] = json!(event.id());
                 told["alert"] = json!(alert);
                 told["message_id"] = told["source_message_id"].clone();
@@ -475,30 +474,31 @@ impl Worker {
                     && !record.is_helper()
                     && !record.is_quiet()
                     && record.active_snoozed_until(now).is_none();
-                let push = (told["push"] == true && (alert || needs_only_reply_candidate)).then(|| {
-                    if alert {
-                        alert_queued = true;
-                    }
-                    TurnDone {
-                        badge: told["badge"] == true,
-                        unread: told["unread"] == true,
-                        session: record.session.clone(),
-                        persona: record.persona.clone(),
-                        notification_id: id.clone(),
-                        preview: crate::pusher::preview_of(
-                            &record,
-                            told["preview"].as_str().unwrap_or(""),
-                        ),
-                        needs_response,
-                        event,
-                        agent_id: record.agent_id.clone(),
-                        message_id: told["message_id"].as_str().unwrap_or("").to_string(),
-                        category: crate::pusher::REPLY_CATEGORY.to_string(),
-                        body_loc,
-                        extra,
-                        ..TurnDone::default()
-                    }
-                });
+                let push =
+                    (told["push"] == true && (alert || needs_only_reply_candidate)).then(|| {
+                        if alert {
+                            alert_queued = true;
+                        }
+                        TurnDone {
+                            badge: told["badge"] == true,
+                            unread: told["unread"] == true,
+                            session: record.session.clone(),
+                            persona: record.persona.clone(),
+                            notification_id: id.clone(),
+                            preview: crate::pusher::preview_of(
+                                &record,
+                                told["preview"].as_str().unwrap_or(""),
+                            ),
+                            needs_response,
+                            event,
+                            agent_id: record.agent_id.clone(),
+                            message_id: told["message_id"].as_str().unwrap_or("").to_string(),
+                            category: crate::pusher::REPLY_CATEGORY.to_string(),
+                            body_loc,
+                            extra,
+                            ..TurnDone::default()
+                        }
+                    });
                 notices.push((told, push));
             }
         }
@@ -539,7 +539,8 @@ impl Worker {
         {
             let event = clarp_kernel::notify_events::Event::Failed;
             let directory = hub.queue_directory();
-            let alert = crate::notify_settings::alerts_in(directory.as_deref(), event, &record, now);
+            let alert =
+                crate::notify_settings::alerts_in(directory.as_deref(), event, &record, now);
             let mut told = told;
             told["alert"] = json!(alert);
             let push = if alert {
@@ -592,7 +593,12 @@ impl Worker {
                     let event = clarp_kernel::notify_events::Event::JobDone;
                     let directory = hub.queue_directory();
                     if self.jobs_alerted.insert(key)
-                        && crate::notify_settings::alerts_in(directory.as_deref(), event, &record, now)
+                        && crate::notify_settings::alerts_in(
+                            directory.as_deref(),
+                            event,
+                            &record,
+                            now,
+                        )
                     {
                         let mut push = crate::pusher::job_done(&record, &done);
                         push.order = crate::pusher::observe_order(self.setup.clock.as_ref());
@@ -633,5 +639,4 @@ impl Worker {
             }
         }
     }
-
 }
