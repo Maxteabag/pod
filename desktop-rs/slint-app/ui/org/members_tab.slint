@@ -40,6 +40,7 @@ component InviteForm inherits OrgCard {
             current-index <=> OrgConsole.invite-index;
         }
         Field {
+            input-id: "invite-groups";
             text <=> OrgBridge.invite-groups;
             enabled: OrgConsole.editable;
             // i18n: Members, enter short group identifiers separated by commas
@@ -49,6 +50,7 @@ component InviteForm inherits OrgCard {
     HorizontalLayout {
         spacing: Space.normal;
         Field {
+            input-id: "invite-rooms";
             text <=> OrgBridge.invite-rooms;
             enabled: OrgConsole.editable;
             // i18n: Members, optional list of rooms to grant with this invitation
@@ -99,6 +101,8 @@ component InvitationReceipt inherits OrgCard {
 
 component PersonCard inherits Rectangle {
     in property <MemberRow> person;
+    accessible-role: groupbox;
+    accessible-id: "directory-entry:" + root.person.id;
     border-radius: Look.r-card;
     background: Palette.raised;
     border-color: Palette.rule;
@@ -124,6 +128,7 @@ component PersonCard inherits Rectangle {
         if root.person.manageable: HorizontalLayout {
             spacing: Space.normal;
             picker := SelectBox {
+                accessible-id: "member-role:" + root.person.id;
                 // i18n: Members, accessibility label for choosing a new role
                 accessible-label: @tr("Member role");
                 model: OrgConsole.roles;
@@ -131,12 +136,14 @@ component PersonCard inherits Rectangle {
                 enabled: OrgConsole.editable;
             }
             TextButton {
+                accessible-id: "member-change:" + root.person.id;
                 // i18n: Members, button reviews a proposed role change
                 text: @tr("Change role");
                 enabled: OrgConsole.editable && picker.current-index != root.person.role-index;
                 clicked => { OrgConsole.change-role(root.person.id, picker.current-index); }
             }
             TextButton {
+                accessible-id: "member-toggle:" + root.person.id;
                 // i18n: Members, button to disable or re-enable this account
                 text: root.person.active ? @tr("Disable") : @tr("Enable");
                 danger: root.person.active;
@@ -155,6 +162,7 @@ component PersonCard inherits Rectangle {
         if root.person.revocable: HorizontalLayout {
             alignment: end;
             TextButton {
+                accessible-id: "member-revoke:" + root.person.id;
                 // i18n: Members, button invalidates a pending invitation
                 text: @tr("Revoke invite");
                 enabled: OrgConsole.editable;
@@ -180,7 +188,7 @@ export component MembersTab inherits VerticalLayout {
             width: parent.width;
             spacing: Space.room;
             padding-right: Space.normal;
-            if OrgBridge.created-invite-code == "": InviteForm {}
+            if OrgBridge.created-invite-code == "": InviteForm { accessible-role: groupbox; accessible-id: "invite-form"; }
             if OrgBridge.created-invite-code != "": InvitationReceipt {}
             HorizontalLayout {
                 spacing: Space.normal;
@@ -194,6 +202,7 @@ export component MembersTab inherits VerticalLayout {
                     edited(value) => { OrgConsole.search(); }
                 }
                 TextButton {
+                    accessible-id: "members-refresh";
                     // i18n: Members, button reloads accounts and invitations
                     text: @tr("Refresh");
                     enabled: OrgConsole.editable;

@@ -28,6 +28,7 @@ mod org_artifacts;
 mod org_budgets;
 mod org_connectors;
 mod org_hosts;
+mod org_members;
 mod org_policies;
 mod org_rooms;
 mod org_routing;
@@ -133,6 +134,7 @@ pub(super) fn start(name: &str, out: String) {
         "gallery-org-budgets" => org_budgets::stages(&mut stages, &out),
         "gallery-org-connectors" => org_connectors::stages(&mut stages, &out),
         "gallery-org-hosts" => org_hosts::stages(&mut stages, &out),
+        "gallery-org-members" => org_members::stages(&mut stages, &out),
         "gallery-org-policies" => org_policies::stages(&mut stages, &out),
         "gallery-org-rooms" => org_rooms::stages(&mut stages, &out),
         "gallery-org-routing" => org_routing::stages(&mut stages, &out),

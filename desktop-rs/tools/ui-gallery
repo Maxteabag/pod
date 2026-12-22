@@ -13,6 +13,12 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 THEMES = ["obsidian-frost-dark", "studio-light", "cyber-terminal", "hacker", "lemon-pop"]
 WALKS = {
+    "org-members": ["people-" + name for name in (
+        "01-loading", "02-empty", "03-draft", "04-search",
+        "05-no-match", "06-active", "07-disabled", "08-owner",
+        "09-unknown", "10-pending", "11-accepted", "12-expired",
+        "13-revoked", "14-return",
+    )],
     "org-policies": ["policies-" + name for name in (
         "01-unloaded", "02-email", "03-name", "04-bundle", "04-summary",
         "05-group", "06-draft", "06-standard", "07-member", "08-directory", "08-speech",

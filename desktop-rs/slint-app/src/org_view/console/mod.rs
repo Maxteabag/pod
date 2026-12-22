@@ -4,6 +4,8 @@ mod actions;
 mod compliance;
 mod inline;
 mod rows;
+#[cfg(feature = "e2e")]
+pub(crate) use rows::gallery_members;
 
 pub(super) fn directory_role(role: &str) -> String {
     rows::role(role)
