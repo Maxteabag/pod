@@ -162,7 +162,7 @@ fn voice_barge_in_arbiter_covers_all_four_actions_fast_path_and_model_inheritanc
             "/voice/barge-in-arbiter",
             Some(&json!({
                 "session": session,
-                "interrupted_clip_text": "Step one is snapshots on ai-swarm so we can roll back quickly.",
+                "interrupted_clip_text": "Step one is snapshots on the build server so we can roll back quickly.",
                 "spoken_ratio": 0.45,
                 "queued_clips": ["And step two is running the soak test."],
                 "user_utterance": utterance,
@@ -286,5 +286,5 @@ fn voice_barge_in_arbiter_enforces_full_device_scope_and_bound_privacy() {
     );
     let said: Value = serde_json::from_slice(&answered.body).unwrap_or(Value::Null);
     assert_eq!(answered.status, 403, "{said}");
-    assert_eq!(said["error"], "bound_privacy", "{said}");
+    assert_eq!(said["error"], "bound_conversation", "{said}");
 }
