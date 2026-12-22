@@ -56,6 +56,10 @@ pub(crate) fn gallery_agents(
     w.global::<OrgBridge>().set_active_tab("agents".into());
 }
 
+pub(crate) fn gallery_artifact_filter(w: &AppWindow) -> String {
+    super::agents::artifact_filter_scope(&w.global::<OrgBridge>())
+}
+
 pub(crate) fn gallery_publications(
     w: &AppWindow,
     rows: Vec<clarp_core::org_client::OrgArtifactSummary>,

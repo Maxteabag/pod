@@ -96,6 +96,20 @@ pub(super) fn sync_agent_turns_model(window: &AppWindow) {
     });
 }
 
+fn artifact_scope_label(scope: &str) -> String {
+    match scope {
+        // i18n: Shared artifacts, visibility limited to the owner
+        "private" => tr!("Private"),
+        // i18n: Shared artifacts, organization-wide visibility
+        "org" => tr!("Organization"),
+        other => match other.strip_prefix("group:") {
+            // i18n: Shared artifacts, audience of a group publication
+            Some(group) if !group.is_empty() => tr!("Group: {}", group),
+            _ => other.to_owned(),
+        },
+    }
+}
+
 pub(super) fn sync_artifacts_model(window: &AppWindow) {
     let selected_id = STATE.with(|s| {
         s.borrow()
@@ -112,7 +126,7 @@ pub(super) fn sync_artifacts_model(window: &AppWindow) {
                 artifact_id: a.artifact_id.clone().into(),
                 title: a.title.clone().into(),
                 summary: a.summary.clone().into(),
-                scope: a.scope.clone().into(),
+                scope: artifact_scope_label(&a.scope).into(),
                 content_type: a.content_type.clone().into(),
                 sha_short: short_hash(&a.sha256).into(),
                 selected: a.artifact_id == selected_id,
@@ -128,16 +142,16 @@ pub(super) fn show_artifact_detail(window: &AppWindow, detail: org_client::OrgAr
     let b = window.global::<OrgBridge>();
     b.set_selected_artifact_id(detail.summary.artifact_id.clone().into());
     b.set_selected_artifact_title(detail.summary.title.clone().into());
-    b.set_selected_artifact_meta(
-        format!(
-            "Scope: {} · {} · SHA-256: {} · {}",
-            detail.summary.scope,
-            detail.summary.content_type,
-            short_hash(&detail.summary.sha256),
-            format_ts_ms(detail.summary.created_at)
-        )
-        .into(),
-    );
+    let summary = &detail.summary;
+    let mut parts = vec![artifact_scope_label(&summary.scope), summary.content_type.clone()];
+    if !summary.sha256.trim().is_empty() {
+        parts.push(format!("SHA-256: {}", short_hash(&summary.sha256)));
+    }
+    if summary.created_at > 0 {
+        parts.push(format_ts_ms(summary.created_at));
+    }
+    parts.retain(|part| !part.trim().is_empty());
+    b.set_selected_artifact_meta(parts.join(" · ").into());
     b.set_selected_artifact_content(detail.content.clone().into());
     STATE.with(|s| s.borrow_mut().selected_artifact = Some(detail));
     sync_artifacts_model(window);
@@ -179,27 +193,36 @@ pub(super) fn run_refresh_agents(window: &AppWindow) {
     });
 }
 
+pub(super) fn artifact_filter_scope(bridge: &OrgBridge<'_>) -> String {
+    let group = bridge.get_artifacts_group_scope();
+    if !group.trim().is_empty() {
+        return group.trim().to_owned();
+    }
+    // A cleared group must not revive the previously submitted group filter.
+    match bridge.get_artifacts_scope().trim() {
+        "" => "all".to_owned(),
+        stale if stale.starts_with("group:") => "all".to_owned(),
+        scope => scope.to_owned(),
+    }
+}
+
 pub(super) fn run_refresh_artifacts(window: &AppWindow) {
     let Some((runtime, client, cfg)) = current_client(window) else {
         return;
     };
     if !cfg.has_session() {
-        set_error(window, "Sign in on the Overview & Connect tab first.");
+        // i18n: Shared artifacts, sign in before requesting the list
+        set_error(window, tr!("Sign in on the Overview tab first."));
         return;
     }
     let bridge = window.global::<OrgBridge>();
     let q = bridge.get_artifacts_query().to_string();
-    let group_scope = bridge.get_artifacts_group_scope().to_string();
-    let scope = if !group_scope.trim().is_empty() {
-        group_scope
-    } else {
-        bridge.get_artifacts_scope().to_string()
-    };
+    let scope = artifact_filter_scope(&bridge);
     set_busy(window, true);
     runtime.spawn(async move {
         let res = client
             .list_artifacts(
-                (!scope.trim().is_empty() && scope != "all").then_some(scope.trim()),
+                (scope != "all").then_some(scope.as_str()),
                 (!q.trim().is_empty()).then_some(q.trim()),
             )
             .await;
@@ -388,7 +411,8 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             source_agent: None,
         };
         if req.title.trim().is_empty() || req.content.trim().is_empty() {
-            set_error(&window, "Enter artifact title and content.");
+            // i18n: Shared artifacts, missing publication fields
+            set_error(&window, tr!("Enter a title and content."));
             return;
         }
         set_busy(&window, true);
@@ -405,7 +429,8 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                         b.set_show_publish_artifact(false);
                         set_status(
                             &window,
-                            format!("Published shared artifact {}.", created.artifact_id),
+                            // i18n: Shared artifacts, publication confirmation with identifier
+                            tr!("Published artifact {}.", created.artifact_id),
                         );
                         run_refresh_artifacts(&window);
                     }

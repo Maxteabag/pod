@@ -1,6 +1,8 @@
 //! Isolated shared artifact list, detail and unsent publication drafts.
 use super::*;
 use crate::{AppWindow, OrgBridge};
+use crate::org_view::check::{gallery_artifact_filter, item};
+use i_slint_core::items::{Clip, Flickable};
 use clarp_core::{org_client::{OrgArtifactDetail, OrgArtifactSummary}, tr};
 
 const TEAM: &str = "group:passenger-information-and-accessibility";
@@ -46,6 +48,47 @@ fn present(w: &AppWindow, selected: &str, scope: &str) {
     crate::org_view::check::gallery_publications(w, rows, detail);
 }
 
+fn caption(w: &AppWindow, scene: &str, id: &str, text: &str) {
+    let Some(card) = item(w, id) else {
+        return check(false, &format!("missing {id}"));
+    };
+    let label = errorbar::label_bounds(&card, text);
+    let viewport = chrome_layout_checks::ancestors(card)
+        .find(|a| a.downcast::<Flickable>().is_some())
+        .map(|a| row_overlap_checks::rect(&a));
+    println!("publication label {scene} {id} {text:?} {label:?} viewport {viewport:?}");
+    check(in_window(w, label)
+        && viewport.is_none_or(|v| label.is_some_and(|r| within(&r, &v))),
+        &format!("{scene} {id} full caption"));
+}
+
+fn filter_transitions(w: &AppWindow) {
+    let b = w.global::<OrgBridge>();
+    // Capture the request scope locally. Never contact an organization.
+    let scopes = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let record = scopes.clone();
+    let weak = w.as_weak();
+    b.on_refresh_artifacts(move || {
+        if let Some(w) = weak.upgrade() {
+            record.borrow_mut().push(gallery_artifact_filter(&w));
+        }
+    });
+    for preset in ["private", "org", "all"] {
+        b.set_artifacts_scope(TEAM.into());
+        b.set_artifacts_group_scope(TEAM.into());
+        check(gallery_artifact_filter(w) == TEAM, "group overrides preset");
+        crate::org_view::check::click(w, &format!("pub-{preset}"));
+        check(b.get_artifacts_group_scope().is_empty()
+            && b.get_artifacts_scope() == preset
+            && scopes.borrow().last().is_some_and(|scope| scope == preset)
+            && b.get_pub_art_scope() == TEAM, &format!("group to {preset} keeps draft audience"));
+    }
+    b.set_artifacts_scope(TEAM.into());
+    b.set_artifacts_group_scope("".into());
+    check(scopes.borrow().len() == 3 && gallery_artifact_filter(w) == "all", "cleared group has no stale scope");
+    b.set_artifacts_scope("all".into());
+}
+
 fn measure(w: &AppWindow, scene: &str) {
     let b = w.global::<OrgBridge>();
     let selected = !b.get_selected_artifact_id().is_empty();
@@ -60,9 +103,54 @@ fn measure(w: &AppWindow, scene: &str) {
     if form {
         ids.extend(["pub-title", "pub-scope", "pub-type", "pub-summary", "pub-submit"]);
     }
+    for (id, label) in [
+        ("pub-all", tr!("artifacts.all" => "All")),
+        ("pub-org", tr!("Org")),
+        ("pub-private", tr!("Private")),
+    ] {
+        caption(w, scene, id, &label);
+    }
+    if selected && !form {
+        let row = b.get_artifacts().iter().find(|a| a.selected).unwrap();
+        let row_id = format!("pub-row:{}", row.artifact_id);
+        caption(w, scene, &row_id, &row.title);
+        caption(w, scene, &row_id, &row.scope);
+        let meta = b.get_selected_artifact_meta();
+        caption(w, scene, "pub-detail", &row.title);
+        caption(w, scene, "pub-detail", &meta);
+        if scene == "missing" {
+            check(meta.as_str() == tr!("Organization"), "no empty metadata fragments");
+            caption(w, scene, "pub-detail", &tr!("No content to display."));
+        } else {
+            check(meta.contains(row.scope.as_str()) && meta.contains("ab12ab12ab12")
+                && meta.contains(row.content_type.as_str()), "publication metadata retained");
+        }
+    }
+    if form {
+        for label in [tr!("Artifact title"), tr!("Type"), tr!("Visibility"), tr!("Summary"), tr!("Content")] {
+            caption(w, scene, "pub-form", &label);
+        }
+    }
     for id in ids {
-        let bounds = crate::org_view::check::item(w, id).as_ref().map(row_overlap_checks::rect);
+        let control = item(w, id);
+        let bounds = control.as_ref().map(row_overlap_checks::rect);
         println!("publication control {scene} {id} {bounds:?} in window {}", in_window(w, bounds));
+        check(in_window(w, bounds), &format!("{scene} {id} visible"));
+        match id {
+            "pub-search" => caption(w, scene, id, &tr!("Search")),
+            "pub-toggle" if form => caption(w, scene, id, &tr!("Close Form")),
+            "pub-toggle" => caption(w, scene, id, &tr!("Publish Artifact")),
+            "pub-submit" => caption(w, scene, id, &tr!("Publish")),
+            "pub-inspect" => caption(w, scene, id, &tr!("Open in Side Panel")),
+            _ => {
+                let clip = control.and_then(|input| chrome_layout_checks::ancestors(input)
+                    .find(|a| a.downcast::<Clip>().is_some_and(|c| c.as_pin_ref().clip()))
+                    .map(|a| row_overlap_checks::rect(&a)));
+                println!("publication field {scene} {id} {bounds:?} clip {clip:?}");
+                check(bounds.zip(clip).is_some_and(|(r, v)| r.0 >= v.0 - 1.
+                    && r.0 + r.2 <= v.0 + v.2 + 1.), &format!("{scene} {id} fits field"));
+            }
+        }
     }
 }
 
@@ -132,5 +220,6 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         let b = w.global::<OrgBridge>();
         check(b.get_pub_art_scope() == TEAM && !b.get_pub_art_content().is_empty()
             && b.get_selected_artifact_id() == "route", "unsent publication retained");
+        filter_transitions(w);
     }));
 }

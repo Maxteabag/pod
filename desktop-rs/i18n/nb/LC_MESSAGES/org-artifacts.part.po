@@ -1,0 +1,72 @@
+#. Shared artifacts, search field
+msgid "Search artifacts"
+msgstr "Søk i artefakter"
+
+#. Shared artifacts, show or hide the draft without submitting it
+msgid "Close Form"
+msgstr "Lukk skjema"
+
+#. Shared artifacts, show or hide the draft without submitting it
+msgid "Publish Artifact"
+msgstr "Publiser artefakt"
+
+#. Shared artifacts, show all visible artifacts
+msgctxt "artifacts.all"
+msgid "All"
+msgstr "Alle"
+
+#. Shared artifacts, search by group, keep the group:sales example literal
+msgid "Group filter (group:sales)"
+msgstr "Gruppefilter (group:sales)"
+
+#. Shared artifacts, heading for the publication draft
+msgid "Publish Shared Artifact"
+msgstr "Publiser delt artefakt"
+
+#. Shared artifacts, accessible name of the draft title
+msgid "Artifact title"
+msgstr "Artefakttittel"
+
+#. Shared artifacts, accessible media type label
+msgid "Content type"
+msgstr "Innholdstype"
+
+#. Shared artifacts, accessible name of the audience field
+msgid "Visibility"
+msgstr "Synlighet"
+
+#. Shared artifacts, body of the draft
+msgid "Content"
+msgstr "Innhold"
+
+#. Shared artifacts, submit this draft
+msgid "Publish"
+msgstr "Publiser"
+
+#. Shared artifacts, distinguish a new library from a filtered list
+msgid "No shared artifacts yet."
+msgstr "Ingen delte artefakter ennå."
+
+#. Shared artifacts, distinguish a new library from a filtered list
+msgid "No shared artifacts match this filter."
+msgstr "Ingen delte artefakter passer til filteret."
+
+#. Shared artifacts, prompt when nothing is selected
+msgid "Select an artifact to inspect"
+msgstr "Velg et artefakt for å se innholdet"
+
+#. Shared artifacts, selected item without a text preview
+msgid "No content to display."
+msgstr "Ikke noe innhold å vise."
+
+#. Shared artifacts, show the selected item in the workspace side panel
+msgid "Open in Side Panel"
+msgstr "Åpne i sidepanelet"
+
+#. Shared artifacts, missing publication fields
+msgid "Enter a title and content."
+msgstr "Skriv inn tittel og innhold."
+
+#. Shared artifacts, publication confirmation with identifier
+msgid "Published artifact {}."
+msgstr "Publiserte artefaktet {}."

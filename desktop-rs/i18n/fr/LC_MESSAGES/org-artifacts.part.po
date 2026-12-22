@@ -1,0 +1,72 @@
+#. Shared artifacts, search field
+msgid "Search artifacts"
+msgstr "Rechercher des artefacts"
+
+#. Shared artifacts, show or hide the draft without submitting it
+msgid "Close Form"
+msgstr "Fermer le formulaire"
+
+#. Shared artifacts, show or hide the draft without submitting it
+msgid "Publish Artifact"
+msgstr "Publier un artefact"
+
+#. Shared artifacts, show all visible artifacts
+msgctxt "artifacts.all"
+msgid "All"
+msgstr "Tous"
+
+#. Shared artifacts, search by group, keep the group:sales example literal
+msgid "Group filter (group:sales)"
+msgstr "Filtre de groupe (group:sales)"
+
+#. Shared artifacts, heading for the publication draft
+msgid "Publish Shared Artifact"
+msgstr "Publier un artefact partagé"
+
+#. Shared artifacts, accessible name of the draft title
+msgid "Artifact title"
+msgstr "Titre de l’artefact"
+
+#. Shared artifacts, accessible media type label
+msgid "Content type"
+msgstr "Type de contenu"
+
+#. Shared artifacts, accessible name of the audience field
+msgid "Visibility"
+msgstr "Visibilité"
+
+#. Shared artifacts, body of the draft
+msgid "Content"
+msgstr "Contenu"
+
+#. Shared artifacts, submit this draft
+msgid "Publish"
+msgstr "Publier"
+
+#. Shared artifacts, distinguish a new library from a filtered list
+msgid "No shared artifacts yet."
+msgstr "Aucun artefact partagé pour le moment."
+
+#. Shared artifacts, distinguish a new library from a filtered list
+msgid "No shared artifacts match this filter."
+msgstr "Aucun artefact partagé ne correspond au filtre."
+
+#. Shared artifacts, prompt when nothing is selected
+msgid "Select an artifact to inspect"
+msgstr "Sélectionnez un artefact à consulter"
+
+#. Shared artifacts, selected item without a text preview
+msgid "No content to display."
+msgstr "Aucun contenu à afficher."
+
+#. Shared artifacts, show the selected item in the workspace side panel
+msgid "Open in Side Panel"
+msgstr "Ouvrir dans le panneau latéral"
+
+#. Shared artifacts, missing publication fields
+msgid "Enter a title and content."
+msgstr "Saisissez un titre et du contenu."
+
+#. Shared artifacts, publication confirmation with identifier
+msgid "Published artifact {}."
+msgstr "Artefact {} publié."
