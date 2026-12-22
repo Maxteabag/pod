@@ -9,6 +9,13 @@ use i_slint_core::item_tree::ItemRc;
 use i_slint_core::window::WindowInner;
 use slint::{ComponentHandle, Model};
 
+pub(crate) fn gallery_servers(w: &AppWindow, servers: Vec<clarp_core::org_client::OrgMcpServer>) {
+    let org = w.global::<OrgBridge>();
+    super::enterprise_gov::sync_governance_roles(w, &org.get_user_role(), &[]);
+    super::enterprise_gov::replace_servers(w, servers);
+    org.set_active_tab("mcp".into());
+}
+
 pub(crate) fn gallery_skills(w: &AppWindow, skills: Vec<clarp_core::org_client::OrgSkill>) {
     super::enterprise_gov::gallery_skills(w, skills);
 }
