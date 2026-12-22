@@ -112,10 +112,15 @@ impl Roster {
         self.agents.iter().map(|agent| self.present(agent)).collect()
     }
 
-    /// Sidebar-oriented rows that omit heavy `schedules` and `mcp_servers`
-    /// `serde_json::Value` clones unused by the chat list and triage counts.
+    /// Sidebar-oriented rows for the chat list and triage counts: excludes
+    /// janitors (which live in the Janitors surface) and omits heavy
+    /// `schedules` and `mcp_servers` `serde_json::Value` clones.
     pub fn sidebar_rows(&self) -> Vec<AgentRow> {
-        self.agents.iter().map(|agent| self.present_sidebar(agent)).collect()
+        self.agents
+            .iter()
+            .filter(|agent| !agent.janitor)
+            .map(|agent| self.present_sidebar(agent))
+            .collect()
     }
 
     /// Presents a single session's row in O(1) without cloning the whole roster.
@@ -168,6 +173,7 @@ impl Roster {
             mcp_servers: Vec::new(),
             unread: agent.unread,
             unread_count: agent.unread_count,
+            janitor: agent.janitor,
             parent_agent_id: agent.parent_agent_id.clone(),
             agent_role: agent.role.clone(),
             helper_chat: agent.helper_chat,
@@ -285,7 +291,7 @@ impl Roster {
         self.transport_available = true;
         if let Some(row) = self.index_of_session(&agent.session) {
             let old = &self.agents[row];
-            agent.unread = agent.agent_id == old.agent_id && old.unread && !agent.quiet;
+            agent.unread = agent.agent_id == old.agent_id && old.unread && !agent.quiet && !agent.janitor;
             if agent.unread {
                 agent.unread_count = old.unread_count;
             }
@@ -566,7 +572,7 @@ impl Roster {
 
     pub fn mark_unread(&mut self, session: &str) {
         let Some(row) = self.index_of_session(session) else { return };
-        if self.agents[row].unread || self.agents[row].quiet {
+        if self.agents[row].unread || self.agents[row].quiet || self.agents[row].janitor {
             return;
         }
         self.agents[row].unread = true;
@@ -582,7 +588,7 @@ impl Roster {
     pub fn set_counted_unread(&mut self, session: &str, count: i32) {
         let Some(row) = self.index_of_session(session) else { return };
         let agent = &mut self.agents[row];
-        let count = if agent.quiet || agent.muted || agent.role == "helper" {
+        let count = if agent.quiet || agent.janitor || agent.muted || agent.role == "helper" {
             0
         } else {
             count.max(0)
@@ -711,7 +717,12 @@ impl Roster {
             .map(|offset| &self.agents[(start + offset) % count])
             .filter(|agent| {
                 let wants = agent.unread || agent.latest_state == "waiting" || pending.contains(agent.session.as_str());
-                agent.session != current && !agent.archived && !agent.quiet && !agent.is_helper() && wants
+                agent.session != current
+                    && !agent.archived
+                    && !agent.quiet
+                    && !agent.janitor
+                    && !agent.is_helper()
+                    && wants
             })
             .map(|agent| agent.session.clone())
             .collect()

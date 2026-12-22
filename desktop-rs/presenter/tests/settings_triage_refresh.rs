@@ -79,6 +79,31 @@ fn triage_classifies_chats_and_counts_top_level_only() {
 }
 
 #[test]
+fn triage_excludes_janitors_from_scopes_and_counts() {
+    let pending: HashSet<String> = ["j-flag".to_owned(), "j-role".to_owned()].into();
+    let flag_janitor = AgentRow {
+        busy: true,
+        unread: true,
+        janitor: true,
+        ..agent_row("j-flag")
+    };
+    let role_janitor = AgentRow {
+        state: "waiting".into(),
+        agent_role: "janitor".into(),
+        ..agent_row("j-role")
+    };
+    let regular = AgentRow { busy: true, ..agent_row("rachel") };
+    let snoozes = HashMap::from([("j-flag".into(), "18:00".into())]);
+
+    for scope in ["all", "unread", "working", "needs-you", "done", "snoozed"] {
+        assert!(!in_scope(scope, &flag_janitor, &pending, true), "flag janitor in {scope}");
+        assert!(!in_scope(scope, &role_janitor, &pending, false), "role janitor in {scope}");
+    }
+    let rows = vec![regular, flag_janitor, role_janitor];
+    assert_eq!(counts_from(&rows, &pending, &snoozes), (1, 0, 0));
+}
+
+#[test]
 fn triage_snooze_hold_and_later_today_boundaries() {
     clarp_core::i18n::set_current("en");
     let timed = Snooze { until: 1_000, message: "old".into() };

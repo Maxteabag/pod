@@ -161,7 +161,7 @@ impl Roster {
             if agent.agent_id != old.agent_id {
                 return;
             }
-            agent.unread = old.unread && !agent.quiet;
+            agent.unread = old.unread && !agent.quiet && !agent.janitor;
             if agent.unread {
                 agent.unread_count = old.unread_count;
             }

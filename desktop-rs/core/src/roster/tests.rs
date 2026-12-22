@@ -38,6 +38,112 @@ use super::*;
         assert_eq!(full.mcp_servers.len(), 1);
     }
 
+    #[test]
+    fn sidebar_rows_excludes_janitors_while_keeping_them_accessible_in_roster() {
+        let mut roster = Roster::new();
+        let snapshot = json!({
+            "agents": [
+                {
+                    "agent_id": "a-rachel",
+                    "session": "rachel",
+                    "persona": "Rachel",
+                    "latest_state": "idle",
+                    "last_activity": 500
+                },
+                {
+                    "agent_id": "a-helper",
+                    "session": "rachel-helper",
+                    "persona": "Helper",
+                    "role": "helper",
+                    "parent_agent_id": "a-rachel",
+                    "helper_state": "running",
+                    "last_activity": 450
+                },
+                {
+                    "agent_id": "a-goal",
+                    "session": "clarp-goal-keeper",
+                    "persona": "Goal keeper",
+                    "role": "janitor",
+                    "is_janitor": true,
+                    "latest_state": "thinking",
+                    "busy": true,
+                    "last_activity": 600
+                },
+                {
+                    "agent_id": "a-legacy",
+                    "session": "legacy-janitor",
+                    "persona": "Legacy Janitor",
+                    "is_janitor": true,
+                    "latest_state": "waiting",
+                    "last_activity": 550
+                },
+                {
+                    "agent_id": "a-role-only",
+                    "session": "role-janitor",
+                    "persona": "Role Janitor",
+                    "role": "janitor",
+                    "latest_state": "waiting",
+                    "last_activity": 525
+                }
+            ]
+        });
+        roster.apply_snapshot(snapshot.as_object().unwrap());
+
+        for s in ["rachel", "clarp-goal-keeper", "legacy-janitor", "role-janitor"] {
+            roster.mark_unread(s);
+            roster.set_counted_unread(s, 3);
+        }
+
+        let sidebar = roster.sidebar_rows();
+        let sidebar_sessions: Vec<&str> = sidebar.iter().map(|r| r.session.as_str()).collect();
+        assert_eq!(sidebar_sessions, ["rachel", "rachel-helper"]);
+        assert_eq!(sidebar.iter().filter(|r| r.unread).count(), 1);
+
+        // Janitors remain in Roster so the Janitors surface can open their chat.
+        for s in ["clarp-goal-keeper", "legacy-janitor", "role-janitor"] {
+            let agent = roster.find(s).expect("janitor must remain in roster");
+            assert!(agent.janitor && agent.quiet, "{s} should be marked janitor and quiet");
+            assert!(!agent.unread && agent.unread_count == 0, "{s} must never be unread");
+            let presented = roster.present_session(s).expect("janitor must still be presentable");
+            assert!(presented.janitor && presented.is_janitor());
+        }
+
+        // Patching role to "janitor" hides an agent from the sidebar; demoting restores it.
+        roster.patch_row("rachel", json!({"role": "janitor"}).as_object().unwrap());
+        assert!(roster.find("rachel").unwrap().janitor);
+        assert!(roster.find("rachel").unwrap().quiet);
+        assert_eq!(
+            roster.sidebar_rows().iter().map(|r| r.session.as_str()).collect::<Vec<_>>(),
+            ["rachel-helper"]
+        );
+
+        roster.patch_row(
+            "rachel",
+            json!({"is_janitor": false, "role": "agent"}).as_object().unwrap(),
+        );
+        assert!(!roster.find("rachel").unwrap().janitor);
+        assert!(!roster.find("rachel").unwrap().quiet);
+        assert_eq!(
+            roster.sidebar_rows().iter().map(|r| r.session.as_str()).collect::<Vec<_>>(),
+            ["rachel", "rachel-helper"]
+        );
+
+        // Archived janitors are also excluded from archived sidebar_rows().
+        let mut archived = Roster::archived();
+        let archived_snapshot = json!({
+            "agents": [
+                {"agent_id": "a-old", "session": "old-chat", "archived_at": 100, "last_activity": 100},
+                {"agent_id": "a-old-j", "session": "old-janitor", "role": "janitor", "is_janitor": true, "archived_at": 200, "last_activity": 200}
+            ]
+        });
+        archived.apply_snapshot(archived_snapshot.as_object().unwrap());
+        assert_eq!(
+            archived.sidebar_rows().iter().map(|r| r.session.as_str()).collect::<Vec<_>>(),
+            ["old-chat"]
+        );
+        assert!(archived.find("old-janitor").is_some());
+    }
+
 fn swarm(size: i64, active: i64, tick: i64) -> Object {
     let agents: Vec<_> = (0..size).map(|n| {
         let recent = if n < active { size * (tick+1) + if tick%2 == 0 { n } else { active-n }} else {n};
