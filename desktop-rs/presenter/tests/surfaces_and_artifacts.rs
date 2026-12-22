@@ -774,7 +774,7 @@ fn intentions_and_org_presenters_format_stamps_progress_and_governance() {
     };
     let bvm = project_bundle(&bundle);
     assert_eq!(bvm.revision, "7");
-    assert_eq!(bvm.local_stt_label, "Local STT required");
+    assert_eq!(bvm.local_stt_label, "Local speech recognition required");
     assert!(bvm.summary.contains("Denied tools: shell"));
 
     let audit = project_audit_rows(vec![

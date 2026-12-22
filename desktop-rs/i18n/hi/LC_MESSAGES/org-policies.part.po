@@ -1,0 +1,214 @@
+#. Loaded policy data classification.
+msgctxt "org.policy"
+msgid "Public"
+msgstr "सार्वजनिक"
+
+#. Loaded policy data classification.
+msgctxt "org.policy"
+msgid "Internal"
+msgstr "आंतरिक"
+
+#. Confidential data must remain on this device.
+msgctxt "org.policy"
+msgid "Confidential (local)"
+msgstr "गोपनीय (स्थानीय)"
+
+#. Button saving the new group.
+msgid "Create Group"
+msgstr "समूह बनाएँ"
+
+#. Display name for the new group.
+msgid "Group name"
+msgstr "समूह का नाम"
+
+#. Organization group administration, heading for adding an existing member.
+msgid "Add Group Member"
+msgstr "समूह में सदस्य जोड़ें"
+
+#. Identifier of the member to add.
+msgid "User ID"
+msgstr "उपयोगकर्ता आईडी"
+
+#. Toggle whether the new member administers the group.
+msgid "Group administrator"
+msgstr "समूह व्यवस्थापक"
+
+#. Confirm adding the selected member.
+msgid "Add Member"
+msgstr "सदस्य जोड़ें"
+
+#. Directory instruction above the list of members.
+msgid "Select a member to fill in the user ID."
+msgstr "आईडी भरने के लिए किसी सदस्य को चुनें"
+
+#. Signed-in member identity and memberships.
+msgid "Your Profile & Groups"
+msgstr "प्रोफ़ाइल और समूह"
+
+#. Current member's identifier in the profile.
+msgid "User ID · {}"
+msgstr "उपयोगकर्ता आईडी · {}"
+
+#. Profile listing the groups the member belongs to.
+msgid "Groups · {}"
+msgstr "समूह · {}"
+
+#. Groups the member administers.
+msgid "Manages · {}"
+msgstr "प्रबंधित समूह · {}"
+
+#. Effective policies for the current member.
+msgid "Active Policies"
+msgstr "लागू नीतियाँ"
+
+#. Policy details are unavailable until a bundle has been loaded.
+msgid "No policy details loaded."
+msgstr "कोई नीति लोड नहीं हुई है।"
+
+#. Organization policy editor, heading for the rules applied to members
+msgid "Policy Rules"
+msgstr "नीति के नियम"
+
+#. Organization policy editor, description of the scope of tool, domain and data restrictions
+msgid "Set organization or group rules for blocked tools, blocked domains, and data handling."
+msgstr "संगठन या समूह के लिए प्रतिबंधित टूल, प्रतिबंधित डोमेन और डेटा प्रबंधन के नियम तय करें।"
+
+#. Organization policy editor, option to edit rules for the entire organization
+msgid "Org Policy"
+msgstr "संगठन"
+
+#. Organization policy editor, option to edit rules for one group
+msgid "Group Policy"
+msgstr "समूह"
+
+#. Active policy requires speech recognition on this device.
+msgid "Local speech recognition required"
+msgstr "स्थानीय वाक् पहचान आवश्यक"
+
+#. Active policy permits speech recognition elsewhere.
+msgid "Local speech recognition optional"
+msgstr "स्थानीय वाक् पहचान वैकल्पिक"
+
+#. Comma-separated list of tools excluded by the policy.
+msgid "Denied tools (comma-separated)"
+msgstr "प्रतिबंधित टूल (कॉमा से अलग करें)"
+
+#. Comma-separated list of domains excluded by the policy.
+msgid "Denied domains (comma-separated)"
+msgstr "प्रतिबंधित डोमेन (कॉमा से अलग करें)"
+
+#. Optional rule identifier, paired with the rule text.
+msgid "Rule ID (optional)"
+msgstr "नियम आईडी (वैकल्पिक)"
+
+#. Text of the optional rule.
+msgid "Mandatory rule text (optional)"
+msgstr "अनिवार्य नियम का पाठ (वैकल्पिक)"
+
+#. Organization policy, how to enforce the rule.
+msgctxt "org.policy"
+msgid "Deny"
+msgstr "अस्वीकार करें"
+
+#. Organization policy, how to enforce the rule.
+msgctxt "org.policy"
+msgid "Require approval"
+msgstr "अनुमोदन आवश्यक"
+
+#. Organization policy, how to enforce the rule.
+msgctxt "org.policy"
+msgid "Instruction"
+msgstr "निर्देश"
+
+#. Organization policy editor, button applying rules at the selected scope
+msgid "Save Policy"
+msgstr "नीति सहेजें"
+
+#. Organization skills, heading for reusable instructions available to members
+msgid "Shared Skills"
+msgstr "साझा कौशल"
+
+#. Organization skills, help describing who can use a published skill
+msgid "Publish reusable skills for your organization or group."
+msgstr "अपने संगठन या समूह के लिए दोबारा इस्तेमाल किए जा सकने वाले कौशल प्रकाशित करें।"
+
+#. Name to use for a shared skill.
+msgid "Skill name"
+msgstr "कौशल का नाम"
+
+#. The skill scope field uses literal scope identifiers.
+msgid "Scope (org or group:slug)"
+msgstr "दायरा (org या group:slug)"
+
+#. Scope identifier for the shared skill.
+msgid "Scope"
+msgstr "दायरा"
+
+#. Organization skills, button that shares a skill with the chosen audience
+msgid "Publish Skill"
+msgstr "कौशल प्रकाशित करें"
+
+#. New group form, missing name or slug.
+msgid "Enter a group slug and a group name."
+msgstr "समूह का स्लग और नाम दर्ज करें।"
+
+#. Confirmation after creating a group.
+msgid "Created group {}."
+msgstr "समूह {} बनाया गया।"
+
+#. Group membership form, missing group or member.
+msgid "Enter a group slug and a user ID."
+msgstr "समूह का स्लग और उपयोगकर्ता आईडी दर्ज करें।"
+
+#. New group membership confirmation.
+msgid "Added member to group {}."
+msgstr "सदस्य को समूह {} में जोड़ा गया।"
+
+#. A group policy needs a group identifier.
+msgid "Enter the group slug for this policy."
+msgstr "इस नीति के लिए समूह का स्लग दर्ज करें।"
+
+#. Confirmation with the saved revision number.
+msgid "Policy saved (revision {})."
+msgstr "नीति सहेजी गई (संशोधन {})।"
+
+#. Skill form, missing required fields.
+msgid "Enter the skill name, version, and content."
+msgstr "कौशल का नाम, संस्करण और सामग्री दर्ज करें।"
+
+#. Published skill name and version, followed by its short hash.
+msgid "Published {} ({})"
+msgstr "प्रकाशित कौशल · {} ({})"
+
+#. Reloading policies found no changes.
+msgid "Policies are up to date."
+msgstr "नीतियाँ अद्यतित हैं।"
+
+#. Confirmation after loading the current policy bundle.
+msgid "Loaded policy revision {}."
+msgstr "नीति का संशोधन {} लोड हुआ।"
+
+#. Policy summary, empty list of blocked tools or domains.
+msgctxt "org.policy"
+msgid "None"
+msgstr "कोई नहीं"
+
+#. Active policy counts, organization rules followed by group rules.
+msgid "Organization rules · {0}   Group rules · {1}"
+msgstr "संगठन के नियम · {0}   समूह के नियम · {1}"
+
+#. Active policy counts, shared skills followed by MCP servers.
+msgid "Skills · {0}   MCP servers · {1}"
+msgstr "कौशल · {0}   MCP सर्वर · {1}"
+
+#. Active policy summary, tools denied by the organization.
+msgid "Denied tools: {}"
+msgstr "प्रतिबंधित टूल · {}"
+
+#. Active policy summary, domain names denied by the organization.
+msgid "Denied domains: {}"
+msgstr "प्रतिबंधित डोमेन · {}"
+
+#. Published skill name and version when no hash was returned.
+msgid "Published {}"
+msgstr "प्रकाशित कौशल · {}"
