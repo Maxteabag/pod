@@ -8,7 +8,7 @@ use super::{
     DashboardTone, NativeActionItem, NativeArtifact, NativeChartPoint, NativeDashboardAction,
     NativeDashboardBlock, NativeDashboardHeader, NativeDashboardSection, NativeDashboardSpec,
     NativeGroup, NativeListItem, NativeMetric, NativePill, NativeProgress, opt_string,
-    scalar_string,
+    parse_badge_count, scalar_string,
 };
 
 fn parse_action(value: &Value) -> Option<NativeDashboardAction> {
@@ -88,16 +88,12 @@ fn parse_hero_action(value: &Value, default_style: &str) -> Option<NativeActionI
 }
 
 fn header(obj: &Object) -> NativeDashboardHeader {
-    let badge_count = obj
-        .get("badge_count")
-        .and_then(Value::as_u64)
-        .and_then(|n| u32::try_from(n).ok());
     NativeDashboardHeader {
         title: json::string(obj, "title"),
         subtitle: json::string(obj, "subtitle"),
         badge: json::string(obj, "badge"),
         badge_tone: DashboardTone::parse(&json::string(obj, "badge_tone")),
-        badge_count,
+        badge_count: parse_badge_count(obj),
     }
 }
 

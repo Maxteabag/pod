@@ -84,6 +84,7 @@ pub struct DashboardSummary {
     pub updated_at: i64,
     pub has_command: bool,
     pub has_action_command: bool,
+    pub badge_count: Option<u32>,
 }
 
 /// `GET /dashboards` response.
@@ -339,6 +340,12 @@ pub struct DashboardDetail {
     pub action_command: Option<String>,
 }
 
+impl DashboardDetail {
+    pub fn badge_count(&self) -> Option<u32> {
+        self.spec.as_ref().and_then(|s| s.header.as_ref()).and_then(|h| h.badge_count).or(self.summary.badge_count)
+    }
+}
+
 /// Response returned by `POST /dashboards/{id}/action`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct DashboardActionResult {
@@ -368,6 +375,11 @@ pub(super) fn scalar_string(value: Option<&Value>) -> String {
     }
 }
 
+pub(super) fn parse_badge_count(obj: &Object) -> Option<u32> {
+    let count = |v: &Value| v.as_u64().and_then(|n| u32::try_from(n).ok()).or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()));
+    obj.get("badge_count").and_then(count).or_else(|| obj.get("badge").and_then(count))
+}
+
 fn parse_summary_obj(obj: &Object) -> Option<DashboardSummary> {
     let id = json::string(obj, "id");
     if id.is_empty() {
@@ -383,13 +395,11 @@ fn parse_summary_obj(obj: &Object) -> Option<DashboardSummary> {
         icon,
         kind,
         order: obj.get("order").and_then(Value::as_i64).unwrap_or(1000),
-        refresh_interval_sec: obj
-            .get("refresh_interval_sec")
-            .and_then(Value::as_u64)
-            .unwrap_or(0),
+        refresh_interval_sec: obj.get("refresh_interval_sec").and_then(Value::as_u64).unwrap_or(0),
         updated_at: json::integer(obj, "updated_at"),
         has_command: json::truthy(obj.get("has_command")),
         has_action_command: json::truthy(obj.get("has_action_command")),
+        badge_count: parse_badge_count(obj),
     })
 }
 

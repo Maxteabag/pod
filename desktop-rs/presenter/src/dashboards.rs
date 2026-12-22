@@ -122,6 +122,36 @@ impl DashBlockVm {
     }
 }
 
+/// Maps a Host dashboard's SF Symbol `icon` name to a desktop `RailIcon` key.
+pub fn rail_icon_key(sf_symbol: &str) -> &'static str {
+    let s = sf_symbol.trim().to_ascii_lowercase();
+    match s.as_str() {
+        "waveform.path.ecg"
+        | "waveform.path.ecg.rectangle"
+        | "waveform"
+        | "heart.text.square"
+        | "pulse"
+        | "activity" => "pulse",
+        "bolt" | "bolt.fill" | "bolt.circle" | "bolt.circle.fill" | "zap" => "summon",
+        "heart" | "heart.fill" | "heart.circle" => "heart",
+        "star" | "star.fill" | "star.circle" => "star",
+        "sparkles" | "wand.and.stars" => "janitors",
+        "terminal" | "terminal.fill" | "apple.terminal" => "terminal",
+        "clock" | "clock.fill" | "timer" | "stopwatch" | "hourglass" => "working",
+        "folder" | "folder.fill" | "tray" | "archivebox" => "archive",
+        "doc" | "doc.text" | "doc.text.fill" | "newspaper" | "newspaper.fill" | "book" => {
+            "document"
+        }
+        "bell" | "bell.fill" | "exclamationmark.triangle" | "shield" | "shield.fill" => "warning",
+        "person.2" | "person.2.fill" | "person.3" | "building.2" => "organization",
+        "bubble.left" | "bubble.left.fill" | "message" | "message.fill" => "chats",
+        "mic" | "mic.fill" | "waveform.and.mic" => "recordings",
+        "phone" | "phone.fill" => "calls",
+        "diamond" | "diamond.fill" | "target" | "flag" | "flag.fill" => "goals",
+        _ => "dashboards",
+    }
+}
+
 pub fn format_refresh_label(secs: u64) -> String {
     if secs < 5 {
         String::new()
@@ -620,5 +650,17 @@ mod tests {
         assert!(injected.contains("/dashboard/tok1"));
         assert!(injected.contains("X-Pod-Dashboard-Token"));
         assert!(injected.find("<script>").unwrap() > injected.find("<HEAD>").unwrap());
+    }
+
+    #[test]
+    fn rail_icon_key_maps_sf_symbols_with_dashboard_fallback() {
+        assert_eq!(rail_icon_key("waveform.path.ecg"), "pulse");
+        assert_eq!(rail_icon_key("  Waveform.Path.ECG  "), "pulse");
+        assert_eq!(rail_icon_key("bolt.fill"), "summon");
+        assert_eq!(rail_icon_key("terminal"), "terminal");
+        assert_eq!(rail_icon_key("doc.text"), "document");
+        assert_eq!(rail_icon_key("rectangle.grid.2x2"), "dashboards");
+        assert_eq!(rail_icon_key(""), "dashboards");
+        assert_eq!(rail_icon_key("unknown.symbol"), "dashboards");
     }
 }

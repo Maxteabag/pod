@@ -18,6 +18,7 @@ use crate::{Change, Engine};
 #[derive(Default)]
 pub(crate) struct Dashboards {
     list: DashboardList,
+    badge_counts: HashMap<String, u32>,
     selected_id: String,
     active: Option<DashboardDetail>,
     drill_stacks: HashMap<String, Vec<DashboardDrillFrame>>,
@@ -37,6 +38,7 @@ pub(crate) struct Dashboards {
 impl Dashboards {
     fn reset_for_host(&mut self, host: &str) {
         self.list = DashboardList::default();
+        self.badge_counts.clear();
         self.selected_id.clear();
         self.active = None;
         self.drill_stacks.clear();
@@ -58,6 +60,10 @@ impl Engine {
 
     pub fn dashboards(&self) -> &[DashboardSummary] {
         &self.dashboards.list.dashboards
+    }
+
+    pub fn dashboard_badge_count(&self, id: &str) -> u32 {
+        self.dashboards.badge_counts.get(id).copied().unwrap_or(0)
     }
 
     pub fn dashboards_dir(&self) -> &str {
@@ -309,6 +315,18 @@ impl Engine {
                 return true;
             }
             let list = dashboards::parse_list(object);
+            self.dashboards
+                .badge_counts
+                .retain(|id, _| list.dashboards.iter().any(|d| d.id == *id));
+            for dash in &list.dashboards {
+                if let Some(count) = dash.badge_count {
+                    if count > 0 {
+                        self.dashboards.badge_counts.insert(dash.id.clone(), count);
+                    } else {
+                        self.dashboards.badge_counts.remove(&dash.id);
+                    }
+                }
+            }
             let selected = self.dashboards.selected_id.clone();
             let still_exists = !selected.is_empty()
                 && list.dashboards.iter().any(|d| d.id == selected);
@@ -328,8 +346,9 @@ impl Engine {
                         self.dashboards.detail_loading = false;
                     }
                 }
-            } else if self.dashboards.active.as_ref().map(|d| d.summary.id.as_str())
-                != Some(selected.as_str())
+            } else if !self.dashboards.detail_loading
+                && self.dashboards.active.as_ref().map(|d| d.summary.id.as_str())
+                    != Some(selected.as_str())
             {
                 self.select_dashboard(&selected);
             }
@@ -342,7 +361,13 @@ impl Engine {
             {
                 return true;
             }
-            self.dashboards.active = dashboards::parse_detail(object);
+            let parsed = dashboards::parse_detail(object);
+            if let Some(count) = parsed.as_ref().and_then(DashboardDetail::badge_count).filter(|&n| n > 0) {
+                self.dashboards.badge_counts.insert(id.to_owned(), count);
+            } else {
+                self.dashboards.badge_counts.remove(id);
+            }
+            self.dashboards.active = parsed;
             self.dashboards.detail_loading = false;
             self.dashboards.reload_nonce += 1;
             self.dashboards.error.clear();
@@ -543,7 +568,7 @@ mod tests {
             "title": "Fleet Health",
             "kind": "native",
             "spec": {
-                "header": {"title": "Fleet Health", "badge": "OK", "badge_tone": "good"},
+                "header": {"title": "Fleet Health", "badge": "OK", "badge_tone": "good", "badge_count": 3},
                 "sections": [{"title": "Metrics", "blocks": [{"type": "metrics", "items": [{"label": "CPU", "value": "12%"}]}]}]
             }
         });
@@ -552,6 +577,7 @@ mod tests {
             detail_reply.as_object().unwrap()
         ));
         assert!(!engine.dashboard_detail_loading());
+        assert_eq!(engine.dashboard_badge_count("fleet-health"), 3);
         assert_eq!(
             engine.active_dashboard().map(|d| d.summary.title.as_str()),
             Some("Fleet Health")

@@ -26,6 +26,8 @@ thread_local! {
     static ACTIONS: RefCell<Vec<NativeDashboardAction>> = const { RefCell::new(Vec::new()) };
     /// Inline delete confirmation state for the currently selected dashboard.
     static CONFIRM_DELETE: Cell<bool> = const { Cell::new(false) };
+    /// True when opened directly via a pinned standalone Activity Bar item.
+    static STANDALONE_MODE: Cell<bool> = const { Cell::new(false) };
     /// Active auto-refresh timer (when `refresh_interval_sec >= 5`).
     static AUTO_REFRESH: RefCell<Option<(String, u64, slint::Timer)>> = const { RefCell::new(None) };
 }
@@ -246,7 +248,9 @@ pub fn clear_if_hidden(window: &AppWindow) {
     }
     AUTO_REFRESH.with(|t| t.borrow_mut().take());
     CONFIRM_DELETE.with(|c| c.set(false));
+    STANDALONE_MODE.with(|s| s.set(false));
     let bridge = window.global::<DashboardsBridge>();
+    bridge.set_standalone_mode(false);
     model_sync::clear_model_rc(&bridge.get_dashboards(), |m| bridge.set_dashboards(m));
     model_sync::clear_model_rc(&bridge.get_blocks(), |m| bridge.set_blocks(m));
 }
@@ -280,6 +284,7 @@ pub fn show(app: &App, window: &AppWindow) {
     });
 
     bridge.set_selected_id(vm.selected_id.into());
+    bridge.set_standalone_mode(STANDALONE_MODE.with(Cell::get));
     bridge.set_loading(vm.loading);
     bridge.set_detail_loading(vm.detail_loading);
     bridge.set_action_running(vm.action_running);
@@ -329,6 +334,7 @@ pub fn refresh(app: &App, window: &AppWindow, changes: &[Change]) {
 
 pub fn open(app: &App, window: &AppWindow) {
     CONFIRM_DELETE.with(|c| c.set(false));
+    STANDALONE_MODE.with(|s| s.set(false));
     window.set_surface("dashboards".into());
     crate::updates_view::clear_if_hidden(window);
     crate::artifacts_library_view::clear_if_hidden(window);
@@ -338,6 +344,29 @@ pub fn open(app: &App, window: &AppWindow) {
     show(app, window);
     crate::motion::sync(app, window);
     window.invoke_focus_dashboards();
+}
+
+/// Opens a specific Host dashboard directly inline in standalone mode (without
+/// showing the Dashboards library picker sidebar).
+pub fn open_standalone(app: &Rc<App>, window: &AppWindow, id: &str) {
+    CONFIRM_DELETE.with(|c| c.set(false));
+    STANDALONE_MODE.with(|s| s.set(true));
+    window.set_surface("dashboards".into());
+    crate::updates_view::clear_if_hidden(window);
+    crate::artifacts_library_view::clear_if_hidden(window);
+    crate::intentions_view::clear_if_hidden(window);
+    crate::org_view::clear_if_hidden(window);
+    {
+        let mut engine = app.engine.borrow_mut();
+        engine.select_dashboard(id);
+        if engine.dashboards().is_empty() && !engine.dashboards_loading() {
+            engine.load_dashboards();
+        }
+    }
+    show(app, window);
+    crate::motion::sync(app, window);
+    window.invoke_focus_dashboards();
+    pump_now(app);
 }
 
 /// Loopback HTML server for interactive HTML dashboards with the `window.clarpDashboard`
