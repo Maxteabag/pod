@@ -38,7 +38,7 @@ WALKS = {
         "01-loading", "02-empty", "03-no-usage", "04-unselected",
         "05-group", "06-zero", "07-draft", "08-readonly",
         "09-actions", "10-limits", "11-usage", "12-ungrouped",
-        "13-custom", "14-return",
+        "13-custom", "14-return", "15-combined", "16-second",
     )],
     "org-connectors": ["links-" + name for name in (
         "01-working", "02-empty", "03-request", "04-browser",

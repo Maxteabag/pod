@@ -85,6 +85,7 @@ component BudgetEditor inherits OrgCard {
 
 component BudgetRow inherits VerticalLayout {
     in property <CapRow> cap;
+    in property <bool> last;
     callback edit(int);
     spacing: Space.tight;
     ConsoleText { text: root.cap.target; font-weight: 600; }
@@ -113,22 +114,20 @@ component BudgetRow inherits VerticalLayout {
             clicked => { root.edit(root.cap.index); }
         }
     }
-    Rectangle { height: Grid.pixel; background: Palette.rule; }
+    if !root.last: Rectangle { height: Grid.pixel; background: Palette.rule; }
 }
 
 component ServiceRow inherits VerticalLayout {
     in property <UsageRow> entry;
+    in property <bool> last;
     spacing: Space.tight;
-    HorizontalLayout {
-        cross-axis-alignment: center;
-        spacing: Space.normal;
-        ConsoleText { text: root.entry.user; font-weight: 600; horizontal-stretch: 1; }
-        Badge { horizontal-stretch: 0; label: root.entry.service; tone: "accent"; }
-    }
+    // Service names can be arbitrary provider IDs. Both lines need room to wrap.
+    ConsoleText { text: root.entry.service; color: Palette.accent; font-weight: 600; }
+    ConsoleText { text: root.entry.user; font-weight: 600; }
     ConsoleText { text: root.entry.group; color: Palette.muted; }
     ConsoleText { text: root.entry.units; }
     ConsoleText { text: root.entry.cost; font-weight: 600; }
-    Rectangle { height: Grid.pixel; background: Palette.rule; }
+    if !root.last: Rectangle { height: Grid.pixel; background: Palette.rule; }
 }
 
 export component BudgetsTab inherits VerticalLayout {
@@ -160,7 +159,8 @@ export component BudgetsTab inherits VerticalLayout {
                     // i18n: Usage and budgets, no caps have been configured
                     text: @tr("No budgets set");
                 }
-                for item in OrgConsole.caps: BudgetRow {
+                for item[idx] in OrgConsole.caps: BudgetRow {
+                    last: idx + 1 == OrgConsole.caps.length;
                     cap: item;
                     edit(index) => {
                         OrgConsole.choose-target(index);
@@ -173,12 +173,18 @@ export component BudgetsTab inherits VerticalLayout {
                 accessible-role: groupbox;
                 // i18n: Usage and budgets, breakdown by service over the rolling 30-day window
                 title: @tr("Usage over 30 days");
-                subtitle: OrgConsole.total;
+                // A single row already shows the entire cost.
+                subtitle: OrgConsole.usage.length == 1 ? "" : OrgConsole.total;
                 if OrgConsole.usage.length == 0 && !OrgConsole.loading && OrgConsole.error == "": ConsoleText {
                     // i18n: Usage and budgets, no metered services used in this period
                     text: @tr("No usage recorded");
                 }
-                for item in OrgConsole.usage: ServiceRow { entry: item; }
+                for item[idx] in OrgConsole.usage: ServiceRow {
+                    accessible-role: groupbox;
+                    accessible-id: "budget-service:" + idx;
+                    entry: item;
+                    last: idx + 1 == OrgConsole.usage.length;
+                }
             }
         }
     }

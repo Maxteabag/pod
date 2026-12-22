@@ -14,7 +14,7 @@ fn ready(w: &AppWindow) -> bool {
         && w.global::<OrgConsole>().get_allowed()
 }
 
-fn populate(w: &AppWindow, service: &str) {
+fn populate(w: &AppWindow, service: &str, combined: bool) {
     let member = Member {
         person: Person {
             id: MEMBER.into(),
@@ -54,7 +54,20 @@ fn populate(w: &AppWindow, service: &str) {
         usd: 12_345.123456,
         nok: 125_431.75,
     };
-    gallery_spending(w, vec![member], budgets, vec![usage]);
+    let mut entries = vec![usage];
+    if combined {
+        entries.push(Usage {
+            user_id: MEMBER.into(),
+            group: None,
+            service: "tts".into(),
+            input: 800,
+            output: 120,
+            cached: 0,
+            usd: 3.25,
+            nok: 32.50,
+        });
+    }
+    gallery_spending(w, vec![member], budgets, entries);
 }
 
 fn choose(w: &AppWindow, row: usize) {
@@ -89,17 +102,22 @@ fn measure(w: &AppWindow, scene: &str) {
                 .find(|it| it.downcast::<Clip>().is_some_and(|c| c.as_pin_ref().clip()))
                 .map(|it| row_overlap_checks::rect(&it));
             println!("budget input {scene} {bounds:?} clip {clip:?}");
-        }
-        if id == "budget-usage" {
-            for entry in c.get_usage().iter() {
-                for (part, text) in [
-                    ("user", &entry.user), ("service", &entry.service), ("group", &entry.group),
-                    ("units", &entry.units), ("cost", &entry.cost),
-                ] {
-                    let label = errorbar::label_bounds(&node, text.as_str());
-                    println!("budget usage {scene} {part} {text:?} {label:?}");
-                }
+            if matches!(scene, "group" | "zero" | "draft" | "readonly") {
+                check(in_window(w, Some(bounds))
+                    && viewport.is_some_and(|r| within(&bounds, &r))
+                    && clip.is_some_and(|r| bounds.0 >= r.0 - 1.
+                        && bounds.0 + bounds.2 <= r.0 + r.2 + 1.),
+                    &format!("{scene} complete budget amount"));
             }
+        }
+        let visible = |r: Option<Rect>| {
+            in_window(w, r) && r.zip(viewport).is_some_and(|(a, v)| within(&a, &v))
+        };
+        if id == "budget-save" && matches!(scene, "group" | "zero" | "draft" | "readonly" | "actions") {
+            check(visible(Some(bounds)), &format!("{scene} save visible"));
+        }
+        if id == "budget-usage" && c.get_usage().row_count() == 1 {
+            measure_service(w, scene, 0);
         }
         if id == "budget-limits" {
             for (i, cap) in c.get_caps().iter().enumerate() {
@@ -108,10 +126,49 @@ fn measure(w: &AppWindow, scene: &str) {
                 // i18n: Usage and budgets, load this limit in the editor above
                 let caption = edit.as_ref().and_then(|button| errorbar::label_bounds(button, &tr!("Edit")));
                 println!("budget edit {scene} {i} {action:?} caption {caption:?} viewport {viewport:?}");
+                if scene == "limits" {
+                    check(visible(action) && caption.zip(action).is_some_and(|(r, a)| within(&r, &a)),
+                        &format!("{i} budget edit visible"));
+                }
                 for (part, text) in [("target", &cap.target), ("spend", &cap.spend)] {
                     let label = errorbar::label_bounds(&node, text.as_str());
                     println!("budget cap {scene} {i} {part} {text:?} {label:?}");
+                    if scene == "limits" {
+                        check(visible(label), &format!("{i} {part} limit text visible"));
+                    }
                 }
+            }
+        }
+    }
+}
+
+// A single service costs the same as the total. Measure within the row
+// so the card heading cannot satisfy a missing or clipped cost assertion.
+fn measure_service(w: &AppWindow, scene: &str, index: usize) {
+    let rows = w.global::<OrgConsole>().get_usage();
+    let Some(entry) = rows.row_data(index) else {
+        return check(false, "missing usage example");
+    };
+    let Some(row) = item(w, &format!("budget-service:{index}")) else {
+        return check(false, "missing service row");
+    };
+    let viewport = chrome_layout_checks::ancestors(row.clone())
+        .find(|it| it.downcast::<Flickable>().is_some())
+        .map(|it| row_overlap_checks::rect(&it));
+    let column = row_overlap_checks::rect(&row);
+    let mut bottom = column.1;
+    for (part, text) in [
+        ("service", &entry.service), ("user", &entry.user), ("group", &entry.group),
+        ("units", &entry.units), ("cost", &entry.cost),
+    ] {
+        let label = errorbar::label_bounds(&row, text.as_str());
+        println!("budget usage {scene} {part} {text:?} {label:?}");
+        if matches!(scene, "usage" | "ungrouped" | "custom" | "combined" | "second") {
+            check(in_window(w, label) && label.zip(viewport).is_some_and(|(r, v)| {
+                within(&r, &v) && r.1 >= bottom - 1. && r.2 >= column.2 - 1.
+            }), &format!("{scene} {part} full usage line"));
+            if let Some(r) = label {
+                bottom = r.1 + r.3;
             }
         }
     }
@@ -161,7 +218,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push(reveal("budget-usage"));
     stages.push(feeds::capture(out, "spend-03-no-usage", ready, |w| {
         measure(w, "no-usage");
-        populate(w, "llm");
+        populate(w, "llm", false);
     }));
     stages.push(reveal("budget-editor"));
     stages.push(feeds::capture(out, "spend-04-unselected", ready, |w| {
@@ -204,12 +261,12 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push(reveal("budget-usage"));
     stages.push(feeds::capture(out, "spend-11-usage", ready, |w| {
         measure(w, "usage");
-        populate(w, "tts");
+        populate(w, "tts", false);
     }));
     stages.push(reveal("budget-usage"));
     stages.push(feeds::capture(out, "spend-12-ungrouped", ready, |w| {
         measure(w, "ungrouped");
-        populate(w, "regional-passenger-information-and-accessibility-translation-service");
+        populate(w, "regional-passenger-information-and-accessibility-translation-service", false);
     }));
     stages.push(reveal("budget-usage"));
     stages.push(feeds::capture(out, "spend-13-custom", ready, |w| {
@@ -219,5 +276,25 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push(feeds::capture(out, "spend-14-return", ready, |w| {
         measure(w, "return");
         check(w.global::<OrgConsole>().get_caps().row_count() == 2, "two local caps retained");
+        populate(w, "llm", true);
+    }));
+    stages.push(reveal("budget-usage"));
+    stages.push(feeds::capture(out, "spend-15-combined", ready, |w| {
+        let c = w.global::<OrgConsole>();
+        let total = c.get_total();
+        let card = item(w, "budget-usage");
+        let label = card.as_ref().and_then(|node| errorbar::label_bounds(node, total.as_str()));
+        let viewport = card.and_then(|node| chrome_layout_checks::ancestors(node)
+            .find(|it| it.downcast::<Flickable>().is_some())
+            .map(|it| row_overlap_checks::rect(&it)));
+        check(c.get_usage().row_count() == 2
+            && c.get_usage().iter().all(|entry| entry.cost != total)
+            && in_window(w, label) && label.zip(viewport).is_some_and(|(r, v)| within(&r, &v)),
+            "combined usage total visible");
+        measure_service(w, "combined", 0);
+    }));
+    stages.push(reveal("budget-service:1"));
+    stages.push(feeds::capture(out, "spend-16-second", ready, |w| {
+        measure_service(w, "second", 1);
     }));
 }
