@@ -181,6 +181,20 @@ fn settings_validation_enforces_contracts() {
     assert_eq!(full["available_providers"][0]["available"], true);
     assert_eq!(full["available_providers"][1]["available"], true);
     assert_eq!(full["available_providers"][2]["available"], false);
+    assert_eq!(Provider::Anthropic.default_model(), "claude-haiku-4-5");
+    let models = full["recommended_models"].as_array().unwrap();
+    assert!(models.iter().any(|m| {
+        m["provider"] == "anthropic"
+            && m["id"] == "claude-haiku-4-5"
+            && m["label"] == "Claude Haiku 4.5"
+            && m["recommended"] == true
+    }));
+    assert!(models.iter().any(|m| {
+        m["provider"] == "anthropic"
+            && m["id"] == "claude-opus-5-6"
+            && m["label"] == "Claude Opus 5.6"
+            && m["recommended"] == false
+    }));
 }
 
 #[test]
