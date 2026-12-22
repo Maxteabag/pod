@@ -521,8 +521,16 @@ impl Book {
                     .is_none_or(|kept| kept.agent_id != id)
             });
         }
+        let tuning_only = asked
+            .iter()
+            .any(|(key, value)| matches!(key.as_str(), "model" | "effort") && !value.is_null())
+            && asked
+                .iter()
+                .all(|(key, value)| matches!(key.as_str(), "model" | "effort") || value.is_null());
         if let Some(kept) = self.moved(&id, now_ms) {
-            kept.enabled = false;
+            if !tuning_only {
+                kept.enabled = false;
+            }
             kept.template_id = template_id;
             kept.scope = scope;
             kept.execution = run;
@@ -601,7 +609,11 @@ impl Book {
                 if scheduled || other.template_id == "scheduled-prompt" {
                     continue;
                 }
-                let theirs = effects(&other.template_id)?;
+                // Retired templates removed from the catalogue cannot run or conflict with
+                // active janitors, so skip them instead of blocking enable on other jobs.
+                let Ok(theirs) = effects(&other.template_id) else {
+                    continue;
+                };
                 let same_work = own.iter().any(|effect| theirs.contains(effect));
                 if same_work && overlap(&config.scope, &other.scope) {
                     let why = "Another enabled Janitor already maintains this job in this scope";
