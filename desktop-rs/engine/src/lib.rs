@@ -51,6 +51,8 @@ mod recordings;
 pub use recordings::Recordings;
 pub mod module_catalogue;
 pub use clarp_net::modules;
+pub mod pulse_lab;
+pub use clarp_net::pulse_lab as pulse_lab_api;
 pub mod lifecycle;
 pub mod live;
 mod loaded_skills;
@@ -198,6 +200,7 @@ pub enum Change {
     /// Tracked intentions, projected activity, filters, or mutation status changed.
     Intentions,
     Modules,
+    PulseLab,
     /// Custom Host dashboards, active spec/HTML payload, or action status changed.
     Dashboards,
     /// The profile's plan, heartbeat, prompts, loading or error.
@@ -577,6 +580,7 @@ pub struct Engine {
     intentions: intentions::Intentions,
     recordings: Recordings,
     module_catalogue: module_catalogue::Modules,
+    pulse_lab: pulse_lab::PulseLab,
     dashboards: dashboards::Dashboards,
     profile: profile::Profile,
     publications: publications::Publications,
@@ -812,6 +816,7 @@ impl Engine {
             intentions: Default::default(),
             recordings: Default::default(),
             module_catalogue: Default::default(),
+            pulse_lab: Default::default(),
             dashboards: Default::default(),
             profile: Default::default(),
             publications: Default::default(),

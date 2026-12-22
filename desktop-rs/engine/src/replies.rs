@@ -38,6 +38,7 @@ impl Engine {
         self.server_contract = object.get("contract").and_then(|c| c.get("host").unwrap_or(c).as_u64()).and_then(|n| u32::try_from(n).ok());
         self.server_info_release = json::string(object, "version");
         self.note_module_capability(object);
+        self.note_pulse_lab_capability(object);
         self.host_modules = clarp_core::modules::HostModuleManifest::from_server_info(object);
         self.reconcile_features();
         self.changes.push(Change::ServerInfo);

@@ -644,7 +644,7 @@ pub fn show(app: &App, window: &AppWindow) {
     let before = window.get_setting_rows().row_data(window.get_setting_current().max(0) as usize).map(|r| r.id.to_string()).unwrap_or_default();
     let query = window.get_settings_query();
     let searching = !query.trim().is_empty();
-    let rows = if crate::modules_view::visible(window) {
+    let rows = if crate::modules_view::visible(window) || crate::pulse_lab_view::visible(window) {
         Vec::new()
     } else if searching {
         filter(rows(app), &query)
@@ -729,6 +729,7 @@ fn watch_pressure() {
             crate::pump_now(&app);
         }
         crate::modules_view::poll(&app, &window);
+        crate::pulse_lab_view::poll(&app, &window);
     });
     PRESSURE_READ.with(|t| *t.borrow_mut() = Some(timer));
 }
@@ -750,6 +751,8 @@ pub fn category_chosen(app: &App, window: &AppWindow, category: &str) {
     window.set_settings_category(category.into());
     if crate::modules_view::visible(window) {
         crate::modules_view::enter(app, window);
+    } else if crate::pulse_lab_view::visible(window) {
+        crate::pulse_lab_view::enter(app, window);
     }
     window.set_setting_current(-1);
     show(app, window);
