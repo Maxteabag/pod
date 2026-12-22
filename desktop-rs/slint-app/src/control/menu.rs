@@ -473,7 +473,7 @@ pub(crate) fn sync(app: &App, w: &AppWindow) {
         }
     }
     for id in unavailable {
-        let name = dashboard_id(&id).unwrap_or(&id);
+        let name = dashboard_id(&id).unwrap_or(&id).to_owned();
         pinned.push(ActivityTile {
             id: id.into(),
             icon: "dashboards".into(),
