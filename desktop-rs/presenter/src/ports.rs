@@ -220,6 +220,9 @@ pub trait DashboardsDataPort {
     fn dashboards_error(&self) -> &str;
     fn dashboards_toast(&self) -> &str;
     fn dashboards_dir(&self) -> &str;
+    fn dashboard_drill_stack(&self) -> &[clarp_core::dashboards::DashboardDrillFrame] {
+        &[]
+    }
 }
 
 /// Read-only port for projecting Quick-Summon targets and default backend resolution.

@@ -525,6 +525,10 @@ impl DashboardsDataPort for Engine {
         Engine::active_dashboard(self)
     }
 
+    fn dashboard_drill_stack(&self) -> &[clarp_core::dashboards::DashboardDrillFrame] {
+        Engine::dashboard_drill_stack(self)
+    }
+
     fn dashboards_loading(&self) -> bool {
         Engine::dashboards_loading(self)
     }

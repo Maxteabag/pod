@@ -167,6 +167,8 @@ CLARP_URL="${CLARP_SERVER_URL:-http://${CLARP_HOST_ADDR:-127.0.0.1:7690}}"
 - Open external web URL (`http`/`https`): `{"type": "open_url", "url": "https://..."}`
 - Run Host `action_command`: `{"type": "action", "id": "<action-name>", "payload": {"key": "string-value"}}`
   - Note: in native SwiftUI specs, `payload` is a flat `[String: String]` dictionary. If `id` is omitted, `type` is sent as the action name.
+- Recursive UI drill-down (`pod_ui_v2`): `{"type": "drill_down", "title": "<crumb>", "spec"?: {...}, "action_id"?: "<action-name>", "payload"?: {"key": "value"}}`
+  - Inline `spec` opens immediately (max 3 inline nesting levels); `action_id` + `payload` invokes `POST /dashboards/{id}/action` and renders the returned `{"spec": {...}, "message"?: "..."}` response for arbitrary on-demand depth.
 
 ### Minimal Working Native Example
 

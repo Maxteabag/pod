@@ -108,12 +108,15 @@ fn check_tokens(v: &Value, path: &str, out: &mut Vec<Diagnostic>) {
     }
 }
 
+const MAX_INLINE_DRILL_DEPTH: usize = 3;
+
 fn check_action_diag(
     out: &mut Vec<Diagnostic>,
     action: &Value,
     path: &str,
     template: bool,
     allow_wrapper: bool,
+    drill_depth: usize,
 ) {
     let Some(obj) = action.as_object() else {
         push(
@@ -127,10 +130,15 @@ fn check_action_diag(
     };
     if allow_wrapper && let Some(inner) = obj.get("action") {
         check_opt_text(out, obj, path, &["label", "icon", "style"]);
-        check_action_diag(out, inner, &format!("{path}.action"), template, false);
+        check_action_diag(out, inner, &format!("{path}.action"), template, false, drill_depth);
         return;
     }
-    check_opt_text(out, obj, path, &["type", "id", "session", "text", "url", "label", "icon", "style"]);
+    check_opt_text(
+        out,
+        obj,
+        path,
+        &["type", "id", "session", "text", "url", "label", "icon", "style", "title", "action_id"],
+    );
     if obj.get("url").is_some() && obj.get("type").and_then(Value::as_str) != Some("open_url") {
         push(
             out,
@@ -150,6 +158,52 @@ fn check_action_diag(
             "id",
             "Provide a non-empty action `id` (e.g. `\"id\": \"deploy\"`).",
         ),
+        "drill_down" => {
+            if !obj.get("title").is_some_and(|v| is_placeholder(v, template)) {
+                check_req_text(
+                    out,
+                    obj,
+                    path,
+                    "title",
+                    "Provide a breadcrumb `title` for the `drill_down` destination.",
+                );
+            }
+            let has_spec = obj.get("spec").is_some_and(|v| !v.is_null());
+            let has_action = obj.get("action_id").is_some_and(|v| !v.is_null());
+            if !has_spec && !has_action {
+                push(
+                    out,
+                    path,
+                    "MISSING_REQUIRED_FIELD",
+                    "`drill_down` requires either an inline `spec` or an on-demand `action_id`",
+                    "Provide `\"spec\": {\"blocks\": [...]}` for instant drill-down or `\"action_id\": \"...\"` for on-demand loading.",
+                );
+            }
+            if has_action && !obj.get("action_id").is_some_and(|v| is_placeholder(v, template)) {
+                check_req_text(
+                    out,
+                    obj,
+                    path,
+                    "action_id",
+                    "Provide a non-empty `action_id` string.",
+                );
+            }
+            if let Some(sub) = obj.get("spec").filter(|v| !v.is_null())
+                && !is_placeholder(sub, template)
+            {
+                if drill_depth >= MAX_INLINE_DRILL_DEPTH {
+                    push(
+                        out,
+                        format!("{path}.spec"),
+                        "DRILL_DOWN_MAX_DEPTH",
+                        "inline `drill_down` spec nesting cannot exceed 3 levels",
+                        "Use `action_id` + `payload` for on-demand drill-down beyond 3 inline levels.",
+                    );
+                } else {
+                    validate_layout(sub, &format!("{path}.spec"), template, drill_depth + 1, out);
+                }
+            }
+        }
         "open_chat" => check_req_text(
             out,
             obj,
@@ -197,7 +251,7 @@ fn check_action_diag(
             format!("{path}.type"),
             "UNKNOWN_ACTION_TYPE",
             format!("unknown action type `{other}`"),
-            "Use one of: `refresh`, `action`, `open_chat`, `send_agent`, `open_url`.",
+            "Use one of: `refresh`, `action`, `drill_down`, `open_chat`, `send_agent`, `open_url`.",
         ),
     }
     if let Some(payload) = obj.get("payload")
@@ -220,11 +274,17 @@ fn check_action_diag(
 /// Validate a layout spec (`header` / `blocks` / `sections`) and return all diagnostics.
 pub fn validate_spec_diagnostics(spec: &Value, template: bool) -> Vec<Diagnostic> {
     let mut out = Vec::new();
-    validate_layout(spec, "$", template, &mut out);
+    validate_layout(spec, "$", template, 0, &mut out);
     out
 }
 
-fn validate_layout(spec: &Value, base: &str, template: bool, out: &mut Vec<Diagnostic>) {
+fn validate_layout(
+    spec: &Value,
+    base: &str,
+    template: bool,
+    drill_depth: usize,
+    out: &mut Vec<Diagnostic>,
+) {
     let Some(obj) = spec.as_object() else {
         push(
             out,
@@ -276,7 +336,7 @@ fn validate_layout(spec: &Value, base: &str, template: bool, out: &mut Vec<Diagn
     }
     let mut ids = HashSet::new();
     if let Some(blocks) = obj.get("blocks") {
-        check_blocks_diag(blocks, &format!("{base}.blocks"), template, &mut ids, 0, 0, out);
+        check_blocks_diag(blocks, &format!("{base}.blocks"), template, &mut ids, 0, 0, drill_depth, out);
     }
     if let Some(sections) = obj.get("sections") {
         if let Some(arr) = sections.as_array() {
@@ -285,7 +345,7 @@ fn validate_layout(spec: &Value, base: &str, template: bool, out: &mut Vec<Diagn
                 if let Some(so) = section.as_object() {
                     check_opt_text(out, so, &sp, &["id", "title", "subtitle"]);
                     if let Some(b) = so.get("blocks") {
-                        check_blocks_diag(b, &format!("{sp}.blocks"), template, &mut ids, 0, 0, out);
+                        check_blocks_diag(b, &format!("{sp}.blocks"), template, &mut ids, 0, 0, drill_depth, out);
                     } else {
                         push(
                             out,
@@ -318,6 +378,7 @@ fn check_blocks_diag<'a>(
     ids: &mut HashSet<&'a str>,
     depth: usize,
     grid_depth: usize,
+    drill_depth: usize,
     out: &mut Vec<Diagnostic>,
 ) {
     if depth > 12 {
@@ -399,10 +460,10 @@ fn check_blocks_diag<'a>(
                     check_req_text(out, obj, &bp, "title", "Add a `\"title\"` string to the `hero` block.");
                 }
                 if let Some(act) = obj.get("primary_action") {
-                    check_action_diag(out, act, &format!("{bp}.primary_action"), template, true);
+                    check_action_diag(out, act, &format!("{bp}.primary_action"), template, true, drill_depth);
                 }
                 if let Some(act) = obj.get("secondary_action") {
-                    check_action_diag(out, act, &format!("{bp}.secondary_action"), template, true);
+                    check_action_diag(out, act, &format!("{bp}.secondary_action"), template, true, drill_depth);
                 }
             }
             "grid" => {
@@ -428,7 +489,7 @@ fn check_blocks_diag<'a>(
                     );
                 }
                 if let Some(inner) = obj.get("blocks") {
-                    check_blocks_diag(inner, &format!("{bp}.blocks"), template, ids, depth + 1, grid_depth + 1, out);
+                    check_blocks_diag(inner, &format!("{bp}.blocks"), template, ids, depth + 1, grid_depth + 1, drill_depth, out);
                 } else {
                     push(
                         out,
@@ -444,14 +505,14 @@ fn check_blocks_diag<'a>(
                     check_req_text(out, obj, &bp, "title", "Add a `\"title\"` string to the `disclosure` block.");
                 }
                 if let Some(inner) = obj.get("blocks") {
-                    check_blocks_diag(inner, &format!("{bp}.blocks"), template, ids, depth + 1, grid_depth, out);
+                    check_blocks_diag(inner, &format!("{bp}.blocks"), template, ids, depth + 1, grid_depth, drill_depth, out);
                 } else {
                     push(out, format!("{bp}.blocks"), "MISSING_REQUIRED_FIELD", "`disclosure` requires a `blocks` array", "Add `\"blocks\": [...]` to the `disclosure`.");
                 }
             }
             "collapsible" => {
                 if let Some(inner) = obj.get("blocks") {
-                    check_blocks_diag(inner, &format!("{bp}.blocks"), template, ids, depth + 1, grid_depth, out);
+                    check_blocks_diag(inner, &format!("{bp}.blocks"), template, ids, depth + 1, grid_depth, drill_depth, out);
                 } else {
                     push(out, format!("{bp}.blocks"), "MISSING_REQUIRED_FIELD", "`collapsible` requires a `blocks` array", "Add `\"blocks\": [...]` to the `collapsible`.");
                 }
@@ -499,7 +560,7 @@ fn check_blocks_diag<'a>(
                         _ => push(out, format!("{tp}.id"), "INVALID_ID", "tab `id` must be a non-empty static string", "Add a unique static `id`, e.g. `\"id\": \"tab-1\"`."),
                     }
                     if let Some(inner) = po.get("blocks") {
-                        check_blocks_diag(inner, &format!("{tp}.blocks"), template, ids, depth + 1, grid_depth, out);
+                        check_blocks_diag(inner, &format!("{tp}.blocks"), template, ids, depth + 1, grid_depth, drill_depth, out);
                     } else {
                         push(out, format!("{tp}.blocks"), "MISSING_REQUIRED_FIELD", "tab requires a `blocks` array", "Add `\"blocks\": [...]` to the tab.");
                     }
@@ -531,7 +592,7 @@ fn check_blocks_diag<'a>(
                         if let Some(po) = pane.as_object() {
                             check_opt_text(out, po, &pp, &["id", "title", "subtitle"]);
                             if let Some(inner) = po.get("blocks") {
-                                check_blocks_diag(inner, &format!("{pp}.blocks"), template, ids, depth + 1, grid_depth, out);
+                                check_blocks_diag(inner, &format!("{pp}.blocks"), template, ids, depth + 1, grid_depth, drill_depth, out);
                             } else {
                                 push(out, format!("{pp}.blocks"), "MISSING_REQUIRED_FIELD", "pane requires `blocks`", "Add `\"blocks\": [...]` to each pane.");
                             }
@@ -598,7 +659,7 @@ fn check_blocks_diag<'a>(
                         "Use one of: `bars`, `horizontal_bars`, `sparkline`, `line`.",
                     );
                 }
-                check_items_diag(kind, obj, &bp, template, out);
+                check_items_diag(kind, obj, &bp, template, drill_depth, out);
             }
             "table" => {
                 let headers = obj.get("headers");
@@ -655,7 +716,7 @@ fn check_blocks_diag<'a>(
                 {
                     push(out, format!("{bp}.columns"), "INVALID_COLUMNS", "`columns` must be an integer", "Set `columns` to 1, 2, or 3.");
                 }
-                check_items_diag(kind, obj, &bp, template, out);
+                check_items_diag(kind, obj, &bp, template, drill_depth, out);
             }
             "card" | "header" | "divider" | "filter_bar" => {}
             other => push(
@@ -674,6 +735,7 @@ fn check_items_diag(
     obj: &Map<String, Value>,
     bp: &str,
     template: bool,
+    drill_depth: usize,
     out: &mut Vec<Diagnostic>,
 ) {
     let items_val = if matches!(kind, "list" | "rows" | "timeline") {
@@ -753,7 +815,7 @@ fn check_items_diag(
             if matches!(kind, "kv" | "key_value") {
                 push(out, format!("{ip}.action"), "DISALLOWED_FIELD", "`kv` rows are read-only and cannot carry `action`", "Use a `list` block for actionable rows, or `copyable: true` for copyable values.");
             } else {
-                check_action_diag(out, act, &format!("{ip}.action"), template, false);
+                check_action_diag(out, act, &format!("{ip}.action"), template, false, drill_depth);
             }
         } else if matches!(kind, "actions" | "buttons") {
             push(out, format!("{ip}.action"), "MISSING_REQUIRED_FIELD", "action button requires an `action` object", "Add `\"action\": {\"type\": \"refresh\"}` or `{\"type\": \"action\", \"id\": \"...\"}`.");
@@ -816,7 +878,7 @@ pub fn compile_check(raw: &Value) -> Result<Definition, Vec<Diagnostic>> {
         push(&mut out, "$", "SPEC_TOO_LARGE", "definition exceeds 128 KiB limit", "Move large readings into `data` or trim static content.");
     }
     if let Some(spec) = wrapped.get("spec") {
-        validate_layout(spec, "$.spec", true, &mut out);
+        validate_layout(spec, "$.spec", true, 0, &mut out);
         check_tokens(spec, "$.spec", &mut out);
     } else if !(wrapped.get("desktop_only") == Some(&Value::Bool(true))
         && (wrapped.contains_key("desktop_layout") || wrapped.contains_key("desktop")))
@@ -824,7 +886,7 @@ pub fn compile_check(raw: &Value) -> Result<Definition, Vec<Diagnostic>> {
         push(&mut out, "$.spec", "MISSING_REQUIRED_FIELD", "missing `spec` (or top-level `blocks`/`sections`/`header`)", "Add `\"blocks\": [...]` or `\"spec\": {\"blocks\": [...]}`.");
     }
     if let Some(dl) = wrapped.get("desktop_layout").or_else(|| wrapped.get("desktop")) {
-        validate_layout(dl, "$.desktop_layout", true, &mut out);
+        validate_layout(dl, "$.desktop_layout", true, 0, &mut out);
         check_tokens(dl, "$.desktop_layout", &mut out);
     }
     if !out.is_empty() {

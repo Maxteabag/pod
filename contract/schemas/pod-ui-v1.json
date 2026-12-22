@@ -48,9 +48,11 @@
     "action": {
       "type": "object",
       "properties": {
-        "type": {"enum": ["refresh", "open_chat", "send_agent", "action", "open_url"]},
+        "type": {"enum": ["refresh", "open_chat", "send_agent", "action", "open_url", "drill_down"]},
         "session": {"$ref": "#/$defs/text"}, "text": {"$ref": "#/$defs/text"},
         "url": {"$ref": "#/$defs/text"}, "id": {"$ref": "#/$defs/text"},
+        "title": {"$ref": "#/$defs/text"}, "action_id": {"$ref": "#/$defs/text"},
+        "spec": {"oneOf": [{"$ref": "#/$defs/layout"}, {"$ref": "#/$defs/token"}]},
         "label": {"type": "string"}, "icon": {"type": "string"}, "style": {"type": "string"},
         "payload": {"oneOf": [{"$ref": "#/$defs/token"}, {"type": "object", "additionalProperties": {"$ref": "#/$defs/scalar"}}]}
       },
@@ -58,6 +60,9 @@
       "allOf": [
         {"if": {"required": ["url"]}, "then": {"required": ["type"], "properties": {"type": {"const": "open_url"}}}},
         {"if": {"required": ["type"], "properties": {"type": {"const": "action"}}}, "then": {"required": ["id"]}},
+        {"if": {"required": ["type"], "properties": {"type": {"const": "drill_down"}}}, "then": {
+          "required": ["title"], "anyOf": [{"required": ["spec"]}, {"required": ["action_id"]}]
+        }},
         {"if": {"required": ["type"], "properties": {"type": {"const": "open_url"}}}, "then": {"required": ["url"]}},
         {"if": {"required": ["type"], "properties": {"type": {"const": "open_chat"}}}, "then": {"required": ["session"]}},
         {"if": {"required": ["type"], "properties": {"type": {"const": "send_agent"}}}, "then": {"required": ["session", "text"]}}

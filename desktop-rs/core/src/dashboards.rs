@@ -93,15 +93,28 @@ pub struct DashboardList {
     pub dir: String,
 }
 
-/// Action attached to a native dashboard button or list row.
+/// Action attached to a native dashboard button, hero, timeline, or list row.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct NativeDashboardAction {
     pub kind: String,
     pub id: String,
+    pub title: String,
     pub payload: Value,
     pub session: String,
     pub text: String,
     pub url: String,
+    pub spec: Option<Box<NativeDashboardSpec>>,
+}
+
+/// One pushed frame in a dashboard's recursive `drill_down` navigation stack.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct DashboardDrillFrame {
+    pub title: String,
+    pub spec: Option<NativeDashboardSpec>,
+    pub loading: bool,
+    pub error: String,
+    pub action_id: String,
+    pub payload: Value,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -327,7 +340,7 @@ pub struct DashboardDetail {
 }
 
 /// Response returned by `POST /dashboards/{id}/action`.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct DashboardActionResult {
     pub ok: bool,
     pub action: String,
@@ -335,6 +348,7 @@ pub struct DashboardActionResult {
     pub stdout: String,
     pub stderr: String,
     pub refresh: bool,
+    pub spec: Option<NativeDashboardSpec>,
 }
 
 pub(super) fn opt_string(obj: &Object, key: &str) -> Option<String> {
@@ -457,6 +471,7 @@ pub fn parse_action_result(object: &Object) -> DashboardActionResult {
             String::new()
         }
     };
+    let spec = object.get("spec").and_then(parse_native_spec);
     DashboardActionResult {
         ok,
         action,
@@ -464,6 +479,7 @@ pub fn parse_action_result(object: &Object) -> DashboardActionResult {
         stdout,
         stderr,
         refresh: json::truthy(object.get("refresh")),
+        spec,
     }
 }
 

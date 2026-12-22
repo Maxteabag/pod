@@ -2,7 +2,12 @@
 //! action dispatch (`POST /dashboards/{id}/action`), deletion (`DELETE /dashboards/{id}`),
 //! and SSE live updates.
 
-use clarp_core::dashboards::{self, DashboardDetail, DashboardList, DashboardSummary};
+use std::collections::HashMap;
+
+use clarp_core::dashboards::{
+    self, DashboardDetail, DashboardDrillFrame, DashboardList, DashboardSummary,
+    NativeDashboardSpec,
+};
 use clarp_core::json::Object;
 use clarp_core::modules::ClarpModule;
 use clarp_net::SseSignal;
@@ -15,6 +20,8 @@ pub(crate) struct Dashboards {
     list: DashboardList,
     selected_id: String,
     active: Option<DashboardDetail>,
+    drill_stacks: HashMap<String, Vec<DashboardDrillFrame>>,
+    drill_generation: u64,
     list_loading: bool,
     detail_loading: bool,
     action_running: bool,
@@ -32,6 +39,8 @@ impl Dashboards {
         self.list = DashboardList::default();
         self.selected_id.clear();
         self.active = None;
+        self.drill_stacks.clear();
+        self.drill_generation += 1;
         self.list_loading = false;
         self.detail_loading = false;
         self.action_running = false;
@@ -61,6 +70,14 @@ impl Engine {
 
     pub fn active_dashboard(&self) -> Option<&DashboardDetail> {
         self.dashboards.active.as_ref()
+    }
+
+    pub fn dashboard_drill_stack(&self) -> &[DashboardDrillFrame] {
+        self.dashboards
+            .drill_stacks
+            .get(&self.dashboards.selected_id)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
     }
 
     pub fn dashboards_loading(&self) -> bool {
@@ -154,6 +171,112 @@ impl Engine {
         );
     }
 
+    pub fn push_dashboard_drill_inline(&mut self, title: &str, spec: NativeDashboardSpec) {
+        let id = self.dashboards.selected_id.clone();
+        if id.is_empty() {
+            return;
+        }
+        self.dashboards.drill_generation += 1;
+        let frame = DashboardDrillFrame {
+            title: title.to_owned(),
+            spec: Some(spec),
+            loading: false,
+            error: String::new(),
+            action_id: String::new(),
+            payload: Value::Null,
+        };
+        self.dashboards.drill_stacks.entry(id).or_default().push(frame);
+        self.changes.push(Change::Dashboards);
+    }
+
+    pub fn push_dashboard_drill_action(&mut self, title: &str, action_id: &str, payload: Value) {
+        let id = self.dashboards.selected_id.clone();
+        let action_id = action_id.trim();
+        if id.is_empty() || action_id.is_empty() || !self.module_enabled(ClarpModule::Dashboards) {
+            return;
+        }
+        self.dashboards.drill_generation += 1;
+        let generation = self.dashboards.drill_generation;
+        let stack = self.dashboards.drill_stacks.entry(id.clone()).or_default();
+        stack.push(DashboardDrillFrame {
+            title: title.to_owned(),
+            spec: None,
+            loading: true,
+            error: String::new(),
+            action_id: action_id.to_owned(),
+            payload: payload.clone(),
+        });
+        let depth = stack.len();
+        self.dashboards.error.clear();
+        self.changes.push(Change::Dashboards);
+        self.api.run_dashboard_action(
+            &format!("dashboards-drill:{generation}:{depth}:{id}"),
+            &id,
+            json!({ "action": action_id, "payload": payload }),
+        );
+    }
+
+    pub fn pop_dashboard_drill(&mut self) -> bool {
+        let id = self.dashboards.selected_id.clone();
+        let popped = self
+            .dashboards
+            .drill_stacks
+            .get_mut(&id)
+            .and_then(Vec::pop)
+            .is_some();
+        if popped {
+            self.dashboards.drill_generation += 1;
+            self.changes.push(Change::Dashboards);
+        }
+        popped
+    }
+
+    pub fn jump_dashboard_drill(&mut self, level: usize) {
+        let id = self.dashboards.selected_id.clone();
+        if let Some(stack) = self.dashboards.drill_stacks.get_mut(&id)
+            && level < stack.len()
+        {
+            stack.truncate(level);
+            self.dashboards.drill_generation += 1;
+            self.changes.push(Change::Dashboards);
+        }
+    }
+
+    pub fn retry_dashboard_drill(&mut self) {
+        if !self.module_enabled(ClarpModule::Dashboards) {
+            return;
+        }
+        let id = self.dashboards.selected_id.clone();
+        let Some(frame) = self
+            .dashboards
+            .drill_stacks
+            .get_mut(&id)
+            .and_then(|s| s.last_mut())
+        else {
+            return;
+        };
+        if frame.action_id.is_empty() {
+            return;
+        }
+        frame.loading = true;
+        frame.error.clear();
+        let action_id = frame.action_id.clone();
+        let payload = frame.payload.clone();
+        let depth = self
+            .dashboards
+            .drill_stacks
+            .get(&id)
+            .map_or(0, Vec::len);
+        self.dashboards.drill_generation += 1;
+        let generation = self.dashboards.drill_generation;
+        self.changes.push(Change::Dashboards);
+        self.api.run_dashboard_action(
+            &format!("dashboards-drill:{generation}:{depth}:{id}"),
+            &id,
+            json!({ "action": action_id, "payload": payload }),
+        );
+    }
+
     pub fn delete_dashboard(&mut self, id: &str) {
         let id = id.trim();
         if id.is_empty() || !self.module_enabled(ClarpModule::Dashboards) {
@@ -226,6 +349,43 @@ impl Engine {
             self.changes.push(Change::Dashboards);
             return true;
         }
+        if let Some(rest) = tag.strip_prefix("dashboards-drill:") {
+            let mut parts = rest.splitn(3, ':');
+            let generation = parts.next().and_then(|s| s.parse::<u64>().ok());
+            let depth = parts.next().and_then(|s| s.parse::<usize>().ok());
+            let id = parts.next().unwrap_or("");
+            if generation != Some(self.dashboards.drill_generation)
+                || id != self.dashboards.selected_id
+            {
+                return true;
+            }
+            let res = dashboards::parse_action_result(object);
+            if let Some(stack) = self.dashboards.drill_stacks.get_mut(id)
+                && depth == Some(stack.len())
+                && let Some(frame) = stack.last_mut()
+            {
+                frame.loading = false;
+                if res.ok
+                    && let Some(spec) = res.spec
+                {
+                    frame.spec = Some(spec);
+                    frame.error.clear();
+                    if !res.message.is_empty() {
+                        self.dashboards.toast = res.message;
+                    }
+                } else {
+                    frame.error = if !res.message.is_empty() {
+                        res.message
+                    } else if !res.stderr.is_empty() {
+                        res.stderr
+                    } else {
+                        format!("Action {} did not return a drill-down spec", res.action)
+                    };
+                }
+            }
+            self.changes.push(Change::Dashboards);
+            return true;
+        }
         if let Some(id) = tag.strip_prefix("dashboards-action:") {
             let res = dashboards::parse_action_result(object);
             self.dashboards.action_running = false;
@@ -274,6 +434,23 @@ impl Engine {
             self.dashboards.detail_loading = false;
             self.dashboards.error = detail.to_owned();
             self.changes.push(Change::Dashboards);
+            return true;
+        }
+        if let Some(rest) = tag.strip_prefix("dashboards-drill:") {
+            let mut parts = rest.splitn(3, ':');
+            let generation = parts.next().and_then(|s| s.parse::<u64>().ok());
+            let depth = parts.next().and_then(|s| s.parse::<usize>().ok());
+            let id = parts.next().unwrap_or("");
+            if generation == Some(self.dashboards.drill_generation)
+                && id == self.dashboards.selected_id
+                && let Some(stack) = self.dashboards.drill_stacks.get_mut(id)
+                && depth == Some(stack.len())
+                && let Some(frame) = stack.last_mut()
+            {
+                frame.loading = false;
+                frame.error = detail.to_owned();
+                self.changes.push(Change::Dashboards);
+            }
             return true;
         }
         if tag.starts_with("dashboards-action:") || tag.starts_with("dashboards-delete:") {
@@ -391,5 +568,53 @@ mod tests {
             action_reply.as_object().unwrap()
         ));
         assert_eq!(engine.dashboards_toast(), "Checked OK");
+    }
+
+    #[test]
+    fn drill_down_supports_inline_on_demand_and_breadcrumb_pop() {
+        let mut engine = test_engine();
+        engine.dashboards.selected_id = "pulse".into();
+
+        // 1. Inline drill-down pushes immediately
+        let inline_spec = dashboards::parse_native_spec(&json!({
+            "header": {"title": "Casual Lab"},
+            "blocks": [{"type": "card", "body": "Lab details"}]
+        }))
+        .unwrap();
+        engine.push_dashboard_drill_inline("Casual Lab", inline_spec);
+        assert_eq!(engine.dashboard_drill_stack().len(), 1);
+        assert!(!engine.dashboard_drill_stack()[0].loading);
+        assert!(engine.dashboard_drill_stack()[0].spec.is_some());
+
+        // 2. On-demand action drill-down pushes loading frame and hydrates on reply
+        engine.push_dashboard_drill_action("S09", "inspect_s09", json!({"run": "S09"}));
+        assert_eq!(engine.dashboard_drill_stack().len(), 2);
+        assert!(engine.dashboard_drill_stack()[1].loading);
+        let generation = engine.dashboards.drill_generation;
+        let reply = json!({
+            "ok": true,
+            "action": "inspect_s09",
+            "spec": {"header": {"title": "S09"}, "blocks": [{"type": "card", "body": "Run S09 green"}]},
+            "refresh": false
+        });
+        assert!(engine.dashboards_json(
+            &format!("dashboards-drill:{generation}:2:pulse"),
+            reply.as_object().unwrap()
+        ));
+        assert!(!engine.dashboard_drill_stack()[1].loading);
+        assert_eq!(
+            engine.dashboard_drill_stack()[1]
+                .spec
+                .as_ref()
+                .and_then(|s| s.header.as_ref())
+                .map(|h| h.title.as_str()),
+            Some("S09")
+        );
+
+        // 3. Pop one level and jump to root
+        assert!(engine.pop_dashboard_drill());
+        assert_eq!(engine.dashboard_drill_stack().len(), 1);
+        engine.jump_dashboard_drill(0);
+        assert!(engine.dashboard_drill_stack().is_empty());
     }
 }

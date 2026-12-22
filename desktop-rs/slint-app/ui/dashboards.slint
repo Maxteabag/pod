@@ -17,7 +17,15 @@ export component Dashboards inherits GlassPage {
     property <length> max-content-width: Grid.u680;
     property <length> content-width: Math.min(root.width, root.max-content-width);
     property <length> content-x: (root.width - root.content-width) / 2;
-    keys := FocusScope { }
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape && DashboardsBridge.drill-depth > 0) {
+                DashboardsBridge.drill-back();
+                return accept;
+            }
+            reject
+        }
+    }
     if root.width > root.max-content-width: Rectangle {
         x: root.content-x - Grid.pixel;
         y: 0;
@@ -303,6 +311,55 @@ export component Dashboards inherits GlassPage {
                     }
                     if DashboardsBridge.selected-id != "": Rectangle { height: Grid.pixel; background: Palette.rule; }
 
+                    // Recursive drill-down breadcrumb + Back bar
+                    if DashboardsBridge.drill-depth > 0: Rectangle {
+                        height: Math.max(Grid.u20, crumb-strip.preferred-height + Space.small);
+                        background: Glass.inset;
+                        crumb-strip := ScrollView {
+                            x: Space.large;
+                            y: Space.tight;
+                            width: Math.max(0px, parent.width - 2 * Space.large);
+                            height: Math.max(Grid.u16, crumb-row.preferred-height);
+                            vertical-scrollbar-policy: always-off;
+                            content-width: Math.max(self.visible-width, crumb-row.preferred-width);
+                            content-height: crumb-row.preferred-height;
+                            crumb-row := HorizontalLayout {
+                                spacing: Space.small;
+                                alignment: start;
+                                cross-axis-alignment: center;
+                                TextButton {
+                                    height: Grid.u15;
+                                    // i18n: Dashboard drill-down bar, button returning one level up
+                                    text: @tr("← Back");
+                                    clicked => { DashboardsBridge.drill-back(); }
+                                }
+                                for crumb[idx] in DashboardsBridge.breadcrumbs: HorizontalLayout {
+                                    spacing: Space.small;
+                                    cross-axis-alignment: center;
+                                    if idx > 0: Text {
+                                        text: "›";
+                                        color: Palette.faint;
+                                        font-size: ChromeText.detail;
+                                        vertical-alignment: center;
+                                    }
+                                    if idx < DashboardsBridge.breadcrumbs.length - 1: TextButton {
+                                        height: Grid.u15;
+                                        text: crumb;
+                                        clicked => { DashboardsBridge.drill-jump(idx); }
+                                    }
+                                    if idx == DashboardsBridge.breadcrumbs.length - 1: Text {
+                                        text: crumb;
+                                        color: Palette.text;
+                                        font-size: ChromeText.detail;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if DashboardsBridge.drill-depth > 0: Rectangle { height: Grid.pixel; background: Palette.rule; }
+
                     // Per-dashboard Host command/render warning
                     if DashboardsBridge.active-error != "": Rectangle {
                         min-height: Grid.u18;
@@ -447,13 +504,63 @@ export component Dashboards inherits GlassPage {
                                 }
                             }
 
+                            // Drill-down on-demand loading state
+                            if DashboardsBridge.drill-loading: Rectangle {
+                                height: Grid.u60;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Text {
+                                        // i18n: Dashboard drill-down, loading message while fetching on-demand view
+                                        text: @tr("Loading drill-down view…");
+                                        color: Palette.muted;
+                                        font-size: ChromeText.label;
+                                        horizontal-alignment: center;
+                                    }
+                                }
+                            }
+
+                            // Drill-down error card with Retry & Back
+                            if !DashboardsBridge.drill-loading && DashboardsBridge.drill-error != "": Rectangle {
+                                background: Glass.card;
+                                border-width: Grid.pixel;
+                                border-color: Palette.danger.with-alpha(0.45);
+                                border-radius: Look.r-card;
+                                VerticalLayout {
+                                    padding: Space.inset;
+                                    spacing: Space.room;
+                                    Text {
+                                        text: DashboardsBridge.drill-error;
+                                        color: Palette.danger;
+                                        font-size: ChromeText.label;
+                                        wrap: word-wrap;
+                                    }
+                                    HorizontalLayout {
+                                        spacing: Space.small;
+                                        alignment: start;
+                                        if DashboardsBridge.drill-can-retry: TextButton {
+                                            height: Grid.u16;
+                                            primary: true;
+                                            // i18n: Dashboard drill-down error card, button retrying the action
+                                            text: @tr("Retry");
+                                            clicked => { DashboardsBridge.drill-retry(); }
+                                        }
+                                        TextButton {
+                                            height: Grid.u16;
+                                            // i18n: Dashboard drill-down error card, button returning to previous level
+                                            text: @tr("Back");
+                                            clicked => { DashboardsBridge.drill-back(); }
+                                        }
+                                    }
+                                }
+                            }
+
                             if DashboardsBridge.blocks.length > 0: NativeBody {
                                 bands: DashboardsBridge.blocks;
                                 artifact: false;
                                 available-width: dashboard-view.visible-width - 2 * Space.inset;
                             }
 
-                            if DashboardsBridge.selected-id != "" && DashboardsBridge.active-kind == "native" && !DashboardsBridge.detail-loading && DashboardsBridge.blocks.length == 0: Rectangle {
+                            if DashboardsBridge.selected-id != "" && DashboardsBridge.active-kind == "native" && !DashboardsBridge.detail-loading && !DashboardsBridge.drill-loading && DashboardsBridge.drill-error == "" && DashboardsBridge.blocks.length == 0: Rectangle {
                                 background: Glass.card;
                                 border-width: Grid.pixel;
                                 border-color: Palette.rule;

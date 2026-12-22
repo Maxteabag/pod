@@ -85,6 +85,26 @@ fn groups(nodes: &Value) -> Check {
     Ok(())
 }
 
+fn portable_layout(view: &Value) -> Check {
+    fields(view, &[], &["header", "blocks", "sections"])?;
+    if let Some(header) = view.get("header")
+        && !binding(header)
+    {
+        fields(
+            header,
+            &["title", "subtitle", "badge", "badge_tone", "badge_count"],
+            &[],
+        )?;
+    }
+    if let Some(nodes) = view.get("blocks") {
+        blocks(nodes)?;
+    }
+    if let Some(sections) = view.get("sections") {
+        groups(sections)?;
+    }
+    Ok(())
+}
+
 fn portable_action(action: &Value) -> Check {
     if let Some(inner) = action.get("action") {
         fields(action, &["label", "icon", "style"], &["action"])?;
@@ -92,13 +112,20 @@ fn portable_action(action: &Value) -> Check {
     }
     fields(
         action,
-        &["type", "id", "session", "text", "url", "label", "icon", "style"],
-        &["payload"],
+        &[
+            "type", "id", "session", "text", "url", "label", "icon", "style", "title", "action_id",
+        ],
+        &["payload", "spec"],
     )?;
     if let Some(args) = action["payload"].as_object()
         && args.keys().any(|k| !public_name(k))
     {
         return Err("reserved action argument".into());
+    }
+    if let Some(sub) = action.get("spec").filter(|v| !v.is_null())
+        && !binding(sub)
+    {
+        portable_layout(sub)?;
     }
     Ok(())
 }
