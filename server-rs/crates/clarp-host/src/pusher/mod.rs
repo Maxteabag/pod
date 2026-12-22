@@ -27,16 +27,16 @@ use clarp_kernel::notify_events::{Event, Loc, Settings};
 use clarp_kernel::presence::Presence;
 use clarp_kernel::push::{self, Asked, Told};
 use clarp_ports::clock::Clock;
-pub use clarp_push::{
-    Counted, ESCALATE_AFTER, FAILED_CATEGORY, REPLY_CATEGORY, Rang, Read,
-};
+pub use clarp_push::{Counted, FAILED_CATEGORY, REPLY_CATEGORY, Rang, Read};
 use clarp_push::{BadgeWakePolicy, Reads, RingAlerts, WITHHELD_FAILURE};
 use serde_json::Value;
 
 mod android_lanes;
+pub mod attention_arbiter;
 mod delivery;
 mod retry;
 mod reminders;
+pub use attention_arbiter::PushHistory;
 pub(crate) use reminders::Reminder;
 use retry::Dispatch;
 use delivery::{Targets, called, deliver, live_rings};
@@ -210,9 +210,6 @@ pub struct Requested {
     /// The keys of what the Host wrote itself, where it did.
     pub title_loc: Option<Loc>,
     pub body_loc: Option<Loc>,
-    /// It was held back while a desk was present, and is sent to the phones now, desk or no
-    /// desk: its chat was not opened and it still waits ([`ESCALATE_AFTER`]).
-    pub escalated: bool,
     /// When it was handed over, by the Host's clock: a chat opened after it saw it.
     pub order: Order,
     /// Original issue boundary when a restart assigned a new delivery order.
@@ -376,6 +373,10 @@ pub struct Works {
     pub desks: Arc<Mutex<Presence>>,
     pub clock: Arc<dyn Clock + Send + Sync>,
     pub lockdown: Arc<crate::lockdown::Desk>,
+    pub calls: Arc<crate::calls::Desk>,
+    pub data_dir: std::path::PathBuf,
+    pub shim: std::path::PathBuf,
+    pub push_history: Arc<Mutex<PushHistory>>,
     /// Which Host this is, for an app that knows several.
     pub server_id: String,
     /// The pictures this Host ships: the face a push shows of an agent with none of its own.
@@ -442,18 +443,9 @@ impl Waiting {
                     };
                     if let Job::Request(asked) = &job {
                         let now = works.clock.now_ms();
-                        if asked.escalated {
-                            // Its chat was opened since, or it was answered, changed or ran
-                            // out: the desk had it, and the phones are not told.
-                            if reads.opened_since(&asked.session, &asked.agent_id, asked.order)
-                                || !still_waits(&works, asked, now)
-                            {
-                                continue;
-                            }
-                        } else if desk_present(&works) {
-                            // Held back for the desk, where it is shown: the phones are told
-                            // later if nobody opens its chat ([`ESCALATE_AFTER`]).
-                            escalate_later(&works, &escalations, asked, None);
+                        if reads.opened_since(&asked.session, &asked.agent_id, asked.order)
+                            || !still_waits(&works, asked, now)
+                        {
                             continue;
                         }
                     }
@@ -537,45 +529,7 @@ impl Waiting {
     }
 }
 
-/// Whether a user sits at a desk with the app open now.
-fn desk_present(works: &Works) -> bool {
-    let directory = works.fleet.directory();
-    let now = works.clock.now_ms();
-    works
-        .desks
-        .lock()
-        .is_ok_and(|desks| desks.active(now, &|owner| directory.can_receive(owner)))
-}
-
-/// Hands a request the desk holds back to the pusher again after [`ESCALATE_AFTER`], by a
-/// timer of the Host's runtime. What it finds then decides: see the pusher's loop.
-fn escalate_later(
-    works: &Works,
-    jobs: &mpsc::Sender<Dispatch>,
-    asked: &Requested,
-    target: Option<retry::Ticket>,
-) {
-    let later = Requested {
-        escalated: true,
-        ..asked.clone()
-    };
-    let reminder = Reminder::new(&later, works.clock.now_ms(), ESCALATE_AFTER, target.clone());
-    match works.runtime.block_on(works.fleet.defer_delivery(reminder, asked.order)) {
-        Ok(()) => return,
-        Err(why) => works.fleet.unkept("push-reminder", &why.0),
-    }
-    let jobs = jobs.clone();
-    works.runtime.spawn(async move {
-        tokio::time::sleep(ESCALATE_AFTER).await;
-        let job = Job::Request(later);
-        let _ = jobs.send(match target {
-            Some(ticket) => Dispatch::Again(job, ticket),
-            None => Dispatch::First(job),
-        });
-    });
-}
-
-/// Whether a request held for the desk is still the one to push: it waits for the user, at the
+/// Whether a queued request is still the one to push: it waits for the user, at the
 /// revision it was asked at, and has not run out.
 fn still_waits(works: &Works, asked: &Requested, now_ms: i64) -> bool {
     let directory = works.fleet.directory();

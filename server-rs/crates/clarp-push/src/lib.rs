@@ -20,8 +20,8 @@ pub use policy::{
     retry_backoff_ms,
 };
 pub use types::{
-    BADGE_SYNC_COLLAPSE_ID, ChatCursor, Counted, ESCALATE_AFTER, FAILED_CATEGORY, FrameMeta, Order,
-    PushPriority, PushType, REPLY_CATEGORY, Rang, Read, WITHHELD_FAILURE,
+    BADGE_SYNC_COLLAPSE_ID, ChatCursor, Counted, FAILED_CATEGORY, FrameMeta, Order, PushPriority,
+    PushType, REPLY_CATEGORY, Rang, Read, WITHHELD_FAILURE,
 };
 
 #[cfg(test)]

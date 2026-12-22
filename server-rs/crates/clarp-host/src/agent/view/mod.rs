@@ -467,10 +467,18 @@ impl Worker {
                     told["chat_cursor_message_revision"] = json!(reply.revision);
                 }
                 let (body_loc, extra) = crate::pusher::preview_keys(&record, &told);
-                // A phone that is not listening is pushed to, when the rule says so. With a
-                // sound when the agent still waits for an answer from the user.
-                let push = (told["push"] == true && alert).then(|| {
-                    alert_queued = true;
+                // A phone that is not listening is pushed to when allowed, or handed to the
+                // Attention Arbiter for non-muted replies on needs-only agents so urgent
+                // outages are never silently dropped.
+                let needs_only_reply_candidate = event == clarp_kernel::notify_events::Event::Reply
+                    && !record.muted
+                    && !record.is_helper()
+                    && !record.is_quiet()
+                    && record.active_snoozed_until(now).is_none();
+                let push = (told["push"] == true && (alert || needs_only_reply_candidate)).then(|| {
+                    if alert {
+                        alert_queued = true;
+                    }
                     TurnDone {
                         badge: told["badge"] == true,
                         unread: told["unread"] == true,

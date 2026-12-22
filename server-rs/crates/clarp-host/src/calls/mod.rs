@@ -142,6 +142,17 @@ pub struct Desk {
     waited_for: std::sync::Mutex<clarp_calls::state::WaitTracker>,
 }
 
+impl Desk {
+    /// Non-blocking check for whether any live voice call session is currently active.
+    pub fn has_active_call(&self) -> bool {
+        self.books
+            .try_lock()
+            .ok()
+            .and_then(|books| books.as_ref().map(|b| !b.sessions.is_empty()))
+            .unwrap_or(false)
+    }
+}
+
 /// What a request on the rings is given beside the books: the moment, the agents a name
 /// may mean, any agent by its id, and a new id.
 pub struct With<'a> {
