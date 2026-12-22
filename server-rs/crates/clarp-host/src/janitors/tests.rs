@@ -101,3 +101,112 @@ fn a_janitor_goes_out_with_both_sides_of_its_scope() {
         json!({ "agent_ids": ["a"], "exclude_agent_ids": ["b"] })
     );
 }
+
+#[tokio::test]
+async fn delegator_enables_and_configures_via_janitor_and_orchestrator_routes_with_retired_janitor() {
+    use axum::body::Body;
+    use axum::http::{Method, Request};
+    use clarp_kernel::janitors::book::Config;
+    use tower::ServiceExt as _;
+
+    let place = crate::unkept::at_the_port::place("delegator-enable-retired");
+    let app = place.app().await;
+    install(&app, clarp_kernel::janitors::roles())
+        .await
+        .expect("install builtins");
+
+    // Seed a retired enabled janitor (e.g. legacy label-auditor) to match live Host state.
+    let retired = app
+        .fleet
+        .make_janitor(crate::fleet::JanitorSeed {
+            agent_id: Some("6a65e11f-224e-563c-9786-798679e93d4d".to_string()),
+            session: "clarp-label-auditor".to_string(),
+            persona: "Label auditor".to_string(),
+            backend: "codex".to_string(),
+            cwd: String::new(),
+            model: String::new(),
+            effort: String::new(),
+        })
+        .await
+        .expect("make retired janitor")
+        .expect("retired janitor created");
+    app.janitors
+        .with(&app, |book, _, now_ms| {
+            book.configs.insert(
+                retired.agent_id.clone(),
+                Config {
+                    template_id: "label-auditor".to_string(),
+                    enabled: true,
+                    revision: 2,
+                    generation: 2,
+                    created_at: now_ms,
+                    updated_at: now_ms,
+                    ..Config::default()
+                },
+            );
+        })
+        .await
+        .expect("seed retired config");
+
+    // 1. Enable via /janitors/clarp-message-delegator/enabled (pod-admin janitor enable path).
+    let (status, inspected) = asked(&app, Method::GET, "/janitors/clarp-message-delegator", None).await;
+    assert_eq!(status, 200, "{inspected}");
+    let rev = inspected["janitor"]["revision"].as_u64().unwrap();
+    let (status, enabled) = asked(
+        &app,
+        Method::POST,
+        "/janitors/clarp-message-delegator/enabled",
+        Some(&json!({ "expected_revision": rev, "enabled": true })),
+    )
+    .await;
+    assert_eq!(status, 200, "{enabled}");
+    assert_eq!(enabled["janitor"]["enabled"], true);
+
+    // 2. Configure model + effort via /janitors/clarp-message-delegator/configure without disabling.
+    let rev = enabled["janitor"]["revision"].as_u64().unwrap();
+    let (status, tuned) = asked(
+        &app,
+        Method::POST,
+        "/janitors/clarp-message-delegator/configure",
+        Some(&json!({
+            "expected_revision": rev,
+            "model": "gemini-4-neon-medium",
+            "effort": "medium"
+        })),
+    )
+    .await;
+    assert_eq!(status, 200, "{tuned}");
+    assert_eq!(tuned["janitor"]["enabled"], true);
+    assert_eq!(tuned["janitor"]["model"], "gemini-4-neon-medium");
+    assert_eq!(tuned["janitor"]["effort"], "medium");
+
+    // 3. Configure + enable via POST /orchestrator/settings.
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/orchestrator/settings")
+        .body(Body::from(
+            json!({
+                "enabled": true,
+                "provider": "agy",
+                "model": "gemini-4-neon-medium",
+                "effort": "medium"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let resp = crate::router::routes()
+        .with_state(app.clone())
+        .oneshot(req)
+        .await
+        .unwrap();
+    let status = resp.status().as_u16();
+    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["ok"], true);
+    assert_eq!(body["settings"]["enabled"], true);
+    assert_eq!(body["settings"]["model"], "gemini-4-neon-medium");
+    assert_eq!(body["settings"]["effort"], "medium");
+}

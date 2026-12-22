@@ -19,6 +19,10 @@ use crate::fleet::{Directory, Member};
 
 const MOST_HITS: usize = 8;
 const SEARCH_PAGE: usize = 32;
+/// Default and hard cap for the external `recall` subprocess. Local SQLite search finishes in
+/// milliseconds; keeping `recall` tightly bounded prevents a cold Python/PyTorch import from
+/// stalling Quick-Chat routing for 25s and exhausting the delegator's demand-run budget.
+const RECALL_TIMEOUT_MS: u64 = 2_500;
 const STOP_WORDS: &str =
     "about after again also and are been before but can could did does doing for from get had has
     have help here how into just like make more need now one only our out over please said see
@@ -315,18 +319,23 @@ impl Evidence {
     }
 }
 
+fn recall_timeout() -> Duration {
+    let cap = RECALL_TIMEOUT_MS.min(HISTORY_BUDGET_MS);
+    let ms = env::var("CLARP_DELEGATOR_RECALL_TIMEOUT_MS")
+        .ok()
+        .and_then(|ms| ms.parse::<u64>().ok())
+        .unwrap_or(cap)
+        .min(cap);
+    Duration::from_millis(ms)
+}
+
 pub(super) async fn collect(app: &App, text: &str, only: Option<&[String]>) -> Evidence {
     let budget = Duration::from_millis(HISTORY_BUDGET_MS);
     let recall = async {
         let Some(program) = recall_program() else {
             return Vec::new();
         };
-        let ms = env::var("CLARP_DELEGATOR_RECALL_TIMEOUT_MS")
-            .ok()
-            .and_then(|ms| ms.parse::<u64>().ok())
-            .unwrap_or(HISTORY_BUDGET_MS)
-            .min(HISTORY_BUDGET_MS);
-        external(&program, text, Duration::from_millis(ms)).await
+        external(&program, text, recall_timeout()).await
     };
     let (local, recall) = tokio::join!(timeout(budget, local(app, text, only)), recall);
     Evidence {
@@ -383,6 +392,41 @@ mod tests {
         assert!(identifies("/logs/opencode.db#session-123", "session-123"));
         assert!(!identifies("/logs/session-1234.jsonl", "session-123"));
         assert!(!identifies("/logs/session-123.jsonl", ""));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn slow_recall_times_out_fast_without_failing() -> std::io::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        use std::time::Instant;
+
+        let dir = std::env::temp_dir().join(format!(
+            "clarp-slow-recall-test-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir)?;
+        let script = dir.join("recall");
+        std::fs::write(&script, "#!/bin/sh\nsleep 15\necho '[]'\n")?;
+        let mut perms = std::fs::metadata(&script)?.permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&script, perms)?;
+
+        let cap = recall_timeout();
+        assert!(
+            cap <= Duration::from_millis(RECALL_TIMEOUT_MS),
+            "recall timeout should be capped at <= {RECALL_TIMEOUT_MS}ms, got {cap:?}"
+        );
+
+        let started = Instant::now();
+        let hits = external(&script, "slow query", cap).await;
+        let elapsed = started.elapsed();
+
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(hits.is_empty());
+        assert!(
+            elapsed <= Duration::from_secs(3),
+            "slow recall must time out quickly without stalling delegation, took {elapsed:?}"
+        );
         Ok(())
     }
 }
