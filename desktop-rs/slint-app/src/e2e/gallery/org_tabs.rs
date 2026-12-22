@@ -34,10 +34,83 @@ fn inspect(w: &AppWindow, name: &str, active: &str, owner: bool) {
             shown += 1;
         }
         if tab == active {
+            check(
+                inside && !label.is_empty() && text.is_some_and(|t| within(&t, &r)),
+                &format!("{name} selected tab and label visible"),
+            );
             println!("org selected {name} {tab} inside {inside}");
         }
     }
     check(shown > 0, &format!("{name} has a visible destination"));
+}
+
+// Browse a clipped strip without changing the selected destination. Only
+// dispatch a pointer event when its target is fully inside the window.
+fn browse() -> Stage {
+    let mut step = 0;
+    let mut start = 0.;
+    let mut since = Duration::ZERO;
+    ("browse Organization tabs", Box::new(move |_, w, elapsed| {
+        if elapsed - since < Duration::from_millis(300) {
+            return false;
+        }
+        let rect = |id| item(w, id).as_ref().map(row_overlap_checks::rect);
+        let Some(first) = rect("org-connect") else {
+            check(false, "missing Overview");
+            return true;
+        };
+        let click = |target: Option<Rect>| {
+            if let Some((x, y, width, height)) = target.filter(|r| in_window(w, Some(*r))) {
+                headless::click(x + width / 2., y + height / 2.);
+                headless::pointer_exit();
+            } else {
+                check(false, "navigation target outside window");
+            }
+        };
+        let org = w.global::<OrgBridge>();
+        if step < 5 {
+            check(org.get_active_tab() == "connect", "scrolling keeps Overview selected");
+        }
+        println!("org browse step {step} first {first:?}");
+        match step {
+            0 => {
+                start = first.0;
+                if let Some(right) = rect("org-tabs-right") {
+                    let left = rect("org-tabs-left");
+                    check(left.is_some_and(|r| r.0 + r.2 <= first.0), "arrows flank the tabs");
+                    click(Some(right));
+                } else {
+                    check(in_window(w, rect("org-audit")) && rect("org-tabs-left").is_none(),
+                        "all tabs fit without arrows");
+                    step = 4;
+                    click(rect("org-members"));
+                }
+            }
+            1 => {
+                check(first.0 < start - 1., "right arrow reveals later tabs");
+                click(rect("org-tabs-left"));
+            }
+            2 => {
+                check((first.0 - start).abs() <= 1., "left arrow restores Overview");
+                headless::wheel(start + first.2 / 2., first.1 + first.3 / 2., -180.);
+            }
+            3 => {
+                check(first.0 < start - 1., "mouse wheel reveals later tabs");
+                headless::wheel(start + first.2 / 2., first.1 + first.3 / 2., 180.);
+            }
+            4 => {
+                check((first.0 - start).abs() <= 1., "reverse wheel restores Overview");
+                click(rect("org-members"));
+            }
+            _ => {
+                check(org.get_active_tab() == "members", "pointer opens Members after browsing");
+                return true;
+            }
+        }
+        since = elapsed;
+        step += 1;
+        false
+    }))
 }
 
 pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
@@ -69,6 +142,9 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         ("tabs-15-return", "connect"), ("tabs-16-member", "audit"),
     ] {
         let owner = name != "tabs-16-member";
+        if !owner {
+            stages.push(browse());
+        }
         stages.push(("select local destination", Box::new(move |_, w, _| {
             let org = w.global::<OrgBridge>();
             if !owner {

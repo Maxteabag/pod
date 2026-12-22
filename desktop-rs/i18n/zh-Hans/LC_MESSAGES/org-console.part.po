@@ -318,3 +318,11 @@ msgstr "近 30 天用量"
 #. Organization management, progress while waiting for the server
 msgid "Working..."
 msgstr "处理中…"
+
+#. Organization navigation, reveal tabs hidden beyond the left edge
+msgid "Scroll tabs left"
+msgstr "向左滚动标签页"
+
+#. Organization navigation, reveal tabs hidden beyond the right edge
+msgid "Scroll tabs right"
+msgstr "向右滚动标签页"

@@ -383,16 +383,24 @@ export component TabButton inherits GlassSegment {
     highlighted: root.active;
     in property <string> label;
     in property <string> tab-id;
-    in property <bool> active;
-    callback picked(string);
+    property <bool> active: OrgBridge.active-tab == root.tab-id;
+    callback placed(length, length);
+    function report-position() {
+        if (root.active) { root.placed(root.x, root.width); }
+    }
+    init => { root.report-position(); }
+    changed active => { root.report-position(); }
+    changed x => { root.report-position(); }
+    changed width => { root.report-position(); }
+
     height: Grid.u16;
-    min-width: tab-lbl.preferred-width + Grid.u11;
+    min-width: tab-lbl.preferred-width + Grid.u10;
     border-radius: Look.r-control;
     background: root.active ? (Glass.shared-pill ? transparent : Palette.accent) : touch.has-hover ? Palette.hover : transparent;
     accessible-id: "org-" + root.tab-id;
     accessible-role: button;
     accessible-label: root.label;
-    accessible-action-default => { root.picked(root.tab-id); }
+    accessible-action-default => { OrgBridge.select-tab(root.tab-id); }
     tab-lbl := Text {
         font-family: Palette.chrome-family;
         text: root.label;
@@ -404,7 +412,7 @@ export component TabButton inherits GlassSegment {
     }
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.picked(root.tab-id); }
+        clicked => { OrgBridge.select-tab(root.tab-id); }
     }
 }
 

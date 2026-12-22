@@ -321,3 +321,11 @@ msgstr "Bruk siste 30 dager"
 #. Organization management, progress while waiting for the server
 msgid "Working..."
 msgstr "Jobber …"
+
+#. Organization navigation, reveal tabs hidden beyond the left edge
+msgid "Scroll tabs left"
+msgstr "Rull fanene mot venstre"
+
+#. Organization navigation, reveal tabs hidden beyond the right edge
+msgid "Scroll tabs right"
+msgstr "Rull fanene mot høyre"
