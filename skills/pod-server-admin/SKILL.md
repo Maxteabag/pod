@@ -538,6 +538,23 @@ it replaces packages under running turns. Keep running processes, credentials
 and unrelated CLI versions intact, and verify an actual resumed response or
 tool call afterwards, in the exact conversation.
 
+### Managed staged CLI toolchain updates (`toolchain_update`, contract 294)
+
+On native Host installations advertising `toolchain_update` (contract 294),
+`GET /toolchain-update` (`?force=1` bypasses the 1-hour registry cache) reports
+installed vs. latest npm versions for `claude` (`@anthropic-ai/claude-code`) and
+`codex` (`@openai/codex`). An administrator, full paired device, or authorized
+agent with a Host bearer token can call `POST /toolchain-update` (optionally
+with `{"tools": ["claude"]}` or `{"tools": ["codex"]}`) to stage newer versions
+into immutable sibling directories under
+`~/.local/share/clarp-host/toolchains/<tool>-<version>/`, smoke-test
+`<new_bin> --version`, and atomically update `~/.config/clarp-host/install.conf`
+without touching active toolchains or interrupting running turns. The staged
+versions take effect on the next Host update or restart. When `host.auto_update`
+is enabled on a native Host, the Host also checks daily in the background.
+Managed Hosts and Hosts with `CLARP_DISABLE_IN_APP_UPDATE=1` report
+`can_update: false` and return HTTP 409 on `POST /toolchain-update`.
+
 ## Organization configuration and evidence
 
 With the Org release supporting `GET /v1/groups` and its configuration

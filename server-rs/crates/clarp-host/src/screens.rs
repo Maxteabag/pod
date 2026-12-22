@@ -131,6 +131,7 @@ pub fn routes() -> Router<App> {
     Router::new()
         .merge(crate::harness_providers::routes())
         .merge(crate::server_update::routes())
+        .merge(crate::toolchain_update::routes())
         .route("/backend-auth", get(crate::logins::sign_in::read))
         .route(
             "/backend-auth/{action}",

@@ -197,6 +197,7 @@ impl Place {
             pair_cache: Arc::default(),
             tool_calls: Arc::default(),
             server_updates: Arc::default(),
+            toolchain_updates: Arc::default(),
             org: self.org.clone(),
         }
     }

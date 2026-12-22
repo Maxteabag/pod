@@ -19,6 +19,11 @@ use std::collections::BTreeSet;
 use clarp_kernel::python;
 use serde_json::{Map, Value, json};
 
+pub use crate::catalogue_discovery::{
+    Discovery, REMOTE_CATALOGUE_MAX_BYTES, agy_acp_models, anthropic_api_models,
+    row_with_discovery, validate_remote_catalogue,
+};
+
 /// What the Python Host declares of the tools this Host runs.
 const TABLE: &str = include_str!("catalogue.json");
 
@@ -55,7 +60,7 @@ pub fn declared(tool: &str) -> Value {
 /// The card of Antigravity over ACP: the `agy` card's models, efforts and sign-in, shown
 /// under a name of its own. It is this Host's alone, so it is made here and not written into
 /// the table the Python Host's catalogue is copied to.
-fn acp_card(agy: &Value) -> Value {
+pub(crate) fn acp_card(agy: &Value) -> Value {
     let mut card = agy.clone();
     if !card.is_object() {
         return card;
@@ -67,11 +72,17 @@ fn acp_card(agy: &Value) -> Value {
 }
 
 /// Where something that is said of a tool comes from, and how fresh it is.
-fn source(kind: &str, detail: &str, observed_at: &str, freshness: &str) -> Value {
+pub(crate) fn source(kind: &str, detail: &str, observed_at: &str, freshness: &str) -> Value {
     json!({ "kind": kind, "detail": detail, "observed_at": observed_at, "freshness": freshness })
 }
 
-fn model(id: &str, label: &str, default: Value, efforts: Value, source: &Value) -> Value {
+pub(crate) fn model(
+    id: &str,
+    label: &str,
+    default: Value,
+    efforts: Value,
+    source: &Value,
+) -> Value {
     json!({
         "id": id, "label": label, "default_effort": default, "supported_efforts": efforts,
         "source": source,
@@ -79,7 +90,7 @@ fn model(id: &str, label: &str, default: Value, efforts: Value, source: &Value) 
 }
 
 /// A text without the blanks around it, where a value is a text.
-fn word(value: &Value) -> Option<&str> {
+pub(crate) fn word(value: &Value) -> Option<&str> {
     value.as_str().map(python::strip)
 }
 
@@ -154,7 +165,7 @@ pub fn codex_models(said: &str, observed_at: &str) -> Vec<Value> {
 
 /// Whether Claude Code takes a name for a model: one of its own short names, or a name of
 /// a model of Claude's, either with the mark of the long context after it.
-fn claude_takes(id: &str) -> bool {
+pub(crate) fn claude_takes(id: &str) -> bool {
     let id = python::strip(id);
     let id = match id.len().checked_sub(4) {
         Some(at) if id.is_char_boundary(at) && id[at..].eq_ignore_ascii_case("[1m]") => &id[..at],
@@ -356,7 +367,12 @@ pub struct Found<'a> {
 }
 
 /// The models a tool was seen to have, from what it said of them.
-fn seen_models(tool: &str, declared: &Value, said: Option<&str>, observed_at: &str) -> Vec<Value> {
+pub(crate) fn seen_models(
+    tool: &str,
+    declared: &Value,
+    said: Option<&str>,
+    observed_at: &str,
+) -> Vec<Value> {
     match (tool, said) {
         ("codex", Some(said)) => codex_models(said, observed_at),
         ("claude", Some(kept)) => claude_models(kept, &declared["efforts"], observed_at),
@@ -374,107 +390,7 @@ fn seen_models(tool: &str, declared: &Value, said: Option<&str>, observed_at: &s
 /// version, and its models: those it was seen to have, and after them those it is known to
 /// have and was not seen to. Empty for a tool this Host does not run.
 pub fn row(tool: &str, found: &Found, observed_at: &str) -> Value {
-    let declared = declared(tool);
-    let Some(shown) = declared["shown"].as_object() else {
-        return json!({});
-    };
-    let asked = &declared["asked"];
-    let not_seen = |detail: &str| source("not_observed", detail, observed_at, "unknown");
-    let (version, version_source) = match found.program {
-        None => (
-            Value::Null,
-            not_seen(&format!("{tool} executable unavailable")),
-        ),
-        Some(program) => {
-            let detail = format!("{program} --version");
-            // What it printed, or what it wrote aside where it printed nothing at all:
-            // the first line of that.
-            let said = found.version.filter(|said| said.exit == 0).map(|said| {
-                let all = if said.out.is_empty() {
-                    said.err
-                } else {
-                    said.out
-                };
-                let lines = python::splitlines(python::strip(all));
-                let line = lines.first().copied().unwrap_or_default();
-                python::first(python::strip(line), 200).to_string()
-            });
-            match said {
-                Some(version) if !version.is_empty() => (
-                    json!(version),
-                    source("cli_probe", &detail, observed_at, "fresh"),
-                ),
-                _ => (Value::Null, not_seen(&detail)),
-            }
-        }
-    };
-    let installed = found.program.is_some();
-    let said = found.models.filter(|_| installed);
-    let mut models = seen_models(tool, &declared, said, observed_at);
-    let seen = !models.is_empty();
-    // What is known of the tool without asking it, after what it was seen to have.
-    let known_source = source(
-        "static_fallback",
-        "bundled compatibility catalog",
-        observed_at,
-        "unknown",
-    );
-    let listed: BTreeSet<String> = models
-        .iter()
-        .filter_map(|model| model["id"].as_str().map(str::to_string))
-        .collect();
-    for known in declared["models"].as_array().into_iter().flatten() {
-        let id = known["id"].as_str().unwrap_or_default();
-        if seen && asked["known_too"] != true {
-            break;
-        }
-        if !listed.contains(id) {
-            let label = known["label"].as_str().unwrap_or_default();
-            let default = known["default_effort"].clone();
-            let efforts = known["supported_efforts"].clone();
-            models.push(model(id, label, default, efforts, &known_source));
-        }
-    }
-    let availability = match (installed, seen) {
-        (false, _) => "unavailable",
-        (true, true) => "available",
-        (true, false) => "unknown",
-    };
-    let catalogue_source = if seen {
-        let kind = asked["source_kind"].as_str().unwrap_or("cli_probe");
-        let detail = asked["detail"].as_str().unwrap_or_default();
-        source(kind, detail, observed_at, "fresh")
-    } else {
-        known_source
-    };
-    // Whether efforts are each model's own, the whole tool's, or a flag of the tool whose
-    // fit with a model nobody knows.
-    let scope = declared["effort_scope"].as_str().unwrap_or("provider");
-    let efforts = declared["efforts"]
-        .as_array()
-        .filter(|efforts| !efforts.is_empty());
-    let mut row = Map::new();
-    row.insert("id".to_string(), json!(tool));
-    row.extend(shown.clone());
-    let more = json!({
-        "installed": installed,
-        "availability": availability,
-        "cli_version": version,
-        "cli_version_source": version_source,
-        // Whether the tool is signed in is told where the logins are told, and not joined
-        // into this answer: said so in the Python Host's words.
-        "authenticated": null,
-        "authentication_source": not_seen("backend_auth status is not joined in P1"),
-        "supported_efforts": efforts.filter(|_| scope != "model"),
-        "supported_efforts_scope": (scope == "provider_flag").then_some("provider_flag"),
-        "model_effort_compatibility": (scope == "provider_flag").then_some("unknown"),
-        "models": models,
-        "source": catalogue_source,
-    });
-    if let Value::Object(more) = more {
-        row.extend(more);
-    }
-    Value::Object(row)
+    row_with_discovery(tool, found, &Discovery::default(), observed_at)
 }
 
 /// The whole answer: the rows of the tools, by their names, with when they were found.

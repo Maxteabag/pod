@@ -19,6 +19,7 @@ use clarp_spool::Record;
 pub mod agy;
 pub mod agy_acp;
 pub mod catalogue;
+mod catalogue_discovery;
 pub mod claude;
 pub mod codex;
 pub mod gateway;

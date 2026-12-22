@@ -37,13 +37,32 @@ pub fn context_tokens(backend: &str, model: &str) -> usize {
         return tokens;
     }
     match backend {
-        "claude" if model.contains("[1m]") => 1_000_000,
+        "claude" if model.contains("[1m]") || inferred_claude_1m(model) => 1_000_000,
         "claude" => 200_000,
         "codex" => 272_000,
         "grok" => 256_000,
         "agy" | "agy-acp" => 1_000_000,
         _ => 128_000,
     }
+}
+
+/// Newly discovered Claude 5.x+ flagship/workhorse families (`opus`, `sonnet`, `fable`, and
+/// future 6.x+ generations) natively support a 1M token context window even before the
+/// bundled catalogue lists their exact snapshot id.
+fn inferred_claude_1m(model: &str) -> bool {
+    let normalized = model.trim().to_ascii_lowercase();
+    let normalized = normalized.strip_suffix("[1m]").unwrap_or(&normalized);
+    let Some(rest) = normalized.strip_prefix("claude-") else {
+        return false;
+    };
+    let tail = ["opus-", "sonnet-", "fable-"]
+        .into_iter()
+        .find_map(|family| rest.strip_prefix(family));
+    let Some(tail) = tail else {
+        return false;
+    };
+    let major_digits: String = tail.chars().take_while(char::is_ascii_digit).collect();
+    major_digits.parse::<u32>().is_ok_and(|major| major >= 5)
 }
 
 /// How many signs of the conversation are carried into a model at most: about 60% of what it
