@@ -281,15 +281,19 @@ pub(in crate::edge) async fn send_as_with(
     //    Non-whitelisted autonomous background agents are unaffected.
     let mut lockdown_gate = None;
     if origin == Origin::User && !own {
-        if let Some(summary) = app
-            .lockdown
-            .blocked_for_session(now_ms, &member.record.session)
-        {
+        let caller_device_id = made.caller_device_id.as_deref();
+        if let Some(summary) = app.lockdown.blocked_for_session_for_caller(
+            now_ms,
+            &member.record.session,
+            caller_device_id,
+        ) {
             return Err(crate::lockdown::locked_api_error(&summary));
         }
-        lockdown_gate = app
-            .lockdown
-            .security_gate_for_session(now_ms, &member.record.session);
+        lockdown_gate = app.lockdown.security_gate_for_session_for_caller(
+            now_ms,
+            &member.record.session,
+            caller_device_id,
+        );
     } else if !own {
         let caller_session_name = caller_session
             .as_deref()

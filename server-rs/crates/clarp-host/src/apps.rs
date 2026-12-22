@@ -365,6 +365,7 @@ fn kept(
 /// runs the turns is this one process: it is there when this answers.
 async fn status(
     State(app): State<App>,
+    principal: Option<Extension<crate::edge::Principal>>,
     Query(query): Query<HashMap<String, String>>,
 ) -> Json<Value> {
     let session = query.get("session").map_or("", |given| given.trim());
@@ -384,6 +385,7 @@ async fn status(
         stamped => stamped,
     };
     let now_ms = app.clock.now_ms();
+    let caller_device_id = principal.as_ref().and_then(|Extension(p)| p.device_id());
     Json(json!({
         "session": session,
         "busy": in_a_turn(session),
@@ -394,7 +396,7 @@ async fn status(
         },
         "deployed_version": build,
         "release_id": build,
-        "lockdown": app.lockdown.summary(now_ms),
+        "lockdown": app.lockdown.summary_for_caller(now_ms, caller_device_id),
     }))
 }
 

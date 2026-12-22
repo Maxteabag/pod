@@ -121,7 +121,11 @@ pub(crate) async fn send(
                 member.record.session.clone()
             })
             .unwrap_or_else(|| asked_session.to_string());
-        if let Some(summary) = app.lockdown.blocked_for_session(now_ms, &resolved_session) {
+        if let Some(summary) = app.lockdown.blocked_for_session_for_caller(
+            now_ms,
+            &resolved_session,
+            principal.device_id(),
+        ) {
             return crate::lockdown::locked_response(&summary);
         }
     }
@@ -159,6 +163,7 @@ pub(super) async fn made_by(
     let mut made =
         crate::coordination::made(app, turn_of(headers), peer, trace_named, owner_token).await?;
     made.restricted_speech = !crate::voice::central::allowed(principal, presented, headers);
+    made.caller_device_id = principal.device_id().map(str::to_owned);
     if agent && !matches!(made.turn, Some((_, Some(_)))) {
         eprintln!(
             "clarp-host: unattributed agent send to {:?} (sender={:?})",
@@ -183,7 +188,9 @@ pub(super) async fn route_delegation(
         Err(why) => return why.into_response(),
     };
     if is_user_send(&request, &made)
-        && let Some(summary) = app.lockdown.active_status(app.clock.now_ms())
+        && let Some(summary) = app
+            .lockdown
+            .active_status_for_caller(app.clock.now_ms(), principal.device_id())
     {
         return crate::lockdown::locked_response(&summary);
     }

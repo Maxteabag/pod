@@ -358,7 +358,9 @@ pub(in crate::edge) async fn snapshot(
             directory.setting(clarp_kernel::portraits::MODEL_SETTING),
         );
         let tool_explanations = apps::explanations_told(&app);
-        let lockdown = app.lockdown.summary(app.clock.now_ms());
+        let lockdown = app
+            .lockdown
+            .summary_for_caller(app.clock.now_ms(), principal.device_id());
         let (archived_count, archived_parents) = if without_archived {
             let all = directory.members.iter().chain(&directory.janitors);
             let count = all.filter(|member| put_away(member)).count();
@@ -418,7 +420,15 @@ pub(in crate::edge) async fn snapshot(
     }
     if owner_reader {
         let now_ms = app.clock.now_ms();
-        let fast_probe = snapshot_cache_key(&app, &directory, without_archived, limited).await;
+        let caller_device_id = principal.device_id();
+        let fast_probe = snapshot_cache_key(
+            &app,
+            &directory,
+            without_archived,
+            limited,
+            caller_device_id,
+        )
+        .await;
         if let Some(probe) = &fast_probe
             && probe.quota_ready
             && let Some((etag, exact_digest, body)) =
@@ -435,7 +445,14 @@ pub(in crate::edge) async fn snapshot(
         let _fill = app.snapshot_cache.snapshot_fill.lock().await;
         let directory = app.fleet.directory();
         let now_ms = app.clock.now_ms();
-        let mut cache_probe = snapshot_cache_key(&app, &directory, without_archived, limited).await;
+        let mut cache_probe = snapshot_cache_key(
+            &app,
+            &directory,
+            without_archived,
+            limited,
+            caller_device_id,
+        )
+        .await;
         let mut prefetched = PrefetchedRows::default();
         if let Some(probe) = &mut cache_probe {
             if !probe.quota_ready {
@@ -521,7 +538,7 @@ pub(in crate::edge) async fn snapshot(
             directory.setting(clarp_kernel::portraits::MODEL_SETTING),
         );
         let tool_explanations = apps::explanations_told(&app);
-        let lockdown = app.lockdown.summary(now_ms);
+        let lockdown = app.lockdown.summary_for_caller(now_ms, caller_device_id);
         let delta_key = format!("snap:{limited}:{without_archived}");
         let digests: Vec<(String, [u8; 32])> = agents
             .iter()
@@ -689,7 +706,7 @@ pub(in crate::edge) async fn snapshot(
         // Nothing explains a tool's use here, and an app is told so wherever it asks: it
         // then shows the tool's own command on the row.
         "tool_explanations": apps::explanations_told(&app),
-        "lockdown": app.lockdown.summary(now_ms),
+        "lockdown": app.lockdown.summary_for_caller(now_ms, principal.device_id()),
     });
     if without_archived {
         let all = directory.members.iter().chain(&directory.janitors);

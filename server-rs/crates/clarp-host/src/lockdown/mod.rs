@@ -38,7 +38,9 @@ mod tests;
 
 pub use routes::routes;
 pub use schedule::LockdownSchedule;
-pub use store::{BUILTIN_FULL_PRESET_ID, LockdownAttachment, LockdownNote, LockdownPreset};
+pub use store::{
+    BUILTIN_FULL_PRESET_ID, LockdownAttachment, LockdownNote, LockdownPreset, LockdownScope,
+};
 use store::{LockRow, Store, StoreError};
 
 /// How often the background ticker evaluates recurring schedules.
@@ -55,15 +57,26 @@ pub struct LockdownSummary {
     pub active_preset_id: Option<String>,
     pub active_preset_name: String,
     pub allowed_sessions: Vec<String>,
+    pub scope: LockdownScope,
+    pub locked_device_id: Option<String>,
+    pub locked_device_name: Option<String>,
+    pub active_for_caller: bool,
     pub label: String,
     pub server_now_ms: i64,
 }
 
 impl LockdownSummary {
-    fn from_row(row: &LockRow, now_ms: i64) -> Self {
+    fn from_row(row: &LockRow, now_ms: i64, caller_device_id: Option<&str>) -> Self {
         if row.until_ms > now_ms {
             let remaining_ms = row.until_ms.saturating_sub(now_ms);
             let remaining_seconds = remaining_ms.saturating_add(999) / 1000;
+            let active_for_caller = match row.scope {
+                LockdownScope::AllDevices => true,
+                LockdownScope::Device => {
+                    caller_device_id.is_some()
+                        && caller_device_id == row.locked_device_id.as_deref()
+                }
+            };
             Self {
                 active: true,
                 until_ms: Some(row.until_ms),
@@ -73,6 +86,10 @@ impl LockdownSummary {
                 active_preset_id: row.active_preset_id.clone(),
                 active_preset_name: row.active_preset_name.clone(),
                 allowed_sessions: row.allowed_sessions.clone(),
+                scope: row.scope,
+                locked_device_id: row.locked_device_id.clone(),
+                locked_device_name: row.locked_device_name.clone(),
+                active_for_caller,
                 label: row.label.clone(),
                 server_now_ms: now_ms,
             }
@@ -95,6 +112,10 @@ impl LockdownSummary {
             active_preset_id: None,
             active_preset_name: String::new(),
             allowed_sessions: Vec::new(),
+            scope: LockdownScope::AllDevices,
+            locked_device_id: None,
+            locked_device_name: None,
+            active_for_caller: false,
             label: String::new(),
             server_now_ms: now_ms,
         }
@@ -144,6 +165,10 @@ pub struct LockdownDocument {
     pub active_preset_id: Option<String>,
     pub active_preset_name: String,
     pub allowed_sessions: Vec<String>,
+    pub scope: LockdownScope,
+    pub locked_device_id: Option<String>,
+    pub locked_device_name: Option<String>,
+    pub active_for_caller: bool,
     pub label: String,
     pub server_now_ms: i64,
     pub presets: Vec<LockdownPreset>,
@@ -186,9 +211,35 @@ impl Desk {
         summary.active.then_some(summary)
     }
 
+    /// Returns `Some(summary)` when Lockdown is currently active AND applies to `caller_device_id`.
+    /// When `scope == "device"`, other devices and Desktop (`None` or a different `device_id`)
+    /// receive `None` so they remain completely unlocked.
+    pub fn active_status_for_caller(
+        &self,
+        now_ms: i64,
+        caller_device_id: Option<&str>,
+    ) -> Option<LockdownSummary> {
+        if !self.is_active(now_ms) {
+            return None;
+        }
+        let summary = self.summary_for_caller(now_ms, caller_device_id);
+        (summary.active && summary.active_for_caller).then_some(summary)
+    }
+
     /// Returns `Some(summary)` when Lockdown is active AND `session` is NOT whitelisted.
     pub fn blocked_for_session(&self, now_ms: i64, session: &str) -> Option<LockdownSummary> {
         let summary = self.active_status(now_ms)?;
+        (!summary.allows_session(session)).then_some(summary)
+    }
+
+    /// Returns `Some(summary)` when Lockdown applies to `caller_device_id` AND `session` is NOT whitelisted.
+    pub fn blocked_for_session_for_caller(
+        &self,
+        now_ms: i64,
+        session: &str,
+        caller_device_id: Option<&str>,
+    ) -> Option<LockdownSummary> {
+        let summary = self.active_status_for_caller(now_ms, caller_device_id)?;
         (!summary.allows_session(session)).then_some(summary)
     }
 
@@ -196,6 +247,20 @@ impl Desk {
     /// is whitelisted; `None` otherwise.
     pub fn security_gate_for_session(&self, now_ms: i64, session: &str) -> Option<String> {
         let summary = self.active_status(now_ms)?;
+        summary
+            .allows_session(session)
+            .then(|| summary.security_gate_instruction())
+    }
+
+    /// Returns the Lockdown Security Gate instruction when Lockdown applies to `caller_device_id`
+    /// AND `session` is whitelisted; `None` otherwise.
+    pub fn security_gate_for_session_for_caller(
+        &self,
+        now_ms: i64,
+        session: &str,
+        caller_device_id: Option<&str>,
+    ) -> Option<String> {
+        let summary = self.active_status_for_caller(now_ms, caller_device_id)?;
         summary
             .allows_session(session)
             .then(|| summary.security_gate_instruction())
@@ -225,22 +290,43 @@ impl Desk {
 
     /// Current compact Lockdown status for `/status`, `/agents/snapshot`, `/server-info`, SSE.
     pub fn summary(&self, now_ms: i64) -> LockdownSummary {
+        self.summary_for_caller(now_ms, None)
+    }
+
+    /// Current compact Lockdown status evaluated for a specific caller (`caller_device_id`).
+    pub fn summary_for_caller(
+        &self,
+        now_ms: i64,
+        caller_device_id: Option<&str>,
+    ) -> LockdownSummary {
         let Ok(store) = self.store.lock() else {
             return LockdownSummary::inactive_at(now_ms);
         };
         let row = store.read_state().unwrap_or_default();
         self.cached_until_ms.store(row.until_ms, Ordering::Release);
-        LockdownSummary::from_row(&row, now_ms)
+        LockdownSummary::from_row(&row, now_ms, caller_device_id)
     }
 
-    /// Cache key tuple for `/agents/snapshot` so cached responses invalidate on lock transitions.
-    pub fn cache_tag(&self, now_ms: i64) -> (bool, Option<i64>, u64) {
+    /// Cache key tuple for `/agents/snapshot` so cached responses invalidate on lock transitions
+    /// and never leak `active_for_caller` between locked and unlocked devices.
+    pub fn cache_tag(
+        &self,
+        now_ms: i64,
+        caller_device_id: Option<&str>,
+    ) -> (bool, Option<i64>, u64, bool) {
         let until = self.cached_until_ms.load(Ordering::Acquire);
         let active = until > now_ms;
+        let active_for_caller = if active {
+            self.summary_for_caller(now_ms, caller_device_id)
+                .active_for_caller
+        } else {
+            false
+        };
         (
             active,
             active.then_some(until),
             self.revision.load(Ordering::Acquire),
+            active_for_caller,
         )
     }
 
@@ -250,15 +336,19 @@ impl Desk {
         (until > now_ms).then(|| until.saturating_sub(now_ms).max(1))
     }
 
-    /// Full document for `GET /lockdown`.
-    pub(crate) fn document(&self, now_ms: i64) -> Result<LockdownDocument, StoreError> {
+    /// Full document for `GET /lockdown` evaluated for `caller_device_id`.
+    pub(crate) fn document_for_caller(
+        &self,
+        now_ms: i64,
+        caller_device_id: Option<&str>,
+    ) -> Result<LockdownDocument, StoreError> {
         let store = self
             .store
             .lock()
             .map_err(|_| StoreError::Db("lockdown store poisoned".to_string()))?;
         let row = store.read_state()?;
         self.cached_until_ms.store(row.until_ms, Ordering::Release);
-        let summary = LockdownSummary::from_row(&row, now_ms);
+        let summary = LockdownSummary::from_row(&row, now_ms, caller_device_id);
         let presets = store.list_presets()?;
         let schedules = store.list_schedules()?;
         let notes = store.list_notes()?;
@@ -271,6 +361,10 @@ impl Desk {
             active_preset_id: summary.active_preset_id,
             active_preset_name: summary.active_preset_name,
             allowed_sessions: summary.allowed_sessions,
+            scope: summary.scope,
+            locked_device_id: summary.locked_device_id,
+            locked_device_name: summary.locked_device_name,
+            active_for_caller: summary.active_for_caller,
             label: summary.label,
             server_now_ms: now_ms,
             presets,
@@ -279,6 +373,7 @@ impl Desk {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn start(
         &self,
         now_ms: i64,
@@ -286,16 +381,32 @@ impl Desk {
         label: Option<String>,
         preset_id: Option<String>,
         allowed_sessions: Option<Vec<String>>,
+        scope: Option<LockdownScope>,
+        locked_device_id: Option<String>,
+        locked_device_name: Option<String>,
     ) -> Result<LockdownSummary, StoreError> {
         let store = self
             .store
             .lock()
             .map_err(|_| StoreError::Db("lockdown store poisoned".to_string()))?;
-        let row = store.start(now_ms, target_until_ms, label, preset_id, allowed_sessions)?;
+        let row = store.start(
+            now_ms,
+            target_until_ms,
+            label,
+            preset_id,
+            allowed_sessions,
+            scope,
+            locked_device_id.clone(),
+            locked_device_name,
+        )?;
         self.cached_until_ms.store(row.until_ms, Ordering::Release);
         self.revision.fetch_add(1, Ordering::AcqRel);
         self.wake.notify_one();
-        Ok(LockdownSummary::from_row(&row, now_ms))
+        Ok(LockdownSummary::from_row(
+            &row,
+            now_ms,
+            locked_device_id.as_deref(),
+        ))
     }
 
     pub(crate) fn extend(
@@ -311,7 +422,7 @@ impl Desk {
         self.cached_until_ms.store(row.until_ms, Ordering::Release);
         self.revision.fetch_add(1, Ordering::AcqRel);
         self.wake.notify_one();
-        Ok(LockdownSummary::from_row(&row, now_ms))
+        Ok(LockdownSummary::from_row(&row, now_ms, None))
     }
 
     pub(crate) fn list_presets(&self) -> Result<Vec<LockdownPreset>, StoreError> {
@@ -522,7 +633,7 @@ impl Desk {
         }
         self.revision.fetch_add(1, Ordering::AcqRel);
         let row = store.read_state().unwrap_or_default();
-        Some(LockdownSummary::from_row(&row, now_ms))
+        Some(LockdownSummary::from_row(&row, now_ms, None))
     }
 
     /// Next sleep duration for the background ticker: wakes at `until_ms` if sooner than `TICK_INTERVAL`.
@@ -577,6 +688,9 @@ fn locked_body(summary: &LockdownSummary) -> Value {
         "active_preset_id": summary.active_preset_id,
         "active_preset_name": summary.active_preset_name,
         "allowed_sessions": summary.allowed_sessions,
+        "scope": summary.scope,
+        "locked_device_id": summary.locked_device_id,
+        "locked_device_name": summary.locked_device_name,
     })
 }
 
@@ -593,6 +707,9 @@ pub(crate) fn broadcast_changed(app: &App, summary: &LockdownSummary, now_ms: i6
             "active_preset_id": summary.active_preset_id,
             "active_preset_name": summary.active_preset_name,
             "allowed_sessions": summary.allowed_sessions,
+            "scope": summary.scope,
+            "locked_device_id": summary.locked_device_id,
+            "locked_device_name": summary.locked_device_name,
             "label": summary.label,
             "server_now_ms": now_ms,
             "ts": now_ms,

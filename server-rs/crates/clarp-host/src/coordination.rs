@@ -46,6 +46,9 @@ pub struct Made {
     pub voice_call: Option<String>,
     /// The caller named the send's trace itself (else the Host names one).
     pub trace_named: bool,
+    /// Authenticated paired device ID for caller-scoped enforcement (e.g. device-only Lockdown).
+    #[serde(skip)]
+    pub caller_device_id: Option<String>,
 }
 
 /// A refusal of the kernel's rules, as the client is told it.
@@ -100,6 +103,7 @@ pub(crate) async fn made(
         housekeeping: false,
         text_chat: false,
         voice_call: None,
+        caller_device_id: None,
     })
 }
 

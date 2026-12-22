@@ -18,7 +18,16 @@ fn lock_persists_across_reopen_and_cannot_be_shortened() {
     assert!(!desk.is_active(now));
 
     let started = desk
-        .start(now, until, Some("Deep work".into()), None, None)
+        .start(
+            now,
+            until,
+            Some("Deep work".into()),
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
         .unwrap();
     assert!(started.active);
     assert_eq!(started.until_ms, Some(until));
@@ -37,13 +46,22 @@ fn lock_persists_across_reopen_and_cannot_be_shortened() {
 
     // Cannot shorten via start()
     let err = reopened
-        .start(now + 10_000, until - 1_000, None, None, None)
+        .start(
+            now + 10_000,
+            until - 1_000,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
         .unwrap_err();
     assert_eq!(err, StoreError::CannotShorten { until_ms: until });
 
     // Cannot keep same timestamp via start() or extend()
     let err = reopened
-        .start(now + 10_000, until, None, None, None)
+        .start(now + 10_000, until, None, None, None, None, None, None)
         .unwrap_err();
     assert_eq!(err, StoreError::CannotShorten { until_ms: until });
     let err = reopened.extend(now + 10_000, until).unwrap_err();
@@ -194,10 +212,22 @@ fn presets_frozen_whitelist_security_gate_and_cross_agent_bypass() {
 
     // Activate Lockdown with the Writing Mode preset.
     let active = desk
-        .start(now, until, None, Some(writing.id.clone()), None)
+        .start(
+            now,
+            until,
+            None,
+            Some(writing.id.clone()),
+            None,
+            None,
+            None,
+            None,
+        )
         .unwrap();
     assert!(active.active);
-    assert_eq!(active.active_preset_id.as_deref(), Some(writing.id.as_str()));
+    assert_eq!(
+        active.active_preset_id.as_deref(),
+        Some(writing.id.as_str())
+    );
     assert_eq!(active.active_preset_name, "Writing Mode");
     assert_eq!(active.allowed_sessions, vec!["writer"]);
 
@@ -206,10 +236,15 @@ fn presets_frozen_whitelist_security_gate_and_cross_agent_bypass() {
     assert!(desk.blocked_for_session(now + 1000, "neon-fixer").is_some());
 
     // Security gate instruction is injected ONLY for whitelisted agents.
-    let gate = desk.security_gate_for_session(now + 1000, "writer").unwrap();
+    let gate = desk
+        .security_gate_for_session(now + 1000, "writer")
+        .unwrap();
     assert!(gate.contains("[LOCKDOWN SECURITY GATE]"));
     assert!(gate.contains("Writing Mode"));
-    assert!(desk.security_gate_for_session(now + 1000, "neon-fixer").is_none());
+    assert!(
+        desk.security_gate_for_session(now + 1000, "neon-fixer")
+            .is_none()
+    );
 
     // Cross-agent anti-bypass gate:
     // - whitelisted -> non-whitelisted: BLOCKED
@@ -244,7 +279,10 @@ fn presets_frozen_whitelist_security_gate_and_cross_agent_bypass() {
             None,
         )
         .unwrap();
-    assert_eq!(updated_preset.allowed_sessions, vec!["writer", "neon-fixer"]);
+    assert_eq!(
+        updated_preset.allowed_sessions,
+        vec!["writer", "neon-fixer"]
+    );
     assert_eq!(desk.summary(now + 2000).allowed_sessions, vec!["writer"]);
     assert!(desk.blocked_for_session(now + 2000, "neon-fixer").is_some());
 
@@ -256,6 +294,9 @@ fn presets_frozen_whitelist_security_gate_and_cross_agent_bypass() {
             None,
             None,
             Some(vec!["writer".into(), "neon-fixer".into()]),
+            None,
+            None,
+            None,
         )
         .unwrap_err();
     assert_eq!(err, StoreError::CannotModifyWhitelist);
@@ -274,7 +315,8 @@ fn notes_and_attachments_crud_works_while_locked() {
     let path = temp_db("notes");
     let now = 1_700_000_000_000_i64;
     let desk = Desk::open(path.clone()).unwrap();
-    desk.start(now, now + 3_600_000, None, None, None).unwrap();
+    desk.start(now, now + 3_600_000, None, None, None, None, None, None)
+        .unwrap();
     assert!(desk.is_active(now));
 
     let att = LockdownAttachment {
@@ -287,9 +329,7 @@ fn notes_and_attachments_crud_works_while_locked() {
     };
 
     // Photo-only note (empty text + attachment) is allowed.
-    let photo_only = desk
-        .create_note(now + 500, "", vec![att.clone()])
-        .unwrap();
+    let photo_only = desk.create_note(now + 500, "", vec![att.clone()]).unwrap();
     assert_eq!(photo_only.attachments.len(), 1);
     assert_eq!(photo_only.attachments[0].filename, "whiteboard.jpg");
 
@@ -312,6 +352,148 @@ fn notes_and_attachments_crud_works_while_locked() {
     desk.delete_note(&n1.id).unwrap();
     desk.delete_note(&photo_only.id).unwrap();
     assert!(desk.list_notes().unwrap().is_empty());
+
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
+#[test]
+fn device_only_scope_binds_single_device_and_cannot_be_weakened() {
+    let path = temp_db("device-scope");
+    let now = 1_700_000_000_000_i64;
+    let until = now + 3_600_000;
+    let desk = Desk::open(path.clone()).unwrap();
+
+    // Missing device_id when scope == Device is rejected.
+    let err = desk
+        .start(
+            now,
+            until,
+            None,
+            None,
+            None,
+            Some(LockdownScope::Device),
+            None,
+            None,
+        )
+        .unwrap_err();
+    assert!(matches!(err, StoreError::BadInput(_)));
+
+    // Start device-only lockdown bound to "phone-a" with whitelist ["writer"].
+    let started = desk
+        .start(
+            now,
+            until,
+            Some("Phone Focus".into()),
+            None,
+            Some(vec!["writer".into()]),
+            Some(LockdownScope::Device),
+            Some("phone-a".into()),
+            Some("Peter's iPhone".into()),
+        )
+        .unwrap();
+    assert!(started.active);
+    assert_eq!(started.scope, LockdownScope::Device);
+    assert_eq!(started.locked_device_id.as_deref(), Some("phone-a"));
+    assert_eq!(
+        started.locked_device_name.as_deref(),
+        Some("Peter's iPhone")
+    );
+    assert!(started.active_for_caller);
+
+    // Caller evaluation: phone-a is locked; phone-b and Desktop (None) are NOT locked.
+    assert!(
+        desk.summary_for_caller(now + 1000, Some("phone-a"))
+            .active_for_caller
+    );
+    assert!(
+        !desk
+            .summary_for_caller(now + 1000, Some("phone-b"))
+            .active_for_caller
+    );
+    assert!(!desk.summary_for_caller(now + 1000, None).active_for_caller);
+
+    // Enforcement gates respect caller_device_id.
+    assert!(
+        desk.blocked_for_session_for_caller(now + 1000, "neon-fixer", Some("phone-a"))
+            .is_some()
+    );
+    assert!(
+        desk.blocked_for_session_for_caller(now + 1000, "writer", Some("phone-a"))
+            .is_none()
+    );
+    assert!(
+        desk.blocked_for_session_for_caller(now + 1000, "neon-fixer", Some("phone-b"))
+            .is_none()
+    );
+    assert!(
+        desk.blocked_for_session_for_caller(now + 1000, "neon-fixer", None)
+            .is_none()
+    );
+
+    // Security gate only applies to the locked device.
+    assert!(
+        desk.security_gate_for_session_for_caller(now + 1000, "writer", Some("phone-a"))
+            .is_some()
+    );
+    assert!(
+        desk.security_gate_for_session_for_caller(now + 1000, "writer", Some("phone-b"))
+            .is_none()
+    );
+
+    // Cannot change scope or drop/swap locked_device_id while active.
+    assert_eq!(
+        desk.start(
+            now + 2000,
+            until + 600_000,
+            None,
+            None,
+            None,
+            Some(LockdownScope::AllDevices),
+            None,
+            None,
+        )
+        .unwrap_err(),
+        StoreError::CannotModifyScope
+    );
+    assert_eq!(
+        desk.start(
+            now + 2000,
+            until + 600_000,
+            None,
+            None,
+            None,
+            Some(LockdownScope::Device),
+            Some("phone-b".into()),
+            None,
+        )
+        .unwrap_err(),
+        StoreError::CannotModifyScope
+    );
+
+    // Extending with the same device_id succeeds and keeps scope intact.
+    let extended = desk
+        .start(
+            now + 3000,
+            until + 600_000,
+            None,
+            None,
+            None,
+            Some(LockdownScope::Device),
+            Some("phone-a".into()),
+            Some("Peter's iPhone".into()),
+        )
+        .unwrap();
+    assert_eq!(extended.scope, LockdownScope::Device);
+    assert_eq!(extended.locked_device_id.as_deref(), Some("phone-a"));
+    assert_eq!(extended.until_ms, Some(until + 600_000));
+
+    // Natural expiry resets scope back to all_devices and clears locked_device_id.
+    let expired = desk.tick(until + 600_000).unwrap();
+    assert!(!expired.active);
+    assert_eq!(expired.scope, LockdownScope::AllDevices);
+    assert!(expired.locked_device_id.is_none());
+    assert!(expired.locked_device_name.is_none());
+    assert!(!expired.active_for_caller);
 
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }

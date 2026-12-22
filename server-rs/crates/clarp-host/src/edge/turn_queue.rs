@@ -252,9 +252,11 @@ async fn send_by_hand(
         return Err(not_waiting());
     };
     if !principal.is_agent_request(&headers)
-        && let Some(summary) = app
-            .lockdown
-            .blocked_for_session(app.clock.now_ms(), &member.record.session)
+        && let Some(summary) = app.lockdown.blocked_for_session_for_caller(
+            app.clock.now_ms(),
+            &member.record.session,
+            principal.device_id(),
+        )
     {
         return Err(crate::lockdown::locked_api_error(&summary));
     }
@@ -321,9 +323,11 @@ async fn steer_waiting(
         return Err(not_waiting_coded());
     };
     if !principal.is_agent_request(&headers)
-        && let Some(summary) = app
-            .lockdown
-            .blocked_for_session(app.clock.now_ms(), &member.record.session)
+        && let Some(summary) = app.lockdown.blocked_for_session_for_caller(
+            app.clock.now_ms(),
+            &member.record.session,
+            principal.device_id(),
+        )
     {
         return Err(crate::lockdown::locked_api_error(&summary));
     }
@@ -368,9 +372,11 @@ async fn take_over(
         return Err(not_waiting_coded());
     };
     if !principal.is_agent_request(&headers)
-        && let Some(summary) = app
-            .lockdown
-            .blocked_for_session(app.clock.now_ms(), &member.record.session)
+        && let Some(summary) = app.lockdown.blocked_for_session_for_caller(
+            app.clock.now_ms(),
+            &member.record.session,
+            principal.device_id(),
+        )
     {
         return Err(crate::lockdown::locked_api_error(&summary));
     }
