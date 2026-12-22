@@ -189,7 +189,14 @@ pub fn excerpted(detail: &mut Value) {
 }
 
 /// Adds an entry to the goal's history, and counts it in the plan's ledger.
-pub(super) fn remember(plan: &mut Plan, goal: &mut Goal, kind: &str, revision: i64, detail: Value, now: i64) {
+pub(super) fn remember(
+    plan: &mut Plan,
+    goal: &mut Goal,
+    kind: &str,
+    revision: i64,
+    detail: Value,
+    now: i64,
+) {
     plan.event_count += 1;
     plan.last_event_at = Some(now);
     goal.history

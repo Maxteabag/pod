@@ -7,7 +7,7 @@ for the next build. End with the default invocation or remove the exact
 copy with `BUILDBOX_NAME_SUFFIX=-janitor-eval-lab buildbox-cargo drop server-rs`.
 A missing case, failed assertion or infrastructure error exits nonzero.
 
-The controller needs the ai-swarm SSH alias, Buildbox, Hotseat and the
+The controller needs the remote build-VM SSH alias (`POD_EVAL_SSH_HOST`, default `buildbox`), Buildbox, Hotseat and the
 auth-logins account helpers. The VM must match the machine, daemon and image
 IDs in launch.sh. The pinned image contains the CLIs, browser and Python
 runtime. The launcher stages just the two binaries and the test programs,

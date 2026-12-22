@@ -35,7 +35,9 @@ const COUNTER: &str = "vocabulary-counter";
 const TRACES: &str = "vocabulary-traces";
 const SESSIONS: &str = "vocabulary-sessions";
 const GLOBAL: &str = "vocabulary-global";
-use clarp_vocabulary::runs::{PAGE_SIZE as PAGE, RECENT_SPOKEN_LIMIT as RECENT, remember_id as remember};
+use clarp_vocabulary::runs::{
+    PAGE_SIZE as PAGE, RECENT_SPOKEN_LIMIT as RECENT, remember_id as remember,
+};
 pub(super) use clarp_vocabulary::runs::{Run, SessionIndex as Session};
 
 pub(super) type Failure = (StatusCode, String);

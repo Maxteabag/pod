@@ -14,7 +14,11 @@ impl Prepared {
         Self::read_for(app, call, true).await
     }
 
-    pub(in crate::oracle::call) async fn read_for(app: &App, call: &Call, activate: bool) -> Option<Self> {
+    pub(in crate::oracle::call) async fn read_for(
+        app: &App,
+        call: &Call,
+        activate: bool,
+    ) -> Option<Self> {
         let opened = Opened {
             thread_id: &call.thread_id,
             owner: &call.owner,

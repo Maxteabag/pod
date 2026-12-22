@@ -205,7 +205,11 @@ fn fork_permission<'a>(
 impl Turn {
     /// A request answered within the setup bound. A Stop before the prompt ends the turn; a
     /// message the Host sends meanwhile waits for the prompt.
-    pub(super) fn setup(&mut self, asked: &str, params: Value) -> Result<std::result::Result<Answer, Ended>> {
+    pub(super) fn setup(
+        &mut self,
+        asked: &str,
+        params: Value,
+    ) -> Result<std::result::Result<Answer, Ended>> {
         let id = self.client.send_request(asked, params)?;
         loop {
             match self.client.wait(id, SETUP_WAIT, None, &mut self.record)? {

@@ -234,8 +234,7 @@ fn a_shim_that_is_not_there_is_gone_and_a_stop_to_it_is_nothing() {
     assert_eq!(*told.lock().unwrap(), vec![Told::SpoolChanged, Told::Gone]);
     stop(Path::new("/nonexistent/clarp.sock"), 1_000);
 
-    let missing =
-        Launcher::by_name("direct", PathBuf::from("/nonexistent/clarp-shim")).unwrap();
+    let missing = Launcher::by_name("direct", PathBuf::from("/nonexistent/clarp-shim")).unwrap();
     let mut order = order();
     order.socket = std::env::temp_dir().join("clarp-host-launcher-test/none.sock");
     assert!(matches!(
@@ -557,8 +556,7 @@ fn a_rejoined_turn_whose_shim_is_long_gone_is_found_gone_at_once() {
 
 #[test]
 fn the_spools_of_a_turn_are_those_of_its_attempts_and_its_fork() {
-    let dir =
-        std::env::temp_dir().join(format!("clarp-launcher-spools-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("clarp-launcher-spools-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     for name in [

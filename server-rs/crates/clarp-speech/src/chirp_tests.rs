@@ -263,8 +263,7 @@ fn whole_request(stream: &mut TcpStream) -> String {
 
 /// The owner's account in a file of its own, and an engine that asks the stand-in.
 fn engine(address: &str, name: &str) -> (Chirp, PathBuf) {
-    let file =
-        std::env::temp_dir().join(format!("clarp-chirp-{name}-{}.json", std::process::id()));
+    let file = std::env::temp_dir().join(format!("clarp-chirp-{name}-{}.json", std::process::id()));
     let account = json!({
         "type": "authorized_user", "refresh_token": "renews/it self",
         "client_id": "client-1", "client_secret": "secret-1",
@@ -458,8 +457,7 @@ fn a_token_that_is_refused_is_bought_anew_and_a_busy_provider_is_asked_once_more
 
 #[test]
 fn a_long_clip_is_heard_in_pieces_and_a_silent_one_is_nothing() {
-    let (address, taken) =
-        stand_in(vec![token("t"), heard("One."), heard(""), heard("Three.")]);
+    let (address, taken) = stand_in(vec![token("t"), heard("One."), heard(""), heard("Three.")]);
     let (chirp, file) = engine(&address, "pieces");
     let chirp = chirp.in_pieces_of(1);
     let sound = vec![7u8; 2 * BYTES_PER_SECOND + 10];
@@ -511,8 +509,7 @@ fn what_is_missing_is_said_in_the_python_hosts_words() {
     };
     assert!(why.starts_with("cannot read Google credentials: "), "{why}");
     // A file of another kind of account.
-    let other =
-        std::env::temp_dir().join(format!("clarp-chirp-other-{}.json", std::process::id()));
+    let other = std::env::temp_dir().join(format!("clarp-chirp-other-{}.json", std::process::id()));
     std::fs::write(&other, r#"{"type": "service_account"}"#).unwrap();
     let wrong = Chirp::new("chirp_3", account(other.to_str().unwrap(), "p")).decoded_by(cat());
     assert_eq!(

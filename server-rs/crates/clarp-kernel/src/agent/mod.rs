@@ -17,7 +17,6 @@
 //!    waits its turn, and runs even while the mailbox is held, without lifting the hold. It never
 //!    ends a turn that has not started: two direct messages in a row both run, in order.
 
-
 mod apply;
 mod decide;
 mod queries;

@@ -13,7 +13,7 @@ Evaluates downstream agent intent fulfillment (NOT raw WER) using a blinded
 A/B LLM judge that inspects whether the receiving agent would execute the exact
 intended action (tool, file, peer, company, repo, goal) without clarification.
 
-Strictly read-only against /home/peter/.local/share/clarp-host/data/.
+Strictly read-only against $HOME/.local/share/clarp-host/data/.
 Writes all scratch audio and JSON outputs to /var/tmp/transcription-intent-lab/.
 """
 
@@ -33,8 +33,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-CONFIG_PATH = Path("/home/peter/.config/clarp/config.toml")
-HOST_DATA = Path("/home/peter/.local/share/clarp-host/data")
+CONFIG_PATH = Path.home() / ".config/clarp/config.toml"
+HOST_DATA = Path.home() / ".local/share/clarp-host/data"
 OUT_DIR = Path("/var/tmp/transcription-intent-lab")
 CLIPS_DIR = OUT_DIR / "clips"
 
@@ -342,8 +342,9 @@ def extract_dynamic_terms(
     for m in re.findall(r"\b([a-zA-ZæøåÆØÅ]{10,30})\b", corpus_text):
         candidates.append(m)
 
-    # 4. Workspace cwd (skip generic /home/peter)
-    if cwd and cwd not in ("/home/peter", "/home/peter/", "/"):
+    # 4. Workspace cwd (skip generic $HOME)
+    home_str = str(Path.home())
+    if cwd and cwd not in (home_str, home_str + "/", "/"):
         p = Path(cwd)
         if p.name:
             candidates.append(p.name)
@@ -710,7 +711,7 @@ def main():
         sess = meta.get("session", "")
         ag = agents_by_sess.get(sess, {})
         aid = ag.get("agent_id", "")
-        cwd = ag.get("cwd", "/home/peter")
+        cwd = ag.get("cwd", str(Path.home()))
         history = get_recent_history(aid, meta.get("created_at"), limit=8) if aid else []
         all_items.append({
             **item,
@@ -734,7 +735,7 @@ def main():
         sess = item["session"]
         ag = agents_by_sess.get(sess, {})
         aid = ag.get("agent_id", "")
-        cwd = ag.get("cwd", "/home/peter")
+        cwd = ag.get("cwd", str(Path.home()))
         history = get_recent_history(aid, None, limit=6) if aid else []
         all_items.append({
             **item,

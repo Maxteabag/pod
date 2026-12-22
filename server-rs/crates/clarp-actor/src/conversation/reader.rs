@@ -6,16 +6,18 @@ use clarp_kernel::conversation::{Commentary, Entry, TurnEnd};
 use clarp_kernel::journal::kind;
 use clarp_ports::log::{AgentLog, Item, Seq};
 
-use crate::{ActorError, helper_cells};
 use super::anchors::{Anchor, AnchorCache, TurnAnchors, find_anchors, read_into_turn};
 use super::imported_anchors::ImportedAnchors;
 use super::paging::Span;
 use super::resend;
-use super::split::{TurnAudience, mixed_record, original_mark, recorded_end, restamp_key, split_marks};
+use super::split::{
+    TurnAudience, mixed_record, original_mark, recorded_end, restamp_key, split_marks,
+};
 use super::{
     CHUNK, Draft, Place, REVISION_STEP, ReadInto, Versioned, Which, conversation_in, corrupt,
     given_by_an_agent,
 };
+use crate::{ActorError, helper_cells};
 
 /// Reads rows as they are now: each with the parts that name it.
 pub(super) struct Reader<'a> {
@@ -218,7 +220,11 @@ impl<'a> Reader<'a> {
         }
     }
 
-    pub(super) fn hidden(&mut self, item: &Item, entry: &Entry) -> Result<Option<String>, ActorError> {
+    pub(super) fn hidden(
+        &mut self,
+        item: &Item,
+        entry: &Entry,
+    ) -> Result<Option<String>, ActorError> {
         if matches!(entry, Entry::Note(_)) {
             return Ok(None);
         }
@@ -360,8 +366,7 @@ impl<'a> Reader<'a> {
             && import.row["display_cells"]
                 .as_array()
                 .is_some_and(|cells| cells.iter().any(|c| c["ephemeral"] == true))
-            && let Some((seq, cells)) =
-                helper_cells::current(self.log, &import.id, item.seq)?
+            && let Some((seq, cells)) = helper_cells::current(self.log, &import.id, item.seq)?
         {
             import.row["display_cells"] = cells;
             newest = newest.max(seq);
@@ -427,7 +432,11 @@ impl<'a> Reader<'a> {
 
     /// The row with this id as it is now, when this reader gets it. `None` for what is no
     /// row: a part of one, a message that still waits outside the conversation.
-    pub(super) fn stored(&mut self, id: &str, which: Which) -> Result<Option<Versioned>, ActorError> {
+    pub(super) fn stored(
+        &mut self,
+        id: &str,
+        which: Which,
+    ) -> Result<Option<Versioned>, ActorError> {
         let Some(stored) = self.log.find(id)? else {
             return Ok(None);
         };

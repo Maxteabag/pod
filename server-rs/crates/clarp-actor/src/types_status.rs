@@ -256,7 +256,6 @@ pub trait Pooled: Send + Sync {
     }
 }
 
-
 /// Which message a trace is of: its id, sender and origin.
 pub(crate) fn trace_owner_of(message: &Message) -> TraceOwner {
     TraceOwner {
@@ -331,7 +330,6 @@ pub(crate) fn shown_name(trace_id: Option<&str>, message_id: &str) -> String {
         _ => format!("turn-{}", turn_name(message_id)),
     }
 }
-
 
 /// How long one stage of a request may hold the agent's thread before the journal says which
 /// stage it was (issue 848), as the Host's own guards of a whole request say it.

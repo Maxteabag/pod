@@ -47,7 +47,6 @@ use crate::pusher::Requested;
 use crate::render_spec;
 use clarp_kernel::notify_events::Loc;
 
-
 mod actor_ops;
 mod artifact_routes;
 #[cfg(test)]
@@ -85,8 +84,8 @@ pub(crate) use decision_routes::{
 };
 pub(crate) use pages::shown;
 pub use port::{ArtifactsPort, routes_for};
-pub use type_routes::{ArtifactTypesPort, routes_for as artifact_type_routes_for};
 pub(crate) use type_routes::list as list_types;
+pub use type_routes::{ArtifactTypesPort, routes_for as artifact_type_routes_for};
 pub use type_store::{StoredArtifactType, TypeSpec, TypeWrite};
 
 use artifact_routes::Params;
@@ -129,7 +128,8 @@ impl DecisionGuard {
         book.artifacts().any(|item| {
             item.decision.as_ref().is_some_and(|decision| {
                 item.reference_id == reference
-                    || (item.deleted_at.is_none() && item.created_at >= self.since_ms
+                    || (item.deleted_at.is_none()
+                        && item.created_at >= self.since_ms
                         && decision.open(now))
             })
         })
@@ -316,7 +316,6 @@ pub struct Carried {
     /// The message an undo took out of the agent's queue, for those who watch the queue.
     pub taken_back: Option<clarp_actor::Waiting>,
 }
-
 
 /// The agents with what they publish, read once for one request.
 struct Fleet(Vec<(Arc<Member>, Arc<View>)>);
@@ -522,7 +521,6 @@ async fn ask_agent(member: &Member, want: Want) -> Result<Done, ApiError> {
     member.agent.artifact(want).await?.map_err(conflict)
 }
 
-
 /// Keep a validated widget snapshot in the selected conversation's artifact journal.
 pub(crate) async fn publish_widget(
     app: &App,
@@ -536,16 +534,23 @@ pub(crate) async fn publish_widget(
         kind: "widget".to_owned(),
         status: "ready".to_owned(),
         title: detail.identity.title.clone(),
-        summary: caption.or(detail.identity.subtitle.as_deref()).unwrap_or_default().to_owned(),
+        summary: caption
+            .or(detail.identity.subtitle.as_deref())
+            .unwrap_or_default()
+            .to_owned(),
         payload: Some(json!({"widget_id": detail.identity.id, "widget": detail})),
         source_trace_id: trace,
         ..New::default()
     };
-    let saved = ask_agent(target, Want::Create {
-        new,
-        taken_elsewhere: false,
-        live_elsewhere: false,
-    }).await?;
+    let saved = ask_agent(
+        target,
+        Want::Create {
+            new,
+            taken_elsewhere: false,
+            live_elsewhere: false,
+        },
+    )
+    .await?;
     Ok(json!({"artifact": saved.artifact}))
 }
 
@@ -716,4 +721,3 @@ pub fn routes() -> Router<App> {
         .merge(native_ui::routes())
         .merge(libraries::routes())
 }
-

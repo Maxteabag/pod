@@ -194,8 +194,7 @@ impl HeldLimits {
     ) {
         match (kind, was_told) {
             ("hard_limit", false) => {
-                self.entries
-                    .insert(tool.to_string(), Held { event, seat });
+                self.entries.insert(tool.to_string(), Held { event, seat });
             }
             ("warning", false) => {
                 let has_hard = self
@@ -203,8 +202,7 @@ impl HeldLimits {
                     .get(tool)
                     .is_some_and(|held| held.event["kind"] == "hard_limit");
                 if !has_hard {
-                    self.entries
-                        .insert(tool.to_string(), Held { event, seat });
+                    self.entries.insert(tool.to_string(), Held { event, seat });
                 }
             }
             ("hard_limit" | "recovered" | "unknown", true) => {

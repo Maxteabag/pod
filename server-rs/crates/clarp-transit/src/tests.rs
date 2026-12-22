@@ -46,13 +46,25 @@ fn codex_context_window_and_carry_budget_sizing_and_truncation() {
         profile_model: Some("gpt-6.2-sol".into()),
         profile_window: Some(400_000),
     };
-    assert_eq!(codex_context_window(&profiled, "gpt-6.2-sol"), Some(400_000));
+    assert_eq!(
+        codex_context_window(&profiled, "gpt-6.2-sol"),
+        Some(400_000)
+    );
     assert_eq!(codex_context_window(&profiled, "gpt-6-luna"), None);
 
     assert_eq!(budget_of_tokens(1_000_000), 1_800_000);
-    assert_eq!(effective_carry_budget(Some(1_000_000), 500_000, false, 64_000), 1_800_000);
-    assert_eq!(effective_carry_budget(Some(1_000_000), 500_000, true, 64_000), 64_000);
-    assert_eq!(effective_carry_budget(None, 500_000, false, 64_000), 500_000);
+    assert_eq!(
+        effective_carry_budget(Some(1_000_000), 500_000, false, 64_000),
+        1_800_000
+    );
+    assert_eq!(
+        effective_carry_budget(Some(1_000_000), 500_000, true, 64_000),
+        64_000
+    );
+    assert_eq!(
+        effective_carry_budget(None, 500_000, false, 64_000),
+        500_000
+    );
 
     // UTF-8 safe summary truncation by Unicode scalar value count.
     assert_eq!(truncate_summary_markdown("  hello world  ", 5), "hello");
@@ -233,7 +245,10 @@ fn optional_text_field_and_bound_conflict_messages() {
     map.insert("null_field".into(), Value::Null);
     map.insert("bad_field".into(), json!(123));
 
-    assert_eq!(optional_text_field(&map, "model").unwrap().as_deref(), Some("gpt-5"));
+    assert_eq!(
+        optional_text_field(&map, "model").unwrap().as_deref(),
+        Some("gpt-5")
+    );
     assert_eq!(optional_text_field(&map, "null_field").unwrap(), None);
     assert_eq!(optional_text_field(&map, "missing").unwrap(), None);
     assert_eq!(

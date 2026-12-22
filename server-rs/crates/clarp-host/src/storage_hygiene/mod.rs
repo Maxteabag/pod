@@ -8,14 +8,14 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::SystemTime;
 
+use clarp_hygiene::{
+    ActiveSubAgentsSnapshot, DORMANT_LOG_BLOATED_WAL_BYTES, INITIAL_DELAY, SWEEP_EVERY,
+    format_dormant_summary, format_prune_summary,
+};
 pub use clarp_hygiene::{
     DORMANT_LOG_MAX_PER_SWEEP, DORMANT_LOG_MIN_BYTES, DORMANT_LOG_TIME_BUDGET,
     DormantLogSweepStats, HEARD_MAX_AGE, HEARD_MAX_BYTES, PruneStats, SUB_AGENTS_MAX_AGE,
     SUB_AGENTS_MAX_GROUPS, SharedDbHygieneReport,
-};
-use clarp_hygiene::{
-    ActiveSubAgentsSnapshot, DORMANT_LOG_BLOATED_WAL_BYTES, INITIAL_DELAY, SWEEP_EVERY,
-    format_dormant_summary, format_prune_summary,
 };
 
 use crate::agent::AgentHandle;

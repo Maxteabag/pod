@@ -82,8 +82,8 @@ struct TempDir(PathBuf);
 
 impl TempDir {
     fn new(tag: &str) -> Self {
-        let dir = std::env::temp_dir()
-            .join(format!("clarp-client-events-{tag}-{}", crate::ids::hex(12)));
+        let dir =
+            std::env::temp_dir().join(format!("clarp-client-events-{tag}-{}", crate::ids::hex(12)));
         std::fs::create_dir_all(&dir).unwrap();
         Self(dir)
     }

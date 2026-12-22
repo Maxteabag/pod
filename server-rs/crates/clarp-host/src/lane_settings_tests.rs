@@ -55,9 +55,7 @@ fn a_new_key_is_a_top_level_key_the_host_reads() {
     // Everything that was there is there, in its place.
     let kept: Vec<&str> = text
         .lines()
-        .filter(|line| {
-            !line.starts_with("claude_chat_lane") && !line.starts_with("lane_memory_mb")
-        })
+        .filter(|line| !line.starts_with("claude_chat_lane") && !line.starts_with("lane_memory_mb"))
         .collect();
     assert_eq!(kept, FILE.lines().collect::<Vec<_>>());
     assert!(text.find("lane_memory_mb").unwrap() < text.find("[server]").unwrap());

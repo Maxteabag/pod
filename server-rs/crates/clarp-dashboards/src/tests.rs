@@ -29,7 +29,10 @@ fn validates_ids_and_prettifies_names() {
     assert!(!valid_id("has/slash"));
     assert_eq!(prettify_id("homelab-gpu_stats"), "Homelab Gpu Stats");
     assert_eq!(requested_id(" Ops ", "bad").unwrap(), "ops");
-    assert_eq!(requested_id("../x", "bad").unwrap_err().kind(), ErrorKind::BadRequest);
+    assert_eq!(
+        requested_id("../x", "bad").unwrap_err().kind(),
+        ErrorKind::BadRequest
+    );
 }
 
 #[test]
@@ -90,7 +93,10 @@ fn an_upsert_writes_a_folder_and_a_delete_removes_every_form() {
         ErrorKind::BadRequest
     );
     store::delete(&root, "ops").unwrap();
-    assert_eq!(store::delete(&root, "ops").unwrap_err().kind(), ErrorKind::NotFound);
+    assert_eq!(
+        store::delete(&root, "ops").unwrap_err().kind(),
+        ErrorKind::NotFound
+    );
     std::fs::remove_dir_all(&root).unwrap();
 }
 
@@ -100,18 +106,23 @@ fn a_command_s_output_becomes_the_spec_or_the_error() {
     let req = store::parse_upsert(br#"{"spec": {"blocks": []}, "command": "gen"}"#).unwrap();
     store::upsert(&root, "live", req).unwrap();
     let found = || find_one(&root, "live").unwrap();
-    let ran = |stdout: &str, stderr: &str, ok| Some(Ok(Ran {
-        stdout: stdout.into(),
-        stderr: stderr.into(),
-        ok,
-    }));
+    let ran = |stdout: &str, stderr: &str, ok| {
+        Some(Ok(Ran {
+            stdout: stdout.into(),
+            stderr: stderr.into(),
+            ok,
+        }))
+    };
     let body = payload::dashboard(&root, found(), ran(r#"{"x":1}"#, "", true));
     assert_eq!(body["spec"], json!({"x": 1}));
     assert_eq!(body["command"], "gen");
     let body = payload::dashboard(&root, found(), ran("nope", "warn", true));
     assert!(body["error"].as_str().unwrap().ends_with(" (warn)"));
     let body = payload::dashboard(&root, found(), ran("", "", false));
-    assert_eq!(body["error"], "dashboard command exited with non-zero status");
+    assert_eq!(
+        body["error"],
+        "dashboard command exited with non-zero status"
+    );
     let body = payload::dashboard(&root, found(), Some(Err("timed out".into())));
     assert_eq!(body["error"], "timed out");
     std::fs::remove_dir_all(&root).unwrap();
@@ -124,9 +135,23 @@ fn an_action_says_what_its_command_said() {
         payload: json!({}),
     };
     assert_eq!(payload::acknowledged(&req)["ok"], true);
-    let ok = payload::action(&req, Ran { stdout: " ".into(), stderr: String::new(), ok: true });
+    let ok = payload::action(
+        &req,
+        Ran {
+            stdout: " ".into(),
+            stderr: String::new(),
+            ok: true,
+        },
+    );
     assert_eq!(ok["message"], "Ran go");
-    let failed = payload::action(&req, Ran { stdout: String::new(), stderr: String::new(), ok: false });
+    let failed = payload::action(
+        &req,
+        Ran {
+            stdout: String::new(),
+            stderr: String::new(),
+            ok: false,
+        },
+    );
     assert_eq!(failed["message"], "Action go failed");
 
     // JSON stdout with valid native `spec` passes `spec` through for on-demand drill_down
@@ -144,7 +169,14 @@ fn an_action_says_what_its_command_said() {
     assert_eq!(drill["spec"]["header"]["title"], "S09");
 
     // Plain-text stdout remains 100% backward-compatible
-    let plain = payload::action(&req, Ran { stdout: "Deployed ok".into(), stderr: String::new(), ok: true });
+    let plain = payload::action(
+        &req,
+        Ran {
+            stdout: "Deployed ok".into(),
+            stderr: String::new(),
+            ok: true,
+        },
+    );
     assert_eq!(plain["message"], "Deployed ok");
     assert_eq!(plain["refresh"], true);
     assert!(plain.get("spec").is_none());
@@ -164,11 +196,26 @@ fn an_asset_never_leaves_its_folder() {
     assert_eq!(crate::discover::content_type_for(&nested), "video/mp4");
     let direct = store::asset(&root, "d", "assets/clip.mp4").unwrap();
     assert_eq!(nested, direct);
-    assert_eq!(store::asset(&root, "d", "../secret").unwrap_err().kind(), ErrorKind::BadRequest);
-    assert_eq!(store::asset(&root, "d", "").unwrap_err().kind(), ErrorKind::BadRequest);
-    assert_eq!(store::asset(&root, "d", "img").unwrap_err().kind(), ErrorKind::Forbidden);
-    assert_eq!(store::asset(&root, "d", "no.png").unwrap_err().kind(), ErrorKind::NotFound);
-    assert_eq!(store::asset(&root, "none", "a").unwrap_err().kind(), ErrorKind::NotFound);
+    assert_eq!(
+        store::asset(&root, "d", "../secret").unwrap_err().kind(),
+        ErrorKind::BadRequest
+    );
+    assert_eq!(
+        store::asset(&root, "d", "").unwrap_err().kind(),
+        ErrorKind::BadRequest
+    );
+    assert_eq!(
+        store::asset(&root, "d", "img").unwrap_err().kind(),
+        ErrorKind::Forbidden
+    );
+    assert_eq!(
+        store::asset(&root, "d", "no.png").unwrap_err().kind(),
+        ErrorKind::NotFound
+    );
+    assert_eq!(
+        store::asset(&root, "none", "a").unwrap_err().kind(),
+        ErrorKind::NotFound
+    );
     std::fs::remove_dir_all(&root).unwrap();
 }
 
@@ -193,7 +240,11 @@ fn multimodal_asset_content_types_are_mapped() {
         ("a.webm", "video/webm"),
     ];
     for (name, expected) in cases {
-        assert_eq!(crate::discover::content_type_for(Path::new(name)), expected, "{name}");
+        assert_eq!(
+            crate::discover::content_type_for(Path::new(name)),
+            expected,
+            "{name}"
+        );
     }
     assert_eq!(crate::MAX_ASSET_BYTES, 50 * 1024 * 1024);
 }

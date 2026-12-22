@@ -327,7 +327,11 @@ fn pod_ui_v2_blocks_validate_authorize_and_round_trip_portably() {
     assert!(!offers_action(&view, "deploy", &json!({"env": "staging"})));
     assert!(offers_action(&view, "exec", &json!({"cmd": "status"})));
     assert!(!offers_action(&view, "exec", &json!({"text": "status"})));
-    assert!(!offers_action(&view, "exec", &json!({"cmd": "status", "extra": 1})));
+    assert!(!offers_action(
+        &view,
+        "exec",
+        &json!({"cmd": "status", "extra": 1})
+    ));
 }
 
 #[test]
@@ -365,7 +369,11 @@ fn compile_check_reports_structured_diagnostics_with_hints() {
     ] {
         assert!(codes.contains(&expected), "missing {expected} in {diags:?}");
     }
-    assert!(diags.iter().all(|d| !d.path.is_empty() && !d.hint.is_empty()));
+    assert!(
+        diags
+            .iter()
+            .all(|d| !d.path.is_empty() && !d.hint.is_empty())
+    );
 }
 
 #[test]
@@ -386,7 +394,11 @@ fn drill_down_validates_inline_depth_bound_and_on_demand_actions() {
     ]}});
     let def = compile_check(&root_ok).unwrap();
     let bound = def.instance(Fields::new(), 1).unwrap();
-    assert!(offers_action(&bound, "inspect_node", &json!({"node": "oslo-01"})));
+    assert!(offers_action(
+        &bound,
+        "inspect_node",
+        &json!({"node": "oslo-01"})
+    ));
 
     // 4th nested inline level is rejected with DRILL_DOWN_MAX_DEPTH
     let too_deep = json!({"spec": {"blocks": [
@@ -415,8 +427,14 @@ fn pod_ui_v2_accepts_llm_alias_variants() {
         }
     });
     let def = compile_check(&raw).unwrap();
-    assert_eq!(def.spec["blocks"][0]["blocks"][1]["button_label"], "Execute");
-    assert_eq!(def.spec["blocks"][0]["blocks"][0]["items"][0]["label"], "Host");
+    assert_eq!(
+        def.spec["blocks"][0]["blocks"][1]["button_label"],
+        "Execute"
+    );
+    assert_eq!(
+        def.spec["blocks"][0]["blocks"][0]["items"][0]["label"],
+        "Host"
+    );
 }
 
 #[test]

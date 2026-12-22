@@ -311,7 +311,6 @@ impl Published {
     }
 }
 
-
 pub(super) fn frame_json(frame: &Bytes) -> &str {
     let trimmed = frame
         .strip_prefix(b"data: ")
@@ -387,4 +386,3 @@ impl Shown {
         }
     }
 }
-

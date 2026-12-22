@@ -64,7 +64,10 @@ fn extract_cartesia_names_and_row_projection() {
     assert_eq!(projected["id"], "v 1/a");
     assert_eq!(projected["name"], "Nova");
     assert_eq!(projected["taken_by"], "Hazel");
-    assert_eq!(projected["preview_url"], "/cartesia-voice-preview?id=v%201/a");
+    assert_eq!(
+        projected["preview_url"],
+        "/cartesia-voice-preview?id=v%201/a"
+    );
     assert_eq!(projected["tagline"], "Crisp");
     assert_eq!(projected["description"], "");
     assert!(build_cartesia_voice_row(&rows[1], None).is_none());
@@ -109,7 +112,8 @@ fn project_host_catalog_and_engines_status_apply_built_and_google_refusal() {
 #[test]
 fn profile_validation_and_error_formatting() {
     assert_eq!(
-        extract_google_error_code("GOOGLE_ID_COLLISION: duplicate", |c| c == "google_id_collision"),
+        extract_google_error_code("GOOGLE_ID_COLLISION: duplicate", |c| c
+            == "google_id_collision"),
         Some("google_id_collision".into())
     );
     assert_eq!(
@@ -189,12 +193,11 @@ fn validate_agent_voice_request_rules() {
         validate_agent_voice_request("", "v1", "", None, None, |_| true),
         Err(AgentVoiceError::BadRequest("session and voice_id required"))
     );
-    let inferred = validate_agent_voice_request("s1", "v1", "", Some("cartesia"), None, |_| false)
-        .unwrap();
+    let inferred =
+        validate_agent_voice_request("s1", "v1", "", Some("cartesia"), None, |_| false).unwrap();
     assert_eq!(inferred.provider, "cartesia");
 
-    let defaulted =
-        validate_agent_voice_request("s1", "v1", "", None, None, |_| false).unwrap();
+    let defaulted = validate_agent_voice_request("s1", "v1", "", None, None, |_| false).unwrap();
     assert_eq!(defaulted.provider, "elevenlabs");
 
     assert_eq!(

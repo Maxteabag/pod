@@ -436,7 +436,6 @@ impl Rings {
         };
         self.end(ring_id, (CANCELLED, by), Some(turn_agent_id), now_ms, out)
     }
-
 }
 
 mod answer;

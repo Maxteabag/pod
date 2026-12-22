@@ -127,7 +127,10 @@ fn template_token_extraction_parses_valid_and_rejects_malformed_syntax() {
         extract_template_tokens("Invoice {{invoice_number}} for {{ vendor }}").unwrap(),
         vec!["invoice_number", "vendor"]
     );
-    assert_eq!(extract_template_tokens("Static text only").unwrap(), Vec::<String>::new());
+    assert_eq!(
+        extract_template_tokens("Static text only").unwrap(),
+        Vec::<String>::new()
+    );
     assert_eq!(
         extract_template_tokens("Unclosed {{vendor").unwrap_err(),
         TemplateError::UnclosedToken
@@ -372,7 +375,8 @@ fn pr_review_and_incident_payloads_validate_checklists_relations_urls_and_file_r
 fn missing_required_fields_and_non_object_payloads_are_rejected() {
     let spec = starter_template("workout_log").unwrap();
 
-    let non_obj_err = validate_instance_payload(&spec, &json!(["not", "an", "object"])).unwrap_err();
+    let non_obj_err =
+        validate_instance_payload(&spec, &json!(["not", "an", "object"])).unwrap_err();
     assert!(non_obj_err.has_code("payload_not_object"));
 
     let empty_err = validate_instance_payload(&spec, &json!({})).unwrap_err();
@@ -396,7 +400,10 @@ fn project_create_form_emits_controls_sections_constraints_and_defaults() {
     assert_eq!(fields.len(), spec.fields.len());
 
     let find_field = |k: &str| -> &Value {
-        fields.iter().find(|f| f["key"] == k).expect("field present")
+        fields
+            .iter()
+            .find(|f| f["key"] == k)
+            .expect("field present")
     };
     assert_eq!(find_field("amount")["control"], "currency_input");
     assert_eq!(find_field("amount")["constraints"]["currency_code"], "USD");

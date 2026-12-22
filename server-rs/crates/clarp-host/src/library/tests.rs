@@ -174,8 +174,7 @@ fn wire_artifact_row_matches_reference_public_and_represented_across_representat
             attention_bucket: Some("review"),
             hydrated_plan: None,
         };
-        let actual: Value =
-            serde_json::from_slice(&serde_json::to_vec(&wire).unwrap()).unwrap();
+        let actual: Value = serde_json::from_slice(&serde_json::to_vec(&wire).unwrap()).unwrap();
         assert_eq!(actual, expected, "representation={repr}");
     }
 
@@ -319,6 +318,7 @@ fn legacy_audio_chapters_need_publication_validation_before_projection() {
         page_content: None,
         attention_bucket: None,
         hydrated_plan: None,
-    }).unwrap();
+    })
+    .unwrap();
     assert_eq!(wire, public);
 }

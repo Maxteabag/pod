@@ -49,10 +49,7 @@ impl Fleet {
             Amend::ArchiveBy(_, by) => Some(by.said()),
             _ => None,
         };
-        let edits_mcp = matches!(
-            change,
-            Amend::McpServers(_) | Amend::ClaudeAllowUserMcp(_)
-        );
+        let edits_mcp = matches!(change, Amend::McpServers(_) | Amend::ClaudeAllowUserMcp(_));
         match change {
             Amend::Mute(muted, owner) => {
                 if owner.is_some_and(|id| id != record.agent_id) {

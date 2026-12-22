@@ -11,12 +11,8 @@ use super::schema::{
 };
 
 /// Canonical IDs of all built-in starter templates in deterministic display order.
-pub const STARTER_TEMPLATE_IDS: [&str; 4] = [
-    "invoice",
-    "pr_review",
-    "workout_log",
-    "incident_postmortem",
-];
+pub const STARTER_TEMPLATE_IDS: [&str; 4] =
+    ["invoice", "pr_review", "workout_log", "incident_postmortem"];
 
 /// Returns all built-in starter templates in deterministic order.
 pub fn starter_templates() -> Vec<ArtifactTypeSpec> {
@@ -95,7 +91,12 @@ pub fn invoice_template() -> ArtifactTypeSpec {
             field("paid_at", "Paid At", ArtifactFieldKind::DateTime, false),
             billable,
             field("invoice_url", "Portal URL", ArtifactFieldKind::Url, false),
-            field("receipt_file", "Receipt PDF", ArtifactFieldKind::FileRef, false),
+            field(
+                "receipt_file",
+                "Receipt PDF",
+                ArtifactFieldKind::FileRef,
+                false,
+            ),
             field("tags", "Tags", ArtifactFieldKind::Tags, false),
             field("notes", "Notes", ArtifactFieldKind::Markdown, false),
         ],
@@ -224,7 +225,12 @@ pub fn pr_review_template() -> ArtifactTypeSpec {
     );
     verdict.default_value = Some(json!("pending"));
 
-    let mut risk_score = field("risk_score", "Risk Score (1-10)", ArtifactFieldKind::Number, false);
+    let mut risk_score = field(
+        "risk_score",
+        "Risk Score (1-10)",
+        ArtifactFieldKind::Number,
+        false,
+    );
     risk_score.min = Some(1.0);
     risk_score.max = Some(10.0);
 
@@ -242,7 +248,12 @@ pub fn pr_review_template() -> ArtifactTypeSpec {
             field("pr_url", "Pull Request URL", ArtifactFieldKind::Url, true),
             verdict,
             risk_score,
-            field("checklist", "Review Checklist", ArtifactFieldKind::Checklist, false),
+            field(
+                "checklist",
+                "Review Checklist",
+                ArtifactFieldKind::Checklist,
+                false,
+            ),
             field("labels", "Labels", ArtifactFieldKind::Tags, false),
             field(
                 "related_incident",
@@ -252,7 +263,12 @@ pub fn pr_review_template() -> ArtifactTypeSpec {
                 },
                 false,
             ),
-            field("summary", "Review Summary", ArtifactFieldKind::Markdown, true),
+            field(
+                "summary",
+                "Review Summary",
+                ArtifactFieldKind::Markdown,
+                true,
+            ),
         ],
         card_layout: vec![
             ArtifactBlockSpec::Header {
@@ -389,7 +405,12 @@ pub fn workout_log_template() -> ArtifactTypeSpec {
             duration,
             rpe,
             completed,
-            field("exercises", "Exercises", ArtifactFieldKind::Checklist, false),
+            field(
+                "exercises",
+                "Exercises",
+                ArtifactFieldKind::Checklist,
+                false,
+            ),
             field("tags", "Tags", ArtifactFieldKind::Tags, false),
             field("notes", "Session Notes", ArtifactFieldKind::Markdown, false),
         ],
@@ -456,7 +477,11 @@ pub fn workout_log_template() -> ArtifactTypeSpec {
                 view_id: "calendar-timeline".into(),
                 name: "Timeline".into(),
                 kind: CollectionViewKind::Timeline,
-                columns: vec!["workout_name".into(), "category".into(), "duration_minutes".into()],
+                columns: vec![
+                    "workout_name".into(),
+                    "category".into(),
+                    "duration_minutes".into(),
+                ],
                 group_by: None,
                 date_field: Some("session_date".into()),
                 sort_by: Some("session_date".into()),
@@ -510,7 +535,12 @@ pub fn incident_postmortem_template() -> ArtifactTypeSpec {
         accent_token: "rose".into(),
         version: 1,
         fields: vec![
-            field("incident_title", "Incident Title", ArtifactFieldKind::Text, true),
+            field(
+                "incident_title",
+                "Incident Title",
+                ArtifactFieldKind::Text,
+                true,
+            ),
             field(
                 "severity",
                 "Severity",
@@ -520,13 +550,33 @@ pub fn incident_postmortem_template() -> ArtifactTypeSpec {
                 true,
             ),
             status,
-            field("occurred_at", "Occurred At", ArtifactFieldKind::DateTime, true),
+            field(
+                "occurred_at",
+                "Occurred At",
+                ArtifactFieldKind::DateTime,
+                true,
+            ),
             customer_impact,
             field("runbook_url", "Runbook URL", ArtifactFieldKind::Url, false),
-            field("evidence_file", "Evidence Bundle", ArtifactFieldKind::FileRef, false),
-            field("action_items", "Action Items", ArtifactFieldKind::Checklist, false),
+            field(
+                "evidence_file",
+                "Evidence Bundle",
+                ArtifactFieldKind::FileRef,
+                false,
+            ),
+            field(
+                "action_items",
+                "Action Items",
+                ArtifactFieldKind::Checklist,
+                false,
+            ),
             field("tags", "Affected Services", ArtifactFieldKind::Tags, false),
-            field("root_cause", "Root Cause Analysis", ArtifactFieldKind::Markdown, true),
+            field(
+                "root_cause",
+                "Root Cause Analysis",
+                ArtifactFieldKind::Markdown,
+                true,
+            ),
         ],
         card_layout: vec![
             ArtifactBlockSpec::Header {
@@ -603,7 +653,11 @@ pub fn incident_postmortem_template() -> ArtifactTypeSpec {
                 view_id: "incident-board".into(),
                 name: "Response Board".into(),
                 kind: CollectionViewKind::Board,
-                columns: vec!["incident_title".into(), "severity".into(), "occurred_at".into()],
+                columns: vec![
+                    "incident_title".into(),
+                    "severity".into(),
+                    "occurred_at".into(),
+                ],
                 group_by: Some("status".into()),
                 date_field: None,
                 sort_by: Some("occurred_at".into()),

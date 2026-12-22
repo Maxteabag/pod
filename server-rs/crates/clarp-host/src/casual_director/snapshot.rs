@@ -108,8 +108,10 @@ pub(super) async fn collect_snapshot(
                 Entry::Reply(reply) => {
                     if reply.turn == turn_id && !reply.text.trim().is_empty() {
                         stdout_tail.clone_from(&reply.text);
-                        recent_commentary
-                            .push(progress::compact_tail(reply.text.trim(), COMMENTARY_TAIL_BYTES));
+                        recent_commentary.push(progress::compact_tail(
+                            reply.text.trim(),
+                            COMMENTARY_TAIL_BYTES,
+                        ));
                         if recent_commentary.len() > RECENT_COMMENTARY_LIMIT {
                             recent_commentary.remove(0);
                         }
@@ -213,7 +215,12 @@ fn format_tool_entry(tool: &ToolCall) -> String {
             tool.status
         )
     };
-    match tool.output.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    match tool
+        .output
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(out) => format!(
             "{head} -> {}",
             progress::compact_tail(out, TOOL_OUTPUT_TAIL_BYTES).replace('\n', " | ")

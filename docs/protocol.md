@@ -619,7 +619,7 @@ GET /log?…&include_automated=0&include_tool_details=0
 | `include_automated=0` | Hide heartbeat, leader, and watcher traffic. |
 | `include_tool_details=0` | Collapse tool cards to one summary card per message; fetch `/message-tool-details?session=&message_id=` on demand. |
 | `coordination=auto\|hide\|show` | Feature `hidden_coordination`: leave coordination between agents out (`hide`), keep it (`show`), or follow the chat's setting (`auto`). Absent: every row, as before. |
-| `view=conversation\|session` | Feature `chat_view`: `conversation` returns only the rows of the conversation view (before the page limit) and echoes `view`; `session`, or absent, returns every row as before. |
+| `view=conversation\|casual\|session` | Features `chat_view` / `casual_view`: `conversation` and `casual` return only the rows of the conversation view (before the page limit) and echo `view` (`casual` also tags rows with `view: "casual"`); `session`, or absent, returns every row as before. |
 | `coordination_read=show\|hide` | With `coordination` on a delta: the `visibility` the client's cache was read under. When it differs from the answer's, the answer says `replace_required: true`. |
 
 Response:
@@ -1117,18 +1117,24 @@ turns written before contract 174: on a Host that lists `conversation_view_grows
 time, turns already read gain answers whose revisions lie below a client's cursor, so a client
 drops what it holds of a conversation view once, and reads it anew.
 
-`GET /log?view=conversation` returns only `conversation` rows, filtered before the page limit,
-for a snapshot, a delta and an older page alike, and echoes `view`. With `view=session`, or
+`GET /log?view=conversation` (and `GET /log?view=casual` with feature `casual_view`, contract 295)
+returns only `conversation` rows, filtered before the page limit,
+for a snapshot, a delta and an older page alike, and echoes `view` (`casual` tags each returned row
+with `view: "casual"`). With `view=session`, or
 without `view`, every row comes as before. The two combine with `coordination` and
 `include_automated`.
 
 The agent's choice is kept on the Host: every snapshot agent row carries `chat_view`
-(`conversation` or `session`, default `session`). `POST /agent-chat-view {session, chat_view}`
+(`conversation`, `casual` with `casual_view`, or `session`, default `session`). `POST /agent-chat-view {session, chat_view}`
 stores it and answers `{ok: true, session, chat_view}`, and broadcasts `agent-roster` with
 `kind: chat_view`, `session` and `chat_view`. An agent's own turn or a peer Host is refused
 `403 agents_may_not`; another value is `400`. A client may still override the view locally.
 In conversation view, the brief the Host adds to each of the agent's turns says that its final
-reply and its posts reach the user and its text in between does not.
+reply and its posts reach the user and its text in between does not. In opt-in `casual` view
+(`casual_view`), idle turns receive concise colleague-style brevity and empirical-grounding
+guidance (primed once per backend session), while messages sent during a busy turn are handled by
+the Host's ConversationDirector (immediate read-only answers, steering or cancel-and-restart pivots,
+and bounded progress heartbeats).
 
 #### Moving an agent to another backend
 

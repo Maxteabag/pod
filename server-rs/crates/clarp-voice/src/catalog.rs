@@ -9,11 +9,8 @@ use serde_json::{Value, json};
 pub const BUILT_PROVIDERS: [&str; 5] = ["cartesia", "gemini", "deepgram", "elevenlabs", "google"];
 
 /// Directory settings keys that override `[speech]` fields from `config.toml`.
-pub const SPEECH_SETTING_OVERRIDE_KEYS: [&str; 3] = [
-    "speech.provider",
-    "speech.fallback",
-    "speech.local_voice",
-];
+pub const SPEECH_SETTING_OVERRIDE_KEYS: [&str; 3] =
+    ["speech.provider", "speech.fallback", "speech.local_voice"];
 
 /// Environment variable names that can supply speech/LLM provider API keys.
 pub const SPEECH_ENV_KEY_VARS: [&str; 8] = [
@@ -87,10 +84,10 @@ pub fn project_host_catalog(
     let mut speaks = false;
     for row in catalogue["providers"].as_array_mut().into_iter().flatten() {
         let is_google = row["id"].as_str() == Some("google");
-        let is_built = row["id"].as_str().is_some_and(|id| built_providers.contains(&id));
-        if is_google
-            && let Some(code) = google_refusal
-        {
+        let is_built = row["id"]
+            .as_str()
+            .is_some_and(|id| built_providers.contains(&id));
+        if is_google && let Some(code) = google_refusal {
             row["error"] = json!(code);
             row["available"] = json!(false);
         }

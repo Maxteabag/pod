@@ -79,7 +79,10 @@ impl Backend for Adapter {
             }
             Tool::Muse => {
                 args.retain(|arg| {
-                    !matches!(arg.as_str(), "--yolo" | "--disable-approval" | "--disable-sandbox")
+                    !matches!(
+                        arg.as_str(),
+                        "--yolo" | "--disable-approval" | "--disable-sandbox"
+                    )
                 });
                 args.extend([
                     "--disable-write".into(),

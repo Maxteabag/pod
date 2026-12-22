@@ -374,29 +374,24 @@ impl Worker {
                     told["message_id"] = told["source_message_id"].clone();
                     let (body_loc, extra) = crate::pusher::preview_keys(record, &told);
                     // A phone that is not listening is pushed to, when the rule says so.
-                    let push = (told["push"] == true && alert).then(|| {
-                        TurnDone {
-                            badge: true,
-                            unread: true,
-                            session: record.session.clone(),
-                            persona: record.persona.clone(),
-                            notification_id: told["notification_id"]
-                                .as_str()
-                                .unwrap_or("")
-                                .to_string(),
-                            preview: crate::pusher::preview_of(
-                                record,
-                                told["preview"].as_str().unwrap_or(""),
-                            ),
-                            needs_response: actor.artifacts().has_pending_decision(now),
-                            event,
-                            agent_id: record.agent_id.clone(),
-                            message_id: told["message_id"].as_str().unwrap_or("").to_string(),
-                            category: crate::pusher::REPLY_CATEGORY.to_string(),
-                            body_loc,
-                            extra,
-                            ..TurnDone::default()
-                        }
+                    let push = (told["push"] == true && alert).then(|| TurnDone {
+                        badge: true,
+                        unread: true,
+                        session: record.session.clone(),
+                        persona: record.persona.clone(),
+                        notification_id: told["notification_id"].as_str().unwrap_or("").to_string(),
+                        preview: crate::pusher::preview_of(
+                            record,
+                            told["preview"].as_str().unwrap_or(""),
+                        ),
+                        needs_response: actor.artifacts().has_pending_decision(now),
+                        event,
+                        agent_id: record.agent_id.clone(),
+                        message_id: told["message_id"].as_str().unwrap_or("").to_string(),
+                        category: crate::pusher::REPLY_CATEGORY.to_string(),
+                        body_loc,
+                        extra,
+                        ..TurnDone::default()
                     });
                     self.setup.hub.chat_events.send(told, push);
                 }
@@ -561,12 +556,13 @@ impl Worker {
                 trace_named,
                 answer,
             } => {
-                let admitted = actor
-                    .admit_casual_message(&message, trace_named, now)
-                    .map(|outcome| match outcome {
-                        Ok((written, out)) => (Ok(written), out),
-                        Err(taken) => (Err(taken), clarp_actor::Outputs::default()),
-                    });
+                let admitted =
+                    actor
+                        .admit_casual_message(&message, trace_named, now)
+                        .map(|outcome| match outcome {
+                            Ok((written, out)) => (Ok(written), out),
+                            Err(taken) => (Err(taken), clarp_actor::Outputs::default()),
+                        });
                 answered(admitted, answer)?
             }
             Ask::CasualReply {

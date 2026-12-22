@@ -16,9 +16,7 @@ fn medium_json() -> String {
 
 fn rows_json(count: usize) -> String {
     let rows: Vec<String> = (0..count)
-        .map(|n| {
-            format!(r#"{{"session":"agent-{n}","busy":false,"title":"a row of the list"}}"#)
-        })
+        .map(|n| format!(r#"{{"session":"agent-{n}","busy":false,"title":"a row of the list"}}"#))
         .collect();
     format!(r#"{{"agents":[{}]}}"#, rows.join(","))
 }
@@ -28,8 +26,7 @@ fn router() -> Router {
     let medium = medium_json();
     let events = || async {
         let parts = futures_util::stream::iter(
-            (0..50)
-                .map(|n| Ok::<_, std::io::Error>(format!("data: {n} {}\n\n", "x".repeat(80)))),
+            (0..50).map(|n| Ok::<_, std::io::Error>(format!("data: {n} {}\n\n", "x".repeat(80)))),
         );
         Response::builder()
             .header(header::CONTENT_TYPE, "text/event-stream")
@@ -309,8 +306,7 @@ const LOOPBACK: &str = "127.0.0.1:50123";
 #[tokio::test]
 async fn from_this_machine_an_answer_goes_plain_when_plain_is_taken() {
     for peer in [LOOPBACK, "[::1]:50123", "[::ffff:127.0.0.1]:50123"] {
-        let (response, body) =
-            fetch_from(Some(peer), "/big", &[("accept-encoding", "gzip")]).await;
+        let (response, body) = fetch_from(Some(peer), "/big", &[("accept-encoding", "gzip")]).await;
         assert_eq!(encoding(&response), None, "{peer}");
         assert_eq!(
             response.headers().get(header::VARY).unwrap(),
@@ -405,8 +401,7 @@ async fn off_this_machine_an_answer_is_packed_as_before() {
         Some("203.0.113.9:50123"),
         None,
     ] {
-        let (response, packed) =
-            fetch_from(peer, "/medium", &[("accept-encoding", "gzip")]).await;
+        let (response, packed) = fetch_from(peer, "/medium", &[("accept-encoding", "gzip")]).await;
         assert_eq!(encoding(&response), Some("gzip"), "{peer:?}");
         assert!(packed == wanted, "{peer:?}");
         assert_eq!(decoded(&packed), medium, "{peer:?}");

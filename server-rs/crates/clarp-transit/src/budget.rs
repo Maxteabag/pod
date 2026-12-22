@@ -113,7 +113,5 @@ pub fn plain_reason(stage: &str, backend: &str, shown: &str) -> String {
 
 /// The transcript row shown when a transit fails and nothing changed.
 pub fn fail_row(target_backend: &str, reason: &str, old_backend: &str, old_model: &str) -> String {
-    format!(
-        "Couldn't move to {target_backend}: {reason}. Still on {old_backend} · {old_model}."
-    )
+    format!("Couldn't move to {target_backend}: {reason}. Still on {old_backend} · {old_model}.")
 }

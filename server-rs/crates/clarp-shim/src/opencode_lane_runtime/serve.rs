@@ -160,7 +160,11 @@ impl Serve {
     /// first turn, which starts a server of its own) can find it locked, and one of them ends
     /// at once (issue 908). What it said on its way out is in the error. One that said nothing
     /// for the whole wait, and was still there, is not started again.
-    pub(super) fn start(program: &str, directory: String, send: SyncSender<Input>) -> io::Result<Self> {
+    pub(super) fn start(
+        program: &str,
+        directory: String,
+        send: SyncSender<Input>,
+    ) -> io::Result<Self> {
         let ended = |error: &io::Error| {
             error
                 .get_ref()

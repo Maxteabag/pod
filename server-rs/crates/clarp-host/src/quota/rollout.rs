@@ -10,8 +10,8 @@ use clarp_kernel::standing::Standing;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::fleet::FleetHandle;
 use super::{CLAUDE, KEY, KIND, TAIL, With};
+use crate::fleet::FleetHandle;
 
 /// What the desk has in hand.
 #[derive(Default)]

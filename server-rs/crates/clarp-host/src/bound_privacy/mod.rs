@@ -8,9 +8,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
-pub use clarp_privacy::{
-    AgentPrivacy, AsAgentPrivacy, REFUSED, Reader, Withheld, refusal_words,
-};
+pub use clarp_privacy::{AgentPrivacy, AsAgentPrivacy, REFUSED, Reader, Withheld, refusal_words};
 
 use crate::edge::{App, Principal};
 use crate::fleet::AgentRecord;
@@ -56,7 +54,10 @@ pub fn withheld_among<'a>(
     records: impl IntoIterator<Item = &'a AgentRecord>,
     reader: &Reader,
 ) -> Option<Withheld> {
-    Withheld::among(records.into_iter().map(AsAgentPrivacy::as_agent_privacy), reader)
+    Withheld::among(
+        records.into_iter().map(AsAgentPrivacy::as_agent_privacy),
+        reader,
+    )
 }
 
 // ---- who asks ----------------------------------------------------------------------------------
@@ -135,9 +136,7 @@ mod tools;
 pub use guard::{CLASSES, Class, Names, class_of, guard};
 pub(crate) use policy::KEPT;
 pub use policy::{
-    Asked, Binding, Change, ReadersChange, answered, ask_binding, asks, binding_of,
-    change_readers, let_go, must_ask,
+    Asked, Binding, Change, ReadersChange, answered, ask_binding, asks, binding_of, change_readers,
+    let_go, must_ask,
 };
-pub use tools::{
-    TOOL_REFUSED, tool_blanked, tool_refused, withheld_message,
-};
+pub use tools::{TOOL_REFUSED, tool_blanked, tool_refused, withheld_message};

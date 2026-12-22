@@ -44,7 +44,10 @@ pub(super) enum Withdrawal {
 
 impl Conversation {
     pub fn item_bound_realtime(&self) -> bool {
-        matches!(self.voice_protocol, VoiceProtocol::OpenAIRealtime | VoiceProtocol::Muse)
+        matches!(
+            self.voice_protocol,
+            VoiceProtocol::OpenAIRealtime | VoiceProtocol::Muse
+        )
     }
 
     pub fn muse_realtime(&self) -> bool {
@@ -314,9 +317,11 @@ impl Conversation {
         }
         match self.voice_protocol {
             VoiceProtocol::Gemini => seen > self.routed_revision,
-            VoiceProtocol::OpenAIRealtime | VoiceProtocol::Muse => self.realtime_input.as_ref().is_some_and(|input| {
-                input.request.as_deref() == Some(id) && input.words == Some(self.revision)
-            }),
+            VoiceProtocol::OpenAIRealtime | VoiceProtocol::Muse => {
+                self.realtime_input.as_ref().is_some_and(|input| {
+                    input.request.as_deref() == Some(id) && input.words == Some(self.revision)
+                })
+            }
             _ => true,
         }
     }

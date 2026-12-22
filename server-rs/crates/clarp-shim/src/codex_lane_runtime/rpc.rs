@@ -210,7 +210,12 @@ impl Lane {
         }
     }
 
-    pub(super) fn notice(&mut self, method: &str, params: &Value, starting: Option<u64>) -> io::Result<()> {
+    pub(super) fn notice(
+        &mut self,
+        method: &str,
+        params: &Value,
+        starting: Option<u64>,
+    ) -> io::Result<()> {
         // What Codex says of the thread's settings names the provider it runs on: held to the
         // lane's own, where it has one, before anything else of it is taken.
         let named = match method {
@@ -354,7 +359,6 @@ impl Lane {
         Ok(())
     }
 }
-
 
 pub(super) fn goal_time(value: &Value) -> Option<i64> {
     let n = value.as_i64().or_else(|| value.as_str()?.parse().ok())?;

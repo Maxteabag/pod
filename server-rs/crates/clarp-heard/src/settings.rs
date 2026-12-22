@@ -147,7 +147,10 @@ pub fn resolve_live_streaming(setting: Option<&str>, supported: bool) -> bool {
         return false;
     }
     !matches!(
-        setting.map(str::trim).map(str::to_ascii_lowercase).as_deref(),
+        setting
+            .map(str::trim)
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
         Some("false" | "0" | "no" | "off")
     )
 }

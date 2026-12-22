@@ -117,7 +117,10 @@ async fn change<P: CallsPort>(
 }
 
 /// Who asks about a ring, and what the request says: an object, or the refusal.
-pub(super) fn ring_asked(principal: &Principal, bytes: &Bytes) -> Result<(String, Value), ApiError> {
+pub(super) fn ring_asked(
+    principal: &Principal,
+    bytes: &Bytes,
+) -> Result<(String, Value), ApiError> {
     let caller = caller(principal)?;
     let said = body(bytes);
     if !said.is_object() {
@@ -224,7 +227,10 @@ async fn ring_voip_token<P: CallsPort>(
     };
     let (token, environment) = (text(&said, "token"), text(&said, "environment"));
     let modes = said["supported_conversation_modes"].clone();
-    answered(port.ring_voip_token(caller, token, environment, modes).await)
+    answered(
+        port.ring_voip_token(caller, token, environment, modes)
+            .await,
+    )
 }
 
 /// Generic SOLID router for group-call and ring control routes.

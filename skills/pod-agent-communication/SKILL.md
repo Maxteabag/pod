@@ -234,6 +234,14 @@ shown at once and notified). Your final reply always reaches them, so end every
 turn with one that stands on its own. In Session view, the default, everything
 is shown as before.
 
+On a Rust Host advertising `casual_view` (contract 295), the user can also opt
+into Casual view (`chat_view: "casual"` via `POST /agent-chat-view`). Casual
+view hides intermediate work like Conversation view, primes concise
+plain-language and strictly grounded reply guidance on the agent session, and
+lets the Host handle user messages sent while a turn is busy (direct answers,
+steers, cancel-and-restart pivots, and progress updates) without needing
+`pod-admin tell-user`.
+
 On a Rust Host advertising `text_turn_ack` (contract 214), the owner can
 set the optional text-turn acknowledgment in a supporting client. It starts
 off. A full device or Host administrator reads

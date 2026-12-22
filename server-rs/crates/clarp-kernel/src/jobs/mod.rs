@@ -21,7 +21,10 @@ use serde_json::Value;
 
 mod types;
 pub use types::*;
-use types::{KIND_MAX, MAX_HEARTBEAT_TIMEOUT_MS, MIN_HEARTBEAT_TIMEOUT_MS, PATH_MAX, RESERVED_PREFIX, TEXT_MAX, TITLE_MAX, clip};
+use types::{
+    KIND_MAX, MAX_HEARTBEAT_TIMEOUT_MS, MIN_HEARTBEAT_TIMEOUT_MS, PATH_MAX, RESERVED_PREFIX,
+    TEXT_MAX, TITLE_MAX, clip,
+};
 
 /// The jobs of one agent.
 #[derive(Debug, Clone, PartialEq, Default)]

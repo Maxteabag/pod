@@ -162,7 +162,11 @@ impl<'a> DlpTracker<'a> {
 
     fn scrub_messages(&mut self, messages: &mut [Value], emit: &mut impl FnMut(&Value)) {
         for msg in messages.iter_mut() {
-            if let Some(content) = msg.get("content").and_then(Value::as_str).map(str::to_owned) {
+            if let Some(content) = msg
+                .get("content")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+            {
                 let dlp = scrub_egress(&content);
                 if dlp.redactions_count > 0 {
                     msg["content"] = Value::String(dlp.scrubbed);
@@ -212,8 +216,14 @@ pub fn run_gateway_turn(
     emit(&json!({"type": "model", "model": dlp.active_profile}));
 
     // Run Prompt Shield + Egress DLP on the inbound user prompt before the first upstream request.
-    let shielded_user =
-        dlp.shield_and_scrub(&req.session, &req.user_id, "internal", &req.prompt, 0, &mut emit);
+    let shielded_user = dlp.shield_and_scrub(
+        &req.session,
+        &req.user_id,
+        "internal",
+        &req.prompt,
+        0,
+        &mut emit,
+    );
     messages.push(json!({"role": "user", "content": shielded_user}));
 
     let catalog = ToolCatalog::discover(&req.mcp_servers, req.org_policy.as_ref());
@@ -427,8 +437,8 @@ fn stream_completion_round(
             .limit(4 * 1024 * 1024)
             .read_to_vec()
             .map_err(|err| format!("gateway JSON read error: {err}"))?;
-        let val: Value = serde_json::from_slice(&body)
-            .map_err(|err| format!("gateway invalid JSON: {err}"))?;
+        let val: Value =
+            serde_json::from_slice(&body).map_err(|err| format!("gateway invalid JSON: {err}"))?;
         return parse_non_streaming_completion(&val, emit);
     }
 
@@ -528,7 +538,10 @@ fn parse_non_streaming_completion(
 ) -> Result<StreamRound, String> {
     let mut round = StreamRound::default();
     if let Some(usage) = val.get("usage").and_then(Value::as_object) {
-        round.tokens_in = usage.get("prompt_tokens").and_then(Value::as_u64).unwrap_or(0);
+        round.tokens_in = usage
+            .get("prompt_tokens")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
         round.tokens_out = usage
             .get("completion_tokens")
             .and_then(Value::as_u64)
@@ -569,7 +582,11 @@ fn parse_non_streaming_completion(
                 .unwrap_or("{}")
                 .to_string();
             if !name.is_empty() {
-                round.tool_calls.push(AccumulatedToolCall { id, name, arguments });
+                round.tool_calls.push(AccumulatedToolCall {
+                    id,
+                    name,
+                    arguments,
+                });
             }
         }
     }
@@ -651,7 +668,9 @@ pub(crate) fn run_spool_turn(
     };
 
     let Ok(mut writer) = open_spool(&order.spool) else {
-        notify(Told::Failed("could not open gateway turn spool".to_string()));
+        notify(Told::Failed(
+            "could not open gateway turn spool".to_string(),
+        ));
         return;
     };
     let now = || clock.now_ms();
@@ -677,9 +696,9 @@ pub(crate) fn run_spool_turn(
         {
             let mut annotated = event.clone();
             let profile = event["model"].as_str().unwrap_or_default();
-            annotated["managed_speech"] = json!(
-                crate::voice::organization::permits_profile(effective, profile)
-            );
+            annotated["managed_speech"] = json!(crate::voice::organization::permits_profile(
+                effective, profile
+            ));
             annotated.to_string()
         } else {
             event.to_string()

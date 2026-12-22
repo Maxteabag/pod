@@ -16,7 +16,12 @@ use super::{
 };
 
 impl Fleet {
-    pub(super) fn keep(&mut self, kind: &str, key: &str, value: Option<Vec<u8>>) -> Result<(), Unavailable> {
+    pub(super) fn keep(
+        &mut self,
+        kind: &str,
+        key: &str,
+        value: Option<Vec<u8>>,
+    ) -> Result<(), Unavailable> {
         let table = shelf(kind);
         let done = match value {
             Some(value) => self.store.put(&table, key, &value),
@@ -71,7 +76,10 @@ impl Fleet {
         }
     }
 
-    pub(super) fn append_voice(&mut self, rows: Vec<serde_json::Value>) -> Result<usize, Unavailable> {
+    pub(super) fn append_voice(
+        &mut self,
+        rows: Vec<serde_json::Value>,
+    ) -> Result<usize, Unavailable> {
         if rows.is_empty() {
             return Ok(0);
         }

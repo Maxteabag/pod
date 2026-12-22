@@ -319,6 +319,7 @@ pub(crate) fn build_reading(request: &BargeInArbiterRequest, runtime: &ArbiterRu
         schema: ARBITER_SCHEMA.to_string(),
         model: runtime.model.clone(),
         effort: runtime.effort.clone(),
+        read_dir: None,
     }
 }
 

@@ -33,7 +33,9 @@ pub fn connect_origins(value: &Value) -> Result<Vec<String>, String> {
         .as_array()
         .filter(|given| given.len() <= MAX_CONNECT_ORIGINS)
     else {
-        return Err("connect_origins must be an array of at most 8 exact HTTPS origins".to_string());
+        return Err(
+            "connect_origins must be an array of at most 8 exact HTTPS origins".to_string(),
+        );
     };
     let mut kept: Vec<String> = Vec::new();
     for origin in given {

@@ -28,7 +28,9 @@ fn settings_body_and_field_validation_rules() {
     assert_eq!(parse_settings_body(b"{").unwrap_err(), "bad json");
 
     assert_eq!(
-        validate_engine_choice(Some(""), |_| false).unwrap().as_deref(),
+        validate_engine_choice(Some(""), |_| false)
+            .unwrap()
+            .as_deref(),
         Some("local")
     );
     assert_eq!(
@@ -58,7 +60,10 @@ fn settings_body_and_field_validation_rules() {
     assert!(validate_provider_turn_taking("provider", true).is_ok());
     assert!(validate_provider_turn_taking("provider", false).is_err());
 
-    assert_eq!(validate_retain_audio(Some(&json!(true))).unwrap(), Some(true));
+    assert_eq!(
+        validate_retain_audio(Some(&json!(true))).unwrap(),
+        Some(true)
+    );
     assert_eq!(
         validate_retain_audio(Some(&json!("yes"))).unwrap_err(),
         "retain_audio must be boolean"
@@ -93,7 +98,10 @@ fn settings_body_and_field_validation_rules() {
 fn local_only_routing_filter_strips_cloud_engines_and_refuses_when_empty() {
     let is_cloud = |m: &str| m.starts_with("deepgram:") || m.starts_with("elevenlabs:");
 
-    let mut mixed = vec!["deepgram:nova-3".to_string(), "faster-whisper:small".to_string()];
+    let mut mixed = vec![
+        "deepgram:nova-3".to_string(),
+        "faster-whisper:small".to_string(),
+    ];
     assert!(filter_local_only_order(&mut mixed, true, is_cloud).is_ok());
     assert_eq!(mixed, vec!["faster-whisper:small"]);
 
@@ -112,10 +120,20 @@ fn local_only_routing_filter_strips_cloud_engines_and_refuses_when_empty() {
     assert!(is_own_engine_alias("", None));
     assert!(is_own_engine_alias("local", None));
     assert!(is_own_engine_alias("server-default", None));
-    assert!(is_own_engine_alias("faster-whisper:small", Some("faster-whisper:small")));
-    assert!(!is_own_engine_alias("deepgram:nova-3", Some("faster-whisper:small")));
+    assert!(is_own_engine_alias(
+        "faster-whisper:small",
+        Some("faster-whisper:small")
+    ));
+    assert!(!is_own_engine_alias(
+        "deepgram:nova-3",
+        Some("faster-whisper:small")
+    ));
     assert!(is_unknown_setting_engine("bare", false, false));
-    assert!(!is_unknown_setting_engine("custom:local-model", false, false));
+    assert!(!is_unknown_setting_engine(
+        "custom:local-model",
+        false,
+        false
+    ));
     assert!(is_unknown_setting_engine("deepgram:unknown", false, true));
     assert!(!is_unknown_setting_engine("deepgram:nova-3", true, true));
 }
@@ -177,7 +195,10 @@ fn transcript_header_and_content_length_framing_rules() {
     );
     assert_eq!(normalize_content_type(""), "audio/webm");
     assert_eq!(normalize_content_type("audio/wav"), "audio/wav");
-    assert_eq!(normalize_content_type("audio/webm; codecs=opus"), "audio/webm");
+    assert_eq!(
+        normalize_content_type("audio/webm; codecs=opus"),
+        "audio/webm"
+    );
     assert_eq!(
         normalize_content_type("text/html; charset=utf-8"),
         "application/octet-stream"
@@ -196,7 +217,10 @@ fn transcript_header_and_content_length_framing_rules() {
 fn kept_job_record_and_wire_builders_preserve_shape() {
     let ans = json!({"text": "hello", "trace_id": "tr1", "ends_terminal": false, "herald_consumed": false});
     let kept = build_kept_job_record("fp-1", &ans);
-    assert_eq!(match_kept_job_record(&kept, "fp-1").unwrap(), Some(ans.clone()));
+    assert_eq!(
+        match_kept_job_record(&kept, "fp-1").unwrap(),
+        Some(ans.clone())
+    );
     assert_eq!(
         match_kept_job_record(&kept, "fp-2").unwrap_err(),
         KeptJobError::FingerprintMismatch
@@ -236,12 +260,21 @@ fn kept_job_record_and_wire_builders_preserve_shape() {
         vec![],
     );
     assert_eq!(status["stream_path"], "/stt/stream");
-    assert_eq!(status["long_form_threshold_range"], json!({"min": 1, "max": 3600}));
+    assert_eq!(
+        status["long_form_threshold_range"],
+        json!({"min": 1, "max": 3600})
+    );
     assert_eq!(status["agent_languages"]["alpha"], "no");
     assert_eq!(status["turn_taking_options"][0]["id"], "native");
     assert_eq!(status["turn_taking_options"][1]["available"], false);
 
-    let caps = build_capabilities_wire("faster-whisper:small", "local", "native", vec![], Value::Array(vec![]));
+    let caps = build_capabilities_wire(
+        "faster-whisper:small",
+        "local",
+        "native",
+        vec![],
+        Value::Array(vec![]),
+    );
     assert_eq!(caps["available"], false);
     assert_eq!(caps["adapters"], json!([]));
     assert_eq!(caps["custom_adapters_supported"], json!(false));
@@ -249,8 +282,14 @@ fn kept_job_record_and_wire_builders_preserve_shape() {
     assert!(is_gemini_transcribe_model(GEMINI_TRANSCRIBE));
     assert!(is_gemini_transcribe_model(GEMINI_TRANSCRIBE_SMART));
     assert!(!is_gemini_transcribe_model(CHIRP));
-    assert_eq!(validate_live_streaming(Some(&json!(true))).unwrap(), Some(true));
-    assert_eq!(validate_live_streaming(Some(&json!(false))).unwrap(), Some(false));
+    assert_eq!(
+        validate_live_streaming(Some(&json!(true))).unwrap(),
+        Some(true)
+    );
+    assert_eq!(
+        validate_live_streaming(Some(&json!(false))).unwrap(),
+        Some(false)
+    );
     assert_eq!(
         validate_live_streaming(Some(&json!("yes"))).unwrap_err(),
         "live_streaming must be boolean"

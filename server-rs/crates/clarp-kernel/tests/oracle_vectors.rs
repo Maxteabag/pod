@@ -178,7 +178,11 @@ fn a_call_runs_on_the_voice_the_python_host_would_run_it_on() {
             Ok(kept) => assert_eq!(json!(kept), case["kept"], "{case}"),
             Err(why) => {
                 let refused_by_reference = case["refused"].as_str().unwrap();
-                assert_eq!(why, format!("{refused_by_reference}, elevenlabs, muse"), "{case}");
+                assert_eq!(
+                    why,
+                    format!("{refused_by_reference}, elevenlabs, muse"),
+                    "{case}"
+                );
                 assert_eq!(case["kept"], Value::Null, "{case}");
                 refused += 1;
             }
@@ -189,7 +193,10 @@ fn a_call_runs_on_the_voice_the_python_host_would_run_it_on() {
 
 #[test]
 fn muse_catalogue_requires_a_personal_key_and_preserves_exact_voice_ids() {
-    let mut voices = Voices { kept: Some("muse"), ..Voices::default() };
+    let mut voices = Voices {
+        kept: Some("muse"),
+        ..Voices::default()
+    };
     assert_eq!(voices.status()["selected"], "muse");
     assert!(!voices.available().contains(&"muse"));
     assert!(!voices.status()["fallback_reason"].is_null());

@@ -3,7 +3,6 @@
 use super::*;
 mod rejoin;
 
-
 impl Actor {
     /// The live turn's spool may have grown.
     pub fn spool_changed(&mut self, now_ms: i64) -> Result<Outputs, ActorError> {
@@ -116,7 +115,8 @@ impl Actor {
             return Ok(());
         }
         if message.origin.name() == "heartbeat"
-            && let std::borrow::Cow::Owned(prompt) = clarp_kernel::heartbeat::current_prompt(&message.text)
+            && let std::borrow::Cow::Owned(prompt) =
+                clarp_kernel::heartbeat::current_prompt(&message.text)
         {
             message.text = prompt;
         }
@@ -329,7 +329,8 @@ impl Actor {
             .map(|settings| settings().chat_view)
             .unwrap_or_default();
         let casual_primed = !bare && chat_view == clarp_kernel::chat_view::View::Casual;
-        let reminder = if !bare && self.profile.hides_coordination
+        let reminder = if !bare
+            && self.profile.hides_coordination
             && told.is_some_and(|told| told.coordination_hidden)
             && let Ok(Some(agent_id)) = self.mark(turn.0)
         {
@@ -555,5 +556,4 @@ impl Actor {
         })));
         Ok(())
     }
-
 }

@@ -429,7 +429,10 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
     }
     let cursors = Arc::new(
         read!(super::chat_cursor::Stored, super::chat_cursor::TABLE)
-            .read.into_iter().filter(|(id, _)| !deleted.contains(id)).collect::<HashMap<_, _>>()
+            .read
+            .into_iter()
+            .filter(|(id, _)| !deleted.contains(id))
+            .collect::<HashMap<_, _>>(),
     );
     let mut pending = read!(crate::pusher::Reminder, super::reminders::TABLE).read;
     let chat_boot = super::chat_cursor::next_boot(
@@ -579,7 +582,12 @@ impl KeyValue for SlowKeepStore {
         self.inner.get(table, key)
     }
 
-    fn put(&mut self, table: &str, key: &str, value: &[u8]) -> Result<(), clarp_ports::kv::StoreError> {
+    fn put(
+        &mut self,
+        table: &str,
+        key: &str,
+        value: &[u8],
+    ) -> Result<(), clarp_ports::kv::StoreError> {
         if table.starts_with("kept.") {
             std::thread::sleep(self.delay);
         }
@@ -590,7 +598,10 @@ impl KeyValue for SlowKeepStore {
         &mut self,
         writes: &[clarp_ports::kv::Write],
     ) -> Result<(), clarp_ports::kv::StoreError> {
-        if writes.iter().any(|(table, _, _)| table.starts_with("kept.")) {
+        if writes
+            .iter()
+            .any(|(table, _, _)| table.starts_with("kept."))
+        {
             std::thread::sleep(self.delay);
         }
         self.inner.put_together(writes)

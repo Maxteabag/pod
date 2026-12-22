@@ -292,8 +292,7 @@ impl Ears {
             combined.push_str(&name);
             combined.push('\n');
         }
-        if let Some(glossary) =
-            directory.setting(clarp_kernel::vocabulary::guidance::GLOSSARY_KEY)
+        if let Some(glossary) = directory.setting(clarp_kernel::vocabulary::guidance::GLOSSARY_KEY)
         {
             let clean = clarp_kernel::vocabulary::guidance::clean(glossary);
             if !clean.is_empty() {
@@ -598,12 +597,11 @@ impl Ears {
     }
 }
 
-
 /// What an app is told when a clip was not turned into text: a status, and a body that
 /// says why under `error`, as every refusal of the Host does.
 type Told = (StatusCode, Value);
 
 pub use port::{HeardSettingsPort, settings_routes_for};
-use routes::{long_form_threshold, set_providers};
 pub use routes::routes;
 pub(crate) use routes::{CLOUD_EARS_OFF, hears_locally_only};
+use routes::{long_form_threshold, set_providers};

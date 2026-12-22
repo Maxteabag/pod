@@ -21,19 +21,18 @@ use std::time::SystemTime;
 use clarp_kernel::{native_session_name as one_name, python};
 use serde_json::{Value, json};
 
-
 mod agy;
 mod codex;
 mod native;
 
-pub use agy::{agy_kept, agy_sessions, agy_transcript};
-pub use codex::{codex_rollout, codex_sessions, codex_turn_model};
-pub use native::{muse_data_home, native_home, native_sessions, native_transcript};
 use agy::unquoted;
+pub use agy::{agy_kept, agy_sessions, agy_transcript};
 pub(crate) use codex::codex_turn;
 use codex::indexed_text;
+pub use codex::{codex_rollout, codex_sessions, codex_turn_model};
 #[cfg(test)]
 use native::native_transcript_in;
+pub use native::{muse_data_home, native_home, native_sessions, native_transcript};
 /// How many lines from the start of a transcript are read, how much of its end, and how
 /// much of what was asked first and of a title is shown.
 const HEAD_LINES: usize = 120;
@@ -316,7 +315,6 @@ pub fn claude_sessions(projects: &Path, cwd: &str, all_projects: bool, limit: us
     listed
 }
 
-
 /// Claude resumes in the current project. A fork can also take its source
 /// from another project in the same store.
 pub fn claude_transcript(
@@ -402,7 +400,6 @@ pub fn claude_source(
         .transpose()
 }
 
-
 /// Report a refused transcript binding without disclosing its name.
 pub fn report_refused_session(backend: &str) {
     eprintln!("transcriptSessionIdRefused backend={backend}");
@@ -426,7 +423,6 @@ fn confined(backend: &str, base: &Path, file: &Path) -> Option<PathBuf> {
     }
     path.is_file().then_some(path)
 }
-
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]

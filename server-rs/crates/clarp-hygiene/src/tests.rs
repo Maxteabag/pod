@@ -81,7 +81,10 @@ fn plan_heard_prune_enforces_age_byte_cap_oldest_first_and_active_grace() {
     ];
 
     let plan = plan_heard_prune(&temps, &clips, now, Duration::from_secs(3_600), 1_400);
-    assert_eq!(plan.remove_ids, vec![".stale.tmp", "expired.clip", "oldest-kept.clip"]);
+    assert_eq!(
+        plan.remove_ids,
+        vec![".stale.tmp", "expired.clip", "oldest-kept.clip"]
+    );
     assert_eq!(plan.planned_files, 3);
     assert_eq!(plan.planned_bytes, 1_100);
 }
@@ -140,7 +143,10 @@ fn plan_sub_agent_prune_respects_active_grace_no_exit_and_group_cap() {
             newest_mtime: now - Duration::from_secs(1_200),
             has_exit: true,
             has_session_file: false,
-            files: vec![("done-over-cap.log".into(), 200), ("done-over-cap.exit".into(), 5)],
+            files: vec![
+                ("done-over-cap.log".into(), 200),
+                ("done-over-cap.exit".into(), 5),
+            ],
         },
         SubAgentGroupInput {
             name: "done-expired".into(),
@@ -155,7 +161,11 @@ fn plan_sub_agent_prune_respects_active_grace_no_exit_and_group_cap() {
     let plan = plan_sub_agent_prune(groups, &active, now, SUB_AGENTS_MAX_AGE, 1);
     assert_eq!(
         plan.remove_ids,
-        vec!["done-over-cap.log", "done-over-cap.exit", "done-expired.log"]
+        vec![
+            "done-over-cap.log",
+            "done-over-cap.exit",
+            "done-expired.log"
+        ]
     );
     assert_eq!(plan.planned_files, 3);
     assert_eq!(plan.planned_bytes, 505);
@@ -253,7 +263,10 @@ fn classify_and_prioritize_dormant_logs_respects_safety_thresholds_and_largest_f
 
     let ordered = plan_dormant_logs(&candidates, now, DORMANT_LOG_MIN_BYTES);
     assert_eq!(
-        ordered.iter().map(|(_, id)| id.as_str()).collect::<Vec<_>>(),
+        ordered
+            .iter()
+            .map(|(_, id)| id.as_str())
+            .collect::<Vec<_>>(),
         vec!["dormant-large", "small-bloated-wal"]
     );
 }
@@ -263,7 +276,8 @@ fn report_types_summarize_and_roundtrip_dry_run_json() {
     let mut heard = PruneStats::default();
     assert!(format_prune_summary(heard, PruneStats::default(), PruneStats::default()).is_none());
     heard.record_removed(512);
-    let summary = format_prune_summary(heard, PruneStats::default(), PruneStats::default()).unwrap();
+    let summary =
+        format_prune_summary(heard, PruneStats::default(), PruneStats::default()).unwrap();
     assert!(summary.contains("heard=1 (512B)"));
 
     let mut dormant = DormantLogSweepStats::default();

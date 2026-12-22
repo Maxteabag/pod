@@ -579,7 +579,6 @@ impl Hub {
             self.emit(ops, (true, ""), now, out);
         }
     }
-
 }
 
 #[path = "hub_ops.rs"]

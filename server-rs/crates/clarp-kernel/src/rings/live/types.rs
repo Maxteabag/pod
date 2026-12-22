@@ -1,9 +1,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::super::Admitted;
 use crate::calls::{Contact, Refused, refused};
 use crate::live_call::{self, LIVE, PHASES};
-use super::super::Admitted;
 
 /// How long the grant of an answer may be joined.
 pub const JOIN_MS: i64 = 60 * 1000;
@@ -274,4 +274,3 @@ pub fn claimed(event: &Value) -> Value {
     }
     json!({ "call_id": "", "call_epoch": 0, "attempt_id": "" })
 }
-

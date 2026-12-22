@@ -482,5 +482,4 @@ impl Worker {
             }
         }
     }
-
 }

@@ -241,9 +241,8 @@ impl PushBook {
     /// Fence a completed push against the registration it was addressed to.
     /// An exact repeat of a registration can renew a previously stale token.
     pub fn current(&self, token: &str, generation: u64) -> bool {
-        self.row(token).is_some_and(|row| {
-            row.routable() && row.registration == generation
-        })
+        self.row(token)
+            .is_some_and(|row| row.routable() && row.registration == generation)
     }
 
     /// Every row, by token.
@@ -383,13 +382,16 @@ impl PushBook {
                 // Two differently named grants for one install still
                 // reach the same phone through the relay.
                 let same_install = install.is_some()
-                    && row.platform == platform && row.provider == provider
+                    && row.platform == platform
+                    && row.provider == provider
                     && grant_installation(&row.push_grant) == install;
                 // A token-only registration cannot prove a different
                 // installation. Do not keep probing an earlier rejected
                 // grant for this pairing in the other APNs environment.
-                let replaces_grant = row.grant_only && install.is_none()
-                    && row.platform == platform && row.provider == provider;
+                let replaces_grant = row.grant_only
+                    && install.is_none()
+                    && row.platform == platform
+                    && row.provider == provider;
                 other && mine && (spelling || older || same_install || replaces_grant)
             };
             if retired {
@@ -403,7 +405,9 @@ impl PushBook {
         let base_url = device_base_url(given.base_url);
         match work.get_mut(&token) {
             Some(row) => {
-                row.registration = row.registration.checked_add(1)
+                row.registration = row
+                    .registration
+                    .checked_add(1)
                     .ok_or_else(|| Refused::Value("registration generation exhausted".into()))?;
                 row.session = session;
                 row.platform = platform.to_string();
@@ -567,7 +571,8 @@ impl PushBook {
 
 mod limited;
 pub use limited::{
-    LIMITED_POSTS, LIMITED_REFUSAL, invoked, limit_snapshot_cwd, limited_refused, limited_server_info,
+    LIMITED_POSTS, LIMITED_REFUSAL, invoked, limit_snapshot_cwd, limited_refused,
+    limited_server_info,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -422,4 +422,3 @@ pub(super) fn recover(
     }
     Ok(expected)
 }
-

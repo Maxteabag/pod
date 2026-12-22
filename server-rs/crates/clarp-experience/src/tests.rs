@@ -58,7 +58,10 @@ fn duration_and_recipient_address_parsers_handle_valid_and_invalid_inputs() {
         ("helper-01", Some("workstation"))
     );
     assert_eq!(parse_recipient_address("nori"), ("nori", None));
-    assert_eq!(parse_recipient_address("@workstation"), ("@workstation", None));
+    assert_eq!(
+        parse_recipient_address("@workstation"),
+        ("@workstation", None)
+    );
     assert_eq!(stalled_after_ms_from_minutes(None), 600_000);
     assert_eq!(stalled_after_ms_from_minutes(Some(0)), 600_000);
     assert_eq!(stalled_after_ms_from_minutes(Some(15)), 900_000);
@@ -149,7 +152,10 @@ fn backend_failure_folding_and_window_rules_handle_silent_and_hysteresis() {
     fold_ended_turns(&mut kept, vec![mk(1, START, How::Empty)], START);
     fold_ended_turns(
         &mut kept,
-        vec![mk(1, START, How::Empty), mk(2, START + MINUTE, How::Answered)],
+        vec![
+            mk(1, START, How::Empty),
+            mk(2, START + MINUTE, How::Answered),
+        ],
         START + MINUTE,
     );
     assert_eq!(kept.len(), 2);
@@ -204,7 +210,11 @@ fn findings_book_reconcile_opens_dedups_retold_clears_and_formats_daily_summary(
     );
     assert_eq!(book.rows.len(), 1);
     assert_eq!(book.owed.len(), 2);
-    assert!(book.owed[0].message_id().starts_with("experience-watch-open-1-"));
+    assert!(
+        book.owed[0]
+            .message_id()
+            .starts_with("experience-watch-open-1-")
+    );
     for owed in std::mem::take(&mut book.owed) {
         book.told(owed);
     }
@@ -233,8 +243,16 @@ fn findings_book_reconcile_opens_dedups_retold_clears_and_formats_daily_summary(
         |_| {},
         |_| "2026-12-10 09:01 +00:00".into(),
     );
-    assert!(book.owed.iter().any(|o| matches!(o.notice, Notice::Update(1, _))));
-    assert!(book.owed.iter().any(|o| matches!(o.notice, Notice::Summary(ref d) if d == "2026-12-10")));
+    assert!(
+        book.owed
+            .iter()
+            .any(|o| matches!(o.notice, Notice::Update(1, _)))
+    );
+    assert!(
+        book.owed
+            .iter()
+            .any(|o| matches!(o.notice, Notice::Summary(ref d) if d == "2026-12-10"))
+    );
 
     // Clearing removes finding and emits Clear notices.
     book.owed.clear();
@@ -247,7 +265,11 @@ fn findings_book_reconcile_opens_dedups_retold_clears_and_formats_daily_summary(
         |_| "2026-12-10 09:30 +00:00".into(),
     );
     assert!(book.rows[0].cleared_at.is_some());
-    assert!(book.owed.iter().any(|o| matches!(o.notice, Notice::Clear(1))));
+    assert!(
+        book.owed
+            .iter()
+            .any(|o| matches!(o.notice, Notice::Clear(1)))
+    );
 
     let report = format_text_report(&book.rows, &settings, |_| "09:30".into());
     assert!(report.contains("experience watch: on"));
@@ -323,7 +345,10 @@ fn agent_checks_cards_crashes_flashes_and_skills_emit_expected_findings() {
         }],
         &BTreeMap::new(),
     );
-    assert!(seen.found.contains_key(&("app_crash_ios".into(), "dev-1".into())));
+    assert!(
+        seen.found
+            .contains_key(&("app_crash_ios".into(), "dev-1".into()))
+    );
 
     let mut flashes = BTreeMap::new();
     flashes.insert(
@@ -337,11 +362,16 @@ fn agent_checks_cards_crashes_flashes_and_skills_emit_expected_findings() {
         },
     );
     evaluate_scroll_flashes(&mut seen, &flashes, |_| "08:00".into());
-    assert!(seen.found.contains_key(&("scroll_flash_ios".into(), "dev-1".into())));
+    assert!(
+        seen.found
+            .contains_key(&("scroll_flash_ios".into(), "dev-1".into()))
+    );
 
     evaluate_unhealthy_skills(
         &mut seen,
-        &[json!({"id": "my-skill", "enabled": true, "links": {"claude": "broken", "codex": "healthy"}})],
+        &[
+            json!({"id": "my-skill", "enabled": true, "links": {"claude": "broken", "codex": "healthy"}}),
+        ],
     );
     assert!(seen.found.contains_key(&("skills".into(), "claude".into())));
     assert!(!seen.found.contains_key(&("skills".into(), "codex".into())));
@@ -349,7 +379,10 @@ fn agent_checks_cards_crashes_flashes_and_skills_emit_expected_findings() {
 
 #[test]
 fn short_reason_truncates_multiline_and_long_strings_cleanly() {
-    assert_eq!(short_reason("\n  first line \nsecond line", "err"), "first line");
+    assert_eq!(
+        short_reason("\n  first line \nsecond line", "err"),
+        "first line"
+    );
     assert_eq!(short_reason("   ", "runner_exit"), "runner_exit");
     assert_eq!(short_reason("", ""), "unknown");
     let long = "x".repeat(200);

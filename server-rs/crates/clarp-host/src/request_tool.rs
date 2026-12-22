@@ -638,12 +638,8 @@ pub async fn reply(app: &App, args: &[String], token: Option<&str>) -> ToolAnswe
         parsed.option("--from").unwrap_or_default(),
         parsed.option("--text").unwrap_or_default(),
     );
-    let refused = |why: String| {
-        ToolAnswer::said(
-            4,
-            format!("pod-admin reply: {why}; nothing was delivered"),
-        )
-    };
+    let refused =
+        |why: String| ToolAnswer::said(4, format!("pod-admin reply: {why}; nothing was delivered"));
     let mut as_a_message = false;
     for _ in 0..4 {
         let replier = match agent(app, from, "replier") {

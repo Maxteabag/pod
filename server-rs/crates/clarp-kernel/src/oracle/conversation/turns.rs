@@ -301,7 +301,11 @@ impl Conversation {
                         && !row.agent_id.is_empty()
                 })
                 .map(|row| row.agent_id.clone());
-            self.readouts.push_back(Readout { write, part, author });
+            self.readouts.push_back(Readout {
+                write,
+                part,
+                author,
+            });
         } else {
             self.written_part(part, now);
         }
@@ -314,11 +318,7 @@ impl Conversation {
     /// Check the whole write after any wait for a cue. A function can
     /// contain parts of several answers and receives a single receipt.
     /// Leave other work eligible and keep the last *written* cursor.
-    pub fn permit_readout(
-        &mut self,
-        write: &ReadoutWrite,
-        permits: impl Fn(&str) -> bool,
-    ) -> bool {
+    pub fn permit_readout(&mut self, write: &ReadoutWrite, permits: impl Fn(&str) -> bool) -> bool {
         if self.next_readout() != Some(write) {
             return false;
         }

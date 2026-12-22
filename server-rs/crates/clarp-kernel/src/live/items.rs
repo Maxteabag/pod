@@ -407,5 +407,4 @@ impl Hub {
         self.flush(now, &mut out);
         out
     }
-
 }

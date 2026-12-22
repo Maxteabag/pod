@@ -121,7 +121,11 @@ pub(super) fn kind_of(path: &FilePath) -> &'static str {
 }
 
 /// Up to `most` bytes from an already-open file starting at `at`, via `pread`.
-pub(super) fn read_from_open(file: &std::fs::File, at: u64, most: usize) -> std::io::Result<Vec<u8>> {
+pub(super) fn read_from_open(
+    file: &std::fs::File,
+    at: u64,
+    most: usize,
+) -> std::io::Result<Vec<u8>> {
     use std::os::unix::fs::FileExt;
     let mut bytes = vec![0; most.min(CHUNK)];
     let mut filled = 0;
@@ -190,7 +194,11 @@ pub(super) fn chunked_body(
 }
 
 /// An answer with these headers. A value that is no header's is left out.
-pub(super) fn answer(status: StatusCode, said: Vec<(header::HeaderName, String)>, body: Body) -> Response {
+pub(super) fn answer(
+    status: StatusCode,
+    said: Vec<(header::HeaderName, String)>,
+    body: Body,
+) -> Response {
     let mut response = Response::new(body);
     *response.status_mut() = status;
     for (name, value) in said {

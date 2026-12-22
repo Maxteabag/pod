@@ -110,8 +110,16 @@ fn detects_superwhisper_macos_bundle_models_and_whisper_cpp_without_secrets() {
         .unwrap();
     assert!(superwhisper.detected);
     assert!(superwhisper.ready);
-    assert!(superwhisper.signal_kinds.contains(&SignalKind::DesktopAppInstalled));
-    assert!(superwhisper.signal_kinds.contains(&SignalKind::LocalModelCache));
+    assert!(
+        superwhisper
+            .signal_kinds
+            .contains(&SignalKind::DesktopAppInstalled)
+    );
+    assert!(
+        superwhisper
+            .signal_kinds
+            .contains(&SignalKind::LocalModelCache)
+    );
 
     let openai = report.providers.iter().find(|p| p.id == "openai").unwrap();
     assert!(openai.detected);
@@ -164,7 +172,10 @@ fn empty_linux_machine_recommends_one_click_faster_whisper_while_macos_uses_appl
     let linux_ctx = empty_ctx(&root);
     let linux_report = discover_from_context(&linux_ctx);
     assert_eq!(
-        linux_report.recommended.as_ref().map(|r| (r.id.as_str(), r.tier)),
+        linux_report
+            .recommended
+            .as_ref()
+            .map(|r| (r.id.as_str(), r.tier)),
         Some(("faster-whisper", ReadinessTier::OneClickLocalInstall))
     );
 
@@ -172,7 +183,10 @@ fn empty_linux_machine_recommends_one_click_faster_whisper_while_macos_uses_appl
     mac_ctx.is_macos = true;
     let mac_report = discover_from_context(&mac_ctx);
     assert_eq!(
-        mac_report.recommended.as_ref().map(|r| (r.id.as_str(), r.tier)),
+        mac_report
+            .recommended
+            .as_ref()
+            .map(|r| (r.id.as_str(), r.tier)),
         Some(("apple-speech-analyzer", ReadinessTier::OsNativeFallback))
     );
 }

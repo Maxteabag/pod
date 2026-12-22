@@ -19,9 +19,7 @@ use crate::{ids, wire};
 
 use super::boot::{retire_goals, setup};
 use super::records::{bound_as, creation_picture, voice_or_contact};
-use super::{
-    AgentRecord, ContactAsked, Fleet, Member, NotMade, Told, non_empty, picture_name,
-};
+use super::{AgentRecord, ContactAsked, Fleet, Member, NotMade, Told, non_empty, picture_name};
 
 impl Fleet {
     fn routing(&self) -> crate::config::EffectiveGateway {
@@ -44,7 +42,6 @@ impl Fleet {
                 .iter()
                 .any(|member| member.record.session == session)
     }
-
 
     /// An agent started again in place, by the Python Host's rules for it
     /// (`policies/agent_spec.py`, with `replace_sid`): it has to have a name, be an agent
@@ -387,25 +384,45 @@ impl Fleet {
             // Validate again on the single writer. A reset, move or provider change
             // during paging must never give an old transcript to a new identity.
             let original = &branch.original;
-            let current = self.members.iter().find(|m| m.record.agent_id == original.agent_id);
+            let current = self
+                .members
+                .iter()
+                .find(|m| m.record.agent_id == original.agent_id);
             let Some(current) = current.filter(|m| &m.record == original) else {
                 return Err(Told::new(409, "source_changed", "Reopen the source chat.").into());
             };
-            current.agent.accepting_work().map_err(|e| Told::new(409, "source_changed", e.0))?;
-            current.agent.require_here().map_err(|e| Told::new(409, "source_changed", e.0))?;
-            if self.has_delegated_ancestor(&original.session)
-                .map_err(|e| Told::new(503, "delegation_unavailable", e.message()))? {
-                return Err(Told::new(409, "delegate", "A bookkeeping delegate cannot branch.").into());
+            current
+                .agent
+                .accepting_work()
+                .map_err(|e| Told::new(409, "source_changed", e.0))?;
+            current
+                .agent
+                .require_here()
+                .map_err(|e| Told::new(409, "source_changed", e.0))?;
+            if self
+                .has_delegated_ancestor(&original.session)
+                .map_err(|e| Told::new(503, "delegation_unavailable", e.message()))?
+            {
+                return Err(
+                    Told::new(409, "delegate", "A bookkeeping delegate cannot branch.").into(),
+                );
             }
             if let Some(previous) = self.members.iter().find(|m| {
                 m.record.branch_request_id.as_ref() == Some(&branch.source.request_id)
-                    || m.record.branch_from.as_ref()
+                    || m.record
+                        .branch_from
+                        .as_ref()
                         .is_some_and(|s| s.request_id == branch.source.request_id)
             }) {
                 if previous.record.branch_from.as_ref() == Some(&branch.source) {
                     return Ok(previous.record.clone());
                 }
-                return Err(Told::new(409, "request_conflict", "This request already names a different branch.").into());
+                return Err(Told::new(
+                    409,
+                    "request_conflict",
+                    "This request already names a different branch.",
+                )
+                .into());
             }
         }
         let routing = self.routing();
@@ -703,7 +720,9 @@ impl Fleet {
         }
         // Finish the private log before exposing the new session to any sender.
         if let Some(branch) = branch {
-            branch.install(&setup).map_err(|why| Told::new(503, "branch_write_failed", why))?;
+            branch
+                .install(&setup)
+                .map_err(|why| Told::new(503, "branch_write_failed", why))?;
         }
         self.put_launch(&record)?;
         self.members.push(Arc::new(Member {
@@ -726,5 +745,4 @@ impl Fleet {
         hub.publish(wire::activity(&record, &new), now);
         Ok(record)
     }
-
 }

@@ -9,9 +9,7 @@ use serde_json::Value;
 use toml::Table;
 
 use super::profile::{key_of, speaker, speech_view, speech_view_with};
-use super::{
-    CachedSpeechView, LIST_KEPT, Mouth, env_keys_mask, google_named_in,
-};
+use super::{CachedSpeechView, LIST_KEPT, Mouth, env_keys_mask, google_named_in};
 use crate::fleet::{AgentRecord, Directory};
 use crate::owner::{self, OwnerFile};
 
@@ -171,8 +169,8 @@ impl Mouth {
     /// that is there and cannot be read or is no TOML says nothing of its keys, and is not
     /// taken as one that names none. The journal is told once, until the file reads again.
     pub(crate) async fn can_speak(self: &Arc<Self>, record: &AgentRecord) -> bool {
-        use std::sync::atomic::Ordering;
         use super::organization::Route;
+        use std::sync::atomic::Ordering;
         match self.speech_route(Some(record)) {
             Route::LocalOnly | Route::Unavailable => return false,
             Route::Managed(_) => {

@@ -55,8 +55,7 @@ pub fn prune_receipts(receipts: &mut BTreeMap<String, Vec<Value>>, now_ms: i64) 
         let mut kept_rows = Vec::with_capacity(of_the_goal.len());
         for receipt in of_the_goal.drain(..) {
             let created_at = receipt["created_at"].as_i64().unwrap_or(0);
-            let expired =
-                created_at > 0 && now_ms.saturating_sub(created_at) > RECEIPTS_MAX_AGE_MS;
+            let expired = created_at > 0 && now_ms.saturating_sub(created_at) > RECEIPTS_MAX_AGE_MS;
             if expired {
                 if let Some(id) = receipt["receipt_id"].as_str()
                     && !id.is_empty()

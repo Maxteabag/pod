@@ -23,11 +23,10 @@ use crate::lane_login::Login;
 use crate::lane_own::{Idle, Own, hold_owner, lock_exclusive, name_tool};
 use crate::lane_socket::{Socket, write};
 
-
-mod rpc;
 mod input;
-pub(super) use input::{Input, account};
+mod rpc;
 use input::PROVIDER_MISMATCH;
+pub(super) use input::{Input, account};
 use rpc::goal_time;
 const RPC_LIMIT: Duration = Duration::from_secs(12);
 /// Loading a thread reads its whole rollout: a long one takes longer than a request. Below
@@ -40,7 +39,6 @@ const STRAY_MOST: usize = 64;
 const BUFFER_MOST: usize = 512;
 /// How long Codex has to end a turn after `turn/interrupt` when the Stop named no time.
 const STOP_GRACE: Duration = Duration::from_secs(5);
-
 
 pub(super) fn from_args(mut args: impl Iterator<Item = String>) -> io::Result<()> {
     let (Some(socket), Some(program), Some(options), None) =

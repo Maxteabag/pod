@@ -400,7 +400,8 @@ pub(super) async fn get_artifact(
                     ))
                     .await?;
                 if let [owner] = owners.as_slice() {
-                    let reader = crate::bound_privacy::reader_of(&app, Some(&principal), &headers).await?;
+                    let reader =
+                        crate::bound_privacy::reader_of(&app, Some(&principal), &headers).await?;
                     let directory = app.fleet.directory();
                     if let Some(member) = directory.by_id(owner)
                         && crate::bound_privacy::may_read(&reader, &member.record)

@@ -33,12 +33,7 @@ impl Parsed {
     }
 
     /// Reads an option constrained to a fixed set of valid choices.
-    pub fn choice(
-        &self,
-        name: &str,
-        among: &[&str],
-        otherwise: &str,
-    ) -> Result<String, String> {
+    pub fn choice(&self, name: &str, among: &[&str], otherwise: &str) -> Result<String, String> {
         let given = self.option(name).unwrap_or(otherwise);
         if among.contains(&given) {
             return Ok(given.to_string());

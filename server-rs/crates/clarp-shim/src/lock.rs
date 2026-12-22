@@ -102,7 +102,9 @@ impl Lock<'_> {
         // The kernel releases the lock on the last close, including if exec fails and we exit.
         std::mem::forget(file);
         // The Host already assigned this tool its environment and input.
-        let error = crate::assigned_tool(self.program, false).args(self.args).exec();
+        let error = crate::assigned_tool(self.program, false)
+            .args(self.args)
+            .exec();
         Err(format!("{}: {error}", self.program))
     }
 }

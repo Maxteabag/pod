@@ -33,12 +33,12 @@
 //! Everything else `pod-admin` does belongs to the Python installation: asked for here, it
 //! says that it is not on this Host, and does nothing.
 
-
 mod agent;
 mod comms;
 mod janitor;
 mod messaging;
 mod misc;
+mod sessions;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests;
@@ -291,8 +291,12 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
             crate::admin_pair::run(app, rest, owner_token).await
         }
         Some((command, rest)) if command == "prompt" => prompt(app, call, rest, owner_token).await,
-        Some((command, rest)) if command == "tell-user" => messaging::tell_user(app, call, rest).await,
-        Some((command, rest)) if command == "agent" => agent::agent(app, call, rest, owner_token).await,
+        Some((command, rest)) if command == "tell-user" => {
+            messaging::tell_user(app, call, rest).await
+        }
+        Some((command, rest)) if command == "agent" => {
+            agent::agent(app, call, rest, owner_token).await
+        }
         Some((command, rest)) if command == "persona" => agent::persona(app, call, rest).await,
         Some((command, rest)) if command == "portrait" => agent::portrait(app, call, rest).await,
         Some((command, [action])) if command == "peers" && action == "list" => {

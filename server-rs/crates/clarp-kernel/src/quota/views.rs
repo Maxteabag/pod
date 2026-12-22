@@ -320,7 +320,12 @@ impl Kept {
 
     /// All known quota windows for this tool's account (even below the `near` threshold),
     /// for the composer meter (issue 869).
-    pub fn windows_meter(&self, tool: Tool<'_>, login: Option<Login<'_>>, now_ms: i64) -> Option<Value> {
+    pub fn windows_meter(
+        &self,
+        tool: Tool<'_>,
+        login: Option<Login<'_>>,
+        now_ms: i64,
+    ) -> Option<Value> {
         let shown = self.shown(login, now_ms);
         let windows: Vec<Value> = shown
             .iter()
@@ -516,4 +521,3 @@ pub fn from_text(written: &str) -> Option<i64> {
     let days = era * 146_097 + day_of_era - 719_468;
     Some((days * DAY_S + hour * 3_600 + minute * 60 + second - ahead_s) * 1_000 + ms)
 }
-

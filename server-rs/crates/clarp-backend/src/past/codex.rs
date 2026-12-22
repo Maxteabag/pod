@@ -236,7 +236,6 @@ pub fn codex_sessions(
     listed
 }
 
-
 /// The model of the newest turn a Codex rollout holds: what its last `turn_context` says ran
 /// it. Read from the end, as far back as a turn's context is.
 pub fn codex_turn_model(rollout: &Path) -> Option<String> {
@@ -350,4 +349,3 @@ pub fn codex_rollout(sessions: &Path, session: &str) -> Option<PathBuf> {
 // directory (`cache/last_conversations.json`). The rule is the Python Host's
 // (`server/lib/agy_transcript.py`, `list_sessions`), held by
 // `tests/fixtures/agy-sessions-vectors.json`.
-

@@ -121,7 +121,10 @@ impl Actor {
     }
 
     /// The message a trace belongs to, by one look by key.
-    pub(super) fn trace_owner(&self, trace: Option<&str>) -> Result<Option<TraceOwner>, ActorError> {
+    pub(super) fn trace_owner(
+        &self,
+        trace: Option<&str>,
+    ) -> Result<Option<TraceOwner>, ActorError> {
         let Some(trace) = trace.filter(|trace| !trace.is_empty()) else {
             return Ok(None);
         };
@@ -594,7 +597,6 @@ impl Actor {
             out,
         ))
     }
-
 }
 
 mod control;

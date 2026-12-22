@@ -302,9 +302,9 @@ pub fn classify_dormant_log(
         return DormantClassification::SkipBelowThreshold;
     }
     if !candidate.has_handle
-        && candidate.newest_mtime.is_none_or(|modified| {
-            now.duration_since(modified).unwrap_or_default() < ACTIVE_GRACE
-        })
+        && candidate
+            .newest_mtime
+            .is_none_or(|modified| now.duration_since(modified).unwrap_or_default() < ACTIVE_GRACE)
     {
         return DormantClassification::SkipActiveGrace;
     }

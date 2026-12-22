@@ -174,12 +174,8 @@ async fn agent_fork(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer {
     };
     let read = |path: &str| {
         let file = written_from(call, path);
-        std::fs::read_to_string(&file).map_err(|error| {
-            stopped(format!(
-                "pod-admin agent fork: {}: {error}",
-                file.display()
-            ))
-        })
+        std::fs::read_to_string(&file)
+            .map_err(|error| stopped(format!("pod-admin agent fork: {}: {error}", file.display())))
     };
     let mut asked = roster::Fields::new();
     if let Some(spec) = given("--spec") {
@@ -199,9 +195,7 @@ async fn agent_fork(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer {
             Ok(Value::Object(mut whole)) => whole.remove("children").unwrap_or(Value::Null),
             Ok(children) => children,
             Err(error) => {
-                return stopped(format!(
-                    "pod-admin agent fork: --spec is not JSON: {error}"
-                ));
+                return stopped(format!("pod-admin agent fork: --spec is not JSON: {error}"));
             }
         };
         if !children
@@ -709,7 +703,12 @@ async fn agent_archive(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswe
 }
 
 /// `pod-admin agent ...`: what an agent does about other agents.
-pub(super) async fn agent(app: &App, call: &ToolCall, args: &[String], owner_token: bool) -> ToolAnswer {
+pub(super) async fn agent(
+    app: &App,
+    call: &ToolCall,
+    args: &[String],
+    owner_token: bool,
+) -> ToolAnswer {
     match args.split_first() {
         Some((command, rest)) if command == "create" => agent_create(app, call, rest).await,
         Some((command, rest)) if command == "helper-state" => agent_helper_state(app, rest).await,

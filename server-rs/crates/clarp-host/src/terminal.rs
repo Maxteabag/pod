@@ -647,11 +647,11 @@ async fn run_resumable(
 /// `GET /server-terminal`: a login shell in the home of whoever the Host runs as.
 #[path = "terminal_routes.rs"]
 mod routes_impl;
+#[cfg(test)]
+use routes_impl::command_of;
 pub use routes_impl::routes;
 #[cfg(test)]
 pub(crate) use routes_impl::terminal_session_param;
-#[cfg(test)]
-use routes_impl::command_of;
 
 #[cfg(test)]
 #[path = "terminal_tests.rs"]

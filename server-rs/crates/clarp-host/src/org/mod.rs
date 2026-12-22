@@ -355,20 +355,26 @@ pub(crate) fn host_token() -> Option<String> {
 
 /// Resolve the verified installation policy before optional subsystems are opened.
 pub async fn load_initial_bundle(org_url: Option<&str>, org: &OrgState) {
-    let Some(url) = org_url.and_then(org_base) else { return; };
+    let Some(url) = org_url.and_then(org_base) else {
+        return;
+    };
     org.require_bundle();
-    let Some(token) = host_token() else { return; };
+    let Some(token) = host_token() else {
+        return;
+    };
     let org = org.clone();
     let _ = tokio::task::spawn_blocking(move || {
         let key = std::env::var("POD_ORG_PUBLIC_KEY")
             .or_else(|_| std::env::var("CLARP_ORG_PUBLIC_KEY"))
-            .ok().filter(|key| !key.trim().is_empty())
+            .ok()
+            .filter(|key| !key.trim().is_empty())
             .or_else(|| discover_org_public_key(&url).ok());
         if let Some(key) = key {
             let mut client = OrgBundleClient::new(OrgConfig::new(url, token, key.trim()));
             let _ = client.refresh(&org);
         }
-    }).await;
+    })
+    .await;
 }
 
 /// Starts a background poller that keeps `org_state` synced with the Ed25519-signed

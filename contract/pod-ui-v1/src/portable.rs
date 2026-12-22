@@ -79,7 +79,11 @@ fn fields(row: &Value, simple: &[&str], nested: &[&str]) -> Check {
 
 fn groups(nodes: &Value) -> Check {
     for group in nodes.as_array().ok_or("expected groups")? {
-        fields(group, &["id", "title", "label", "subtitle", "badge"], &["blocks"])?;
+        fields(
+            group,
+            &["id", "title", "label", "subtitle", "badge"],
+            &["blocks"],
+        )?;
         blocks(&group["blocks"])?;
     }
     Ok(())
@@ -113,7 +117,16 @@ fn portable_action(action: &Value) -> Check {
     fields(
         action,
         &[
-            "type", "id", "session", "text", "url", "label", "icon", "style", "title", "action_id",
+            "type",
+            "id",
+            "session",
+            "text",
+            "url",
+            "label",
+            "icon",
+            "style",
+            "title",
+            "action_id",
         ],
         &["payload", "spec"],
     )?;

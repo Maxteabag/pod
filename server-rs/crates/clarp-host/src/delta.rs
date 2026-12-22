@@ -102,10 +102,7 @@ impl State {
 
     fn diff(&mut self, items: &[(&str, [u8; 32])], after_revision: u64) -> DeltaOutcome {
         let current = self.observe(items);
-        if after_revision == 0
-            || after_revision < self.base_revision
-            || after_revision > current
-        {
+        if after_revision == 0 || after_revision < self.base_revision || after_revision > current {
             return DeltaOutcome::Full { revision: current };
         }
         let mut changed = Vec::new();

@@ -51,11 +51,14 @@ pub(crate) fn alerts_in(
 ) -> bool {
     match directory {
         Some(directory) => {
-            let current = directory.by_id(&record.agent_id).map_or(record, |m| &m.record);
+            let current = directory
+                .by_id(&record.agent_id)
+                .map_or(record, |m| &m.record);
             alerts(directory, event, current, now)
         }
         None => {
-            let muted = record.muted || record.is_helper() || record.active_snoozed_until(now).is_some();
+            let muted =
+                record.muted || record.is_helper() || record.active_snoozed_until(now).is_some();
             Settings::default().alerts(event, &record.agent_id, muted, true)
         }
     }

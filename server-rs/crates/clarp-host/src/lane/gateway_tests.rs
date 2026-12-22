@@ -352,7 +352,12 @@ fn gateway_dlp_auto_reroutes_to_private_profile_without_leaking_secrets() {
     assert_eq!(outcome.dlp_rerouted_to.as_deref(), Some("pod-private"));
     assert_eq!(outcome.effective_profile, "pod-private");
     assert!(outcome.dlp_categories.iter().any(|c| c == "api_secret_key"));
-    assert!(outcome.dlp_categories.iter().any(|c| c == "local_home_path"));
+    assert!(
+        outcome
+            .dlp_categories
+            .iter()
+            .any(|c| c == "local_home_path")
+    );
 
     // Verify upstream request was routed to `pod-private` AND contains ZERO raw secrets/paths.
     let captured = gw_reqs.lock().unwrap();

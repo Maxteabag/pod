@@ -3,9 +3,9 @@ use clarp_kernel::jobs::Job;
 use clarp_kernel::turn::Origin;
 use serde_json::{Map, Value, json};
 
-use crate::fleet::{AgentRecord, Directory};
-use super::super::messages::automated_prompt;
 use super::super::iso;
+use super::super::messages::automated_prompt;
+use crate::fleet::{AgentRecord, Directory};
 
 /// That a user send's delivery may have changed (`delivery-updated`): its identity, and no
 /// state; a client reads the state from `GET /log`.
@@ -165,7 +165,6 @@ fn tell_queue_item(event: &mut Value, item: &Waiting, sender_name: Option<&str>)
         event[key] = value;
     }
 }
-
 
 pub fn roster(kind: &str, session: &str) -> Value {
     json!({ "type": "agent-roster", "kind": kind, "session": session })

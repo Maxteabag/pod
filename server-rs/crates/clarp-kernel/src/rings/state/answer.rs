@@ -1,8 +1,8 @@
 use serde_json::{Value, json};
 
+use super::super::*;
 use crate::calls::{self, Asker, Calls, Refused, refused};
 use crate::python;
-use super::super::*;
 
 impl Rings {
     /// `POST /calls/ring/answer`: the user takes the call, as the ring was placed. For an
@@ -425,4 +425,3 @@ impl Rings {
         Ok(json!({ "ok": true, "registered": !token.is_empty() }))
     }
 }
-

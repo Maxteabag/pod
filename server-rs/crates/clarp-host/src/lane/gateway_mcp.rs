@@ -135,10 +135,7 @@ pub(crate) struct ToolCatalog {
 impl ToolCatalog {
     /// Discovers tools from all configured Streamable HTTP MCP endpoints and filters them
     /// strictly against `allowed_tools`, `EffectivePolicy`, and shell-tool prohibitions.
-    pub fn discover(
-        endpoints: &[GatewayMcpEndpoint],
-        policy: Option<&EffectivePolicy>,
-    ) -> Self {
+    pub fn discover(endpoints: &[GatewayMcpEndpoint], policy: Option<&EffectivePolicy>) -> Self {
         let mut catalog = Self::default();
         if endpoints.is_empty() {
             return catalog;
@@ -185,10 +182,9 @@ impl ToolCatalog {
                     .cloned()
                     .filter(Value::is_object)
                     .unwrap_or_else(|| json!({"type": "object", "properties": {}}));
-                catalog.routes.insert(
-                    exposed_name.clone(),
-                    (idx, remote_name.to_string()),
-                );
+                catalog
+                    .routes
+                    .insert(exposed_name.clone(), (idx, remote_name.to_string()));
                 catalog.openai_tools.push(json!({
                     "type": "function",
                     "function": {
@@ -224,7 +220,9 @@ impl ToolCatalog {
             ));
         };
         let Some(ep) = endpoints.get(ep_idx) else {
-            return Err(format!("MCP endpoint unavailable for tool '{exposed_name}'"));
+            return Err(format!(
+                "MCP endpoint unavailable for tool '{exposed_name}'"
+            ));
         };
         if !ep.permits_tool(remote_name) {
             return Err(format!(

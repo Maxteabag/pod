@@ -18,7 +18,11 @@ pub struct Acted<'a> {
 
 /// The switcher's branch as a kind and a reason out of the closed list; `None` for a branch
 /// it does not have (`_kind`).
-pub(super) fn branch(decision: &Value, mode: &str, switched: bool) -> Option<(&'static str, &'static str)> {
+pub(super) fn branch(
+    decision: &Value,
+    mode: &str,
+    switched: bool,
+) -> Option<(&'static str, &'static str)> {
     match decision["action"].as_str() {
         Some("switch") if mode != "automatic" => Some(("would_switch", "below_floor")),
         Some("switch") if switched => Some(("switched", "below_floor")),
@@ -179,7 +183,12 @@ pub(super) fn served_window(window: &Value, stale: bool, served_at: i64, no_rese
     })
 }
 
-pub(super) fn served_account(account: &Value, source_failed: bool, stale_after: i64, served_at: i64) -> Value {
+pub(super) fn served_account(
+    account: &Value,
+    source_failed: bool,
+    stale_after: i64,
+    served_at: i64,
+) -> Value {
     let states = ["ok", "exhausted", "auth_error", "unknown"];
     let mut state = account["state"]
         .as_str()

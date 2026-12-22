@@ -392,4 +392,3 @@ pub fn offered(config: &Value) -> Value {
     }
     Value::Array(tools)
 }
-

@@ -188,7 +188,12 @@ impl ClaudeInterpreter {
         });
     }
 
-    pub(super) fn on_exit(&mut self, code: Option<i32>, signal: Option<i32>, out: &mut Vec<Signal>) {
+    pub(super) fn on_exit(
+        &mut self,
+        code: Option<i32>,
+        signal: Option<i32>,
+        out: &mut Vec<Signal>,
+    ) {
         if self.ended {
             return;
         }

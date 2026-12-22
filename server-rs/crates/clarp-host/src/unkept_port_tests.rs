@@ -120,9 +120,7 @@ impl Place {
             e2e_identity: None,
             managed: Arc::new(crate::managed::ManagedRuntime::disabled(&self.dir)),
             local_bridge: Arc::default(),
-            client_events: crate::client_events::Desk::new(
-                self.dir.join("client-events.sqlite"),
-            ),
+            client_events: crate::client_events::Desk::new(self.dir.join("client-events.sqlite")),
             lockdown: crate::lockdown::Desk::open(self.dir.join("lockdown.sqlite")).unwrap(),
             capture: crate::diagnostics::Capture::start(
                 Box::new(clarp_store_files::diagnostics::HourFiles::new(
@@ -265,8 +263,7 @@ fn open_place(
         engine: Arc::new(MemEngine::new()),
         codecs: clarp_codec::standard_set("zstd").unwrap(),
         launcher: Arc::new(
-            Launcher::by_name("direct", shim.unwrap_or_else(|| dir.join("unused-shim")))
-                .unwrap(),
+            Launcher::by_name("direct", shim.unwrap_or_else(|| dir.join("unused-shim"))).unwrap(),
         ),
         clock: clock.clone(),
         hub: hub.clone(),
@@ -534,10 +531,23 @@ async fn an_install_in_the_job_book_never_starts_the_download_port_at_host_start
     )
     .unwrap();
     let id = "transcription-model-install-344af2724f588da1";
-    place.fleet.change_computer_job(JobCommand::Register{id:id.into(),kind:"transcription-model-install".into(),
-        queued:true,title:"Download".into(),detail:"Preparing model download".into(),worker:Worker::none(),
-        restart_cancelled:true,started_trace_id:String::new(),heartbeat_timeout_ms:Some(120000),
-        metadata:serde_json::json!({"model_id":"faster-whisper:base.en","expire_queued":true})}).await.unwrap().unwrap();
+    place
+        .fleet
+        .change_computer_job(JobCommand::Register {
+            id: id.into(),
+            kind: "transcription-model-install".into(),
+            queued: true,
+            title: "Download".into(),
+            detail: "Preparing model download".into(),
+            worker: Worker::none(),
+            restart_cancelled: true,
+            started_trace_id: String::new(),
+            heartbeat_timeout_ms: Some(120000),
+            metadata: serde_json::json!({"model_id":"faster-whisper:base.en","expire_queued":true}),
+        })
+        .await
+        .unwrap()
+        .unwrap();
     assert!(
         crate::heard::Ears::with_downloader(&config, &place.fleet, Box::new(NoDownload))
             .await

@@ -669,7 +669,10 @@ impl Actor {
 
     /// The client's id and the trace of the message a send answers; nothing for a message no
     /// app named, or the opening of a call.
-    pub(super) fn send_names(&self, message_seq: Seq) -> Result<Option<(String, String)>, ActorError> {
+    pub(super) fn send_names(
+        &self,
+        message_seq: Seq,
+    ) -> Result<Option<(String, String)>, ActorError> {
         let message = self.message_at(message_seq)?;
         if opening_message(&message) {
             return Ok(None);

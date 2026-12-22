@@ -17,13 +17,7 @@ pub const PLAN_STATUSES: [&str; 6] = [
 pub const TERMINAL_PLAN_STATUSES: [&str; 3] = ["completed", "cancelled", "superseded"];
 
 /// Canonical step statuses within a plan.
-pub const STEP_STATUSES: [&str; 5] = [
-    "pending",
-    "in_progress",
-    "completed",
-    "blocked",
-    "skipped",
-];
+pub const STEP_STATUSES: [&str; 5] = ["pending", "in_progress", "completed", "blocked", "skipped"];
 
 /// Canonical criterion verification statuses within a durable goal.
 pub const CRITERION_STATUSES: [&str; 4] = ["pending", "met", "failed", "waived"];
@@ -63,7 +57,10 @@ pub fn can_transition_plan_status(from: &str, to: &str) -> bool {
         return true;
     }
     match from {
-        "active" => matches!(to, "paused" | "blocked" | "completed" | "cancelled" | "superseded"),
+        "active" => matches!(
+            to,
+            "paused" | "blocked" | "completed" | "cancelled" | "superseded"
+        ),
         "paused" | "blocked" => matches!(to, "active" | "cancelled" | "superseded"),
         "completed" | "cancelled" | "superseded" => false,
         _ => false,

@@ -48,11 +48,7 @@ impl Driven {
         driven
     }
 
-    fn with_world<T>(
-        &mut self,
-        now: i64,
-        ask: impl FnOnce(&GoalBook, &mut World<'_>) -> T,
-    ) -> T {
+    fn with_world<T>(&mut self, now: i64, ask: impl FnOnce(&GoalBook, &mut World<'_>) -> T) -> T {
         let ids = &mut self.ids;
         let mut token = |bytes: usize| {
             *ids += 1;
@@ -64,9 +60,7 @@ impl Driven {
             native_session: self.native,
             queue_revision: 0,
             token_hex: &mut token,
-            has_job: &|id, generation| {
-                jobs.get(id).is_some_and(|job| job.generation == generation)
-            },
+            has_job: &|id, generation| jobs.get(id).is_some_and(|job| job.generation == generation),
         };
         ask(&self.book, &mut world)
     }
@@ -285,8 +279,7 @@ fn a_wake_whose_turn_failed_is_said_and_counted() {
     assert_eq!(d.look(now + 4_000), None);
     let reason = plain(d.state().get("reason"));
     assert!(
-        reason
-            .starts_with("Wake started and failed: Its turn failed; attempt 1 of 5; next try "),
+        reason.starts_with("Wake started and failed: Its turn failed; attempt 1 of 5; next try "),
         "{reason}"
     );
     assert!(reason.ends_with(" UTC"), "{reason}");

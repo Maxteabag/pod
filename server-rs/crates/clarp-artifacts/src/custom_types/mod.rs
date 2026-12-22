@@ -31,7 +31,7 @@ pub use validate::{
     is_valid_slug, validate_type_spec,
 };
 
-pub use pod_ui_v1::{MAX_SPEC_BYTES, MAX_SLUG_LEN, MIN_TYPE_ID_LEN, RESERVED_BUILTIN_TYPE_IDS};
+pub use pod_ui_v1::{MAX_SLUG_LEN, MAX_SPEC_BYTES, MIN_TYPE_ID_LEN, RESERVED_BUILTIN_TYPE_IDS};
 
 /// Maximum number of fields per `ArtifactTypeSpec`.
 pub const MAX_FIELDS: usize = 64;
@@ -92,14 +92,5 @@ pub const MAX_REF_LEN: usize = 256;
 
 /// Canonical design-system accent tokens recommended for custom artifact types.
 pub const ACCENT_TOKENS: [&str; 10] = [
-    "amber",
-    "emerald",
-    "indigo",
-    "neutral",
-    "orange",
-    "rose",
-    "sky",
-    "slate",
-    "teal",
-    "violet",
+    "amber", "emerald", "indigo", "neutral", "orange", "rose", "sky", "slate", "teal", "violet",
 ];

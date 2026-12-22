@@ -103,7 +103,8 @@ fn a_janitor_goes_out_with_both_sides_of_its_scope() {
 }
 
 #[tokio::test]
-async fn delegator_enables_and_configures_via_janitor_and_orchestrator_routes_with_retired_janitor() {
+async fn delegator_enables_and_configures_via_janitor_and_orchestrator_routes_with_retired_janitor()
+{
     use axum::body::Body;
     use axum::http::{Method, Request};
     use clarp_kernel::janitors::book::Config;
@@ -149,7 +150,8 @@ async fn delegator_enables_and_configures_via_janitor_and_orchestrator_routes_wi
         .expect("seed retired config");
 
     // 1. Enable via /janitors/clarp-message-delegator/enabled (pod-admin janitor enable path).
-    let (status, inspected) = asked(&app, Method::GET, "/janitors/clarp-message-delegator", None).await;
+    let (status, inspected) =
+        asked(&app, Method::GET, "/janitors/clarp-message-delegator", None).await;
     assert_eq!(status, 200, "{inspected}");
     let rev = inspected["janitor"]["revision"].as_u64().unwrap();
     let (status, enabled) = asked(

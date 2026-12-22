@@ -81,9 +81,7 @@ pub(super) async fn trigger(app: &App, args: &[String]) -> ToolAnswer {
         let why = "the following arguments are required: trigger_command";
         return ToolAnswer::said(
             2,
-            format!(
-                "usage: pod-admin trigger [-h] {{list}} ...\npod-admin trigger: error: {why}"
-            ),
+            format!("usage: pod-admin trigger [-h] {{list}} ...\npod-admin trigger: error: {why}"),
         );
     }
     match janitor_asked(app, Method::GET, "/janitor-triggers", None).await {
@@ -293,7 +291,8 @@ pub(super) async fn janitor(app: &App, call: &ToolCall, args: &[String]) -> Tool
             "attach" => {
                 let named = option("--trigger").unwrap_or_default();
                 if clarp_janitors::parse_versioned_trigger(&named).is_none() {
-                    let why = "--trigger must be a versioned identifier such as agent-work-completed@1";
+                    let why =
+                        "--trigger must be a versioned identifier such as agent-work-completed@1";
                     return Err(failed(why));
                 }
                 let current = janitor_asked(app, Method::GET, &path, None).await?;
@@ -358,7 +357,8 @@ pub(super) async fn janitor(app: &App, call: &ToolCall, args: &[String]) -> Tool
                 })
                 .map_err(|why| failed(&why))?;
                 if let Some(request_id) = plan.announced_request_id {
-                    said_first = format!("{}\n", python::dumps(&json!({ "request_id": request_id })));
+                    said_first =
+                        format!("{}\n", python::dumps(&json!({ "request_id": request_id })));
                 }
                 janitor_sent(
                     app,

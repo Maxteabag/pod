@@ -78,8 +78,8 @@ const WORK_SHOWN: usize = 40;
 pub const STOP_SHOWN_FOR_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
 mod parse;
-pub use parse::{resume_command, window_kind};
 use parse::*;
+pub use parse::{resume_command, window_kind};
 
 // ---- an account ------------------------------------------------------------------------------
 

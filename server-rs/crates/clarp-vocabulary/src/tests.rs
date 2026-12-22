@@ -182,7 +182,9 @@ fn settings_validation_enforces_contracts() {
     assert_eq!(full["available_providers"][1]["available"], true);
     assert_eq!(full["available_providers"][2]["available"], false);
     assert_eq!(Provider::Anthropic.default_model(), "claude-haiku-4-5");
-    let models = full["recommended_models"].as_array().unwrap();
+    let Some(models) = full["recommended_models"].as_array() else {
+        panic!("expected recommended_models array");
+    };
     assert!(models.iter().any(|m| {
         m["provider"] == "anthropic"
             && m["id"] == "claude-haiku-4-5"

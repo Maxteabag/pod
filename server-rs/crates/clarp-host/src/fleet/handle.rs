@@ -87,7 +87,10 @@ impl FleetHandle {
         self.epochs.janitors_kept.load(Ordering::Acquire)
     }
 
-    pub(super) async fn ask<T>(&self, make: impl FnOnce(Answer<T>) -> Ask) -> Result<T, Unavailable> {
+    pub(super) async fn ask<T>(
+        &self,
+        make: impl FnOnce(Answer<T>) -> Ask,
+    ) -> Result<T, Unavailable> {
         let (answer, reply) = oneshot::channel();
         self.tx
             .send(make(answer))

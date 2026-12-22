@@ -220,8 +220,8 @@ mod while_busy;
 
 // The sections of the agent's thread, each in its own file; what they offer the rest of the
 // Host is still reached at `crate::agent::...`, with the visibility it has in its file.
-mod asks;
 mod ask;
+mod asks;
 mod boot_view;
 mod checks;
 mod handle;
@@ -232,6 +232,7 @@ mod mailbox;
 mod mailbox_tests;
 mod replies;
 mod services;
+mod services_books;
 mod setup;
 use setup::{
     CARRIED, SpeaksGuard, Stall, ToldArtifact, apply_record_to_setup, chat_view, keep_goal,
@@ -241,7 +242,6 @@ pub(crate) use setup::{plan_shown, with_goals};
 mod turns;
 mod unopened;
 mod view;
-
 
 use ask::Ask;
 use boot_view::*;
@@ -513,8 +513,8 @@ pub struct AgentHandle {
 
 mod glance;
 pub use glance::{CLOSE_WITHIN, Early, KeptEarly};
-pub(crate) use glance::{REMOVING, REMOVING_CODE};
 use glance::{CloseReply, CloseState, Closing, Glance, GlanceProducer, GlanceSlot, Glanced};
+pub(crate) use glance::{REMOVING, REMOVING_CODE};
 
 enum QueueEdit {
     Edited {
@@ -673,7 +673,9 @@ impl Setup {
                     .as_deref()
                     .map(|directory| crate::chat_view::preference(directory, &agent_id))
                     .unwrap_or_default(),
-                text_ack: directory.as_deref().is_none_or(crate::text_turn_ack::enabled),
+                text_ack: directory
+                    .as_deref()
+                    .is_none_or(crate::text_turn_ack::enabled),
             }
         })
     }

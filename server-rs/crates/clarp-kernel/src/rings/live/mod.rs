@@ -25,12 +25,15 @@ use crate::calls::{self, Asker, Calls, Contact, Refused, refused};
 use crate::live_call::{self, Agent, Folder};
 
 mod types;
+pub(in crate::rings) use types::intent;
+use types::{
+    ACTIVE, CONNECTING, HOST_RESTART, JOIN_EXPIRED, READY, RETIRED, SWITCHED, WAITING, counted,
+    no_request, not_allowed, not_the_owner, same, stale,
+};
 pub use types::{
     Admission, Android, Claim, Given, JOIN_MS, Joined, Live, Minted, Profiles, Sent, World,
     alert_follows, claimed,
 };
-pub(in crate::rings) use types::intent;
-use types::{ACTIVE, CONNECTING, HOST_RESTART, JOIN_EXPIRED, READY, RETIRED, SWITCHED, WAITING, counted, no_request, not_allowed, not_the_owner, same, stale};
 
 impl Rings {
     /// The phones that switched rings off for themselves, to be kept.

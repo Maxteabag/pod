@@ -295,9 +295,7 @@ impl Pending {
         ))
     }
     fn oauth_resource(&self) -> &str {
-        self.resource_indicator
-            .as_deref()
-            .unwrap_or(&self.resource)
+        self.resource_indicator.as_deref().unwrap_or(&self.resource)
     }
     pub async fn exchange(self, net: Network, policy: &Policy, body: &Value) -> Result<Grant> {
         policy.allow_url(&self.resource)?;
@@ -390,9 +388,7 @@ impl Grant {
         Ok(())
     }
     pub fn oauth_resource(&self) -> &str {
-        self.resource_indicator
-            .as_deref()
-            .unwrap_or(&self.resource)
+        self.resource_indicator.as_deref().unwrap_or(&self.resource)
     }
     pub fn contains_secret(&self, text: &str) -> bool {
         (!self.access.is_empty() && text.contains(&self.access))

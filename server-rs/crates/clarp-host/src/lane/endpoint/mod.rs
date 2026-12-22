@@ -10,8 +10,8 @@ use serde::de::DeserializeOwned;
 
 use super::room::make_room;
 use super::{
-    ENDED_WAIT, LEAVE_WAIT, LEAVING_LOOK, MAX_STATE, Place, RELEASE_LOOK,
-    ROOM_INSPECT_WAIT, RPC_TIMEOUT, Room, TURN_LEAVE_WAIT, Tool, gate, holder, scope, turn_file,
+    ENDED_WAIT, LEAVE_WAIT, LEAVING_LOOK, MAX_STATE, Place, RELEASE_LOOK, ROOM_INSPECT_WAIT,
+    RPC_TIMEOUT, Room, TURN_LEAVE_WAIT, Tool, gate, holder, scope, turn_file,
 };
 
 /// An agent's lane of one tool, as the Host reaches it: its control socket in the run folder.
@@ -481,7 +481,11 @@ impl Endpoint {
     }
 
     /// [`Self::retire_for_a_turn`] with the cap before leaving and the wait after it given.
-    pub(super) fn retire_for_a_turn_within(&self, cap: Duration, after_leaving: Duration) -> io::Result<bool> {
+    pub(super) fn retire_for_a_turn_within(
+        &self,
+        cap: Duration,
+        after_leaving: Duration,
+    ) -> io::Result<bool> {
         if self.released()? {
             return Ok(true);
         }
@@ -616,8 +620,9 @@ impl Endpoint {
     }
 }
 
-
 mod wire;
-pub(crate) use wire::{once_more, start_once_more};
-pub(super) use wire::{ended, gone, handle_on, may_signal, replied, said_it_goes, signal, unanswered};
 use wire::line;
+pub(super) use wire::{
+    ended, gone, handle_on, may_signal, replied, said_it_goes, signal, unanswered,
+};
+pub(crate) use wire::{once_more, start_once_more};

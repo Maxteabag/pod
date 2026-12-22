@@ -190,11 +190,7 @@ pub fn is_agent_indexable(
 }
 
 /// Whether an agent matches an optional `session` query filter (matches session slug or agent_id).
-pub fn matches_session_filter(
-    session_filter: Option<&str>,
-    session: &str,
-    agent_id: &str,
-) -> bool {
+pub fn matches_session_filter(session_filter: Option<&str>, session: &str, agent_id: &str) -> bool {
     session_filter.is_none_or(|filter| session == filter || agent_id == filter)
 }
 

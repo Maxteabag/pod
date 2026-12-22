@@ -6,8 +6,8 @@ use crate::*;
 
 fn generate_keypair() -> Result<(Ed25519KeyPair, String), Box<dyn std::error::Error>> {
     let rng = SystemRandom::new();
-    let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng)
-        .map_err(|_| "failed to generate Ed25519 keypair")?;
+    let pkcs8 =
+        Ed25519KeyPair::generate_pkcs8(&rng).map_err(|_| "failed to generate Ed25519 keypair")?;
     let pair = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref())
         .map_err(|_| "failed to parse generated Ed25519 pkcs8")?;
     let pub_b64 = encode_base64(pair.public_key().as_ref());
@@ -124,7 +124,10 @@ fn sample_bundle(classification: &str, revision: u64) -> PolicyBundle {
 fn base64_flexible_roundtrips_standard_urlsafe_and_unpadded() {
     let raw = [0xfb_u8, 0xff, 0xfe, 0x01, 0x42];
     let standard = encode_base64(&raw);
-    assert_eq!(decode_base64_flexible(&standard).ok().as_deref(), Some(raw.as_slice()));
+    assert_eq!(
+        decode_base64_flexible(&standard).ok().as_deref(),
+        Some(raw.as_slice())
+    );
     let urlsafe_unpadded = standard
         .replace('+', "-")
         .replace('/', "_")
@@ -239,8 +242,7 @@ fn confidential_local_forces_local_stt_and_enforces_rules_and_denials()
 fn strict_mcp_config_materializer_routes_via_gateway_and_hides_denied_servers()
 -> Result<(), Box<dyn std::error::Error>> {
     let bundle = sample_bundle("internal", 1);
-    let config =
-        materialize_strict_mcp_config(&bundle, "https://org.acme.test/", "host-tok-abc");
+    let config = materialize_strict_mcp_config(&bundle, "https://org.acme.test/", "host-tok-abc");
     let Some(servers) = config.get("mcpServers").and_then(Value::as_object) else {
         return Err("mcpServers object missing".into());
     };

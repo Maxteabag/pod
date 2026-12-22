@@ -114,8 +114,13 @@ impl OracleControlPort for App {
             let stored = if webrtc && settings["store_sessions"] == true {
                 if let Some(owner) = owner {
                     super::memory::with_memory(self, |memory| {
-                        memory.stored_live_session(&owner, None).map(|(_, stored)| stored.id.clone())
-                    }).await.ok().flatten()
+                        memory
+                            .stored_live_session(&owner, None)
+                            .map(|(_, stored)| stored.id.clone())
+                    })
+                    .await
+                    .ok()
+                    .flatten()
                 } else {
                     None
                 }
@@ -125,12 +130,22 @@ impl OracleControlPort for App {
             if webrtc {
                 status["v2"]["voice"] = voice_choice["openai"]["voice"].clone();
             }
-            super::call::webrtc::capability_fields(&mut status["v2"], webrtc, &settings, stored.as_deref());
+            super::call::webrtc::capability_fields(
+                &mut status["v2"],
+                webrtc,
+                &settings,
+                stored.as_deref(),
+            );
             if webrtc {
                 status["v2_tinkered"] = status["v2"].clone();
                 status["v2_tinkered"]["router"] = Value::String("api".into());
             } else {
-                super::call::webrtc::pack_fields(&mut status["v2_tinkered"], false, &settings, None);
+                super::call::webrtc::pack_fields(
+                    &mut status["v2_tinkered"],
+                    false,
+                    &settings,
+                    None,
+                );
             }
             status
         })
@@ -246,14 +261,19 @@ impl OracleControlPort for App {
             let selects_model = model.is_some();
             let mut settings = vec![(VOICE_KEY.to_string(), chosen.to_string())];
             if let Some(model) = model {
-                let key = if chosen == "gemini" { GEMINI_MODEL_KEY } else { ELEVEN_MODEL_KEY };
+                let key = if chosen == "gemini" {
+                    GEMINI_MODEL_KEY
+                } else {
+                    ELEVEN_MODEL_KEY
+                };
                 settings.push((key.to_string(), model));
             }
             let _turn = self.oracle.turn.lock().await;
             if chosen == "muse" {
                 if voice_told(self, &self.fleet.directory())["muse"].is_null() {
                     return Err(ApiError::new(
-                        StatusCode::CONFLICT, "Muse Realtime Voice unavailable on this Host",
+                        StatusCode::CONFLICT,
+                        "Muse Realtime Voice unavailable on this Host",
                     ));
                 }
                 if let Some(voice) = voice {
@@ -275,9 +295,12 @@ impl OracleControlPort for App {
                 let access = managed::Access::resolve(self, &self.fleet.directory());
                 let billing = match access {
                     managed::Access::Live(_) if !selects_model => "managed",
-                    managed::Access::Live(_) => return Err(ApiError::new(
-                        StatusCode::CONFLICT, "The managed Gemini model is set by its gateway",
-                    )),
+                    managed::Access::Live(_) => {
+                        return Err(ApiError::new(
+                            StatusCode::CONFLICT,
+                            "The managed Gemini model is set by its gateway",
+                        ));
+                    }
                     managed::Access::Personal => "personal",
                     _ => {
                         return Err(ApiError::new(
@@ -290,34 +313,50 @@ impl OracleControlPort for App {
             }
             if !openai.is_empty() {
                 let owners = super::oracle_voice_file(self);
-                owners.writable_oracle_file().and_then(|()| {
-                    owners.edit_speech_section("oracle", |oracle| {
-                        if !oracle.contains_key("openai_live") {
-                            oracle.insert("openai_live", toml_edit::Item::Table(toml_edit::Table::new()));
-                        }
-                        let live = oracle.get_mut("openai_live")
-                            .and_then(toml_edit::Item::as_table_like_mut)
-                            .ok_or(std::io::ErrorKind::InvalidData)?;
-                        for (field, value) in openai {
-                            let value = match value {
-                                Value::String(s) => toml_edit::value(s),
-                                Value::Bool(b) => toml_edit::value(b),
-                                Value::Number(n) => {
-                                    if let Some(i) = n.as_i64() { toml_edit::value(i) }
-                                    else { toml_edit::value(n.as_f64().ok_or(std::io::ErrorKind::InvalidData)?) }
-                                }
-                                _ => {
-                                    live.remove(&field);
-                                    continue;
-                                }
-                            };
-                            live.insert(&field, value);
-                        }
-                        Ok(())
+                owners
+                    .writable_oracle_file()
+                    .and_then(|()| {
+                        owners.edit_speech_section("oracle", |oracle| {
+                            if !oracle.contains_key("openai_live") {
+                                oracle.insert(
+                                    "openai_live",
+                                    toml_edit::Item::Table(toml_edit::Table::new()),
+                                );
+                            }
+                            let live = oracle
+                                .get_mut("openai_live")
+                                .and_then(toml_edit::Item::as_table_like_mut)
+                                .ok_or(std::io::ErrorKind::InvalidData)?;
+                            for (field, value) in openai {
+                                let value = match value {
+                                    Value::String(s) => toml_edit::value(s),
+                                    Value::Bool(b) => toml_edit::value(b),
+                                    Value::Number(n) => {
+                                        if let Some(i) = n.as_i64() {
+                                            toml_edit::value(i)
+                                        } else {
+                                            toml_edit::value(
+                                                n.as_f64()
+                                                    .ok_or(std::io::ErrorKind::InvalidData)?,
+                                            )
+                                        }
+                                    }
+                                    _ => {
+                                        live.remove(&field);
+                                        continue;
+                                    }
+                                };
+                                live.insert(&field, value);
+                            }
+                            Ok(())
+                        })
                     })
-                }).map_err(|_| ApiError::new(
-                    StatusCode::INTERNAL_SERVER_ERROR, "The Host could not update its speech configuration",
-                ))?;
+                    .map_err(|_| {
+                        ApiError::new(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "The Host could not update its speech configuration",
+                        )
+                    })?;
             }
             self.fleet.set(settings).await?;
             let told = voice_told(self, &self.fleet.directory());

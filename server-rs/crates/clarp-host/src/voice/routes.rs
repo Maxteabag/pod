@@ -4,9 +4,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use axum::Router;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
-use axum::Router;
 use clarp_kernel::said;
 use clarp_kernel::spoken::{self, Line, LineState, Meant};
 use serde_json::{Map, Value, json};

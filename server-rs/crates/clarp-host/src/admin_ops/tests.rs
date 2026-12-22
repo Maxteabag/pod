@@ -2,12 +2,12 @@ use std::path::PathBuf;
 
 use rusqlite::Connection;
 
+use super::apns_doctor_summary;
 use super::backup::{
     BackupManifest, MANIFEST_FILE, create_backup, create_backup_with_options, sha256_file,
     sqlite_integrity_check, verify_backup,
 };
 use super::restore::{acquire_host_lock, offline_restore_cli, restore_backup};
-use super::apns_doctor_summary;
 
 fn temp_dir(label: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
@@ -37,9 +37,11 @@ fn seed_kv_db(path: &std::path::Path, key: &str, value: &str) {
 
 fn read_kv_db(path: &std::path::Path, key: &str) -> String {
     let conn = Connection::open(path).unwrap();
-    conn.query_row("SELECT v FROM t WHERE k = ?1", rusqlite::params![key], |r| {
-        r.get(0)
-    })
+    conn.query_row(
+        "SELECT v FROM t WHERE k = ?1",
+        rusqlite::params![key],
+        |r| r.get(0),
+    )
     .unwrap()
 }
 
@@ -183,8 +185,14 @@ fn backup_and_restore_full_round_trip_preserves_all_stores_and_files() {
         let db_path = data.join(rel);
         assert_eq!(sqlite_integrity_check(&db_path).unwrap(), "ok");
         assert_eq!(read_kv_db(&db_path, "state"), expected_val, "db={rel}");
-        assert!(!data.join(format!("{rel}-wal")).exists(), "stale wal for {rel}");
-        assert!(!data.join(format!("{rel}-shm")).exists(), "stale shm for {rel}");
+        assert!(
+            !data.join(format!("{rel}-wal")).exists(),
+            "stale wal for {rel}"
+        );
+        assert!(
+            !data.join(format!("{rel}-shm")).exists(),
+            "stale shm for {rel}"
+        );
         #[cfg(unix)]
         assert_eq!(mode_of(&db_path), 0o600, "perms for {rel}");
     }
@@ -329,8 +337,16 @@ fn restore_refuses_while_live_host_lock_is_held_and_cli_succeeds_offline() {
         snap.display().to_string(),
     ]);
     assert_eq!(cli_ok.exit, 0, "stderr={}", cli_ok.stderr);
-    assert!(cli_ok.stdout.contains("Restored 1 files"), "{}", cli_ok.stdout);
-    assert!(cli_ok.stdout.contains("Rollback snapshot"), "{}", cli_ok.stdout);
+    assert!(
+        cli_ok.stdout.contains("Restored 1 files"),
+        "{}",
+        cli_ok.stdout
+    );
+    assert!(
+        cli_ok.stdout.contains("Rollback snapshot"),
+        "{}",
+        cli_ok.stdout
+    );
     assert_eq!(read_kv_db(&data.join("fleet.db"), "k"), "before");
 
     let _ = std::fs::remove_dir_all(&root);
@@ -357,7 +373,10 @@ fn db_only_pre_upgrade_restore_preserves_backups_and_media_dirs() {
     assert_eq!(read_kv_db(&data.join("fleet.db"), "schema"), "v1");
     // Backup itself and media directory were NOT clobbered.
     assert!(snap.join(MANIFEST_FILE).is_file());
-    assert_eq!(std::fs::read(data.join("media/aa/keep.bin")).unwrap(), b"keep-me");
+    assert_eq!(
+        std::fs::read(data.join("media/aa/keep.bin")).unwrap(),
+        b"keep-me"
+    );
     assert_eq!(
         std::fs::read(data.join("media/aa/newer.bin")).unwrap(),
         b"keep-me-too"

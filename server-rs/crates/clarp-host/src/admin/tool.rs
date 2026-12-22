@@ -6,9 +6,9 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::ids;
 use super::commands::peer_command;
 use super::marked_request;
+use crate::ids;
 
 /// What a tool run by an agent ended with: its exit code, and what it prints.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,7 +61,9 @@ fn turn_from_file(path: &std::path::Path) -> Option<String> {
     (!token.is_empty() && !token.contains(char::is_whitespace)).then(|| token.to_string())
 }
 
-pub(super) fn installed_host(env: impl Fn(&'static str) -> Option<OsString>) -> Option<(String, String)> {
+pub(super) fn installed_host(
+    env: impl Fn(&'static str) -> Option<OsString>,
+) -> Option<(String, String)> {
     let named = |variable| env(variable).filter(|value| !value.is_empty());
     let read = |path: PathBuf| host_in(&std::fs::read_to_string(path).ok()?);
     named("CLAUDE_PWA_CONFIG")
@@ -434,9 +436,13 @@ pub(super) fn is_write_tool(name: &str, argv: &[String]) -> bool {
     let first = argv.first().map(String::as_str).unwrap_or("");
     let second = argv.get(1).map(String::as_str).unwrap_or("");
     match name {
-        "pod-recordings" | "clarp-recordings" => matches!(first, "rename" | "notes" | "tag" | "delete"),
-        "pod-app" | "clarp-app" => !matches!(first, "devices" | "state" | "schema" | "get" | "history")
-            && !matches!((first, second), ("audio", "find" | "list")),
+        "pod-recordings" | "clarp-recordings" => {
+            matches!(first, "rename" | "notes" | "tag" | "delete")
+        }
+        "pod-app" | "clarp-app" => {
+            !matches!(first, "devices" | "state" | "schema" | "get" | "history")
+                && !matches!((first, second), ("audio", "find" | "list"))
+        }
         "pod-admin" | "clarp-admin" => match first {
             "sessions" | "search" | "paths" | "doctor" | "client-log" | "location" | "update"
             | "rollback" => false,
@@ -470,9 +476,10 @@ pub(super) fn is_write_tool(name: &str, argv: &[String]) -> bool {
                 )
             }
         }
-        "pod-agent-artifacts" | "clarp-agent-artifacts" => {
-            !matches!(first, "list" | "list-types" | "get" | "show" | "revisions" | "wait")
-        }
+        "pod-agent-artifacts" | "clarp-agent-artifacts" => !matches!(
+            first,
+            "list" | "list-types" | "get" | "show" | "revisions" | "wait"
+        ),
         "pod-story" | "clarp-story" => !matches!(first, "list" | "get" | "show"),
         _ => false,
     }
@@ -600,6 +607,10 @@ pub(super) fn wait_ends(name: &str, argv: &[String]) -> Option<Duration> {
 
 /// Whether a call the Host did not answer is asked again: a wait for a card's answer that has
 /// time left of its own, while the Host has been away for less than [`RESTART_GRACE`].
-pub(super) fn asks_again(wait_limit: Option<Duration>, waited: Duration, away_for: Duration) -> bool {
+pub(super) fn asks_again(
+    wait_limit: Option<Duration>,
+    waited: Duration,
+    away_for: Duration,
+) -> bool {
     wait_limit.is_some_and(|limit| waited < limit) && away_for < RESTART_GRACE
 }

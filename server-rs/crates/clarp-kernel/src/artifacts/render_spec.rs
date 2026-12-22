@@ -652,7 +652,10 @@ impl ArtifactBook {
             });
         }
         Ok(Some(Artifact {
-            library_id: asked.library_id.clone().unwrap_or_else(|| old.library_id.clone()),
+            library_id: asked
+                .library_id
+                .clone()
+                .unwrap_or_else(|| old.library_id.clone()),
             title: clip(&asked.title, 300),
             summary: clip(strip_hidden_blocks(&asked.summary).trim(), 4_000),
             status: asked.status.clone(),

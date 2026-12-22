@@ -18,7 +18,9 @@ pub const SAFE_INTEGER: i64 = 9_007_199_254_740_991;
 pub const MAX_AUDIO_CHAPTERS: usize = 500;
 
 /// Audio metadata promoted alongside the standard public payload fields.
-pub fn audio_fields(payload: &serde_json::Map<String, Value>) -> impl Iterator<Item = (&'static str, &Value)> {
+pub fn audio_fields(
+    payload: &serde_json::Map<String, Value>,
+) -> impl Iterator<Item = (&'static str, &Value)> {
     ["author", "chapters"].into_iter().filter_map(|key| {
         let value = payload.get(key)?;
         let present = match key {

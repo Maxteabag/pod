@@ -520,9 +520,7 @@ mod wal_reads_tests {
         let dir = std::env::temp_dir().join(format!("clarp-848-fleet-{}", crate::ids::hex(8)));
         std::fs::create_dir_all(&dir).unwrap();
         let delay_ms = Arc::new(AtomicU64::new(0));
-        let sqlite = SqliteKeyValue::new()
-            .open(&dir.join("fleet.db"))
-            .unwrap();
+        let sqlite = SqliteKeyValue::new().open(&dir.join("fleet.db")).unwrap();
         let store: Box<dyn KeyValue> = Box::new(DelayPut {
             inner: sqlite,
             delay_ms: delay_ms.clone(),
@@ -613,7 +611,9 @@ mod wal_reads_tests {
         let playback = fleet.kept_listed(crate::fleet::VOICE_EVENTS).await.unwrap();
         let names: Vec<_> = playback
             .iter()
-            .map(|(_, row)| serde_json::from_slice::<serde_json::Value>(row).unwrap()["event"].clone())
+            .map(|(_, row)| {
+                serde_json::from_slice::<serde_json::Value>(row).unwrap()["event"].clone()
+            })
             .collect();
         assert_eq!(names, ["play_start", "play_end"]);
         assert_eq!(fleet.epochs.pending_voice.load(Ordering::Acquire), 0);

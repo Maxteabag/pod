@@ -957,8 +957,7 @@ fn casual_hard_cancel_attaches_closure_to_orphaned_original_trace() {
 
     wait_for("pivot closure and replacement reply complete", || {
         host.state(&session) == "done"
-            && host
-                .get(&format!("/log?session={session}&view=casual&limit=20"))["turns"]
+            && host.get(&format!("/log?session={session}&view=casual&limit=20"))["turns"]
                 .as_array()
                 .is_some_and(|rows| {
                     rows.iter()

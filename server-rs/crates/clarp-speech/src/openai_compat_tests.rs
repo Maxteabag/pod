@@ -200,9 +200,11 @@ fn cloud_preset_sends_bearer_token_multipart_body_and_tracks_observation() {
     assert!(request.contains("name=\"response_format\"\r\n\r\njson\r\n"));
     assert!(request.contains("name=\"language\"\r\n\r\nen\r\n"));
     assert!(request.contains("name=\"prompt\"\r\n\r\nClarp, Groq\r\n"));
-    assert!(request.contains(
-        "filename=\"audio.m4a\"\r\nContent-Type: audio/mp4\r\n\r\nfake-mp4-bytes\r\n"
-    ));
+    assert!(
+        request.contains(
+            "filename=\"audio.m4a\"\r\nContent-Type: audio/mp4\r\n\r\nfake-mp4-bytes\r\n"
+        )
+    );
 }
 
 #[test]

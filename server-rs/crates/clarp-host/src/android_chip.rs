@@ -221,8 +221,10 @@ impl Desk {
             for token in targets {
                 let directory = app.fleet.directory();
                 let Some(target) = directory.push.row(&token).filter(|row| {
-                    row.disabled_at.is_none() && row.provider == "fcm"
-                        && row.principal == owner && directory.can_receive(&owner)
+                    row.disabled_at.is_none()
+                        && row.provider == "fcm"
+                        && row.principal == owner
+                        && directory.can_receive(&owner)
                 }) else {
                     continue;
                 };

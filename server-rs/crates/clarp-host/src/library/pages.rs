@@ -326,8 +326,19 @@ pub(super) fn represented(mut item: Value, representation: &str) -> Value {
         && fields.get("type").and_then(Value::as_str) == Some(clarp_artifacts::native_ui::KIND)
     {
         if representation == "flat-v1" {
-            for key in ["schema", "revision", "spec", "desktop_layout", "desktop_only",
-                        "type_id", "source", "portable_digest", "refresh_interval_sec", "has_command", "has_action_command"] {
+            for key in [
+                "schema",
+                "revision",
+                "spec",
+                "desktop_layout",
+                "desktop_only",
+                "type_id",
+                "source",
+                "portable_digest",
+                "refresh_interval_sec",
+                "has_command",
+                "has_action_command",
+            ] {
                 if let Some(value) = payload.remove(key) {
                     fields.insert(key.to_owned(), value);
                 }
@@ -354,7 +365,6 @@ pub(super) fn representation(
         .map(clarp_artifacts::model::Representation::as_str)
         .map_err(|msg| refused(StatusCode::BAD_REQUEST, msg))
 }
-
 
 /// Lazily hydrates full plan JSON for selected `"plan"` artifacts when the caller explicitly
 /// asks for unslimmed output (`full=1` or `representation=flat-v1`). Normal list views
@@ -420,9 +430,14 @@ pub(super) async fn load_pages_for_selected(
 ) -> Vec<PreparedArtifact> {
     let mut names = None;
     for item in &mut items {
-        if let Some(artifact) = item.artifact().filter(|artifact| artifact.in_custom_library()) {
-            item.library_name = names.get_or_insert_with(|| libraries::names(&app.fleet.directory()))
-                .get(&artifact.library_id).cloned();
+        if let Some(artifact) = item
+            .artifact()
+            .filter(|artifact| artifact.in_custom_library())
+        {
+            item.library_name = names
+                .get_or_insert_with(|| libraries::names(&app.fleet.directory()))
+                .get(&artifact.library_id)
+                .cloned();
         }
     }
     if representation == "summary-v1" {

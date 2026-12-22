@@ -197,4 +197,3 @@ pub fn replay_entry_newest_first(
     de.end()?;
     Ok(records)
 }
-

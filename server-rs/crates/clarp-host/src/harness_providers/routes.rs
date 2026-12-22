@@ -207,4 +207,3 @@ pub fn routes() -> Router<App> {
         .route("/harness-providers/{action}", post(change))
         .layer(Extension(desk))
 }
-

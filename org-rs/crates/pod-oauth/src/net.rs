@@ -95,7 +95,9 @@ pub async fn bytes(mut r: Response) -> Result<Vec<u8>> {
     let mut buf = Vec::new();
     while let Some(chunk) = r.chunk().await? {
         if buf.len() + chunk.len() > 1_048_576 {
-            return Err(Error::upstream_reason("upstream response exceeded size limit"));
+            return Err(Error::upstream_reason(
+                "upstream response exceeded size limit",
+            ));
         }
         buf.extend_from_slice(&chunk);
     }
@@ -104,6 +106,10 @@ pub async fn bytes(mut r: Response) -> Result<Vec<u8>> {
 pub async fn json_response(r: Response) -> Result<Value> {
     let status = r.status().as_u16();
     serde_json::from_slice(&bytes(r).await?).map_err(|_| {
-        Error::upstream_detail(Some(status), None, Some("invalid JSON from upstream".into()))
+        Error::upstream_detail(
+            Some(status),
+            None,
+            Some("invalid JSON from upstream".into()),
+        )
     })
 }

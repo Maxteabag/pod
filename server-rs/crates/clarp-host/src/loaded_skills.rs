@@ -144,11 +144,7 @@ fn scope_provenance(scope: &str) -> (&'static str, String, Option<String>) {
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
-        (
-            "group",
-            format!("Group: {slug}"),
-            Some(slug.to_string()),
-        )
+        ("group", format!("Group: {slug}"), Some(slug.to_string()))
     } else {
         ("org", "Organization".to_string(), None)
     }
@@ -479,11 +475,9 @@ async fn skills_loaded(
         .org
         .gateway_for_bundle(&app.config.gateway, bundle.as_ref());
     let host_mode: HostMode = effective.host_mode;
-    let (_, agent_allow_user_mcp, is_janitor) =
-        session_mcp_context(&app, query.session.as_deref());
-    let org_active = app.config.org_url.is_some()
-        || bundle.is_some()
-        || host_mode == HostMode::Managed;
+    let (_, agent_allow_user_mcp, is_janitor) = session_mcp_context(&app, query.session.as_deref());
+    let org_active =
+        app.config.org_url.is_some() || bundle.is_some() || host_mode == HostMode::Managed;
     let mcp_mode = crate::mcp::effective_mode(
         app.config.mcp_strict,
         agent_allow_user_mcp,
@@ -507,7 +501,12 @@ async fn skills_loaded(
         )
     })
     .await
-    .map_err(|err| ApiError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))?;
+    .map_err(|err| {
+        ApiError::new(
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            err.to_string(),
+        )
+    })?;
 
     Ok(Json(json!({
         "host_mode": host_mode.as_str(),
@@ -550,7 +549,12 @@ async fn mcp_loaded(
         )
     })
     .await
-    .map_err(|err| ApiError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))?;
+    .map_err(|err| {
+        ApiError::new(
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            err.to_string(),
+        )
+    })?;
 
     Ok(Json(json!({
         "mcp_mode": mcp_mode.as_str(),

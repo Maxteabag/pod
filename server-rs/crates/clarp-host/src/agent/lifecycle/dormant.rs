@@ -282,7 +282,10 @@ impl Worker {
 
     /// Reopens the actor from its pre-compaction [`clarp_actor::BooksSnapshot`] when a concurrent
     /// request or close aborts dormant retirement after `compact_log` closed the SQLite handle.
-    pub(in crate::agent) fn restore_actor_from_compaction(&mut self, snapshot: clarp_actor::BooksSnapshot) {
+    pub(in crate::agent) fn restore_actor_from_compaction(
+        &mut self,
+        snapshot: clarp_actor::BooksSnapshot,
+    ) {
         let Ok(log) = self
             .setup
             .engine
@@ -331,5 +334,4 @@ impl Worker {
             self.publish_committed_log();
         }
     }
-
 }

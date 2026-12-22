@@ -735,6 +735,5 @@ impl Control {
     }
 }
 
-
 mod server;
 pub(crate) use server::{accept, listen};

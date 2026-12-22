@@ -47,7 +47,9 @@ pub(super) async fn drive(
     let mut batch: Option<PendingInput> = None;
     let mut deferred: Option<AfterInput> = None;
     let mut awaiting_setup = voice.personal_gemini() || voice.is_muse();
-    let mut tail = voice.personal_gemini().then(|| Box::new(SpeechTail::default()));
+    let mut tail = voice
+        .personal_gemini()
+        .then(|| Box::new(SpeechTail::default()));
     let mut before_setup = RetiredInput::default();
     let (mut read_voice, mut read_phone) = (false, false);
     let ending = loop {
@@ -191,7 +193,12 @@ pub(super) async fn drive(
             && voice.due()
             && (!voice.personal_gemini()
                 || PendingInput::before_departure(&mut batch, &mut voice.socket)?)
-            && connected(line, &mut stopped, voice.resume("go_away", session.machine.fragments())).await?
+            && connected(
+                line,
+                &mut stopped,
+                voice.resume("go_away", session.machine.fragments()),
+            )
+            .await?
         {
             // A resumed provider has a different receive buffer.
             voice.failure_notice(app);
@@ -211,9 +218,15 @@ pub(super) async fn drive(
             // WebRTC events handled by the call do not need that diagnostic.
             let own = event["type"].as_str().is_some_and(|kind| {
                 kind.starts_with("oracle_v2.")
-                    || sideband && matches!(kind,
-                        "session.input_audio.append" | "session.input_audio.muted"
-                        | "session.input_audio.unmuted" | "session.paused" | "session.resumed")
+                    || sideband
+                        && matches!(
+                            kind,
+                            "session.input_audio.append"
+                                | "session.input_audio.muted"
+                                | "session.input_audio.unmuted"
+                                | "session.paused"
+                                | "session.resumed"
+                        )
             });
             if !own
                 && let Some(kind) = clarp_kernel::live_call::unread_voice_event(&event)

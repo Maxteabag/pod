@@ -93,7 +93,7 @@ impl fmt::Display for TemplateError {
     }
 }
 
-pub use pod_ui_v1::{is_valid_field_key,is_valid_slug};
+pub use pod_ui_v1::{is_valid_field_key, is_valid_slug};
 
 fn is_valid_icon(raw: &str) -> bool {
     let len = raw.len();

@@ -54,10 +54,7 @@ fn next_look_delay_picks_earliest_future_wake_with_one_second_grace_and_clamps()
         Duration::from_millis(11_000)
     );
     // Far future wake clamps to LOOKED_EVERY (300s)
-    assert_eq!(
-        next_look_delay(Some(1_000_000), None, 10_000),
-        LOOKED_EVERY
-    );
+    assert_eq!(next_look_delay(Some(1_000_000), None, 10_000), LOOKED_EVERY);
 }
 
 #[test]
@@ -103,7 +100,13 @@ fn held_limits_keeps_hard_over_warning_and_releases_or_drops_on_seat_switch() {
     let hard = json!({"type": "provider-limit", "kind": "hard_limit", "resets_at": "50000"});
     let warn = json!({"type": "provider-limit", "kind": "warning", "resets_at": "50000"});
 
-    held.record_outcome("codex", "hard_limit", hard.clone(), Some("s1".into()), false);
+    held.record_outcome(
+        "codex",
+        "hard_limit",
+        hard.clone(),
+        Some("s1".into()),
+        false,
+    );
     assert!(held.contains("codex"));
     // A warning must not overwrite an existing held hard limit.
     held.record_outcome("codex", "warning", warn, Some("s1".into()), false);
@@ -162,7 +165,10 @@ fn verification_cache_honors_ttl_and_preserves_described_expiry() {
         method: "oauth",
     };
     cache.keep("claude", stamp, 1_000, LoginProof::Described(acct.clone()));
-    assert_eq!(cache.result("claude", stamp, 1_000 + VERIFICATION_MS - 1), Some(true));
+    assert_eq!(
+        cache.result("claude", stamp, 1_000 + VERIFICATION_MS - 1),
+        Some(true)
+    );
     assert_eq!(cache.result("claude", stamp, 1_000 + VERIFICATION_MS), None);
 
     // A usage refresh must not overwrite a current Described entry's original timestamp.
@@ -226,7 +232,10 @@ fn normalize_used_up_and_shown_signature_and_earliest_wake() {
     assert_eq!(sig.1, json!("5h"));
     assert_eq!(sig.2, Some(round_to_minute(185_000)));
     assert_eq!(sig.3, json!(84.0));
-    assert_eq!(earliest_reset_wake(&looked, 100_000, parse_ms), Some(185_000));
+    assert_eq!(
+        earliest_reset_wake(&looked, 100_000, parse_ms),
+        Some(185_000)
+    );
 }
 
 #[test]
@@ -244,7 +253,8 @@ fn rollout_timestamps_and_record_and_token_parsers() {
     assert_eq!(rec["primary"]["used_percent"], 42);
     assert!(parse_rollout_record(r#"{"type":"other"}"#, parse_ms).is_none());
 
-    let auth = br#"{"auth_mode":"chatgpt","tokens":{"access_token":" tok ","account_id":" acct "}}"#;
+    let auth =
+        br#"{"auth_mode":"chatgpt","tokens":{"access_token":" tok ","account_id":" acct "}}"#;
     assert_eq!(
         extract_chatgpt_tokens(auth),
         Some(("tok".into(), "acct".into()))

@@ -564,7 +564,6 @@ pub struct AccountWaits {
     pub since_ms: Option<i64>,
 }
 
-
 mod state;
 #[cfg(test)]
 mod tests;

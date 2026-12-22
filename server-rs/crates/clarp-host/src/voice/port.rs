@@ -68,7 +68,9 @@ impl VoiceClipsPort for App {
         url: String,
         error: Option<String>,
     ) -> BoxFuture<'_, Result<Value, ApiError>> {
-        Box::pin(async move { ack_for_app(self, said, &status, meant, &url, error.as_deref()).await })
+        Box::pin(
+            async move { ack_for_app(self, said, &status, meant, &url, error.as_deref()).await },
+        )
     }
 
     fn recoverable(&self, session: String) -> BoxFuture<'_, Result<Value, ApiError>> {

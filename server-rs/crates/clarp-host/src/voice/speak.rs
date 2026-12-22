@@ -22,7 +22,9 @@ use toml::Table;
 
 use super::herald::{add_opening_tag, herald_settings, open_session};
 use super::organization::{self, Route};
-use super::profile::{Chosen, chosen, eleven_model, google_code, key_of, speaker, speech_view_with};
+use super::profile::{
+    Chosen, chosen, eleven_model, google_code, key_of, speaker, speech_view_with,
+};
 use super::serve::{file_etag, remember_clip_owner};
 use super::{
     CLOUD_SPEECH_OFF, GROWING_INITIAL_CAP, Growing, GrowingBytes, HeldClip, Made, Mouth, Progress,
@@ -70,7 +72,12 @@ impl Mouth {
             .by_name(name)
     }
 
-    pub(super) fn cartesia_language(&self, directory: &Directory, who: Who<'_>, model: &str) -> Language {
+    pub(super) fn cartesia_language(
+        &self,
+        directory: &Directory,
+        who: Who<'_>,
+        model: &str,
+    ) -> Language {
         let overrides = languages::languages(directory.setting(languages::AGENT_LANGUAGES_KEY));
         let default =
             languages::selected(directory.setting(languages::LANGUAGE_KEY), &self.language);
@@ -223,7 +230,10 @@ impl Mouth {
     }
 
     /// A new clip of this agent's: its number, its name, and its file, which is empty.
-    pub(super) fn new_clip(&self, session: &str) -> std::io::Result<(u64, String, PathBuf, std::fs::File)> {
+    pub(super) fn new_clip(
+        &self,
+        session: &str,
+    ) -> std::io::Result<(u64, String, PathBuf, std::fs::File)> {
         let mut ensured_dir = false;
         loop {
             let number = self.next_clip_number();
@@ -696,7 +706,10 @@ impl Mouth {
                 let told = if host_failed {
                     Some((voice_profile::HOST_FAILED, String::new()))
                 } else if organization_voice {
-                    Some((voice_profile::PROVIDER_FAILED, organization::PROVIDER.into()))
+                    Some((
+                        voice_profile::PROVIDER_FAILED,
+                        organization::PROVIDER.into(),
+                    ))
                 } else {
                     let code = google_code(&why);
                     let failed =

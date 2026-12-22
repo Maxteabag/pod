@@ -37,7 +37,10 @@ pub(crate) struct DecisionRequest<'a> {
 
 impl<'a> From<&'a Map<String, Value>> for DecisionRequest<'a> {
     fn from(fields: &'a Map<String, Value>) -> Self {
-        Self { fields, guard: None }
+        Self {
+            fields,
+            guard: None,
+        }
     }
 }
 
@@ -122,7 +125,9 @@ pub(crate) fn decision_notice(
     let decision_id = text(&decision["decision_id"]);
     if decision_id.is_empty()
         || decision["status"].as_str().unwrap_or("pending") != "pending"
-        || decision["snoozed_until"].as_i64().is_some_and(|until| until > now)
+        || decision["snoozed_until"]
+            .as_i64()
+            .is_some_and(|until| until > now)
     {
         return None;
     }
@@ -130,12 +135,12 @@ pub(crate) fn decision_notice(
     // inbox like any other. A quiet agent (a janitor: the Quota keeper's card) pages nobody
     // either, as the Python Host's push of a request is suppressed for it (`quiet-agent`).
     let asker = artifact["agent_id"].as_str().unwrap_or("");
-    let muted = directory
-        .members
-        .iter()
-        .any(|member| member.record.agent_id == asker
-            && (member.record.muted || member.record.is_helper()
-                || member.record.active_snoozed_until(now).is_some()));
+    let muted = directory.members.iter().any(|member| {
+        member.record.agent_id == asker
+            && (member.record.muted
+                || member.record.is_helper()
+                || member.record.active_snoozed_until(now).is_some())
+    });
     let quiet = directory
         .janitors
         .iter()
@@ -307,7 +312,8 @@ pub(crate) async fn decide(
         return Err(ApiError::plain(StatusCode::NOT_FOUND, "not found"));
     };
     let decision_id = decision_id.trim_matches('/').to_string();
-    if action == "snooze" && (turn.is_some() || !principal.is_some_and(|p| p.connector_owner(app))) {
+    if action == "snooze" && (turn.is_some() || !principal.is_some_and(|p| p.connector_owner(app)))
+    {
         return Err(refused(
             StatusCode::FORBIDDEN,
             "decision snooze requires the user",
@@ -334,7 +340,8 @@ pub(crate) async fn decide(
     let mut want = match action {
         "snooze" => Want::Snooze {
             until: snooze_deadline(data, app.clock.now_ms())?,
-            expected_revision: data.get("expected_revision")
+            expected_revision: data
+                .get("expected_revision")
                 .map(|revision| decisions::integer(revision, "expected_revision", 1))
                 .transpose()
                 .map_err(|why| refused(StatusCode::BAD_REQUEST, why.message))?,
@@ -465,13 +472,24 @@ pub(crate) async fn decide(
         .is_some_and(|card| card.payload.contains_key("oauth_connector"));
     // A goal override can only come from the owner. Free text keeps the
     // ordinary delivery, delegation and undo rules.
-    if let Want::Resolve { answer: Some(answer), .. } = &want
+    if let Want::Resolve {
+        answer: Some(answer),
+        ..
+    } = &want
         && answer.get("option_id").is_some()
-        && view.books.artifacts.of_decision(&decision_id)
+        && view
+            .books
+            .artifacts
+            .of_decision(&decision_id)
             .is_some_and(crate::keeper::stale::is_card)
-        && (!principal.is_some_and(|p| p.connector_owner(app)) || turn.is_some() || on_behalf.is_some())
+        && (!principal.is_some_and(|p| p.connector_owner(app))
+            || turn.is_some()
+            || on_behalf.is_some())
     {
-        return Err(refused(StatusCode::FORBIDDEN, "goal actions require the user"));
+        return Err(refused(
+            StatusCode::FORBIDDEN,
+            "goal actions require the user",
+        ));
     }
     if connector {
         if matches!(want, Want::Undo { .. }) {
@@ -527,7 +545,8 @@ fn snooze_deadline(data: &Map<String, Value>, now: i64) -> Result<Option<i64>, A
     ) {
         (Some(Value::Null), None, None) | (None, None, Some(Value::Bool(true))) => return Ok(None),
         (Some(at), None, None) => at.as_i64(),
-        (None, Some(seconds), None) => seconds.as_i64()
+        (None, Some(seconds), None) => seconds
+            .as_i64()
             .filter(|secs| (60..=MAX_SECONDS).contains(secs))
             .map(|secs| now.saturating_add(secs * 1_000)),
         _ => {
@@ -618,7 +637,10 @@ async fn decision_holder(
 ) -> Result<(Arc<Member>, Arc<View>), ApiError> {
     let mut fleet = Fleet::holding(app, decision_id);
     if fleet.asker(decision_id).is_none()
-        && let Some(id) = app.fleet.kept(DECISION_OWNER, decision_id.to_owned()).await?
+        && let Some(id) = app
+            .fleet
+            .kept(DECISION_OWNER, decision_id.to_owned())
+            .await?
         && let Some(owner) = decision_index::owner(&id)
     {
         // Open only the indexed agent, without restoring it to the roster.

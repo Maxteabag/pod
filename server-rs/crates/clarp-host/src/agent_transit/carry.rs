@@ -237,4 +237,3 @@ fn in_the_same_store(
         )),
     }
 }
-

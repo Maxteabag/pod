@@ -221,7 +221,10 @@ pub fn detect_mime(blob: &[u8], content_type: &str, name: &str) -> String {
     let mut declared = primary_type(content_type);
     if declared == "audio/x-m4b"
         || (suffix(name).eq_ignore_ascii_case(".m4b")
-            && matches!(declared.as_str(), "" | "application/octet-stream" | "audio/x-m4a" | "video/mp4"))
+            && matches!(
+                declared.as_str(),
+                "" | "application/octet-stream" | "audio/x-m4a" | "video/mp4"
+            ))
     {
         declared = "audio/mp4".into();
     }

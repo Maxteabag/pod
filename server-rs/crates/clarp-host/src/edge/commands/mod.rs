@@ -2,9 +2,11 @@
 //! a person speaks to.
 
 mod dispatch;
+mod select;
 
 pub(crate) use dispatch::turn_of;
-pub(super) use dispatch::{repair_slot, select, send_as, send_as_with, stop};
+pub(super) use dispatch::{send_as, send_as_with, stop};
+pub(super) use select::{repair_slot, select};
 
 use super::*;
 

@@ -82,9 +82,9 @@ static PLAN_LABEL: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"^(Free|Pro|Max|Team|Plus|Business|Enterprise|Edu)( [0-9]{1,2}×)?$"));
 static NUMBERED: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(.+) \(([0-9]{1,2})\)$"));
 mod helpers;
-pub use helpers::{display_alias, keyed};
 pub(crate) use helpers::family;
 use helpers::*;
+pub use helpers::{display_alias, keyed};
 
 /// What is kept of the accounts of the machine: of each tool the last reading, what the
 /// switcher last did, and how the switcher is set; and the key identities are made with.
@@ -582,5 +582,5 @@ impl Seats {
 /// What the switcher did with a read, as it is handed to [`Seats::acted`].
 mod serve;
 pub use serve::{Acted, kept_fields};
-pub(crate) use serve::{codex_kind, stale_after_ms};
 use serve::{branch, merge, no_reset, served_account};
+pub(crate) use serve::{codex_kind, stale_after_ms};

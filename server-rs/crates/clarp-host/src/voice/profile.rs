@@ -101,7 +101,11 @@ pub(crate) fn speaker(record: &AgentRecord) -> voice_profile::Agent<'_> {
 /// Which engines say an agent's line, and in which voices: what the one resolver hands
 /// each engine the owner chose for it and the one he chose to be tried after it, each that
 /// can say it. A voice of Gemini's goes through the door the owner's file names for it.
-pub(super) fn chosen(view: &voice_profile::HostView, file: &Table, agent: voice_profile::Agent<'_>) -> Chosen {
+pub(super) fn chosen(
+    view: &voice_profile::HostView,
+    file: &Table,
+    agent: voice_profile::Agent<'_>,
+) -> Chosen {
     match voice_profile::speaking_order(view, agent) {
         Ok(by) => {
             let vertex = owner::gemini(file).vertex;

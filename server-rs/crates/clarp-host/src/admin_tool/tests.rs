@@ -178,15 +178,18 @@ fn what_this_host_does_not_have_of_clarp_admin_says_so() {
         );
     }
     let stt_help = help(&["transcription".to_string(), "--help".to_string()]).unwrap();
-    assert!(stt_help.stdout.contains("{agent,discover}"), "{}", stt_help.stdout);
+    assert!(
+        stt_help.stdout.contains("{agent,discover}"),
+        "{}",
+        stt_help.stdout
+    );
 
     let said = usage("the following arguments are required: --to");
     assert_eq!(said.exit, 2);
     assert!(said.stderr.contains("{automation,watcher}"));
     assert!(
-        said.stderr.ends_with(
-            "pod-admin prompt: error: the following arguments are required: --to\n"
-        )
+        said.stderr
+            .ends_with("pod-admin prompt: error: the following arguments are required: --to\n")
     );
 }
 

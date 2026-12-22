@@ -3,7 +3,7 @@
 **Date:** 2026-12-21  
 **Reproducible benchmark script:** [`tools/transcription-intent-lab/run_lab.py`](../../tools/transcription-intent-lab/run_lab.py)  
 **Engines tested:** `google:gemini-transcribe-1` (`VERBATIM` + `customVocabulary`) and `elevenlabs:scribe_v2` (`keyterms`, <=100 terms, <=49 chars/term)  
-**Corpus:** 18 real voice clips (1,372.9s / 22.9 min total audio) — 14 agent-directed clips from `/home/peter/.local/share/clarp-host/data/heard/` and 4 Norwegian/Pod-technical clips sliced read-only from `/home/peter/.local/share/clarp-host/data/recordings/`
+**Corpus:** 18 real voice clips (1,372.9s / 22.9 min total audio) — 14 agent-directed clips from `$HOME/.local/share/clarp-host/data/heard/` and 4 Norwegian/Pod-technical clips sliced read-only from `$HOME/.local/share/clarp-host/data/recordings/`
 
 ---
 
@@ -30,7 +30,7 @@
 - **Condition A (Baseline):** Empty `customVocabulary` / empty `keyterms` (no guidance).
 - **Condition B (On-Start Dynamic Context):** Generated synchronously at transcription start in Python (mirroring a lightweight Rust Host function) from three live sources:
   1. **Recent agent history:** Last 8 user/assistant messages from that agent's `log.db` strictly *before* the clip's timestamp (`ts < clip_ts`), extracting backticked symbols, multi-word capitalized phrases, acronyms/identifiers, proper nouns, and long domain/Norwegian compounds.
-  2. **Workspace `cwd`:** Repo/directory basename and top-level filenames (skipped when `cwd == /home/peter`).
+  2. **Workspace `cwd`:** Repo/directory basename and top-level filenames (skipped when `cwd == $HOME`).
   3. **Active peer names:** Top 30 most recently active top-level agent personas from `fleet.db`.
   - **Budgets enforced:** `google:gemini-transcribe-1` capped at 100 deduplicated terms (API ceiling 1,000); `elevenlabs:scribe_v2` capped at 100 terms and <=49 chars/term (matching `server-rs/crates/clarp-kernel/src/vocabulary-budgets.json`).
 
@@ -79,7 +79,7 @@ Separating the 16 clips with matching session context (`heard_01`–`heard_14`, 
 ### High-Impact Wins (Intent Failure -> Exact Fulfillment)
 
 1. **`heard_01_cameron2_ringerikskraft` (49.1s, `cameron-2`, `/var/tmp/koko-rk/film`)**
-   - **Dynamic terms injected (from last `cameron-2` turn):** `Ringerikskraft`, `styremøtet`, `EliteBook`, `ai-swarm`, `Knut`, ...
+   - **Dynamic terms injected (from last `cameron-2` turn):** `Ringerikskraft`, `styremøtet`, `workstation`, `build-vm`, `Knut`, ...
    - **Gemini A (score 1, fail):** `"...it should be Rindris Kraft that is managing..."`
    - **Gemini B (score 3, pass):** `"...it should be Ringerikskraft that is managing..."`
    - **Scribe A (score 0, fail):** `"...it should be English craft that is managing..."`

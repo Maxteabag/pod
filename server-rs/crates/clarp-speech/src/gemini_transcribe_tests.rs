@@ -104,7 +104,10 @@ fn verbatim_sends_wav_header_key_vocab_and_omits_language_codes_for_auto() {
     assert!((heard.seconds - 0.1).abs() < 0.001);
 
     let req = seen.lock().unwrap()[0].clone();
-    assert!(req.to_lowercase().contains("x-goog-api-key: test-gemini-secret"));
+    assert!(
+        req.to_lowercase()
+            .contains("x-goog-api-key: test-gemini-secret")
+    );
     let body = req_json(&req);
     assert_eq!(
         body["contents"][0]["parts"][0]["inlineData"]["mimeType"],

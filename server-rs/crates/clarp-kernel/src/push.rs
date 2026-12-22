@@ -179,7 +179,11 @@ pub fn read_collapse_id(
         key.update((field.len() as u64).to_be_bytes());
         key.update(field.as_bytes());
     }
-    let kind = if decision_id.is_empty() { "chat" } else { "decision" };
+    let kind = if decision_id.is_empty() {
+        "chat"
+    } else {
+        "decision"
+    };
     let digest = format!("{:x}", key.finalize());
     format!("read-{kind}-{}", &digest[..48])
 }

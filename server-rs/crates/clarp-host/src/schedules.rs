@@ -250,9 +250,10 @@ impl SchedulesPort for App {
     ) -> futures_util::future::BoxFuture<'_, Result<Value, Unavailable>> {
         Box::pin(async move {
             let desk = self.schedules.clone();
-            desk.ask(self, |schedules, _| {
-                json!({ "schedules": schedules.list(&session, &agent_id) })
-            })
+            desk.ask(
+                self,
+                |schedules, _| json!({ "schedules": schedules.list(&session, &agent_id) }),
+            )
             .await
         })
     }
@@ -276,7 +277,8 @@ impl SchedulesPort for App {
         &self,
         schedule_id: String,
         patch: request::PatchInput,
-    ) -> futures_util::future::BoxFuture<'_, Result<Result<Option<Value>, String>, Unavailable>> {
+    ) -> futures_util::future::BoxFuture<'_, Result<Result<Option<Value>, String>, Unavailable>>
+    {
         Box::pin(async move {
             let desk = self.schedules.clone();
             let change = patch.as_change();
@@ -361,11 +363,14 @@ async fn changed<P: SchedulesPort>(
     schedule_id: String,
     patch: request::PatchInput,
 ) -> Response {
-    answered(port.update_schedule(schedule_id, patch).await, |done| match done {
-        Ok(Some(schedule)) => Json(json!({ "ok": true, "schedule": schedule })).into_response(),
-        Ok(None) => refuse(StatusCode::NOT_FOUND, "schedule not found"),
-        Err(why) => refuse(StatusCode::BAD_REQUEST, &why),
-    })
+    answered(
+        port.update_schedule(schedule_id, patch).await,
+        |done| match done {
+            Ok(Some(schedule)) => Json(json!({ "ok": true, "schedule": schedule })).into_response(),
+            Ok(None) => refuse(StatusCode::NOT_FOUND, "schedule not found"),
+            Err(why) => refuse(StatusCode::BAD_REQUEST, &why),
+        },
+    )
 }
 
 /// `POST /agent-schedules/delete` with `{schedule_id}`: a schedule is removed; the answer
@@ -406,7 +411,12 @@ async fn change_named<P: SchedulesPort>(
         Ok(patch) => patch,
         Err(why) => return refuse(StatusCode::BAD_REQUEST, why),
     };
-    changed(&port, request::normalize_path_id(&schedule_id).to_string(), patch).await
+    changed(
+        &port,
+        request::normalize_path_id(&schedule_id).to_string(),
+        patch,
+    )
+    .await
 }
 
 pub(crate) fn routes_for<P: SchedulesPort>() -> Router<P> {

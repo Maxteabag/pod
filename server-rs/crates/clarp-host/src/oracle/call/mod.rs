@@ -388,7 +388,10 @@ async fn socket(
     };
     let (choice, access) = super::voice_plan(&app, &app.fleet.directory());
     if choice["selected"] == "muse" && choice["provider"] != "muse" {
-        return line::refused(StatusCode::SERVICE_UNAVAILABLE, "Muse Realtime Voice unavailable on this Host");
+        return line::refused(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Muse Realtime Voice unavailable on this Host",
+        );
     }
     let dial = match access.selected(&choice) {
         Err(()) => return line::refused(StatusCode::FORBIDDEN, "Cloud voice unavailable"),
@@ -480,7 +483,8 @@ async fn open_thread(
     agent_id: Option<&str>,
 ) -> Result<String, (StatusCode, &'static str)> {
     let new_id = format!("oracle-{}", ids::hex(16));
-    resolve_thread(app, (owner, token), asked, agent_id, Some(&new_id)).await
+    resolve_thread(app, (owner, token), asked, agent_id, Some(&new_id))
+        .await
         .map(|thread| thread.unwrap_or(new_id))
 }
 

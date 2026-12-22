@@ -1,7 +1,13 @@
 use super::*;
 
 impl Hub {
-    pub(in crate::live) fn new_op(&mut self, id: &str, kind: &str, fields: Value, now: i64) -> Value {
+    pub(in crate::live) fn new_op(
+        &mut self,
+        id: &str,
+        kind: &str,
+        fields: Value,
+        now: i64,
+    ) -> Value {
         self.ordinal += 1;
         let turn_id = self
             .view
@@ -33,7 +39,13 @@ impl Hub {
         json!({"op": "upsert", "conv": self.conv, "id": id, "kind": kind, "rev": rev, "item": fields})
     }
 
-    pub(in crate::live) fn done_op(&self, item: &Value, status: &str, now: i64, patch: Option<&Value>) -> Value {
+    pub(in crate::live) fn done_op(
+        &self,
+        item: &Value,
+        status: &str,
+        now: i64,
+        patch: Option<&Value>,
+    ) -> Value {
         let started = Some(whole_of(&item["started_at_ms"]))
             .filter(|at| *at != 0)
             .unwrap_or(now);
@@ -51,7 +63,13 @@ impl Hub {
     /// Sends operations as one event, with the status line after them when it changed
     /// (`status_after`, or always when the turn `ended`). What the event says is applied to
     /// the view here, by the reducer the clients run.
-    pub(in crate::live) fn emit(&mut self, mut ops: Vec<Value>, status: (bool, &str), now: i64, out: &mut Vec<Value>) {
+    pub(in crate::live) fn emit(
+        &mut self,
+        mut ops: Vec<Value>,
+        status: (bool, &str),
+        now: i64,
+        out: &mut Vec<Value>,
+    ) {
         let (status_after, ended) = status;
         if !self.view.can_apply_ops(&ops) {
             // An operation the reducer does not take is a fault of this hub. It is not sent:
@@ -214,8 +232,7 @@ impl Hub {
         }
         activity["since_ms"] = json!(previous_since(prev_activity, "thinking", now));
         activity
-}
-
+    }
 }
 
 /// What `GET /live` answers for an agent of which nothing is shown: an idle, empty view.

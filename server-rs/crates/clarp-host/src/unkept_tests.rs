@@ -66,10 +66,10 @@ fn no_write_of_the_host_has_its_failure_thrown_away() {
     assert!(files.len() > 50, "{}", root.display());
     // This file names what it looks for.
     files.retain(|file| {
-            !file.ends_with("unkept.rs")
-                && !file.ends_with("unkept_tests.rs")
-                && !file.ends_with("unkept_port_tests.rs")
-        });
+        !file.ends_with("unkept.rs")
+            && !file.ends_with("unkept_tests.rs")
+            && !file.ends_with("unkept_port_tests.rs")
+    });
     let mut thrown = Vec::new();
     for file in files {
         let text = std::fs::read_to_string(&file).unwrap();

@@ -61,7 +61,6 @@ fn native_file(tool: clarp_kernel::grok_muse::Tool) -> &'static str {
     }
 }
 
-
 pub fn native_transcript(
     tool: clarp_kernel::grok_muse::Tool,
     home: &Path,
@@ -188,4 +187,3 @@ pub fn native_sessions(
     sessions.truncate(limit);
     sessions
 }
-

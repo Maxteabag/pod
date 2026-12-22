@@ -9,8 +9,8 @@ use clarp_kernel::turn::{TurnEvent, TurnId};
 use clarp_ports::log::{AgentLog, Item, Kinds, NewItem, Seq};
 use serde::{Deserialize, Serialize};
 
-use crate::ActorError;
 use super::{CHUNK, Draft, corrupt};
+use crate::ActorError;
 
 /// Whether a turn answers another agent: its acceptance, found by its key when it was marked
 /// so. One look by key, whatever the size of the conversation.
@@ -146,7 +146,10 @@ pub(crate) fn loosen_from(
     Ok(items)
 }
 
-pub(super) fn recorded_end(log: &dyn AgentLog, turn: u64) -> Result<Option<(TurnEnd, Seq)>, ActorError> {
+pub(super) fn recorded_end(
+    log: &dyn AgentLog,
+    turn: u64,
+) -> Result<Option<(TurnEnd, Seq)>, ActorError> {
     if let Some(stored) = log.find(&format!("t-{turn}"))?
         && let Some(Entry::TurnEnd(end)) =
             Entry::from_item(&stored).map_err(|error| corrupt(&stored, error))?
@@ -161,7 +164,11 @@ pub(super) fn recorded_end(log: &dyn AgentLog, turn: u64) -> Result<Option<(Turn
 /// after a note that came after the user's latest message there belongs to the agents again:
 /// the agent answered the user in the note, and what it says after is for the agent it works
 /// for (rule FU). Decided by place alone, so a row is never shown and later hidden.
-pub(super) fn split_marks(log: &dyn AgentLog, turn: u64, split: Seq) -> Result<Vec<(Seq, bool)>, ActorError> {
+pub(super) fn split_marks(
+    log: &dyn AgentLog,
+    turn: u64,
+    split: Seq,
+) -> Result<Vec<(Seq, bool)>, ActorError> {
     let end = recorded_end(log, turn)?.map_or(Seq::MAX, |(_, seq)| seq);
     // The echo writes the joined message immediately before the split marker.
     let mut after = split.saturating_sub(2);

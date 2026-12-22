@@ -59,10 +59,9 @@ impl RingState {
     /// Attempts a legal state transition from `self` to `next`.
     pub const fn transition(self, next: Self) -> Result<Self, RingTransitionError> {
         match (self, next) {
-            (
-                Self::Ringing,
-                Self::Answered | Self::Declined | Self::Missed | Self::Cancelled,
-            ) => Ok(next),
+            (Self::Ringing, Self::Answered | Self::Declined | Self::Missed | Self::Cancelled) => {
+                Ok(next)
+            }
             (Self::Ringing, Self::Ringing) => Err(RingTransitionError::NoOp),
             _ => Err(RingTransitionError::AlreadyTerminal(self)),
         }
@@ -195,7 +194,9 @@ pub struct WaitTracker {
 impl WaitTracker {
     /// Looks up the ring id remembered for a tool invocation key.
     pub fn get(&self, tool_call: &str) -> Option<String> {
-        self.entries.get(tool_call).map(|(ring_id, _)| ring_id.clone())
+        self.entries
+            .get(tool_call)
+            .map(|(ring_id, _)| ring_id.clone())
     }
 
     /// Remembers a ring id for `tool_call` and evicts stale entries older than [`WAIT_KEPT_MS`].

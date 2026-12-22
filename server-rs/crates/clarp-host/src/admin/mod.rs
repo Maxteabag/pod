@@ -3,7 +3,6 @@
 //! Commands normally ask the Host over HTTP with the administrator's token. Paired-device
 //! migration is performed against the destination fleet store before the Host starts.
 
-
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::Duration;
@@ -16,13 +15,13 @@ mod import_devices;
 mod import_jobs;
 mod import_settings;
 mod offline_import;
-mod tool;
 #[cfg(test)]
 mod tests;
+mod tool;
 
 pub use commands::{network, pair, peer};
-pub(crate) use import::movable;
 pub use import::import;
+pub(crate) use import::movable;
 pub use tool::{ToolOutcome, tool};
 
 pub const PAIR_USAGE: &str =

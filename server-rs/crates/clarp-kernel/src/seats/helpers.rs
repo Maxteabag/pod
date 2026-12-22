@@ -1,6 +1,5 @@
 use super::*;
 
-
 pub(super) fn pattern(source: &str) -> Regex {
     // The patterns are written here, not read from anywhere: one that does not compile is a
     // mistake in this file, which the tests of this module would not get past.
@@ -138,7 +137,13 @@ pub(super) fn capitalized(family: &str) -> String {
     }
 }
 
-pub(super) fn window(kind: &str, label: &str, used: &Value, reset_ms: Option<i64>, observed_at: i64) -> Value {
+pub(super) fn window(
+    kind: &str,
+    label: &str,
+    used: &Value,
+    reset_ms: Option<i64>,
+    observed_at: i64,
+) -> Value {
     json!({
         "kind": kind, "label": label, "used": ratio(used), "resets_at": reset_ms,
         "observed_at": observed_at, "source": "hotseat-cli",
@@ -190,4 +195,3 @@ pub(super) fn numbers(windows: &[Value]) -> bool {
 pub(super) fn typed_auth(row: &Value) -> bool {
     row["error_code"] == "auth_error"
 }
-

@@ -68,11 +68,7 @@ pub struct SharedDbHygieneReport {
 
 impl SharedDbHygieneReport {
     pub fn all_ok(self) -> bool {
-        self.fleet
-            && self.gallery
-            && self.playback
-            && self.client_events
-            && self.search
+        self.fleet && self.gallery && self.playback && self.client_events && self.search
     }
 }
 
@@ -87,9 +83,7 @@ pub struct DryRunHygieneReport {
 
 impl DryRunHygieneReport {
     pub fn total_planned_files(&self) -> usize {
-        self.heard.planned_files
-            + self.sub_agents.planned_files
-            + self.upload_staging.planned_files
+        self.heard.planned_files + self.sub_agents.planned_files + self.upload_staging.planned_files
     }
 
     pub fn total_planned_bytes(&self) -> u64 {

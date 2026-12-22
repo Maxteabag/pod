@@ -29,11 +29,8 @@ pub use policy::{RepairCode, RepairProfile, RepairReceipt};
 
 /// External program invoked for saved-profile repair, registered with `tests/host/sealed.rs`
 /// so test Hosts never invoke the machine's live `claude-login`.
-pub const PROGRAM: (&str, &str, &str) = (
-    "claude-login",
-    "CLARP_CLAUDE_LOGIN_PROGRAM",
-    "claude-login",
-);
+pub const PROGRAM: (&str, &str, &str) =
+    ("claude-login", "CLARP_CLAUDE_LOGIN_PROGRAM", "claude-login");
 
 const ROLE: &str = "account-hotseat";
 /// Hard operational envelope: 120s primitive deadline + 10s cleanup + 5s margin.
@@ -53,13 +50,19 @@ pub(crate) struct SlotGuard {
 
 impl Drop for SlotGuard {
     fn drop(&mut self) {
-        *self.in_flight.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        *self
+            .in_flight
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = None;
     }
 }
 
 impl Slot {
     pub(crate) fn try_claim(&self, aliases: Vec<String>) -> Option<SlotGuard> {
-        let mut held = self.in_flight.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = self
+            .in_flight
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if held.is_some() {
             return None;
         }
@@ -303,9 +306,12 @@ async fn owner_allows_repair(app: &App, janitor_id: &str, generation: u64) -> bo
             if !config.enabled || config.generation != generation {
                 return false;
             }
-            clarp_kernel::janitors::option_values(ROLE, Some(&Value::Object(config.options.clone())))
-                .ok()
-                .and_then(|opts| opts.get("auto_repair_auth").cloned())
+            clarp_kernel::janitors::option_values(
+                ROLE,
+                Some(&Value::Object(config.options.clone())),
+            )
+            .ok()
+            .and_then(|opts| opts.get("auto_repair_auth").cloned())
                 == Some(Value::Bool(true))
         })
         .await
@@ -388,13 +394,7 @@ pub(super) async fn reconcile_accounts(
 
 /// Offers eligible inactive saved Claude profiles from a completed scheduled read to the
 /// serialized background repair worker. Never blocks the caller.
-pub(super) fn offer(
-    app: &App,
-    janitor_id: &str,
-    generation: u64,
-    run_id: &str,
-    payload: &Value,
-) {
+pub(super) fn offer(app: &App, janitor_id: &str, generation: u64, run_id: &str, payload: &Value) {
     let candidates = policy::repair_candidates(payload);
     if candidates.is_empty() {
         return;
@@ -613,9 +613,7 @@ async fn settle(
 
 fn notify_attention(app: &App, janitor_id: &str, code: RepairCode, now: i64) {
     let text = match code {
-        RepairCode::NeedsUser => {
-            "Claude auth repair requires manual sign-in (needs_user)."
-        }
+        RepairCode::NeedsUser => "Claude auth repair requires manual sign-in (needs_user).",
         RepairCode::IdentityMismatch => {
             "Claude auth repair stopped: saved profile identity mismatch (identity_mismatch)."
         }
@@ -641,7 +639,11 @@ fn notify_attention(app: &App, janitor_id: &str, code: RepairCode, now: i64) {
 
 async fn refresh_after_repair(app: &App, janitor_id: &str, generation: u64) {
     let read_started_ms = app.clock.now_ms();
-    let Ok(body) = app.seats.command(&["list", "--json"], 60, None, false).await else {
+    let Ok(body) = app
+        .seats
+        .command(&["list", "--json"], 60, None, false)
+        .await
+    else {
         return;
     };
     let now = app.clock.now_ms();

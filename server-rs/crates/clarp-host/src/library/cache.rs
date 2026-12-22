@@ -29,7 +29,8 @@ fn matching_artifacts<'a>(
                         } else {
                             member.record.archived_at_ms.is_none()
                         })
-                        && (listing.library_id.is_empty() || artifact.effective_library_id() == listing.library_id)
+                        && (listing.library_id.is_empty()
+                            || artifact.effective_library_id() == listing.library_id)
                         && (listing.session.is_empty() || artifact.session == listing.session)
                         && (listing.agent_id.is_empty() || artifact.agent_id == listing.agent_id)
                         && (listing.kind.is_empty() || artifact.kind == listing.kind)
@@ -69,8 +70,13 @@ pub(crate) fn search_readable(
     project: impl Fn(&Artifact) -> Value,
 ) -> Vec<Value> {
     let (mut fleet, _) = Fleet::scoped_with_books(&app.fleet.directory(), session, "");
-    fleet.0.retain(|(member, _)| crate::bound_privacy::may_read(reader, &member.record));
-    let listing = Listing { session: session.into(), ..Listing::default() };
+    fleet
+        .0
+        .retain(|(member, _)| crate::bound_privacy::may_read(reader, &member.record));
+    let listing = Listing {
+        session: session.into(),
+        ..Listing::default()
+    };
     matching_artifacts(&fleet, &listing, reader, matches)
         .into_iter()
         .take(limit)
@@ -78,7 +84,11 @@ pub(crate) fn search_readable(
         .collect()
 }
 
-pub(super) fn select_artifacts(fleet: &Fleet, listing: &Listing, reader: &crate::bound_privacy::Reader) -> Vec<PreparedArtifact> {
+pub(super) fn select_artifacts(
+    fleet: &Fleet,
+    listing: &Listing,
+    reader: &crate::bound_privacy::Reader,
+) -> Vec<PreparedArtifact> {
     let found = matching_artifacts(fleet, listing, reader, |_| true);
     let limit = usize::try_from(listing.limit.clamp(1, 500)).unwrap_or(1);
     let offset = usize::try_from(listing.offset.max(0)).unwrap_or(0);
@@ -98,7 +108,11 @@ pub(super) fn select_artifacts(fleet: &Fleet, listing: &Listing, reader: &crate:
         .collect()
 }
 
-pub(super) fn select_pinned(fleet: &Fleet, limit: i64, reader: &crate::bound_privacy::Reader) -> Vec<PreparedArtifact> {
+pub(super) fn select_pinned(
+    fleet: &Fleet,
+    limit: i64,
+    reader: &crate::bound_privacy::Reader,
+) -> Vec<PreparedArtifact> {
     let mut found: Vec<(&Arc<Member>, &Arc<View>, &Artifact, i64)> = fleet
         .0
         .iter()
@@ -107,10 +121,11 @@ pub(super) fn select_pinned(fleet: &Fleet, limit: i64, reader: &crate::bound_pri
                 .artifacts
                 .artifacts()
                 .filter_map(move |artifact| {
-                    let pinned_at = artifact
-                        .pinned_at
-                        .filter(|_| artifact_is_listed(artifact)
-                            && (!artifact.in_custom_library() || crate::bound_privacy::may_read(reader, &member.record)))?;
+                    let pinned_at = artifact.pinned_at.filter(|_| {
+                        artifact_is_listed(artifact)
+                            && (!artifact.in_custom_library()
+                                || crate::bound_privacy::may_read(reader, &member.record))
+                    })?;
                     Some((member, view, artifact, pinned_at))
                 })
         })
@@ -726,4 +741,3 @@ pub(crate) fn store_scoped_artifacts(
         etag_ttl_ms: hint.etag_ttl_ms,
     });
 }
-

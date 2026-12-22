@@ -147,12 +147,7 @@ impl GeminiTranscribe {
         self
     }
 
-    fn build_request_body(
-        &self,
-        wav: &[u8],
-        listen_for: &str,
-        language: Option<&str>,
-    ) -> Value {
+    fn build_request_body(&self, wav: &[u8], listen_for: &str, language: Option<&str>) -> Value {
         let mut audio_cfg = Map::new();
         audio_cfg.insert("mode".to_string(), json!(self.mode.as_wire()));
         let vocab = parse_custom_vocabulary(listen_for);
@@ -178,12 +173,7 @@ impl GeminiTranscribe {
         })
     }
 
-    fn post_once(
-        &self,
-        key: &str,
-        body: &[u8],
-        observed: &Observation,
-    ) -> Result<Value, String> {
+    fn post_once(&self, key: &str, body: &[u8], observed: &Observation) -> Result<Value, String> {
         let request = shared_http_agent()
             .post(&self.endpoint)
             .config()
@@ -191,9 +181,8 @@ impl GeminiTranscribe {
             .build()
             .header("x-goog-api-key", key)
             .header("Content-Type", "application/json");
-        let failed = |error: &dyn std::fmt::Display| {
-            format!("Gemini Transcribe request failed: {error}")
-        };
+        let failed =
+            |error: &dyn std::fmt::Display| format!("Gemini Transcribe request failed: {error}");
         let mut response = observed
             .send_http(|| request.send(body))
             .map_err(|error| failed(&error))?;
@@ -244,9 +233,7 @@ impl Listener for GeminiTranscribe {
     ) -> Result<Heard, Deaf> {
         observed.note_handed(asked.language);
         let Some(key) = (self.key)().filter(|k| !k.trim().is_empty()) else {
-            return Err(Deaf::Failed(
-                "gemini API key is not configured".to_string(),
-            ));
+            return Err(Deaf::Failed("gemini API key is not configured".to_string()));
         };
         let sound = chirp::pcm(&self.decoder, clip.audio).map_err(Deaf::Failed)?;
         let seconds = sound.len() as f64 / BYTES_PER_SECOND as f64;

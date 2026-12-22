@@ -81,7 +81,8 @@ pub fn redial_delay_secs(
 /// Deterministic per-connector jitter sample in `[0.0, 1.0)` mixing clock nanoseconds,
 /// connector `host_id`, and `attempt` count so concurrent connectors diverge.
 pub fn jitter_unit_from_nanos(host_id: &str, attempt: u64, subsec_nanos: u32) -> f64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325 ^ u64::from(subsec_nanos) ^ attempt.wrapping_mul(0x9e37);
+    let mut hash: u64 =
+        0xcbf2_9ce4_8422_2325 ^ u64::from(subsec_nanos) ^ attempt.wrapping_mul(0x9e37);
     for byte in host_id.as_bytes() {
         hash ^= u64::from(*byte);
         hash = hash.wrapping_mul(0x0100_0000_01b3);

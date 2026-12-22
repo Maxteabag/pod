@@ -85,7 +85,10 @@ impl Indexer {
         }
     }
 
-    pub(super) async fn keep(mut self, mut events: broadcast::Receiver<Arc<crate::hub::Published>>) {
+    pub(super) async fn keep(
+        mut self,
+        mut events: broadcast::Receiver<Arc<crate::hub::Published>>,
+    ) {
         loop {
             if self.reread {
                 match self.app.search.marks().await {
@@ -611,4 +614,3 @@ fn kept(version: &Versioned) -> Option<Row> {
         text: cap_indexed_text(text),
     })
 }
-

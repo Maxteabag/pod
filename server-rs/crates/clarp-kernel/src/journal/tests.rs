@@ -218,8 +218,7 @@ fn a_crash_after_any_command_comes_back_in_the_same_state() {
     let engine = MemEngine::new();
     let mut recorder = open(&engine);
     for (step, command) in script().iter().enumerate() {
-        command(&mut recorder, 1_000 + step as i64)
-            .unwrap_or_else(|e| panic!("step {step}: {e}"));
+        command(&mut recorder, 1_000 + step as i64).unwrap_or_else(|e| panic!("step {step}: {e}"));
         let before = recorder.agent().clone();
         drop(recorder); // the process dies here
         recorder = open(&engine);
@@ -281,20 +280,10 @@ impl AgentLog for Failing {
     fn last_seq(&self) -> Result<Seq, LogError> {
         self.inner.last_seq()
     }
-    fn read_after(
-        &self,
-        after: Seq,
-        kinds: Kinds,
-        limit: usize,
-    ) -> Result<Vec<Item>, LogError> {
+    fn read_after(&self, after: Seq, kinds: Kinds, limit: usize) -> Result<Vec<Item>, LogError> {
         self.inner.read_after(after, kinds, limit)
     }
-    fn read_before(
-        &self,
-        before: Seq,
-        kinds: Kinds,
-        limit: usize,
-    ) -> Result<Vec<Item>, LogError> {
+    fn read_before(&self, before: Seq, kinds: Kinds, limit: usize) -> Result<Vec<Item>, LogError> {
         self.inner.read_before(before, kinds, limit)
     }
     fn find(&self, key: &str) -> Result<Option<Item>, LogError> {
@@ -396,8 +385,7 @@ fn a_log_that_cannot_have_happened_is_refused_at_open() {
 
 /// A Stop's line as today's build writes it: who stopped, nothing more.
 const TODAY_SETTLED: &str = r#"{"agent":"turn","turn":1,"change":{"event":"settled","outcome":{"outcome":"stopped","by":"user"},"at_ms":5}}"#;
-const TODAY_REQUESTED: &str =
-    r#"{"agent":"stop-requested","turn":1,"by":"agent:omar","at_ms":5}"#;
+const TODAY_REQUESTED: &str = r#"{"agent":"stop-requested","turn":1,"by":"agent:omar","at_ms":5}"#;
 const TODAY_PAUSED: &str = r#"{"agent":"paused","by":"user","at_ms":5}"#;
 
 #[test]
@@ -1806,9 +1794,8 @@ fn a_legacy_give_back_journal_replays_a_third_return_and_next_start() {
         "change": { "event": "started", "at_ms": at }
     });
     log.append(
-        &[ended, started].map(|event| {
-            NewItem::new(kind::AGENT_EVENT, at, serde_json::to_vec(&event).unwrap())
-        }),
+        &[ended, started]
+            .map(|event| NewItem::new(kind::AGENT_EVENT, at, serde_json::to_vec(&event).unwrap())),
     )
     .unwrap();
     drop(log);

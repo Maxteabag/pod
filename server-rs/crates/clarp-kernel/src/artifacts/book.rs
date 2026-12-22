@@ -12,7 +12,10 @@ impl Artifact {
     /// Older audio payloads could carry chapter links that were never checked
     /// against the publishing agent's media book.
     pub fn public_payload(&self) -> std::borrow::Cow<'_, Map<String, Value>> {
-        if self.kind == "audio" && !self.audio_chapters_validated && self.payload.contains_key("chapters") {
+        if self.kind == "audio"
+            && !self.audio_chapters_validated
+            && self.payload.contains_key("chapters")
+        {
             let mut payload = self.payload.clone();
             payload.remove("chapters");
             std::borrow::Cow::Owned(payload)
@@ -42,7 +45,11 @@ impl Artifact {
     /// its request or its plan.
     pub fn public(&self, persona: &str, goals: &GoalBook, now: i64) -> Value {
         let library_id = self.effective_library_id();
-        let library_name = if self.in_custom_library() { &library_id } else { persona };
+        let library_name = if self.in_custom_library() {
+            &library_id
+        } else {
+            persona
+        };
         let payload = self.public_payload();
         let mut item = json!({
             "library_id": library_id,
@@ -263,8 +270,11 @@ impl ArtifactBook {
                 .and_then(Value::as_str)
                 .unwrap_or("local");
             native_ui::definition(template)
-                .and_then(|def| def.instance_from(data.clone(), 1,source))
-                .map_err(|message| Refused { why: Why::Value, message })?
+                .and_then(|def| def.instance_from(data.clone(), 1, source))
+                .map_err(|message| Refused {
+                    why: Why::Value,
+                    message,
+                })?
         } else if page {
             let filled = new.payload.as_ref().map(reports::normalized).transpose()?;
             payload_as(filled.as_ref(), true)?
@@ -314,7 +324,10 @@ impl ArtifactBook {
         Ok(Artifact {
             artifact_id,
             agent_id: maker.agent_id.to_string(),
-            library_id: new.library_id.clone().filter(|id| !id.is_empty())
+            library_id: new
+                .library_id
+                .clone()
+                .filter(|id| !id.is_empty())
                 .unwrap_or_else(|| format!("agent:{}", maker.agent_id)),
             session: maker.session.to_string(),
             completed_at: OVER.contains(&status.as_str()).then_some(now),
@@ -350,7 +363,10 @@ impl ArtifactBook {
         let Some(current) = self.get(artifact_id) else {
             return refuse("artifact not found");
         };
-        if matches!(current.kind.as_str(), "decision" | "question" | "plan" | "widget") {
+        if matches!(
+            current.kind.as_str(),
+            "decision" | "question" | "plan" | "widget"
+        ) {
             return refuse(format!(
                 "{} must use its dedicated lifecycle endpoint",
                 current.kind
@@ -358,8 +374,13 @@ impl ArtifactBook {
         }
         if current.kind == native_ui::KIND {
             let status = status_asked(current, data)?;
-            let next = native_ui::updated(&current.payload, &sanitized(data))
-                .map_err(|message| Refused { why: Why::Value, message })?;
+            let next =
+                native_ui::updated(&current.payload, &sanitized(data)).map_err(|message| {
+                    Refused {
+                        why: Why::Value,
+                        message,
+                    }
+                })?;
             return applied(current, data, status, next, ctx.now_ms).map(Made::of);
         }
         let (whole, patch) = (data.get("payload"), data.get("payload_patch"));
@@ -384,7 +405,8 @@ impl ArtifactBook {
         }
         let mut changed = applied(current, data, status, new_payload, ctx.now_ms)?;
         if payload_changed {
-            changed.audio_chapters_validated = changed.kind == "audio" && changed.payload.contains_key("chapters");
+            changed.audio_chapters_validated =
+                changed.kind == "audio" && changed.payload.contains_key("chapters");
         }
         Ok(Made::of(changed))
     }
@@ -488,4 +510,3 @@ impl ArtifactBook {
         })
     }
 }
-

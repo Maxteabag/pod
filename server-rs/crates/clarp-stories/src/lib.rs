@@ -21,7 +21,7 @@ pub use media::{
     declared_mime_for_path, fallback_title, format_part_title, is_video_story_payload,
     media_kind_for_mime, over_limit_video_error, plan_video_splits, story_video_part_count,
 };
-pub use model::{PartLabel, StoryGroup, StoryItem, StoryRecap, StorySlideInput, StoredAssetMeta};
+pub use model::{PartLabel, StoredAssetMeta, StoryGroup, StoryItem, StoryRecap, StorySlideInput};
 pub use payload::{
     build_batch_publish_output, build_delete_output, build_list_output, build_media_slide_body,
     build_story_output, build_text_story_body, validate_delete_target,

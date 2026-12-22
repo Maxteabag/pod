@@ -201,8 +201,7 @@ impl Worker {
             });
         if watcher.is_err() {
             self.native.watching = false;
-}
-
+        }
     }
 }
 

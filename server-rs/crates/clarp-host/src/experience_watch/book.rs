@@ -6,8 +6,8 @@
 
 use jiff::tz::TimeZone;
 
-pub(super) use clarp_experience::{Book, Notice, Row, Seen, agent_label};
 use clarp_experience::is_device_kind;
+pub(super) use clarp_experience::{Book, Notice, Row, Seen, agent_label};
 
 use super::{clock, local, settings::Settings};
 use crate::fleet::Directory;

@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
-use clarp_kernel::hidden_coordination::{self as rules, Mode, Visibility};
 use clarp_kernel::chat_view::{View, prompt_with_reminder, strip_prompt_context};
+use clarp_kernel::hidden_coordination::{self as rules, Mode, Visibility};
 use serde_json::{Value, json};
 
 #[test]
@@ -52,7 +52,9 @@ fn coordination_and_conversation_reminders_keep_the_reference_envelope() {
         let prompt = prompt_with_reminder("hello", &reminder);
         assert_eq!(
             prompt,
-            format!("--- Clarp team context ---\n{reminder}\n--- End Clarp team context ---\n\nhello")
+            format!(
+                "--- Clarp team context ---\n{reminder}\n--- End Clarp team context ---\n\nhello"
+            )
         );
         assert_eq!(strip_prompt_context(&prompt).as_deref(), Some("hello"));
     }

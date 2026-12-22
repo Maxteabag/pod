@@ -182,7 +182,10 @@ async fn cancel_for<P: OracleDelegationsPort>(
 /// Builds the `/oracle/delegations*` router against any [`OracleDelegationsPort`] implementation.
 pub fn routes_for<P: OracleDelegationsPort>() -> Router<P> {
     Router::new()
-        .route("/oracle/delegations", get(list_for::<P>).post(hand_for::<P>))
+        .route(
+            "/oracle/delegations",
+            get(list_for::<P>).post(hand_for::<P>),
+        )
         .route("/oracle/delegations/ack", post(acknowledge_for::<P>))
         .route("/oracle/delegations/cancel", post(cancel_for::<P>))
 }

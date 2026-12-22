@@ -13,7 +13,10 @@ pub fn shelf(kind: &str) -> String {
     format!("kept.{kind}")
 }
 
-pub(in crate::fleet) fn voice_or_contact(requested: String, contact: Option<&serde_json::Value>) -> String {
+pub(in crate::fleet) fn voice_or_contact(
+    requested: String,
+    contact: Option<&serde_json::Value>,
+) -> String {
     if clarp_kernel::said::has_voice(Some(&requested)) {
         return requested;
     }
@@ -28,7 +31,9 @@ pub(in crate::fleet) fn voice_or_contact(requested: String, contact: Option<&ser
     }
 }
 
-pub(in crate::fleet) fn creation_picture(base64: &str) -> Result<Option<(Vec<u8>, String)>, NotMade> {
+pub(in crate::fleet) fn creation_picture(
+    base64: &str,
+) -> Result<Option<(Vec<u8>, String)>, NotMade> {
     personas::picture(base64).map_err(|why| {
         let why = match why {
             personas::AVATAR_TOO_LARGE => "avatar is too large".to_string(),

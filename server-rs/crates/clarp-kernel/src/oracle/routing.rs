@@ -631,7 +631,8 @@ impl Conversation {
             });
             let text = format!("{RECEIPT_ONLY}{quiet} {}", python::dumps(&facts));
             self.append("thinking", &text, wire);
-        } else if (self.item_bound_realtime() || self.live_webrtc()
+        } else if (self.item_bound_realtime()
+            || self.live_webrtc()
             || self.voice_protocol == VoiceProtocol::ElevenLabs)
             && self.strategy == Strategy::Operator
         {

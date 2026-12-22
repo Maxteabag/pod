@@ -578,4 +578,3 @@ pub struct GoalBook {
     made: u64,
     documents_dehydrated: bool,
 }
-

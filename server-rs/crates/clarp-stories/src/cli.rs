@@ -187,5 +187,8 @@ pub fn resolve_session(
             return Ok(session.to_string());
         }
     }
-    Err("session required (pass --session or set POD_SESSION / CLARP_SESSION / CLAUDE_PWA_SESSION)".to_string())
+    Err(
+        "session required (pass --session or set POD_SESSION / CLARP_SESSION / CLAUDE_PWA_SESSION)"
+            .to_string(),
+    )
 }

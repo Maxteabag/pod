@@ -19,7 +19,12 @@ pub(super) async fn run(
 ) -> Result<Value, String> {
     let (options, flags, names): (&[&str], &[&str], &[&str]) = match cmd {
         "create-ui" => (
-            &["--type", "--data", "--summary", clarp_artifacts::cli::LIBRARY_OPTION],
+            &[
+                "--type",
+                "--data",
+                "--summary",
+                clarp_artifacts::cli::LIBRARY_OPTION,
+            ],
             &["--org", "--json", "--validate-only"],
             &["session", "title", "[payload]"],
         ),

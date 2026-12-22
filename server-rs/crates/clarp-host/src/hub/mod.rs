@@ -8,8 +8,8 @@
 mod frame;
 
 pub use frame::{ModuleFilter, Published, SharedStr, Shown, event_module};
-pub(crate) use frame::{format_sse_frame, format_sse_value_frame, frame_value_with_id};
 use frame::{extract_meta, format_id_str};
+pub(crate) use frame::{format_sse_frame, format_sse_value_frame, frame_value_with_id};
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
@@ -24,9 +24,9 @@ mod reserved;
 #[cfg(test)]
 mod tests;
 
-pub use reserved::Reserved;
-use reserved::BLOCK;
 use crate::modules::{Module, ModulesConfig};
+use reserved::BLOCK;
+pub use reserved::Reserved;
 
 /// How long an event is kept for clients that reconnect.
 const KEEP_MS: i64 = 5 * 60 * 1000;
@@ -693,4 +693,3 @@ impl Hub {
         }
     }
 }
-

@@ -56,7 +56,8 @@ const LIMITED_GETS: &[&str] = &[
     "/transcription-guidance",
     "/transcription-capabilities",
     "/transcription-providers",
-    "/transcription-audio", "/transcribe/live",
+    "/transcription-audio",
+    "/transcribe/live",
     "/controller-actions",
     "/controller-narration",
 ];
@@ -151,7 +152,11 @@ pub fn limited_server_info(mut info: Value) -> Value {
     const KEYS: &[&str] = &[
         "server_id",
         "previous_server_ids",
-        "name", "deployment_mode", "host_mode", "managed_org_name", "routing_profiles",
+        "name",
+        "deployment_mode",
+        "host_mode",
+        "managed_org_name",
+        "routing_profiles",
         "version",
         "image_version",
         "clarp_version",

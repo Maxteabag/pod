@@ -3,8 +3,8 @@ use std::os::unix::fs::MetadataExt;
 use super::preview::{Preview, preview_hit};
 use super::profile::{Chosen, chosen, speech_view};
 use super::serve::{kind_of, read_from_open};
-use crate::fleet::AgentRecord;
 use super::*;
+use crate::fleet::AgentRecord;
 use std::io::Read;
 
 fn read_at(path: &FilePath, at: u64, most: usize) -> std::io::Result<Vec<u8>> {
@@ -139,8 +139,7 @@ fn the_owner_chooses_who_speaks_and_the_agent_has_its_voice() {
     );
     assert_eq!(pick(&moved, &maximus, &all), by(&[("gemini", "Puck")]));
     // One agent whose own entry turns speech off while the Host speaks: it is told so.
-    let quiet =
-        file("[tts]\nprovider = \"cartesia\"\n[tts.agents.maximus]\nprovider = \"none\"\n");
+    let quiet = file("[tts]\nprovider = \"cartesia\"\n[tts.agents.maximus]\nprovider = \"none\"\n");
     assert_eq!(
         pick(&quiet, &maximus, &all),
         Chosen::Nobody {

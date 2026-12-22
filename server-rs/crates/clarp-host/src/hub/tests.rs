@@ -8,8 +8,7 @@ fn roster(kind: &str) -> Value {
 
 #[tokio::test]
 async fn startup_numbers_are_kept_off_the_wire_until_the_reservation_is_written() {
-    let place =
-        std::env::temp_dir().join(format!("clarp-deferred-events-{}", crate::ids::hex(8)));
+    let place = std::env::temp_dir().join(format!("clarp-deferred-events-{}", crate::ids::hex(8)));
     std::fs::create_dir(&place).unwrap();
     let file = place.join("event-numbers");
     let floor = (1_700_000_000_u64 << 20) + 16;
@@ -209,8 +208,7 @@ fn what_a_turn_shows_goes_whole_to_those_who_follow_it_and_in_short_to_the_rest(
     hub.show(event(json!([{"op": "append", "id": "cl:1"}])), 8, None);
     let first = watching.try_recv().unwrap();
     let wanted = |names: &[&str]| names.iter().map(|name| (*name).to_string()).collect();
-    let whole: Value =
-        serde_json::from_str(first.for_one(&wanted(&["claire"])).unwrap()).unwrap();
+    let whole: Value = serde_json::from_str(first.for_one(&wanted(&["claire"])).unwrap()).unwrap();
     assert_eq!(whole["ops"].as_array().unwrap().len(), 3);
     assert_eq!(
         whole["server_now_ms"], 7,
@@ -220,8 +218,7 @@ fn what_a_turn_shows_goes_whole_to_those_who_follow_it_and_in_short_to_the_rest(
         first.for_one(&wanted(&["a1"])),
         first.for_one(&wanted(&["*"]))
     );
-    let short: Value =
-        serde_json::from_str(first.for_one(&wanted(&["mike"])).unwrap()).unwrap();
+    let short: Value = serde_json::from_str(first.for_one(&wanted(&["mike"])).unwrap()).unwrap();
     let ops: Vec<&str> = short["ops"]
         .as_array()
         .unwrap()
@@ -330,9 +327,7 @@ fn event_module_classifies_optional_modules_and_preserves_core_events() {
         Some(Module::Voice)
     );
     assert_eq!(
-        event_module(
-            &json!({"type": "agent-roster", "kind": "voice-changed", "session": "s1"})
-        ),
+        event_module(&json!({"type": "agent-roster", "kind": "voice-changed", "session": "s1"})),
         Some(Module::Voice)
     );
     assert_eq!(
@@ -506,7 +501,10 @@ fn published_and_shown_share_single_sse_frame_allocation_with_exact_wire_parity(
     // Empty object edge case: must NOT emit leading comma before event_id.
     let empty_id = hub.publish(json!({}), 1_700_000_000_002);
     let empty_pub = live.try_recv().unwrap();
-    assert_eq!(empty_pub.json.as_str(), format!("{{\"event_id\":{empty_id}}}"));
+    assert_eq!(
+        empty_pub.json.as_str(),
+        format!("{{\"event_id\":{empty_id}}}")
+    );
     assert!(empty_pub.json.shares_allocation_with(&empty_pub.sse_frame));
 
     // Shown live delta shares single allocation between whole and whole_frame.
@@ -534,8 +532,15 @@ fn published_and_shown_share_single_sse_frame_allocation_with_exact_wire_parity(
     hub.close_streams_with(&json!({"type": "host-updating"}));
     let f1 = hub.farewell_frame().unwrap();
     let f2 = hub.farewell_frame().unwrap();
-    assert_eq!(f1, Bytes::from_static(b"data: {\"type\":\"host-updating\"}\n\n"));
-    assert_eq!(f1.as_ptr(), f2.as_ptr(), "farewell Bytes must be shared without copying");
+    assert_eq!(
+        f1,
+        Bytes::from_static(b"data: {\"type\":\"host-updating\"}\n\n")
+    );
+    assert_eq!(
+        f1.as_ptr(),
+        f2.as_ptr(),
+        "farewell Bytes must be shared without copying"
+    );
 }
 
 #[test]

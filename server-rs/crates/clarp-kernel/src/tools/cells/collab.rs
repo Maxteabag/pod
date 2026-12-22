@@ -491,4 +491,3 @@ pub fn collab_event(event: &str, payload: &Map<String, Value>) -> Option<Value> 
         _ => None,
     }
 }
-

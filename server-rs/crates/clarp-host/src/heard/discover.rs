@@ -10,8 +10,8 @@ use std::sync::Arc;
 use axum::Json;
 use axum::extract::State;
 use clarp_heard::{
-    DiscoveryReport, ProbeSignal, ServiceCategory, SignalKind, SttServiceSpec,
-    TOP_25_STT_SERVICES, rank_discovered_providers,
+    DiscoveryReport, ProbeSignal, ServiceCategory, SignalKind, SttServiceSpec, TOP_25_STT_SERVICES,
+    rank_discovered_providers,
 };
 use toml::Table;
 
@@ -252,10 +252,7 @@ fn probe_app_bundles(ctx: &ProbeContext, spec: &SttServiceSpec, out: &mut Vec<Pr
     for &bundle in spec.app_bundles {
         let stripped = bundle.trim_start_matches('/');
         let system_path = ctx.apps_root.join(stripped);
-        let user_path = ctx
-            .home_dir
-            .as_ref()
-            .map(|home| home.join(stripped));
+        let user_path = ctx.home_dir.as_ref().map(|home| home.join(stripped));
         if system_path.exists() || user_path.is_some_and(|p| p.exists()) {
             out.push(ProbeSignal::present(
                 spec.id,
@@ -283,9 +280,7 @@ fn probe_model_paths(ctx: &ProbeContext, spec: &SttServiceSpec, out: &mut Vec<Pr
 
 fn probe_config_paths(ctx: &ProbeContext, spec: &SttServiceSpec, out: &mut Vec<ProbeSignal>) {
     for &raw_path in spec.config_paths {
-        if spec.id == "google-gemini-transcribe"
-            && raw_path == "~/.config/gemini-api/config.yaml"
-        {
+        if spec.id == "google-gemini-transcribe" && raw_path == "~/.config/gemini-api/config.yaml" {
             if ctx
                 .home_dir
                 .as_deref()

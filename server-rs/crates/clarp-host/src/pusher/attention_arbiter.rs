@@ -459,6 +459,7 @@ where
         schema: SCHEMA.to_string(),
         model: None,
         effort: None,
+        read_dir: None,
     };
     match invoke(&reading).and_then(|raw| parse_verdict(&raw)) {
         Ok(verdict) => apply_safety_physics(candidate, verdict),

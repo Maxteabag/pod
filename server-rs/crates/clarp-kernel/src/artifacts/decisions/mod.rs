@@ -10,7 +10,10 @@
 
 mod book;
 
-pub use book::{Given, OnBehalf, Undo, attention, delivery_prompt, delivery_row, pending_deliveries, says_yes, snoozed};
+pub use book::{
+    Given, OnBehalf, Undo, attention, delivery_prompt, delivery_row, pending_deliveries, says_yes,
+    snoozed,
+};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -400,7 +403,8 @@ impl Decision {
 
     /// When a pending decision returns to attention, if currently snoozed.
     pub fn active_snooze(&self, now: i64) -> Option<i64> {
-        self.snoozed_until.filter(|&until| until > now && self.open(now))
+        self.snoozed_until
+            .filter(|&until| until > now && self.open(now))
     }
 
     pub fn needs_attention(&self, now: i64) -> bool {
@@ -613,7 +617,6 @@ impl Decision {
         }
     }
 }
-
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]

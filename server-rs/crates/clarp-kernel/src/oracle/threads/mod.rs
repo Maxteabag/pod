@@ -560,7 +560,11 @@ impl Memory {
         finalized_at: i64,
     ) -> Result<(), &'static str> {
         let thread = self.active_mut(opened)?;
-        thread.stored_live_session = Some(StoredLiveSession { id, voice, finalized_at });
+        thread.stored_live_session = Some(StoredLiveSession {
+            id,
+            voice,
+            finalized_at,
+        });
         self.changed.insert((THREADS, opened.thread_id.to_owned()));
         Ok(())
     }
@@ -571,10 +575,14 @@ impl Memory {
         owner: &str,
         source: Option<&str>,
     ) -> Option<(&str, &StoredLiveSession)> {
-        self.threads.iter().filter(|thread| thread.owner_principal == owner)
+        self.threads
+            .iter()
+            .filter(|thread| thread.owner_principal == owner)
             .filter_map(|thread| {
                 let stored = thread.stored_live_session.as_ref()?;
-                source.is_none_or(|id| stored.id == id).then_some((thread.thread_id.as_str(), stored))
+                source
+                    .is_none_or(|id| stored.id == id)
+                    .then_some((thread.thread_id.as_str(), stored))
             })
             .max_by_key(|(_, stored)| stored.finalized_at)
     }
@@ -699,40 +707,9 @@ impl Memory {
         self.told.push(told);
         Ok(true)
     }
-
-    /// The voice could not be told after all: it may be told again.
-    pub fn release(
-        &mut self,
-        opened: Opened,
-        (kind, id): (&str, &str),
-    ) -> Result<(), &'static str> {
-        let id = python::strip(id);
-        if id.is_empty() {
-            return Err(NO_ID);
-        }
-        let kind = python::first(python::strip(kind), KIND_SIGNS);
-        self.owned(opened, true)?;
-        let of_it = |row: &Told| {
-            row.thread_id == opened.thread_id
-                && row.owner_principal == opened.owner
-                && row.source_kind == kind
-                && row.source_id == id
-        };
-        let gone = self.told.iter().filter(|row| of_it(row)).map(Told::name);
-        self.changed.extend(gone.map(|name| (TOLD, name)));
-        self.told.retain(|row| !of_it(row));
-        Ok(())
-    }
-
-    /// What the voice of a thread was told of, each as its kind, a colon and its id: what a
-    /// call of the thread begins with.
-    pub fn told_of(&self, thread_id: &str) -> Vec<String> {
-        let of_thread = self.told.iter().filter(|row| row.thread_id == thread_id);
-        of_thread
-            .map(|row| format!("{}:{}", row.source_kind, row.source_id))
-            .collect()
-    }
 }
+
+mod told;
 
 mod history;
 mod transcripts;

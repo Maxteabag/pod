@@ -2,14 +2,14 @@
 
 use serde_json::{Value, json};
 
-use crate::ids;
 use super::{PAGE, exchange, get, import_devices, import_jobs, import_settings, post};
+use crate::ids;
 
 mod files;
-pub(super) use files::{Followed, Way, files, wanted};
 #[cfg(test)]
 pub(super) use files::Wanted;
 use files::bring_hearing;
+pub(super) use files::{Followed, Way, files, wanted};
 
 /// The snapshot names Janitors explicitly. Older snapshots may omit the flag.
 pub(crate) fn movable(agent: &Value) -> Result<(), &'static str> {

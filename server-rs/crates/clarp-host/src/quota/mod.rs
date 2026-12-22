@@ -31,7 +31,6 @@
 //! written before the login file was last written is of nobody this Host can name, and is
 //! not kept.
 
-
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64};
@@ -41,8 +40,8 @@ use clarp_kernel::standing::Standing;
 pub use clarp_quota::{
     CLAUDE, CODEX, Ending, LOOKED_EVERY, Looked, SAID_BY_CLAUDE, SEEN_IN, TAIL, Told, UsedUp,
 };
-pub(crate) use clarp_quota::{LoginAccount, LoginProof};
 use clarp_quota::{HeldLimits, ReadBackoff, VerificationCache};
+pub(crate) use clarp_quota::{LoginAccount, LoginProof};
 use serde_json::Value;
 
 use crate::fleet::FleetHandle;
@@ -179,7 +178,9 @@ struct Pooled {
 }
 
 /// Maps kernel `quota_near::Failover` into pure [`clarp_quota::SeatFailover`].
-pub(super) fn seat_failover(failover: clarp_kernel::quota_near::Failover) -> clarp_quota::SeatFailover {
+pub(super) fn seat_failover(
+    failover: clarp_kernel::quota_near::Failover,
+) -> clarp_quota::SeatFailover {
     match failover {
         clarp_kernel::quota_near::Failover::Spare => clarp_quota::SeatFailover::Spare,
         clarp_kernel::quota_near::Failover::None => clarp_quota::SeatFailover::None,

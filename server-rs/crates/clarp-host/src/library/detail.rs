@@ -206,7 +206,11 @@ impl Source {
                 artifact: Arc::clone(artifact),
                 books: Arc::clone(&view.books),
                 persona: member.record.persona.clone(),
-                library_name: libraries::name(&directory, &artifact.effective_library_id(), &member.record.persona),
+                library_name: libraries::name(
+                    &directory,
+                    &artifact.effective_library_id(),
+                    &member.record.persona,
+                ),
             })
         })
     }
@@ -224,7 +228,13 @@ impl Source {
     // rename can leave the underlying immutable artifact unchanged.
     fn names_key(&self) -> std::borrow::Cow<'_, str> {
         if self.artifact.in_custom_library() {
-            format!("{}:{}{}", self.persona.len(), self.persona, self.library_name).into()
+            format!(
+                "{}:{}{}",
+                self.persona.len(),
+                self.persona,
+                self.library_name
+            )
+            .into()
         } else {
             self.persona.as_str().into()
         }
@@ -327,9 +337,15 @@ impl Source {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
             if Self::find(app, &source.artifact.artifact_id).is_some_and(|live| {
-                Arc::ptr_eq(&live.artifact, &source.artifact) && live.names_key() == source.names_key()
+                Arc::ptr_eq(&live.artifact, &source.artifact)
+                    && live.names_key() == source.names_key()
             }) {
-                cache.remember(&source.artifact, &source.names_key(), format, encoded.clone());
+                cache.remember(
+                    &source.artifact,
+                    &source.names_key(),
+                    format,
+                    encoded.clone(),
+                );
             }
         }
         Ok(encoded)

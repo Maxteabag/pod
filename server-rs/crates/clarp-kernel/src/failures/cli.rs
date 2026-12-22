@@ -271,4 +271,3 @@ pub fn keeper_code(failure: &CliFailure) -> Option<String> {
     AGY.captures(&failure.line)
         .map(|status| format!("agy_exit_{}", &status[1]))
 }
-

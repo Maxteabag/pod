@@ -115,7 +115,10 @@ struct Reply<T> {
 
 /// A refusal for a changed login is a [`LoginChanged`]: the lane has left, and nothing of the
 /// attempt reached the tool.
-pub(in crate::lane) fn replied<T: DeserializeOwned>(input: &mut impl BufRead, tool: Tool) -> io::Result<T> {
+pub(in crate::lane) fn replied<T: DeserializeOwned>(
+    input: &mut impl BufRead,
+    tool: Tool,
+) -> io::Result<T> {
     let reply: Reply<T> = serde_json::from_slice(&line(input, tool)?).map_err(io::Error::other)?;
     let login_changed = reply.code.as_deref() == Some(LOGIN_CHANGED);
     reply.state.ok_or_else(|| {
@@ -276,4 +279,3 @@ pub(in crate::lane) fn signal(id: u32, group: bool) {
         nix::sys::signal::kill(target, kill)
     };
 }
-

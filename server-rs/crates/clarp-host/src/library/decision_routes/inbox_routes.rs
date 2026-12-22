@@ -1,6 +1,9 @@
 use super::*;
 
-pub(in crate::library) async fn attention(State(app): State<App>, Query(query): Params) -> Json<Value> {
+pub(in crate::library) async fn attention(
+    State(app): State<App>,
+    Query(query): Params,
+) -> Json<Value> {
     let is = |key: &str, value: &str| query.get(key).is_some_and(|given| given == value);
     Json(inbox(
         &app,

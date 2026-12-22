@@ -91,11 +91,15 @@ pub(in crate::library) async fn made(
     if let J::Object(fields) = J::of(&Value::Object(data.clone()))
         && render_spec::is_spec(&fields)
     {
-        let (_, answer) = render_spec::publish(app, &fields, validate_only, capable, turn, None).await?;
+        let (_, answer) =
+            render_spec::publish(app, &fields, validate_only, capable, turn, None).await?;
         return Ok(answer.get("artifact").cloned().unwrap_or(answer));
     }
     let mut kind = said(data, "type", "");
-    if matches!(kind.trim().to_ascii_lowercase().as_str(),"native_ui" | "fleeting") {
+    if matches!(
+        kind.trim().to_ascii_lowercase().as_str(),
+        "native_ui" | "fleeting"
+    ) {
         kind = clarp_artifacts::native_ui::KIND.to_owned();
     }
     if matches!(
@@ -135,17 +139,21 @@ pub(in crate::library) async fn made(
     {
         let needs_chapters = kind_lower == "audio" && !payload.contains_key("chapters");
         let multi_track = kind_lower == "audio"
-            && payload.get("chapters").and_then(Value::as_array).is_some_and(|chapters| {
-                chapters.iter().any(|chapter| {
-                    chapter["url"].as_str().is_some_and(|url| !url.is_empty())
-                })
-            });
+            && payload
+                .get("chapters")
+                .and_then(Value::as_array)
+                .is_some_and(|chapters| {
+                    chapters
+                        .iter()
+                        .any(|chapter| chapter["url"].as_str().is_some_and(|url| !url.is_empty()))
+                });
         let needs_duration = kind_lower == "story"
-            || !multi_track && match payload.get("duration_ms") {
-                None | Some(Value::Null) => true,
-                Some(Value::Number(n)) => n.as_i64() == Some(0) || n.as_u64() == Some(0),
-                _ => false,
-            };
+            || !multi_track
+                && match payload.get("duration_ms") {
+                    None | Some(Value::Null) => true,
+                    Some(Value::Number(n)) => n.as_i64() == Some(0) || n.as_u64() == Some(0),
+                    _ => false,
+                };
         if (needs_duration || needs_chapters)
             && let Some(asset_id) = payload
                 .get("url")
@@ -205,7 +213,12 @@ pub(in crate::library) async fn made(
     let requested = match data.get("library_id") {
         None | Some(Value::Null) => None,
         Some(Value::String(id)) => Some(id.clone()),
-        Some(_) => return Err(refused(StatusCode::BAD_REQUEST, "library_id must be a string")),
+        Some(_) => {
+            return Err(refused(
+                StatusCode::BAD_REQUEST,
+                "library_id must be a string",
+            ));
+        }
     };
     let (library_id, library_guard) =
         libraries::assignment(app, requested, &member.record.agent_id, !new.validate_only).await?;
@@ -236,8 +249,12 @@ pub(in crate::library) async fn post_artifact(
     body: axum::body::Bytes,
 ) -> Result<Json<Value>, ApiError> {
     let path = rest.trim_matches('/');
-    if let Some((id, "library")) = artifact_routes::artifact_rest_param(&rest).and_then(|path| path.split_once('/')) {
-        return libraries::move_artifact(&app, id, &body, &principal, &headers).await.map(Json);
+    if let Some((id, "library")) =
+        artifact_routes::artifact_rest_param(&rest).and_then(|path| path.split_once('/'))
+    {
+        return libraries::move_artifact(&app, id, &body, &principal, &headers)
+            .await
+            .map(Json);
     }
     if principal == Principal::Tools {
         if path.ends_with("/submit") {
@@ -378,7 +395,11 @@ pub(in crate::library) async fn submit(
 }
 
 /// The user takes answers they sent to a form back, while its agent has not started on them.
-pub(in crate::library) async fn take_back(app: &App, artifact_id: &str, submission_id: &str) -> Result<Value, ApiError> {
+pub(in crate::library) async fn take_back(
+    app: &App,
+    artifact_id: &str,
+    submission_id: &str,
+) -> Result<Value, ApiError> {
     let member = Fleet::of(app).holder(artifact_id, false).cloned();
     let Some(member) = member else {
         return Err(refused(StatusCode::CONFLICT, "form not found"));
@@ -497,10 +518,18 @@ pub(in crate::library) async fn changed_as(
         });
     };
     if action == "update"
-        && member.agent.view().books.artifacts.get(&artifact_id)
+        && member
+            .agent
+            .view()
+            .books
+            .artifacts
+            .get(&artifact_id)
             .is_some_and(|a| a.kind == clarp_artifacts::native_ui::KIND)
     {
-        return Err(refused(StatusCode::CONFLICT, "use PUT or PATCH to update native UI data"));
+        return Err(refused(
+            StatusCode::CONFLICT,
+            "use PUT or PATCH to update native UI data",
+        ));
     }
     let done = ask_agent(member, want).await?;
     let artifact = shown(app, done.artifact, "", capable).await;
@@ -510,4 +539,3 @@ pub(in crate::library) async fn changed_as(
         json!({ "artifact": artifact, "changed": done.changed })
     })
 }
-

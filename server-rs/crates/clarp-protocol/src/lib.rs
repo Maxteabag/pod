@@ -11,8 +11,8 @@
 
 pub mod events;
 pub mod log;
-pub mod modules;
 pub mod module_policy;
+pub mod modules;
 pub mod requests;
 pub mod responses;
 pub mod server_info;

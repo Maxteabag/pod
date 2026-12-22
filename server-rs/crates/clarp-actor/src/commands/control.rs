@@ -339,7 +339,11 @@ impl Actor {
     }
 
     /// A command a client asked for, which the agent may refuse. Returns whether it was done.
-    pub(crate) fn asked(&mut self, command: Command, now_ms: i64) -> Result<(bool, Outputs), ActorError> {
+    pub(crate) fn asked(
+        &mut self,
+        command: Command,
+        now_ms: i64,
+    ) -> Result<(bool, Outputs), ActorError> {
         let effects = match self.recorder.handle(command, now_ms) {
             Ok(effects) => effects,
             Err(JournalError::Refused(_)) => return Ok((false, Outputs::default())),
@@ -348,7 +352,11 @@ impl Actor {
         Ok((true, self.after_command(effects, now_ms)?))
     }
 
-    pub(crate) fn after_command(&mut self, effects: Vec<Effect>, now_ms: i64) -> Result<Outputs, ActorError> {
+    pub(crate) fn after_command(
+        &mut self,
+        effects: Vec<Effect>,
+        now_ms: i64,
+    ) -> Result<Outputs, ActorError> {
         self.say_owed_compaction()?;
         let mut out = Outputs {
             changed: Changed {

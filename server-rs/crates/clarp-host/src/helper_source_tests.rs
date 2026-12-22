@@ -8,8 +8,7 @@ struct Fixture {
 }
 impl Fixture {
     fn new() -> Self {
-        let root =
-            std::env::temp_dir().join(format!("clarp-helper-test-{}", crate::ids::hex(12)));
+        let root = std::env::temp_dir().join(format!("clarp-helper-test-{}", crate::ids::hex(12)));
         let project = root.join(clarp_backend::past::claude_project("/fixture"));
         let children = project.join("parent/subagents");
         fs::create_dir_all(&children).unwrap();
@@ -21,13 +20,7 @@ impl Fixture {
             children,
         }
     }
-    fn poll(
-        &self,
-        source: &mut HelperSource,
-        clock: &mut RefreshClock,
-        now: Instant,
-        live: bool,
-    ) {
+    fn poll(&self, source: &mut HelperSource, clock: &mut RefreshClock, now: Instant, live: bool) {
         if clock.due(live, now).is_some_and(|at| at <= now) {
             clock.started(now);
             source.scan(&self.root, "/fixture", "parent", false);
@@ -173,7 +166,8 @@ fn provider_refresh_resumes_at_the_first_uncommitted_action_and_byte() {
             "input":{"run_in_background":true}})
             })
             .collect();
-        json!({"type":"assistant","timestamp":"2027-01-15T08:00:00Z","message":{"content":blocks}}).to_string()
+        json!({"type":"assistant","timestamp":"2027-01-15T08:00:00Z","message":{"content":blocks}})
+            .to_string()
     };
     let now = 1_800_000_000_000;
     // The newline counts toward the record ceiling. An exact record

@@ -70,7 +70,10 @@ fn sample(layout: &Value) -> Option<Value> {
                         .map(|v| {
                             selected(
                                 v,
-                                &["title", "label", "key", "time", "value", "delta", "tone", "max", "detail"],
+                                &[
+                                    "title", "label", "key", "time", "value", "delta", "tone",
+                                    "max", "detail",
+                                ],
                             )
                         })
                         .collect();
@@ -94,10 +97,23 @@ fn sample(layout: &Value) -> Option<Value> {
                     return Some(json!({"type":"metrics","items":values}));
                 }
                 "card" | "code" | "diff" | "markdown" => {
-                    return Some(selected(block, &["type", "title", "body", "code", "text", "language"]));
+                    return Some(selected(
+                        block,
+                        &["type", "title", "body", "code", "text", "language"],
+                    ));
                 }
                 "image" | "audio" | "video" => {
-                    return Some(selected(block, &["type", "title", "subtitle", "caption", "alt", "duration_sec"]));
+                    return Some(selected(
+                        block,
+                        &[
+                            "type",
+                            "title",
+                            "subtitle",
+                            "caption",
+                            "alt",
+                            "duration_sec",
+                        ],
+                    ));
                 }
                 _ => {}
             }

@@ -168,7 +168,6 @@ pub(super) fn action(id: &str, label: &Said) -> Value {
     json!({"id": id, "label": label.json()})
 }
 
-
 /// (`params`). `time` is `params.time_ms`, said by the app in its locale.
 pub fn placeholders(key: &str) -> &'static [&'static str] {
     match key {
@@ -252,4 +251,3 @@ pub(super) fn copy_text(
     }
     out.trim_end().to_string()
 }
-

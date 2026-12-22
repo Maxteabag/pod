@@ -66,8 +66,14 @@ fn normalize_query_validates_q_limit_session_and_positions() {
 
 #[test]
 fn fts_query_escapes_quotes_drops_punctuation_and_preserves_unicode() {
-    assert_eq!(fts_query("hello world").as_deref(), Some("\"hello\"* \"world\"*"));
-    assert_eq!(fts_query("  møte \"Oslo\" !?  ").as_deref(), Some("\"møte\"* \"Oslo\"*"));
+    assert_eq!(
+        fts_query("hello world").as_deref(),
+        Some("\"hello\"* \"world\"*")
+    );
+    assert_eq!(
+        fts_query("  møte \"Oslo\" !?  ").as_deref(),
+        Some("\"møte\"* \"Oslo\"*")
+    );
     assert_eq!(fts_query("--- ??? \"\"\""), None);
     assert_eq!(fts_query("   "), None);
 }
@@ -124,11 +130,7 @@ fn cap_indexed_text_truncates_on_utf8_boundary() {
 
 #[test]
 fn json_string_list_escapes_quotes_backslashes_and_control_chars() {
-    let list = json_string_list(&[
-        "a".into(),
-        "b\"c\\d".into(),
-        "e\nf".into(),
-    ]);
+    let list = json_string_list(&["a".into(), "b\"c\\d".into(), "e\nf".into()]);
     let parsed: Vec<String> = serde_json::from_str(&list).unwrap();
     assert_eq!(parsed, vec!["a", "b\"c\\d", "e\nf"]);
 }

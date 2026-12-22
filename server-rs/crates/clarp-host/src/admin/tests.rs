@@ -64,7 +64,10 @@ fn a_wait_for_a_card_is_asked_again_through_a_restart_and_nothing_else_is() {
     let wait_legacy = |list: &[&str]| wait_ends("clarp-agent-artifacts", &args(list));
     let minutes = |count: u64| Some(Duration::from_secs(count * 60));
     assert_eq!(wait(&["wait", "card-1", "--timeout", "300"]), minutes(5));
-    assert_eq!(wait_legacy(&["wait", "card-1", "--timeout", "300"]), minutes(5));
+    assert_eq!(
+        wait_legacy(&["wait", "card-1", "--timeout", "300"]),
+        minutes(5)
+    );
     assert_eq!(wait(&["wait", "card-1", "--timeout=60"]), minutes(1));
     assert_eq!(
         wait(&["wait", "card-1"]),
@@ -309,8 +312,7 @@ fn a_move_says_what_came_what_was_not_there_and_what_did_not_arrive() {
     assert_eq!(
         found.told(&two),
         (
-            "the 160 files it published or shows (72 of them from the Host at other:3)"
-                .to_string(),
+            "the 160 files it published or shows (72 of them from the Host at other:3)".to_string(),
             "3 files that it names are on neither Host (old:1, other:3): there was nothing \
              to bring.\n"
                 .to_string()
@@ -669,7 +671,12 @@ fn write_tool_classification_and_unanswered_readback_hint() {
         assert!(is_write_tool(bg, &s(&["ada", "job-finish", "j1"])));
         assert!(!is_write_tool(bg, &s(&["ada", "job-active", "j1"])));
     }
-    for goal in ["pod-goal", "clarp-goal", "pod-agent-tasks", "clarp-agent-tasks"] {
+    for goal in [
+        "pod-goal",
+        "clarp-goal",
+        "pod-agent-tasks",
+        "clarp-agent-tasks",
+    ] {
         assert!(is_write_tool(goal, &s(&["checkpoint", "p1", "progress"])));
         assert!(!is_write_tool(goal, &s(&["get", "p1"])));
     }
@@ -700,9 +707,6 @@ fn write_tool_classification_and_unanswered_readback_hint() {
 
         let generic_hint = unanswered_write_hint(admin, &s(&["agent", "create"]));
         assert!(generic_hint.contains("may yet land"), "{generic_hint}");
-        assert!(
-            generic_hint.contains("pod-admin search"),
-            "{generic_hint}"
-        );
+        assert!(generic_hint.contains("pod-admin search"), "{generic_hint}");
     }
 }

@@ -112,9 +112,6 @@ pub const ABSENT: &[(&str, &str)] = &[
     ("CLARP_DELEGATION_DIR", "home"),
     ("CLARP_DELEGATION_TOKEN_FILE", "home"),
     ("CLARP_ORACLE_VOICE_CONTEXT_FILE", "home"),
-    // The leader can read a fixture under the sealed HOME/XDG_CONFIG_HOME.
-    // An ambient override could point at the owner's real user-values document.
-    ("CLARP_USER_VALUES_DOC", "home"),
     ("CLARP_QA_PROVIDER_ROOT", "home"),
     ("CLARP_CLAUDE_SKILLS", "home"),
     ("CLARP_CODEX_SKILLS", "home"),
@@ -180,7 +177,24 @@ pub const ABSENT: &[(&str, &str)] = &[
     ("POD_ORG_PUBLIC_KEY", "caller"),
     ("CLARP_ORG_PUBLIC_KEY", "caller"),
     ("POD_HOST_MODE", "switch"),
+    ("CLARP_MUSE_REALTIME_ENDPOINT", "endpoint"),
+    ("CLARP_OPENAI_BASE_URL", "endpoint"),
     ("CLARP_CASUAL_PROGRESS_INTERVAL_MS", "switch"),
+    ("CLARP_ATTENTION_ARBITER", "switch"),
+    ("CLARP_ATTENTION_ARBITER_TIMEOUT_MS", "switch"),
+    ("CLARP_CLAUDE_ALLOW_USER_MCP", "switch"),
+    ("META_API_KEY", "key"),
+    ("MODEL_API_KEY", "key"),
+    ("POD_CONNECTOR_CATALOG_URL", "endpoint"),
+    ("POD_E2E_IDENTITY_FILE", "home"),
+    ("POD_GATEWAY_TOKEN", "caller"),
+    ("POD_GATEWAY_TOKEN_FILE", "caller"),
+    ("POD_HOME_DIR", "home"),
+    ("POD_ORG_GATEWAY_TOKEN", "caller"),
+    ("POD_ORG_GATEWAY_URL", "endpoint"),
+    ("POD_PROVIDER_MANIFEST_FILE", "home"),
+    ("POD_VAULT_ALIAS", "switch"),
+    ("POD_VAULT_STORE_DIR", "home"),
     ("POD_RELEASE_CHECK_BASE_URL", "endpoint"),
     ("POD_ANTHROPIC_MODELS_BASE_URL", "endpoint"),
     ("POD_REMOTE_CATALOGUE_URL", "endpoint"),
@@ -207,6 +221,7 @@ pub const ABSENT: &[(&str, &str)] = &[
     // Who is calling, and the tokens a caller presents: the test's own, or none.
     ("CLARP_HOST_ADDR", "caller"),
     ("CLARP_HOST_TOKEN", "caller"),
+    ("CLARP_HOST_TOKEN_FILE", "caller"),
     ("POD_HOST_ADDR", "caller"),
     ("POD_HOST_TOKEN", "caller"),
     ("POD_TOOL_TOKEN", "caller"),
@@ -227,6 +242,7 @@ pub const ABSENT: &[(&str, &str)] = &[
     ("CLARP_BACKGROUND_WORKER_PID", "caller"),
     ("CLARP_RUST_MANAGED_TURN", "caller"),
     ("CLARP_AGY_MANAGED_TURN", "caller"),
+    ("CLARP_AGY_LANE", "caller"),
     ("CLARP_SHIM_SOCKET", "caller"),
     ("DBUS_SESSION_BUS_ADDRESS", "caller"),
     // A switch: off unless a test turns it on.
@@ -276,13 +292,20 @@ pub const ABSENT: &[(&str, &str)] = &[
 /// Names shaped like a variable in a file that reads the environment that are not read from it:
 /// a marker, a word of a protocol, a file's name.
 pub const NOT_READ: &[&str] = &[
+    // Base32 alphabet literal in agy_acp/lane.rs.
+    "0123456789abcdefghijklmnopqrstuv",
+    // Attention arbiter verdict & schema literals, never environment variables.
+    "AMBIENT_DIGEST",
     "ASKED_AS",
-    // Native artifact hooks receive these from the current action and artifact
-    // after env_clear. The Host does not read them from its own environment.
+    // Native artifact / dashboard / widget hooks receive these from the current action and
+    // artifact after env_clear. The Host does not read them from its own environment.
     "CLARP_ACTION",
     "CLARP_PAYLOAD",
     "POD_ARTIFACT_ID",
     "POD_ARTIFACT_SESSION",
+    "POD_WIDGET_DIR",
+    "POD_WIDGET_ID",
+    "POD_WIDGET_STATE_FILE",
     "CLARP_",
     "CLAUDE_PWA_",
     "CLAUDE_PWA_EXTRA",
@@ -296,6 +319,10 @@ pub const NOT_READ: &[&str] = &[
     // reads (issue 763); never read from the Host's.
     "OPENCODE_CONFIG",
     "POST",
+    "PUSH_NOW",
+    "RING_URGENT",
+    "SCREAMING_SNAKE_CASE",
     "SIGINT",
     "SIGUSR1",
+    "SILENT",
 ];
