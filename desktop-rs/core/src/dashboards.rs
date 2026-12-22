@@ -207,6 +207,7 @@ pub struct NativeGroup {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub enum NativeDashboardBlock {
     Header(NativeDashboardHeader),
     Hero {
