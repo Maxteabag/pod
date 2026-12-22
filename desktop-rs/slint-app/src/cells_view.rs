@@ -80,9 +80,11 @@ pub fn shows_tool(row: &PresentedRow, tool: &Value) -> bool {
 /// For each presented row, the session's artifacts made while it was being
 /// written: an artifact belongs to the earliest reply stamped at or after
 /// its creation, or the latest reply when it came after them all. Artifacts
-/// without a creation time stay out of the transcript. A row's cards are in
-/// the order they were made, not the list's (newest updated first, so a
-/// card that changed would otherwise jump ahead of its neighbours).
+/// without a creation time stay out of the transcript, as do `story`
+/// artifacts (which live in the Stories strip/viewer and Artifacts Library).
+/// A row's cards are in the order they were made, not the list's (newest
+/// updated first, so a card that changed would otherwise jump ahead of its
+/// neighbours).
 pub fn artifacts_by_row(rows: &[PresentedRow], artifacts: &[Value], has_more: bool) -> Vec<Vec<Value>> {
     let mut placed = vec![Vec::new(); rows.len()];
     let mut earliest_loaded: Option<i64> = None;
@@ -100,6 +102,9 @@ pub fn artifacts_by_row(rows: &[PresentedRow], artifacts: &[Value], has_more: bo
     // The latest reply (the last one stamped latest).
     let last = stamps.iter().enumerate().filter_map(|(i, s)| s.map(|s| (s, i))).max().map(|(_, i)| i);
     for artifact in artifacts {
+        if text(artifact, "type").trim().eq_ignore_ascii_case("story") {
+            continue;
+        }
         // The turn that published it, when the Host names it (Host contract
         // 106): under that turn's last reply, as iOS places it.
         let trace = text(artifact, "source_trace_id");
@@ -233,5 +238,28 @@ mod tests {
         let placed = artifacts_by_row(&rows, &artifacts, true);
         let ids: Vec<String> = placed[1].iter().map(|v| text(v, "artifact_id")).collect();
         assert_eq!(ids, vec!["today-card"], "stale Dec-8 artifacts must stay out of Dec-9 tail page when has_more is true");
+    }
+
+    #[test]
+    fn story_artifacts_are_excluded_from_chat_timeline() {
+        let at = |t: &str| clarp_core::protocol::parse_iso_date(t).unwrap().timestamp_millis();
+        let mut rows = vec![
+            row("q1", "user", "2026-12-22T10:00:00Z"),
+            row("a1", "assistant", "2026-12-22T10:01:00Z"),
+        ];
+        rows[1].message.trace_id = "turn-1".into();
+        let artifacts = [
+            json!({"artifact_id": "story-lower", "type": "story", "created_at": at("2026-12-22T10:00:10Z"), "source_trace_id": "turn-1"}),
+            json!({"artifact_id": "story-mixed", "type": "Story", "created_at": at("2026-12-22T10:00:15Z")}),
+            json!({"artifact_id": "story-upper", "type": "STORY", "created_at": at("2026-12-22T10:00:20Z")}),
+            json!({"artifact_id": "doc-1", "type": "document", "created_at": at("2026-12-22T10:00:25Z"), "source_trace_id": "turn-1"}),
+            json!({"artifact_id": "img-1", "type": "image", "created_at": at("2026-12-22T10:00:30Z")}),
+            json!({"artifact_id": "form-1", "type": "html_form", "created_at": at("2026-12-22T10:00:35Z")}),
+            json!({"artifact_id": "dec-1", "type": "decision", "created_at": at("2026-12-22T10:00:40Z")}),
+        ];
+        let placed = artifacts_by_row(&rows, &artifacts, false);
+        assert!(placed[0].is_empty());
+        let ids: Vec<String> = placed[1].iter().map(|v| text(v, "artifact_id")).collect();
+        assert_eq!(ids, vec!["doc-1", "img-1", "form-1", "dec-1"]);
     }
 }
