@@ -400,6 +400,27 @@ pub(crate) fn sync(app: &App, w: &AppWindow) {
             add(key, icon, &local(name), &local(desc), action);
         }
     }
+    // Existing control clients can also pin specific routes and utility commands.
+    for id in menu["tabs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        if matches!(
+            id,
+            "toggle-artifacts" | "sidebar" | "agent-search" | "shortcut-bar" | "libraries"
+        ) || id.starts_with("settings/")
+            || id.starts_with("chats/")
+        {
+            let action = if routes::known(id) {
+                format!("nav/{id}")
+            } else {
+                id.to_owned()
+            };
+            add(id, "sidebar", id, &local("Navigation shortcut"), action);
+        }
+    }
     if registry.is_surface_active("dashboards") {
         for dash in engine.dashboards().iter().filter(|d| !d.id.is_empty()) {
             let key = format!("dashboard:{}", dash.id);
@@ -431,27 +452,6 @@ pub(crate) fn sync(app: &App, w: &AppWindow) {
                 badge: engine.dashboard_badge_count(&dash.id) as i32,
                 selected: false,
             });
-        }
-    }
-    // Existing control clients can also pin specific routes and utility commands.
-    for id in menu["tabs"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-    {
-        if matches!(
-            id,
-            "toggle-artifacts" | "sidebar" | "agent-search" | "shortcut-bar" | "libraries"
-        ) || id.starts_with("settings/")
-            || id.starts_with("chats/")
-        {
-            let action = if routes::known(id) {
-                format!("nav/{id}")
-            } else {
-                id.to_owned()
-            };
-            add(id, "sidebar", id, &local("Navigation shortcut"), action);
         }
     }
     let mut ids = order(&menu, &choices);
