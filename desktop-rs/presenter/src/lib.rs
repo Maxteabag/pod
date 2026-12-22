@@ -15,6 +15,7 @@ pub mod artifacts;
 pub mod artifacts_library;
 pub mod badges;
 pub mod catalogue;
+pub mod composer_visibility;
 pub mod dashboards;
 pub mod engine_adapters;
 pub mod explorer_nav;

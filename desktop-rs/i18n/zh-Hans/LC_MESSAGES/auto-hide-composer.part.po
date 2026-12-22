@@ -1,0 +1,11 @@
+#. Settings page and Ctrl+K, a preference's name, the row label
+msgid "Auto-hide input bar when unfocused"
+msgstr "未聚焦时自动隐藏输入框"
+
+#. Settings page and Ctrl+K, description of Auto-hide input bar when unfocused
+msgid "Maximizes reading space — press i or click the bottom edge to type"
+msgstr "最大化阅读空间 — 按 i 或点击底部边缘即可输入"
+
+#. Chat pane, accessibility label of the bottom edge strip that reveals the auto-hidden composer
+msgid "Show message input"
+msgstr "显示消息输入框"

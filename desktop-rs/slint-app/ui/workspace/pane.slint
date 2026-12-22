@@ -485,7 +485,7 @@ export component Pane inherits Rectangle {
     in property <int> pane-press;
     changed pane-press => {
         if (ChatMenu.open == "" && pane-pointer.has-hover && root.pane.shown && !root.pane.active && !root.pane.is-artifact) {
-            if (composer-box.available && root.pane.session != "" && pane-pointer.mouse-y >= composer-box.y) {
+            if (composer-box.available && !composer-box.auto-hidden && root.pane.session != "" && pane-pointer.mouse-y >= composer-box.y) {
                 composer.focus();
             } else {
                 transcript.focus();
@@ -521,7 +521,7 @@ export component Pane inherits Rectangle {
             accessible-id: "chat:" + root.pane.id;
             property <bool> underlay: LiquidPrism.gpu && root.agent-header && !root.pane.down-shown && root.branch-height == 0px && !FindBridge.open;
             top-glass: self.underlay ? root.header-height : 0px;
-            bottom-glass: LiquidPrism.gpu && Design.floating && composer-box.available && !root.instant-here
+            bottom-glass: LiquidPrism.gpu && Design.floating && composer-box.available && !composer-box.auto-hidden && !root.instant-here
                 && !root.pane.down-shown && root.pane.chip-count == 0 && root.pane.chip-reason == "" && root.pane.waiting-refused == ""
                 ? Math.min(composer-box.height, parent.height * 0.35) : 0px;
             y: root.header-height - self.top-glass;
@@ -625,6 +625,33 @@ export component Pane inherits Rectangle {
             news: root.pane.news;
             jump => { transcript.scroll-to-latest(); }
           }
+          // Subtle bottom-edge reveal affordance when the composer is auto-hidden.
+          if composer-box.available && composer-box.auto-hidden: Rectangle {
+            x: 0px;
+            y: parent.height - self.height;
+            width: parent.width;
+            height: Grid.u5;
+            background: transparent;
+            accessible-role: button;
+            accessible-id: "composer-reveal:" + root.pane.id;
+            // i18n: chat pane, accessibility label of the bottom edge strip that reveals the auto-hidden composer
+            accessible-label: @tr("Show message input");
+            accessible-action-default => { root.activate(); composer.focus(); }
+            reveal-touch := TouchArea {
+              mouse-cursor: pointer;
+              clicked => { root.activate(); composer.focus(); }
+            }
+            Rectangle {
+              x: (parent.width - self.width) / 2;
+              y: (parent.height - self.height) / 2;
+              width: Grid.u24;
+              height: Space.pin;
+              border-radius: Design.fine;
+              background: Palette.accent.with-alpha(0.55);
+              opacity: reveal-touch.has-hover ? 1 : 0;
+              animate opacity { duration: Look.t-fast; easing: ease-out; }
+            }
+          }
         }
         if !root.zen-reading: PaneStatusStrip {
             pane: root.pane;
@@ -650,6 +677,10 @@ export component Pane inherits Rectangle {
         // while its canvas covers the room in the active pane.
         composer-box := Rectangle {
           property <bool> available: !root.zen-reading && (root.instant-here || !root.pane.pair);
+          property <bool> auto-hidden: Look.auto-hide-composer && self.available && !root.instant-here
+              && !composer.editor-focused && composer.draft == "" && root.pane.attachments.length == 0
+              && !root.pane.recording && root.pane.transcribing == 0 && !composer.popup-active
+              && root.pane.mentions.length == 0 && !root.boxing;
           visible: self.available;
           min-width: 0px;
           accessible-role: groupbox;
@@ -661,8 +692,11 @@ export component Pane inherits Rectangle {
               : Design.sheet && Design.borderless ? Space.large : Space.medium;
           property <length> natural: !self.available ? 0px : composer.preferred-height + self.composer-top + self.composer-bottom;
           // After a send it shrinks from its height then, with a spring.
-          height: !self.available ? 0px : root.boxing ? root.box-from + (self.natural - root.box-from) * root.box-t : self.natural;
-          clip: root.boxing;
+          height: !self.available || self.auto-hidden ? 0px : root.boxing ? root.box-from + (self.natural - root.box-from) * root.box-t : self.natural;
+          opacity: self.auto-hidden ? 0 : 1;
+          clip: root.boxing || self.auto-hidden || self.height < self.natural;
+          animate height { duration: !Look.auto-hide-composer || root.boxing ? 0ms : Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+          animate opacity { duration: !Look.auto-hide-composer ? 0ms : Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
           background: self.composer-dock ? Palette.raised.transparentize(1 - Design.surface-opacity) : transparent;
           if LiquidPrism.enabled && !LiquidPrism.gpu && !root.welcome-prism && !root.pane.down-shown
                 && !root.pane.is-artifact: LiquidBackdrop {
