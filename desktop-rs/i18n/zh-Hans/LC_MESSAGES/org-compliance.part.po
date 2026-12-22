@@ -1,3 +1,13 @@
+#. Organization settings, name of the person responsible for the attestation
+msgctxt "org.attestation"
+msgid "Owner"
+msgstr "负责人"
+
+#. Organization settings, the value required by the review rule
+msgctxt "org.attestation"
+msgid "Required: {}"
+msgstr "要求：{}"
+
 #. Organization settings, dates are recorded at the start of the given UTC day
 msgid "Review and expiry dates (YYYY-MM-DD, 00:00 UTC)"
 msgstr "审核和到期日期（YYYY-MM-DD，UTC 00:00）"

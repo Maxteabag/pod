@@ -86,9 +86,11 @@ export component InlineWarning inherits VerticalLayout {
 component ReviewForm inherits VerticalLayout {
     spacing: Space.small;
     // i18n: Organization settings, name of the person responsible for the attestation
-    ConsoleText { text: @tr("Owner"); }
+    owner-label := ConsoleText { text: @tr("org.attestation" => "Owner"); }
     Field {
         input-id: "attestation-owner";
+        accessible-label: owner-label.text;
+        wrap-value: true;
         enabled: OrgConsole.editable;
         text <=> OrgCompliance.owner;
     }
@@ -98,18 +100,20 @@ component ReviewForm inherits VerticalLayout {
         spacing: Space.normal;
         VerticalLayout {
             // i18n: Organization settings, date of last review
-            ConsoleText { text: @tr("Reviewed"); }
+            reviewed-label := ConsoleText { text: @tr("Reviewed"); }
             Field {
                 input-id: "attestation-reviewed";
+                accessible-label: reviewed-label.text;
                 text <=> OrgCompliance.reviewed;
                 enabled: OrgConsole.editable;
             }
         }
         VerticalLayout {
             // i18n: Organization settings, date the attestation expires
-            ConsoleText { text: @tr("Expires"); }
+            expires-label := ConsoleText { text: @tr("Expires"); }
             Field {
                 input-id: "attestation-expires";
+                accessible-label: expires-label.text;
                 text <=> OrgCompliance.expires;
                 enabled: OrgConsole.editable;
             }
@@ -168,6 +172,9 @@ component Setting inherits OrgCard {
     border-color: Palette.rule.with-alpha(0.32);
     in property <ControlRow> entry;
     in property <bool> organizational;
+    property <bool> clause-names-framework: root.organizational
+        && (root.entry.clauses == root.entry.frameworks
+            || root.entry.clauses.starts-with(root.entry.frameworks + " "));
     HorizontalLayout {
         spacing: Space.small;
         ConsoleText { text: root.entry.title; font-size: ChromeText.copy; font-weight: 600; horizontal-stretch: 0; }
@@ -210,7 +217,7 @@ component Setting inherits OrgCard {
                 accessible-id: "control-key:" + root.entry.key;
                 accessible-role: text;
                 accessible-description: root.entry.key;
-                text: root.entry.frameworks == "" ? root.entry.clauses
+                text: root.entry.frameworks == "" || root.clause-names-framework ? root.entry.clauses
                     : root.entry.clauses == "" ? root.entry.frameworks
                     : root.entry.frameworks + " · " + root.entry.clauses;
                 accessible-label: self.text;
@@ -218,14 +225,25 @@ component Setting inherits OrgCard {
                 font-size: ChromeText.note;
                 horizontal-stretch: 1;
             }
-            if root.entry.compact: ConsoleText {
+            if root.organizational: ConsoleText {
+                accessible-id: "review-requirement:" + root.entry.key;
+                accessible-role: text;
+                // i18n: Organization settings, the value required by the review rule
+                text: @tr("org.attestation" => "Required: {}", root.entry.required);
+                accessible-label: self.text;
+                color: Palette.muted;
+                font-size: ChromeText.note;
+                horizontal-stretch: 1;
+                horizontal-alignment: right;
+            }
+            if !root.organizational && root.entry.compact: ConsoleText {
                 text: root.entry.current + " › " + root.entry.required;
                 color: Palette.muted;
                 horizontal-stretch: 0;
             }
         }
-        if !root.entry.compact: ConsoleText {
-            text: root.entry.current + " › " + root.entry.required;
+        if root.organizational || !root.entry.compact: ConsoleText {
+            text: root.organizational ? root.entry.current : root.entry.current + " › " + root.entry.required;
         }
     }
     if root.entry.hint != "" || (root.entry.steps != "" && root.entry.tone != "good"): Rectangle {
