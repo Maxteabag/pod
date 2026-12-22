@@ -492,10 +492,7 @@ fn lockdown_v2_presets_whitelist_anti_bypass_and_note_attachments() {
         })),
     );
     assert_eq!(status, 201, "{note_res}");
-    assert_eq!(
-        note_res["note"]["attachments"].as_array().unwrap().len(),
-        1
-    );
+    assert_eq!(note_res["note"]["attachments"].as_array().unwrap().len(), 1);
     assert_eq!(note_res["note"]["attachments"][0]["upload_id"], upload_id);
 
     // Delete custom preset works; deleting built-in Full Lockdown fails with 400.
@@ -503,4 +500,143 @@ fn lockdown_v2_presets_whitelist_anti_bypass_and_note_attachments() {
     assert_eq!(status, 200);
     let (status, _) = host.ask("DELETE", "/lockdown/presets/lkp-full", None);
     assert_eq!(status, 400);
+}
+
+#[test]
+fn lockdown_device_only_scope_locks_only_calling_device_and_keeps_other_devices_unlocked() {
+    let place = Place::new("lockdown-device-scope");
+    let host = place.start_with_token(OWNER);
+
+    // Feature advertised in /server-info.
+    let info = host.get("/server-info");
+    assert_eq!(info["contract"]["features"]["lockdown_device_scope"], 293);
+
+    let (phone_a_token, phone_a_id) = pair(&host, "Peter iPhone", "full");
+    let (phone_b_token, phone_b_id) = pair(&host, "Peter iPad", "full");
+    let writer = host.new_agent("Writer");
+    let blocked_agent = host.new_agent("NeonFixer");
+
+    // Owner token without explicit device_id is rejected with 400.
+    let (status, missing_id) = host.ask(
+        "POST",
+        "/lockdown/start",
+        Some(&json!({ "duration_seconds": 1800, "device_only": true })),
+    );
+    assert_eq!(status, 400, "{missing_id}");
+
+    // Paired device A cannot lock paired device B (403 Forbidden).
+    let (status, cross_lock) = host.ask_as(
+        &phone_a_token,
+        "POST",
+        "/lockdown/start",
+        Some(&json!({
+            "duration_seconds": 1800,
+            "device_only": true,
+            "device_id": phone_b_id
+        })),
+    );
+    assert_eq!(status, 403, "{cross_lock}");
+
+    // Paired device A starts device-only Lockdown with `writer` whitelisted.
+    let (status, started) = host.ask_as(
+        &phone_a_token,
+        "POST",
+        "/lockdown/start",
+        Some(&json!({
+            "duration_seconds": 1800,
+            "device_only": true,
+            "allowed_sessions": [writer],
+            "label": "Phone Focus"
+        })),
+    );
+    assert_eq!(status, 200, "{started}");
+    assert_eq!(started["active"], true);
+    assert_eq!(started["scope"], "device");
+    assert_eq!(started["locked_device_id"], phone_a_id);
+    assert_eq!(started["locked_device_name"], "Peter iPhone");
+    assert_eq!(started["active_for_caller"], true);
+
+    // Phone A sees active_for_caller == true across /lockdown, /status, /server-info, /agents/snapshot.
+    let (_, a_lockdown) = host.ask_as(&phone_a_token, "GET", "/lockdown", None);
+    assert_eq!(a_lockdown["active"], true);
+    assert_eq!(a_lockdown["active_for_caller"], true);
+    let (_, a_status) = host.ask_as(&phone_a_token, "GET", "/status", None);
+    assert_eq!(a_status["lockdown"]["active_for_caller"], true);
+    let (_, a_info) = host.ask_as(&phone_a_token, "GET", "/server-info", None);
+    assert_eq!(a_info["lockdown"]["active_for_caller"], true);
+    let (_, a_snap) = host.ask_as(&phone_a_token, "GET", "/agents/snapshot", None);
+    assert_eq!(a_snap["lockdown"]["active_for_caller"], true);
+
+    // Phone B and Desktop (owner token) see active == true, scope == "device", active_for_caller == false!
+    let (_, b_lockdown) = host.ask_as(&phone_b_token, "GET", "/lockdown", None);
+    assert_eq!(b_lockdown["active"], true);
+    assert_eq!(b_lockdown["scope"], "device");
+    assert_eq!(b_lockdown["locked_device_id"], phone_a_id);
+    assert_eq!(b_lockdown["locked_device_name"], "Peter iPhone");
+    assert_eq!(b_lockdown["active_for_caller"], false);
+    let (_, b_snap) = host.ask_as(&phone_b_token, "GET", "/agents/snapshot", None);
+    assert_eq!(b_snap["lockdown"]["active_for_caller"], false);
+    let desktop_lockdown = host.get("/lockdown");
+    assert_eq!(desktop_lockdown["active"], true);
+    assert_eq!(desktop_lockdown["active_for_caller"], false);
+    assert_eq!(host.get("/status")["lockdown"]["active_for_caller"], false);
+    assert_eq!(
+        host.get("/agents/snapshot")["lockdown"]["active_for_caller"],
+        false
+    );
+
+    // Phone A is blocked from messaging non-whitelisted agent (423 Locked).
+    let (status, a_denied) = host.ask_as(
+        &phone_a_token,
+        "POST",
+        "/send",
+        Some(&json!({ "session": blocked_agent, "text": "sneak past lockdown" })),
+    );
+    assert_eq!(status, 423, "{a_denied}");
+    assert_eq!(a_denied["error"], "lockdown_active");
+    assert_eq!(a_denied["scope"], "device");
+
+    // Phone A still CANNOT cancel or drop its own device lock.
+    let (status, a_cancel) = host.ask_as(&phone_a_token, "POST", "/lockdown/cancel", None);
+    assert_eq!(status, 403, "{a_cancel}");
+    let (status, a_drop_scope) = host.ask_as(
+        &phone_a_token,
+        "POST",
+        "/lockdown/start",
+        Some(&json!({ "duration_seconds": 3600, "scope": "all_devices" })),
+    );
+    assert_eq!(status, 409, "{a_drop_scope}");
+    assert_eq!(a_drop_scope["error"], "cannot_modify_active_scope");
+
+    // Phone A CAN still use Quick Notes while locked.
+    let (status, a_note) = host.ask_as(
+        &phone_a_token,
+        "POST",
+        "/lockdown/notes",
+        Some(&json!({ "text": "Idea captured on locked phone" })),
+    );
+    assert_eq!(status, 201, "{a_note}");
+
+    // Phone B (unlocked device) CAN send to the non-whitelisted agent!
+    let (status, b_sent) = host.ask_as(
+        &phone_b_token,
+        "POST",
+        "/send",
+        Some(&json!({ "session": blocked_agent, "text": "hello from unlocked iPad" })),
+    );
+    assert!(
+        status == 200 || status == 202,
+        "expected unlocked phone B send to succeed, got {status}: {b_sent}"
+    );
+
+    // Desktop (owner token) CAN also send to the non-whitelisted agent!
+    let (status, desktop_sent) = host.ask(
+        "POST",
+        "/send",
+        Some(&json!({ "session": blocked_agent, "text": "hello from unlocked Desktop" })),
+    );
+    assert!(
+        status == 200 || status == 202,
+        "expected unlocked Desktop send to succeed, got {status}: {desktop_sent}"
+    );
 }

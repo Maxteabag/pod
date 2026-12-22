@@ -81,9 +81,11 @@ async fn retry(
     let text_of = |key: &str| asked.get(key).and_then(Value::as_str).map_or("", str::trim);
     let (session, message_id) = (text_of("session"), text_of("message_id"));
     if !principal.is_agent_request(&headers)
-        && let Some(summary) = app
-            .lockdown
-            .blocked_for_session(app.clock.now_ms(), session)
+        && let Some(summary) = app.lockdown.blocked_for_session_for_caller(
+            app.clock.now_ms(),
+            session,
+            principal.device_id(),
+        )
     {
         return crate::lockdown::locked_response(&summary);
     }

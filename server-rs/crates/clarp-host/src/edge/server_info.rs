@@ -10,7 +10,10 @@ pub(super) async fn server_info(
     if info["contract"]["features"].get("custom_widgets").is_some() {
         info["features"] = info["capabilities"]["features"].clone();
     }
-    info["lockdown"] = json!(app.lockdown.summary(app.clock.now_ms()));
+    info["lockdown"] = json!(
+        app.lockdown
+            .summary_for_caller(app.clock.now_ms(), principal.device_id())
+    );
     let info = match principal {
         Principal::Device {
             scope: Scope::Limited,

@@ -18,6 +18,34 @@ pub(crate) const MAX_DURATION_SECONDS: i64 = 365 * 24 * 60 * 60;
 /// Built-in default preset ID ("Full Lockdown", 0 whitelisted agents).
 pub const BUILTIN_FULL_PRESET_ID: &str = "lkp-full";
 
+/// Scope of an active Lockdown session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LockdownScope {
+    /// Applies to every device and desktop connected to this Host.
+    #[default]
+    AllDevices,
+    /// Applies only to the single paired device identified by `locked_device_id`.
+    Device,
+}
+
+impl LockdownScope {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::AllDevices => "all_devices",
+            Self::Device => "device",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "" | "all_devices" => Some(Self::AllDevices),
+            "device" => Some(Self::Device),
+            _ => None,
+        }
+    }
+}
+
 /// Raw persisted active-lock row.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct LockRow {
@@ -28,6 +56,9 @@ pub(crate) struct LockRow {
     pub active_preset_id: Option<String>,
     pub active_preset_name: String,
     pub allowed_sessions: Vec<String>,
+    pub scope: LockdownScope,
+    pub locked_device_id: Option<String>,
+    pub locked_device_name: Option<String>,
 }
 
 /// A named Lockdown Mode preset with an optional whitelist of agent sessions.
@@ -75,6 +106,7 @@ pub(crate) enum StoreError {
     BadInput(String),
     CannotShorten { until_ms: i64 },
     CannotModifyWhitelist,
+    CannotModifyScope,
     NotActive,
     NotFound(String),
     Db(String),
@@ -235,6 +267,15 @@ impl Store {
             "attachments_json",
             "TEXT NOT NULL DEFAULT '[]'",
         )?;
+        // Additive schema migrations for per-device Lockdown scope (`lockdown_device_scope`).
+        ensure_column(
+            &conn,
+            "lockdown_state",
+            "scope",
+            "TEXT NOT NULL DEFAULT 'all_devices'",
+        )?;
+        ensure_column(&conn, "lockdown_state", "locked_device_id", "TEXT")?;
+        ensure_column(&conn, "lockdown_state", "locked_device_name", "TEXT")?;
 
         // Seed built-in Full Lockdown preset if not already present.
         conn.execute(
@@ -252,13 +293,16 @@ impl Store {
             .conn
             .query_row(
                 "SELECT until_ms, started_at_ms, active_schedule_id, label,
-                        active_preset_id, active_preset_name, allowed_sessions_json
+                        active_preset_id, active_preset_name, allowed_sessions_json,
+                        scope, locked_device_id, locked_device_name
                  FROM lockdown_state WHERE id = 1",
                 [],
                 |r| {
                     let allowed_json: String = r.get(6)?;
                     let allowed_sessions: Vec<String> =
                         serde_json::from_str(&allowed_json).unwrap_or_default();
+                    let scope_str: String = r.get(7)?;
+                    let scope = LockdownScope::parse(&scope_str).unwrap_or_default();
                     Ok(LockRow {
                         until_ms: r.get(0)?,
                         started_at_ms: r.get(1)?,
@@ -267,6 +311,9 @@ impl Store {
                         active_preset_id: r.get(4)?,
                         active_preset_name: r.get(5)?,
                         allowed_sessions,
+                        scope,
+                        locked_device_id: r.get(8)?,
+                        locked_device_name: r.get(9)?,
                     })
                 },
             )
@@ -275,12 +322,15 @@ impl Store {
         Ok(row)
     }
 
-    /// Starts a lock until `target_until_ms`, freezing the active preset and `allowed_sessions`.
+    /// Starts a lock until `target_until_ms`, freezing the active preset, `allowed_sessions`,
+    /// and device scope (`all_devices` or `device`).
     ///
     /// If a lock is already active (`current.until_ms > now_ms`), `target_until_ms` MUST be
-    /// strictly greater than `current.until_ms` (otherwise `StoreError::CannotShorten`), and
-    /// any attempt to switch presets or expand the active whitelist is rejected with
-    /// `StoreError::CannotModifyWhitelist`.
+    /// strictly greater than `current.until_ms` (otherwise `StoreError::CannotShorten`), any
+    /// attempt to switch presets or expand the active whitelist is rejected with
+    /// `StoreError::CannotModifyWhitelist`, and any attempt to alter or drop the active
+    /// `scope` / `locked_device_id` is rejected with `StoreError::CannotModifyScope`.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn start(
         &self,
         now_ms: i64,
@@ -288,6 +338,9 @@ impl Store {
         label: Option<String>,
         preset_id: Option<String>,
         allowed_sessions: Option<Vec<String>>,
+        requested_scope: Option<LockdownScope>,
+        locked_device_id: Option<String>,
+        locked_device_name: Option<String>,
     ) -> Result<LockRow, StoreError> {
         if target_until_ms <= now_ms {
             return Err(StoreError::BadInput(
@@ -300,6 +353,19 @@ impl Store {
                 "lockdown duration exceeds maximum of {MAX_DURATION_SECONDS} seconds"
             )));
         }
+        let normalized_device_id = locked_device_id
+            .map(|id| id.trim().chars().take(128).collect::<String>())
+            .filter(|id| !id.is_empty());
+        let normalized_device_name = locked_device_name
+            .map(|name| name.trim().chars().take(120).collect::<String>())
+            .filter(|name| !name.is_empty());
+
+        if requested_scope == Some(LockdownScope::Device) && normalized_device_id.is_none() {
+            return Err(StoreError::BadInput(
+                "device_id is required for device-only lockdown".to_string(),
+            ));
+        }
+
         let current = self.read_state()?;
         let already_active = current.until_ms > now_ms;
         if already_active {
@@ -326,6 +392,16 @@ impl Store {
                     return Err(StoreError::CannotModifyWhitelist);
                 }
             }
+            if let Some(req_scope) = requested_scope {
+                if req_scope != current.scope {
+                    return Err(StoreError::CannotModifyScope);
+                }
+                if req_scope == LockdownScope::Device
+                    && normalized_device_id != current.locked_device_id
+                {
+                    return Err(StoreError::CannotModifyScope);
+                }
+            }
         }
 
         let started_at_ms = if already_active && current.started_at_ms > 0 {
@@ -339,7 +415,9 @@ impl Store {
                 current.active_preset_name,
                 current.allowed_sessions,
             )
-        } else if let Some(pid) = preset_id.map(|p| p.trim().to_string()).filter(|p| !p.is_empty())
+        } else if let Some(pid) = preset_id
+            .map(|p| p.trim().to_string())
+            .filter(|p| !p.is_empty())
         {
             let preset = self
                 .get_preset(&pid)?
@@ -349,6 +427,24 @@ impl Store {
             (None, String::new(), normalize_sessions(&sessions))
         } else {
             (None, String::new(), Vec::new())
+        };
+
+        let (next_scope, next_device_id, next_device_name) = if already_active {
+            (
+                current.scope,
+                current.locked_device_id,
+                current.locked_device_name,
+            )
+        } else {
+            let scope = requested_scope.unwrap_or(LockdownScope::AllDevices);
+            match scope {
+                LockdownScope::AllDevices => (LockdownScope::AllDevices, None, None),
+                LockdownScope::Device => (
+                    LockdownScope::Device,
+                    normalized_device_id,
+                    normalized_device_name,
+                ),
+            }
         };
 
         let next_label = match label {
@@ -368,7 +464,8 @@ impl Store {
             "UPDATE lockdown_state
              SET until_ms = ?1, started_at_ms = ?2, active_schedule_id = ?3, label = ?4,
                  active_preset_id = ?5, active_preset_name = ?6, allowed_sessions_json = ?7,
-                 updated_at_ms = ?8
+                 scope = ?8, locked_device_id = ?9, locked_device_name = ?10,
+                 updated_at_ms = ?11
              WHERE id = 1",
             params![
                 target_until_ms,
@@ -378,6 +475,9 @@ impl Store {
                 next_preset_id,
                 next_preset_name,
                 allowed_json,
+                next_scope.as_str(),
+                next_device_id,
+                next_device_name,
                 now_ms
             ],
         )?;
@@ -421,6 +521,7 @@ impl Store {
                 "UPDATE lockdown_state
                  SET until_ms = 0, started_at_ms = 0, active_schedule_id = NULL, label = '',
                      active_preset_id = NULL, active_preset_name = '', allowed_sessions_json = '[]',
+                     scope = 'all_devices', locked_device_id = NULL, locked_device_name = NULL,
                      updated_at_ms = ?1
                  WHERE id = 1",
                 params![now_ms],
@@ -627,7 +728,9 @@ impl Store {
             .take(120)
             .collect();
         if next_name.is_empty() {
-            return Err(StoreError::BadInput("preset name cannot be empty".to_string()));
+            return Err(StoreError::BadInput(
+                "preset name cannot be empty".to_string(),
+            ));
         }
         let next_description: String = description
             .unwrap_or(existing.description)

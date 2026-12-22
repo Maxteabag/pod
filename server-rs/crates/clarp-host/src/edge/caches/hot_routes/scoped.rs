@@ -41,7 +41,14 @@ pub(in crate::edge) async fn scoped_snapshot_cache(
         .collect();
     let now_ms = app.clock.now_ms();
     let directory = app.fleet.directory();
-    if let Some(probe) = snapshot_cache_key(&app, &directory, without_archived, limited).await
+    if let Some(probe) = snapshot_cache_key(
+        &app,
+        &directory,
+        without_archived,
+        limited,
+        principal.device_id(),
+    )
+    .await
         && probe.quota_ready
         && let Some((etag, exact_digest, body)) =
             lookup_scoped_snapshot(&app, &caller, &probe, &directory, now_ms)
@@ -54,7 +61,14 @@ pub(in crate::edge) async fn scoped_snapshot_cache(
     let _fill = app.snapshot_cache.scoped_snapshot_fill.lock().await;
     let now_ms = app.clock.now_ms();
     let directory = app.fleet.directory();
-    let mut cache_probe = snapshot_cache_key(&app, &directory, without_archived, limited).await;
+    let mut cache_probe = snapshot_cache_key(
+        &app,
+        &directory,
+        without_archived,
+        limited,
+        principal.device_id(),
+    )
+    .await;
     if let Some(probe) = &mut cache_probe {
         if !probe.quota_ready {
             let limits_before = app.limits.version();

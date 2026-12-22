@@ -42,6 +42,15 @@ pub enum Principal {
 }
 
 impl Principal {
+    /// Returns the paired device's ID when authenticated as a paired device, or `None` for
+    /// the local administrator token or internal tool calls.
+    pub(crate) fn device_id(&self) -> Option<&str> {
+        match self {
+            Self::Device { device_id, .. } => Some(device_id.as_str()),
+            _ => None,
+        }
+    }
+
     pub(crate) fn connector_owner(&self, app: &App) -> bool {
         match self {
             Self::Administrator => true,

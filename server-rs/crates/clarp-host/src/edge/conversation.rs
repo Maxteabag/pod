@@ -595,9 +595,11 @@ pub(super) async fn agent_diff_comments(
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "agent not found"))?;
     let now_ms = app.clock.now_ms();
     if !principal.is_agent_request(&headers)
-        && let Some(summary) = app
-            .lockdown
-            .blocked_for_session(now_ms, &member.record.session)
+        && let Some(summary) = app.lockdown.blocked_for_session_for_caller(
+            now_ms,
+            &member.record.session,
+            principal.device_id(),
+        )
     {
         return Err(crate::lockdown::locked_api_error(&summary));
     }
@@ -618,8 +620,11 @@ pub(super) async fn agent_diff_comments(
     let message_id = format!("u-{}", ids::uuid());
     let lockdown_gate = (!principal.is_agent_request(&headers))
         .then(|| {
-            app.lockdown
-                .security_gate_for_session(now_ms, &member.record.session)
+            app.lockdown.security_gate_for_session_for_caller(
+                now_ms,
+                &member.record.session,
+                principal.device_id(),
+            )
         })
         .flatten();
     let message = Message {

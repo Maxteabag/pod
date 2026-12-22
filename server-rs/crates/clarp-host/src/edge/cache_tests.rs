@@ -216,7 +216,7 @@ fn scoped_snapshot_cache_isolates_callers_and_enforces_byte_budget() {
             faces_stamps: (None, None),
             voice_names_sig: None,
             ears_profile: (String::new(), String::new(), String::new()),
-            lockdown_tag: (false, None, 0),
+            lockdown_tag: (false, None, 0, false),
         },
         directory: Arc::downgrade(&dir),
         availability_quota: Arc::downgrade(&quota),

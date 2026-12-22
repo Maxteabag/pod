@@ -13,7 +13,7 @@ use crate::edge::{ApiError, App, Principal};
 use crate::pairing::Scope;
 
 use super::broadcast_changed;
-use super::store::{LockdownAttachment, StoreError};
+use super::store::{LockdownAttachment, LockdownScope, StoreError};
 
 pub fn routes() -> Router<App> {
     Router::new()
@@ -86,6 +86,15 @@ fn map_store_error(err: StoreError, now_ms: i64) -> ApiError {
                 "message": "Active lockdown whitelist is frozen and cannot be expanded",
             }),
         ),
+        StoreError::CannotModifyScope => ApiError::custom(
+            StatusCode::CONFLICT,
+            "Active lockdown scope is frozen and cannot be weakened or changed",
+            json!({
+                "ok": false,
+                "error": "cannot_modify_active_scope",
+                "message": "Active lockdown scope is frozen and cannot be weakened or changed",
+            }),
+        ),
         StoreError::NotActive => ApiError::custom(
             StatusCode::CONFLICT,
             "Lockdown is not currently active",
@@ -101,7 +110,10 @@ fn map_store_error(err: StoreError, now_ms: i64) -> ApiError {
 }
 
 /// `GET /lockdown`: full Lockdown state, presets, schedules, and notes.
-async fn get_lockdown(State(app): State<App>) -> Result<Json<serde_json::Value>, ApiError> {
+async fn get_lockdown(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+) -> Result<Json<serde_json::Value>, ApiError> {
     let now_ms = app.clock.now_ms();
     // Ensure natural expiry or due schedules are reflected immediately on read.
     if let Some(summary) = app.lockdown.tick(now_ms) {
@@ -109,7 +121,7 @@ async fn get_lockdown(State(app): State<App>) -> Result<Json<serde_json::Value>,
     }
     let doc = app
         .lockdown
-        .document(now_ms)
+        .document_for_caller(now_ms, principal.device_id())
         .map_err(|e| map_store_error(e, now_ms))?;
     Ok(Json(json!(doc)))
 }
@@ -144,18 +156,126 @@ struct StartRequest {
     label: Option<String>,
     preset_id: Option<String>,
     allowed_sessions: Option<Vec<String>>,
+    device_only: Option<bool>,
+    scope: Option<String>,
+    device_id: Option<String>,
+}
+
+fn device_name_for_id(app: &App, device_id: &str) -> Option<String> {
+    app.fleet
+        .directory()
+        .devices
+        .values()
+        .find(|d| d.device_id == device_id)
+        .map(|d| d.name.trim().to_string())
+        .filter(|name| !name.is_empty())
+}
+
+struct ResolvedScope {
+    scope: Option<LockdownScope>,
+    device_id: Option<String>,
+    device_name: Option<String>,
+}
+
+fn resolve_requested_scope(
+    app: &App,
+    principal: &Principal,
+    req: &StartRequest,
+) -> Result<ResolvedScope, ApiError> {
+    let parsed_scope = match req.scope.as_deref() {
+        Some(raw) => Some(LockdownScope::parse(raw).ok_or_else(|| {
+            ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "scope must be 'all_devices' or 'device'",
+            )
+        })?),
+        None => None,
+    };
+    let requested_scope = match (req.device_only, parsed_scope) {
+        (Some(true), Some(LockdownScope::AllDevices)) => {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "conflicting device_only=true and scope='all_devices'",
+            ));
+        }
+        (Some(false), Some(LockdownScope::Device)) => {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "conflicting device_only=false and scope='device'",
+            ));
+        }
+        (Some(true), _) => Some(LockdownScope::Device),
+        (Some(false), _) => Some(LockdownScope::AllDevices),
+        (None, scope) => scope,
+    };
+
+    if requested_scope != Some(LockdownScope::Device) {
+        return Ok(ResolvedScope {
+            scope: requested_scope,
+            device_id: None,
+            device_name: None,
+        });
+    }
+
+    match principal {
+        Principal::Device { device_id, .. } => {
+            if let Some(requested_id) = req
+                .device_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                && requested_id != device_id
+            {
+                return Err(ApiError::new(
+                    StatusCode::FORBIDDEN,
+                    "a paired device can only lock itself",
+                ));
+            }
+            let device_name = device_name_for_id(app, device_id);
+            Ok(ResolvedScope {
+                scope: Some(LockdownScope::Device),
+                device_id: Some(device_id.clone()),
+                device_name,
+            })
+        }
+        Principal::Administrator => {
+            let requested_id = req
+                .device_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .ok_or_else(|| {
+                    ApiError::new(
+                        StatusCode::BAD_REQUEST,
+                        "device_id is required when starting device-only lockdown with owner token",
+                    )
+                })?;
+            let device_name = device_name_for_id(app, requested_id);
+            Ok(ResolvedScope {
+                scope: Some(LockdownScope::Device),
+                device_id: Some(requested_id.to_string()),
+                device_name,
+            })
+        }
+        Principal::Tools => Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "full device access required",
+        )),
+    }
 }
 
 /// `POST /lockdown/start` (and `/lockdown/activate`): activates Lockdown immediately for
-/// `duration_seconds`, `duration_minutes`, or until `until_ms`, optionally freezing a preset
-/// or explicit `allowed_sessions` whitelist.
-/// While already locked, refuses any target `<= current until_ms` or whitelist expansion with `409`.
+/// `duration_seconds`, `duration_minutes`, or until `until_ms`, optionally freezing a preset,
+/// explicit `allowed_sessions` whitelist, and per-device scope (`device_only` / `scope`).
+/// While already locked, refuses any target `<= current until_ms`, whitelist expansion, or
+/// scope modification with `409`.
 async fn start_lockdown(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
     Json(req): Json<StartRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require_owner_or_full_device(&principal)?;
+    let resolved_scope = resolve_requested_scope(&app, &principal, &req)?;
     let now_ms = app.clock.now_ms();
     let duration_secs = match (req.duration_seconds, req.duration_minutes) {
         (Some(secs), _) => Some(secs),
@@ -197,12 +317,15 @@ async fn start_lockdown(
             req.label,
             req.preset_id,
             req.allowed_sessions,
+            resolved_scope.scope,
+            resolved_scope.device_id,
+            resolved_scope.device_name,
         )
         .map_err(|e| map_store_error(e, now_ms))?;
     broadcast_changed(&app, &summary, now_ms);
     let doc = app
         .lockdown
-        .document(now_ms)
+        .document_for_caller(now_ms, principal.device_id())
         .map_err(|e| map_store_error(e, now_ms))?;
     Ok(Json(json!(doc)))
 }
@@ -264,7 +387,7 @@ async fn extend_lockdown(
     broadcast_changed(&app, &summary, now_ms);
     let doc = app
         .lockdown
-        .document(now_ms)
+        .document_for_caller(now_ms, principal.device_id())
         .map_err(|e| map_store_error(e, now_ms))?;
     Ok(Json(json!(doc)))
 }
