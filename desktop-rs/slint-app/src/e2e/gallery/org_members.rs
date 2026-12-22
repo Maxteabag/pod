@@ -81,7 +81,8 @@ fn line_width(node: &i_slint_core::item_tree::ItemRc, value: &str) -> Option<f32
     let input = field.as_pin_ref();
     let width = |span: &str| {
         let line = Line(input.font_request(node), span.into());
-        renderer.text_size(Pin::new(&line), node, None, TextWrap::NoWrap).width
+        let pinned = Pin::new(&line);
+        renderer.text_size(pinned, node, None, TextWrap::NoWrap).width
     };
     let mut start = 0;
     let mut widest = 0_f32;
