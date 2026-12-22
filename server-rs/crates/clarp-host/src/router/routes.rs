@@ -43,7 +43,7 @@ fn providers() -> Value {
 /// as one that was never set.
 async fn settings_shown(app: &App) -> Result<Value, Unavailable> {
     let janitors = app.janitors.clone();
-    let set = janitors.with(app, |book, world, _| flow::settings(book, world));
+    let set = janitors.with(app, |book, world, _| rules::settings(book, world));
     Ok(set.await?.unwrap_or_default().shown())
 }
 

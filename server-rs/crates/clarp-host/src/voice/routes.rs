@@ -18,7 +18,7 @@ use super::serve::{
     as_it_grows, attach_cache_headers, clip_named, clip_of, no_such_clip_response,
     part_as_it_grows, plain, send_clip_async, send_clip_bytes, send_file_async,
 };
-use super::{AUDIO_IMMUTABLE_CACHE, Made, PHRASE_IMMUTABLE_CACHE, WAITS, etag_matches};
+use super::{AUDIO_IMMUTABLE_CACHE, Made, WAITS, etag_matches};
 use crate::agent::View;
 use crate::edge::{ApiError, App};
 use crate::fleet::{AgentRecord, Directory, Member};
@@ -37,17 +37,6 @@ pub fn routes() -> Router<App> {
 /// it grows; one that is whole is sent as a file, in parts when a player asks for parts.
 pub(super) async fn audio_for_app(app: &App, name: String, headers: HeaderMap) -> Response {
     let range = header_text(&headers, "range");
-    if clarp_kernel::router::phrases::blob_name(&name) {
-        return match app.router.phrases.audio(app, &name).await {
-            Some(bytes) => {
-                if range.is_empty() && etag_matches(&headers, &name) {
-                    return preview_not_modified(&name, PHRASE_IMMUTABLE_CACHE);
-                }
-                Preview::Temporary(bytes.into()).send_tagged(&range, &name, PHRASE_IMMUTABLE_CACHE)
-            }
-            None => plain(StatusCode::NOT_FOUND, "not found"),
-        };
-    }
     if let Some(growing) = app.mouth.growing_named(&name) {
         return as_it_grows(growing);
     }

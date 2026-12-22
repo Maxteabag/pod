@@ -273,10 +273,8 @@ mod render_spec_export;
 mod report_recovery;
 #[path = "host/roster_fields.rs"]
 mod roster_fields;
-#[path = "host/router_history.rs"]
-mod router_history;
-#[path = "host/router_phrases.rs"]
-mod router_phrases;
+#[path = "host/shift_left_delegator.rs"]
+mod shift_left_delegator;
 #[path = "host/send_while_busy.rs"]
 mod send_while_busy;
 #[path = "host/server_update.rs"]
@@ -31711,7 +31709,7 @@ else:print(json.dumps({"type":"item.completed","item":{"type":"agent_message","t
     assert_eq!(receipts(&place), first);
     // A crash can leave a durable running receipt. Restore that state for a distinct
     // request in the synthetic Host database and verify only its primary is called.
-    let request = clarp_kernel::router::flow::request_id(None, "u-interrupted-claim");
+    let request = clarp_kernel::router::request_id(None, "u-interrupted-claim");
     let id = clarp_kernel::janitors::demand::request_run_id("message-delegator", &request).unwrap();
     let mut claimed = first[0].clone();
     claimed["request_id"] = json!(format!("{id}:initial"));
@@ -32130,7 +32128,7 @@ else:print(answer)
         !is_running(alternate),
         "slow fallback {alternate} survived the Host crash"
     );
-    let crash_request = clarp_kernel::router::flow::request_id(None, "u-claim-at-crash");
+    let crash_request = clarp_kernel::router::request_id(None, "u-claim-at-crash");
     let crash_run =
         clarp_kernel::janitors::demand::request_run_id("message-delegator", &crash_request)
             .unwrap();
