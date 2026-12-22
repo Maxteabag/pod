@@ -3,7 +3,7 @@
 use super::*;
 use crate::{AppWindow, OrgBridge, OrgGovBridge};
 use clarp_core::{org_client::OrgMcpServer, tr};
-use i_slint_core::items::Flickable;
+use i_slint_core::items::{Clip, Flickable};
 
 fn scroll(distance: f32) {
     let (width, height, _) = headless::size_from_env();
@@ -40,6 +40,11 @@ fn expect(w: &AppWindow, id: &str, title: &str, policy: &str, scope: &str) {
 }
 
 fn action(w: &AppWindow, scene: &str, label: &str) {
+    let enabled = scene != "remote";
+    check(w.global::<OrgGovBridge>().get_mcp_enabled() == enabled,
+        &format!("{scene} draft has expected enabled state"));
+    let state = if enabled { tr!("Enabled") } else { tr!("Disabled") };
+    labels::chip(w, "org-server-enabled", &state);
     let bounds = labelled(label);
     println!("server action {scene} {label:?} {bounds:?} in window {}", in_window(w, bounds));
     // The scroll area can clip a button even when it fits the outer window.
@@ -49,6 +54,27 @@ fn action(w: &AppWindow, scene: &str, label: &str) {
         .map(|item| row_overlap_checks::rect(&item));
     check(in_window(w, bounds) && bounds.zip(viewport).is_some_and(|(r, v)| within(&r, &v)),
         &format!("{scene} action inside server viewport {viewport:?}"));
+}
+
+// A field can contain the full value but paint only the first few words.
+// With follow-caret, the input is at least as wide as its preferred text.
+fn check_server_field(w: &AppWindow, key: &str) {
+    let Some(input) = crate::org_view::check::item(w, &format!("org-server-{key}")) else {
+        return check(false, &format!("missing server {key} field"));
+    };
+    let field = row_overlap_checks::rect(&input);
+    let clip = chrome_layout_checks::ancestors(input.clone())
+        .find(|it| it.downcast::<Clip>().is_some_and(|c| c.as_pin_ref().clip()))
+        .map(|it| row_overlap_checks::rect(&it));
+    let viewport = chrome_layout_checks::ancestors(input)
+        .find(|it| it.downcast::<Flickable>().is_some())
+        .map(|it| row_overlap_checks::rect(&it));
+    println!("server {key} {field:?} clip {clip:?} viewport {viewport:?}");
+    check(in_window(w, Some(field))
+        // The optical baseline shift affects y, but clipping here is horizontal.
+        && clip.is_some_and(|r| field.0 >= r.0 - 1. && field.0 + field.2 <= r.0 + r.2 + 1.)
+        && viewport.is_some_and(|r| within(&field, &r)),
+        &format!("server {key} visible without panning"));
 }
 
 fn policy_match(w: &AppWindow, mode: &str) {
@@ -177,5 +203,18 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         ] {
             labels::chip(w, &format!("org-server-{id}"), &label);
         }
+        w.global::<OrgGovBridge>().invoke_edit_gov_mcp("access-guide".into());
+        scroll(130.);
+    }));
+    stages.push(feeds::capture(out, "servers-14-name", ready, |w| {
+        let b = w.global::<OrgGovBridge>();
+        check(b.get_mcp_id() == "access-guide"
+            && b.get_mcp_name() == "Step-free station access and transfer guide"
+            && b.get_mcp_scope() == "group:travel-planning",
+            "reopened server retains its name, ID and scope");
+        for key in ["name", "id", "scope"] {
+            check_server_field(w, key);
+        }
+        b.invoke_clear_mcp_form();
     }));
 }
