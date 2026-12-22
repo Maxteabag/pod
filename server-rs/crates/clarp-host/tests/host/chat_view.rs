@@ -449,6 +449,16 @@ if "--output-schema" in sys.argv:
             "user_ack": None,
             "kind": "blocker",
         }
+    elif "pivot-1" in msg_id:
+        action = {
+            "action": "steer_or_pivot",
+            "text": None,
+            "reason": None,
+            "mode": "hard_cancel_and_restart",
+            "updated_brief": "Build SQLite cache instead.",
+            "user_ack": "Stopped the Redis work and switching to SQLite.",
+            "kind": None,
+        }
     else:
         action = {
             "action": "reply_now",
@@ -870,4 +880,121 @@ fn casual_busy_progress_heartbeat_emits_interim_milestone_update() {
 
     std::fs::write(place.root.join("finish"), []).unwrap();
     wait_for("worker finishes cleanly", || host.state(&session) == "done");
+}
+
+#[test]
+fn casual_view_primes_reminder_once_per_session() {
+    let place = Place::new("casual-view-prime-once");
+    let claude = place.root.join("claude");
+    program(&claude, CLAUDE);
+    std::fs::write(place.root.join("finish"), []).unwrap();
+    let world = [("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap())];
+    let host = place.start_in("", &[], &world);
+    let made = host.post("/agents", json!({"name": "Shop", "backend": "claude"}));
+    let session = made["session"].as_str().unwrap().to_string();
+    assert_eq!(
+        host.post(
+            "/agent-chat-view",
+            json!({"session": session, "chat_view": "casual"})
+        )["ok"],
+        true
+    );
+
+    host.send(&session, "First rapid message.", "prime-1");
+    wait_for("first casual turn completes", || {
+        host.state(&session) == "done"
+    });
+    host.send(&session, "Second rapid message.", "prime-2");
+    wait_for("second casual turn completes", || {
+        std::fs::read_to_string(place.root.join("prompts.jsonl"))
+            .is_ok_and(|raw| raw.lines().count() >= 2)
+            && host.state(&session) == "done"
+    });
+
+    let prompts = std::fs::read_to_string(place.root.join("prompts.jsonl")).unwrap();
+    let lines: Vec<String> = prompts
+        .lines()
+        .map(|line| serde_json::from_str::<String>(line).unwrap())
+        .collect();
+    assert!(
+        lines[0].contains("Casual conversation mode:"),
+        "turn 1 must include Casual reminder: {}",
+        lines[0]
+    );
+    assert!(
+        !lines[1].contains("Casual conversation mode:"),
+        "turn 2 in the same primed Casual session must omit repeated reminder: {}",
+        lines[1]
+    );
+}
+
+#[test]
+fn casual_hard_cancel_attaches_closure_to_orphaned_original_trace() {
+    let place = Place::new("casual-pivot-trace");
+    let codex = place.root.join("codex");
+    program(&codex, CASUAL_CODEX);
+    let host = place.start_in("", &[], &[("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())]);
+    let made = host.post("/agents", json!({"name": "Shop", "backend": "codex"}));
+    let session = made["session"].as_str().unwrap().to_string();
+    assert_eq!(
+        host.post(
+            "/agent-chat-view",
+            json!({"session": session, "chat_view": "casual"})
+        )["ok"],
+        true
+    );
+
+    let orig = host.send(&session, "HOLD-MIGRATION build Redis cache", "redis-1");
+    let orig_trace = orig["trace_id"].as_str().unwrap().to_string();
+    wait_for("original worker started", || {
+        place.root.join("worker.started").exists()
+            && matches!(host.state(&session).as_str(), "thinking" | "tool")
+    });
+
+    let pivot = host.send(&session, "Switch to SQLite instead", "pivot-1");
+    let pivot_trace = pivot["trace_id"].as_str().unwrap().to_string();
+    assert_ne!(orig_trace, pivot_trace);
+
+    wait_for("pivot closure and replacement reply complete", || {
+        host.state(&session) == "done"
+            && host
+                .get(&format!("/log?session={session}&view=casual&limit=20"))["turns"]
+                .as_array()
+                .is_some_and(|rows| {
+                    rows.iter()
+                        .any(|r| r["id"] == "director-u-pivot-1" && r["role"] == "assistant")
+                        && rows.iter().any(|r| {
+                            r["role"] == "assistant"
+                                && r["trace_id"] == pivot_trace
+                                && r["text"] == "Migration complete."
+                        })
+                })
+    });
+
+    let rows = host.get(&format!("/log?session={session}&view=casual&limit=20"))["turns"]
+        .as_array()
+        .cloned()
+        .unwrap();
+    let closure = rows
+        .iter()
+        .find(|r| r["id"] == "director-u-pivot-1")
+        .unwrap();
+    assert_eq!(
+        closure["trace_id"], orig_trace,
+        "when canceled original trace had no visible reply, closure must attach to it: {rows:?}"
+    );
+    assert_eq!(
+        closure["text"],
+        "Stopped the Redis work and switching to SQLite."
+    );
+    // Exactly one closure bubble (no duplicate ack bubbles).
+    let ack_count = rows
+        .iter()
+        .filter(|r| {
+            r["text"]
+                .as_str()
+                .is_some_and(|t| t.contains("Stopped the Redis work"))
+        })
+        .count();
+    assert_eq!(ack_count, 1, "must not duplicate ack bubbles: {rows:?}");
 }

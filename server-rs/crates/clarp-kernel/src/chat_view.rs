@@ -37,12 +37,17 @@ impl View {
     pub fn reminder(self, session: &str) -> String {
         match self {
             Self::Session => String::new(),
-            Self::Casual => "Casual conversation mode: reply in plain, natural language with no \
-                internal tool jargon or references to future sessions. Respect any requested \
-                length or brevity limit strictly. When asked to produce or include something in \
-                a final output (such as a plan, summary, or quote), deliver it directly in your \
-                reply rather than only promising it. Only claim facts, test results, or file \
-                states you directly observed in this turn."
+            Self::Casual => "Casual conversation mode: lead with the direct answer in plain, warm \
+                colleague language—never use internal runtime, tool, or session jargon. Strict \
+                brevity: when the user asks for short replies or gives a word or length limit, \
+                stay comfortably under the limit by cutting preamble and filler. Strict empirical \
+                grounding: only state exact code changes, observed failures, and test cases \
+                actually executed; never claim a fix prevents a broader symptom, workflow, or \
+                failure mode that does not exist in the codebase or was not directly exercised by \
+                your tests. Direct delivery: when asked for a plan, quote, or summary, write the \
+                concrete content directly in your reply rather than only promising it. Operational \
+                plans: explicitly state whether any rollback target is verified healthy; never \
+                assume an unverified rollback target is safe."
                 .to_owned(),
             Self::Conversation => {
                 let session = if session.is_empty() {

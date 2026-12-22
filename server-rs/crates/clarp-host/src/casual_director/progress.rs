@@ -3,7 +3,9 @@
 //! Pure timer + activity Physics (zero English heuristics): when a busy turn runs longer than the
 //! quiet interval since the last user-visible message, enqueues a read-only `progress_check` for
 //! the `ConversationDirector`. A `hold_silent` decision does not reset the user-visible clock, so
-//! long-running turns reliably surface an interim milestone well before 90 seconds.
+//! long-running turns reliably surface an interim milestone well before 90 seconds. Before
+//! emitting any composed progress update, live worker and running-tool liveness are re-checked so
+//! stale "still running" messages are dropped whenever the turn or a running child exits in flight.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -13,9 +15,10 @@ use crate::edge::App;
 use crate::fleet::Member;
 
 use super::actions::{DirectorAction, parse_director_action};
+use super::snapshot::format_live_tool;
 use super::{
-    DIRECTOR_TIMEOUT, Desk, DirectorEvent, Trace, build_reading, collect_snapshot, emit_trace_raw,
-    is_casual, urgent_kind_name,
+    DIRECTOR_TIMEOUT, Desk, DirectorEvent, SYSTEM_PROMPT, Trace, build_reading, collect_snapshot,
+    emit_trace_raw, is_casual, run_director_read, urgent_kind_name,
 };
 
 const DEFAULT_PROGRESS_INTERVAL_MS: u64 = 20_000;
@@ -76,6 +79,16 @@ impl Desk {
         }
     }
 
+    fn has_visible_since(&self, agent_id: &str, turn_id: u64, since: Instant) -> bool {
+        let watched = self
+            .watched_turns
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        watched
+            .get(agent_id)
+            .is_some_and(|state| state.turn_id == turn_id && state.last_visible > since)
+    }
+
     /// Starts a pure deterministic progress-heartbeat timer for a busy `View::Casual` turn.
     /// Idempotent per `(agent_id, turn_id)`: at most one watcher runs for a given live turn.
     pub(crate) fn watch_turn(&self, app: App, member: Arc<Member>, turn_id: u64) {
@@ -100,6 +113,21 @@ impl Desk {
                     last_check: started_at,
                 },
             );
+        }
+        // Pre-warm the strictly read-only Codex app-server and an idle read-only thread in the
+        // background so the first busy direct question pays zero cold CLI boot overhead.
+        if clarp_backend::canonical_id(&member.record.backend) == "codex" {
+            let warm_app = app.clone();
+            let warm_agent = agent_id.clone();
+            let warm_model = (!member.record.model.trim().is_empty())
+                .then(|| member.record.model.clone());
+            tokio::spawn(async move {
+                warm_app
+                    .casual_director
+                    .codex_warm
+                    .prewarm(&warm_app, &warm_agent, warm_model.as_deref(), SYSTEM_PROMPT)
+                    .await;
+            });
         }
         let interval = progress_heartbeat_interval();
         let recheck_cooldown = (interval / 2).max(Duration::from_millis(50));
@@ -173,17 +201,20 @@ impl Desk {
                 )
                 .await;
             }
-            let mut watched = app
-                .casual_director
-                .watched_turns
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if watched
-                .get(&agent_id)
-                .is_some_and(|state| state.turn_id == turn_id)
             {
-                watched.remove(&agent_id);
+                let mut watched = app
+                    .casual_director
+                    .watched_turns
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if watched
+                    .get(&agent_id)
+                    .is_some_and(|state| state.turn_id == turn_id)
+                {
+                    watched.remove(&agent_id);
+                }
             }
+            app.casual_director.codex_warm.evict_agent(&agent_id).await;
         });
     }
 }
@@ -197,6 +228,36 @@ fn progress_heartbeat_interval() -> Duration {
             || Duration::from_millis(DEFAULT_PROGRESS_INTERVAL_MS),
             Duration::from_millis,
         )
+}
+
+/// Returns `Some(reason)` if a progress update composed from `before_running_tool_ids` is now stale
+/// because the turn ended, is lingering, any previously-running tool exited, or a newer visible
+/// message already landed.
+pub(super) fn stale_progress_reason(
+    status: &clarp_actor::Status,
+    turn_id: u64,
+    before_running_tool_ids: &[String],
+    newer_visible: bool,
+) -> Option<&'static str> {
+    if status
+        .lingering_turn
+        .is_some_and(|lingering| lingering.0 == turn_id)
+    {
+        return Some("turn_lingering");
+    }
+    let Some(after_live) = status.live.as_ref().filter(|l| l.turn.0 == turn_id) else {
+        return Some("turn_ended");
+    };
+    if before_running_tool_ids
+        .iter()
+        .any(|id| !after_live.tools.iter().any(|tool| &tool.id == id))
+    {
+        return Some("running_tool_exited");
+    }
+    if newer_visible {
+        return Some("newer_visible_message");
+    }
+    None
 }
 
 pub(super) async fn process_progress_check(
@@ -217,6 +278,8 @@ pub(super) async fn process_progress_check(
         return;
     };
     let live_message_id = live.message_id.clone();
+    let before_running_tool_ids: Vec<String> = live.tools.iter().map(|t| t.id.clone()).collect();
+    let running_tools: Vec<String> = live.tools.iter().map(format_live_tool).collect();
     let worker_steerable = member
         .agent
         .queue()
@@ -229,6 +292,7 @@ pub(super) async fn process_progress_check(
         &live_message_id,
         worker_steerable,
         tool_count,
+        running_tools,
         false,
     )
     .await;
@@ -238,24 +302,43 @@ pub(super) async fn process_progress_check(
         tool_count,
     };
     let reading = build_reading(&snapshot, &event);
-    let decided = crate::once::read_on(&app, &member.record.backend, &reading, DIRECTOR_TIMEOUT)
+    let decided = run_director_read(&app, &member, &reading, DIRECTOR_TIMEOUT)
         .await
-        .map_err(|why| why.words())
         .and_then(|raw| parse_director_action(&raw));
     let elapsed_ms = started.elapsed().as_millis() as u64;
-    // Re-check that the turn is still live before emitting an interim progress update.
-    if !member
-        .agent
-        .view()
-        .status
-        .live
-        .as_ref()
-        .is_some_and(|l| l.turn.0 == turn_id)
-    {
-        return;
-    }
     let synthetic_client_id = format!("progress-{turn_id}-{seq}");
     let reply_id = format!("director-progress-{turn_id}-{seq}");
+
+    // Re-check live turn, lingering state, and running-tool liveness right before emitting so we
+    // NEVER emit a stale "still running" update after a child process or turn has exited.
+    let after_view = member.agent.view();
+    let newer_visible = app
+        .casual_director
+        .has_visible_since(&member.record.agent_id, turn_id, started);
+    if let Some(reason) = stale_progress_reason(
+        &after_view.status,
+        turn_id,
+        &before_running_tool_ids,
+        newer_visible,
+    ) {
+        emit_trace_raw(
+            &app,
+            &member,
+            &synthetic_client_id,
+            trace_id.as_deref().unwrap_or(""),
+            Trace {
+                turn_id: Some(turn_id),
+                worker_steerable,
+                decision: "progress_dropped_stale",
+                mode: None,
+                degraded_from: None,
+                detail: Some(reason),
+                elapsed_ms,
+            },
+        );
+        return;
+    }
+
     match decided {
         Ok(DirectorAction::SurfaceUrgent { text, kind }) => {
             app.casual_director.note_visible(&member.record.agent_id);
@@ -347,5 +430,112 @@ pub(super) async fn process_progress_check(
                 },
             );
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+    use clarp_actor::{LiveStatus, LiveTool, Status};
+    use clarp_kernel::turn::{Activity, Origin, TurnId};
+
+    fn status_with_tools(turn: u64, tool_ids: &[&str]) -> Status {
+        Status {
+            moved: None,
+            live: Some(LiveStatus {
+                turn: TurnId(turn),
+                message_id: "u-1".into(),
+                client_id: "1".into(),
+                trace_id: Some("t-1".into()),
+                origin: Origin::User,
+                from_queue: false,
+                starting: false,
+                activity: Activity::Tool {
+                    name: "Bash".into(),
+                },
+                started_at_ms: 0,
+                moved_at_ms: 0,
+                tool_count: tool_ids.len() as u32,
+                tools: tool_ids
+                    .iter()
+                    .map(|id| LiveTool {
+                        id: (*id).to_owned(),
+                        name: "Bash".into(),
+                        category: "command",
+                        label: "Bash".into(),
+                        action: "run".into(),
+                        summary: "python3 replay.py".into(),
+                        file_path: String::new(),
+                        started_at_ms: 0,
+                    })
+                    .collect(),
+                stopping: false,
+                parked: None,
+                handoff_retry: None,
+                held_for_an_account: false,
+                waits_for_its_model: None,
+                failed_attempts: 0,
+                waits_for_the_network: false,
+                network_retry_at_ms: None,
+            }),
+            lingering_turn: None,
+            last: None,
+            interrupted_since_ms: None,
+            waiting: Vec::new(),
+            queue_depth: 0,
+            listed_queue_depth: 0,
+            paused: false,
+            queue_revision: 0,
+            stop_generation: 0,
+            head_revision: 1,
+            backend_session: None,
+            label: String::new(),
+            label_at_ms: None,
+            resting: None,
+            context_tokens: None,
+            last_compaction: None,
+            completed_at_ms: None,
+            answered_by: None,
+            arrived: false,
+            note: None,
+        }
+    }
+
+    #[test]
+    fn stale_progress_drops_when_running_tool_exits_or_turn_ends() {
+        let before = vec!["cmd_1".to_owned()];
+        // Still running: not stale.
+        let running = status_with_tools(7, &["cmd_1"]);
+        assert_eq!(stale_progress_reason(&running, 7, &before, false), None);
+
+        // Child tool exited while turn is still live: MUST drop as stale!
+        let exited_tool = status_with_tools(7, &[]);
+        assert_eq!(
+            stale_progress_reason(&exited_tool, 7, &before, false),
+            Some("running_tool_exited")
+        );
+
+        // Turn lingering after exit: MUST drop as stale!
+        let mut lingering = status_with_tools(7, &["cmd_1"]);
+        lingering.lingering_turn = Some(TurnId(7));
+        assert_eq!(
+            stale_progress_reason(&lingering, 7, &before, false),
+            Some("turn_lingering")
+        );
+
+        // Turn ended: MUST drop as stale!
+        let mut ended = status_with_tools(7, &[]);
+        ended.live = None;
+        assert_eq!(
+            stale_progress_reason(&ended, 7, &before, false),
+            Some("turn_ended")
+        );
+
+        // Newer visible message arrived in flight: MUST drop as stale!
+        assert_eq!(
+            stale_progress_reason(&running, 7, &before, true),
+            Some("newer_visible_message")
+        );
     }
 }

@@ -47,7 +47,7 @@ pub const CODEX_HOME: &str = "CODEX_HOME";
 /// message waited as long. Nothing else of what the tool does changes.
 const QUIET_EXIT: &str = "analytics.enabled=false";
 /// What Codex is started without when it is only to read ([`Backend::reads`]).
-const NOTHING_TO_ACT_WITH: [&str; 18] = [
+pub const NOTHING_TO_ACT_WITH: [&str; 18] = [
     "shell_tool",
     "unified_exec",
     "apps",
@@ -69,7 +69,7 @@ const NOTHING_TO_ACT_WITH: [&str; 18] = [
 ];
 /// What of the Host's environment Codex is left with then: where it is, who it runs as,
 /// where its login lies, and how it reaches its provider.
-const KEPT_APART: [&str; 22] = [
+pub const KEPT_APART: [&str; 22] = [
     "PATH",
     "HOME",
     "USER",
