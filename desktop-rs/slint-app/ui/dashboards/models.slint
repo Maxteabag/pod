@@ -105,6 +105,17 @@ export struct DashBlockView {
     actions: [DashActionButton],
     table-headers: [string],
     table-rows: [DashTableRow],
+    image: image,
+    has-image: bool,
+    media-src: string,
+    media-poster: string,
+    media-alt: string,
+    media-caption: string,
+    media-aspect: float,
+    media-height: float,
+    media-duration-label: string,
+    media-duration-ms: int,
+    action-index: int,
 }
 
 export struct DashColumn {
@@ -152,7 +163,9 @@ export global NativeBridge {
     callback share();
     in property <string> recipient;
     in property <string> prompt;
+    in property <string> active-media-key;
     callback answer-send(bool);
+    callback toggle-media(string, string, string, string, int);
 }
 
 export global DashboardsBridge {

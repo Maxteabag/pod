@@ -158,10 +158,42 @@ fn an_asset_never_leaves_its_folder() {
     std::fs::write(root.join("secret"), b"s").unwrap();
     let file = store::asset(&root, "d", "/img/a.png").unwrap();
     assert_eq!(crate::discover::content_type_for(&file), "image/png");
+    std::fs::create_dir_all(root.join("d/assets")).unwrap();
+    std::fs::write(root.join("d/assets/clip.mp4"), b"mp4").unwrap();
+    let nested = store::asset(&root, "d", "clip.mp4").unwrap();
+    assert_eq!(crate::discover::content_type_for(&nested), "video/mp4");
+    let direct = store::asset(&root, "d", "assets/clip.mp4").unwrap();
+    assert_eq!(nested, direct);
     assert_eq!(store::asset(&root, "d", "../secret").unwrap_err().kind(), ErrorKind::BadRequest);
     assert_eq!(store::asset(&root, "d", "").unwrap_err().kind(), ErrorKind::BadRequest);
     assert_eq!(store::asset(&root, "d", "img").unwrap_err().kind(), ErrorKind::Forbidden);
     assert_eq!(store::asset(&root, "d", "no.png").unwrap_err().kind(), ErrorKind::NotFound);
     assert_eq!(store::asset(&root, "none", "a").unwrap_err().kind(), ErrorKind::NotFound);
     std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn multimodal_asset_content_types_are_mapped() {
+    use std::path::Path;
+    let cases = [
+        ("a.png", "image/png"),
+        ("a.jpg", "image/jpeg"),
+        ("a.jpeg", "image/jpeg"),
+        ("a.webp", "image/webp"),
+        ("a.gif", "image/gif"),
+        ("a.svg", "image/svg+xml"),
+        ("a.mp3", "audio/mpeg"),
+        ("a.m4a", "audio/mp4"),
+        ("a.wav", "audio/wav"),
+        ("a.ogg", "audio/ogg"),
+        ("a.aac", "audio/aac"),
+        ("a.opus", "audio/opus"),
+        ("a.mp4", "video/mp4"),
+        ("a.mov", "video/quicktime"),
+        ("a.webm", "video/webm"),
+    ];
+    for (name, expected) in cases {
+        assert_eq!(crate::discover::content_type_for(Path::new(name)), expected, "{name}");
+    }
+    assert_eq!(crate::MAX_ASSET_BYTES, 50 * 1024 * 1024);
 }

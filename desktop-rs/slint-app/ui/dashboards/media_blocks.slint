@@ -1,0 +1,211 @@
+import { Glass } from "../glass.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Design } from "../design.slint";
+import { Palette, Look, ChromeText } from "../theme.slint";
+import { MediaPlayer, PlaybackBridge } from "../playback.slint";
+import { DashBlockView, NativeBridge, DashboardsBridge } from "models.slint";
+import { DashToneBadge } from "cards.slint";
+import { NativeButton } from "controls.slint";
+
+// i18n-screen: dashboards
+
+export component ImageBlock inherits Rectangle {
+    in property <DashBlockView> block;
+    in property <length> lane-width;
+    in property <bool> artifact;
+    property <bool> busy: root.artifact ? NativeBridge.busy : DashboardsBridge.action-running;
+    property <bool> clickable: root.block.action-index >= 0 && !root.busy;
+    property <length> media-h:
+        root.block.media-height > 0
+            ? Math.clamp(root.block.media-height * Grid.pixel, Grid.u32, Grid.u245)
+        : root.block.media-aspect > 0 && root.lane-width > Grid.u32
+            ? Math.clamp((root.lane-width - Space.room * 2) / root.block.media-aspect, Grid.u48, Grid.u245)
+        : Grid.u145;
+
+    background: Glass.card;
+    border-width: Design.stroke;
+    border-color: img-touch.has-hover && root.clickable ? Palette.accent : Palette.rule;
+    border-radius: Look.r-card;
+    clip: true;
+
+    img-touch := TouchArea {
+        enabled: root.clickable;
+        mouse-cursor: root.clickable ? pointer : default;
+        clicked => {
+            if (root.artifact) { NativeBridge.run-action(root.block.action-index); }
+            else { DashboardsBridge.run-action(root.block.action-index); }
+        }
+    }
+
+    VerticalLayout {
+        padding: Space.small;
+        spacing: Space.small;
+        Rectangle {
+            height: root.media-h;
+            border-radius: Look.r-control;
+            background: Glass.inset;
+            clip: true;
+            if root.block.has-image: Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.block.image;
+                image-fit: contain;
+                accessible-role: image;
+                accessible-label: root.block.media-alt != "" ? root.block.media-alt : root.block.media-caption;
+            }
+            if !root.block.has-image: Text {
+                // i18n: Native UI image block placeholder while the image is loading.
+                text: root.block.media-alt != "" ? root.block.media-alt : @tr("Loading image…");
+                color: Palette.muted;
+                font-size: ChromeText.detail;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+        if root.block.media-caption != "": Text {
+            text: root.block.media-caption;
+            color: Palette.muted;
+            font-size: ChromeText.small;
+            wrap: word-wrap;
+        }
+    }
+}
+
+export component AudioBlock inherits Rectangle {
+    in property <DashBlockView> block;
+    property <bool> is-active: NativeBridge.active-media-key == root.block.key && PlaybackBridge.kind == "audio";
+    property <bool> is-playing: root.is-active && (PlaybackBridge.playing || PlaybackBridge.preparing);
+
+    background: Glass.card;
+    border-width: Design.stroke;
+    border-color: root.is-active ? Palette.accent : Palette.rule;
+    border-radius: Look.r-card;
+
+    HorizontalLayout {
+        padding: Space.room;
+        spacing: Space.room;
+        cross-axis-alignment: center;
+        NativeButton {
+            // i18n: Native UI audio block Play/Stop toggle button.
+            text: root.is-playing ? @tr("Stop") : @tr("Play");
+            primary: !root.is-playing;
+            clicked => {
+                NativeBridge.toggle-media(
+                    "audio",
+                    root.block.key,
+                    root.block.media-src,
+                    root.block.title,
+                    root.block.media-duration-ms
+                );
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            spacing: Space.pin;
+            Text {
+                // i18n: Native UI audio block default title when omitted.
+                text: root.block.title == "" ? @tr("Audio") : root.block.title;
+                color: Palette.text;
+                font-size: ChromeText.label;
+                font-weight: Design.weight;
+                overflow: elide;
+            }
+            if root.block.subtitle != "": Text {
+                text: root.block.subtitle;
+                color: Palette.muted;
+                font-size: ChromeText.small;
+                overflow: elide;
+            }
+        }
+        if root.is-playing: DashToneBadge {
+            // i18n: Native UI audio block badge shown while audio is playing.
+            label: @tr("Playing");
+            tone: "accent";
+        }
+        if !root.is-playing && root.block.media-duration-label != "": Text {
+            text: root.block.media-duration-label;
+            color: Palette.muted;
+            font-family: Palette.code-family;
+            font-size: ChromeText.detail;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component VideoBlock inherits Rectangle {
+    in property <DashBlockView> block;
+    in property <length> lane-width;
+    property <bool> is-active: NativeBridge.active-media-key == root.block.key && PlaybackBridge.kind == "video";
+    property <length> preview-h:
+        root.block.media-aspect > 0 && root.lane-width > Grid.u32
+            ? Math.clamp((root.lane-width - Space.room * 2) / root.block.media-aspect, Grid.u80, Grid.u245)
+        : Grid.u145;
+
+    background: Glass.card;
+    border-width: Design.stroke;
+    border-color: root.is-active ? Palette.accent : Palette.rule;
+    border-radius: Look.r-card;
+    clip: true;
+
+    VerticalLayout {
+        padding: Space.small;
+        spacing: Space.small;
+        if root.is-active: MediaPlayer {
+            height: Math.max(root.preview-h, Grid.u145);
+        }
+        if !root.is-active: Rectangle {
+            height: root.preview-h;
+            border-radius: Look.r-control;
+            background: Glass.inset;
+            clip: true;
+            if root.block.has-image: Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.block.image;
+                image-fit: cover;
+                accessible-role: image;
+                accessible-label: root.block.title;
+            }
+            HorizontalLayout {
+                alignment: center;
+                VerticalLayout {
+                    alignment: center;
+                    NativeButton {
+                        // i18n: Native UI video block button to start playback.
+                        text: @tr("Play Video");
+                        primary: true;
+                        clicked => {
+                            NativeBridge.toggle-media(
+                                "video",
+                                root.block.key,
+                                root.block.media-src,
+                                root.block.title,
+                                0
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        if root.block.title != "" || root.block.media-caption != "": VerticalLayout {
+            padding-left: Space.tight;
+            padding-right: Space.tight;
+            spacing: Space.pin;
+            if root.block.title != "": Text {
+                text: root.block.title;
+                color: Palette.text;
+                font-size: ChromeText.label;
+                font-weight: Design.weight;
+                wrap: word-wrap;
+            }
+            if root.block.media-caption != "": Text {
+                text: root.block.media-caption;
+                color: Palette.muted;
+                font-size: ChromeText.small;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

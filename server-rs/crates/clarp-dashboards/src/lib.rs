@@ -34,8 +34,8 @@ pub const COMMAND_TIMEOUT_SECS: u64 = 15;
 pub const MAX_OUTPUT_BYTES: usize = 2 * 1024 * 1024;
 /// How much of a command's stderr is kept.
 pub const MAX_STDERR_BYTES: usize = 64 * 1024;
-/// The largest asset served from a directory dashboard.
-pub const MAX_ASSET_BYTES: usize = 10 * 1024 * 1024;
+/// The largest asset served from a directory dashboard (50 MB for audio/video/images).
+pub const MAX_ASSET_BYTES: usize = 50 * 1024 * 1024;
 
 /// The refusal of a dashboard id that is not one.
 pub const INVALID_ID: &str =

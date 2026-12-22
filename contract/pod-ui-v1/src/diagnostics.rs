@@ -451,6 +451,7 @@ fn check_blocks_diag<'a>(
                 "type", "title", "subtitle", "body", "text", "badge", "badge_tone", "style",
                 "tone", "icon", "placeholder", "eyebrow", "unit", "language", "code", "label",
                 "button_label", "submit_label", "action_id", "payload_key", "selected",
+                "src", "url", "alt", "caption", "poster",
             ],
         );
         let kind = obj.get("type").and_then(Value::as_str).unwrap_or("card");
@@ -730,13 +731,147 @@ fn check_blocks_diag<'a>(
                 }
                 check_items_diag(kind, obj, &bp, template, drill_depth, out);
             }
+            "image" => {
+                if obj.contains_key("src") && obj.contains_key("url") {
+                    push(out, &bp, "CONFLICTING_FIELDS", "`image` cannot define both `src` and `url`", "Keep only `src`.");
+                } else {
+                    let src_val = obj.get("src").or_else(|| obj.get("url"));
+                    match src_val {
+                        Some(v) if is_placeholder(v, template) => {}
+                        Some(v) if v.as_str().is_some_and(super::layout::is_safe_media_src) => {}
+                        Some(_) => push(
+                            out,
+                            format!("{bp}.src"),
+                            "INVALID_MEDIA_SRC",
+                            "`image.src` must be a safe `assets/...` path, `/dashboards/{id}/assets/...` path, or `https://` URL",
+                            "Use a relative `assets/...` path or `https://...` URL (never `javascript:`, `file:`, or `..`).",
+                        ),
+                        None => push(
+                            out,
+                            format!("{bp}.src"),
+                            "MISSING_REQUIRED_FIELD",
+                            "`image` requires a non-empty `src` (or `url`) string",
+                            "Add `\"src\": \"assets/cover.png\"` or `\"src\": \"https://...\"`.",
+                        ),
+                    }
+                }
+                for num_key in ["aspect_ratio", "height"] {
+                    if let Some(v) = obj.get(num_key)
+                        && !v.is_null()
+                        && !is_placeholder(v, template)
+                        && !v.as_f64().is_some_and(|n| n.is_finite() && n > 0.0)
+                    {
+                        push(
+                            out,
+                            format!("{bp}.{num_key}"),
+                            "EXPECTED_POSITIVE_NUMBER",
+                            format!("`image.{num_key}` must be a positive number"),
+                            format!("Set `{num_key}` to a positive number or omit it."),
+                        );
+                    }
+                }
+                if let Some(act) = obj.get("action") {
+                    check_action_diag(out, act, &format!("{bp}.action"), template, false, drill_depth);
+                }
+            }
+            "audio" => {
+                if obj.contains_key("src") && obj.contains_key("url") {
+                    push(out, &bp, "CONFLICTING_FIELDS", "`audio` cannot define both `src` and `url`", "Keep only `src`.");
+                } else {
+                    let src_val = obj.get("src").or_else(|| obj.get("url"));
+                    match src_val {
+                        Some(v) if is_placeholder(v, template) => {}
+                        Some(v) if v.as_str().is_some_and(super::layout::is_safe_media_src) => {}
+                        Some(_) => push(
+                            out,
+                            format!("{bp}.src"),
+                            "INVALID_MEDIA_SRC",
+                            "`audio.src` must be a safe `assets/...` path, `/dashboards/{id}/assets/...` path, or `https://` URL",
+                            "Use a relative `assets/...` path or `https://...` URL (never `javascript:`, `file:`, or `..`).",
+                        ),
+                        None => push(
+                            out,
+                            format!("{bp}.src"),
+                            "MISSING_REQUIRED_FIELD",
+                            "`audio` requires a non-empty `src` (or `url`) string",
+                            "Add `\"src\": \"assets/briefing.mp3\"` or `\"src\": \"https://...\"`.",
+                        ),
+                    }
+                }
+                if let Some(v) = obj.get("duration_sec")
+                    && !v.is_null()
+                    && !is_placeholder(v, template)
+                    && !v.as_f64().is_some_and(|n| n.is_finite() && n >= 0.0)
+                {
+                    push(
+                        out,
+                        format!("{bp}.duration_sec"),
+                        "EXPECTED_NON_NEGATIVE_NUMBER",
+                        "`audio.duration_sec` must be a non-negative number",
+                        "Set `duration_sec` to a number >= 0 (e.g. `125`) or omit it.",
+                    );
+                }
+            }
+            "video" => {
+                if obj.contains_key("src") && obj.contains_key("url") {
+                    push(out, &bp, "CONFLICTING_FIELDS", "`video` cannot define both `src` and `url`", "Keep only `src`.");
+                } else {
+                    let src_val = obj.get("src").or_else(|| obj.get("url"));
+                    match src_val {
+                        Some(v) if is_placeholder(v, template) => {}
+                        Some(v) if v.as_str().is_some_and(super::layout::is_safe_media_src) => {}
+                        Some(_) => push(
+                            out,
+                            format!("{bp}.src"),
+                            "INVALID_MEDIA_SRC",
+                            "`video.src` must be a safe `assets/...` path, `/dashboards/{id}/assets/...` path, or `https://` URL",
+                            "Use a relative `assets/...` path or `https://...` URL (never `javascript:`, `file:`, or `..`).",
+                        ),
+                        None => push(
+                            out,
+                            format!("{bp}.src"),
+                            "MISSING_REQUIRED_FIELD",
+                            "`video` requires a non-empty `src` (or `url`) string",
+                            "Add `\"src\": \"assets/clip.mp4\"` or `\"src\": \"https://...\"`.",
+                        ),
+                    }
+                }
+                if let Some(poster) = obj.get("poster")
+                    && !poster.is_null()
+                    && !is_placeholder(poster, template)
+                    && let Some(p) = poster.as_str()
+                    && !p.trim().is_empty()
+                    && !super::layout::is_safe_media_src(p)
+                {
+                    push(
+                        out,
+                        format!("{bp}.poster"),
+                        "INVALID_MEDIA_SRC",
+                        "`video.poster` must be a safe `assets/...` path, `/dashboards/{id}/assets/...` path, or `https://` URL",
+                        "Use a relative `assets/...` image path or `https://...` URL.",
+                    );
+                }
+                if let Some(v) = obj.get("aspect_ratio")
+                    && !v.is_null()
+                    && !is_placeholder(v, template)
+                    && !v.as_f64().is_some_and(|n| n.is_finite() && n > 0.0)
+                {
+                    push(
+                        out,
+                        format!("{bp}.aspect_ratio"),
+                        "EXPECTED_POSITIVE_NUMBER",
+                        "`video.aspect_ratio` must be a positive number",
+                        "Set `aspect_ratio` to a positive number (e.g. `1.777`) or omit it.",
+                    );
+                }
+            }
             "card" | "header" | "divider" | "filter_bar" => {}
             other => push(
                 out,
                 format!("{bp}.type"),
                 "UNKNOWN_BLOCK_TYPE",
                 format!("unknown native UI block type `{other}`"),
-                "Use a supported block: `hero`, `grid`, `disclosure`, `tabs`, `timeline`, `code`, `kv`, `input`, `metrics`, `progress`, `chart`, `list`, `pills`, `actions`, `table`, `card`, `divider`.",
+                "Use a supported block: `hero`, `grid`, `disclosure`, `tabs`, `timeline`, `code`, `kv`, `input`, `image`, `audio`, `video`, `metrics`, `progress`, `chart`, `list`, `pills`, `actions`, `table`, `card`, `divider`.",
             ),
         }
     }

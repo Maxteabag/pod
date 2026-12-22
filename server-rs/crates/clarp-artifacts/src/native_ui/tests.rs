@@ -418,3 +418,61 @@ fn pod_ui_v2_accepts_llm_alias_variants() {
     assert_eq!(def.spec["blocks"][0]["blocks"][1]["button_label"], "Execute");
     assert_eq!(def.spec["blocks"][0]["blocks"][0]["items"][0]["label"], "Host");
 }
+
+#[test]
+fn pod_ui_multimodal_validates_and_rejects_unsafe_sources() {
+    let valid = json!({
+        "schema": "pod_ui_v2",
+        "spec": {
+            "blocks": [
+                {
+                    "type": "image",
+                    "url": "assets/hero.png",
+                    "alt": "Cover",
+                    "caption": "Matchday banner",
+                    "aspect_ratio": 1.777,
+                    "height": 220,
+                    "action": {"type": "action", "id": "open_hero"}
+                },
+                {
+                    "type": "audio",
+                    "src": "/dashboards/fantasy-pulse/assets/briefing.mp3",
+                    "title": "Morning Briefing",
+                    "subtitle": "Matchday 14",
+                    "duration_sec": 125.5
+                },
+                {
+                    "type": "video",
+                    "src": "https://cdn.example.com/clip.mp4",
+                    "poster": "assets/poster.jpg",
+                    "title": "Highlights",
+                    "caption": "Top 3 moments",
+                    "aspect_ratio": 1.777
+                }
+            ]
+        }
+    });
+    let def = compile_check(&valid).unwrap();
+    // `url` alias normalized to `src`
+    assert_eq!(def.spec["blocks"][0]["src"], "assets/hero.png");
+    let inst = def.instance(serde_json::Map::new(), 1).unwrap();
+    assert!(pod_ui_v1::offers_action(&inst, "open_hero", &json!({})));
+
+    for bad_src in [
+        "javascript:alert(1)",
+        "file:///etc/passwd",
+        "assets/../secret.png",
+        "/dashboards/foo/assets/../../etc/passwd",
+        "http://insecure.example.com/a.png",
+    ] {
+        let bad = json!({
+            "schema": "pod_ui_v2",
+            "spec": {"blocks": [{"type": "image", "src": bad_src}]}
+        });
+        let diags = compile_check(&bad).unwrap_err();
+        assert!(
+            diags.iter().any(|d| d.code == "INVALID_MEDIA_SRC"),
+            "expected INVALID_MEDIA_SRC for {bad_src}, got {diags:?}"
+        );
+    }
+}

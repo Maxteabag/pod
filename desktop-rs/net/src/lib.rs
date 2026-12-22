@@ -23,3 +23,42 @@ pub use api::{Upload, ApiClient, ApiReply, MediaRange, MediaReadError, MEDIA_REA
 pub use sse::{HEALTHY_STREAM_UPTIME, SseClient, SseSignal, should_reset_backoff};
 
 pub const USER_AGENT: &str = "ClarpNativeDesktop/0.1";
+
+/// Fetches a public `https://` asset (without sending any Host credentials),
+/// capped at `max_bytes`. Rejects non-HTTPS URLs and URLs with embedded credentials.
+pub async fn fetch_public_https_bytes(raw_url: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
+    let parsed = url::Url::parse(raw_url.trim()).map_err(|e| format!("invalid URL: {e}"))?;
+    if parsed.scheme() != "https"
+        || !parsed.has_host()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return Err("only public https:// URLs are allowed".to_owned());
+    }
+    let client = reqwest::Client::builder()
+        .user_agent(USER_AGENT)
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|e| format!("http client: {e}"))?;
+    let mut resp = client
+        .get(parsed)
+        .send()
+        .await
+        .map_err(|e| format!("request failed: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {}", resp.status().as_u16()));
+    }
+    if let Some(len) = resp.content_length()
+        && len as usize > max_bytes
+    {
+        return Err("asset exceeds size limit".to_owned());
+    }
+    let mut buf = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(|e| format!("read error: {e}"))? {
+        if buf.len().saturating_add(chunk.len()) > max_bytes {
+            return Err("asset exceeds size limit".to_owned());
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    Ok(buf)
+}

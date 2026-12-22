@@ -306,6 +306,27 @@ pub enum NativeDashboardBlock {
         icon: String,
         tone: DashboardTone,
     },
+    Image {
+        src: String,
+        alt: String,
+        caption: String,
+        aspect_ratio: Option<f32>,
+        height: Option<f32>,
+        action: Option<NativeDashboardAction>,
+    },
+    Audio {
+        src: String,
+        title: String,
+        subtitle: String,
+        duration_sec: Option<f64>,
+    },
+    Video {
+        src: String,
+        poster: String,
+        title: String,
+        caption: String,
+        aspect_ratio: Option<f32>,
+    },
     Divider,
 }
 
@@ -326,6 +347,17 @@ pub struct NativeDashboardSpec {
 impl NativeDashboardSpec {
     pub fn is_empty(&self) -> bool {
         self.header.is_none() && self.sections.iter().all(|s| s.blocks.is_empty())
+    }
+
+    /// Resolves dashboard-relative `assets/...` paths in `image`, `audio`, and
+    /// `video` blocks against `/dashboards/{dashboard_id}/assets/...`.
+    pub fn resolve_dashboard_assets(&mut self, dashboard_id: &str) {
+        if dashboard_id.trim().is_empty() {
+            return;
+        }
+        for section in &mut self.sections {
+            media::resolve_blocks_assets(&mut section.blocks, dashboard_id);
+        }
     }
 }
 
@@ -437,6 +469,8 @@ pub struct NativeArtifact {
     pub refresh_interval_sec: u64,
 }
 
+#[path = "dashboards_media.rs"]
+mod media;
 #[path = "dashboards_parse.rs"]
 mod parse;
 pub use parse::{native_artifact, native_payload, parse_native_spec};
@@ -448,11 +482,14 @@ pub fn parse_detail(object: &Object) -> Option<DashboardDetail> {
         .get("html")
         .and_then(Value::as_str)
         .map(str::to_owned);
-    let spec = object
+    let mut spec = object
         .get("desktop_layout")
         .and_then(parse_native_spec)
         .or_else(|| object.get("spec").and_then(parse::parse_desktop_spec))
         .or_else(|| object.get("render_spec").and_then(parse_native_spec));
+    if let Some(s) = spec.as_mut() {
+        s.resolve_dashboard_assets(&summary.id);
+    }
     Some(DashboardDetail {
         summary,
         html,

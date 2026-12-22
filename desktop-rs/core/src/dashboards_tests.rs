@@ -238,3 +238,76 @@ fn parses_optional_badge_count_on_summary_and_header() {
     let detail3 = parse_detail(text_badge.as_object().unwrap()).expect("parses text badge");
     assert_eq!(detail3.badge_count(), None);
 }
+
+#[test]
+fn parses_multimodal_blocks_and_resolves_dashboard_assets() {
+    let raw = json!({
+        "id": "fantasy-pulse",
+        "title": "Fantasy Pulse",
+        "kind": "native",
+        "spec": {
+            "blocks": [
+                {
+                    "type": "image",
+                    "url": "assets/banner.png",
+                    "alt": "Banner",
+                    "caption": "Matchday 14",
+                    "aspect_ratio": 1.777,
+                    "height": 220,
+                    "action": {"type": "refresh"}
+                },
+                {
+                    "type": "audio",
+                    "src": "assets/briefing.mp3",
+                    "title": "Morning Pod",
+                    "subtitle": "2 min",
+                    "duration_sec": 125.0
+                },
+                {
+                    "type": "video",
+                    "src": "assets/highlights.mp4",
+                    "poster": "assets/poster.jpg",
+                    "title": "Highlights",
+                    "caption": "Top plays",
+                    "aspect_ratio": 1.777
+                },
+                {
+                    "type": "image",
+                    "src": "javascript:alert(1)"
+                },
+                {
+                    "type": "video",
+                    "src": "assets/../escape.mp4"
+                }
+            ]
+        }
+    });
+    let detail = parse_detail(raw.as_object().unwrap()).expect("parses detail");
+    let blocks = &detail.spec.as_ref().unwrap().sections[0].blocks;
+    assert_eq!(blocks.len(), 3, "unsafe media blocks must be rejected");
+    match &blocks[0] {
+        NativeDashboardBlock::Image { src, alt, caption, action, .. } => {
+            assert_eq!(src, "/dashboards/fantasy-pulse/assets/banner.png");
+            assert_eq!(alt, "Banner");
+            assert_eq!(caption, "Matchday 14");
+            assert!(action.is_some());
+        }
+        other => panic!("expected Image, got {other:?}"),
+    }
+    match &blocks[1] {
+        NativeDashboardBlock::Audio { src, title, duration_sec, .. } => {
+            assert_eq!(src, "/dashboards/fantasy-pulse/assets/briefing.mp3");
+            assert_eq!(title, "Morning Pod");
+            assert_eq!(*duration_sec, Some(125.0));
+        }
+        other => panic!("expected Audio, got {other:?}"),
+    }
+    match &blocks[2] {
+        NativeDashboardBlock::Video { src, poster, title, .. } => {
+            assert_eq!(src, "/dashboards/fantasy-pulse/assets/highlights.mp4");
+            assert_eq!(poster, "/dashboards/fantasy-pulse/assets/poster.jpg");
+            assert_eq!(title, "Highlights");
+        }
+        other => panic!("expected Video, got {other:?}"),
+    }
+}

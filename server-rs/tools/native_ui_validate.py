@@ -36,7 +36,41 @@ BLOCK_TYPES = {
     "table", "pills", "tags", "status", "actions", "buttons", "card",
     "kv", "key_value", "code", "diff", "markdown", "timeline", "tabs",
     "collapsible", "divider", "split", "columns", "filter_bar", "input",
+    "image", "audio", "video",
 }
+DASH_ID_RE = re.compile(r"^[a-z0-9_-]+$")
+
+
+def _is_safe_media_src(raw: Any) -> bool:
+    if not isinstance(raw, str):
+        return False
+    s = raw.strip()
+    if not s or any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in s) or "\\" in s:
+        return False
+    lower = s.lower()
+    if "%2e%2e" in lower or "%2f.." in lower or "..%2f" in lower:
+        return False
+    if lower.startswith("https://"):
+        parsed = urlparse(s)
+        return bool(parsed.scheme == "https" and parsed.hostname and not parsed.username and parsed.password is None)
+    if s.startswith("//") or ":" in s:
+        return False
+    path_only = s.split("?", 1)[0].split("#", 1)[0]
+    if ".." in path_only.split("/"):
+        return False
+    if path_only.startswith("/dashboards/"):
+        rest = path_only[len("/dashboards/"):]
+        if "/assets/" not in rest:
+            return False
+        dash_id, tail = rest.split("/assets/", 1)
+        return bool(dash_id and DASH_ID_RE.match(dash_id) and tail and not tail.startswith("/"))
+    if path_only.startswith("/media/"):
+        tail = path_only[len("/media/"):]
+        return bool(tail and not tail.startswith("/"))
+    if path_only.startswith("assets/"):
+        tail = path_only[len("assets/"):]
+        return bool(tail and not tail.startswith("/"))
+    return False
 
 
 def _is_int(v: Any) -> bool:
@@ -230,7 +264,8 @@ def _check_blocks(blocks: Any, path: str, template: bool, ids: set[str], depth: 
             block, bp,
             ("type", "title", "subtitle", "body", "text", "badge", "badge_tone", "style",
              "tone", "icon", "placeholder", "eyebrow", "unit", "language", "code",
-             "label", "button_label", "submit_label", "action_id", "payload_key", "selected"),
+             "label", "button_label", "submit_label", "action_id", "payload_key", "selected",
+             "src", "url", "alt", "caption", "poster"),
             out,
         )
         kind = block.get("type") if isinstance(block.get("type"), str) else "card"
@@ -368,13 +403,55 @@ def _check_blocks(blocks: Any, path: str, template: bool, ids: set[str], depth: 
             if kind in ("metrics", "kpi", "stats") and "columns" in block and not _is_placeholder(block["columns"], template) and not _is_int(block["columns"]):
                 out.append(_diag(f"{bp}.columns", "INVALID_COLUMNS", "`columns` must be an integer", "Set `columns` to 1, 2, or 3."))
             _check_items(kind, block, bp, template, drill_depth, out)
+        elif kind == "image":
+            if "src" in block and "url" in block:
+                out.append(_diag(bp, "CONFLICTING_FIELDS", "`image` cannot define both `src` and `url`", "Keep only `src`."))
+            else:
+                src_val = block.get("src") if "src" in block else block.get("url")
+                if src_val is None:
+                    out.append(_diag(f"{bp}.src", "MISSING_REQUIRED_FIELD", "`image` requires a non-empty `src` (or `url`) string", 'Add `"src": "assets/cover.png"` or `"src": "https://..."`.'))
+                elif not _is_placeholder(src_val, template) and not _is_safe_media_src(src_val):
+                    out.append(_diag(f"{bp}.src", "INVALID_MEDIA_SRC", "`image.src` must be a safe `assets/...` path, `/dashboards/{id}/assets/...` path, or `https://` URL", "Use a relative `assets/...` path or `https://...` URL (never `javascript:`, `file:`, or `..`)."))
+            for num_key in ("aspect_ratio", "height"):
+                if num_key in block and block[num_key] is not None and not _is_placeholder(block[num_key], template):
+                    if not (_is_num(block[num_key]) and block[num_key] > 0):
+                        out.append(_diag(f"{bp}.{num_key}", "EXPECTED_POSITIVE_NUMBER", f"`image.{num_key}` must be a positive number", f"Set `{num_key}` to a positive number or omit it."))
+            if "action" in block:
+                _check_action(block["action"], f"{bp}.action", template, False, drill_depth, out)
+        elif kind == "audio":
+            if "src" in block and "url" in block:
+                out.append(_diag(bp, "CONFLICTING_FIELDS", "`audio` cannot define both `src` and `url`", "Keep only `src`."))
+            else:
+                src_val = block.get("src") if "src" in block else block.get("url")
+                if src_val is None:
+                    out.append(_diag(f"{bp}.src", "MISSING_REQUIRED_FIELD", "`audio` requires a non-empty `src` (or `url`) string", 'Add `"src": "assets/briefing.mp3"` or `"src": "https://..."`.'))
+                elif not _is_placeholder(src_val, template) and not _is_safe_media_src(src_val):
+                    out.append(_diag(f"{bp}.src", "INVALID_MEDIA_SRC", "`audio.src` must be a safe `assets/...` path, `/dashboards/{id}/assets/...` path, or `https://` URL", "Use a relative `assets/...` path or `https://...` URL (never `javascript:`, `file:`, or `..`)."))
+            if "duration_sec" in block and block["duration_sec"] is not None and not _is_placeholder(block["duration_sec"], template):
+                if not (_is_num(block["duration_sec"]) and block["duration_sec"] >= 0):
+                    out.append(_diag(f"{bp}.duration_sec", "EXPECTED_NON_NEGATIVE_NUMBER", "`audio.duration_sec` must be a non-negative number", "Set `duration_sec` to a number >= 0 (e.g. `125`) or omit it."))
+        elif kind == "video":
+            if "src" in block and "url" in block:
+                out.append(_diag(bp, "CONFLICTING_FIELDS", "`video` cannot define both `src` and `url`", "Keep only `src`."))
+            else:
+                src_val = block.get("src") if "src" in block else block.get("url")
+                if src_val is None:
+                    out.append(_diag(f"{bp}.src", "MISSING_REQUIRED_FIELD", "`video` requires a non-empty `src` (or `url`) string", 'Add `"src": "assets/clip.mp4"` or `"src": "https://..."`.'))
+                elif not _is_placeholder(src_val, template) and not _is_safe_media_src(src_val):
+                    out.append(_diag(f"{bp}.src", "INVALID_MEDIA_SRC", "`video.src` must be a safe `assets/...` path, `/dashboards/{id}/assets/...` path, or `https://` URL", "Use a relative `assets/...` path or `https://...` URL (never `javascript:`, `file:`, or `..`)."))
+            poster = block.get("poster")
+            if isinstance(poster, str) and poster.strip() and not _is_placeholder(poster, template) and not _is_safe_media_src(poster):
+                out.append(_diag(f"{bp}.poster", "INVALID_MEDIA_SRC", "`video.poster` must be a safe `assets/...` path, `/dashboards/{id}/assets/...` path, or `https://` URL", "Use a relative `assets/...` image path or `https://...` URL."))
+            if "aspect_ratio" in block and block["aspect_ratio"] is not None and not _is_placeholder(block["aspect_ratio"], template):
+                if not (_is_num(block["aspect_ratio"]) and block["aspect_ratio"] > 0):
+                    out.append(_diag(f"{bp}.aspect_ratio", "EXPECTED_POSITIVE_NUMBER", "`video.aspect_ratio` must be a positive number", "Set `aspect_ratio` to a positive number (e.g. `1.777`) or omit it."))
         elif kind in ("card", "header", "divider", "filter_bar"):
             pass
         else:
             out.append(_diag(
                 f"{bp}.type", "UNKNOWN_BLOCK_TYPE",
                 f"unknown native UI block type `{kind}`",
-                "Use a supported block: `hero`, `grid`, `disclosure`, `tabs`, `timeline`, `code`, `kv`, `input`, `metrics`, `progress`, `chart`, `list`, `pills`, `actions`, `table`, `card`, `divider`.",
+                "Use a supported block: `hero`, `grid`, `disclosure`, `tabs`, `timeline`, `code`, `kv`, `input`, `image`, `audio`, `video`, `metrics`, `progress`, `chart`, `list`, `pills`, `actions`, `table`, `card`, `divider`.",
             ))
 
 

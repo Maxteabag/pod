@@ -391,8 +391,9 @@ impl Engine {
             {
                 frame.loading = false;
                 if res.ok
-                    && let Some(spec) = res.spec
+                    && let Some(mut spec) = res.spec
                 {
+                    spec.resolve_dashboard_assets(id);
                     frame.spec = Some(spec);
                     frame.error.clear();
                     if !res.message.is_empty() {
