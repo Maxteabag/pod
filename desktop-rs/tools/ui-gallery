@@ -16,7 +16,7 @@ WALKS = {
     "org-servers": ["servers-" + name for name in (
         "01-top", "02-list", "03-org", "04-groups",
         "05-match", "06-disabled", "07-empty", "08-localized",
-        "09-english", "10-create", "11-local", "12-remote",
+        "09-english", "10-create", "11-local", "12-remote", "13-choices",
     )],
     "org-skills": ["org-skills-" + name for name in (
         "01-list", "02-create", "03-edit", "04-groups",

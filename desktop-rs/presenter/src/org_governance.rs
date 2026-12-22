@@ -57,6 +57,11 @@ pub struct OrgGovSkillVm {
 /// Projected row for an Organization or Group MCP server in the MCP Governance tab.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OrgGovMcpVm {
+    pub title: String,
+    pub scope_label: String,
+    pub policy_label: String,
+    pub auth_label: String,
+    pub transport_label: String,
     pub id: String,
     pub name: String,
     pub description: String,
@@ -200,15 +205,39 @@ pub fn project_governance_mcp_servers(
     servers
         .iter()
         .filter(|s| matches_scope_filter(&s.scope, scope_filter))
-        .filter(|s| {
-            needle.is_empty()
-                || s.name.to_lowercase().contains(&needle)
-                || s.id.to_lowercase().contains(&needle)
-                || s.description.to_lowercase().contains(&needle)
-                || s.scope.to_lowercase().contains(&needle)
-                || s.auth_mode.to_lowercase().contains(&needle)
-        })
-        .map(|s| {
+        .filter_map(|s| {
+            let name = s.name.trim();
+            let title = if name.is_empty() {
+                s.id.clone()
+            } else if s.id.is_empty() || name.eq_ignore_ascii_case(&s.id) {
+                name.to_owned()
+            } else {
+                format!("{name} ({})", s.id)
+            };
+            let scope_label = skill_scope_label(&s.scope);
+            let policy_label = policy_label(&s.policy, s.locked);
+            let auth_label = match s.auth_mode.as_str() {
+                "obo_entra" => "Entra (OBO)".to_owned(),
+                "bearer" => tr!("Bearer token"),
+                "" | "none" => tr!("mcp.auth" => "None"),
+                other => other.to_owned(),
+            };
+            let transport_label = match s.transport.as_str() {
+                "streamable_http" => tr!("Streamable HTTP"),
+                "stdio" => tr!("Standard I/O"),
+                other => other.to_owned(),
+            };
+            // Keep canonical searches working when the displayed language changes.
+            if !needle.is_empty() {
+                let status = if s.enabled { tr!("Enabled") } else { tr!("Disabled") };
+                let fields = [
+                    &title, &s.id, &s.description, &s.scope, &s.policy, &s.auth_mode, &s.transport,
+                    &scope_label, &policy_label, &auth_label, &transport_label, &status,
+                ];
+                if !fields.iter().any(|field| field.to_lowercase().contains(&needle)) {
+                    return None;
+                }
+            }
             let url = s.url.clone().unwrap_or_default();
             let command = s.command.clone().unwrap_or_default();
             let endpoint_label = if !url.is_empty() {
@@ -216,9 +245,14 @@ pub fn project_governance_mcp_servers(
             } else if !command.is_empty() {
                 command.clone()
             } else {
-                "configured".to_owned()
+                tr!("Configured")
             };
-            OrgGovMcpVm {
+            Some(OrgGovMcpVm {
+                title,
+                scope_label,
+                policy_label,
+                auth_label,
+                transport_label,
                 id: s.id.clone(),
                 name: s.name.clone(),
                 description: s.description.clone(),
@@ -238,7 +272,7 @@ pub fn project_governance_mcp_servers(
                 },
                 allowed_tools: s.allowed_tools.join(", "),
                 approval_tools: s.requires_approval_tools.join(", "),
-            }
+            })
         })
         .collect()
 }
@@ -375,6 +409,48 @@ mod tests {
             assert!(!row.enabled);
         }
         assert!(project_governance_skills(&skills, "org", "approved").is_empty());
+    }
+
+    #[test]
+    fn server_search_matches_visible_metadata_and_wire_codes_within_scope() {
+        let servers = [OrgMcpServer {
+            id: "access-guide".into(),
+            name: "Station access".into(),
+            policy: "approved".into(),
+            transport: "streamable_http".into(),
+            scope: "group:travel".into(),
+            auth_mode: "bearer".into(),
+            enabled: false,
+            ..Default::default()
+        }];
+        for query in [
+            " APPROVED ".to_owned(), tr!("skills.policy" => "Approved"),
+            tr!("Streamable HTTP"), "streamable_http".to_owned(), tr!("Disabled"),
+            tr!("Group · {}", "travel"), tr!("Bearer token"), "bearer".to_owned(),
+        ] {
+            let rows = project_governance_mcp_servers(&servers, "group:travel", &query);
+            assert_eq!(rows.len(), 1, "{query}");
+            assert_eq!(rows[0].title, "Station access (access-guide)");
+            assert_eq!(rows[0].transport, "streamable_http");
+            assert_eq!(rows[0].auth_mode, "bearer");
+            assert_eq!(rows[0].policy, "approved");
+            assert!(project_governance_mcp_servers(&servers, "org", &query).is_empty());
+        }
+    }
+
+    #[test]
+    fn server_titles_avoid_duplicates_and_unknown_codes_stay_visible() {
+        let mut server = OrgMcpServer {
+            id: "archive".into(), name: "Archive".into(), auth_mode: "custom".into(),
+            policy: "future".into(), transport: "pipe".into(), ..Default::default()
+        };
+        let rows = project_governance_mcp_servers(std::slice::from_ref(&server), "all", "");
+        assert_eq!(rows[0].title, "Archive");
+        assert_eq!(rows[0].auth_label, "custom");
+        assert_eq!(rows[0].policy_label, "future");
+        assert_eq!(rows[0].transport_label, "pipe");
+        server.name.clear();
+        assert_eq!(project_governance_mcp_servers(&[server], "all", "")[0].title, "archive");
     }
 
     #[test]
