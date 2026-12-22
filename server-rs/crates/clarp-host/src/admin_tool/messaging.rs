@@ -202,6 +202,23 @@ pub(crate) async fn prompt(
         .option("--server")
         .filter(|server| !server.is_empty())
     {
+        // Anti-bypass gate: whitelisted agents cannot relay to remote peers during Lockdown.
+        let token = call
+            .env
+            .get(crate::turn_identity::TURN_ENV)
+            .map(String::as_str);
+        if let Ok(Some(own)) = crate::turn_identity::presented(app, token).await
+            && app
+                .lockdown
+                .blocked_cross_agent_bypass(app.clock.now_ms(), &own.record.session, None)
+                .is_some()
+        {
+            return ToolAnswer::said(
+                4,
+                "pod-admin prompt: the Host refused it (HTTP 423): lockdown_bypass_blocked: \
+                 Whitelisted agents cannot message remote peers while Lockdown Mode is active",
+            );
+        }
         // Another Host reads no word of an agent bound to a provider of its own: one that
         // sends there, or is named as the sender, is refused (`bound_privacy`).
         let caller = crate::bound_privacy::reader_of_call(app, call, owner_token).await;

@@ -75,16 +75,18 @@ async fn retry(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if !principal.is_agent_request(&headers)
-        && let Some(summary) = app.lockdown.active_status(app.clock.now_ms())
-    {
-        return crate::lockdown::locked_response(&summary);
-    }
     let Ok(Value::Object(asked)) = serde_json::from_slice::<Value>(&body) else {
         return bad("bad json");
     };
     let text_of = |key: &str| asked.get(key).and_then(Value::as_str).map_or("", str::trim);
     let (session, message_id) = (text_of("session"), text_of("message_id"));
+    if !principal.is_agent_request(&headers)
+        && let Some(summary) = app
+            .lockdown
+            .blocked_for_session(app.clock.now_ms(), session)
+    {
+        return crate::lockdown::locked_response(&summary);
+    }
     if session.is_empty() || message_id.is_empty() {
         return bad("session and message_id required");
     }

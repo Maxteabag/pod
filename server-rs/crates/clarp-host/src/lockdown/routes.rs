@@ -1,4 +1,5 @@
-//! HTTP routes for Lockdown Mode: status, start, extend, schedules CRUD, and notes CRUD.
+//! HTTP routes for Lockdown Mode: status, start/activate, extend, presets CRUD,
+//! schedules CRUD, and notes + attachments CRUD.
 
 use axum::extract::{Extension, Path, State};
 use axum::http::StatusCode;
@@ -12,16 +13,24 @@ use crate::edge::{ApiError, App, Principal};
 use crate::pairing::Scope;
 
 use super::broadcast_changed;
-use super::store::StoreError;
+use super::store::{LockdownAttachment, StoreError};
 
 pub fn routes() -> Router<App> {
     Router::new()
         .route("/lockdown", get(get_lockdown).delete(refuse_cancel))
         .route("/lockdown/start", post(start_lockdown))
+        .route("/lockdown/activate", post(start_lockdown))
         .route("/lockdown/extend", post(extend_lockdown))
         .route("/lockdown/cancel", post(refuse_cancel))
         .route("/lockdown/stop", post(refuse_cancel))
         .route("/lockdown/unlock", post(refuse_cancel))
+        .route("/lockdown/presets", get(list_presets).post(create_preset))
+        .route(
+            "/lockdown/presets/{id}",
+            patch(update_preset)
+                .put(update_preset)
+                .delete(delete_preset),
+        )
         .route("/lockdown/schedules", post(create_schedule))
         .route(
             "/lockdown/schedules/{id}",
@@ -31,6 +40,10 @@ pub fn routes() -> Router<App> {
         .route(
             "/lockdown/notes/{id}",
             patch(update_note).delete(delete_note),
+        )
+        .route(
+            "/lockdown/notes/{id}/attachments",
+            post(add_note_attachment),
         )
 }
 
@@ -64,6 +77,15 @@ fn map_store_error(err: StoreError, now_ms: i64) -> ApiError {
                 }),
             )
         }
+        StoreError::CannotModifyWhitelist => ApiError::custom(
+            StatusCode::CONFLICT,
+            "Active lockdown whitelist is frozen and cannot be expanded",
+            json!({
+                "ok": false,
+                "error": "cannot_modify_active_whitelist",
+                "message": "Active lockdown whitelist is frozen and cannot be expanded",
+            }),
+        ),
         StoreError::NotActive => ApiError::custom(
             StatusCode::CONFLICT,
             "Lockdown is not currently active",
@@ -78,7 +100,7 @@ fn map_store_error(err: StoreError, now_ms: i64) -> ApiError {
     }
 }
 
-/// `GET /lockdown`: full Lockdown state, schedules, and notes.
+/// `GET /lockdown`: full Lockdown state, presets, schedules, and notes.
 async fn get_lockdown(State(app): State<App>) -> Result<Json<serde_json::Value>, ApiError> {
     let now_ms = app.clock.now_ms();
     // Ensure natural expiry or due schedules are reflected immediately on read.
@@ -117,12 +139,17 @@ async fn refuse_cancel(
 #[derive(Debug, Deserialize)]
 struct StartRequest {
     duration_seconds: Option<i64>,
+    duration_minutes: Option<i64>,
     until_ms: Option<i64>,
     label: Option<String>,
+    preset_id: Option<String>,
+    allowed_sessions: Option<Vec<String>>,
 }
 
-/// `POST /lockdown/start`: activates Lockdown immediately for `duration_seconds` or until `until_ms`.
-/// While already locked, refuses any target `<= current until_ms` with `409 Conflict`.
+/// `POST /lockdown/start` (and `/lockdown/activate`): activates Lockdown immediately for
+/// `duration_seconds`, `duration_minutes`, or until `until_ms`, optionally freezing a preset
+/// or explicit `allowed_sessions` whitelist.
+/// While already locked, refuses any target `<= current until_ms` or whitelist expansion with `409`.
 async fn start_lockdown(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
@@ -130,7 +157,12 @@ async fn start_lockdown(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     require_owner_or_full_device(&principal)?;
     let now_ms = app.clock.now_ms();
-    let target_until_ms = match (req.duration_seconds, req.until_ms) {
+    let duration_secs = match (req.duration_seconds, req.duration_minutes) {
+        (Some(secs), _) => Some(secs),
+        (None, Some(mins)) => Some(mins.saturating_mul(60)),
+        (None, None) => None,
+    };
+    let target_until_ms = match (duration_secs, req.until_ms) {
         (Some(secs), None) => {
             if secs <= 0 {
                 return Err(ApiError::new(
@@ -141,6 +173,9 @@ async fn start_lockdown(
             now_ms.saturating_add(secs.saturating_mul(1000))
         }
         (None, Some(until_ms)) => until_ms,
+        // Allow legacy clients that send both `duration_minutes` and `until_ms`: use `duration_secs`
+        // only when `duration_seconds` wasn't conflictingly paired with `until_ms`.
+        (Some(_), Some(until_ms)) if req.duration_seconds.is_none() => until_ms,
         (Some(_), Some(_)) => {
             return Err(ApiError::new(
                 StatusCode::BAD_REQUEST,
@@ -150,13 +185,19 @@ async fn start_lockdown(
         (None, None) => {
             return Err(ApiError::new(
                 StatusCode::BAD_REQUEST,
-                "duration_seconds or until_ms is required",
+                "duration_seconds, duration_minutes, or until_ms is required",
             ));
         }
     };
     let summary = app
         .lockdown
-        .start(now_ms, target_until_ms, req.label)
+        .start(
+            now_ms,
+            target_until_ms,
+            req.label,
+            req.preset_id,
+            req.allowed_sessions,
+        )
         .map_err(|e| map_store_error(e, now_ms))?;
     broadcast_changed(&app, &summary, now_ms);
     let doc = app
@@ -170,6 +211,8 @@ async fn start_lockdown(
 struct ExtendRequest {
     add_seconds: Option<i64>,
     duration_seconds: Option<i64>,
+    add_minutes: Option<i64>,
+    duration_minutes: Option<i64>,
     until_ms: Option<i64>,
 }
 
@@ -185,8 +228,12 @@ async fn extend_lockdown(
     let Some(current_until) = current.until_ms.filter(|_| current.active) else {
         return Err(map_store_error(StoreError::NotActive, now_ms));
     };
-    let add = req.add_seconds.or(req.duration_seconds);
-    let target_until_ms = match (add, req.until_ms) {
+    let add_secs = req
+        .add_seconds
+        .or(req.duration_seconds)
+        .or_else(|| req.add_minutes.map(|m| m.saturating_mul(60)))
+        .or_else(|| req.duration_minutes.map(|m| m.saturating_mul(60)));
+    let target_until_ms = match (add_secs, req.until_ms) {
         (Some(secs), None) => {
             if secs <= 0 {
                 return Err(ApiError::new(
@@ -206,7 +253,7 @@ async fn extend_lockdown(
         (None, None) => {
             return Err(ApiError::new(
                 StatusCode::BAD_REQUEST,
-                "add_seconds, duration_seconds, or until_ms is required",
+                "add_seconds, duration_seconds, add_minutes, or until_ms is required",
             ));
         }
     };
@@ -221,6 +268,105 @@ async fn extend_lockdown(
         .map_err(|e| map_store_error(e, now_ms))?;
     Ok(Json(json!(doc)))
 }
+
+// MARK: - Presets
+
+/// `GET /lockdown/presets`: lists all Lockdown presets (default first).
+async fn list_presets(State(app): State<App>) -> Result<Json<serde_json::Value>, ApiError> {
+    let now_ms = app.clock.now_ms();
+    let presets = app
+        .lockdown
+        .list_presets()
+        .map_err(|e| map_store_error(e, now_ms))?;
+    Ok(Json(json!({ "presets": presets })))
+}
+
+#[derive(Debug, Deserialize)]
+struct CreatePresetRequest {
+    name: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    allowed_sessions: Vec<String>,
+    #[serde(default = "default_preset_duration")]
+    default_duration_mins: i64,
+}
+
+fn default_preset_duration() -> i64 {
+    60
+}
+
+/// `POST /lockdown/presets`: creates a named Lockdown preset with an agent whitelist.
+async fn create_preset(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    Json(req): Json<CreatePresetRequest>,
+) -> Result<Response, ApiError> {
+    require_owner_or_full_device(&principal)?;
+    let now_ms = app.clock.now_ms();
+    let preset = app
+        .lockdown
+        .create_preset(
+            now_ms,
+            req.name,
+            req.description,
+            &req.allowed_sessions,
+            req.default_duration_mins,
+        )
+        .map_err(|e| map_store_error(e, now_ms))?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "ok": true, "preset": preset })),
+    )
+        .into_response())
+}
+
+#[derive(Debug, Deserialize)]
+struct UpdatePresetRequest {
+    name: Option<String>,
+    description: Option<String>,
+    allowed_sessions: Option<Vec<String>>,
+    default_duration_mins: Option<i64>,
+}
+
+/// `PUT`/`PATCH /lockdown/presets/{id}`: updates a preset. Never alters an active lock's whitelist.
+async fn update_preset(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    Path(id): Path<String>,
+    Json(req): Json<UpdatePresetRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_owner_or_full_device(&principal)?;
+    let now_ms = app.clock.now_ms();
+    let preset = app
+        .lockdown
+        .update_preset(
+            now_ms,
+            &id,
+            req.name,
+            req.description,
+            req.allowed_sessions,
+            req.default_duration_mins,
+        )
+        .map_err(|e| map_store_error(e, now_ms))?;
+    Ok(Json(json!({ "ok": true, "preset": preset })))
+}
+
+/// `DELETE /lockdown/presets/{id}`: deletes a custom preset. Never alters an active lock.
+async fn delete_preset(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_owner_or_full_device(&principal)?;
+    let now_ms = app.clock.now_ms();
+    app.lockdown
+        .delete_preset(&id)
+        .map_err(|e| map_store_error(e, now_ms))?;
+    Ok(Json(json!({ "ok": true, "id": id })))
+}
+
+// MARK: - Schedules
 
 #[derive(Debug, Deserialize)]
 struct CreateScheduleRequest {
@@ -321,6 +467,8 @@ async fn delete_schedule(
     Ok(Json(json!({ "ok": true, "id": id })))
 }
 
+// MARK: - Notes & Attachments
+
 /// `GET /lockdown/notes`: lists all Lockdown notes (newest first). Always open during Lockdown.
 async fn list_notes(State(app): State<App>) -> Result<Json<serde_json::Value>, ApiError> {
     let now_ms = app.clock.now_ms();
@@ -333,10 +481,13 @@ async fn list_notes(State(app): State<App>) -> Result<Json<serde_json::Value>, A
 
 #[derive(Debug, Deserialize)]
 struct CreateNoteRequest {
+    #[serde(default)]
     text: String,
+    #[serde(default)]
+    attachments: Vec<LockdownAttachment>,
 }
 
-/// `POST /lockdown/notes`: captures a lightweight idea/note without prompting agents.
+/// `POST /lockdown/notes`: captures a lightweight idea/note (with optional image/file attachments).
 async fn create_note(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
@@ -346,7 +497,7 @@ async fn create_note(
     let now_ms = app.clock.now_ms();
     let note = app
         .lockdown
-        .create_note(now_ms, &req.text)
+        .create_note(now_ms, &req.text, req.attachments)
         .map_err(|e| map_store_error(e, now_ms))?;
     Ok((
         StatusCode::CREATED,
@@ -359,9 +510,10 @@ async fn create_note(
 struct UpdateNoteRequest {
     text: Option<String>,
     processed: Option<bool>,
+    attachments: Option<Vec<LockdownAttachment>>,
 }
 
-/// `PATCH /lockdown/notes/{id}`: edits a note or marks it processed.
+/// `PATCH /lockdown/notes/{id}`: edits a note, updates attachments, or marks it processed.
 async fn update_note(
     State(app): State<App>,
     Extension(principal): Extension<Principal>,
@@ -372,7 +524,29 @@ async fn update_note(
     let now_ms = app.clock.now_ms();
     let note = app
         .lockdown
-        .update_note(now_ms, &id, req.text.as_deref(), req.processed)
+        .update_note(
+            now_ms,
+            &id,
+            req.text.as_deref(),
+            req.processed,
+            req.attachments,
+        )
+        .map_err(|e| map_store_error(e, now_ms))?;
+    Ok(Json(json!({ "ok": true, "note": note })))
+}
+
+/// `POST /lockdown/notes/{id}/attachments`: appends an uploaded image/file to an existing note.
+async fn add_note_attachment(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    Path(id): Path<String>,
+    Json(attachment): Json<LockdownAttachment>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    require_owner_or_full_device(&principal)?;
+    let now_ms = app.clock.now_ms();
+    let note = app
+        .lockdown
+        .add_note_attachment(now_ms, &id, attachment)
         .map_err(|e| map_store_error(e, now_ms))?;
     Ok(Json(json!({ "ok": true, "note": note })))
 }

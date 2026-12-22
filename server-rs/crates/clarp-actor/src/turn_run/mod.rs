@@ -396,6 +396,7 @@ impl Actor {
                 intention: None,
                 include_guidance,
                 include_whose,
+                lockdown_gate: message.lockdown_gate.clone(),
             }),
         });
         // A goal lane sends no prompt and an opening of a call is answered by itself: neither

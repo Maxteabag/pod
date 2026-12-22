@@ -662,6 +662,7 @@ impl Actor {
                 intention: None,
                 include_guidance,
                 include_whose,
+                lockdown_gate: message.lockdown_gate.clone(),
             }),
         });
         self.backend.apply_conversation_fork(
