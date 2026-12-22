@@ -118,14 +118,19 @@ impl Engine {
                 self.order_check.insert(session.to_owned());
             }
         }
+        let view_matches = self.chat_view.last_log_view.get(session).copied().flatten()
+            == self.chat_view_log_query(session);
         if self
             .conversations
             .get(session)
             .is_some_and(|c| c.latest_revision() > 0)
+            && view_matches
         {
             self.catching_up
                 .insert(session.to_owned(), self.outage.log_seq);
             self.request_delta(session);
+        } else if !view_matches {
+            self.request_tail(session, true);
         } else {
             self.request_tail(session, false);
         }
@@ -134,7 +139,11 @@ impl Engine {
     /// A chat's rows changed from the Host: cache them a moment later, at
     /// most once per cooldown. Skips scheduling when nothing durable changed.
     pub(crate) fn schedule_cache_save(&mut self, session: &str) {
-        if session.is_empty() || self.roster_rows.withheld.contains(session) || !self.coordination_cacheable(session) {
+        if session.is_empty()
+            || self.roster_rows.withheld.contains(session)
+            || !self.coordination_cacheable(session)
+            || self.chat_view_log_query(session).is_some()
+        {
             return;
         }
         let Some(token) = self.cache_writer() else {
@@ -172,7 +181,10 @@ impl Engine {
             return;
         }
         self.cache_save_due.remove(session);
-        if self.roster_rows.withheld.contains(session) || !self.coordination_cacheable(session) {
+        if self.roster_rows.withheld.contains(session)
+            || !self.coordination_cacheable(session)
+            || self.chat_view_log_query(session).is_some()
+        {
             return;
         }
         let Some(conversation) = self.conversations.get(session) else { return };
@@ -363,6 +375,9 @@ impl Engine {
         let limit = limit.max(1).to_string();
         let mut query = vec![("session", session), ("limit", limit.as_str()), ("include_automated", "0"), ("before", before.as_str())];
         query.extend(self.coordination_query(session, false));
+        if let Some(view) = self.chat_view_log_query(session) {
+            query.push(("view", view));
+        }
         let tag = self.log_request_sent(session, "older");
         self.api.get(&tag, "/log", &query);
     }
@@ -407,6 +422,11 @@ impl Engine {
         self.with_conversation(&session, |c| c.set_loading(true));
         let mut query = vec![("session", session.as_str()), ("limit", "100"), ("include_automated", "0")];
         query.extend(self.coordination_query(&session, false));
+        let log_view = self.chat_view_log_query(&session);
+        if let Some(view) = log_view {
+            query.push(("view", view));
+        }
+        self.chat_view.last_log_view.insert(session.clone(), log_view);
         let tag = self.log_request_sent(&session, if replace { "replace" } else { "tail" });
         self.api.get(&tag, "/log", &query);
     }
@@ -434,6 +454,9 @@ impl Engine {
         let after = self.conversations.get(&session).map_or(0, |c| c.latest_revision()).to_string();
         let mut query = vec![("session", session.as_str()), ("limit", "100"), ("include_automated", "0"), ("after_revision", after.as_str())];
         query.extend(self.coordination_query(&session, true));
+        if let Some(view) = self.chat_view_log_query(&session) {
+            query.push(("view", view));
+        }
         let tag = self.log_request_sent(&session, "delta");
         self.api.get(&tag, "/log", &query);
     }

@@ -4,7 +4,9 @@
 //! chat's own choice on this device and Clean chat (`clarp_core::chat_view`
 //! says how they combine). Without the feature nothing here changes a chat.
 
-use clarp_core::chat_view;
+use std::collections::HashMap;
+
+use clarp_core::chat_view::{self, ChatView as Mode};
 use clarp_core::json::Object;
 use serde_json::{Value, json};
 
@@ -14,8 +16,13 @@ use crate::{Change, Engine};
 pub(crate) struct ChatView {
     /// `chat_view` was in the last `/server-info`.
     pub feature: bool,
+    /// `casual_view` was in the last `/server-info` (contract 295).
+    pub casual: bool,
     /// `conversation_fork` was in it.
     pub fork: bool,
+    /// The `view=` query parameter used on the last `/log` tail read per session
+    /// (`None` means the whole chat was fetched without a `view=` filter).
+    pub last_log_view: HashMap<String, Option<&'static str>>,
     /// What this engine's Host said of a chat's view, by its own session
     /// name, for the primary engine to settle: it keeps every chat's own
     /// choice and shows the errors, a peer chat's included.
@@ -61,31 +68,60 @@ impl Engine {
         self.chat_view.feature
     }
 
-    /// The chat's own Host offers them.
+    /// This Host offers opt-in Casual chat view (`casual_view`, contract 295).
+    pub fn casual_view_feature(&self) -> bool {
+        self.chat_view.casual
+    }
+
+    /// The chat's own Host offers Conversation and Session views.
     pub fn chat_view_offered(&self, session: &str) -> bool {
         on_peer!(self.peer_ref(session), |engine, _local| engine.chat_view_feature());
         self.chat_view.feature
     }
 
-    /// Any Host this desktop reads offers them (Clean chat is listed then).
+    /// The chat's own Host offers opt-in Casual chat view.
+    pub fn casual_view_offered(&self, session: &str) -> bool {
+        on_peer!(self.peer_ref(session), |engine, _local| engine.casual_view_feature());
+        self.chat_view.casual
+    }
+
+    /// Any Host this desktop reads offers Chat views (Settings › Chats lists it then).
     pub fn chat_view_anywhere(&self) -> bool {
         self.chat_view.feature || self.peers.list.iter().any(|p| p.engine.chat_view.feature)
     }
 
-    /// Clean chat: every chat in Conversation view (this device's switch).
+    /// Any Host this desktop reads offers Casual chat view.
+    pub fn casual_view_anywhere(&self) -> bool {
+        self.chat_view.casual || self.peers.list.iter().any(|p| p.engine.chat_view.casual)
+    }
+
+    /// The device's default chat view in Settings (`Session`, `Conversation`, or `Casual`).
+    pub fn default_chat_view(&self) -> Mode {
+        chat_view::default_view(&self.settings)
+    }
+
+    /// Sets the device's default chat view in Settings.
+    pub fn set_default_chat_view(&mut self, value: &str) {
+        let next = Mode::parse(value).unwrap_or(Mode::Session);
+        if self.default_chat_view() == next {
+            return;
+        }
+        chat_view::set_default_view(&mut self.settings, next);
+        self.share_preferences_with_peers();
+        self.changes.push(Change::Preferences);
+        self.sync_open_chat_view_logs();
+    }
+
+    /// Clean chat: legacy boolean reflecting whether the default view is Conversation.
     pub fn clean_chat(&self) -> bool {
-        self.settings.boolean(chat_view::CLEAN_KEY, false)
+        self.default_chat_view() == Mode::Conversation
     }
 
     pub fn set_clean_chat(&mut self, on: bool) {
-        if self.clean_chat() == on {
-            return;
-        }
-        self.settings.set(chat_view::CLEAN_KEY, on);
-        self.changes.push(Change::Preferences);
+        self.set_default_chat_view(if on { chat_view::CONVERSATION } else { chat_view::SESSION });
     }
 
-    /// The chat's own choice on this device: "conversation", "session", or
+    /// The chat's own choice on this device: "conversation", "casual", "session", or
     /// None (it follows Settings).
     pub fn chat_view_own(&self, session: &str) -> Option<&'static str> {
         chat_view::own(&self.settings, &self.chat_key(session))
@@ -96,18 +132,55 @@ impl Engine {
         self.roster().find(session).map(|a| a.chat_view.clone()).unwrap_or_default()
     }
 
-    /// The view the chat draws: "conversation" or "session"; always
-    /// "session" when its Host lacks the feature.
-    pub fn chat_view(&self, session: &str) -> &'static str {
-        if !self.chat_view_offered(session) {
-            return chat_view::SESSION;
-        }
-        chat_view::effective(self.chat_view_own(session), self.clean_chat(), &self.chat_view_host(session))
+    /// The unclamped view requested by own choice, Settings default, or the Host.
+    fn chat_view_requested(&self, session: &str) -> Mode {
+        chat_view::effective_with_default(
+            self.chat_view_own(session),
+            self.default_chat_view(),
+            &self.chat_view_host(session),
+        )
     }
 
-    /// Whether the chat draws its Conversation view.
+    /// The effective view the chat draws: `Session` when its Host lacks `chat_view`,
+    /// `Conversation` when `Casual` is requested on a Host without `casual_view`,
+    /// otherwise the requested view.
+    pub fn chat_view_mode(&self, session: &str) -> Mode {
+        if !self.chat_view_offered(session) {
+            return Mode::Session;
+        }
+        let requested = self.chat_view_requested(session);
+        if requested == Mode::Casual && !self.casual_view_offered(session) {
+            Mode::Conversation
+        } else {
+            requested
+        }
+    }
+
+    /// The view the chat draws: "conversation", "casual", or "session"; always
+    /// "session" when its Host lacks the feature.
+    pub fn chat_view(&self, session: &str) -> &'static str {
+        self.chat_view_mode(session).as_str()
+    }
+
+    /// Whether the chat draws a clean-chat view (`Conversation` or `Casual`).
     pub fn chat_view_conversation(&self, session: &str) -> bool {
-        self.chat_view(session) == chat_view::CONVERSATION
+        self.chat_view_mode(session).is_clean_chat()
+    }
+
+    /// Optional `view=` query value for `GET /log`: requests `"casual"` when in
+    /// Casual view on a Host advertising `casual_view`, falling back to
+    /// `"conversation"` on older Hosts; omits `view=` for Session and Conversation
+    /// so Desktop keeps full rows for instant local `Show work`.
+    pub fn chat_view_log_query(&self, session: &str) -> Option<&'static str> {
+        if !self.chat_view_offered(session) {
+            return None;
+        }
+        let requested = self.chat_view_requested(session);
+        if requested == Mode::Casual {
+            Some(requested.wire_for_host(self.casual_view_offered(session)))
+        } else {
+            None
+        }
     }
 
     /// The chat menu's choice: "default" (Follow Settings), or its own.
@@ -124,13 +197,18 @@ impl Engine {
             return;
         }
         let choice = chat_view::decoded(value);
-        if self.chat_view_own(session) != choice {
+        let changed = self.chat_view_own(session) != choice;
+        if changed {
             chat_view::set_own(&mut self.settings, &key, choice);
+            self.share_preferences_with_peers();
             self.changes.push(Change::Preferences);
             self.changes.push(Change::Conversation(session.to_owned()));
         }
         if let Some(view) = choice {
             self.write_chat_view(session, view);
+        }
+        if changed {
+            self.sync_chat_view_log(session);
         }
     }
 
@@ -150,7 +228,34 @@ impl Engine {
         if !self.chat_view.feature || session.is_empty() {
             return;
         }
-        self.api.post_json(&format!("agent-chat-view:{session}"), chat_view::WRITE_PATH, json!({"session": session, "chat_view": view}), None);
+        let Some(mode) = Mode::parse(view) else { return };
+        let wire = mode.wire_for_host(self.chat_view.casual);
+        self.api.post_json(&format!("agent-chat-view:{session}"), chat_view::WRITE_PATH, json!({"session": session, "chat_view": wire}), None);
+    }
+
+    /// Reloads an open chat's `/log` when its `view=` filter changed (entering
+    /// or leaving Casual view, or upgrading from fallback to `casual`).
+    pub(crate) fn sync_chat_view_log(&mut self, session: &str) {
+        on_peer!(self.peer_mut(session), |engine, local| engine.sync_chat_view_log(local));
+        if !self.conversations.contains_key(session) {
+            return;
+        }
+        let want = self.chat_view_log_query(session);
+        let current = self.chat_view.last_log_view.get(session).copied().flatten();
+        if current != want {
+            self.request_tail(session, true);
+        }
+    }
+
+    /// Checks every open chat (including peers) for a changed `/log?view=` filter.
+    pub(crate) fn sync_open_chat_view_logs(&mut self) {
+        let open: Vec<String> = self.conversations.keys().cloned().collect();
+        for session in open {
+            self.sync_chat_view_log(&session);
+        }
+        for peer in &mut self.peers.list {
+            peer.engine.sync_open_chat_view_logs();
+        }
     }
 
     /// The agent's own turn beside a conversation fork's, as one quiet
@@ -175,10 +280,15 @@ impl Engine {
             self.branches.offered = branches;
             self.changes.push(Change::Preferences);
         }
-        let (feature, fork) = (has(info, chat_view::FEATURE), has(info, chat_view::FORK_FEATURE));
-        if feature != self.chat_view.feature || fork != self.chat_view.fork {
+        let (feature, casual, fork) = (
+            has(info, chat_view::FEATURE),
+            has(info, chat_view::CASUAL_FEATURE),
+            has(info, chat_view::FORK_FEATURE),
+        );
+        if feature != self.chat_view.feature || casual != self.chat_view.casual || fork != self.chat_view.fork {
             let gained = feature && !self.chat_view.feature;
-            (self.chat_view.feature, self.chat_view.fork) = (feature, fork);
+            let casual_changed = casual != self.chat_view.casual;
+            (self.chat_view.feature, self.chat_view.casual, self.chat_view.fork) = (feature, casual, fork);
             self.changes.push(Change::Preferences);
             // Rows read before carry no tags: read the open chats again, so
             // their view can split them.
@@ -188,6 +298,8 @@ impl Engine {
                     self.request_tail(&session, true);
                     self.changes.push(Change::Conversation(session));
                 }
+            } else if casual_changed {
+                self.sync_open_chat_view_logs();
             }
         }
     }
@@ -251,12 +363,17 @@ impl Engine {
         for outcome in outcomes {
             match outcome {
                 Outcome::HostValue { session, value } => {
-                    if self.chat_view_own(&session).is_some_and(|own| own != value) {
+                    let casual_supported = self.casual_view_offered(&session);
+                    if self.chat_view_own(&session).is_some_and(|own| {
+                        Mode::parse(own).map(|m| m.wire_for_host(casual_supported)) != Some(value)
+                    }) {
                         let key = self.chat_key(&session);
                         chat_view::set_own(&mut self.settings, &key, None);
+                        self.share_preferences_with_peers();
                         self.changes.push(Change::Preferences);
-                        self.changes.push(Change::Conversation(session));
+                        self.changes.push(Change::Conversation(session.clone()));
                     }
+                    self.sync_chat_view_log(&session);
                 }
                 Outcome::Refused { session } => {
                     let host = match clarp_core::all_hosts::split(&session) {
@@ -296,5 +413,115 @@ impl Engine {
         let Some(session) = tag.strip_prefix("agent-chat-view:") else { return false };
         self.chat_view.outcomes.push(Outcome::Refused { session: session.to_owned() });
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clarp_core::chat_view::{CASUAL, CONVERSATION, ChatView as Mode, SESSION};
+
+    fn obj(value: Value) -> Object {
+        value.as_object().cloned().unwrap_or_default()
+    }
+
+    fn engine_with(features: &[&str], agent_view: &str) -> Engine {
+        let mut engine = Engine::new(
+            crate::Config {
+                base_url: "http://127.0.0.1:9".into(),
+                token: String::new(),
+                settings: clarp_core::settings::Settings::in_memory(),
+                workspace_store: None,
+                keyring: false,
+                transcript_cache: None,
+                form_events: None,
+            },
+            || {},
+        )
+        .unwrap();
+        engine.server_id = "srv".into();
+        engine.roster.apply_snapshot(&obj(json!({
+            "agents": [{"session": "rachel", "agent_id": "a1", "chat_view": agent_view}]
+        })));
+        engine.chat_view_server_info(&obj(json!({
+            "capabilities": {"features": features}
+        })));
+        engine
+    }
+
+    #[test]
+    fn casual_snapshot_and_roster_event_decode_and_select_view_casual_log() {
+        let mut e = engine_with(&["chat_view", "casual_view"], "casual");
+        assert!(e.chat_view_offered("rachel"));
+        assert!(e.casual_view_offered("rachel"));
+        assert!(e.casual_view_anywhere());
+        assert_eq!(e.chat_view_mode("rachel"), Mode::Casual);
+        assert_eq!(e.chat_view("rachel"), CASUAL);
+        assert!(e.chat_view_conversation("rachel"));
+        assert_eq!(e.chat_view_log_query("rachel"), Some(CASUAL));
+
+        // Per-chat selection overrides Host and clears cleanly on "default".
+        e.set_chat_view("rachel", SESSION);
+        assert_eq!(e.chat_view_own("rachel"), Some(SESSION));
+        assert_eq!(e.chat_view("rachel"), SESSION);
+        assert!(!e.chat_view_conversation("rachel"));
+        assert_eq!(e.chat_view_log_query("rachel"), None);
+
+        // Another device broadcasts casual via agent-roster kind: chat_view.
+        e.chat_view_roster(&obj(json!({
+            "type": "agent-roster",
+            "kind": "chat_view",
+            "session": "rachel",
+            "chat_view": "casual"
+        })));
+        let outcomes = e.take_chat_view_outcomes();
+        assert_eq!(outcomes, vec![Outcome::HostValue { session: "rachel".into(), value: CASUAL }]);
+        e.settle_chat_views(outcomes);
+        assert_eq!(e.chat_view_own("rachel"), None);
+        assert_eq!(e.chat_view("rachel"), CASUAL);
+        assert_eq!(e.chat_view_log_query("rachel"), Some(CASUAL));
+    }
+
+    #[test]
+    fn older_host_without_casual_view_falls_back_to_conversation_view_and_log_query() {
+        let mut e = engine_with(&["chat_view"], "session");
+        assert!(e.chat_view_offered("rachel"));
+        assert!(!e.casual_view_offered("rachel"));
+
+        // Settings chooses Casual (e.g. synced from another Host with casual_view).
+        e.set_default_chat_view(CASUAL);
+        assert_eq!(e.default_chat_view(), Mode::Casual);
+        assert!(!e.clean_chat());
+        // Older Host degrades Casual to Conversation presentation and view=conversation fallback.
+        assert_eq!(e.chat_view_mode("rachel"), Mode::Conversation);
+        assert_eq!(e.chat_view("rachel"), CONVERSATION);
+        assert!(e.chat_view_conversation("rachel"));
+        assert_eq!(e.chat_view_log_query("rachel"), Some(CONVERSATION));
+
+        // Switching Settings to Conversation keeps clean_chat true and omits /log?view=.
+        e.set_default_chat_view(CONVERSATION);
+        assert!(e.clean_chat());
+        assert_eq!(e.chat_view("rachel"), CONVERSATION);
+        assert_eq!(e.chat_view_log_query("rachel"), None);
+    }
+
+    #[test]
+    fn settings_default_and_per_chat_selection_precedence_with_casual() {
+        let mut e = engine_with(&["chat_view", "casual_view"], "session");
+        e.set_default_chat_view(CASUAL);
+        assert_eq!(e.chat_view("rachel"), CASUAL);
+        assert_eq!(e.chat_view_menu_value("rachel"), "default");
+        assert_eq!(e.chat_view_log_query("rachel"), Some(CASUAL));
+
+        // Explicit per-chat Conversation overrides Settings Casual.
+        e.set_chat_view("rachel", CONVERSATION);
+        assert_eq!(e.chat_view("rachel"), CONVERSATION);
+        assert_eq!(e.chat_view_menu_value("rachel"), CONVERSATION);
+        assert_eq!(e.chat_view_log_query("rachel"), None);
+
+        // Follow Settings restores Casual.
+        e.set_chat_view("rachel", "default");
+        assert_eq!(e.chat_view("rachel"), CASUAL);
+        assert_eq!(e.chat_view_log_query("rachel"), Some(CASUAL));
     }
 }

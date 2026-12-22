@@ -524,6 +524,7 @@ impl Engine {
         self.cache_roster(object, roster_changed || archive_changed);
         self.schedule_agent_conversations();
         self.coordination_reloads();
+        self.sync_open_chat_view_logs();
         self.transit_snapshot();
         self.open_shown_panes();
         if self.lifecycle_snapshot(object) {

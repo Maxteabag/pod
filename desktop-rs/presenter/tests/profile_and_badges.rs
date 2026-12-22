@@ -33,6 +33,9 @@ struct FakeProfilePort {
     transit_flow: Flow,
     transit_blocked: bool,
     transit_carries_tools: bool,
+    casual_view_offered: bool,
+    chat_view_menu_value: Option<&'static str>,
+    chat_view_conversation: Option<bool>,
 }
 
 impl ProfileDataPort for FakeProfilePort {
@@ -93,11 +96,14 @@ impl ProfileDataPort for FakeProfilePort {
     fn chat_view_offered(&self, _session: &str) -> bool {
         true
     }
+    fn casual_view_offered(&self, _session: &str) -> bool {
+        self.casual_view_offered
+    }
     fn chat_view_menu_value(&self, _session: &str) -> &'static str {
-        "conversation"
+        self.chat_view_menu_value.unwrap_or("conversation")
     }
     fn chat_view_conversation(&self, _session: &str) -> bool {
-        true
+        self.chat_view_conversation.unwrap_or(true)
     }
     fn profile_error(&self) -> &str {
         ""
@@ -462,4 +468,37 @@ fn badge_summary_presenter_enforces_module_gating_across_presets() {
     assert_eq!(minimal.attention, 0);
     assert_eq!(minimal.intentions_attention, 0);
     assert_eq!(minimal.total_attention(), 0);
+}
+
+#[test]
+fn profile_presenter_gates_casual_chat_view_choice_and_projects_selection_index() {
+    let details = json!({"name": "Rachel", "backend": "claude", "model": "opus", "state": "idle"})
+        .as_object()
+        .cloned()
+        .unwrap();
+
+    // Without casual_view: 3 options (Follow Settings, Conversation, Session).
+    let legacy = FakeProfilePort {
+        casual_view_offered: false,
+        chat_view_menu_value: Some("session"),
+        chat_view_conversation: Some(false),
+        ..Default::default()
+    };
+    let legacy_proj = ProfilePresenter.project((&legacy, "rachel", &details));
+    assert_eq!(legacy_proj.chat_view_choices.len(), 3);
+    assert_eq!(legacy_proj.info.chat_view_index, 2);
+    assert!(legacy_proj.info.tool_activity_applies);
+
+    // With casual_view: 4 options including Casual at index 3, hiding Tool activity.
+    let casual = FakeProfilePort {
+        casual_view_offered: true,
+        chat_view_menu_value: Some("casual"),
+        chat_view_conversation: Some(true),
+        ..Default::default()
+    };
+    let casual_proj = ProfilePresenter.project((&casual, "rachel", &details));
+    assert_eq!(casual_proj.chat_view_choices.len(), 4);
+    assert_eq!(casual_proj.chat_view_choices[3], "Casual");
+    assert_eq!(casual_proj.info.chat_view_index, 3);
+    assert!(!casual_proj.info.tool_activity_applies);
 }

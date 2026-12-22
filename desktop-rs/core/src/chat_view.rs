@@ -25,24 +25,30 @@ use crate::tr;
 // i18n-screen: chat
 
 pub const FEATURE: &str = "chat_view";
+/// The Host offers opt-in Casual chat view (`chat_view: "casual"`, contract 295).
+pub const CASUAL_FEATURE: &str = "casual_view";
 /// The Host lets an agent answer from a fork while its own turn works.
 pub const FORK_FEATURE: &str = "conversation_fork";
 pub const CONVERSATION: &str = "conversation";
+pub const CASUAL: &str = "casual";
 pub const SESSION: &str = "session";
 /// `POST {session, chat_view}`; answers `{ok, session, chat_view}`.
 pub const WRITE_PATH: &str = "/agent-chat-view";
 /// The `agent-roster` kind carrying `session` and `chat_view`.
 pub const ROSTER_KIND: &str = "chat_view";
 /// The settings key of each chat's own choice on this device:
-/// `{<chat key>: "conversation" | "session"}`.
+/// `{<chat key>: "conversation" | "casual" | "session"}`.
 pub const OWN_KEY: &str = "conversation/chatView";
-/// The settings key of Clean chat (every chat in Conversation view).
+/// The settings key of Clean chat (legacy boolean: every chat in Conversation view).
 pub const CLEAN_KEY: &str = "conversation/cleanChat";
+/// The settings key of the device's default chat view (`"session" | "conversation" | "casual"`).
+pub const DEFAULT_KEY: &str = "conversation/defaultChatView";
 
 pub const TITLE: &str = "Chat view";
 pub const CLEAN_TITLE: &str = TITLE;
 pub const SESSION_DETAIL: &str = "Session shows tools and agent messages in this chat. Automatic forks are off.";
 pub const CONVERSATION_DETAIL: &str = "Conversation shows replies and progress. When enabled, a busy agent can answer through a temporary fork.";
+pub const CASUAL_DETAIL: &str = "Casual keeps replies concise and lets a busy agent answer questions, steer, or pivot right away.";
 pub const SETTING_DETAIL: &str = "Choose how much of the same chat to show. Switching views keeps the agent and history.";
 pub const CLEAN_DETAIL: &str = SETTING_DETAIL;
 pub const SHOW_WORK: &str = "Show work";
@@ -53,40 +59,145 @@ pub const TOOL_ACTIVITY_IN_CONVERSATION: &str = "Applies in Session view";
 /// Under `live:`, so a click or O toggles it as it does a live row.
 pub const WORK_PREFIX: &str = "live:work:";
 
-/// The chat menu's entries: (value, English label; `menu_label` gives the
-/// words in the app's language). "default" follows Settings.
+/// The chat's presentation mode (`chat_view`, #702; `casual_view`, contract 295).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum ChatView {
+    #[default]
+    Session,
+    Conversation,
+    Casual,
+}
+
+impl ChatView {
+    pub const ALL: [Self; 3] = [Self::Session, Self::Conversation, Self::Casual];
+
+    pub fn parse(value: &str) -> Option<Self> {
+        let trimmed = value.trim();
+        if trimmed.eq_ignore_ascii_case(CONVERSATION) {
+            Some(Self::Conversation)
+        } else if trimmed.eq_ignore_ascii_case(CASUAL) {
+            Some(Self::Casual)
+        } else if trimmed.eq_ignore_ascii_case(SESSION) {
+            Some(Self::Session)
+        } else {
+            None
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Session => SESSION,
+            Self::Conversation => CONVERSATION,
+            Self::Casual => CASUAL,
+        }
+    }
+
+    /// Whether this view presents a clean-chat transcript (hiding raw tool spam
+    /// behind Show work and the Running box).
+    pub const fn is_clean_chat(self) -> bool {
+        matches!(self, Self::Conversation | Self::Casual)
+    }
+
+    /// Wire value for `POST /agent-chat-view` and `GET /log?view=...`: Casual
+    /// uses `"casual"` on a Host advertising `casual_view`, falling back to
+    /// `"conversation"` on older Hosts.
+    pub const fn wire_for_host(self, casual_supported: bool) -> &'static str {
+        match self {
+            Self::Session => SESSION,
+            Self::Conversation => CONVERSATION,
+            Self::Casual => if casual_supported { CASUAL } else { CONVERSATION },
+        }
+    }
+}
+
+/// The chat menu's entries without `casual_view`: (value, English label;
+/// `menu_label` gives the words in the app's language). "default" follows Settings.
 pub const MENU: [(&str, &str); 3] = [("default", "Follow Settings"), (CONVERSATION, "Conversation"), (SESSION, "Session")];
 
-/// A value from the Host or the settings file: `conversation`, `session`,
-/// or None for anything else (missing, empty, unknown).
+/// The chat menu's entries when the Host advertises `casual_view`.
+pub const MENU_WITH_CASUAL: [(&str, &str); 4] = [
+    ("default", "Follow Settings"),
+    (CONVERSATION, "Conversation"),
+    (SESSION, "Session"),
+    (CASUAL, "Casual"),
+];
+
+/// The chat menu's entries for a Host with or without `casual_view`.
+pub fn menu_options(casual: bool) -> &'static [(&'static str, &'static str)] {
+    if casual { &MENU_WITH_CASUAL } else { &MENU }
+}
+
+/// A value from the Host or the settings file: `conversation`, `casual`,
+/// `session`, or None for anything else (missing, empty, unknown).
 pub fn decoded(value: &str) -> Option<&'static str> {
-    let trimmed = value.trim();
-    if trimmed.eq_ignore_ascii_case(CONVERSATION) {
-        Some(CONVERSATION)
-    } else if trimmed.eq_ignore_ascii_case(SESSION) {
-        Some(SESSION)
-    } else {
-        None
+    ChatView::parse(value).map(ChatView::as_str)
+}
+
+/// Whether `view` uses clean-chat presentation (`conversation` or `casual`).
+pub fn is_clean_chat(view: &str) -> bool {
+    ChatView::parse(view).is_some_and(ChatView::is_clean_chat)
+}
+
+/// What a chat draws: its own choice, else the device default (when set to
+/// Conversation or Casual), else the Host's value, else Session.
+pub fn effective_with_default(own: Option<&str>, default_view: ChatView, host: &str) -> ChatView {
+    if let Some(own) = own.and_then(ChatView::parse) {
+        return own;
     }
+    if default_view.is_clean_chat() {
+        return default_view;
+    }
+    ChatView::parse(host).unwrap_or(ChatView::Session)
 }
 
 /// What a chat draws: its own choice, else Clean chat, else the Host's
 /// value, else Session.
 pub fn effective(own: Option<&str>, clean: bool, host: &str) -> &'static str {
-    if let Some(own) = own.and_then(decoded) {
-        return own;
+    let default_view = if clean { ChatView::Conversation } else { ChatView::Session };
+    effective_with_default(own, default_view, host).as_str()
+}
+
+/// The device's default chat view in Settings (`conversation/defaultChatView`,
+/// falling back to legacy `conversation/cleanChat`).
+pub fn default_view(settings: &crate::settings::Settings) -> ChatView {
+    if let Some(raw) = settings.get(DEFAULT_KEY).and_then(Value::as_str)
+        && let Some(parsed) = ChatView::parse(raw)
+    {
+        return parsed;
     }
-    if clean {
-        return CONVERSATION;
+    if settings.boolean(CLEAN_KEY, false) {
+        ChatView::Conversation
+    } else {
+        ChatView::Session
     }
-    decoded(host).unwrap_or(SESSION)
+}
+
+/// Stores the device's default chat view in Settings, keeping legacy
+/// `conversation/cleanChat` aligned for Conversation vs Session.
+pub fn set_default_view(settings: &mut crate::settings::Settings, view: ChatView) {
+    match view {
+        ChatView::Session => {
+            settings.remove(DEFAULT_KEY);
+            settings.set(CLEAN_KEY, false);
+        }
+        ChatView::Conversation => {
+            settings.set(DEFAULT_KEY, Value::String(CONVERSATION.to_owned()));
+            settings.set(CLEAN_KEY, true);
+        }
+        ChatView::Casual => {
+            settings.set(DEFAULT_KEY, Value::String(CASUAL.to_owned()));
+            settings.set(CLEAN_KEY, false);
+        }
+    }
 }
 
 /// The words for an effective view.
 pub fn label(view: &str) -> String {
-    match decoded(view) {
+    match ChatView::parse(view) {
         // i18n: chat menu and profile, name of the chat view that shows messages and replies only (noun)
-        Some(CONVERSATION) => tr!("chat view" => "Conversation"),
+        Some(ChatView::Conversation) => tr!("chat view" => "Conversation"),
+        // i18n: chat menu and profile, name of the opt-in Casual chat view with concise replies and busy-turn handling (noun)
+        Some(ChatView::Casual) => tr!("chat view" => "Casual"),
         // i18n: chat menu and profile, name of the chat view that also shows the agent's work (noun)
         _ => tr!("chat view" => "Session"),
     }
@@ -95,7 +206,7 @@ pub fn label(view: &str) -> String {
 /// The words for a menu value ("default" reads Follow Settings).
 pub fn menu_label(value: &str) -> String {
     match value {
-        CONVERSATION | SESSION => label(value),
+        CONVERSATION | CASUAL | SESSION => label(value),
         // i18n: chat menu choice: this chat uses the choice made in Settings
         _ => tr!("Follow Settings"),
     }
@@ -103,7 +214,7 @@ pub fn menu_label(value: &str) -> String {
 
 /// Chat view setting's title and 1-line mode descriptions (Settings), in the app's language.
 pub fn clean_title() -> String {
-    // i18n: Settings > Chats, row title: default chat view choice (Session vs Conversation)
+    // i18n: Settings > Chats, row title: default chat view choice (Session vs Conversation vs Casual)
     tr!("Chat view")
 }
 
@@ -115,6 +226,19 @@ pub fn session_detail() -> String {
 pub fn conversation_detail() -> String {
     // i18n: Settings > Chats > Chat view, 1-line description of Conversation mode
     tr!("Conversation shows replies and progress. When enabled, a busy agent can answer through a temporary fork.")
+}
+
+pub fn casual_detail() -> String {
+    // i18n: Settings > Chats > Chat view, 1-line description of Casual mode
+    tr!("Casual keeps replies concise and lets a busy agent answer questions, steer, or pivot right away.")
+}
+
+pub fn detail(view: &str) -> String {
+    match ChatView::parse(view) {
+        Some(ChatView::Conversation) => conversation_detail(),
+        Some(ChatView::Casual) => casual_detail(),
+        _ => session_detail(),
+    }
 }
 
 pub fn clean_detail() -> String {
@@ -173,7 +297,7 @@ pub fn in_conversation(row: &Message) -> bool {
     if row.view.is_empty() {
         return row.role == "user" && (row.pending || row.delivery_failed || row.sent_here);
     }
-    row.view == CONVERSATION
+    matches!(row.view.as_str(), CONVERSATION | CASUAL)
 }
 
 /// Whether the held rows carry the Host's tags at all: a chat drawn from
@@ -584,3 +708,7 @@ pub fn gather(ids: &[&str], boxes: &[WorkBox]) -> (Vec<usize>, Vec<Edge>) {
     }
     (order, edges)
 }
+
+#[cfg(test)]
+#[path = "chat_view_tests.rs"]
+mod tests;

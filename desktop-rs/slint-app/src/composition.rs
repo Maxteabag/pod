@@ -5,7 +5,7 @@
 //! `/server-info` manifests, projects the active navigation items into
 //! `NavBridge`, and retreats from any surface that was dynamically disabled.
 
-use clarp_core::features::{DesktopFeatureRegistry, NavPlacement, NavRailItemSpec};
+use clarp_core::features::{DesktopFeatureRegistry, NavRailItemSpec};
 use slint::{ComponentHandle, Model};
 
 use crate::{App, AppWindow, NavBridge, RailItem};

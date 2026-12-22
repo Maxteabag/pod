@@ -197,7 +197,12 @@ pub fn wire(window: &AppWindow) {
     });
     bridge.bind_set_chat_view(|index| {
         with_session(|app, _, session| {
-            let value = clarp_core::chat_view::MENU
+            let casual = {
+                let engine = app.engine.borrow();
+                engine.casual_view_offered(session)
+                    || engine.chat_view_menu_value(session) == clarp_core::chat_view::CASUAL
+            };
+            let value = clarp_core::chat_view::menu_options(casual)
                 .get(index.max(0) as usize)
                 .map_or("default", |(v, _)| v);
             if app.engine.borrow().chat_view_menu_value(session) != value {

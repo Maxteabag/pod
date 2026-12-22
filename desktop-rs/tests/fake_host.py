@@ -333,7 +333,7 @@ module_manifest = {"feature": False, "contract": None, "modules": None}
 # Conversation and Session views (feature chat_view, #702) and conversation
 # forks (conversation_fork): off until /__control/chat-view turns them on.
 # `refuse`: POST /agent-chat-view answers 403 agents_may_not.
-chat_view = {"on": False, "fork": False, "refuse": False}
+chat_view = {"on": False, "casual": False, "fork": False, "refuse": False}
 # Hold just the new fork's transcript until the test has observed its
 # loading state. Other reads, especially the source's log, stay independent.
 release_fork_log = threading.Event()
@@ -2094,6 +2094,8 @@ class Handler(BaseHTTPRequestHandler):
                 features.append("helper_conversation")
             if chat_view["on"]:
                 features.append("chat_view")
+            if chat_view.get("casual"):
+                features.append("casual_view")
             if chat_view.get("branches"):
                 features.extend(("conversation_branches", "contact_session_history", "guarded_session_switch"))
             if chat_view["fork"]:
@@ -2579,8 +2581,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(409, {"error": "Transcript not ready"})
             if query.get("before") and older_delay:
                 time.sleep(older_delay)
+            view = query.get("view", "").strip().lower()
+            if view:
+                allowed_views = ("conversation", "casual", "session") if chat_view.get("casual") else ("conversation", "session")
+                if view not in allowed_views:
+                    return self.reply(400, {"error": f"view must be {', '.join(allowed_views)}"})
             with state_lock:
                 rows = turns.get(session, [])
+                if view in ("conversation", "casual"):
+                    rows = [r for r in rows if r.get("view") != "session"]
+                    if view == "casual":
+                        rows = [dict(r, view="casual") for r in rows]
                 echo = hidden_after = None
                 mode = query.get("coordination")
                 if coordination["on"] and mode:
@@ -2612,6 +2623,8 @@ class Handler(BaseHTTPRequestHandler):
                     if limit and len(chosen) > limit:
                         chosen, more = chosen[:limit], True
             answer = {"conversation_id": cid, "turns": chosen, "latest_revision": latest, "has_more": more, "missing": False}
+            if view:
+                answer["view"] = view
             if echo is not None:
                 answer["coordination"] = echo
                 if hidden_after and not query.get("before"):
@@ -3152,7 +3165,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/__control/chat-view":
             # Test control: the chat_view and conversation_fork features (read
             # from /server-info on connecting), and whether writes are refused.
-            for key in ("on", "fork", "refuse", "grows", "helper", "branches", "delay_branch", "miss_switch", "fork_unavailable"):
+            for key in ("on", "casual", "fork", "refuse", "grows", "helper", "branches", "delay_branch", "miss_switch", "fork_unavailable"):
                 if key in body:
                     chat_view[key] = bool(body[key])
             if "hold_fork_log" in body:
@@ -3210,8 +3223,9 @@ class Handler(BaseHTTPRequestHandler):
             session, value = body.get("session", ""), body.get("chat_view")
             if chat_view["refuse"]:
                 return self.reply(403, {"error": "agents_may_not"})
-            if value not in ("conversation", "session"):
-                return self.reply(400, {"error": "chat_view must be conversation or session"})
+            allowed = ("conversation", "casual", "session") if chat_view.get("casual") else ("conversation", "session")
+            if value not in allowed:
+                return self.reply(400, {"error": f"chat_view must be {', '.join(allowed)}"})
             with state_lock:
                 for agent in agents:
                     if agent["session"] == session:

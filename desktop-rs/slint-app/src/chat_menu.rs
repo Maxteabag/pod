@@ -65,12 +65,13 @@ fn fill(app: &App, window: &AppWindow, session: &str) {
     menu.set_coordination_choices(choices(worded(&COORDINATION, coordination_label), &coordination));
     menu.set_coordination_label(SharedString::from(coordination_label(&coordination)));
     menu.set_coordination_shown(engine.chat_hidden_coordination(session));
-    // Conversation or Session view (#702): Follow Settings shows what it
-    // follows ("Follow Settings · Conversation").
+    // Conversation, Casual, or Session view (#702, contract 295): Follow
+    // Settings shows what it follows ("Follow Settings · Conversation").
     let offered = engine.chat_view_offered(session);
     let own = engine.chat_view_menu_value(session);
+    let casual = engine.casual_view_offered(session) || own == clarp_core::chat_view::CASUAL;
     menu.set_view_shown(offered);
-    menu.set_view_choices(choices(worded(&clarp_core::chat_view::MENU, clarp_core::chat_view::menu_label), own));
+    menu.set_view_choices(choices(worded(clarp_core::chat_view::menu_options(casual), clarp_core::chat_view::menu_label), own));
     menu.set_view_label(SharedString::from(view_label(&engine, session)));
     menu.set_activity_shown(!(offered && engine.chat_view_conversation(session)));
     // Snooze, kept on this device (triage.rs).

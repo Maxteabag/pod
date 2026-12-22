@@ -103,6 +103,10 @@ impl ProfileDataPort for Engine {
         Engine::chat_view_offered(self, session)
     }
 
+    fn casual_view_offered(&self, session: &str) -> bool {
+        Engine::casual_view_offered(self, session)
+    }
+
     fn chat_view_menu_value(&self, session: &str) -> &'static str {
         Engine::chat_view_menu_value(self, session)
     }
