@@ -1320,3 +1320,74 @@ fn one_question_is_asked_of_claude_code_outside_every_conversation() {
         Ok(" {\"a\": 1}\n".to_string())
     );
 }
+
+#[test]
+fn claude_reads_strips_tools_mcp_and_settings_while_preserving_frontier_model() {
+    let claude = Claude::with_program("/opt/claude");
+    let reading = crate::Reading {
+        instructions: "Decide JSON action.".to_string(),
+        asked: r#"{"incoming":{"text":"status?"}}"#.to_string(),
+        schema: r#"{"type":"object"}"#.to_string(),
+        model: Some("claude-opus-5-5".to_string()),
+        effort: Some("low".to_string()),
+    };
+    let apart = claude.reads(&reading).expect("Claude implements reads");
+    assert_eq!(apart.launch.program, "/opt/claude");
+    assert!(apart.launch.args.contains(&"-p".to_string()));
+    assert!(
+        apart
+            .launch
+            .args
+            .contains(&"--no-session-persistence".to_string())
+    );
+    assert!(
+        apart
+            .launch
+            .args
+            .contains(&"--strict-mcp-config".to_string())
+    );
+    assert!(
+        apart
+            .launch
+            .args
+            .contains(&"--disable-slash-commands".to_string())
+    );
+    assert!(
+        apart
+            .launch
+            .args
+            .windows(2)
+            .any(|pair| pair == ["--tools", ""])
+    );
+    assert!(
+        apart
+            .launch
+            .args
+            .windows(2)
+            .any(|pair| pair == ["--setting-sources", ""])
+    );
+    assert!(
+        apart
+            .launch
+            .args
+            .windows(2)
+            .any(|pair| pair == ["--model", "claude-opus-5-5"])
+    );
+    assert!(
+        apart
+            .launch
+            .args
+            .windows(2)
+            .any(|pair| pair == ["--effort", "low"])
+    );
+    assert!(
+        !apart
+            .launch
+            .args
+            .contains(&"--dangerously-skip-permissions".to_string())
+    );
+    let stdin = String::from_utf8(apart.launch.stdin).unwrap();
+    assert!(stdin.contains("Decide JSON action."));
+    assert!(stdin.contains(r#"{"incoming":{"text":"status?"}}"#));
+    assert!(stdin.contains(r#"{"type":"object"}"#));
+}

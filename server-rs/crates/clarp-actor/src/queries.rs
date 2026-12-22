@@ -96,6 +96,7 @@ impl Actor {
         Status {
             moved: agent.moved().cloned(),
             live,
+            lingering_turn: self.lingering_turn(),
             last: agent.last().cloned(),
             interrupted_since_ms: agent.interrupted_since_ms(),
             waiting: agent.waiting().map(|queued| queued.id).collect(),
