@@ -114,6 +114,17 @@ fn inspect(w: &AppWindow, scene: &str, target: &str) {
     }
 }
 
+// Compare card-relative rectangles so the scroll position cannot mask a
+// change in layout when the button switches to its translated busy label.
+fn work_controls(w: &AppWindow) -> Option<[Rect; 3]> {
+    let card = row_overlap_checks::rect(&item(w, "overview-work")?);
+    let local = |id| {
+        let (x, y, width, height) = row_overlap_checks::rect(&item(w, id)?);
+        Some((x - card.0, y - card.1, width, height))
+    };
+    Some([local("overview-domain")?, local("overview-sign-in")?, local("overview-computer")?])
+}
+
 pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push(("open local Organization overview", Box::new(|_, w, _| {
         feeds::organization(w);
@@ -139,6 +150,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         org.set_server_healthy(false);
         true
     })));
+    let idle = Rc::new(Cell::new(None));
     for (name, target) in [
         ("overview-01-start", ""), ("overview-02-device", "overview-server"),
         ("overview-03-checking", "overview-server"), ("overview-04-health", "overview-server"),
@@ -210,6 +222,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             }
             true
         })));
+        let idle = Rc::clone(&idle);
         let out = out.to_owned();
         stages.push((name, Box::new(move |_, w, elapsed| {
             if !ready(w) || elapsed < Duration::from_millis(350) {
@@ -217,6 +230,14 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             }
             shot(&out, name);
             inspect(w, name, target);
+            if name == "overview-05-work" {
+                idle.set(work_controls(w));
+            } else if name == "overview-06-working" {
+                let unchanged = idle.get().zip(work_controls(w)).is_some_and(|(before, after)| {
+                    before.iter().zip(&after).all(|(a, b)| within(a, b) && within(b, a))
+                });
+                check(unchanged, "work address and actions stay in place while connecting");
+            }
             true
         })));
     }
