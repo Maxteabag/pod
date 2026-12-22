@@ -1,0 +1,72 @@
+#. Shared artifacts, search field
+msgid "Search artifacts"
+msgstr "搜索产物"
+
+#. Shared artifacts, show or hide the draft without submitting it
+msgid "Close Form"
+msgstr "关闭表单"
+
+#. Shared artifacts, show or hide the draft without submitting it
+msgid "Publish Artifact"
+msgstr "发布产物"
+
+#. Shared artifacts, show all visible artifacts
+msgctxt "artifacts.all"
+msgid "All"
+msgstr "全部"
+
+#. Shared artifacts, search by group, keep the group:sales example literal
+msgid "Group filter (group:sales)"
+msgstr "群组筛选（group:sales）"
+
+#. Shared artifacts, heading for the publication draft
+msgid "Publish Shared Artifact"
+msgstr "发布共享产物"
+
+#. Shared artifacts, accessible name of the draft title
+msgid "Artifact title"
+msgstr "产物标题"
+
+#. Shared artifacts, accessible media type label
+msgid "Content type"
+msgstr "内容类型"
+
+#. Shared artifacts, accessible name of the audience field
+msgid "Visibility"
+msgstr "可见范围"
+
+#. Shared artifacts, body of the draft
+msgid "Content"
+msgstr "内容"
+
+#. Shared artifacts, submit this draft
+msgid "Publish"
+msgstr "发布"
+
+#. Shared artifacts, distinguish a new library from a filtered list
+msgid "No shared artifacts yet."
+msgstr "还没有共享产物。"
+
+#. Shared artifacts, distinguish a new library from a filtered list
+msgid "No shared artifacts match this filter."
+msgstr "没有符合此筛选条件的共享产物。"
+
+#. Shared artifacts, prompt when nothing is selected
+msgid "Select an artifact to inspect"
+msgstr "选择要查看的产物"
+
+#. Shared artifacts, selected item without a text preview
+msgid "No content to display."
+msgstr "没有可显示的内容。"
+
+#. Shared artifacts, show the selected item in the workspace side panel
+msgid "Open in Side Panel"
+msgstr "在侧边栏打开"
+
+#. Shared artifacts, missing publication fields
+msgid "Enter a title and content."
+msgstr "请输入标题和内容。"
+
+#. Shared artifacts, publication confirmation with identifier
+msgid "Published artifact {}."
+msgstr "已发布产物 {}。"

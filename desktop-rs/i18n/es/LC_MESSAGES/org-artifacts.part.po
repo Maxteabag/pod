@@ -1,0 +1,72 @@
+#. Shared artifacts, search field
+msgid "Search artifacts"
+msgstr "Buscar artefactos"
+
+#. Shared artifacts, show or hide the draft without submitting it
+msgid "Close Form"
+msgstr "Cerrar formulario"
+
+#. Shared artifacts, show or hide the draft without submitting it
+msgid "Publish Artifact"
+msgstr "Publicar artefacto"
+
+#. Shared artifacts, show all visible artifacts
+msgctxt "artifacts.all"
+msgid "All"
+msgstr "Todos"
+
+#. Shared artifacts, search by group, keep the group:sales example literal
+msgid "Group filter (group:sales)"
+msgstr "Filtro de grupo (group:sales)"
+
+#. Shared artifacts, heading for the publication draft
+msgid "Publish Shared Artifact"
+msgstr "Publicar artefacto compartido"
+
+#. Shared artifacts, accessible name of the draft title
+msgid "Artifact title"
+msgstr "Título del artefacto"
+
+#. Shared artifacts, accessible media type label
+msgid "Content type"
+msgstr "Tipo de contenido"
+
+#. Shared artifacts, accessible name of the audience field
+msgid "Visibility"
+msgstr "Visibilidad"
+
+#. Shared artifacts, body of the draft
+msgid "Content"
+msgstr "Contenido"
+
+#. Shared artifacts, submit this draft
+msgid "Publish"
+msgstr "Publicar"
+
+#. Shared artifacts, distinguish a new library from a filtered list
+msgid "No shared artifacts yet."
+msgstr "Aún no hay artefactos compartidos."
+
+#. Shared artifacts, distinguish a new library from a filtered list
+msgid "No shared artifacts match this filter."
+msgstr "Ningún artefacto compartido coincide con el filtro."
+
+#. Shared artifacts, prompt when nothing is selected
+msgid "Select an artifact to inspect"
+msgstr "Selecciona un artefacto para verlo"
+
+#. Shared artifacts, selected item without a text preview
+msgid "No content to display."
+msgstr "No hay contenido para mostrar."
+
+#. Shared artifacts, show the selected item in the workspace side panel
+msgid "Open in Side Panel"
+msgstr "Abrir en el panel lateral"
+
+#. Shared artifacts, missing publication fields
+msgid "Enter a title and content."
+msgstr "Introduce el título y el contenido."
+
+#. Shared artifacts, publication confirmation with identifier
+msgid "Published artifact {}."
+msgstr "Se publicó el artefacto {}."
