@@ -659,12 +659,12 @@ fn casual_busy_reply_now_and_surface_urgent_admit_user_and_emit_assistant_trace(
         .unwrap();
     assert_eq!(reply_1["role"], "assistant");
     assert!(
-        reply_1.get("kind").is_none(),
+        reply_1["kind"].is_null(),
         "casual reply must be a canonical assistant Reply, not a Note: {reply_1:?}"
     );
-    assert!(
-        reply_1.get("origin").is_none(),
-        "casual reply must not carry note/system origin: {reply_1:?}"
+    assert_eq!(
+        reply_1["origin"], "user",
+        "casual reply must carry user origin, not note/system: {reply_1:?}"
     );
     assert_eq!(reply_1["phase"], "final");
     assert_eq!(reply_1["trace_id"], trace_1);
@@ -680,8 +680,8 @@ fn casual_busy_reply_now_and_surface_urgent_admit_user_and_emit_assistant_trace(
         .find(|r| r["id"] == "director-u-urgent-2")
         .unwrap();
     assert_eq!(reply_2["role"], "assistant");
-    assert!(reply_2.get("kind").is_none());
-    assert!(reply_2.get("origin").is_none());
+    assert!(reply_2["kind"].is_null());
+    assert_eq!(reply_2["origin"], "user");
     assert_eq!(reply_2["phase"], "final");
     assert_eq!(reply_2["trace_id"], trace_2);
     assert_eq!(reply_2["text"], "Printer needs paper before printing.");
@@ -693,13 +693,15 @@ fn casual_busy_reply_now_and_surface_urgent_admit_user_and_emit_assistant_trace(
         .unwrap();
     assert!(standard_rows.iter().any(|r| r["id"] == "director-u-reply-1"
         && r["role"] == "assistant"
-        && r.get("kind").is_none()));
+        && r["kind"].is_null()
+        && r["phase"] == "final"));
     assert!(
         standard_rows
             .iter()
             .any(|r| r["id"] == "director-u-urgent-2"
                 && r["role"] == "assistant"
-                && r.get("kind").is_none())
+                && r["kind"].is_null()
+                && r["phase"] == "final")
     );
 
     assert!(!place.root.join("worker.killed").exists());
@@ -837,8 +839,8 @@ fn casual_busy_progress_heartbeat_emits_interim_milestone_update() {
         })
         .unwrap();
     assert_eq!(progress_row["role"], "assistant");
-    assert!(progress_row.get("kind").is_none());
-    assert!(progress_row.get("origin").is_none());
+    assert!(progress_row["kind"].is_null());
+    assert_eq!(progress_row["origin"], "user");
     assert_eq!(progress_row["phase"], "final");
     assert_eq!(progress_row["trace_id"], trace_id);
     assert_eq!(

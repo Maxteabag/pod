@@ -192,7 +192,7 @@ impl<'a> Reader<'a> {
                 // 858). Whatever decides them later (the next words, a message read into the
                 // turn, work, or the turn's end) is newer than the row, so its revision rises
                 // with the change.
-                None if !ended && !row.live => row.commentary = true,
+                None if turn != 0 && !ended && !row.live => row.commentary = true,
                 None => {}
             }
         }
