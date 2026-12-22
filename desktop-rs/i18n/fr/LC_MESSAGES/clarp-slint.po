@@ -10224,3 +10224,44 @@ msgstr "Politique de routage des modèles enregistrée."
 #. Organization model routing, policy editor guidance
 msgid "Load the policy for the selected scope before editing."
 msgstr "Chargez la politique du périmètre sélectionné avant de la modifier."
+
+#. Organization, Managed Hosts registry and registration form
+msgid "User · {}"
+msgstr "Utilisateur · {}"
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Self-hosted"
+msgstr "Auto-hébergé"
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Registered · {}"
+msgstr "Enregistré · {}"
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Updated · {}"
+msgstr "Mis à jour · {}"
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Host name"
+msgstr "Nom du Host"
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Host URL (HTTPS)"
+msgstr "URL du Host (HTTPS)"
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Enter a host name and HTTPS URL."
+msgstr "Saisissez le nom du Host et son URL HTTPS."
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Registered managed host {}."
+msgstr "Host géré {} enregistré."
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Removed managed host {}."
+msgstr "Host géré {} retiré."
+
+#. Organization, assignment field on the Managed Hosts form
+msgctxt "managed.assignment"
+msgid "Group slug (optional)"
+msgstr "Identifiant de groupe (facultatif)"

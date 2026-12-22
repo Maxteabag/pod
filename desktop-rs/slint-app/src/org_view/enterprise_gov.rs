@@ -270,7 +270,12 @@ pub(super) fn run_load_routing(window: &AppWindow) {
 
 pub(super) fn sync_managed_hosts(window: &AppWindow, hosts: &[clarp_core::org_client::OrgManagedHost]) {
     let gov = window.global::<OrgGovBridge>();
-    let rows: Vec<OrgManagedHostItem> = gov_presenter::project_managed_hosts(hosts)
+    let clock = if crate::look::clock_key().0 {
+        clarp_core::i18n::format::Clock::H24
+    } else {
+        clarp_core::i18n::format::Clock::H12
+    };
+    let rows: Vec<OrgManagedHostItem> = gov_presenter::project_managed_hosts_with_clock(hosts, clock)
         .into_iter()
         .map(|h| OrgManagedHostItem {
             id: h.id.into(),
@@ -726,7 +731,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
         let host_name = g.get_mh_name().trim().to_owned();
         let host_url = g.get_mh_url().trim().to_owned();
         if host_name.is_empty() || host_url.is_empty() {
-            set_error(&window, "Enter both Managed Host name and HTTPS URL.");
+            set_error(&window, tr!("Enter a host name and HTTPS URL."));
             return;
         }
         let user_id = g.get_mh_user_id().trim().to_owned();
@@ -755,7 +760,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
                         g.set_mh_user_id(SharedString::new());
                         g.set_mh_group_slug(SharedString::new());
                         g.set_mh_token(SharedString::new());
-                        set_status(&window, format!("Registered managed host {}.", mh.host_name));
+                        set_status(&window, tr!("Registered managed host {}.", mh.host_name));
                         run_refresh_managed_hosts(&window);
                     }
                     Err(err) => set_error(&window, err),
@@ -776,7 +781,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
                 let Some(window) = crate::window() else { return };
                 match res {
                     Ok(()) => {
-                        set_status(&window, format!("Removed managed host {mh_id}."));
+                        set_status(&window, tr!("Removed managed host {}.", mh_id));
                         run_refresh_managed_hosts(&window);
                     }
                     Err(err) => set_error(&window, err),

@@ -9973,3 +9973,44 @@ msgstr "模型路由策略已保存。"
 #. Organization model routing, policy editor guidance
 msgid "Load the policy for the selected scope before editing."
 msgstr "编辑前请先加载所选范围的策略。"
+
+#. Organization, Managed Hosts registry and registration form
+msgid "User · {}"
+msgstr "用户 · {}"
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Self-hosted"
+msgstr "自托管"
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Registered · {}"
+msgstr "已注册 · {}"
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Updated · {}"
+msgstr "已更新 · {}"
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Host name"
+msgstr "Host 名称"
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Host URL (HTTPS)"
+msgstr "Host URL (HTTPS)"
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Enter a host name and HTTPS URL."
+msgstr "请输入 Host 名称和 HTTPS 地址。"
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Registered managed host {}."
+msgstr "已注册托管 Host {}。"
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Removed managed host {}."
+msgstr "已移除托管 Host {}。"
+
+#. Organization, assignment field on the Managed Hosts form
+msgctxt "managed.assignment"
+msgid "Group slug (optional)"
+msgstr "群组标识（可选）"
