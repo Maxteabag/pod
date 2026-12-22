@@ -23,6 +23,12 @@ WALKS = {
         "05-approval", "06-rejected", "07-failed", "08-pending",
         "09-unknown", "10-missing", "11-valid", "12-mismatch",
     )],
+    "org-agents": ["agents-" + name for name in (
+        "01-empty", "02-filtered", "03-list", "04-history",
+        "05-clean", "06-default", "07-turn", "08-form",
+        "09-transcript", "10-preview", "11-zero", "12-one",
+        "13-many",
+    )],
     "org-hosts": ["hosts-" + name for name in (
         "01-empty", "02-registry", "03-default", "04-user",
         "05-group", "06-local", "07-form", "08-member",

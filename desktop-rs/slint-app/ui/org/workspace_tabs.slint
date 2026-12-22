@@ -349,9 +349,9 @@ export component OrgAgentsTab inherits VerticalLayout {
                 HorizontalLayout {
                     spacing: Space.normal;
                     // i18n: Organization shared agents, search hint for filtering agents by a group's short identifier
-                    Field { text <=> OrgBridge.agents-group-filter; placeholder-text: @tr("Filter by group slug (optional)"); accepted => { OrgBridge.refresh-agents(); } }
+                    Field { input-id: "shared-filter"; text <=> OrgBridge.agents-group-filter; placeholder-text: @tr("Filter by group slug (optional)"); accepted => { OrgBridge.refresh-agents(); } }
                     // i18n: Organization shared agents, button reloading the list of accessible agents
-                    TextButton { text: @tr("Refresh"); clicked => { OrgBridge.refresh-agents(); } }
+                    TextButton { accessible-id: "shared-refresh"; text: @tr("Refresh"); clicked => { OrgBridge.refresh-agents(); } }
                 }
                 if OrgBridge.shared-agents.length == 0: Text {
                     // i18n: Organization shared agents, empty state when the member's groups have no shared agents
@@ -412,13 +412,13 @@ export component OrgAgentsTab inherits VerticalLayout {
                 HorizontalLayout {
                     spacing: Space.normal;
                     Field {
-                        text <=> OrgBridge.agent-turn-body;
+                        input-id: "shared-turn"; text <=> OrgBridge.agent-turn-body;
                         enabled: OrgBridge.selected-agent-id != "";
                         // i18n: Organization shared agents, message field hint in the shared agent chat
                         placeholder-text: @tr("Message");
                         accepted => { OrgBridge.send-agent-turn(); }
                     }
-                    TextButton {
+                    TextButton { accessible-id: "shared-send";
                         // i18n: Organization shared agents, button sending the prompt to the shared agent
                         text: @tr("Send");
                         primary: true;
@@ -438,9 +438,9 @@ export component OrgAgentsTab inherits VerticalLayout {
             HorizontalLayout {
                 spacing: Space.normal;
                 // i18n: Organization shared agents, hint and example for the name teammates will see
-                Field { text <=> OrgBridge.grad-name; placeholder-text: @tr("Shared Agent Name (e.g. Sales RFP Helper)"); }
+                Field { input-id: "shared-name"; text <=> OrgBridge.grad-name; placeholder-text: @tr("Shared Agent Name (e.g. Sales RFP Helper)"); }
                 // i18n: Organization shared agents, hint and example for the receiving group's short identifier
-                Field { text <=> OrgBridge.grad-group; placeholder-text: @tr("Target Group Slug (e.g. sales)"); }
+                Field { input-id: "shared-group"; text <=> OrgBridge.grad-group; placeholder-text: @tr("Target Group Slug (e.g. sales)"); }
             }
             HorizontalLayout {
                 spacing: Space.normal;
@@ -449,12 +449,12 @@ export component OrgAgentsTab inherits VerticalLayout {
                 // i18n: Organization shared agents, option to include earlier conversation context
                 Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: @tr("With history"); active: OrgBridge.grad-mode == "scrubbed_history"; clicked => { OrgBridge.grad-mode = "scrubbed_history"; } }
                 // i18n: Organization shared agents, list of skills to share, keep the comma delimiter
-                Field { text <=> OrgBridge.grad-skills; placeholder-text: @tr("Skills (comma-separated)"); }
+                Field { input-id: "shared-skills"; text <=> OrgBridge.grad-skills; placeholder-text: @tr("Skills (comma-separated)"); }
             }
             // i18n: Organization shared agents, label for a short introduction to the shared work
             FormLabel { text: @tr("Summary"); }
             // i18n: Organization shared agents, field hint for describing the task to the next person
-            Field { text <=> OrgBridge.grad-summary; placeholder-text: @tr("Brief handoff summary for teammates"); }
+            Field { input-id: "shared-summary"; text <=> OrgBridge.grad-summary; placeholder-text: @tr("Brief handoff summary for teammates"); }
             // i18n: Organization shared agents, label for optional lines from the earlier conversation
             FormLabel { text: @tr("Optional Transcript Lines (one per line)"); }
             Editor {
@@ -466,7 +466,7 @@ export component OrgAgentsTab inherits VerticalLayout {
             }
             HorizontalLayout {
                 alignment: end;
-                TextButton {
+                TextButton { accessible-id: "shared-publish";
                     // i18n: Organization shared agents, button publishing the agent to the selected group
                     text: @tr("Share Agent");
                     primary: true;
@@ -475,6 +475,8 @@ export component OrgAgentsTab inherits VerticalLayout {
                 }
             }
             if OrgBridge.dlp-report != "": Rectangle {
+                accessible-role: groupbox;
+                accessible-id: "shared-report";
                 border-radius: Look.r-control;
                 background: Palette.warning.with-alpha(0.14);
                 border-width: Grid.pixel;

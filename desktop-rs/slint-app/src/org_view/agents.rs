@@ -13,7 +13,7 @@ use super::{
     STATE, current_client, format_ts_ms, set_busy, set_error, set_status, short_hash, split_csv,
 };
 
-fn sync_agents_model(window: &AppWindow) {
+pub(super) fn sync_agents_model(window: &AppWindow) {
     let (rows, selected) = STATE.with(|s| {
         let st = s.borrow();
         let sel = st
@@ -60,7 +60,7 @@ fn sync_agents_model(window: &AppWindow) {
     }
 }
 
-fn sync_agent_turns_model(window: &AppWindow) {
+pub(super) fn sync_agent_turns_model(window: &AppWindow) {
     let rows: Vec<OrgAgentTurnItem> = STATE.with(|s| {
         s.borrow()
             .agent_turns

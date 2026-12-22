@@ -35,6 +35,23 @@ pub(crate) fn gallery_bundle(w: &AppWindow, bundle: &clarp_core::org_client::Org
     super::apply_bundle_to_bridge(w, bundle);
 }
 
+pub(crate) fn gallery_agents(
+    w: &AppWindow,
+    agents: Vec<clarp_core::org_client::OrgSharedAgent>,
+    selected: &str,
+    turns: Vec<clarp_core::org_client::OrgAgentTurnResult>,
+) {
+    super::STATE.with(|state| {
+        let mut state = state.borrow_mut();
+        state.agents = agents;
+        state.selected_agent_id = selected.to_owned();
+        state.agent_turns = turns;
+    });
+    super::agents::sync_agents_model(w);
+    super::agents::sync_agent_turns_model(w);
+    w.global::<OrgBridge>().set_active_tab("agents".into());
+}
+
 pub(crate) fn gallery_rooms(
     w: &AppWindow,
     rooms: Vec<clarp_core::org_client::OrgRoomSummary>,
