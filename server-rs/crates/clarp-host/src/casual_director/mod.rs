@@ -8,7 +8,9 @@
 
 pub mod actions;
 mod codex_warm;
+pub mod config;
 mod progress;
+mod progress_dedup;
 mod snapshot;
 mod workspace;
 
@@ -134,20 +136,28 @@ pub(super) struct Trace<'a> {
     pub(super) elapsed_ms: u64,
 }
 
-/// Builds the read-only `Reading` that inherits the agent's configured frontier model
-/// with low reasoning effort so busy routing decisions stay fast without swapping to a weak model.
+/// Builds the read-only `Reading` for `ConversationDirector`, applying any explicit
+/// `CLARP_CASUAL_DIRECTOR_*` / `CASUAL_DIRECTOR_*` override or fast front-desk defaults.
 pub fn build_reading(snapshot: &TrajectorySnapshot, event: &DirectorEvent) -> Reading {
+    let target = config::DirectorTarget::from_env(&snapshot.backend, &snapshot.model, false);
+    build_reading_for_target(snapshot, event, &target)
+}
+
+pub(super) fn build_reading_for_target(
+    snapshot: &TrajectorySnapshot,
+    event: &DirectorEvent,
+    target: &config::DirectorTarget,
+) -> Reading {
     let payload = serde_json::json!({
         "snapshot": snapshot,
         "incoming": event,
     });
-    let model = (!snapshot.model.trim().is_empty()).then(|| snapshot.model.clone());
     Reading {
         instructions: SYSTEM_PROMPT.to_owned(),
         asked: payload.to_string(),
         schema: ACTION_SCHEMA.to_owned(),
-        model,
-        effort: Some("low".to_owned()),
+        model: target.model.clone(),
+        effort: target.effort.clone(),
         read_dir: None,
     }
 }
@@ -246,7 +256,12 @@ async fn process_user_message(app: App, member: Arc<Member>, message: Message) {
         client_msg_id: message.id.clone(),
         text: message.text.clone(),
     };
-    let mut reading = build_reading(&snapshot, &event);
+    let target = config::DirectorTarget::from_env(
+        &member.record.backend,
+        &member.record.model,
+        member.record.bound(),
+    );
+    let mut reading = build_reading_for_target(&snapshot, &event, &target);
     let cwd = PathBuf::from(&member.record.cwd);
     // Only enable read-only workspace tools (e.g. Claude `Read,Glob,Grep` in `plan` mode) when
     // the workspace snapshot was truncated; when every text file is already inlined, omitting
@@ -254,7 +269,7 @@ async fn process_user_message(app: App, member: Arc<Member>, message: Message) {
     if cwd.is_dir() && snapshot.workspace.as_ref().is_none_or(|ws| ws.truncated) {
         reading.read_dir = Some(cwd);
     }
-    let decided = run_director_read(&app, &member, &reading, DIRECTOR_TIMEOUT)
+    let decided = run_director_read(&app, &member, &target, &reading, DIRECTOR_TIMEOUT)
         .await
         .and_then(|raw| parse_director_action(&raw));
     let elapsed_ms = started.elapsed().as_millis() as u64;
@@ -308,10 +323,12 @@ async fn process_user_message(app: App, member: Arc<Member>, message: Message) {
 pub(super) async fn run_director_read(
     app: &App,
     member: &Member,
+    target: &config::DirectorTarget,
     reading: &Reading,
     timeout: Duration,
 ) -> Result<String, String> {
-    if clarp_backend::canonical_id(&member.record.backend) == "codex"
+    if target.backend == "codex"
+        && !member.record.bound()
         && let Ok(answer) = app
             .casual_director
             .codex_warm
@@ -320,7 +337,7 @@ pub(super) async fn run_director_read(
     {
         return Ok(answer);
     }
-    crate::once::read_on(app, &member.record.backend, reading, timeout)
+    crate::once::read_on(app, &target.backend, reading, timeout)
         .await
         .map_err(|why| why.words())
 }
@@ -510,6 +527,11 @@ pub(super) fn emit_trace_raw(
     trace_id: &str,
     trace: Trace<'_>,
 ) {
+    let target = config::DirectorTarget::from_env(
+        &member.record.backend,
+        &member.record.model,
+        member.record.bound(),
+    );
     app.hub.publish(
         serde_json::json!({
             "type": "casual-director-decision",
@@ -519,6 +541,9 @@ pub(super) fn emit_trace_raw(
             "trace_id": trace_id,
             "turn_id": trace.turn_id,
             "worker_steerable": trace.worker_steerable,
+            "director_backend": target.backend,
+            "director_model": target.model,
+            "director_effort": target.effort,
             "decision": trace.decision,
             "mode": trace.mode,
             "degraded_from": trace.degraded_from,

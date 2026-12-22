@@ -15,10 +15,14 @@ use crate::edge::App;
 use crate::fleet::Member;
 
 use super::actions::{DirectorAction, parse_director_action};
+use super::progress_dedup::{
+    EmittedProgress, duplicate_progress_reason, next_check_cooldown, normalize_progress_text,
+    worker_progress_fingerprint,
+};
 use super::snapshot::format_live_tool;
 use super::{
-    DIRECTOR_TIMEOUT, Desk, DirectorEvent, SYSTEM_PROMPT, Trace, build_reading, collect_snapshot,
-    emit_trace_raw, is_casual, run_director_read, urgent_kind_name,
+    DIRECTOR_TIMEOUT, Desk, DirectorEvent, SYSTEM_PROMPT, Trace, build_reading_for_target,
+    collect_snapshot, emit_trace_raw, is_casual, run_director_read, urgent_kind_name,
 };
 
 const DEFAULT_PROGRESS_INTERVAL_MS: u64 = 20_000;
@@ -45,11 +49,12 @@ pub(super) fn capture_git_status(cwd: &Path) -> String {
         .unwrap_or_default()
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(super) struct WatchState {
     pub(super) turn_id: u64,
     pub(super) last_visible: Instant,
     pub(super) last_check: Instant,
+    pub(super) emitted_progress: Option<EmittedProgress>,
 }
 
 impl Desk {
@@ -89,6 +94,51 @@ impl Desk {
             .is_some_and(|state| state.turn_id == turn_id && state.last_visible > since)
     }
 
+    fn last_emitted_progress(&self, agent_id: &str, turn_id: u64) -> Option<EmittedProgress> {
+        let watched = self
+            .watched_turns
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        watched
+            .get(agent_id)
+            .filter(|state| state.turn_id == turn_id)
+            .and_then(|state| state.emitted_progress.clone())
+    }
+
+    fn note_progress_emitted(
+        &self,
+        agent_id: &str,
+        turn_id: u64,
+        tool_count: u64,
+        worker_fingerprint: u64,
+        normalized_text: String,
+    ) {
+        let now = Instant::now();
+        let mut watched = self
+            .watched_turns
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(state) = watched.get_mut(agent_id)
+            && state.turn_id == turn_id
+        {
+            let unchanged_pings = match state.emitted_progress.as_ref() {
+                Some(prev) if prev.worker_fingerprint == worker_fingerprint => {
+                    prev.unchanged_pings.saturating_add(1)
+                }
+                _ => 0,
+            };
+            state.last_visible = now;
+            state.last_check = now;
+            state.emitted_progress = Some(EmittedProgress {
+                emitted_at: now,
+                tool_count,
+                worker_fingerprint,
+                normalized_text,
+                unchanged_pings,
+            });
+        }
+    }
+
     /// Starts a pure deterministic progress-heartbeat timer for a busy `View::Casual` turn.
     /// Idempotent per `(agent_id, turn_id)`: at most one watcher runs for a given live turn.
     pub(crate) fn watch_turn(&self, app: App, member: Arc<Member>, turn_id: u64) {
@@ -111,16 +161,22 @@ impl Desk {
                     turn_id,
                     last_visible: started_at,
                     last_check: started_at,
+                    emitted_progress: None,
                 },
             );
         }
         // Pre-warm the strictly read-only Codex app-server and an idle read-only thread in the
-        // background so the first busy direct question pays zero cold CLI boot overhead.
-        if clarp_backend::canonical_id(&member.record.backend) == "codex" {
+        // background whenever the effective front-desk Director runs on unbound Codex, so the
+        // first busy direct question pays zero cold CLI boot overhead.
+        let director_target = super::config::DirectorTarget::from_env(
+            &member.record.backend,
+            &member.record.model,
+            member.record.bound(),
+        );
+        if director_target.backend == "codex" && !member.record.bound() {
             let warm_app = app.clone();
             let warm_agent = agent_id.clone();
-            let warm_model =
-                (!member.record.model.trim().is_empty()).then(|| member.record.model.clone());
+            let warm_model = director_target.model;
             tokio::spawn(async move {
                 warm_app
                     .casual_director
@@ -165,11 +221,16 @@ impl Desk {
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
                     match watched.get(&agent_id) {
-                        Some(state) if state.turn_id == turn_id => *state,
+                        Some(state) if state.turn_id == turn_id => state.clone(),
                         _ => break,
                     }
                 };
-                if state.last_visible.elapsed() < interval
+                let required_cooldown = next_check_cooldown(
+                    state.emitted_progress.as_ref(),
+                    u64::from(live.tool_count),
+                    interval,
+                );
+                if state.last_visible.elapsed() < required_cooldown
                     || state.last_check.elapsed() < recheck_cooldown
                 {
                     continue;
@@ -179,11 +240,11 @@ impl Desk {
                 }
                 let has_new_activity =
                     status.head_revision > last_revision || live.tool_count > last_tools;
-                let long_quiet = state.last_visible.elapsed() >= interval.saturating_mul(2);
+                let long_quiet =
+                    state.last_visible.elapsed() >= required_cooldown.saturating_mul(2);
                 if !has_new_activity && !long_quiet {
                     continue;
                 }
-                last_revision = status.head_revision;
                 last_tools = live.tool_count;
                 seq += 1;
                 app.casual_director.note_check(&agent_id, turn_id);
@@ -198,8 +259,17 @@ impl Desk {
                     elapsed_secs,
                     tool_count,
                     seq,
+                    interval,
                 )
                 .await;
+                // Refresh revision/tool watermarks after a progress check so our own emitted
+                // `casual_reply` does not masquerade as fresh worker activity on the next tick.
+                let after = member.agent.view();
+                last_revision = after.status.head_revision;
+                if let Some(after_live) = after.status.live.as_ref().filter(|l| l.turn.0 == turn_id)
+                {
+                    last_tools = after_live.tool_count;
+                }
             }
             {
                 let mut watched = app
@@ -260,6 +330,7 @@ pub(super) fn stale_progress_reason(
     None
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn process_progress_check(
     app: App,
     member: Arc<Member>,
@@ -268,6 +339,7 @@ pub(super) async fn process_progress_check(
     elapsed_secs: u64,
     tool_count: u64,
     seq: u64,
+    interval: Duration,
 ) {
     let started = Instant::now();
     if !is_casual(&app, &member) {
@@ -296,13 +368,19 @@ pub(super) async fn process_progress_check(
         false,
     )
     .await;
+    let fingerprint = worker_progress_fingerprint(&snapshot);
     let event = DirectorEvent::ProgressCheck {
         mode: "progress_check",
         elapsed_secs,
         tool_count,
     };
-    let reading = build_reading(&snapshot, &event);
-    let decided = run_director_read(&app, &member, &reading, DIRECTOR_TIMEOUT)
+    let target = super::config::DirectorTarget::from_env(
+        &member.record.backend,
+        &member.record.model,
+        member.record.bound(),
+    );
+    let reading = build_reading_for_target(&snapshot, &event, &target);
+    let decided = run_director_read(&app, &member, &target, &reading, DIRECTOR_TIMEOUT)
         .await
         .and_then(|raw| parse_director_action(&raw));
     let elapsed_ms = started.elapsed().as_millis() as u64;
@@ -339,9 +417,40 @@ pub(super) async fn process_progress_check(
         return;
     }
 
+    let previous = app
+        .casual_director
+        .last_emitted_progress(&member.record.agent_id, turn_id);
+    let now = Instant::now();
+
     match decided {
         Ok(DirectorAction::SurfaceUrgent { text, kind }) => {
-            app.casual_director.note_visible(&member.record.agent_id);
+            if let Some(reason) =
+                duplicate_progress_reason(previous.as_ref(), &text, fingerprint, interval, now)
+            {
+                emit_trace_raw(
+                    &app,
+                    &member,
+                    &synthetic_client_id,
+                    trace_id.as_deref().unwrap_or(""),
+                    Trace {
+                        turn_id: Some(turn_id),
+                        worker_steerable,
+                        decision: "progress_suppressed_duplicate",
+                        mode: Some(urgent_kind_name(kind)),
+                        degraded_from: None,
+                        detail: Some(reason),
+                        elapsed_ms,
+                    },
+                );
+                return;
+            }
+            app.casual_director.note_progress_emitted(
+                &member.record.agent_id,
+                turn_id,
+                tool_count,
+                fingerprint,
+                normalize_progress_text(&text),
+            );
             emit_trace_raw(
                 &app,
                 &member,
@@ -360,7 +469,33 @@ pub(super) async fn process_progress_check(
             let _ = member.agent.casual_reply(reply_id, text, trace_id).await;
         }
         Ok(DirectorAction::ReplyNow { text }) => {
-            app.casual_director.note_visible(&member.record.agent_id);
+            if let Some(reason) =
+                duplicate_progress_reason(previous.as_ref(), &text, fingerprint, interval, now)
+            {
+                emit_trace_raw(
+                    &app,
+                    &member,
+                    &synthetic_client_id,
+                    trace_id.as_deref().unwrap_or(""),
+                    Trace {
+                        turn_id: Some(turn_id),
+                        worker_steerable,
+                        decision: "progress_suppressed_duplicate",
+                        mode: None,
+                        degraded_from: None,
+                        detail: Some(reason),
+                        elapsed_ms,
+                    },
+                );
+                return;
+            }
+            app.casual_director.note_progress_emitted(
+                &member.record.agent_id,
+                turn_id,
+                tool_count,
+                fingerprint,
+                normalize_progress_text(&text),
+            );
             emit_trace_raw(
                 &app,
                 &member,
