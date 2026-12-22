@@ -51,6 +51,58 @@ fn example(w: &AppWindow, state: &str) {
     gallery_members(w, members, invites);
 }
 
+// A soft break can include the advance of an unpainted space. For the
+// left-to-right gallery inputs, locate actual line starts using the cursor,
+// then shape the visible spans without changing the field or its font.
+fn line_width(node: &i_slint_core::item_tree::ItemRc, value: &str) -> Option<f32> {
+    use i_slint_core::{
+        graphics::FontRequest,
+        item_rendering::{HasFont, PlainOrStyledText, RenderString},
+        item_tree::ItemRc,
+        items::{TextCursorAffinity, TextInput, TextWrap},
+    };
+    use std::pin::Pin;
+
+    struct Line(FontRequest, slint::SharedString);
+    impl HasFont for Line {
+        fn font_request(self: Pin<&Self>, _: &ItemRc) -> FontRequest {
+            self.0.clone()
+        }
+    }
+    impl RenderString for Line {
+        fn text(self: Pin<&Self>) -> PlainOrStyledText {
+            PlainOrStyledText::Plain(self.1.clone())
+        }
+    }
+
+    let adapter = node.window_adapter()?;
+    let renderer = adapter.renderer();
+    let field = node.downcast::<TextInput>()?;
+    let input = field.as_pin_ref();
+    let width = |span: &str| {
+        let line = Line(input.font_request(node), span.into());
+        renderer.text_size(Pin::new(&line), node, None, TextWrap::NoWrap).width
+    };
+    let mut start = 0;
+    let mut widest = 0_f32;
+    let mut previous_y = None;
+    for (offset, ch) in value.char_indices() {
+        if ch == ' ' {
+            continue;
+        }
+        let cursor = renderer.text_input_cursor_rect_for_byte_offset(
+            input, node, offset, TextCursorAffinity::NextCharacter,
+        );
+        let y = cursor.origin.y;
+        if previous_y.is_some_and(|last| y > last + 1.) {
+            widest = widest.max(width(value[start..offset].trim_end_matches(' ')));
+            start = offset;
+        }
+        previous_y = Some(y);
+    }
+    Some(widest.max(width(&value[start..])))
+}
+
 // Shape the populated field itself. A fixed-width TextInput can have the
 // same bounds as its clip while its value extends past the right inset.
 fn value_size(node: &i_slint_core::item_tree::ItemRc, expected: &str) -> Option<(f32, f32, f32)> {
@@ -66,7 +118,14 @@ fn value_size(node: &i_slint_core::item_tree::ItemRc, expected: &str) -> Option<
     let natural = renderer.text_size(input, node, None, TextWrap::NoWrap);
     let limit = LogicalLength::new(row_overlap_checks::rect(node).2);
     let actual = renderer.text_size(input, node, Some(limit), input.wrap());
-    Some((natural.width, actual.width, actual.height))
+    let visible = if input.wrap() == TextWrap::WordWrap && actual.width > limit.get() + 1. {
+        let width = line_width(node, expected)?;
+        println!("directory line advance {} visible {width} limit {}", actual.width, limit.get());
+        width
+    } else {
+        actual.width
+    };
+    Some((natural.width, visible, actual.height))
 }
 
 fn inspect(w: &AppWindow, scene: &str) {
