@@ -607,7 +607,7 @@ export component OrgArtifactsTab inherits VerticalLayout {
         Field {
             search-icon: true;
             clearable: true;
-            text <=> OrgBridge.artifacts-query;
+            input-id: "pub-query"; text <=> OrgBridge.artifacts-query;
             // i18n: Organization shared artifacts, search field hint for shared files and content
             placeholder-text: @tr("Search shared artifacts...");
             accepted => { OrgBridge.refresh-artifacts(); }
@@ -621,13 +621,13 @@ export component OrgArtifactsTab inherits VerticalLayout {
         Field {
             width: Grid.u75;
             horizontal-stretch: 0;
-            text <=> OrgBridge.artifacts-group-scope;
+            input-id: "pub-group"; text <=> OrgBridge.artifacts-group-scope;
             placeholder-text: "group:sales";
             accepted => { OrgBridge.artifacts-scope = OrgBridge.artifacts-group-scope; OrgBridge.refresh-artifacts(); }
         }
         // i18n: Organization shared artifacts, button applying the search query and visibility filter
-        TextButton { text: @tr("Search"); clicked => { OrgBridge.refresh-artifacts(); } }
-        TextButton {
+        TextButton { accessible-id: "pub-search"; text: @tr("Search"); clicked => { OrgBridge.refresh-artifacts(); } }
+        TextButton { accessible-id: "pub-toggle";
             // i18n: Organization shared artifacts, button opening or closing the publication form
             text: OrgBridge.show-publish-artifact ? @tr("Close Form") : @tr("Publish Artifact");
             primary: !OrgBridge.show-publish-artifact;
@@ -641,12 +641,12 @@ export component OrgArtifactsTab inherits VerticalLayout {
         HorizontalLayout {
             spacing: Space.normal;
             // i18n: Organization shared artifacts, title field hint for the new publication
-            Field { text <=> OrgBridge.pub-art-title; placeholder-text: @tr("Artifact title"); }
-            Field { text <=> OrgBridge.pub-art-scope; placeholder-text: "org | private | group:sales"; }
-            Field { text <=> OrgBridge.pub-art-type; placeholder-text: "text/markdown"; }
+            Field { input-id: "pub-title"; text <=> OrgBridge.pub-art-title; placeholder-text: @tr("Artifact title"); }
+            Field { input-id: "pub-scope"; text <=> OrgBridge.pub-art-scope; placeholder-text: "org | private | group:sales"; }
+            Field { input-id: "pub-type"; text <=> OrgBridge.pub-art-type; placeholder-text: "text/markdown"; }
         }
         // i18n: Organization shared artifacts, field hint for a brief description of the item
-        Field { text <=> OrgBridge.pub-art-summary; placeholder-text: @tr("Short summary"); }
+        Field { input-id: "pub-summary"; text <=> OrgBridge.pub-art-summary; placeholder-text: @tr("Short summary"); }
         Editor {
             text <=> OrgBridge.pub-art-content;
             min-height: Grid.u40;
@@ -656,7 +656,7 @@ export component OrgArtifactsTab inherits VerticalLayout {
         }
         HorizontalLayout {
             alignment: end;
-            TextButton {
+            TextButton { accessible-id: "pub-submit";
                 // i18n: Organization shared artifacts, button sharing the completed item with its audience
                 text: @tr("Publish");
                 primary: true;
@@ -748,7 +748,7 @@ export component OrgArtifactsTab inherits VerticalLayout {
                             overflow: elide;
                         }
                     }
-                    if OrgBridge.selected-artifact-id != "": TextButton {
+                    if OrgBridge.selected-artifact-id != "": TextButton { accessible-id: "pub-inspect";
                         // i18n: Organization shared artifacts, button opening the selected item alongside the workspace
                         text: @tr("Open in Side Panel");
                         clicked => { OrgBridge.open-artifact-in-panel(); }
