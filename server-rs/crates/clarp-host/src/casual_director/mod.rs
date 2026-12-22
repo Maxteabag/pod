@@ -387,9 +387,10 @@ pub(super) async fn collect_snapshot(
         }
     }
     let cwd = member.record.cwd.clone();
-    let git_status_short = tokio::task::spawn_blocking(move || capture_git_status(Path::new(&cwd)))
-        .await
-        .unwrap_or_default();
+    let git_status_short =
+        tokio::task::spawn_blocking(move || progress::capture_git_status(Path::new(&cwd)))
+            .await
+            .unwrap_or_default();
     TrajectorySnapshot {
         session: member.record.session.clone(),
         backend: member.record.backend.clone(),
@@ -401,32 +402,10 @@ pub(super) async fn collect_snapshot(
             turn_id: Some(turn_id),
             pid: None,
             active_brief,
-            stdout_tail: compact_tail(&stdout_tail, STDOUT_TAIL_BYTES),
+            stdout_tail: progress::compact_tail(&stdout_tail, STDOUT_TAIL_BYTES),
             git_status_short,
         },
     }
-}
-
-fn compact_tail(text: &str, max_bytes: usize) -> String {
-    if text.len() <= max_bytes {
-        return text.to_owned();
-    }
-    let mut start = text.len().saturating_sub(max_bytes);
-    while start < text.len() && !text.is_char_boundary(start) {
-        start += 1;
-    }
-    text[start..].to_owned()
-}
-
-fn capture_git_status(cwd: &Path) -> String {
-    clarp_child::command("git")
-        .args(["status", "--short"])
-        .current_dir(cwd)
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
-        .unwrap_or_default()
 }
 
 async fn execute_action(
@@ -749,7 +728,7 @@ mod tests {
         assert!(!model_lower.contains("haiku"));
         assert!(!model_lower.contains("flash"));
         assert!(!model_lower.contains("mini"));
-        assert_eq!(compact_tail("hello", 10), "hello");
-        assert_eq!(compact_tail("abcdef", 3), "def");
+        assert_eq!(progress::compact_tail("hello", 10), "hello");
+        assert_eq!(progress::compact_tail("abcdef", 3), "def");
     }
 }
