@@ -2,26 +2,27 @@
 //! over Pod's lossless trajectory log and deterministic single-writer Physics.
 //!
 //! Zero domain heuristics, zero English preamble scrubbers, zero hardcoded weak models:
-//! inherits the agent's configured frontier backend/model and runs read-only via `once::read_on`.
+//! inherits the agent's configured frontier backend/model and runs strictly read-only via
+//! `once::read_on`. Read-only inference runs concurrently across bursts to eliminate head-of-line
+//! blocking, while mutating worker actions (`steer_or_pivot`) are strictly serialized per session.
 
 pub mod actions;
 mod progress;
+mod snapshot;
+mod workspace;
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::http::StatusCode;
-use clarp_actor::conversation::Which;
 use clarp_backend::Reading;
 use clarp_kernel::chat_view::View;
-use clarp_kernel::conversation::{Entry, Message};
+use clarp_kernel::conversation::Message;
 use clarp_kernel::turn::{Admission, Origin};
 use clarp_kernel::while_busy::WhileBusy;
 use clarp_protocol::responses::SendResponse;
-use serde::Serialize;
-use tokio::sync::mpsc;
 
 use crate::agent::Busy;
 use crate::edge::{ApiError, App};
@@ -31,152 +32,92 @@ use self::actions::{
     ACTION_SCHEMA, CancelOutcome, CancelSignal, DirectorAction, PivotMode, UrgentKind,
     hard_cancel_ack, parse_director_action,
 };
+use self::progress::WatchState;
+use self::snapshot::collect_snapshot;
+pub use self::snapshot::{DirectorEvent, TrajectorySnapshot, TrajectoryTurn, WorkerSnapshot};
+pub use self::workspace::{WorkspaceFile, WorkspaceSnapshot};
 
 const SYSTEM_PROMPT: &str = include_str!("prompt.md");
 pub(super) const DIRECTOR_TIMEOUT: Duration = Duration::from_secs(20);
 const CANCEL_WAIT_TIMEOUT: Duration = Duration::from_secs(10);
-const TRAJECTORY_LIMIT: usize = 24;
-const STDOUT_TAIL_BYTES: usize = 2_000;
 
-pub(super) struct QueuedJob {
-    pub(super) app: App,
-    pub(super) member: Arc<Member>,
-    pub(super) kind: JobKind,
-}
-
-pub(super) enum JobKind {
-    UserMessage(Box<Message>),
-    ProgressCheck {
-        turn_id: u64,
-        trace_id: Option<String>,
-        elapsed_secs: u64,
-        tool_count: u64,
-        seq: u64,
-    },
-}
-
-/// Per-session serialized async queue and progress-heartbeat coordinator for busy `View::Casual`
-/// ConversationDirector turns. Keeps HTTP `/send` snappy while preserving strict FIFO ordering
-/// per agent session and emitting periodic progress updates on long-running turns.
+/// Per-session coordinator for busy `View::Casual` ConversationDirector turns and progress
+/// heartbeats. Read-only `ConversationDirector` inference runs concurrently across user message
+/// bursts so direct questions never suffer head-of-line queueing delays, while mutating worker
+/// operations (`SteerOrPivot` / fallback dispatch) are strictly serialized per agent session.
 #[derive(Default)]
 pub struct Desk {
-    sessions: Mutex<HashMap<String, mpsc::UnboundedSender<QueuedJob>>>,
-    /// Tracks `(turn_id, last_user_visible_instant)` per `agent_id` so each live turn has at most
-    /// one progress-heartbeat watcher and any visible message resets the heartbeat clock.
-    pub(super) watched_turns: Mutex<HashMap<String, (u64, Instant)>>,
+    /// Per-agent async mutex serializing mutating worker actions (`SteerOrPivot`, fallback).
+    worker_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// Number of in-flight user-message Director calls per agent so progress heartbeats yield.
+    in_flight_users: Mutex<HashMap<String, usize>>,
+    /// Tracks `(turn_id, last_visible, last_check)` per `agent_id` for the progress heartbeat.
+    watched_turns: Mutex<HashMap<String, WatchState>>,
+}
+
+struct InFlightGuard {
+    desk: Arc<Desk>,
+    agent_id: String,
+}
+
+impl Drop for InFlightGuard {
+    fn drop(&mut self) {
+        let mut map = self
+            .desk
+            .in_flight_users
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(count) = map.get_mut(&self.agent_id) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                map.remove(&self.agent_id);
+            }
+        }
+    }
 }
 
 impl Desk {
-    pub(super) fn enqueue_job(&self, agent_id: String, job: QueuedJob) {
-        let mut job = Some(job);
-        let mut sessions = self
-            .sessions
+    fn worker_lock(&self, agent_id: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut locks = self
+            .worker_locks
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(tx) = sessions.get(&agent_id)
-            && let Some(item) = job.take()
-        {
-            match tx.send(item) {
-                Ok(()) => return,
-                Err(mpsc::error::SendError(returned)) => job = Some(returned),
-            }
-        }
-        let (tx, mut rx) = mpsc::unbounded_channel();
-        if let Some(item) = job {
-            let _ = tx.send(item);
-        }
-        sessions.insert(agent_id, tx);
-        drop(sessions);
-        tokio::spawn(async move {
-            while let Some(next) = rx.recv().await {
-                match next.kind {
-                    JobKind::UserMessage(message) => {
-                        process_queued(next.app, next.member, *message).await;
-                    }
-                    JobKind::ProgressCheck {
-                        turn_id,
-                        trace_id,
-                        elapsed_secs,
-                        tool_count,
-                        seq,
-                    } => {
-                        progress::process_progress_check(
-                            next.app,
-                            next.member,
-                            turn_id,
-                            trace_id,
-                            elapsed_secs,
-                            tool_count,
-                            seq,
-                        )
-                        .await;
-                    }
-                }
-            }
-        });
+        Arc::clone(
+            locks
+                .entry(agent_id.to_owned())
+                .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))),
+        )
     }
 
-    fn enqueue(&self, app: App, member: Arc<Member>, message: Message) {
+    pub(super) fn has_in_flight_user(&self, agent_id: &str) -> bool {
+        let map = self
+            .in_flight_users
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        map.get(agent_id).copied().unwrap_or(0) > 0
+    }
+
+    fn enter_user_flight(self: &Arc<Self>, agent_id: String) -> InFlightGuard {
+        let mut map = self
+            .in_flight_users
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *map.entry(agent_id.clone()).or_insert(0) += 1;
+        InFlightGuard {
+            desk: Arc::clone(self),
+            agent_id,
+        }
+    }
+
+    fn spawn_user(self: &Arc<Self>, app: App, member: Arc<Member>, message: Message) {
         let agent_id = member.record.agent_id.clone();
         self.note_visible(&agent_id);
-        self.enqueue_job(
-            agent_id,
-            QueuedJob {
-                app,
-                member,
-                kind: JobKind::UserMessage(Box::new(message)),
-            },
-        );
+        let guard = self.enter_user_flight(agent_id);
+        tokio::spawn(async move {
+            let _guard = guard;
+            process_user_message(app, member, message).await;
+        });
     }
-}
-
-/// Event handed to the `ConversationDirector`.
-#[derive(Debug, Clone, Serialize)]
-#[serde(tag = "event", rename_all = "snake_case")]
-pub enum DirectorEvent {
-    UserMessage {
-        client_msg_id: String,
-        text: String,
-    },
-    WorkerEvent {
-        kind: String,
-        detail: String,
-    },
-    ProgressCheck {
-        mode: &'static str,
-        elapsed_secs: u64,
-        tool_count: u64,
-    },
-}
-
-/// Lossless trajectory turn (never truncated at 600 chars).
-#[derive(Debug, Clone, Serialize)]
-pub struct TrajectoryTurn {
-    pub role: String,
-    pub text: String,
-    pub ts_ms: i64,
-}
-
-/// Snapshot of the single-writer worker's live state.
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct WorkerSnapshot {
-    pub busy: bool,
-    pub worker_steerable: bool,
-    pub turn_id: Option<u64>,
-    pub pid: Option<u32>,
-    pub active_brief: Option<String>,
-    pub stdout_tail: String,
-    pub git_status_short: String,
-}
-
-/// Full read-only context passed to the frontier model.
-#[derive(Debug, Clone, Serialize)]
-pub struct TrajectorySnapshot {
-    pub session: String,
-    pub backend: String,
-    pub model: String,
-    pub turns: Vec<TrajectoryTurn>,
-    pub worker: WorkerSnapshot,
 }
 
 pub(super) struct Trace<'a> {
@@ -203,6 +144,7 @@ pub fn build_reading(snapshot: &TrajectorySnapshot, event: &DirectorEvent) -> Re
         schema: ACTION_SCHEMA.to_owned(),
         model,
         effort: Some("low".to_owned()),
+        read_dir: None,
     }
 }
 
@@ -217,7 +159,7 @@ pub(crate) fn is_casual(app: &App, member: &Member) -> bool {
 /// Returns `None` only when the agent is not in `View::Casual` or is currently idle.
 /// Once a `View::Casual` agent is busy, this ingress ALWAYS owns the send: it admits the user
 /// message cleanly, returns HTTP `200` promptly, and runs the `ConversationDirector` asynchronously
-/// in strict per-session order — NEVER falling through to normal dispatch's destructive `take_over`.
+/// — NEVER falling through to normal dispatch's destructive `take_over`.
 pub(crate) async fn on_user_message(
     app: &App,
     member: &Arc<Member>,
@@ -247,15 +189,17 @@ pub(crate) async fn on_user_message(
         app.casual_director
             .watch_turn(app.clone(), Arc::clone(member), live_turn);
         app.casual_director
-            .enqueue(app.clone(), Arc::clone(member), message.clone());
+            .spawn_user(app.clone(), Arc::clone(member), message.clone());
     }
     Some(Ok(ack_response(member, trace_id, false)))
 }
 
-async fn process_queued(app: App, member: Arc<Member>, message: Message) {
+async fn process_user_message(app: App, member: Arc<Member>, message: Message) {
     let started = Instant::now();
     let view = member.agent.view();
     let Some(live) = view.status.live.as_ref() else {
+        let lock = app.casual_director.worker_lock(&member.record.agent_id);
+        let _guard = lock.lock().await;
         emit_trace(
             &app,
             &member,
@@ -275,18 +219,31 @@ async fn process_queued(app: App, member: Arc<Member>, message: Message) {
     };
     let live_turn = live.turn.0;
     let live_message_id = live.message_id.clone();
+    let live_tool_count = u64::from(live.tool_count);
     let worker_steerable = member
         .agent
         .queue()
         .await
         .map(|(_, state)| state.steerable)
         .unwrap_or(false);
-    let snapshot = collect_snapshot(&member, live_turn, &live_message_id, worker_steerable).await;
+    let snapshot = collect_snapshot(
+        &member,
+        live_turn,
+        &live_message_id,
+        worker_steerable,
+        live_tool_count,
+        true,
+    )
+    .await;
     let event = DirectorEvent::UserMessage {
         client_msg_id: message.id.clone(),
         text: message.text.clone(),
     };
-    let reading = build_reading(&snapshot, &event);
+    let mut reading = build_reading(&snapshot, &event);
+    let cwd = PathBuf::from(&member.record.cwd);
+    if cwd.is_dir() {
+        reading.read_dir = Some(cwd);
+    }
     let decided = crate::once::read_on(&app, &member.record.backend, &reading, DIRECTOR_TIMEOUT)
         .await
         .map_err(|why| why.words())
@@ -306,6 +263,8 @@ async fn process_queued(app: App, member: Arc<Member>, message: Message) {
             .await;
         }
         Err(why) => {
+            let lock = app.casual_director.worker_lock(&member.record.agent_id);
+            let _guard = lock.lock().await;
             eprintln!(
                 "clarp-host: casual-director error for session {} (turn {}, steerable={}): {why}; degrading to wait_then_switch",
                 member.record.session, live_turn, worker_steerable
@@ -333,78 +292,6 @@ async fn process_queued(app: App, member: Arc<Member>, message: Message) {
             )
             .await;
         }
-    }
-}
-
-pub(super) async fn collect_snapshot(
-    member: &Member,
-    turn_id: u64,
-    live_message_id: &str,
-    worker_steerable: bool,
-) -> TrajectorySnapshot {
-    let mut turns = Vec::new();
-    let mut active_brief = None;
-    let mut stdout_tail = String::new();
-    if let Ok(page) = member.agent.tail(TRAJECTORY_LIMIT, Which::All).await {
-        for item in &page.entries {
-            match &item.entry {
-                Entry::Message(msg) => {
-                    if msg.id == live_message_id {
-                        active_brief = Some(msg.text.clone());
-                    }
-                    turns.push(TrajectoryTurn {
-                        role: "user".to_owned(),
-                        text: msg.text.clone(),
-                        ts_ms: item.ts_ms,
-                    });
-                }
-                Entry::Reply(reply) => {
-                    if reply.turn == turn_id && !reply.text.is_empty() {
-                        stdout_tail.clone_from(&reply.text);
-                    }
-                    turns.push(TrajectoryTurn {
-                        role: "assistant".to_owned(),
-                        text: reply.text.clone(),
-                        ts_ms: item.ts_ms,
-                    });
-                }
-                Entry::Note(note) => {
-                    turns.push(TrajectoryTurn {
-                        role: "assistant".to_owned(),
-                        text: note.text.clone(),
-                        ts_ms: item.ts_ms,
-                    });
-                }
-                Entry::Notice(notice) => {
-                    turns.push(TrajectoryTurn {
-                        role: "assistant".to_owned(),
-                        text: notice.text.clone(),
-                        ts_ms: item.ts_ms,
-                    });
-                }
-                _ => {}
-            }
-        }
-    }
-    let cwd = member.record.cwd.clone();
-    let git_status_short =
-        tokio::task::spawn_blocking(move || progress::capture_git_status(Path::new(&cwd)))
-            .await
-            .unwrap_or_default();
-    TrajectorySnapshot {
-        session: member.record.session.clone(),
-        backend: member.record.backend.clone(),
-        model: member.record.model.clone(),
-        turns,
-        worker: WorkerSnapshot {
-            busy: true,
-            worker_steerable,
-            turn_id: Some(turn_id),
-            pid: None,
-            active_brief,
-            stdout_tail: progress::compact_tail(&stdout_tail, STDOUT_TAIL_BYTES),
-            git_status_short,
-        },
     }
 }
 
@@ -477,6 +364,8 @@ async fn execute_action(
             updated_brief,
             user_ack,
         } => {
+            let lock = app.casual_director.worker_lock(&member.record.agent_id);
+            let _guard = lock.lock().await;
             // Hard Safety Invariant: if the worker is not steerable, NEVER forward a `steer`
             // request into `WhileBusy::Steer` (which degrades to destructive `take_over`).
             let (effective_mode, degraded_from) = if mode == PivotMode::Steer && !worker_steerable {
@@ -531,7 +420,11 @@ async fn execute_action(
                 }
                 PivotMode::HardCancelAndRestart => {
                     let _ = member.agent.stop("casual-director".to_owned()).await;
-                    let outcome = wait_for_turn_exit(member, live_turn, CANCEL_WAIT_TIMEOUT).await;
+                    // Wait until the interrupted turn ends (live clears), then immediately
+                    // emit the ack and dispatch the replacement turn. `clarp-actor`'s lingering
+                    // barrier guarantees two backend processes never run simultaneously while
+                    // keeping the agent busy with zero spurious idle gap.
+                    let outcome = wait_for_turn_stop(member, live_turn, CANCEL_WAIT_TIMEOUT).await;
                     if let Some(ack) = hard_cancel_ack(outcome, user_ack.as_deref()) {
                         app.casual_director.note_visible(&member.record.agent_id);
                         let _ = member
@@ -608,20 +501,17 @@ pub(super) fn urgent_kind_name(kind: UrgentKind) -> &'static str {
     }
 }
 
-async fn wait_for_turn_exit(member: &Member, turn_id: u64, timeout: Duration) -> CancelOutcome {
+async fn wait_for_turn_stop(member: &Member, turn_id: u64, timeout: Duration) -> CancelOutcome {
     let started = Instant::now();
     let deadline = started + timeout;
     loop {
         let view = member.agent.view();
-        let status = &view.status;
-        let still_live = status
+        let still_live = view
+            .status
             .live
             .as_ref()
             .is_some_and(|live| live.turn.0 == turn_id);
-        let still_lingering = status
-            .lingering_turn
-            .is_some_and(|lingering| lingering.0 == turn_id);
-        if !still_live && !still_lingering {
+        if !still_live {
             return CancelOutcome::Exited {
                 signal: CancelSignal::SigTerm,
                 elapsed_ms: started.elapsed().as_millis() as u64,
@@ -709,9 +599,20 @@ mod tests {
                 turn_id: Some(7),
                 pid: Some(4242),
                 active_brief: Some("Run replay".into()),
+                tool_count: 2,
+                recent_tools: vec!["Bash (Running)".into()],
                 stdout_tail: "Batch 8 complete".into(),
                 git_status_short: "M limits.py".into(),
             },
+            workspace: Some(WorkspaceSnapshot {
+                files: vec!["auth.py".into()],
+                inline_files: vec![WorkspaceFile {
+                    path: "auth.py".into(),
+                    lines: 1,
+                    content: "1: return token[\"expires\"] >= now".into(),
+                }],
+                truncated: false,
+            }),
         };
         let event = DirectorEvent::UserMessage {
             client_msg_id: "msg-1".into(),
@@ -723,6 +624,7 @@ mod tests {
         assert!(reading.asked.contains(&long_msg));
         assert!(reading.asked.contains("Batch 8 complete"));
         assert!(reading.asked.contains("\"worker_steerable\":false"));
+        assert!(reading.asked.contains("auth.py"));
         assert!(reading.instructions.contains("ConversationDirector"));
         let model_lower = reading.model.as_deref().unwrap_or_default().to_lowercase();
         assert!(!model_lower.contains("haiku"));

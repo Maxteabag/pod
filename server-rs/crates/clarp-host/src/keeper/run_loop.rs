@@ -192,6 +192,7 @@ async fn keep(
         schema: rules::schema(&read.plan).to_string(),
         model: word(&run.model),
         effort: word(&run.effort),
+        read_dir: None,
     };
     let primary = clarp_kernel::janitors::fallbacks::Pick {
         backend: run.tool.clone(),

@@ -103,6 +103,9 @@ pub struct Reading {
     pub schema: String,
     pub model: Option<String>,
     pub effort: Option<String>,
+    /// Optional workspace directory for strictly read-only file inspection.
+    /// When `None`, the tool runs in an empty scratch directory with all tools disabled.
+    pub read_dir: Option<PathBuf>,
 }
 
 /// How to start a tool for a [`Reading`]: in a directory of its own that holds these files

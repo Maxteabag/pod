@@ -224,8 +224,7 @@ fn what_a_turn_took_in_counts_what_it_read_from_the_cache_and_wrote_to_it() {
 }
 
 const INIT: &str = r#"{"type":"system","subtype":"init","session_id":"sess-1","model":"m"}"#;
-const RESULT: &str =
-    r#"{"type":"result","subtype":"success","is_error":false,"result":"done"}"#;
+const RESULT: &str = r#"{"type":"result","subtype":"success","is_error":false,"result":"done"}"#;
 
 fn stream(piece: &str) -> String {
     format!(r#"{{"type":"stream_event","event":{piece},"parent_tool_use_id":null}}"#)
@@ -930,8 +929,9 @@ fn what_claude_code_says_went_wrong_is_the_reason_and_not_a_reply() {
     assert_eq!(
         signals.last(),
         Some(&Signal::Ended(RunOutcome::Failed {
-            reason: "Failed to authenticate: OAuth session expired\n[claude-code:unrecognized_model]"
-                .to_string()
+            reason:
+                "Failed to authenticate: OAuth session expired\n[claude-code:unrecognized_model]"
+                    .to_string()
         }))
     );
     // When the result says the same as the error, it is said once.
@@ -1084,8 +1084,7 @@ fn a_turn_is_started_with_the_message_on_standard_input() {
     .join("\n");
     let facts = takeover::claude_facts(Some(&history), &second);
     assert!(facts.found && !facts.answered);
-    let takeover =
-        takeover::claude_input(facts, false, "first".into(), second.clone()).unwrap();
+    let takeover = takeover::claude_input(facts, false, "first".into(), second.clone()).unwrap();
     let launch = Claude::new().launch(&TurnSpec {
         backend_session: Some("sess-1".into()),
         takeover: Some(takeover),
@@ -1115,9 +1114,7 @@ fn a_turn_is_started_with_the_message_on_standard_input() {
                 tags: false,
                 narration: 1,
             }),
-            call: Some(
-                "[Group call] You are Maximus, on a voice call with the user.".to_string(),
-            ),
+            call: Some("[Group call] You are Maximus, on a voice call with the user.".to_string()),
             text_ack: false,
             intention: None,
             ..told::Turn::default()
@@ -1149,7 +1146,9 @@ fn a_turn_is_started_with_the_message_on_standard_input() {
     assert!(said.contains("Narration level: milestones."));
     // The header of a call the turn is a part of comes after everything else.
     assert!(
-        said.ends_with("\n\n[Group call] You are Maximus, on a voice call with the user.\n</system-reminder>"),
+        said.ends_with(
+            "\n\n[Group call] You are Maximus, on a voice call with the user.\n</system-reminder>"
+        ),
         "{said}"
     );
     let silent = Claude::new().launch(&TurnSpec {
@@ -1330,6 +1329,7 @@ fn claude_reads_strips_tools_mcp_and_settings_while_preserving_frontier_model() 
         schema: r#"{"type":"object"}"#.to_string(),
         model: Some("claude-opus-5-5".to_string()),
         effort: Some("low".to_string()),
+        read_dir: None,
     };
     let apart = claude.reads(&reading).expect("Claude implements reads");
     assert_eq!(apart.launch.program, "/opt/claude");
@@ -1390,4 +1390,28 @@ fn claude_reads_strips_tools_mcp_and_settings_while_preserving_frontier_model() 
     assert!(stdin.contains("Decide JSON action."));
     assert!(stdin.contains(r#"{"incoming":{"text":"status?"}}"#));
     assert!(stdin.contains(r#"{"type":"object"}"#));
+
+    // When `read_dir` is set, strictly read-only workspace tools are enabled in plan mode.
+    let mut with_workspace = reading;
+    with_workspace.read_dir = Some(std::path::PathBuf::from("/tmp"));
+    let ro = claude
+        .reads(&with_workspace)
+        .expect("Claude implements read-only workspace reads");
+    assert!(
+        ro.launch
+            .args
+            .windows(2)
+            .any(|pair| pair == ["--tools", "Read,Glob,Grep"])
+    );
+    assert!(
+        ro.launch
+            .args
+            .windows(2)
+            .any(|pair| pair == ["--permission-mode", "plan"])
+    );
+    assert!(
+        !ro.launch
+            .args
+            .contains(&"--dangerously-skip-permissions".to_string())
+    );
 }
