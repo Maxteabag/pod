@@ -10133,3 +10133,44 @@ msgstr "मॉडल रूटिंग नीति सहेजी गई।"
 #. Organization model routing, policy editor guidance
 msgid "Load the policy for the selected scope before editing."
 msgstr "संपादन से पहले चुने गए दायरे की नीति लोड करें।"
+
+#. Organization, Managed Hosts registry and registration form
+msgid "User · {}"
+msgstr "उपयोगकर्ता · {}"
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Self-hosted"
+msgstr "स्व-होस्टेड"
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Registered · {}"
+msgstr "पंजीकृत · {}"
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Updated · {}"
+msgstr "अपडेट किया गया · {}"
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Host name"
+msgstr "Host का नाम"
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Host URL (HTTPS)"
+msgstr "Host का URL (HTTPS)"
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Enter a host name and HTTPS URL."
+msgstr "Host का नाम और HTTPS URL डालें।"
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Registered managed host {}."
+msgstr "प्रबंधित Host {} पंजीकृत किया गया।"
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Removed managed host {}."
+msgstr "प्रबंधित Host {} हटाया गया।"
+
+#. Organization, assignment field on the Managed Hosts form
+msgctxt "managed.assignment"
+msgid "Group slug (optional)"
+msgstr "समूह स्लग (वैकल्पिक)"

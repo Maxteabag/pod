@@ -563,7 +563,7 @@ msgstr "Tildel kontakt"
 msgid ""
 "Assign managed Pod Hosts per user, per group, or as the organization default."
 msgstr ""
-"Tilordne administrerte Pod Hoster per bruker, per gruppe eller som organisasjonsstandard."
+"Velg en Host for en bruker, en gruppe eller hele organisasjonen."
 
 #. Assign contact dialog, primary button text while the contact is being assigned (in progress)
 msgid "Assigning…"
@@ -2948,7 +2948,7 @@ msgstr "Verktøylinjer og sidepanelvalg…"
 msgid ""
 "Leave User ID and Group slug blank to set the organization default managed host."
 msgstr ""
-"La bruker-ID og gruppe-slug stå tomme for å sette organisasjonens standard administrerte Host."
+"La bruker-ID og gruppens kortnavn stå tomme for å bruke denne Hosten som standard for organisasjonen."
 
 #. media player, tooltip of the fullscreen button while in fullscreen (verb phrase); F and Esc are its keys, key names left as is
 msgid "Leave fullscreen (F or Esc)"
@@ -4773,7 +4773,7 @@ msgstr "Registrer server"
 
 #. Organization Managed Hosts tab card title (noun phrase)
 msgid "Registered Managed Hosts"
-msgstr "Registrerte administrerte Hoster"
+msgstr "Registrerte Hoster"
 
 #. Settings > Text weight, an option (adjective): a font weight
 msgid "Regular"
@@ -10154,3 +10154,44 @@ msgstr "Retningslinjene for modellruting er lagret."
 #. Organization model routing, policy editor guidance
 msgid "Load the policy for the selected scope before editing."
 msgstr "Last inn retningslinjene for valgt område før du redigerer."
+
+#. Organization, Managed Hosts registry and registration form
+msgid "User · {}"
+msgstr "Bruker · {}"
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Self-hosted"
+msgstr "Egen drift"
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Registered · {}"
+msgstr "Registrert · {}"
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Updated · {}"
+msgstr "Oppdatert · {}"
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Host name"
+msgstr "Host-navn"
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Host URL (HTTPS)"
+msgstr "Host-URL (HTTPS)"
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Enter a host name and HTTPS URL."
+msgstr "Skriv inn et Host-navn og en HTTPS-adresse."
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Registered managed host {}."
+msgstr "Registrerte administrert Host {}."
+
+#. Organization, Managed Hosts registry and registration form
+msgid "Removed managed host {}."
+msgstr "Fjernet administrert Host {}."
+
+#. Organization, assignment field on the Managed Hosts form
+msgctxt "managed.assignment"
+msgid "Group slug (optional)"
+msgstr "Gruppens kortnavn (valgfritt)"

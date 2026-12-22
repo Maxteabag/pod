@@ -3,11 +3,12 @@
 //! profile editing, and Managed Hosts inventory projection.
 
 use clarp_core::host_mode::RoutingProfile;
+use clarp_core::i18n::format;
 use clarp_core::org_client::{OrgManagedHost, OrgMcpServer, OrgSkill};
 use clarp_core::tr;
 
 use crate::loaded_skills::policy_label;
-use crate::org::{format_ts_ms, short_hash};
+use crate::org::short_hash;
 
 /// True when the caller is an organization-level administrator.
 pub fn is_org_admin(role: &str) -> bool {
@@ -365,26 +366,54 @@ pub fn project_routing_profiles(profiles: &[RoutingProfile]) -> Vec<OrgRoutingPr
         .collect()
 }
 
+fn host_date(host: &OrgManagedHost, clock: format::Clock) -> String {
+    let updated = host.updated_at_ms > 0;
+    let ms = if updated { host.updated_at_ms } else { host.created_at_ms };
+    if ms <= 0 {
+        return String::new();
+    }
+    let Some(utc) = chrono::DateTime::from_timestamp_millis(ms) else {
+        return String::new();
+    };
+    let at = utc.with_timezone(&chrono::Local);
+    let tag = clarp_core::i18n::current();
+    let day = format::date(tag, at.date_naive());
+    let time = format::time(tag, at.time(), clock);
+    let stamp = format!("{day} {time}");
+    if updated {
+        tr!("Updated · {}", stamp)
+    } else {
+        tr!("Registered · {}", stamp)
+    }
+}
+
 pub fn project_managed_hosts(hosts: &[OrgManagedHost]) -> Vec<OrgManagedHostVm> {
+    project_managed_hosts_with_clock(hosts, format::Clock::Locale)
+}
+
+pub fn project_managed_hosts_with_clock(
+    hosts: &[OrgManagedHost],
+    clock: format::Clock,
+) -> Vec<OrgManagedHostVm> {
     hosts
         .iter()
         .map(|h| {
             let target_label = match (h.user_id.as_deref(), h.group_slug.as_deref()) {
-                (Some(uid), _) => format!("User · {uid}"),
-                (None, Some(grp)) => format!("Group · {grp}"),
-                (None, None) => "Organization default".to_owned(),
+                (Some(uid), _) => tr!("User · {}", uid),
+                (None, Some(grp)) => tr!("Group · {}", grp),
+                (None, None) => tr!("Organization default"),
             };
             OrgManagedHostVm {
                 id: h.id.clone(),
-                host_name: h.host_name.clone(),
+                host_name: if h.host_name.trim().is_empty() {
+                    h.id.clone()
+                } else {
+                    h.host_name.clone()
+                },
                 host_url: h.host_url.clone(),
                 target_label,
                 host_mode: h.host_mode.as_str().to_owned(),
-                updated_label: format_ts_ms(if h.updated_at_ms > 0 {
-                    h.updated_at_ms
-                } else {
-                    h.created_at_ms
-                }),
+                updated_label: host_date(h, clock),
             }
         })
         .collect()
@@ -573,6 +602,36 @@ mod tests {
         assert_eq!(rows[3].label, tr!("routing.profile" => "Private (Local)"));
         assert_eq!(profiles[3].label, "Private (Local)");
         assert_eq!(profiles[0].description, "Low-latency replies for quick tasks");
+    }
+
+    #[test]
+    fn managed_host_dates_distinguish_registration_updates_and_missing_values() {
+        let mut host = OrgManagedHost::default();
+        assert!(host_date(&host, format::Clock::H24).is_empty());
+        host.created_at_ms = 1_700_000_000_000;
+        let registered = host_date(&host, format::Clock::H24);
+        assert_ne!(registered, host_date(&host, format::Clock::H12));
+        host.updated_at_ms = host.created_at_ms;
+        let updated = host_date(&host, format::Clock::H24);
+        assert_ne!(updated, registered);
+        assert!(!updated.is_empty());
+        host.updated_at_ms = i64::MAX;
+        assert!(host_date(&host, format::Clock::H24).is_empty());
+    }
+
+    #[test]
+    fn unnamed_host_uses_its_identifier_without_changing_mode_or_target() {
+        let host = OrgManagedHost {
+            id: "west".into(),
+            host_name: "  ".into(),
+            user_id: Some("dispatch".into()),
+            host_mode: HostMode::SelfHosted,
+            ..Default::default()
+        };
+        let rows = project_managed_hosts(&[host]);
+        assert_eq!(rows[0].host_name, "west");
+        assert_eq!(rows[0].host_mode, "self_hosted");
+        assert_eq!(rows[0].target_label, tr!("User · {}", "dispatch"));
     }
 
     #[test]
