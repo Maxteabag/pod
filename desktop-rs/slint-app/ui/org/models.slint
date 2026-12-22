@@ -383,10 +383,21 @@ export component TabButton inherits GlassSegment {
     highlighted: root.active;
     in property <string> label;
     in property <string> tab-id;
+    // Keep the tab's natural width for scrolling. Fit only its caption to
+    // the exposed portion, so a clipped edge never shows a word's tail.
+    in property <{left: length, right: length}> strip-view;
+    property <length> start-in-view: Math.clamp(root.strip-view.left - root.x, 0px, root.width);
+    property <length> end-in-view: Math.clamp(root.strip-view.right - root.x, 0px, root.width);
+    property <length> label-room: Math.max(0px, root.end-in-view - root.start-in-view - 2 * Space.tight);
+    property <bool> show-label: root.label-room >= Math.min(tab-lbl.preferred-width, 3 * ChromeText.hint);
     property <bool> active: OrgBridge.active-tab == root.tab-id;
-    callback placed(length, length);
+    // Geometry stays local to the strip. Only activation forwards a command.
+    in-out property <{left: length, span: length}> selected-range;
+    callback picked(string);
     function report-position() {
-        if (root.active) { root.placed(root.x, root.width); }
+        if (root.active && root.width > 0px) {
+            root.selected-range = { left: root.x, span: root.width };
+        }
     }
     init => { root.report-position(); }
     changed active => { root.report-position(); }
@@ -400,9 +411,13 @@ export component TabButton inherits GlassSegment {
     accessible-id: "org-" + root.tab-id;
     accessible-role: button;
     accessible-label: root.label;
-    accessible-action-default => { OrgBridge.select-tab(root.tab-id); }
+    accessible-action-default => { root.picked(root.tab-id); }
     tab-lbl := Text {
         font-family: Palette.chrome-family;
+        x: root.start-in-view + Space.tight;
+        width: root.label-room;
+        visible: root.show-label;
+        overflow: elide;
         text: root.label;
         color: root.active && !Glass.shared-pill ? Palette.accent-text : Palette.chrome-text;
         font-size: ChromeText.hint;
@@ -411,8 +426,9 @@ export component TabButton inherits GlassSegment {
         vertical-alignment: center;
     }
     touch := TouchArea {
+        enabled: root.show-label;
         mouse-cursor: pointer;
-        clicked => { OrgBridge.select-tab(root.tab-id); }
+        clicked => { root.picked(root.tab-id); }
     }
 }
 
