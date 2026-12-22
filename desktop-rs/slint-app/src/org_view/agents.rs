@@ -1,6 +1,7 @@
 //! Organization shared agents, graduation/DLP turns, and shared artifacts callbacks.
 
 use crate::control::bindings::*;
+use clarp_core::tr;
 use clarp_core::org_client::{self, OrgPublishArtifact, OrgTranscriptEntry, OrgTransferAgent};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
@@ -31,7 +32,12 @@ pub(super) fn sync_agents_model(window: &AppWindow) {
                 mode: a.mode.clone().into(),
                 summary: a.summary.clone().into(),
                 skills_label: a.skills.join(", ").into(),
-                redactions_count: a.redactions_count as i32,
+                redactions_label: if a.redactions_count == 0 {
+                    SharedString::new()
+                } else {
+                    // i18n: Shared agents, count of items removed during handoff on a catalog row
+                    tr!("Redactions: {}", a.redactions_count).into()
+                },
                 selected: a.agent_id == st.selected_agent_id,
             })
             .collect();
@@ -45,13 +51,25 @@ pub(super) fn sync_agents_model(window: &AppWindow) {
         bridge.set_selected_agent_id(ag.agent_id.clone().into());
         bridge.set_selected_agent_name(ag.name.clone().into());
         bridge.set_selected_agent_summary(ag.summary.clone().into());
-        bridge.set_selected_agent_meta(
-            format!(
-                "Group: {} · Mode: {} · Redactions: {}",
-                ag.group_slug, ag.mode, ag.redactions_count
-            )
-            .into(),
-        );
+        let group = if ag.group_slug.trim().is_empty() {
+            // i18n: Shared agents, no team assigned to this agent
+            tr!("No group")
+        } else {
+            // i18n: Shared agents, group that can access this agent
+            tr!("Group: {}", ag.group_slug)
+        };
+        let mode = match ag.mode.as_str() {
+            // i18n: Shared agents, previously shared without message history
+            "clean_handoff" => tr!("Without history"),
+            // i18n: Shared agents, previously shared with message history
+            "scrubbed_history" => tr!("With history"),
+            other => other.to_owned(),
+        };
+        // i18n: Shared agents, count of redactions in the selected agent
+        let redactions = tr!("Redactions: {}", ag.redactions_count);
+        let details = [group, mode, redactions].into_iter()
+            .filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+        bridge.set_selected_agent_meta(details.into());
     } else {
         bridge.set_selected_agent_id(SharedString::new());
         bridge.set_selected_agent_name(SharedString::new());
@@ -111,7 +129,8 @@ pub(super) fn run_refresh_agents(window: &AppWindow) {
         return;
     };
     if !cfg.has_session() {
-        set_error(window, "Sign in on the Overview & Connect tab first.");
+        // i18n: Shared agents, instruction before refreshing the catalog
+        set_error(window, tr!("Sign in on the Overview tab first."));
         return;
     }
     let filter = window.global::<OrgBridge>().get_agents_group_filter().to_string();
@@ -180,6 +199,11 @@ pub(super) fn run_refresh_artifacts(window: &AppWindow) {
 }
 
 
+pub(super) fn show_redactions(bridge: &OrgBridge<'_>, count: usize, fields: &[String]) {
+    bridge.set_dlp_redacted(count > 0);
+    bridge.set_dlp_report(org_client::format_dlp_redaction_summary(count, fields).into());
+}
+
 pub(super) fn wire(bridge: &OrgBridge<'_>) {
     // ---- Shared Agents callbacks
     bridge.bind_refresh_agents(|| {
@@ -220,7 +244,8 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                     Ok(turn) => {
                         STATE.with(|s| s.borrow_mut().agent_turns.push(turn));
                         sync_agent_turns_model(&window);
-                        set_status(&window, "Attributed turn sent to shared agent.");
+                        // i18n: Shared agents, successful message submission
+                        set_status(&window, tr!("Message sent to the shared agent."));
                     }
                     Err(err) => set_error(&window, err),
                 }
@@ -241,7 +266,8 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         let skills = split_csv(&b.get_grad_skills());
         let transcript_raw = b.get_grad_transcript().to_string();
         if name.trim().is_empty() || group.trim().is_empty() {
-            set_error(&window, "Enter shared agent name and target group slug.");
+            // i18n: Shared agents, required fields before sharing
+            set_error(&window, tr!("Enter an agent name and a group slug."));
             return;
         }
         let transcript: Vec<OrgTranscriptEntry> = transcript_raw
@@ -280,18 +306,15 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                 let Some(window) = crate::window() else { return };
                 match res {
                     Ok(tr) => {
-                        let report = org_client::format_dlp_redaction_summary(
-                            tr.redactions_count,
-                            &tr.redacted_fields,
-                        );
                         let b = window.global::<OrgBridge>();
-                        b.set_dlp_report(report.into());
+                        show_redactions(&b, tr.redactions_count, &tr.redacted_fields);
                         b.set_grad_name(SharedString::new());
                         b.set_grad_summary(SharedString::new());
                         b.set_grad_transcript(SharedString::new());
                         set_status(
                             &window,
-                            format!("Graduated shared agent {} ({}).", tr.name, tr.agent_id),
+                            // i18n: Shared agents, successful transfer with agent name and identifier
+                            tr!("Shared agent {0} ({1}).", tr.name, tr.agent_id),
                         );
                         run_refresh_agents(&window);
                     }

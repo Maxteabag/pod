@@ -48,7 +48,7 @@ export struct OrgSharedAgentItem {
     mode: string,
     summary: string,
     skills-label: string,
-    redactions-count: int,
+    redactions-label: string,
     selected: bool,
 }
 
@@ -214,6 +214,7 @@ export global OrgBridge {
     in-out property <string> grad-skills;
     in-out property <string> grad-transcript;
     in property <string> dlp-report;
+    in property <bool> dlp-redacted;
 
     // Shared Artifacts
     in-out property <string> artifacts-query;

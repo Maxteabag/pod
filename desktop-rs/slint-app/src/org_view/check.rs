@@ -35,6 +35,10 @@ pub(crate) fn gallery_bundle(w: &AppWindow, bundle: &clarp_core::org_client::Org
     super::apply_bundle_to_bridge(w, bundle);
 }
 
+pub(crate) fn gallery_redactions(w: &AppWindow, count: usize, fields: &[String]) {
+    super::agents::show_redactions(&w.global::<OrgBridge>(), count, fields);
+}
+
 pub(crate) fn gallery_agents(
     w: &AppWindow,
     agents: Vec<clarp_core::org_client::OrgSharedAgent>,
