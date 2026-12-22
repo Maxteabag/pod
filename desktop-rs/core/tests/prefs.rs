@@ -73,6 +73,28 @@ fn chat_header_visibility_survives_reopening() {
 }
 
 #[test]
+fn auto_hide_composer_defaults_off_and_persists_across_restarts() {
+    let path = scratch("auto-hide-composer");
+    let mut settings = Settings::at(&path);
+    assert!(!prefs::flag(&settings, "autohidecomposer"));
+    assert_eq!(prefs::find("auto_hide_composer").map(|s| s.name), Some("autohidecomposer"));
+    assert_eq!(
+        prefs::find("Auto-hide input bar when unfocused").map(|s| s.name),
+        Some("autohidecomposer")
+    );
+    prefs::set_text(&mut settings, "autohidecomposer", "on").unwrap();
+    assert!(prefs::flag(&Settings::at(&path), "autohidecomposer"));
+    assert_eq!(
+        Settings::at(&path).get("conversation/autoHideComposer"),
+        Some(&json!(true))
+    );
+    prefs::set_text(&mut settings, "autohidecomposer", "off").unwrap();
+    assert!(!prefs::flag(&Settings::at(&path), "autohidecomposer"));
+    assert!(Settings::at(&path).get("conversation/autoHideComposer").is_none());
+    std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+}
+
+#[test]
 fn a_change_is_saved_and_survives_a_restart_and_reset_brings_the_default_back() {
     let path = scratch("persist");
     let mut settings = Settings::at(&path);

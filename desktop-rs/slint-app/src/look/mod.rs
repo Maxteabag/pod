@@ -273,6 +273,7 @@ pub fn apply(app: &App, window: &AppWindow) {
         app.compact_width_initialized.set(false);
     }
     set_if!(look.get_chat_header(), |v| look.set_chat_header(v), flag("chatheader"));
+    set_if!(look.get_auto_hide_composer(), |v| look.set_auto_hide_composer(v), flag("autohidecomposer"));
     set_if!(look.get_keyboard_hints(), |v| look.set_keyboard_hints(v), flag("shortcutbar"));
     {
         let mut kept = app.prefs.borrow_mut();
