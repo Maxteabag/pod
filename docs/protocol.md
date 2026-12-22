@@ -2937,6 +2937,7 @@ retired Python Host each surface came from, kept as a record.
 | Location and calendar | `/location`, `/location/request`, `/calendar/request`, `/calendar/response` | `location.py`, `calendar_request.py` |
 | Prompt history | `/identity/prompt-history` | `prompt_history.py` |
 | Voice timeline | `POST /voice-events`, `GET /voice-events`, `GET /voice-events/utterances`; `/transcribe` headers `X-Utterance-ID`, `X-Client-Ts` | `voice_events.py`, `audio_metrics.py`, `docs/voice-tracing.md` |
+| Voice barge-in arbiter | `POST /voice/barge-in-arbiter` (feature `voice_barge_in_arbiter`, Rust Host contract 288) | `server-rs/crates/clarp-host/src/voice/barge_in_arbiter.rs` |
 | Diagnostics | `/crash` (MetricKit), `/diagnostics/health` | `ios_diagnostics.py`, `health.py` |
 | Tool explanations | `POST /tool-explanations`, `GET /tool-explanations/stats` (see below) | `tool_explanations.py`, `tool_explanation_learning.py`, `docs/tool-explanations.md` |
 
@@ -2952,6 +2953,36 @@ Only the installed Host does that (Host contract 99). Any other Host still saves
 `restart_refusal` is absent whenever a restart was scheduled or none was
 needed. The same Hosts answer `POST /server-update` with
 `409 {"ok": false, "message": "This Host is not the installed Clarp service: …"}`.
+
+### Stateless voice barge-in arbitration: `POST /voice/barge-in-arbiter` (feature `voice_barge_in_arbiter`, Rust Host contract 288)
+
+Requires full device access (or administrator). Enforces `bound_privacy` when `session` names a bound agent.
+
+Decides how to handle a voice interruption after the client's local speaker-duck reflex, inheriting the named session's configured frontier model (when read-only capable) or the Host's `janitors/defaults` via stripped read-only `Backend::reads` (zero MCP/tool/skill cold boot). Empty or whitespace-only `user_utterance` returns `ignore_noise_and_resume` immediately (`model: "fast-path"`) without invoking a model.
+
+Request JSON:
+```json
+{
+  "session": "optional-session-slug",
+  "interrupted_clip_text": "Exact text of the clip that was playing",
+  "spoken_ratio": 0.45,
+  "queued_clips": ["Optional queued follow-up clip text"],
+  "user_utterance": "What the microphone captured",
+  "in_active_call": true,
+  "locale": "nb-NO"
+}
+```
+
+Response JSON:
+```json
+{
+  "action": "discard_and_pivot | resume_seamlessly | acknowledge_aside_and_continue | ignore_noise_and_resume",
+  "aside_ack": "Optional short spoken acknowledgment (only for acknowledge_aside_and_continue)",
+  "reason": "One concise sentence explaining why",
+  "elapsed_ms": 420,
+  "model": "gpt-5.4"
+}
+```
 
 ### An agent's voice and hearing: `voice_profile` (feature `voice_profile`, Host contract 109)
 
