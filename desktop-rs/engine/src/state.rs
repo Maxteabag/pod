@@ -156,7 +156,8 @@ impl Engine {
     /// Total archived agent count (from `archived_count` on active-only snapshots,
     /// else the number of rows currently in `archived()`).
     pub fn archived_count(&self) -> usize {
-        self.archived_count.unwrap_or_else(|| self.archived.agents().len())
+        self.archived_count
+            .unwrap_or_else(|| self.archived.agents().iter().filter(|a| !a.janitor).count())
     }
     pub fn archived_loading(&self) -> bool {
         self.archived_loading

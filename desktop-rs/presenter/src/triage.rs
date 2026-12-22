@@ -94,6 +94,9 @@ pub fn kind(row: &AgentRow, pending: &HashSet<String>, snoozed: bool) -> Kind {
 
 /// Whether `row` is in `scope` (a triage scope; any other scope keeps it).
 pub fn in_scope(scope: &str, row: &AgentRow, pending: &HashSet<String>, snoozed: bool) -> bool {
+    if row.is_janitor() {
+        return false;
+    }
     if !SCOPES.contains(&scope) {
         return true;
     }
@@ -114,7 +117,7 @@ pub fn counts_from(
 ) -> (i32, i32, i32) {
     let (mut working, mut needs, mut snoozed) = (0, 0, 0);
     for row in rows {
-        if row.is_helpers_chat() {
+        if row.is_helpers_chat() || row.is_janitor() {
             continue;
         }
         let is_snoozed = snoozes.contains_key(&row.session);

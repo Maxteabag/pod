@@ -520,7 +520,7 @@ impl App {
             .collect();
         let explorer_done = agents
             .iter()
-            .filter(|a| !a.is_helpers_chat())
+            .filter(|a| !a.is_helpers_chat() && !a.janitor)
             .all(|a| listed.contains_key(&a.session));
         if explorer_done {
             perf::reached(|s| &mut s.explorer_complete, "explorer complete");
@@ -531,6 +531,7 @@ impl App {
         };
         let portraits_done = agents
             .iter()
+            .filter(|a| !a.janitor)
             .filter(with_portrait)
             .all(|a| listed.get(&a.session).is_none_or(|shown| *shown));
         if portraits_done {

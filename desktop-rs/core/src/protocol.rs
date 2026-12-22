@@ -217,6 +217,8 @@ impl Agent {
         let quota_state = quota.and_then(|q| q.get("state")).and_then(Value::as_str);
         let latest_state = s("latest_state");
         let role = s("role");
+        let role = if role.is_empty() { "agent".into() } else { role };
+        let janitor = b("is_janitor") || role == "janitor";
         let str_ref = |key: &str| object.get(key).and_then(Value::as_str).unwrap_or_default();
         Self {
             agent_id: s("agent_id"),
@@ -237,7 +239,7 @@ impl Agent {
             branch_from: crate::branches::Source::decode(object),
             voice_id: s("voice_id"),
             parent_agent_id: s("parent_agent_id"),
-            role: if role.is_empty() { "agent".into() } else { role },
+            role,
             helper_state: s("helper_state"),
             background_job_count: non_negative(jobs.map_or(0, |j| json::integer(j, "count"))),
             background_sub_agent_count: non_negative(jobs.map_or(0, |j| json::integer(j, "sub_agents"))),
@@ -269,8 +271,8 @@ impl Agent {
             busy: b("busy") || is_busy_state(&latest_state),
             focused: b("focused"),
             muted: b("muted"),
-            janitor: b("is_janitor"),
-            quiet: b("quiet") || b("is_janitor"),
+            janitor,
+            quiet: b("quiet") || janitor,
             heartbeat_enabled: b("heartbeat_enabled"),
             archived: !matches!(object.get("archived_at"), None | Some(Value::Null)),
             latest_state,
@@ -339,6 +341,7 @@ impl Agent {
         {
             self.model_label.clear();
         }
+        let was_janitor = self.janitor;
         for (key, value) in fields {
             match key.as_str() {
                 "agent_id" => self.agent_id = value.as_str().unwrap_or_default().to_owned(),
@@ -410,7 +413,6 @@ impl Agent {
                 "muted" => self.muted = json::boolean_value(value),
                 "heartbeat_enabled" => self.heartbeat_enabled = json::boolean_value(value),
                 "archived_at" => self.archived = !matches!(value, Value::Null),
-                "is_janitor" => self.janitor = json::boolean_value(value),
                 "coordination_visibility" => {
                     self.coordination_visibility = value.as_str().unwrap_or_default().to_owned();
                 }
@@ -440,8 +442,19 @@ impl Agent {
                 _ => {}
             }
         }
-        if fields.contains_key("quiet") || fields.contains_key("is_janitor") {
+        if fields.contains_key("is_janitor") || fields.contains_key("role") {
+            self.janitor = match fields.get("is_janitor") {
+                Some(v) => {
+                    json::boolean_value(v)
+                        || fields.get("role").and_then(Value::as_str) == Some("janitor")
+                }
+                None => self.role == "janitor",
+            };
+        }
+        if fields.contains_key("quiet") {
             self.quiet = json::boolean(fields, "quiet") || self.janitor;
+        } else if self.janitor != was_janitor {
+            self.quiet = self.janitor;
         }
         // Busy as the row says it: its own flag, or a state that works.
         if fields.contains_key("latest_state") || fields.contains_key("busy") {
