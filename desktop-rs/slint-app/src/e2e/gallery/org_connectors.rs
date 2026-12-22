@@ -77,6 +77,10 @@ fn measure(w: &AppWindow, scene: &str) {
         .map(|a| row_overlap_checks::rect(&a));
     let area = row_overlap_checks::rect(&card);
     println!("connector card {scene} {area:?} viewport {viewport:?}");
+    let visible = |bounds: Option<Rect>| {
+        in_window(w, bounds) && bounds.zip(viewport).is_some_and(|(r, v)| within(&r, &v))
+    };
+    let mut description_bottom = None;
     for (i, row) in rows.iter().enumerate() {
         println!("connector entry {scene} {i} {} {:?} {:?} {:?}", row.kind, row.label, row.detail, row.description);
         for (part, text) in [
@@ -87,6 +91,28 @@ fn measure(w: &AppWindow, scene: &str) {
             if !text.is_empty() {
                 let bounds = errorbar::label_bounds(&card, text);
                 println!("connector text {scene} {i} {part} {bounds:?}");
+                check(visible(bounds), &format!("{scene} {i} {part} connector text fits"));
+                if part == "description" && i > 0 {
+                    description_bottom = bounds.map(|r| r.1 + r.3);
+                    check(
+                        text.lines().next_back().is_some_and(|line| line.starts_with("https://")),
+                        &format!("{scene} {i} connector address on its own line"),
+                    );
+                }
+                if part == "name" && i > 0 && row.kind != "action" {
+                    check(
+                        bounds.zip(description_bottom.take()).is_some_and(|(r, end)| {
+                            (0.0..=r.3 + 16.0).contains(&(r.1 - end))
+                        }),
+                        &format!("{scene} {i} policy beside service"),
+                    );
+                }
+                if part == "info" && i == 0 {
+                    check(
+                        bounds.is_some_and(|r| r.1 + r.3 - area.1 <= 96.0 && area.3 <= 128.0),
+                        "compact connector progress",
+                    );
+                }
             }
         }
         if row.kind == "info" {
@@ -99,6 +125,10 @@ fn measure(w: &AppWindow, scene: &str) {
         let caption = errorbar::label_bounds(&button, row.detail.as_str());
         let rect = row_overlap_checks::rect(&button);
         println!("connector control {scene} {i} {rect:?} caption {caption:?} viewport {viewport:?}");
+        check(
+            visible(Some(rect)) && caption.is_some_and(|r| within(&r, &rect)),
+            &format!("{scene} {i} connector action fits"),
+        );
     }
 }
 
