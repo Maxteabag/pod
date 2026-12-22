@@ -15,6 +15,12 @@ use super::schedule::{LockdownSchedule, active_window_for, validate_schedule_fie
 /// Maximum single start/extend duration (365 days in seconds).
 pub(crate) const MAX_DURATION_SECONDS: i64 = 365 * 24 * 60 * 60;
 
+/// Minimum preset default duration (5 minutes).
+pub(crate) const MIN_PRESET_DURATION_MINS: i64 = 5;
+
+/// Maximum preset default duration (7 days = 10,080 minutes).
+pub(crate) const MAX_PRESET_DURATION_MINS: i64 = 7 * 24 * 60;
+
 /// Built-in default preset ID ("Full Lockdown", 0 whitelisted agents).
 pub const BUILTIN_FULL_PRESET_ID: &str = "lkp-full";
 
@@ -686,7 +692,8 @@ impl Store {
         }
         let description: String = description.trim().chars().take(500).collect();
         let allowed_sessions = normalize_sessions(allowed_sessions);
-        let default_duration_mins = default_duration_mins.clamp(5, 24 * 60);
+        let default_duration_mins =
+            default_duration_mins.clamp(MIN_PRESET_DURATION_MINS, MAX_PRESET_DURATION_MINS);
         let id = format!("lkp-{}", crate::ids::hex(6));
         let allowed_json =
             serde_json::to_string(&allowed_sessions).unwrap_or_else(|_| "[]".to_string());
@@ -761,7 +768,7 @@ impl Store {
         };
         let next_duration = default_duration_mins
             .unwrap_or(existing.default_duration_mins)
-            .clamp(5, 24 * 60);
+            .clamp(MIN_PRESET_DURATION_MINS, MAX_PRESET_DURATION_MINS);
         let allowed_json =
             serde_json::to_string(&next_allowed).unwrap_or_else(|_| "[]".to_string());
 

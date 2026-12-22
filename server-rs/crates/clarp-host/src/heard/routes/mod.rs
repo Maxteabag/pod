@@ -234,7 +234,7 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
         &requested,
         scope.is_some(),
     )
-    .map_err(&retain_failed)?;
+    .map_err(retain_failed)?;
     let personal = upload.is_none();
     // A managed retry cannot replay a different agent's cached transcript.
     let scoped_model = if personal {
