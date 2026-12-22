@@ -108,6 +108,15 @@ pub struct DashBlockVm {
     pub actions: Vec<DashActionButtonVm>,
     pub table_headers: Vec<String>,
     pub table_rows: Vec<Vec<String>>,
+    pub media_src: String,
+    pub media_poster: String,
+    pub media_alt: String,
+    pub media_caption: String,
+    pub media_aspect: f32,
+    pub media_height: f32,
+    pub media_duration_label: String,
+    pub media_duration_ms: i64,
+    pub action_index: i32,
 }
 
 impl DashBlockVm {
@@ -117,6 +126,7 @@ impl DashBlockVm {
             tone: "muted".to_owned(),
             badge_count: -1,
             columns: 2,
+            action_index: -1,
             ..Self::default()
         }
     }

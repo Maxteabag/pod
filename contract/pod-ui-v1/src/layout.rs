@@ -31,6 +31,58 @@ fn text_fields(row: &Value, names: &[&str]) -> Check {
     Ok(())
 }
 
+/// Validates a media source URL/path for `image`, `audio`, and `video` blocks.
+/// Allows `https://` URLs without embedded credentials, safe dashboard-relative
+/// `assets/...` paths, and Host-relative `/dashboards/{id}/assets/...` or
+/// `/media/...` paths. Rejects `javascript:`, `file:`, `data:`, `http:`, `//`,
+/// backslashes, control characters, and `..` traversal.
+pub(crate) fn is_safe_media_src(raw: &str) -> bool {
+    let s = raw.trim();
+    if s.is_empty()
+        || s.bytes().any(|b| b < 0x20 || b == 0x7f)
+        || s.contains('\\')
+    {
+        return false;
+    }
+    let lower = s.to_ascii_lowercase();
+    if lower.contains("%2e%2e") || lower.contains("%2f..") || lower.contains("..%2f") {
+        return false;
+    }
+    if lower.starts_with("https://") {
+        return url::Url::parse(s).is_ok_and(|u| {
+            u.scheme() == "https"
+                && u.has_host()
+                && u.username().is_empty()
+                && u.password().is_none()
+        });
+    }
+    if s.starts_with("//") || s.contains(':') {
+        return false;
+    }
+    let path_only = s.split(['?', '#']).next().unwrap_or(s);
+    if path_only.split('/').any(|seg| seg == "..") {
+        return false;
+    }
+    if let Some(rest) = path_only.strip_prefix("/dashboards/") {
+        let Some((dash_id, tail)) = rest.split_once("/assets/") else {
+            return false;
+        };
+        return !dash_id.is_empty()
+            && dash_id
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+            && !tail.is_empty()
+            && !tail.starts_with('/');
+    }
+    if let Some(rest) = path_only.strip_prefix("/media/") {
+        return !rest.is_empty() && !rest.starts_with('/');
+    }
+    if let Some(rest) = path_only.strip_prefix("assets/") {
+        return !rest.is_empty() && !rest.starts_with('/');
+    }
+    false
+}
+
 const MAX_INLINE_DRILL_DEPTH: usize = 3;
 
 fn normalize_action_obj(action: &mut serde_json::Map<String, Value>, depth: usize) -> Check {
@@ -157,6 +209,13 @@ fn normalize_with_depth(spec: &mut Value, drill_depth: usize) -> Check {
                     }
                     None
                 }
+                Some("image") => {
+                    if let Some(act) = obj.get_mut("action").and_then(Value::as_object_mut) {
+                        normalize_action_obj(act, drill_depth)?;
+                    }
+                    Some(("url", "src"))
+                }
+                Some("audio" | "video") => Some(("url", "src")),
                 _ => None,
             };
             if let Some((other, canonical)) = alias
@@ -286,6 +345,11 @@ fn check_blocks<'a>(
                 "action_id",
                 "payload_key",
                 "selected",
+                "src",
+                "url",
+                "alt",
+                "caption",
+                "poster",
             ],
         )?;
         if block
@@ -459,6 +523,77 @@ fn check_blocks<'a>(
             }
             "markdown" | "diff" if !block["body"].is_string() => {
                 return Err("expected body text".into());
+            }
+            "image" => {
+                if block.get("src").is_some() && block.get("url").is_some() {
+                    return Err("supply either src or url".into());
+                }
+                let src_val = block.get("src").or_else(|| block.get("url")).unwrap_or(&Value::Null);
+                if !placeholder(src_val, template) {
+                    let s = text(src_val)?;
+                    if !is_safe_media_src(s) {
+                        return Err("image src must be a safe assets/... path, /dashboards/{id}/assets/... path, or https:// URL".into());
+                    }
+                }
+                for num_key in ["aspect_ratio", "height"] {
+                    if let Some(v) = block.get(num_key)
+                        && !v.is_null()
+                        && !placeholder(v, template)
+                        && !v.as_f64().is_some_and(|n| n.is_finite() && n > 0.0)
+                    {
+                        return Err(format!("image {num_key} must be a positive number"));
+                    }
+                }
+                if let Some(action) = block.get("action") {
+                    check_action(action, template, drill_depth)?;
+                }
+            }
+            "audio" => {
+                if block.get("src").is_some() && block.get("url").is_some() {
+                    return Err("supply either src or url".into());
+                }
+                let src_val = block.get("src").or_else(|| block.get("url")).unwrap_or(&Value::Null);
+                if !placeholder(src_val, template) {
+                    let s = text(src_val)?;
+                    if !is_safe_media_src(s) {
+                        return Err("audio src must be a safe assets/... path, /dashboards/{id}/assets/... path, or https:// URL".into());
+                    }
+                }
+                if let Some(v) = block.get("duration_sec")
+                    && !v.is_null()
+                    && !placeholder(v, template)
+                    && !v.as_f64().is_some_and(|n| n.is_finite() && n >= 0.0)
+                {
+                    return Err("audio duration_sec must be a non-negative number".into());
+                }
+            }
+            "video" => {
+                if block.get("src").is_some() && block.get("url").is_some() {
+                    return Err("supply either src or url".into());
+                }
+                let src_val = block.get("src").or_else(|| block.get("url")).unwrap_or(&Value::Null);
+                if !placeholder(src_val, template) {
+                    let s = text(src_val)?;
+                    if !is_safe_media_src(s) {
+                        return Err("video src must be a safe assets/... path, /dashboards/{id}/assets/... path, or https:// URL".into());
+                    }
+                }
+                if let Some(poster) = block.get("poster")
+                    && !poster.is_null()
+                    && !placeholder(poster, template)
+                {
+                    let p = poster.as_str().unwrap_or("");
+                    if !p.trim().is_empty() && !is_safe_media_src(p) {
+                        return Err("video poster must be a safe assets/... path, /dashboards/{id}/assets/... path, or https:// URL".into());
+                    }
+                }
+                if let Some(v) = block.get("aspect_ratio")
+                    && !v.is_null()
+                    && !placeholder(v, template)
+                    && !v.as_f64().is_some_and(|n| n.is_finite() && n > 0.0)
+                {
+                    return Err("video aspect_ratio must be a positive number".into());
+                }
             }
             "card" | "header" | "diff" | "markdown" | "divider" | "filter_bar" => {}
             _ => return Err("unknown native UI block type".into()),
@@ -662,6 +797,9 @@ pub(super) fn offers_action(spec: &Value, name: &str, args: &Value) -> bool {
                     .iter()
                     .filter_map(|k| block.get(*k))
                     .any(|act| matches_action(act, name, args)),
+                Some("image") => block
+                    .get("action")
+                    .is_some_and(|act| matches_action(act, name, args)),
                 Some("input") => {
                     block["action_id"].as_str() == Some(name)
                         && args.as_object().is_some_and(|m| {

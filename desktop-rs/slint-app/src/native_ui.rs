@@ -11,6 +11,13 @@ use clarp_presenter::dashboards::{self, DashBlockVm, NativeState};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::{cell::RefCell, collections::HashMap, fmt::Write, time::Duration};
 
+#[path = "native_ui_media.rs"]
+mod media;
+
+pub(super) fn invalidate_projection() {
+    ACTIONS.with_borrow_mut(|slot| *slot = None);
+}
+
 #[derive(Default, Hash, PartialEq, Eq, Clone)]
 struct Key {
     scope: String,
@@ -93,7 +100,29 @@ fn block(b: DashBlockVm) -> DashBlockView {
     } else {
         (ModelRc::default(), 0)
     };
+    let image_src = match b.kind.as_str() {
+        "image" => b.media_src.as_str(),
+        "video" => b.media_poster.as_str(),
+        _ => "",
+    };
+    let resolved_image = if image_src.is_empty() {
+        None
+    } else {
+        media::resolve_image(image_src)
+    };
+    let has_image = resolved_image.is_some();
     DashBlockView {
+        image: resolved_image.unwrap_or_default(),
+        has_image,
+        media_src: b.media_src.into(),
+        media_poster: b.media_poster.into(),
+        media_alt: b.media_alt.into(),
+        media_caption: b.media_caption.into(),
+        media_aspect: b.media_aspect,
+        media_height: b.media_height,
+        media_duration_label: b.media_duration_label.into(),
+        media_duration_ms: b.media_duration_ms.clamp(0, i64::from(i32::MAX)) as i32,
+        action_index: b.action_index,
         markdown: if b.kind == "markdown" {
             crate::view::styled(&b.body, false)
         } else {
@@ -495,6 +524,9 @@ pub fn wire(window: &AppWindow) {
         }
     });
     bridge.bind_run_action(run_action);
+    bridge.bind_toggle_media(|kind, key, src, title, duration_ms| {
+        media::toggle_media(&kind, &key, &src, &title, duration_ms);
+    });
     bridge.bind_answer_send(answer_send);
     bridge.bind_link(|url| link(&url));
     bridge.bind_refresh(|| command(NativeCommand::Refresh));
@@ -670,6 +702,7 @@ fn disable_unavailable(block: &mut DashBlockVm, actions: &[NativeDashboardAction
         .iter_mut()
         .map(|a| &mut a.action_index)
         .chain(block.rows.iter_mut().map(|r| &mut r.action_index))
+        .chain(std::iter::once(&mut block.action_index))
     {
         if let Some(action) = actions.get(*i as usize)
             && !matches!(

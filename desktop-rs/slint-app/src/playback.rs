@@ -263,7 +263,10 @@ fn open_item(app: &crate::App, request: Request, card: Option<card::Card>) {
         ticker: None,
         was_fullscreen: window.window().is_fullscreen(),
     };
-    let endpoint = client::select(app, &request.session, request.key.starts_with("recording:") && path.starts_with("/recordings/"));
+    let host_owned_media = (request.key.starts_with("recording:") && path.starts_with("/recordings/"))
+        || (request.key.starts_with("dashboard:")
+            && (path.starts_with("/dashboards/") || path.starts_with("/media/")));
+    let endpoint = client::select(app, &request.session, host_owned_media);
     let primary = endpoint.is_some() && !clarp_core::all_hosts::is_peer_session(&request.session);
     let missing = if quick && primary { None } else { mpv::unavailable() };
     if request.kind == Kind::Video && native_video_cards()
@@ -457,6 +460,7 @@ pub fn close() {
     drop(playing.video);
     if let Some(window) = crate::window() {
         let bridge = window.global::<PlaybackBridge>();
+        window.global::<crate::NativeBridge>().set_active_media_key(SharedString::new());
         window.global::<crate::ArtifactBridge>().set_player_audio(SharedString::new());
         let panel = window.global::<crate::ArtifactPanelBridge>();
         if panel.get_mode() == "audio" {

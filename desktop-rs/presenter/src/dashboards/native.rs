@@ -426,6 +426,64 @@ impl Projection<'_> {
                     b.body = body.clone();
                     out.push(b);
                 }
+                NativeDashboardBlock::Image {
+                    src,
+                    alt,
+                    caption,
+                    aspect_ratio,
+                    height,
+                    action,
+                } => {
+                    let mut b = DashBlockVm::empty("image");
+                    b.key = path;
+                    b.media_src = src.clone();
+                    b.media_alt = alt.clone();
+                    b.media_caption = caption.clone();
+                    b.media_aspect = aspect_ratio.unwrap_or(0.0);
+                    b.media_height = height.unwrap_or(0.0);
+                    if let Some(act) = action {
+                        let idx = self.actions.len() as i32;
+                        self.actions.push(act.clone());
+                        b.action_index = idx;
+                    }
+                    out.push(b);
+                }
+                NativeDashboardBlock::Audio {
+                    src,
+                    title,
+                    subtitle,
+                    duration_sec,
+                } => {
+                    let mut b = DashBlockVm::empty("audio");
+                    b.key = path;
+                    b.media_src = src.clone();
+                    b.title = title.clone();
+                    b.subtitle = subtitle.clone();
+                    if let Some(secs) = duration_sec {
+                        b.media_duration_ms = (secs * 1000.0).round() as i64;
+                        let total = secs.round() as u64;
+                        let mins = total / 60;
+                        let rem = total % 60;
+                        b.media_duration_label = format!("{mins}:{rem:02}");
+                    }
+                    out.push(b);
+                }
+                NativeDashboardBlock::Video {
+                    src,
+                    poster,
+                    title,
+                    caption,
+                    aspect_ratio,
+                } => {
+                    let mut b = DashBlockVm::empty("video");
+                    b.key = path;
+                    b.media_src = src.clone();
+                    b.media_poster = poster.clone();
+                    b.title = title.clone();
+                    b.media_caption = caption.clone();
+                    b.media_aspect = aspect_ratio.unwrap_or(0.0);
+                    out.push(b);
+                }
                 _ => leaf(block, out, self.actions, filter),
             }
         }

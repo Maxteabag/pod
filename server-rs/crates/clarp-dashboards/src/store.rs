@@ -100,8 +100,13 @@ pub fn asset(root: &Path, id: &str, rel_path: &str) -> Result<PathBuf, Error> {
         return Err(Error::not_found("dashboard not found"));
     };
     let candidate = canon_dir.join(rel);
-    let Ok(canon_file) = std::fs::canonicalize(&candidate) else {
-        return Err(Error::not_found("asset not found"));
+    let canon_file = match std::fs::canonicalize(&candidate) {
+        Ok(found) => found,
+        Err(_) if !rel.starts_with("assets") => {
+            let nested = canon_dir.join("assets").join(rel);
+            std::fs::canonicalize(&nested).map_err(|_| Error::not_found("asset not found"))?
+        }
+        Err(_) => return Err(Error::not_found("asset not found")),
     };
     if !canon_file.starts_with(&canon_dir) || !canon_file.is_file() {
         return Err(Error::new(ErrorKind::Forbidden, "forbidden asset path"));
@@ -109,7 +114,10 @@ pub fn asset(root: &Path, id: &str, rel_path: &str) -> Result<PathBuf, Error> {
     let meta =
         std::fs::metadata(&canon_file).map_err(|_| Error::not_found("asset not found"))?;
     if meta.len() > crate::MAX_ASSET_BYTES as u64 {
-        return Err(Error::new(ErrorKind::TooLarge, "asset exceeds 10 MB limit"));
+        return Err(Error::new(
+            ErrorKind::TooLarge,
+            format!("asset exceeds {} MB limit", crate::MAX_ASSET_BYTES / (1024 * 1024)),
+        ));
     }
     Ok(canon_file)
 }

@@ -5,12 +5,13 @@ use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::extract::{Extension, Path as AxumPath, State};
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use clarp_dashboards::payload::{self, Ran};
 use clarp_dashboards::{ActionRequest, INVALID_ID, UpsertRequest, discover, requested_id, store};
+use clarp_kernel::media::{self, Part};
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 
@@ -231,6 +232,7 @@ async fn get_asset<P: DashboardsPort>(
     State(port): State<P>,
     AxumPath((id, rel_path)): AxumPath<(String, String)>,
     presented: Option<Extension<Presented>>,
+    req_headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     if matches!(presented, Some(Extension(Presented::Address))) {
         return Err(ApiError::new(
@@ -240,8 +242,32 @@ async fn get_asset<P: DashboardsPort>(
     }
     let id = requested_id(&id, INVALID_ID_SHORT)?;
     let (bytes, content_type) = port.read_asset(id, rel_path).await?;
-    let mut response = (StatusCode::OK, bytes).into_response();
+    let total = bytes.len() as u64;
+    let range = req_headers
+        .get(header::RANGE)
+        .and_then(|h| h.to_str().ok())
+        .map_or(Part::Whole, |s| media::byte_range(s, total));
+
+    let mut response = match range {
+        Part::Missing => {
+            let mut resp = StatusCode::RANGE_NOT_SATISFIABLE.into_response();
+            if let Ok(val) = HeaderValue::from_str(&format!("bytes */{total}")) {
+                resp.headers_mut().insert(header::CONTENT_RANGE, val);
+            }
+            resp
+        }
+        Part::Whole => (StatusCode::OK, bytes).into_response(),
+        Part::Bytes { first, last } => {
+            let slice = bytes[first as usize..=last as usize].to_vec();
+            let mut resp = (StatusCode::PARTIAL_CONTENT, slice).into_response();
+            if let Ok(val) = HeaderValue::from_str(&format!("bytes {first}-{last}/{total}")) {
+                resp.headers_mut().insert(header::CONTENT_RANGE, val);
+            }
+            resp
+        }
+    };
     let headers = response.headers_mut();
+    headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
     headers.insert(
         header::X_CONTENT_TYPE_OPTIONS,

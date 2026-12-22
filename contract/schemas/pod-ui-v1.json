@@ -103,7 +103,8 @@
             "header", "hero", "grid", "disclosure", "metrics", "kpi", "stats", "progress", "gauges",
             "chart", "bars", "sparkline", "list", "rows", "table", "pills", "tags", "status",
             "actions", "buttons", "card", "kv", "key_value", "code", "diff", "markdown",
-            "timeline", "tabs", "collapsible", "divider", "split", "columns", "filter_bar", "input"
+            "timeline", "tabs", "collapsible", "divider", "split", "columns", "filter_bar", "input",
+            "image", "audio", "video"
           ]},
           "id": {"$ref": "#/$defs/text"}, "eyebrow": {"type": "string"}, "title": {"type": "string"},
           "body": {"type": "string"}, "code": {"type": "string"}, "language": {"type": "string"},
@@ -113,6 +114,12 @@
           "badge_tone": {"type": "string"}, "icon": {"type": "string"}, "placeholder": {"type": "string"},
           "text": {"type": "string"}, "label": {"type": "string"}, "button_label": {"type": "string"},
           "submit_label": {"type": "string"}, "action_id": {"type": "string"}, "payload_key": {"type": "string"}, "selected": {"type": "string"},
+          "src": {"type": "string"}, "url": {"type": "string"}, "alt": {"type": "string"},
+          "caption": {"type": "string"}, "poster": {"type": "string"},
+          "aspect_ratio": {"oneOf": [{"type": "number", "exclusiveMinimum": 0}, {"$ref": "#/$defs/token"}]},
+          "height": {"oneOf": [{"type": "number", "exclusiveMinimum": 0}, {"$ref": "#/$defs/token"}]},
+          "duration_sec": {"oneOf": [{"type": "number", "minimum": 0}, {"$ref": "#/$defs/token"}]},
+          "action": {"$ref": "#/$defs/action"},
           "primary_action": {"$ref": "#/$defs/heroAction"}, "secondary_action": {"$ref": "#/$defs/heroAction"},
           "columns": {"oneOf": [{"type": "integer"}, {"$ref": "#/$defs/token"}]},
           "headers": {"oneOf": [{"type": "array", "minItems": 1, "items": {"type": "string"}}, {"$ref": "#/$defs/token"}]},
@@ -165,6 +172,9 @@
           {"if": {"required": ["type"], "properties": {"type": {"enum": ["kv", "key_value"]}}}, "then": {
             "properties": {"items": {"items": {"required": ["value"], "not": {"required": ["action"]},
               "anyOf": [{"required": ["key"]}, {"required": ["label"]}, {"required": ["title"]}]}}}
+          }},
+          {"if": {"required": ["type"], "properties": {"type": {"enum": ["image", "audio", "video"]}}}, "then": {
+            "oneOf": [{"required": ["src"]}, {"required": ["url"]}]
           }},
           {"if": {"required": ["type"], "properties": {"type": {"enum": ["metrics", "kpi", "stats", "progress", "gauges", "chart", "bars", "sparkline", "pills", "tags", "status", "actions", "buttons", "kv", "key_value"]}}},
            "then": {"required": ["items"], "properties": {"items": {"$ref": "#/$defs/itemArray"}}}}

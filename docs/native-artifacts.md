@@ -6,8 +6,8 @@ for every revision. Slint and SwiftUI display the resulting tree using the
 current theme. New arrangements of supported blocks require no client rebuild.
 Adding a new primitive still requires a renderer on each platform.
 
-Check `GET /server-info` for `contract.features.pod_ui_v1` (Host 247) or
-`contract.features.pod_ui_v2` (Host 289). Use a
+Check `GET /server-info` for `contract.features.pod_ui_v1` (Host 247),
+`contract.features.pod_ui_v2` (Host 289), or `contract.features.pod_ui_multimodal` (Host 290). Use a
 Desktop or iOS build with a native artifact viewer. The [wire schema](../contract/schemas/pod-ui-v1.json)
 and [Pod Labs Command fixture](../contract/fixtures/pod-labs-command.json) cover
 Android implementers too. No Android app update is included in this change.
@@ -149,6 +149,22 @@ Leave a mobile layout in `spec` for universal artifacts.
   "button_label"?: str, "action_id": str, "payload_key"?: str }`. Inline text
   field dispatching `action_id` with `{ [payload_key]: user_text }` (defaults:
   `button_label: "Send"`, `payload_key: "text"`).
+- `image` (`pod_ui_multimodal`): `{ "type": "image", "src": str, "alt"?: str,
+  "caption"?: str, "aspect_ratio"?: number, "height"?: number, "action"?: Action }`.
+  Async authenticated image with optional caption and click action (`url` is an
+  alias for `src`).
+- `audio` (`pod_ui_multimodal`): `{ "type": "audio", "src": str, "title"?: str,
+  "subtitle"?: str, "duration_sec"?: number }`. Native audio player card wired
+  to the platform player (never auto-plays; `url` is an alias for `src`).
+- `video` (`pod_ui_multimodal`): `{ "type": "video", "src": str, "poster"?: str,
+  "title"?: str, "caption"?: str, "aspect_ratio"?: number }`. Native video card
+  with optional poster and Play button wired to the platform player (never
+  auto-plays; `url` is an alias for `src`).
+  For `image`, `audio`, `video`, and `video.poster`, `src`/`url` must be a safe
+  relative `assets/...` path (resolved against `/dashboards/{id}/assets/...`),
+  a Host-relative `/dashboards/{id}/assets/...` or `/media/...` path, or an
+  `https://` URL without credentials (`javascript:`, `file:`, and `..` traversal
+  are rejected).
 - `split` and `columns` take `items:[{id,title,blocks}]` and stack on narrow screens.
 - `table` uses headers and equally wide scalar rows. Use the boolean
   `sortable`, `filterable` and `dense` flags. Native artifacts default to sortable

@@ -7,7 +7,7 @@ use crate::json::{self, Object};
 use super::{
     DashboardTone, NativeActionItem, NativeArtifact, NativeChartPoint, NativeDashboardAction,
     NativeDashboardBlock, NativeDashboardHeader, NativeDashboardSection, NativeDashboardSpec,
-    NativeGroup, NativeListItem, NativeMetric, NativePill, NativeProgress, opt_string,
+    NativeGroup, NativeListItem, NativeMetric, NativePill, NativeProgress, media, opt_string,
     parse_badge_count, scalar_string,
 };
 
@@ -140,6 +140,9 @@ fn parse_block(value: &Value) -> Option<NativeDashboardBlock> {
                 | NativeDashboardBlock::Input { .. }
                 | NativeDashboardBlock::Card { .. }
                 | NativeDashboardBlock::Chart { .. }
+                | NativeDashboardBlock::Image { .. }
+                | NativeDashboardBlock::Audio { .. }
+                | NativeDashboardBlock::Video { .. }
         )
     {
         return Some(block);
@@ -575,6 +578,9 @@ fn parse_content(value: &Value) -> Option<NativeDashboardBlock> {
                 })
             }
         }
+        "image" => media::parse_image(obj, obj.get("action").and_then(parse_action)),
+        "audio" => media::parse_audio(obj),
+        "video" => media::parse_video(obj),
         "divider" => Some(NativeDashboardBlock::Divider),
         _ => {
             let title = json::string(obj, "title");

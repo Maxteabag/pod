@@ -52,7 +52,7 @@ CLARP_URL="${CLARP_SERVER_URL:-http://${CLARP_HOST_ADDR:-127.0.0.1:7690}}"
 | `PUT /dashboards/{id}` | Create or replace `<data_dir>/dashboards/<id>/dashboard.json` (and `index.html` if `html` is set); returns the full `GET /dashboards/{id}` payload |
 | `DELETE /dashboards/{id}` | Remove `<id>/`, `<id>.html`, and `<id>.json`; returns `{"ok": true, "id": "..."}` |
 | `POST /dashboards/{id}/action` | Invoke `action_command` with JSON body `{"action": "<name>", "payload": {...}}` |
-| `GET /dashboards/{id}/assets/{*path}` | Serve static files inside `<data_dir>/dashboards/<id>/` (max 10 MB; `.html`, `.css`, `.js`, `.mjs`, `.json`, `.svg`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.woff2`) |
+| `GET /dashboards/{id}/assets/{*path}` | Serve static files inside `<data_dir>/dashboards/<id>/` with HTTP `Range` support (max 50 MB; `.html`, `.css`, `.js`, `.mjs`, `.json`, `.svg`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.woff2`, `.mp3`, `.m4a`, `.wav`, `.ogg`, `.aac`, `.opus`, `.mp4`, `.mov`, `.webm`) |
 
 ### Bound-privacy note for `GET` reads
 
@@ -141,6 +141,9 @@ CLARP_URL="${CLARP_SERVER_URL:-http://${CLARP_HOST_ADDR:-127.0.0.1:7690}}"
 | `code` (`pod_ui_v2`) | `title?`, `language?`, `code` (or `body`), `max_lines?`, `copyable?` (default `true`) | Monospace code/diff/log card with Copy button |
 | `kv` (`pod_ui_v2`, `key_value`) | `title?`, `items` | `{ "key" (or "label"), "value", "tone?", "copyable?" }` — aligned key-value inspector |
 | `input` (`pod_ui_v2`) | `label?`, `placeholder`, `button_label?` (default `"Send"`), `action_id`, `payload_key?` (default `"text"`) | Inline text input dispatching `action_id` with `{ [payload_key]: user_text }` |
+| `image` (`pod_ui_multimodal`) | `src` (or `url`), `alt?`, `caption?`, `aspect_ratio?`, `height?`, `action?` | Rounded async authenticated image with optional caption and click action (`assets/...`, `/dashboards/{id}/assets/...`, or `https://`) |
+| `audio` (`pod_ui_multimodal`) | `src` (or `url`), `title?`, `subtitle?`, `duration_sec?` | Native audio player card with Play/Stop toggle (never auto-plays) |
+| `video` (`pod_ui_multimodal`) | `src` (or `url`), `poster?`, `title?`, `caption?`, `aspect_ratio?` | Native video card with optional poster and Play button (never auto-plays) |
 | `metrics` (`kpi`, `stats`) | `columns` (`1`–`3`, default `3` if 3 items else `2`), `items` | `{ "label", "value", "delta?", "tone?", "icon?" }` |
 | `progress` (`gauges`) | `items` | `{ "label", "value": number, "max?": number (default 100), "detail?", "tone?" }` |
 | `chart` (`bars`, `sparkline`) | `title?`, `subtitle?`, `unit?`, `style?` (`"bars"`\|`"horizontal_bars"`\|`"sparkline"`\|`"line"`), `items` | `{ "label", "value": number, "tone?" }` |

@@ -96,6 +96,9 @@ fn sample(layout: &Value) -> Option<Value> {
                 "card" | "code" | "diff" | "markdown" => {
                     return Some(selected(block, &["type", "title", "body", "code", "text", "language"]));
                 }
+                "image" | "audio" | "video" => {
+                    return Some(selected(block, &["type", "title", "subtitle", "caption", "alt", "duration_sec"]));
+                }
                 _ => {}
             }
         }
