@@ -2,7 +2,7 @@
 use super::*;
 use crate::{AppWindow, OrgBridge, OrgGovBridge};
 use clarp_core::tr;
-use i_slint_core::items::Flickable;
+use i_slint_core::items::{Clip, Flickable};
 
 fn scroll(distance: f32) {
     let (width, height, _) = headless::size_from_env();
@@ -33,6 +33,26 @@ fn action(w: &AppWindow, scene: &str, id: &str, label: &str) {
     let bounds = labelled(label);
     println!("routing action {scene} {label:?} {bounds:?} in window {}", in_window(w, bounds));
     visible_label(w, id, label);
+}
+
+// Check the painted input against its own clip, not just the outer field.
+// A correct value in the model can still have its last characters hidden.
+fn visible_field(w: &AppWindow, id: &str) {
+    let Some(input) = crate::org_view::check::item(w, id) else {
+        return check(false, &format!("missing {id}"));
+    };
+    let field = row_overlap_checks::rect(&input);
+    let clip = chrome_layout_checks::ancestors(input.clone())
+        .find(|it| it.downcast::<Clip>().is_some_and(|c| c.as_pin_ref().clip()))
+        .map(|it| row_overlap_checks::rect(&it));
+    let viewport = chrome_layout_checks::ancestors(input)
+        .find(|it| it.downcast::<Flickable>().is_some())
+        .map(|it| row_overlap_checks::rect(&it));
+    println!("routing field {id} {field:?} clip {clip:?} viewport {viewport:?}");
+    check(in_window(w, Some(field))
+        && clip.is_some_and(|r| field.0 >= r.0 - 1. && field.0 + field.2 <= r.0 + r.2 + 1.)
+        && viewport.is_some_and(|r| within(&field, &r)),
+        &format!("{id} value visible without panning"));
 }
 
 fn custom_card(w: &AppWindow, title: &str) {
@@ -73,6 +93,13 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     }));
     stages.push(feeds::capture(out, "routing-03-populated", ready, |w| {
         action(w, "populated", "routing-load", &tr!("Load"));
+        let b = w.global::<OrgGovBridge>();
+        check(b.get_routing_gateway_url() == "https://gateway.invalid/transit/v1"
+            && b.get_routing_dlp_fallback() == "pod-private"
+            && b.get_routing_group_slug() == "travel-planning", "complete group routing values");
+        for id in ["routing-group", "routing-gateway", "routing-fallback"] {
+            visible_field(w, id);
+        }
         check(w.global::<OrgGovBridge>().get_routing_profiles().row_count() == 4, "four standard profiles");
         let list = w.global::<OrgGovBridge>().get_routing_profiles();
         for (id, label, description) in [
@@ -134,8 +161,14 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     }));
     stages.push(feeds::capture(out, "routing-08-reopened", ready, |w| {
         let b = w.global::<OrgGovBridge>();
-        check(b.get_prof_label().starts_with("International") && b.get_prof_upstream().starts_with("transit/"),
+        check(b.get_prof_id() == "itinerary-review"
+            && b.get_prof_label() == "International station accessibility and interchange planning"
+            && b.get_prof_description() == "Compare timetables and station connections."
+            && b.get_prof_upstream() == "transit/rail-timetable-and-passenger-accessibility-reference-model",
             "custom values retained in editor");
+        for id in ["routing-profile-id", "routing-profile-name", "routing-profile-description", "routing-profile-upstream"] {
+            visible_field(w, id);
+        }
         b.set_prof_label("".into());
         b.invoke_upsert_routing_profile();
         scroll(190.);

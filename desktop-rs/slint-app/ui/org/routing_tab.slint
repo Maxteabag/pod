@@ -113,13 +113,13 @@ export component OrgRoutingTab inherits VerticalLayout {
                             input-id: "routing-gateway";
                             text <=> OrgGovBridge.routing-gateway-url;
                             accessible-label: @tr("AI gateway URL");
-                            placeholder-text: "https://gateway.example.com/v1";
+                            placeholder-text: "https://example.com/v1";
                         }
                     }
                     VerticalLayout {
                         spacing: Space.tight;
-                        preferred-width: Grid.u110;
-                        horizontal-stretch: 0;
+                        // Keep the short fallback ID readable and give the URL the remaining space.
+                        width: 12 * ChromeText.label;
                         FormLabel { text: @tr("DLP fallback profile"); wrap: word-wrap; }
                         RoutingField {
                             input-id: "routing-fallback";
