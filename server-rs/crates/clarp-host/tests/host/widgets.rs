@@ -195,7 +195,7 @@ fn widgets_preview_artifacts_and_prompt_dispatch() {
     );
 }
 
-fn pair(host: &Host, scope: &str) -> String {
+fn pair_device(host: &Host, scope: &str) -> (String, String) {
     let issued = host.post(
         "/pairing/issue",
         json!({
@@ -209,7 +209,169 @@ fn pair(host: &Host, scope: &str) -> String {
         Some(&json!({"code":issued["code"]})),
     );
     assert_eq!(status, 201, "{paired}");
-    paired["device"]["token"].as_str().unwrap().to_string()
+    (
+        paired["device"]["device_id"].as_str().unwrap().to_string(),
+        paired["device"]["token"].as_str().unwrap().to_string(),
+    )
+}
+
+fn pair(host: &Host, scope: &str) -> String {
+    pair_device(host, scope).1
+}
+
+#[test]
+fn widgets_prompt_agent_deduplicates_within_cooldown_and_audits_caller() {
+    let place = Place::new("widgets-prompt-dedup");
+    let host = place.start_with_token(TOKEN);
+    host.post(
+        "/agents",
+        json!({"name":"Echo","session":"echo","backend":"scripted"}),
+    );
+    let (status, _) = host.ask("PUT", "/widgets/score", Some(&template()));
+    assert_eq!(status, 200);
+
+    let (device_id, device_token) = pair_device(&host, "full");
+
+    // First tap from paired device dispatches normally.
+    let (status, first) = host.ask_as(
+        &device_token,
+        "POST",
+        "/widgets/score/action",
+        Some(&json!({
+            "action": "prompt_agent",
+            "payload": {"session": "echo", "text": "Summarize this scoreboard"}
+        })),
+    );
+    assert_eq!(status, 200, "{first}");
+    assert_eq!(first["ok"], true, "{first}");
+    assert_eq!(first["dispatched"], true, "{first}");
+    assert!(first.get("deduplicated").is_none(), "{first}");
+
+    // Immediate duplicate tap (even with extra whitespace) is suppressed without enqueuing a turn.
+    let (status, duplicate) = host.ask_as(
+        &device_token,
+        "POST",
+        "/widgets/score/action",
+        Some(&json!({
+            "action": "prompt_agent",
+            "payload": {"session": "echo", "text": "  Summarize   this scoreboard \n"}
+        })),
+    );
+    assert_eq!(status, 200, "{duplicate}");
+    assert_eq!(duplicate["ok"], true, "{duplicate}");
+    assert_eq!(duplicate["dispatched"], false, "{duplicate}");
+    assert_eq!(duplicate["deduplicated"], true, "{duplicate}");
+    assert_eq!(duplicate["widget"]["id"], "score", "{duplicate}");
+
+    // Concurrent rapid duplicate taps also stay deduplicated.
+    let distinct = "Check another metric";
+    let results: Vec<(u16, Value)> = std::thread::scope(|scope| {
+        (0..4)
+            .map(|_| {
+                scope.spawn(|| {
+                    host.ask(
+                        "POST",
+                        "/widgets/score/action",
+                        Some(&json!({
+                            "action": "prompt_agent",
+                            "payload": {"session": "echo", "text": distinct}
+                        })),
+                    )
+                })
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|handle| handle.join().unwrap())
+            .collect()
+    });
+    let dispatched_count = results
+        .iter()
+        .filter(|(code, body)| *code == 200 && body["dispatched"] == true)
+        .count();
+    let dedup_count = results
+        .iter()
+        .filter(|(code, body)| {
+            *code == 200 && body["dispatched"] == false && body["deduplicated"] == true
+        })
+        .count();
+    assert_eq!(dispatched_count, 1, "{results:?}");
+    assert_eq!(dedup_count, 3, "{results:?}");
+
+    // Wait for both distinct prompts to settle and verify only one turn per prompt was enqueued.
+    wait_within(
+        "both distinct widget prompts reach target chat",
+        Duration::from_secs(10),
+        || {
+            let log = host.get("/log?session=echo").to_string();
+            log.contains("Summarize this scoreboard") && log.contains(distinct)
+        },
+    );
+    wait_for("echo finishes turns", || host.state("echo") == "done");
+    let log = host.get("/log?session=echo");
+    let user_turns: Vec<&str> = log["turns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["role"] == "user")
+        .filter_map(|m| m["text"].as_str())
+        .collect();
+    assert_eq!(
+        user_turns
+            .iter()
+            .filter(|t| **t == "Summarize this scoreboard")
+            .count(),
+        1,
+        "{user_turns:?}"
+    );
+    assert_eq!(
+        user_turns.iter().filter(|t| **t == distinct).count(),
+        1,
+        "{user_turns:?}"
+    );
+
+    // Non-prompt_agent actions are NOT blocked by the prompt_agent cooldown.
+    let inc1 = host.post(
+        "/widgets/score/action",
+        json!({"action":"state_inc","payload":{"key":"score","delta":1}}),
+    );
+    let inc2 = host.post(
+        "/widgets/score/action",
+        json!({"action":"state_inc","payload":{"key":"score","delta":1}}),
+    );
+    assert_eq!(inc1["widget"]["spec"]["body"]["children"][0]["value"], "1");
+    assert_eq!(inc2["widget"]["spec"]["body"]["children"][0]["value"], "2");
+    let toggled = host.post(
+        "/widgets/score/action",
+        json!({"action":"state_toggle","payload":{"key":"done"}}),
+    );
+    assert_eq!(
+        toggled["widget"]["spec"]["body"]["children"][1]["checked"],
+        true
+    );
+    let refreshed = host.post("/widgets/score/action", json!({"action":"refresh"}));
+    assert_eq!(refreshed["ok"], true, "{refreshed}");
+
+    // Audit log records widget id, action, session, and caller identity without leaking tokens.
+    wait_within("audit log lines flushed", Duration::from_secs(5), || {
+        let heard = host.heard.lock().unwrap();
+        heard.contains(&format!(
+            "clarp-host: widget action: id=score action=prompt_agent session=echo caller={device_id}"
+        )) && heard.contains(&format!(
+            "clarp-host: widget action suppressed (duplicate within cooldown): id=score action=prompt_agent session=echo caller={device_id}"
+        )) && heard.contains(
+            "clarp-host: widget action: id=score action=prompt_agent session=echo caller=owner"
+        ) && heard.contains(
+            "clarp-host: widget action: id=score action=state_inc caller=owner"
+        ) && heard.contains(
+            "clarp-host: widget action: id=score action=refresh caller=owner"
+        )
+    });
+    let heard = host.heard.lock().unwrap().clone();
+    assert!(!heard.contains(TOKEN), "owner token leaked in audit log");
+    assert!(
+        !heard.contains(&device_token),
+        "device token leaked in audit log"
+    );
 }
 
 #[test]
@@ -332,6 +494,19 @@ fn widgets_auth_scope_and_bound_publication() {
     );
     assert_eq!(denied.status, 403);
     assert!(!String::from_utf8_lossy(&denied.body).contains("private update"));
+    wait_within(
+        "agent widget action audited",
+        Duration::from_secs(5),
+        || {
+            host.heard.lock().unwrap().contains(&format!(
+                "clarp-host: widget action: id=shared action=state_set caller=agent:{private}"
+            ))
+        },
+    );
+    assert!(
+        !host.heard.lock().unwrap().contains(&turn),
+        "turn token leaked in audit log"
+    );
 }
 
 #[test]

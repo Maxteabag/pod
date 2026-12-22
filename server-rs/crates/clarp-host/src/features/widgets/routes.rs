@@ -8,11 +8,12 @@ use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use clarp_widgets::{
     ActionRequest, Error, PublishRequest, StateAction, Stored, UpsertOptions, WidgetDetail,
-    WidgetManifest, Widgets,
+    WidgetManifest,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+use super::{PromptKey, WidgetService};
 use crate::bound_privacy::{self, Reader};
 use crate::edge::{ApiError, App, Presented, Principal};
 use crate::fleet::Member;
@@ -25,7 +26,7 @@ pub(super) fn routes() -> Router<App> {
         .route("/widgets/{id}/publish", post(publish))
 }
 
-fn widgets(app: &App) -> Result<Arc<Widgets>, ApiError> {
+fn widgets(app: &App) -> Result<Arc<WidgetService>, ApiError> {
     app.features.service().ok_or_else(|| Error::Missing.into())
 }
 
@@ -141,6 +142,17 @@ fn turn_header(headers: &HeaderMap) -> Option<&str> {
         .and_then(|value| value.to_str().ok())
 }
 
+fn caller_identity(app: &App, by: &Principal, reader: &Reader) -> String {
+    match by {
+        Principal::Device { device_id, .. } => device_id.clone(),
+        Principal::Administrator => "owner".to_owned(),
+        Principal::Tools => author(app, reader).map_or_else(
+            || "agent:unattributed".to_owned(),
+            |member| format!("agent:{}", member.record.session),
+        ),
+    }
+}
+
 async fn list(
     State(app): State<App>,
     Extension(by): Extension<Principal>,
@@ -149,7 +161,7 @@ async fn list(
     owner(&app, &by, &headers).await?;
     let widgets = widgets(&app)?;
     Ok(Json(
-        json!({"widgets": widgets.list().await?, "dir": widgets.root()}),
+        json!({"widgets": widgets.store.list().await?, "dir": widgets.store.root()}),
     ))
 }
 
@@ -160,7 +172,7 @@ async fn detail(
     headers: HeaderMap,
 ) -> Result<Json<WidgetDetail>, ApiError> {
     owner(&app, &by, &headers).await?;
-    let slot = widgets(&app)?.slot(id).await?;
+    let slot = widgets(&app)?.store.slot(id).await?;
     let mut record = slot.read().await?.ok_or(Error::Missing)?;
     Ok(Json(slot.detail(&mut record, now(&app)).await?))
 }
@@ -175,7 +187,7 @@ async fn put(
     let reader = writer(&app, &by, &headers).await?;
     let manifest: WidgetManifest = parse(&body)?;
     let options: UpsertOptions = parse(&body)?;
-    let slot = widgets(&app)?.slot(id).await?;
+    let slot = widgets(&app)?.store.slot(id).await?;
     let existing = slot.read().await?;
     let author = author(&app, &reader);
     let previous = existing.as_ref().and_then(|record| maker(&app, record));
@@ -219,7 +231,7 @@ async fn delete(
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
     let reader = writer(&app, &by, &headers).await?;
-    let slot = widgets(&app)?.slot(id.clone()).await?;
+    let slot = widgets(&app)?.store.slot(id.clone()).await?;
     let record = slot.read().await?.ok_or(Error::Missing)?;
     may_use(&app, &reader, &record)?;
     slot.delete().await?;
@@ -234,7 +246,7 @@ async fn publish(
     Json(request): Json<PublishRequest>,
 ) -> Result<Json<Value>, ApiError> {
     let reader = writer(&app, &by, &headers).await?;
-    let slot = widgets(&app)?.slot(id).await?;
+    let slot = widgets(&app)?.store.slot(id).await?;
     let mut record = slot.read().await?.ok_or(Error::Missing)?;
     may_use(&app, &reader, &record)?;
     let target = member(&app, &request.session)?;
@@ -271,14 +283,37 @@ async fn action(
             Error::Invalid("widget action requires an action name and object payload").into(),
         );
     }
-    let slot = widgets(&app)?.slot(id).await?;
+    let service = widgets(&app)?;
+    let slot = service.store.slot(id.clone()).await?;
     let mut record = slot.read().await?.ok_or(Error::Missing)?;
     may_use(&app, &reader, &record)?;
+    let caller = caller_identity(&app, &by, &reader);
     let time = now(&app);
     if request.action == "prompt_agent" {
         let prompt = prompt_request(&app, &request.payload)?;
         let detail = slot.detail(&mut record, time).await?;
+        let target_key = prompt.if_agent_id.as_deref().unwrap_or(&prompt.session);
+        let key = PromptKey::new(&id, target_key, &prompt.text);
+        let now_ms = app.clock.now_ms();
+        let reserved = service.prompt_cooldown.try_acquire(key.clone(), now_ms);
         drop(slot);
+        if !reserved {
+            eprintln!(
+                "clarp-host: widget action suppressed (duplicate within cooldown): id={id} action=prompt_agent session={} caller={caller}",
+                prompt.session
+            );
+            return Ok(Json(json!({
+                "ok": true,
+                "dispatched": false,
+                "deduplicated": true,
+                "widget": detail
+            }))
+            .into_response());
+        }
+        eprintln!(
+            "clarp-host: widget action: id={id} action=prompt_agent session={} caller={caller}",
+            prompt.session
+        );
         let response = crate::edge::send_from_widget(
             State(app),
             Extension(by),
@@ -290,9 +325,14 @@ async fn action(
         return if response.status().is_success() {
             Ok(Json(json!({"ok": true, "dispatched": true, "widget": detail})).into_response())
         } else {
+            service.prompt_cooldown.release(&key, now_ms);
             Ok(response)
         };
     }
+    eprintln!(
+        "clarp-host: widget action: id={id} action={} caller={caller}",
+        request.action
+    );
     if let Some(change) = StateAction::parse(&request.action, &request.payload)? {
         let maker = mutation_maker(&app, &reader, &record)?;
         slot.apply(&mut record, change, maker).await?;
