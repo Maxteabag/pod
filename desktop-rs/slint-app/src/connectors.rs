@@ -255,7 +255,7 @@ impl Panel {
                 &format!("{verb}:{i}"),
                 format!("{} · {status}", item.name),
                 button,
-                details(item),
+                details(item, scope),
             );
             if scope == Scope::Org {
                 service.key = format!("connectors.{}.https", item.id).into();
@@ -307,7 +307,7 @@ pub(crate) fn gallery_rows(
     .display_rows(Scope::Org, busy)
 }
 
-fn details(item: &Connector) -> String {
+fn details(item: &Connector, scope: Scope) -> String {
     let lang = i18n::current();
     let mut parts = vec![];
     if !item.scopes.is_empty() {
@@ -327,6 +327,10 @@ fn details(item: &Connector) -> String {
         let _ = url.set_username("");
         let _ = url.set_password(None);
         if matches!(url.scheme(), "http" | "https") {
+            // Give the address its own line in the wrapping organization card.
+            if scope == Scope::Org && !parts.is_empty() {
+                return format!("{}\n{url}", parts.join(" · "));
+            }
             parts.push(url.to_string());
         }
     }
@@ -442,6 +446,10 @@ mod tests {
             assert_eq!(rows[2].kind, "info");
             assert!(rows[1].description.contains("read"));
             assert!(rows[1].description.contains("https://mcp.test/tools"));
+            assert_eq!(
+                rows[1].description.ends_with("\nhttps://mcp.test/tools"),
+                scope == Scope::Org
+            );
             assert!(
                 !rows[1].description.contains("private") && !rows[1].description.contains("pass")
             );

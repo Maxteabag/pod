@@ -2,59 +2,79 @@ import { ScrollView } from "std-widgets.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Palette, ChromeText } from "../theme.slint";
 import { TextButton } from "../kit/buttons.slint";
+import { Badge } from "../kit/chips.slint";
 import { OrgBridge, OrgCard } from "models.slint";
 import { OrgCompliance, InlineWarning } from "compliance.slint";
 
 export component ConnectorsTab inherits VerticalLayout {
     min-width: 0px;
+    min-height: 0px;
+    property <bool> compact: root.height < Grid.u170;
     ScrollView {
         vertical-stretch: 1;
         min-width: 0px;
-        VerticalLayout {
+        min-height: 0px;
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width;
+        content-height: column.preferred-height;
+        column := VerticalLayout {
+            width: parent.width;
+            height: self.preferred-height;
             padding-right: Space.normal;
-            padding-bottom: Space.section;
+            padding-bottom: root.compact ? Space.tight : Space.section;
             OrgCard {
                 accessible-role: groupbox;
                 accessible-id: "org-connector-list";
-                for row in OrgBridge.connector-rows: VerticalLayout {
-                    spacing: Space.normal;
-                    HorizontalLayout {
-                        spacing: Space.room;
-                        VerticalLayout {
-                            horizontal-stretch: 1;
-                            alignment: center;
-                            spacing: Space.tight;
-                            Text {
-                                text: row.label;
-                                color: Palette.text;
-                                font-size: ChromeText.control;
-                                font-weight: row.kind == "action" ? 600 : 400;
-                                wrap: word-wrap;
+                VerticalLayout {
+                    spacing: root.compact ? Space.tight : Space.room;
+                    for row[idx] in OrgBridge.connector-rows: VerticalLayout {
+                        spacing: root.compact ? Space.tight : Space.normal;
+                        // Each service follows the previous service's policy.
+                        if idx > 1 && row.kind == "action": Rectangle {
+                            height: Grid.pixel;
+                            background: Palette.rule;
+                        }
+                        HorizontalLayout {
+                            spacing: Space.room;
+                            if idx > 0 && row.kind == "info": Badge {
+                                accessible-role: text;
+                                accessible-label: row.label + " · " + row.detail;
+                                y: (parent.height - self.height) / 2;
+                                label: row.detail;
+                                tone: row.on ? "accent" : "muted";
                             }
-                            if row.description != "": Text {
-                                text: row.description;
-                                color: Palette.muted;
-                                font-size: ChromeText.detail;
-                                wrap: word-wrap;
+                            VerticalLayout {
+                                min-width: 0px;
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: Space.tight;
+                                Text {
+                                    text: row.label;
+                                    color: Palette.text;
+                                    font-size: idx == 0 ? ChromeText.copy : ChromeText.control;
+                                    font-weight: idx == 0 || row.kind == "action" ? 600 : 400;
+                                    min-width: 0px;
+                                    wrap: word-wrap;
+                                }
+                                if row.description != "" || (idx == 0 && row.kind == "info"): Text {
+                                    text: idx == 0 && row.kind == "info" ? row.detail : row.description;
+                                    color: Palette.muted;
+                                    font-size: ChromeText.detail;
+                                    min-width: 0px;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            if row.kind != "info": TextButton {
+                                accessible-id: row.id;
+                                y: idx == 0 ? 0px : (parent.height - self.height) / 2;
+                                text: row.detail;
+                                primary: row.kind == "toggle" && row.on;
+                                accessible-label: row.label + " · " + row.detail;
+                                clicked => { OrgBridge.connector-action(row.id); }
                             }
                         }
-                        if row.kind == "info": Text {
-                            text: row.detail;
-                            color: Palette.muted;
-                            font-size: ChromeText.detail;
-                            vertical-alignment: center;
-                        }
-                        if row.kind != "info": TextButton {
-                            accessible-id: row.id;
-                            y: (parent.height - self.height) / 2;
-                            text: row.detail;
-                            primary: row.kind == "toggle" && row.on;
-                            accessible-label: row.label + " · " + row.detail;
-                            clicked => { OrgBridge.connector-action(row.id); }
-                        }
+                        for issue in OrgCompliance.for-keys([row.key]): InlineWarning { entry: issue; }
                     }
-                    for issue in OrgCompliance.for-keys([row.key]): InlineWarning { entry: issue; }
-                    if row.kind != "action": Rectangle { height: Grid.pixel; background: Palette.rule; }
                 }
             }
         }
