@@ -3,7 +3,10 @@ use super::*;
 use crate::{AppWindow, OrgBridge, OrgConsole, OrgGovBridge};
 use crate::org_view::check::item;
 use clarp_core::tr;
-use i_slint_core::{accessibility::AccessibleStringProperty, items::Flickable};
+use i_slint_core::{
+    accessibility::AccessibleStringProperty,
+    items::{ComplexText, Flickable, SimpleText},
+};
 
 const TABS: [&str; 14] = [
     "connect", "members", "budgets", "compliance", "connectors", "rooms", "agents",
@@ -20,27 +23,35 @@ fn inspect(w: &AppWindow, name: &str, active: &str, owner: bool) {
         let Some(button) = button else { continue };
         let label = button.accessible_string_property(AccessibleStringProperty::Label).unwrap_or_default();
         let r = row_overlap_checks::rect(&button);
-        let text = errorbar::label_bounds(&button, label.as_str());
+        // A tab's origin can sit outside the strip even when its inset
+        // caption is entirely visible. Measure the rendered text itself.
+        let mut caption = None;
+        row_overlap_checks::visit(&button, &mut |child| {
+            if child.is_visible()
+                && (child.downcast::<SimpleText>().is_some()
+                    || child.downcast::<ComplexText>().is_some())
+            {
+                caption = Some(child.clone());
+            }
+            caption.is_some()
+        });
         let viewport = chrome_layout_checks::ancestors(button.clone())
             .find(|it| it.downcast::<Flickable>().is_some())
             .map(|it| row_overlap_checks::rect(&it));
         let inside = in_window(w, Some(r)) && viewport.is_some_and(|v| within(&r, &v));
+        // Only fully exposed tabs promise an unabridged label. Check
+        // partial tabs against their exposed area below.
+        let text = caption.as_ref()
+            .filter(|_| inside)
+            .and_then(|node| errorbar::label_bounds(node, label.as_str()))
+            .filter(|t| within(t, &r) && viewport.is_some_and(|v| within(t, &v)));
         println!("org strip {name} {tab} {label:?} rect {r:?} viewport {viewport:?} text {text:?} inside {inside}");
         if let Some(view) = viewport {
             if inside {
                 check(text.is_some(), &format!("{name} {tab} full caption"));
             } else if r.0 < view.0 + view.2 && r.0 + r.2 > view.0 {
                 // Partial neighbors can elide but never paint past the track.
-                let mut caption = None;
-                row_overlap_checks::visit(&button, &mut |child| {
-                    use i_slint_core::items::{ComplexText, SimpleText};
-                    if child.is_visible() && (child.downcast::<SimpleText>().is_some()
-                        || child.downcast::<ComplexText>().is_some())
-                    {
-                        caption = Some(row_overlap_checks::rect(child));
-                    }
-                    caption.is_some()
-                });
+                let caption = caption.as_ref().map(row_overlap_checks::rect);
                 println!("org edge {name} {tab} caption {caption:?}");
                 let exposed = (r.0 + r.2).min(view.0 + view.2) - r.0.max(view.0);
                 check(
