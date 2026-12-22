@@ -223,9 +223,9 @@ pub fn is_non_frontier_model(model: &str) -> bool {
     if lower.is_empty() {
         return false;
     }
-    ["flash", "mini", "haiku", "nano", "lite"]
-        .iter()
-        .any(|needle| lower.contains(needle))
+    lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|token| matches!(token, "flash" | "mini" | "haiku" | "nano" | "lite"))
 }
 
 fn supported_read_backend(name: &str) -> Option<String> {
