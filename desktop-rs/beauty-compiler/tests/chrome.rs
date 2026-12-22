@@ -110,6 +110,22 @@ fn the_placeholder_guard_covers_the_actual_draft_and_all_its_layouts() {
 }
 
 #[test]
+fn soft_breaks_preserve_the_placeholder_and_single_line_editing() {
+    let fields = include_str!("../../slint-app/ui/fields.slint");
+    for (before, after) in [
+        ("self.preferred-width > self.width", "true"),
+        (r#"root.text != "" && self.preferred-width"#, "self.preferred-width"),
+        ("root.wrap-value ? word-wrap : no-wrap", "word-wrap"),
+        ("single-line: true;", "single-line: false;"),
+        ("self.wrapped ? top : center", "center"),
+        ("self.wrapped ? parent.height - self.y", "self.wrapped ? parent.height"),
+        ("parent.height - self.preferred-height", "parent.height - self.font-size"),
+    ] {
+        rejects_change("H:", fields, before, after);
+    }
+}
+
+#[test]
 fn hover_layer_is_unique_and_last_in_each_window() {
     for body in [
         "MediaPlayer {}",

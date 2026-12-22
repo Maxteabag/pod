@@ -9,56 +9,46 @@ import { Badge } from "../kit/chips.slint";
 import { OrgBridge, OrgCard } from "models.slint";
 import { OrgConsole, ConsoleBar, ConsoleText, MemberRow } from "console.slint";
 
-// Show the complete value below an input that needs horizontal panning.
-component InviteField inherits VerticalLayout {
-    in property <string> input-id;
-    in property <string> hint;
-    in-out property <string> value;
-    spacing: Space.tight;
-    editor := Field {
-        input-id: root.input-id;
-        text <=> root.value;
-        placeholder-text: root.hint;
-        accessible-label: root.hint;
-        follow-caret: true;
-        enabled: OrgConsole.editable;
-    }
-    if editor.value-clipped: ConsoleText {
-        accessible-role: text;
-        accessible-id: root.input-id + "-full";
-        text: root.value;
-        color: Palette.muted;
-    }
-}
-
 component InviteForm inherits OrgCard {
     // i18n: Members, heading of the form to issue a one-time invitation
     title: @tr("Invite a member");
     VerticalLayout {
         spacing: Space.tight;
-        InviteField {
+        Field {
+            wrap-value: true;
+            enabled: OrgConsole.editable;
+            accessible-label: self.placeholder-text;
             input-id: "invite-email";
-            value <=> OrgBridge.invite-email;
+            text <=> OrgBridge.invite-email;
             // i18n: Members, email address of the person being invited
-            hint: @tr("Email address");
+            placeholder-text: @tr("Email address");
         }
-        InviteField {
+        Field {
+            wrap-value: true;
+            enabled: OrgConsole.editable;
+            accessible-label: self.placeholder-text;
             input-id: "invite-name";
-            value <=> OrgBridge.invite-name;
+            text <=> OrgBridge.invite-name;
             // i18n: Members, how the invitee will appear in the directory
-            hint: @tr("Display name");
+            placeholder-text: @tr("Display name");
         }
-        InviteField {
+        Field {
+            wrap-value: true;
+            enabled: OrgConsole.editable;
+            accessible-label: self.placeholder-text;
             input-id: "invite-groups";
-            value <=> OrgBridge.invite-groups;
+            text <=> OrgBridge.invite-groups;
             // i18n: Members, enter short group identifiers separated by commas
-            hint: @tr("Group slugs, comma-separated");
+            placeholder-text: @tr("Group slugs, comma-separated");
         }
-        InviteField {
+        Field {
+            wrap-value: true;
+            enabled: OrgConsole.editable;
+            accessible-label: self.placeholder-text;
             input-id: "invite-rooms";
-            value <=> OrgBridge.invite-rooms;
+            text <=> OrgBridge.invite-rooms;
             // i18n: Members, optional list of rooms to grant with this invitation
-            hint: @tr("Room IDs (optional)");
+            placeholder-text: @tr("Room IDs (optional)");
         }
         HorizontalLayout {
             spacing: Space.normal;

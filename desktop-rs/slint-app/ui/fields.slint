@@ -21,7 +21,8 @@ export component Field inherits Rectangle {
     in property <length> caret-width <=> inner.text-cursor-width;
     in property <length> font-size: ChromeText.label;
     out property <bool> has-focus: inner.has-focus;
-    out property <bool> value-clipped: root.text != "" && inner.preferred-width + root.caret-width > text-slot.width;
+    // Wrap long values visually while retaining the single-line input contract.
+    in property <bool> wrap-value: false;
     callback accepted();
     callback edited(string);
     public function select-all() { inner.select-all(); }
@@ -36,8 +37,8 @@ export component Field inherits Rectangle {
     border-color: inner.has-focus ? Palette.accent : Palette.border;
     animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     clip: true;
-    min-height: Grid.u17;
-    preferred-height: Grid.u18;
+    min-height: root.wrap-value ? Math.max(Grid.u17, inner.preferred-height + Grid.u6) : Grid.u17;
+    preferred-height: root.wrap-value ? Math.max(Grid.u18, inner.preferred-height + Grid.u6) : Grid.u18;
     min-width: Grid.u40;
     preferred-width: Grid.u100;
     horizontal-stretch: 1;
@@ -60,7 +61,7 @@ export component Field inherits Rectangle {
         animate colorize { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         accessible-role: none;
     }
-    text-slot := Rectangle {
+    Rectangle {
         x: root.search-icon ? Grid.u15 : Design.input-inset;
         y: 0px;
         width: Math.max(0px, parent.width - self.x - Design.input-inset - (root.show-clear ? Grid.u12 : 0px));
@@ -81,12 +82,14 @@ export component Field inherits Rectangle {
         inner := TextInput {
             // A long folder name can end outside the field even with the
             // correct cursor offset. Pan the text inside the fixed clip.
+            property <bool> wrapped: root.wrap-value && root.text != "" && self.preferred-width > self.width;
             property <length> caret-x;
             property <length> previous-x;
             property <length> caret-room: self.text-cursor-width + Grid.pixel;
             x: root.follow-caret ? Look.reveal(self.previous-x, self.caret-x, self.caret-room,
                 parent.width, self.width) : 0px;
-            y: Look.field-shift(root.placeholder-text, self.font-size, parent.height,
+            y: self.wrapped ? Math.max(0px, (parent.height - self.preferred-height) / 2)
+                : Look.field-shift(root.placeholder-text, self.font-size, parent.height,
                 self.font-metrics.ascent, self.font-metrics.descent);
             width: root.follow-caret ? Math.max(parent.width, self.preferred-width + self.caret-room) : parent.width;
             cursor-position-changed(position) => {
@@ -95,9 +98,10 @@ export component Field inherits Rectangle {
                     self.caret-x = position.x;
                 }
             }
-            height: parent.height;
+            height: self.wrapped ? parent.height - self.y : parent.height;
             single-line: true;
-            vertical-alignment: center;
+            wrap: root.wrap-value ? word-wrap : no-wrap;
+            vertical-alignment: self.wrapped ? top : center;
             font-size: root.font-size;
             color: root.enabled ? Palette.text : Palette.faint;
             selection-background-color: Palette.selection;

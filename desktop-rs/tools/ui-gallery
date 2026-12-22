@@ -17,7 +17,7 @@ WALKS = {
         "01-loading", "02-empty", "03-draft", "04-search",
         "05-no-match", "06-active", "07-disabled", "08-owner",
         "09-unknown", "10-pending", "11-accepted", "12-expired",
-        "13-revoked", "14-return",
+        "13-revoked", "14-return", "15-edit",
     )],
     "org-policies": ["policies-" + name for name in (
         "01-unloaded", "02-email", "03-name", "04-bundle", "04-summary",
