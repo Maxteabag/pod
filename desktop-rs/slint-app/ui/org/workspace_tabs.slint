@@ -652,6 +652,7 @@ export component OrgArtifactsTab inherits Rectangle {
             Chip {
                 accessible-id: "pub-all";
                 chip-height: Grid.u14;
+                pad-x: Space.normal;
                 label-size: ChromeText.detail;
                 // i18n: Shared artifacts, show all visible artifacts
                 label: @tr("artifacts.all" => "All");
@@ -661,6 +662,7 @@ export component OrgArtifactsTab inherits Rectangle {
             Chip {
                 accessible-id: "pub-org";
                 chip-height: Grid.u14;
+                pad-x: Space.normal;
                 label-size: ChromeText.detail;
                 // i18n: Shared artifacts, organization filter
                 label: @tr("Org");
@@ -670,6 +672,7 @@ export component OrgArtifactsTab inherits Rectangle {
             Chip {
                 accessible-id: "pub-private";
                 chip-height: Grid.u14;
+                pad-x: Space.normal;
                 label-size: ChromeText.detail;
                 // i18n: Shared artifacts, private filter
                 label: @tr("Private");
@@ -718,7 +721,7 @@ export component OrgArtifactsTab inherits Rectangle {
                     spacing: Space.normal;
                     cross-axis-alignment: center;
                     // i18n: Shared artifacts, title of the draft
-                    FormLabel { text: @tr("Artifact title"); }
+                    title-label := FormLabel { text: @tr("Artifact title"); }
                     Field {
                         input-id: "pub-title";
                         follow-caret: true;
@@ -742,7 +745,7 @@ export component OrgArtifactsTab inherits Rectangle {
                     spacing: Space.normal;
                     cross-axis-alignment: center;
                     // i18n: Shared artifacts, audience of the draft
-                    FormLabel { text: @tr("Visibility"); }
+                    FormLabel { text: @tr("Visibility"); min-width: title-label.preferred-width; }
                     Field {
                         input-id: "pub-scope";
                         follow-caret: true;
@@ -756,7 +759,7 @@ export component OrgArtifactsTab inherits Rectangle {
                     spacing: Space.normal;
                     cross-axis-alignment: center;
                     // i18n: Shared artifacts, optional short description
-                    FormLabel { text: @tr("Summary"); }
+                    FormLabel { text: @tr("Summary"); min-width: title-label.preferred-width; }
                     Field {
                         input-id: "pub-summary";
                         follow-caret: true;
@@ -770,7 +773,7 @@ export component OrgArtifactsTab inherits Rectangle {
                     vertical-stretch: 1;
                     min-height: 0px;
                     // i18n: Shared artifacts, body of the draft
-                    FormLabel { text: @tr("Content"); vertical-alignment: top; }
+                    FormLabel { text: @tr("Content"); min-width: title-label.preferred-width; vertical-alignment: top; }
                     Editor {
                         text <=> OrgBridge.pub-art-content;
                         min-height: Grid.u16;
