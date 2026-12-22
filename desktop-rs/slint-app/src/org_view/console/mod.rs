@@ -62,6 +62,20 @@ thread_local! {
 }
 
 #[cfg(feature = "e2e")]
+pub(crate) fn gallery_report(w: &AppWindow, posture: Posture, result: ChangeResult) {
+    compliance::apply(w, posture, result);
+}
+
+#[cfg(feature = "e2e")]
+pub(crate) fn gallery_report_unavailable(w: &AppWindow) {
+    compliance::clear(w);
+    let c = w.global::<OrgConsole>();
+    c.set_notice("".into());
+    // i18n: Organization settings, report unavailable on refresh
+    c.set_error(tr!("Could not verify the latest settings. Reload before making another change.").into());
+}
+
+#[cfg(feature = "e2e")]
 pub(crate) fn gallery_spending(
     w: &AppWindow,
     members: Vec<Member>,
