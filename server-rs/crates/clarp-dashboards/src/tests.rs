@@ -128,6 +128,26 @@ fn an_action_says_what_its_command_said() {
     assert_eq!(ok["message"], "Ran go");
     let failed = payload::action(&req, Ran { stdout: String::new(), stderr: String::new(), ok: false });
     assert_eq!(failed["message"], "Action go failed");
+
+    // JSON stdout with valid native `spec` passes `spec` through for on-demand drill_down
+    let drill = payload::action(
+        &req,
+        Ran {
+            stdout: r#"{"spec":{"header":{"title":"S09"},"blocks":[{"type":"card","body":"Detail"}]},"message":"Loaded S09"}"#.into(),
+            stderr: String::new(),
+            ok: true,
+        },
+    );
+    assert_eq!(drill["ok"], true);
+    assert_eq!(drill["message"], "Loaded S09");
+    assert_eq!(drill["refresh"], false);
+    assert_eq!(drill["spec"]["header"]["title"], "S09");
+
+    // Plain-text stdout remains 100% backward-compatible
+    let plain = payload::action(&req, Ran { stdout: "Deployed ok".into(), stderr: String::new(), ok: true });
+    assert_eq!(plain["message"], "Deployed ok");
+    assert_eq!(plain["refresh"], true);
+    assert!(plain.get("spec").is_none());
 }
 
 #[test]

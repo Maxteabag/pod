@@ -170,6 +170,9 @@ ConnectionBridge switch_content void string
 DashboardsBridge cancel_delete void -
 DashboardsBridge clear_toast void -
 DashboardsBridge confirm_delete_active void -
+DashboardsBridge drill_back void -
+DashboardsBridge drill_jump void int
+DashboardsBridge drill_retry void -
 DashboardsBridge open_html_browser void -
 DashboardsBridge refresh_active void -
 DashboardsBridge refresh_list void -

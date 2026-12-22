@@ -157,10 +157,11 @@ Leave a mobile layout in `spec` for universal artifacts.
   Use just one key per collection. `filter_bar` accepts a placeholder.
 - Use semantic tones such as `good`, `warn`, `bad`, `accent` and `muted`.
   The client chooses colors and typography. Avoid presentation code.
-- A list item, hero button, or action button can offer an action. Use `{type:"refresh"}`,
+- A list item, timeline item, hero button, or action button can offer an action. Use `{type:"refresh"}`,
   `{type:"open_chat",session}`, `{type:"send_agent",session,text}`,
-  `{type:"open_url",url}` for a web link, or `{type:"action",id,payload}`
-  for an explicitly invoked local hook. Payloads are flat objects.
+  `{type:"open_url",url}` for a web link, `{type:"action",id,payload}`
+  for an explicitly invoked local hook, or `{type:"drill_down",title,spec?,action_id?,payload?}`
+  for recursive UI -> UI -> UI drill-down (inline `spec` renders immediately with max 3 nested inline levels; `action_id` + `payload` loads on-demand via `POST /dashboards/{id}/action` returning `{"spec": {...}}` for arbitrary depth). Payloads are flat objects.
 
 ### Fast offline validation
 

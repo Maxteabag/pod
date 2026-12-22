@@ -367,3 +367,33 @@ fn compile_check_reports_structured_diagnostics_with_hints() {
     }
     assert!(diags.iter().all(|d| !d.path.is_empty() && !d.hint.is_empty()));
 }
+
+#[test]
+fn drill_down_validates_inline_depth_bound_and_on_demand_actions() {
+    // 3 inline levels succeed; 4th level triggers DRILL_DOWN_MAX_DEPTH
+    let lvl3 = json!({"blocks": [{"type": "card", "body": "Leaf"}]});
+    let lvl2 = json!({"blocks": [{"type": "list", "items": [
+        {"title": "S09", "action": {"type": "drill_down", "title": "S09", "spec": lvl3}}
+    ]}]});
+    let lvl1 = json!({"blocks": [{"type": "list", "items": [
+        {"title": "Casual Lab", "action": {"type": "drill_down", "title": "Casual Lab", "spec": lvl2}}
+    ]}]});
+    let root_ok = json!({"schema": "pod_ui_v2", "spec": {"blocks": [
+        {"type": "list", "items": [
+            {"title": "Dynamic Pulse", "action": {"type": "drill_down", "title": "Dynamic Pulse", "spec": lvl1}},
+            {"title": "Remote", "action": {"type": "drill_down", "title": "Remote Node", "action_id": "inspect_node", "payload": {"node": "oslo-01"}}}
+        ]}
+    ]}});
+    let def = compile_check(&root_ok).unwrap();
+    let bound = def.instance(Fields::new(), 1).unwrap();
+    assert!(offers_action(&bound, "inspect_node", &json!({"node": "oslo-01"})));
+
+    // 4th nested inline level is rejected with DRILL_DOWN_MAX_DEPTH
+    let too_deep = json!({"spec": {"blocks": [
+        {"type": "list", "items": [
+            {"title": "L0", "action": {"type": "drill_down", "title": "L0", "spec": root_ok["spec"]}}
+        ]}
+    ]}});
+    let diags = compile_check(&too_deep).unwrap_err();
+    assert!(diags.iter().any(|d| d.code == "DRILL_DOWN_MAX_DEPTH"));
+}

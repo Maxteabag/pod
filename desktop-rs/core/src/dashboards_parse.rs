@@ -14,7 +14,14 @@ use super::{
 fn parse_action(value: &Value) -> Option<NativeDashboardAction> {
     let obj = value.as_object()?;
     let kind = json::string(obj, "type");
-    let id = json::string(obj, "id");
+    let id = {
+        let aid = json::string(obj, "action_id");
+        if aid.is_empty() {
+            json::string(obj, "id")
+        } else {
+            aid
+        }
+    };
     if kind.is_empty() && id.is_empty() {
         return None;
     }
@@ -22,17 +29,25 @@ fn parse_action(value: &Value) -> Option<NativeDashboardAction> {
         .get("payload")
         .cloned()
         .unwrap_or_else(|| Value::Object(Map::new()));
+    let kind_norm = if kind.is_empty() {
+        "action".to_owned()
+    } else {
+        kind.to_ascii_lowercase()
+    };
+    let spec = if kind_norm == "drill_down" {
+        obj.get("spec").and_then(parse_native_spec).map(Box::new)
+    } else {
+        None
+    };
     Some(NativeDashboardAction {
-        kind: if kind.is_empty() {
-            "action".to_owned()
-        } else {
-            kind.to_ascii_lowercase()
-        },
+        kind: kind_norm,
         id,
+        title: json::string(obj, "title"),
         payload,
         session: json::string(obj, "session"),
         text: json::string(obj, "text"),
         url: json::string(obj, "url"),
+        spec,
     })
 }
 

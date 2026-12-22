@@ -31,20 +31,35 @@ fn text_fields(row: &Value, names: &[&str]) -> Check {
     Ok(())
 }
 
-fn normalize_action_obj(action: &mut serde_json::Map<String, Value>) {
+const MAX_INLINE_DRILL_DEPTH: usize = 3;
+
+fn normalize_action_obj(action: &mut serde_json::Map<String, Value>, depth: usize) -> Check {
     if let Some(inner) = action.get_mut("action").and_then(Value::as_object_mut) {
-        if !inner.contains_key("type") && inner.contains_key("id") {
-            inner.insert("type".into(), Value::String("action".into()));
-        }
-    } else if !action.contains_key("type") && action.contains_key("id") {
+        return normalize_action_obj(inner, depth);
+    }
+    if !action.contains_key("type") && action.contains_key("id") {
         action.insert("type".into(), Value::String("action".into()));
     }
+    if action.get("type").and_then(Value::as_str) == Some("drill_down")
+        && let Some(sub) = action.get_mut("spec")
+        && sub.is_object()
+    {
+        if depth >= MAX_INLINE_DRILL_DEPTH {
+            return Err("inline drill_down spec nesting cannot exceed 3 levels".into());
+        }
+        normalize_with_depth(sub, depth + 1)?;
+    }
+    Ok(())
 }
 
 /// Normalize only known containers. Never reinterpret payload data,
 /// sample text or action arguments as additional children.
 pub(super) fn normalize(spec: &mut Value) -> Check {
-    fn children(nodes: &mut Value, depth: usize) -> Check {
+    normalize_with_depth(spec, 0)
+}
+
+fn normalize_with_depth(spec: &mut Value, drill_depth: usize) -> Check {
+    fn children(nodes: &mut Value, depth: usize, drill_depth: usize) -> Check {
         if depth > 12 {
             return Err("native UI layout is nested too deeply".into());
         }
@@ -82,7 +97,7 @@ pub(super) fn normalize(spec: &mut Value) -> Check {
                     if let Some(items) = obj.get_mut(key).and_then(Value::as_array_mut) {
                         for item in items {
                             if let Some(inner) = item.get_mut("blocks") {
-                                children(inner, depth + 1)?;
+                                children(inner, depth + 1, drill_depth)?;
                             }
                         }
                     }
@@ -92,7 +107,7 @@ pub(super) fn normalize(spec: &mut Value) -> Check {
                     if let Some(items) = obj.get_mut("items").and_then(Value::as_array_mut) {
                         for item in items {
                             if let Some(inner) = item.get_mut("blocks") {
-                                children(inner, depth + 1)?;
+                                children(inner, depth + 1, drill_depth)?;
                             }
                         }
                     }
@@ -100,14 +115,14 @@ pub(super) fn normalize(spec: &mut Value) -> Check {
                 }
                 Some("collapsible" | "disclosure" | "grid") => {
                     if let Some(inner) = obj.get_mut("blocks") {
-                        children(inner, depth + 1)?;
+                        children(inner, depth + 1, drill_depth)?;
                     }
                     None
                 }
                 Some("hero") => {
                     for key in ["primary_action", "secondary_action"] {
                         if let Some(act) = obj.get_mut(key).and_then(Value::as_object_mut) {
-                            normalize_action_obj(act);
+                            normalize_action_obj(act, drill_depth)?;
                         }
                     }
                     None
@@ -126,11 +141,8 @@ pub(super) fn normalize(spec: &mut Value) -> Check {
             ) && let Some(items) = obj.get_mut("items").and_then(Value::as_array_mut)
             {
                 for item in items {
-                    if let Some(action) = item.get_mut("action").and_then(Value::as_object_mut)
-                        && !action.contains_key("type")
-                        && action.contains_key("id")
-                    {
-                        action.insert("type".into(), Value::String("action".into()));
+                    if let Some(action) = item.get_mut("action").and_then(Value::as_object_mut) {
+                        normalize_action_obj(action, drill_depth)?;
                     }
                 }
             }
@@ -138,12 +150,12 @@ pub(super) fn normalize(spec: &mut Value) -> Check {
         Ok(())
     }
     if let Some(nodes) = spec.get_mut("blocks") {
-        children(nodes, 0)?;
+        children(nodes, 0, drill_depth)?;
     }
     if let Some(sections) = spec.get_mut("sections").and_then(Value::as_array_mut) {
         for section in sections {
             if let Some(nodes) = section.get_mut("blocks") {
-                children(nodes, 0)?;
+                children(nodes, 0, drill_depth)?;
             }
         }
     }
@@ -151,6 +163,10 @@ pub(super) fn normalize(spec: &mut Value) -> Check {
 }
 
 pub(super) fn validate(spec: &Value, template: bool) -> Check {
+    validate_with_depth(spec, template, 0)
+}
+
+fn validate_with_depth(spec: &Value, template: bool, drill_depth: usize) -> Check {
     if !spec.is_object()
         || !["header", "blocks", "sections"]
             .iter()
@@ -176,12 +192,12 @@ pub(super) fn validate(spec: &Value, template: bool) -> Check {
     }
     let mut ids = HashSet::new();
     if let Some(blocks) = spec.get("blocks") {
-        check_blocks(blocks, template, &mut ids, 0, 0)?;
+        check_blocks(blocks, template, &mut ids, 0, 0, drill_depth)?;
     }
     if let Some(sections) = spec.get("sections") {
         for section in array(sections)? {
             text_fields(section, &["id", "title", "subtitle"])?;
-            check_blocks(&section["blocks"], template, &mut ids, 0, 0)?;
+            check_blocks(&section["blocks"], template, &mut ids, 0, 0, drill_depth)?;
         }
     }
     Ok(())
@@ -193,6 +209,7 @@ fn check_blocks<'a>(
     ids: &mut HashSet<&'a str>,
     depth: usize,
     grid_depth: usize,
+    drill_depth: usize,
 ) -> Check {
     if depth > 12 {
         return Err("native UI layout is nested too deeply".into());
@@ -264,7 +281,7 @@ fn check_blocks<'a>(
                 }
                 for key in ["primary_action", "secondary_action"] {
                     if let Some(act) = block.get(key) {
-                        check_hero_action(act, template)?;
+                        check_hero_action(act, template, drill_depth)?;
                     }
                 }
             }
@@ -278,13 +295,27 @@ fn check_blocks<'a>(
                 {
                     return Err("grid columns must be 2 or 3".into());
                 }
-                check_blocks(&block["blocks"], template, ids, depth + 1, grid_depth + 1)?;
+                check_blocks(
+                    &block["blocks"],
+                    template,
+                    ids,
+                    depth + 1,
+                    grid_depth + 1,
+                    drill_depth,
+                )?;
             }
             "disclosure" => {
                 if !placeholder(&block["title"], template) {
                     text(&block["title"])?;
                 }
-                check_blocks(&block["blocks"], template, ids, depth + 1, grid_depth)?;
+                check_blocks(
+                    &block["blocks"],
+                    template,
+                    ids,
+                    depth + 1,
+                    grid_depth,
+                    drill_depth,
+                )?;
             }
             "tabs" => {
                 if block.get("tabs").is_some() && block.get("items").is_some() {
@@ -304,7 +335,14 @@ fn check_blocks<'a>(
                     if id.contains("{{") || !tabs.insert(id) {
                         return Err("tab ids must be stable and unique".into());
                     }
-                    check_blocks(&pane["blocks"], template, ids, depth + 1, grid_depth)?;
+                    check_blocks(
+                        &pane["blocks"],
+                        template,
+                        ids,
+                        depth + 1,
+                        grid_depth,
+                        drill_depth,
+                    )?;
                 }
                 if let Some(sel) = block.get("selected")
                     && !placeholder(sel, template)
@@ -322,10 +360,24 @@ fn check_blocks<'a>(
                 }
                 for pane in panes {
                     text_fields(pane, &["id", "title", "subtitle"])?;
-                    check_blocks(&pane["blocks"], template, ids, depth + 1, grid_depth)?;
+                    check_blocks(
+                        &pane["blocks"],
+                        template,
+                        ids,
+                        depth + 1,
+                        grid_depth,
+                        drill_depth,
+                    )?;
                 }
             }
-            "collapsible" => check_blocks(&block["blocks"], template, ids, depth + 1, grid_depth)?,
+            "collapsible" => check_blocks(
+                &block["blocks"],
+                template,
+                ids,
+                depth + 1,
+                grid_depth,
+                drill_depth,
+            )?,
             "table" => {
                 let headers = &block["headers"];
                 if !placeholder(headers, template)
@@ -351,7 +403,7 @@ fn check_blocks<'a>(
             | "tags" | "status" | "actions" | "buttons" => {
                 if !placeholder(&block["items"], template) {
                     for item in array(&block["items"])? {
-                        check_item(kind, item, template)?;
+                        check_item(kind, item, template, drill_depth)?;
                     }
                 }
             }
@@ -394,7 +446,7 @@ fn cells(v: &Value) -> Result<&[Value], String> {
     Ok(a)
 }
 
-fn check_item(kind: &str, item: &Value, template: bool) -> Check {
+fn check_item(kind: &str, item: &Value, template: bool, drill_depth: usize) -> Check {
     if !item.is_object() {
         return Err("expected item object".into());
     }
@@ -448,30 +500,33 @@ fn check_item(kind: &str, item: &Value, template: bool) -> Check {
         if matches!(kind, "kv" | "key_value") {
             return Err("key/value rows are read-only, use a list for row actions".into());
         }
-        check_action(action, template)?;
+        check_action(action, template, drill_depth)?;
     } else if matches!(kind, "actions" | "buttons") {
         return Err("missing button action".into());
     }
     Ok(())
 }
 
-fn check_hero_action(action: &Value, template: bool) -> Check {
+fn check_hero_action(action: &Value, template: bool, drill_depth: usize) -> Check {
     if !action.is_object() {
         return Err("invalid native action".into());
     }
     if let Some(inner) = action.get("action") {
         text_fields(action, &["label", "icon", "style"])?;
-        return check_action(inner, template);
+        return check_action(inner, template, drill_depth);
     }
     text_fields(action, &["label", "icon", "style"])?;
-    check_action(action, template)
+    check_action(action, template, drill_depth)
 }
 
-fn check_action(action: &Value, template: bool) -> Check {
+fn check_action(action: &Value, template: bool, drill_depth: usize) -> Check {
     if !action.is_object() {
         return Err("invalid native action".into());
     }
-    text_fields(action, &["type", "id", "session", "text", "url"])?;
+    text_fields(
+        action,
+        &["type", "id", "session", "text", "url", "title", "action_id"],
+    )?;
     if action.get("url").is_some() && action["type"] != "open_url" {
         return Err("URL requires an open_url action".into());
     }
@@ -491,6 +546,27 @@ fn check_action(action: &Value, template: bool) -> Check {
         "refresh" => {}
         "action" => {
             text(&action["id"])?;
+        }
+        "drill_down" => {
+            if !placeholder(&action["title"], template) {
+                text(&action["title"])?;
+            }
+            let has_spec = action.get("spec").is_some_and(|v| !v.is_null());
+            let has_action = action.get("action_id").is_some_and(|v| !v.is_null());
+            if !has_spec && !has_action {
+                return Err("drill_down requires inline spec or action_id".into());
+            }
+            if has_action && !placeholder(&action["action_id"], template) {
+                text(&action["action_id"])?;
+            }
+            if let Some(sub) = action.get("spec").filter(|v| !v.is_null())
+                && !placeholder(sub, template)
+            {
+                if drill_depth >= MAX_INLINE_DRILL_DEPTH {
+                    return Err("inline drill_down spec nesting cannot exceed 3 levels".into());
+                }
+                validate_with_depth(sub, template, drill_depth + 1)?;
+            }
         }
         "open_url" => {
             if !placeholder(&action["url"], template) {
@@ -523,7 +599,20 @@ fn check_action(action: &Value, template: bool) -> Check {
 pub(super) fn offers_action(spec: &Value, name: &str, args: &Value) -> bool {
     fn matches_action(action: &Value, name: &str, args: &Value) -> bool {
         let actual = action.get("action").filter(|v| v.is_object()).unwrap_or(action);
-        actual["type"].as_str().unwrap_or("action") == "action"
+        let kind = actual["type"].as_str().unwrap_or("action");
+        if kind == "drill_down" {
+            let direct = actual["action_id"].as_str() == Some(name)
+                && actual.get("payload").map_or_else(
+                    || args.as_object().is_some_and(|v| v.is_empty()),
+                    |v| v == args,
+                );
+            let nested = actual
+                .get("spec")
+                .filter(|v| v.is_object())
+                .is_some_and(|sub| offers_action(sub, name, args));
+            return direct || nested;
+        }
+        kind == "action"
             && actual["id"].as_str() == Some(name)
             && actual.get("payload").map_or_else(
                 || args.as_object().is_some_and(|v| v.is_empty()),
