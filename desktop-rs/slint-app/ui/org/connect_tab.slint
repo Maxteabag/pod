@@ -12,12 +12,20 @@ import { OrgGovBridge } from "enterprise_models.slint";
 
 export component OrgConnectTab inherits VerticalLayout {
     min-width: 0px;
+    min-height: 0px;
     private property <bool> show-setup;
     private property <bool> show-invite;
+    // Keep room for a domain beside the localized actions. Below this
+    // threshold the buttons move as a group without replacing the editor.
+    private property <length> inline-address-width: 30 * ChromeText.label;
     ScrollView {
     vertical-stretch: 1;
     min-width: 0px;
-    VerticalLayout {
+    min-height: 0px;
+    // Keep the cards at their content height, even in a tall window.
+    content-height: column.preferred-height;
+    column := VerticalLayout {
+        height: self.preferred-height;
         spacing: Space.gutter;
         padding-right: Space.normal;
         padding-bottom: Space.section;
@@ -88,9 +96,17 @@ export component OrgConnectTab inherits VerticalLayout {
             title: @tr("Server");
             // i18n: Organization connection, help for entering the organization's server address
             subtitle: @tr("Enter the address your team sent with your code.");
-            HorizontalLayout {
-                spacing: Space.normal;
-                Field {
+            Rectangle {
+                min-width: server-actions.preferred-width;
+                property <bool> stacked: self.width < server-actions.preferred-width + Space.normal + root.inline-address-width;
+                height: self.stacked ? server-field.height + Space.normal + server-actions.height
+                    : Math.max(server-field.height, server-actions.height);
+                server-field := Field {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.stacked ? parent.width : parent.width - server-actions.width - Space.normal;
+                    height: self.preferred-height;
+                    wrap-value: true;
                     input-id: "org-team-address";
                     text <=> OrgBridge.server-url;
                     edited(value) => { OrgConsole.address-edited(); }
@@ -98,26 +114,33 @@ export component OrgConnectTab inherits VerticalLayout {
                     placeholder-text: "https://team.example.com";
                     accepted => { OrgBridge.check-health(); }
                 }
-                TextButton {
-                    accessible-id: "overview-check";
-                    // i18n: Organization connection, button to check whether the server responds
-                    text: @tr("Check connection");
-                    enabled: !OrgBridge.busy && OrgBridge.server-url != "";
-                    primary: true;
-                    clicked => { OrgBridge.check-health(); }
-                }
-                if OrgBridge.signed-in: TextButton {
-                    accessible-id: "overview-renew";
-                    // i18n: Organization connection, button to renew the current device's access token
-                    text: @tr("Renew access");
-                    clicked => { OrgBridge.refresh-token(); }
-                }
-                if OrgBridge.signed-in && OrgBridge.device-id != "": TextButton {
-                    accessible-id: "overview-revoke";
-                    // i18n: Organization connection, button to revoke this device's access
-                    text: @tr("Revoke Device");
-                    danger: true;
-                    clicked => { OrgBridge.revoke-device(); }
+                server-actions := HorizontalLayout {
+                    x: parent.stacked ? 0px : parent.width - self.width;
+                    y: parent.stacked ? server-field.height + Space.normal : (parent.height - self.height) / 2;
+                    width: self.preferred-width;
+                    height: self.preferred-height;
+                    spacing: Space.normal;
+                    TextButton {
+                        accessible-id: "overview-check";
+                        // i18n: Organization connection, button to check whether the server responds
+                        text: @tr("Check connection");
+                        enabled: !OrgBridge.busy && OrgBridge.server-url != "";
+                        primary: true;
+                        clicked => { OrgBridge.check-health(); }
+                    }
+                    if OrgBridge.signed-in: TextButton {
+                        accessible-id: "overview-renew";
+                        // i18n: Organization connection, button to renew the current device's access token
+                        text: @tr("Renew access");
+                        clicked => { OrgBridge.refresh-token(); }
+                    }
+                    if OrgBridge.signed-in && OrgBridge.device-id != "": TextButton {
+                        accessible-id: "overview-revoke";
+                        // i18n: Organization connection, button to revoke this device's access
+                        text: @tr("Revoke Device");
+                        danger: true;
+                        clicked => { OrgBridge.revoke-device(); }
+                    }
                 }
             }
             if OrgBridge.server-healthy: Rectangle {
@@ -156,36 +179,51 @@ export component OrgConnectTab inherits VerticalLayout {
             title: @tr("Sign in through work");
             // i18n: Organization Overview tab card subtitle explaining discovery and provisioning
             subtitle: @tr("Use your company address to connect automatically.");
-            HorizontalLayout {
-                spacing: Space.normal;
-                Field {
+            Rectangle {
+                min-width: work-actions.preferred-width;
+                property <bool> stacked: self.width < work-actions.preferred-width + Space.normal + root.inline-address-width;
+                height: self.stacked ? work-field.height + Space.normal + work-actions.height
+                    : Math.max(work-field.height, work-actions.height);
+                work-field := Field {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.stacked ? parent.width : parent.width - work-actions.width - Space.normal;
+                    height: self.preferred-height;
+                    wrap-value: true;
                     input-id: "overview-domain";
                     text <=> OrgGovBridge.managed-domain;
                     // i18n: Organization Add Managed Host placeholder for org domain or URL
                     placeholder-text: @tr("acme.com or https://org.acme.com");
                     accepted => { OrgGovBridge.discover-and-add-managed-host(OrgGovBridge.managed-domain); }
                 }
-                TextButton {
-                    accessible-id: "overview-sign-in";
-                    // i18n: Organization Add Managed Host button to discover and connect (verb phrase)
-                    text: OrgGovBridge.managed-host-busy ? @tr("Connecting…") : @tr("Sign in");
-                    primary: true;
-                    enabled: !OrgGovBridge.managed-host-busy && OrgGovBridge.managed-domain != "";
-                    clicked => { OrgGovBridge.discover-and-add-managed-host(OrgGovBridge.managed-domain); }
-                }
-                if OrgBridge.signed-in: TextButton {
-                    accessible-id: "overview-computer";
-                    // i18n: Organization Add Managed Host button to provision a managed Host using the active org session
-                    text: @tr("Connect my computer");
-                    enabled: !OrgGovBridge.managed-host-busy;
-                    clicked => { OrgGovBridge.provision-managed-host(); }
-                }
-                if !OrgBridge.signed-in && OrgGovBridge.discovered-oidc-enabled: TextButton {
-                    accessible-id: "overview-sso";
-                    // i18n: Organization Add Managed Host button to sign in with SSO / OIDC
-                    text: @tr("Sign in with SSO");
-                    enabled: !OrgGovBridge.managed-host-busy;
-                    clicked => { OrgGovBridge.start-oidc-login(); }
+                work-actions := HorizontalLayout {
+                    x: parent.stacked ? 0px : parent.width - self.width;
+                    y: parent.stacked ? work-field.height + Space.normal : (parent.height - self.height) / 2;
+                    width: self.preferred-width;
+                    height: self.preferred-height;
+                    spacing: Space.normal;
+                    TextButton {
+                        accessible-id: "overview-sign-in";
+                        // i18n: Organization Add Managed Host button to discover and connect (verb phrase)
+                        text: OrgGovBridge.managed-host-busy ? @tr("Connecting…") : @tr("Sign in");
+                        primary: true;
+                        enabled: !OrgGovBridge.managed-host-busy && OrgGovBridge.managed-domain != "";
+                        clicked => { OrgGovBridge.discover-and-add-managed-host(OrgGovBridge.managed-domain); }
+                    }
+                    if OrgBridge.signed-in: TextButton {
+                        accessible-id: "overview-computer";
+                        // i18n: Organization Add Managed Host button to provision a managed Host using the active org session
+                        text: @tr("Connect my computer");
+                        enabled: !OrgGovBridge.managed-host-busy;
+                        clicked => { OrgGovBridge.provision-managed-host(); }
+                    }
+                    if !OrgBridge.signed-in && OrgGovBridge.discovered-oidc-enabled: TextButton {
+                        accessible-id: "overview-sso";
+                        // i18n: Organization Add Managed Host button to sign in with SSO / OIDC
+                        text: @tr("Sign in with SSO");
+                        enabled: !OrgGovBridge.managed-host-busy;
+                        clicked => { OrgGovBridge.start-oidc-login(); }
+                    }
                 }
             }
             if OrgGovBridge.discovered-org-name != "": Rectangle {
@@ -200,13 +238,27 @@ export component OrgConnectTab inherits VerticalLayout {
                     spacing: Space.tight;
                     HorizontalLayout {
                         spacing: Space.small;
-                        Text { text: OrgGovBridge.discovered-org-name; color: Palette.text; font-size: ChromeText.label; font-weight: 600; vertical-alignment: center; }
+                        alignment: start;
+                        cross-axis-alignment: center;
+                        Text {
+                            min-width: 0px;
+                            text: OrgGovBridge.discovered-org-name;
+                            color: Palette.text;
+                            font-size: ChromeText.label;
+                            font-weight: 600;
+                            wrap: word-wrap;
+                        }
                         if OrgGovBridge.discovered-managed-mode: Badge {
+                            horizontal-stretch: 0;
                             // i18n: Organization discovery result badge showing managed mode is enabled
                             label: @tr("Managed");
                             tone: "good";
                         }
-                        if OrgGovBridge.discovered-oidc-enabled: Badge { label: "OIDC"; tone: "accent"; }
+                        if OrgGovBridge.discovered-oidc-enabled: Badge {
+                            horizontal-stretch: 0;
+                            label: "OIDC";
+                            tone: "accent";
+                        }
                     }
                     if OrgGovBridge.discovered-profiles-summary != "": Text {
                         text: OrgGovBridge.discovered-profiles-summary;
