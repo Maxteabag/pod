@@ -81,14 +81,15 @@ pub(crate) fn open(app: &Rc<App>, w: &AppWindow, route: &str) -> Result<(), Stri
         crate::updates_view::open_chat(app, w, session);
         return Ok(());
     }
+    if let Some(id) = route.strip_prefix("dashboards/") {
+        crate::dashboards_view::open_standalone(app, w, id);
+        return Ok(());
+    }
     if !commands::run(app, w, surface(route)) {
         return Err("surface unavailable".into());
     }
     if let Some(category) = route.strip_prefix("settings/") {
         settings_view::category_chosen(app, w, category)
-    }
-    if let Some(id) = route.strip_prefix("dashboards/") {
-        app.engine.borrow_mut().select_dashboard(id)
     }
     if surface(route) == "artifacts" {
         let b = w.global::<ArtifactsLibraryBridge>();
