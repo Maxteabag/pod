@@ -26,7 +26,7 @@ export component OrgRoomsTab inherits HorizontalLayout {
                 // i18n: Organization rooms, heading above the list of shared conversations
                 Text { text: @tr("Organization Rooms"); color: Palette.text; font-size: ChromeText.control; font-weight: 600; vertical-alignment: center; }
                 // i18n: Organization rooms, button reloading the available rooms
-                TextButton { text: @tr("Refresh"); clicked => { OrgBridge.refresh-rooms(); } }
+                TextButton { accessible-id: "room-refresh"; text: @tr("Refresh"); clicked => { OrgBridge.refresh-rooms(); } }
             }
             ScrollView {
                 vertical-stretch: 1;
@@ -81,7 +81,7 @@ export component OrgRoomsTab inherits HorizontalLayout {
             }
             // i18n: Organization rooms, optional field identifying the team that can access the room
             Field { text <=> OrgBridge.new-room-group; placeholder-text: @tr("Team group (optional)"); }
-            TextButton {
+            TextButton { accessible-id: "room-create";
                 // i18n: Organization rooms, button creating the selected kind of room
                 text: @tr("Create Room");
                 primary: true;
@@ -139,7 +139,7 @@ export component OrgRoomsTab inherits HorizontalLayout {
                 }
                 HorizontalLayout {
                     spacing: Space.normal;
-                    if OrgBridge.selected-room-id != "": TextButton {
+                    if OrgBridge.selected-room-id != "": TextButton { accessible-id: "room-state";
                         // i18n: Organization rooms, button changing whether members can post in this room
                         text: OrgBridge.selected-room-stopped ? @tr("Resume Room") : @tr("Pause Room");
                         danger: !OrgBridge.selected-room-stopped;
@@ -226,13 +226,14 @@ export component OrgRoomsTab inherits HorizontalLayout {
             HorizontalLayout {
                 spacing: Space.normal;
                 Field {
+                    input-id: "room-compose";
                     text <=> OrgBridge.room-composer-text;
                     enabled: OrgBridge.selected-room-id != "" && !OrgBridge.selected-room-stopped;
                     // i18n: Organization rooms, message field hint for the paused or writable state
                     placeholder-text: OrgBridge.selected-room-stopped ? @tr("Room is paused") : @tr("Message");
                     accepted => { OrgBridge.send-room-message(); }
                 }
-                TextButton {
+                TextButton { accessible-id: "room-send";
                     // i18n: Organization rooms, button sending a message to the current room
                     text: @tr("Send");
                     primary: true;

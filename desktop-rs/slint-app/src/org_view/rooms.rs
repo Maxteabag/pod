@@ -22,7 +22,7 @@ pub(super) fn stop_room_stream() {
     }
 }
 
-fn sync_rooms_model(window: &AppWindow) {
+pub(super) fn sync_rooms_model(window: &AppWindow) {
     let (items, selected) = STATE.with(|s| {
         let st = s.borrow();
         let sel = st
@@ -61,7 +61,7 @@ fn sync_rooms_model(window: &AppWindow) {
     }
 }
 
-fn sync_room_messages_model(window: &AppWindow) {
+pub(super) fn sync_room_messages_model(window: &AppWindow) {
     let rows: Vec<OrgRoomMessageItem> = STATE.with(|s| {
         s.borrow()
             .room_messages
