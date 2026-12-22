@@ -84,6 +84,7 @@ pub struct DashboardSummary {
     pub updated_at: i64,
     pub has_command: bool,
     pub has_action_command: bool,
+    pub badge_count: Option<u32>,
 }
 
 /// `GET /dashboards` response.
@@ -110,6 +111,7 @@ pub struct NativeDashboardHeader {
     pub subtitle: String,
     pub badge: String,
     pub badge_tone: DashboardTone,
+    pub badge_count: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -275,6 +277,12 @@ pub struct DashboardDetail {
     pub action_command: Option<String>,
 }
 
+impl DashboardDetail {
+    pub fn badge_count(&self) -> Option<u32> {
+        self.spec.as_ref().and_then(|s| s.header.as_ref()).and_then(|h| h.badge_count).or(self.summary.badge_count)
+    }
+}
+
 /// Response returned by `POST /dashboards/{id}/action`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DashboardActionResult {
@@ -287,11 +295,7 @@ pub struct DashboardActionResult {
 }
 
 fn opt_string(obj: &Object, key: &str) -> Option<String> {
-    obj.get(key)
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
+    obj.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned)
 }
 
 fn scalar_string(value: Option<&Value>) -> String {
@@ -301,6 +305,11 @@ fn scalar_string(value: Option<&Value>) -> String {
         Some(Value::Bool(b)) => b.to_string(),
         _ => String::new(),
     }
+}
+
+fn parse_badge_count(obj: &Object) -> Option<u32> {
+    let count = |v: &Value| v.as_u64().and_then(|n| u32::try_from(n).ok()).or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()));
+    obj.get("badge_count").and_then(count).or_else(|| obj.get("badge").and_then(count))
 }
 
 fn parse_summary_obj(obj: &Object) -> Option<DashboardSummary> {
@@ -318,13 +327,11 @@ fn parse_summary_obj(obj: &Object) -> Option<DashboardSummary> {
         icon,
         kind,
         order: obj.get("order").and_then(Value::as_i64).unwrap_or(1000),
-        refresh_interval_sec: obj
-            .get("refresh_interval_sec")
-            .and_then(Value::as_u64)
-            .unwrap_or(0),
+        refresh_interval_sec: obj.get("refresh_interval_sec").and_then(Value::as_u64).unwrap_or(0),
         updated_at: json::integer(obj, "updated_at"),
         has_command: json::truthy(obj.get("has_command")),
         has_action_command: json::truthy(obj.get("has_action_command")),
+        badge_count: parse_badge_count(obj),
     })
 }
 
@@ -378,6 +385,7 @@ fn header(obj: &Object) -> NativeDashboardHeader {
         subtitle: json::string(obj, "subtitle"),
         badge: json::string(obj, "badge"),
         badge_tone: DashboardTone::parse(&json::string(obj, "badge_tone")),
+        badge_count: parse_badge_count(obj),
     }
 }
 

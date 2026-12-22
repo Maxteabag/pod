@@ -51,14 +51,16 @@ export component Dashboards inherits GlassPage {
                 Text {
                     font-family: Palette.chrome-family;
                     // i18n: Dashboard library, page heading in uppercase and regular display styles
-                    text: @tr("Dashboards");
+                    text: DashboardsBridge.standalone-mode && DashboardsBridge.active-title != ""
+                        ? DashboardsBridge.active-title
+                        : @tr("Dashboards");
                     color: Palette.text;
                     font-size: ChromeText.body;
                     font-weight: 600;
                     letter-spacing: 0px;
                     vertical-alignment: center;
                 }
-                Text {
+                if !DashboardsBridge.standalone-mode: Text {
                     font-family: Palette.chrome-family;
                     // i18n: Dashboard library, count of dashboards on the selected Host
                     text: @tr("{n} dashboard" | "{n} dashboards" % DashboardsBridge.dashboards.length);
@@ -148,8 +150,8 @@ export component Dashboards inherits GlassPage {
         HorizontalLayout {
             vertical-stretch: 1;
 
-            // An empty library needs only the instructions on the canvas.
-            if DashboardsBridge.dashboards.length > 0: Rectangle {
+            // An empty library or a pinned standalone dashboard needs only the canvas.
+            if !DashboardsBridge.standalone-mode && DashboardsBridge.dashboards.length > 0: Rectangle {
                 width: Grid.u130;
                 background: Glass.inset;
                 VerticalLayout {
@@ -214,7 +216,7 @@ export component Dashboards inherits GlassPage {
                     }
                 }
             }
-            if DashboardsBridge.dashboards.length > 0: Rectangle { width: Grid.pixel; background: Palette.rule; }
+            if !DashboardsBridge.standalone-mode && DashboardsBridge.dashboards.length > 0: Rectangle { width: Grid.pixel; background: Palette.rule; }
 
             // Right canvas
             Rectangle {
