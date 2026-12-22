@@ -376,6 +376,7 @@ pub fn recommended_models() -> Value {
         { "provider": "openai", "id": "gpt-4.1-nano", "label": "GPT-4.1 Nano", "recommended": true },
         { "provider": "openai", "id": "gpt-4o-mini", "label": "GPT-4o Mini", "recommended": false },
         { "provider": "anthropic", "id": "claude-haiku-4-5", "label": "Claude Haiku 4.5", "recommended": true },
+        { "provider": "anthropic", "id": "claude-opus-5-6", "label": "Claude Opus 5.6", "recommended": false },
         { "provider": "google", "id": "gemini-2.5-flash-lite", "label": "Gemini 2.5 Flash-Lite", "recommended": true },
         { "provider": "typesafe", "id": "jev-latest", "label": "Decision API (latest)", "recommended": true }
     ])
