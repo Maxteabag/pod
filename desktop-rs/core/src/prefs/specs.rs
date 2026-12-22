@@ -501,6 +501,18 @@ const SPECS_A: &[Spec] = &[
         scope: G,
     },
     Spec {
+        name: "autohidecomposer",
+        key: "conversation/autoHideComposer",
+        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Maximizes reading space — press i or click the bottom edge to type
+        label: en::tr!("Auto-hide input bar when unfocused"),
+        // i18n: Settings page and Ctrl+K, the line under the preference “Auto-hide input bar when unfocused” saying what it does.
+        description: en::tr!("Maximizes reading space — press i or click the bottom edge to type"),
+        aliases: &["auto_hide_composer", "auto hide composer", "hide composer", "hide input bar", "collapse composer", "maximize reading", "focus mode"],
+        section: CHAT,
+        kind: toggle(false),
+        scope: G,
+    },
+    Spec {
         name: "readingtheme",
         key: THEME_KEY,
         // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: The colour palette and typeface preset for the whole window

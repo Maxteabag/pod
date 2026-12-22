@@ -280,6 +280,79 @@ pub(super) fn composer_check(out: String) {
                 return false;
             }
             check(crate::e2e::key_scope(window) == "pane", "and Ctrl+H to the chat");
+            crate::look::set_pref(&app_now(), window, "reducedmotion", "on");
+            crate::look::set_pref(&app_now(), window, "autohidecomposer", "on");
+            true
+        })),
+        ("auto-hide collapses unfocused empty composer", Box::new(|app, window, elapsed| {
+            let pane = app.active_id();
+            let box_h = native_ui_checks::element(&format!("composer-box:{pane}")).map_or(999.0, |e| rect(&e).3);
+            if box_h > 1.0 && elapsed < Duration::from_millis(400) {
+                return false;
+            }
+            check(window.global::<crate::Look>().get_auto_hide_composer(), "auto-hide preference is active");
+            check(box_h <= 1.0, &format!("unfocused empty composer collapses to 0px (height={box_h:.1})"));
+            check(spoken_drawn(&format!("composer-reveal:{pane}")), "bottom reveal affordance strip is present when auto-hidden");
+            headless::press("i");
+            true
+        })),
+        ("auto-hide i reveals and focuses immediately", Box::new(|app, _, elapsed| {
+            let pane = app.active_id();
+            let box_h = native_ui_checks::element(&format!("composer-box:{pane}")).map_or(0.0, |e| rect(&e).3);
+            if (!report().composer_focused || box_h <= 20.0) && elapsed < Duration::from_millis(400) {
+                return false;
+            }
+            check(report().composer_focused && box_h > 20.0, &format!("pressing i reveals and focuses composer (focused={}, height={box_h:.1})", report().composer_focused));
+            check(!spoken_drawn(&format!("composer-reveal:{pane}")), "reveal strip hides while composer is open");
+            headless::type_text("keep visible");
+            headless::press(Key::Escape);
+            true
+        })),
+        ("auto-hide keeps visible with draft text", Box::new(|app, _, elapsed| {
+            if !report().transcript_focused || elapsed < Duration::from_millis(150) {
+                return false;
+            }
+            let pane = app.active_id();
+            let box_h = native_ui_checks::element(&format!("composer-box:{pane}")).map_or(0.0, |e| rect(&e).3);
+            check(app.active_draft() == "keep visible" && box_h > 20.0, &format!("non-empty draft keeps unfocused composer visible (height={box_h:.1})"));
+            headless::press("i");
+            true
+        })),
+        ("auto-hide clear draft and Esc re-hides", Box::new(|_, _, _| {
+            if !report().composer_focused {
+                return false;
+            }
+            headless::press_with(&[Key::Control], "a");
+            headless::press(Key::Backspace);
+            headless::press(Key::Escape);
+            true
+        })),
+        ("auto-hide re-hidden after Esc", Box::new(|app, _, elapsed| {
+            let pane = app.active_id();
+            let box_h = native_ui_checks::element(&format!("composer-box:{pane}")).map_or(999.0, |e| rect(&e).3);
+            if (!report().transcript_focused || box_h > 1.0) && elapsed < Duration::from_millis(400) {
+                return false;
+            }
+            check(report().transcript_focused && box_h <= 1.0, &format!("Esc on empty composer blurs and re-hides (height={box_h:.1})"));
+            check(native_ui_checks::click(&format!("composer-reveal:{pane}")), "click bottom reveal affordance strip");
+            true
+        })),
+        ("auto-hide strip click reveals composer", Box::new(|app, window, elapsed| {
+            let pane = app.active_id();
+            let box_h = native_ui_checks::element(&format!("composer-box:{pane}")).map_or(0.0, |e| rect(&e).3);
+            if (!report().composer_focused || box_h <= 20.0) && elapsed < Duration::from_millis(400) {
+                return false;
+            }
+            check(report().composer_focused && box_h > 20.0, &format!("clicking bottom strip reveals and focuses composer (focused={}, height={box_h:.1})", report().composer_focused));
+            crate::look::set_pref(&app_now(), window, "autohidecomposer", "off");
+            crate::look::set_pref(&app_now(), window, "reducedmotion", "off");
+            headless::press(Key::Escape);
+            true
+        })),
+        ("auto-hide cleanup", Box::new(|_, _, elapsed| {
+            if !report().transcript_focused && elapsed < Duration::from_millis(200) {
+                return false;
+            }
             headless::press_with(&[Key::Control], "r");
             true
         })),
