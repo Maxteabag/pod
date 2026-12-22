@@ -144,8 +144,11 @@ impl BadgeWakePolicy {
 }
 
 /// APNs reasons indicating a device token is permanently invalid and should be disabled.
-pub const APNS_DEAD_REASONS: &[&str] =
-    &["BadDeviceToken", "Unregistered", "DeviceTokenNotForTopic"];
+pub const APNS_DEAD_REASONS: &[&str] = &[
+    "BadDeviceToken",
+    "Unregistered",
+    "DeviceTokenNotForTopic",
+];
 
 /// Classification of an outbound push HTTP response for token hygiene and retry decisions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
