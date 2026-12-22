@@ -46,8 +46,16 @@ fn prefix(sha: &str) -> &str {
     sha.get(..12).unwrap_or(sha)
 }
 
-fn auto_update(app: &App) -> bool {
+pub(crate) fn auto_update_enabled(app: &App) -> bool {
     app.fleet.directory().setting(AUTO_UPDATE) == Some("true")
+}
+
+pub(crate) fn native_installation(app: &App) -> Option<(std::path::PathBuf, std::path::PathBuf)> {
+    runner::installation(app).map(|install| install.paths())
+}
+
+fn auto_update(app: &App) -> bool {
+    auto_update_enabled(app)
 }
 
 async fn status(
@@ -129,7 +137,11 @@ async fn start(
     launch(&app).await
 }
 
-fn authorize(app: &App, principal: Principal, presented: Presented) -> Result<(), ApiError> {
+pub(crate) fn authorize(
+    app: &App,
+    principal: Principal,
+    presented: Presented,
+) -> Result<(), ApiError> {
     if !authenticated(app, presented) {
         return Err(ApiError::new(StatusCode::FORBIDDEN, AUTH_REQUIRED));
     }

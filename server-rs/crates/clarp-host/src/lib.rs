@@ -153,6 +153,7 @@ pub mod telling;
 pub mod terminal;
 mod text_turn_ack;
 pub mod thumbnails;
+pub mod toolchain_update;
 pub mod tools;
 pub mod turn_identity;
 pub mod turn_retry;

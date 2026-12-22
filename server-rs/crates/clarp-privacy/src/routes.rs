@@ -205,6 +205,7 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/server-info", NoWords),
     ("/server-terminal", OwnerOnly(Nobody)),
     ("/server-update", NoWords),
+    ("/toolchain-update", NoWords),
     ("/skills/loaded", Words(Query)),
     ("/static/", NoWords),
     ("/static/{*path}", NoWords),

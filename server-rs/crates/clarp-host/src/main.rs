@@ -373,7 +373,7 @@ async fn serve(mut config: Config) -> Result<(), String> {
             &config.seats_tool,
             config.accounts == clarp_kernel::recovery::Accounts::Select,
         )),
-        models: Arc::default(),
+        models: Arc::new(clarp_host::models::Shelf::new(config.data_dir.clone())),
         sign_ins: Arc::default(),
         door: Arc::default(),
         connector: Arc::new(clarp_host::connector::Connector::told(&config)),
@@ -403,6 +403,7 @@ async fn serve(mut config: Config) -> Result<(), String> {
         pair_cache: Arc::default(),
         tool_calls: Arc::default(),
         server_updates: Arc::default(),
+        toolchain_updates: Arc::default(),
         org,
         ears: {
             // The engines that listen. The Host's own loads its model from now on; answers
@@ -594,6 +595,7 @@ async fn serve(mut config: Config) -> Result<(), String> {
     }
     clarp_host::org::activity::start(&app);
     clarp_host::server_update::run(&app);
+    clarp_host::toolchain_update::run(&app);
     server
         .await
         .map_err(|error| error.to_string())?

@@ -168,8 +168,7 @@ fn codex_gets_the_calls_as_function_calls_with_their_output() {
     );
     assert_eq!(items[2]["name"], "Bash");
     assert_eq!(items[2]["call_id"], "toolu_01");
-    let arguments: Value =
-        serde_json::from_str(items[2]["arguments"].as_str().unwrap()).unwrap();
+    let arguments: Value = serde_json::from_str(items[2]["arguments"].as_str().unwrap()).unwrap();
     assert_eq!(arguments["command"], "cat notes.txt");
     assert_eq!(items[3]["call_id"], "toolu_01");
     assert_eq!(items[3]["output"], "line one\nline two");
@@ -413,11 +412,19 @@ fn a_claude_model_takes_in_the_window_claude_code_gives_it() {
     for model in [
         "claude-fable-5-2",
         "claude-fable-5-1",
+        "claude-fable-5-3",
         "claude-opus-5-6",
         "claude-opus-5-5",
+        "claude-opus-5-7",
+        "claude-opus-5-7-20270201",
+        "claude-opus-6",
+        "claude-opus-6-0",
         "claude-opus-4-8",
         "claude-sonnet-5-6",
         "claude-sonnet-5-5",
+        "claude-sonnet-5-7",
+        "claude-sonnet-6-1",
+        "claude-fable-6",
         "fable",
         "opus",
         "best",
@@ -425,7 +432,12 @@ fn a_claude_model_takes_in_the_window_claude_code_gives_it() {
     ] {
         assert_eq!(context_tokens("claude", model), 1_000_000, "{model}");
     }
-    for model in ["claude-haiku-4-5", "claude-sonnet-4-6", "claude-opus-4-6"] {
+    for model in [
+        "claude-haiku-4-5",
+        "claude-sonnet-4-6",
+        "claude-opus-4-6",
+        "claude-haiku-5-0",
+    ] {
         assert_eq!(context_tokens("claude", model), 200_000, "{model}");
     }
     for model in ["claude-sonnet-4-6[1m]", "claude-opus-4-6[1m]", "opus[1m]"] {
@@ -825,8 +837,7 @@ fn a_grok_session_has_its_history_and_a_summary_that_names_a_model() {
     );
     assert_eq!(rows[2]["prompt_index"], 1);
     let summary: Value =
-        serde_json::from_str(&std::fs::read_to_string(dir.join("summary.json")).unwrap())
-            .unwrap();
+        serde_json::from_str(&std::fs::read_to_string(dir.join("summary.json")).unwrap()).unwrap();
     assert_eq!(summary["info"]["id"], written.session.as_str());
     assert_eq!(summary["info"]["cwd"], "/home/someone/work/repo.x");
     assert_eq!(summary["current_model_id"], "grok-build-2");

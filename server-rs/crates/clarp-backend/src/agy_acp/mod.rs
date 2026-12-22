@@ -38,7 +38,6 @@ mod tools;
 pub use interpreter::AcpInterpreter;
 use interpreter::text_of;
 
-
 use clarp_acp::agy::{self as shared, Order};
 use clarp_acp::schema::{self, PromptResponse, SessionUpdate, StopReason};
 use clarp_kernel::conversation::{Notice, Reply, ToolCall, ToolStatus};
@@ -60,6 +59,7 @@ use clarp_child::MANAGED_AGY_ENV as MANAGED;
 /// The card's name.
 pub const ID: &str = "agy-acp";
 pub use shared::here as native_store;
+pub use shared::{ChildEnv, child_env, profile};
 /// What the ids of this card's live items begin with. The turn follows it, since agy's own
 /// numbering of what it says starts again each turn ([`AcpInterpreter::shown`]).
 const SHOWN: &str = "aa";
@@ -329,7 +329,6 @@ impl AgyAcp {
         }
     }
 }
-
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]

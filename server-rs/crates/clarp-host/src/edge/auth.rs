@@ -351,7 +351,8 @@ pub(super) async fn authorize(
     }
     let picture = path.starts_with(PICTURES) || path.starts_with(SIGNED_PICTURES);
     let read = request.method() == Method::GET;
-    let writes_update = crate::server_update::is_write(request.method(), &path);
+    let writes_update = crate::server_update::is_write(request.method(), &path)
+        || crate::toolchain_update::is_write(request.method(), &path);
     let open = path == EXCHANGE
         || (read && (path == PAIRING_IDENTITY || picture || crate::web_app::public_root(&path)));
     let local = is_local_request(&request);

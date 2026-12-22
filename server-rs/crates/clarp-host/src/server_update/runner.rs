@@ -18,6 +18,12 @@ pub(super) struct Installation {
     config: PathBuf,
 }
 
+impl Installation {
+    pub(super) fn paths(self) -> (PathBuf, PathBuf) {
+        (self.share, self.config)
+    }
+}
+
 pub(super) fn installation(app: &App) -> Option<Installation> {
     let version = &app.config.deployed_version;
     if version.is_empty()

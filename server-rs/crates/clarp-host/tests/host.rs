@@ -279,6 +279,8 @@ mod shift_left_delegator;
 mod send_while_busy;
 #[path = "host/server_update.rs"]
 mod server_update;
+#[path = "host/auto_model_discovery.rs"]
+mod auto_model_discovery;
 #[path = "host/session_history.rs"]
 mod session_history;
 #[path = "host/source_trace.rs"]
