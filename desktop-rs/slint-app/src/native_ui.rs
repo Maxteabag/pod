@@ -81,25 +81,35 @@ fn block(b: DashBlockVm) -> DashBlockView {
             }
         }
     }
+    let (lines_model, truncated_lines) = if matches!(b.kind.as_str(), "code" | "diff") {
+        let all: Vec<SharedString> = b.body.lines().map(SharedString::from).collect();
+        if b.max_lines > 0 && all.len() > b.max_lines as usize {
+            let cap = b.max_lines as usize;
+            let hidden = (all.len() - cap) as i32;
+            (model(all.into_iter().take(cap)), hidden)
+        } else {
+            (model(all), 0)
+        }
+    } else {
+        (ModelRc::default(), 0)
+    };
     DashBlockView {
         markdown: if b.kind == "markdown" {
             crate::view::styled(&b.body, false)
         } else {
             Default::default()
         },
-        lines: if matches!(b.kind.as_str(), "code" | "diff") {
-            model(b.body.lines().map(SharedString::from))
-        } else {
-            ModelRc::default()
-        },
+        lines: lines_model,
+        truncated_lines,
         plot: plot.into(),
         style: b.style.into(),
         key: b.key.into(),
         filter: b.filter.into(),
         active: b.active.into(),
-        choices: model(b.choices.into_iter().map(|(k, v)| DashChoice {
-            key: k.into(),
-            label: v.into(),
+        choices: model(b.choices.into_iter().map(|c| DashChoice {
+            key: c.key.into(),
+            label: c.label.into(),
+            badge: c.badge.into(),
         })),
         sort_column: b.sort_column.map_or(-1, |i| i as i32),
         descending: b.descending,
@@ -109,10 +119,21 @@ fn block(b: DashBlockVm) -> DashBlockView {
         sortable: b.sortable,
         filterable: b.filterable,
         kind: b.kind.into(),
+        eyebrow: b.eyebrow.into(),
         title: b.title.into(),
         subtitle: b.subtitle.into(),
         body: b.body.into(),
+        badge: b.badge.into(),
+        badge_count: b.badge_count,
         tone: b.tone.into(),
+        language: b.language.into(),
+        unit: b.unit.into(),
+        copyable: b.copyable,
+        label: b.label.into(),
+        placeholder: b.placeholder.into(),
+        button_label: b.button_label.into(),
+        action_id: b.action_id.into(),
+        payload_key: b.payload_key.into(),
         columns: b.columns,
         metrics: model(b.metrics.into_iter().map(|m| DashMetricTile {
             label: m.label.into(),
@@ -136,9 +157,11 @@ fn block(b: DashBlockVm) -> DashBlockView {
         rows: model(b.rows.into_iter().map(|r| DashListRow {
             title: r.title.into(),
             subtitle: r.subtitle.into(),
+            time: r.time.into(),
             value: r.value.into(),
             badge: r.badge.into(),
             tone: r.tone.into(),
+            copyable: r.copyable,
             action_index: r.action_index,
         })),
         pills: model(b.pills.into_iter().map(|p| DashPillItem {
@@ -400,6 +423,32 @@ pub fn wire(window: &AppWindow) {
         change(artifact, |state| {
             state.tabs.insert(id.to_string(), value.to_string());
         })
+    });
+    bridge.bind_copy_text(|text| {
+        let _ = crate::platform::clipboard::copy(&text);
+    });
+    bridge.bind_submit_input(|artifact, action_id, payload_key, value| {
+        let Some(app) = crate::app() else { return };
+        let key_name = if payload_key.is_empty() {
+            "text"
+        } else {
+            payload_key.as_str()
+        };
+        let payload = serde_json::json!({ key_name: value.as_str() });
+        if artifact {
+            command(NativeCommand::Action {
+                id: action_id.to_string(),
+                payload,
+            });
+        } else {
+            let dash_id = app.engine.borrow().selected_dashboard_id().to_owned();
+            if !dash_id.is_empty() && !action_id.is_empty() {
+                app.engine
+                    .borrow_mut()
+                    .run_dashboard_action(&dash_id, &action_id, payload);
+                pump_now(&app);
+            }
+        }
     });
     bridge.bind_expand(|artifact, id, value| {
         change(artifact, |state| {

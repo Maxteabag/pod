@@ -1,7 +1,7 @@
 //! Extra checks for data crossing an organization boundary. A local
 //! dashboard may carry application-specific metadata. A shared template
 //! carries only display fields and action descriptors.
-use super::{Definition, SCHEMA, bind};
+use super::{Definition, bind, is_supported_schema};
 use serde_json::Value;
 
 type Check = Result<(), String>;
@@ -12,11 +12,11 @@ impl Definition {
     pub fn from_catalog(id: &str, value: &Value) -> Result<Self, String> {
         if id.is_empty()
             || value["type_id"] != id
-            || value["schema"] != SCHEMA
+            || !value["schema"].as_str().is_some_and(is_supported_schema)
             || value.get("command").is_some()
             || value.get("action_command").is_some()
         {
-            return Err("expected a matching named portable pod_ui_v1 template".into());
+            return Err("expected a matching named portable pod_ui_v1/pod_ui_v2 template".into());
         }
         let def = Self::parse(value.clone())?;
         for name in def.parameters.keys() {
@@ -29,7 +29,11 @@ impl Definition {
             if let Some(header) = view.get("header")
                 && !binding(header)
             {
-                fields(header, &["title", "subtitle", "badge", "badge_tone"], &[])?;
+                fields(
+                    header,
+                    &["title", "subtitle", "badge", "badge_tone", "badge_count"],
+                    &[],
+                )?;
             }
             if let Some(nodes) = view.get("blocks") {
                 blocks(nodes)?;
@@ -75,8 +79,26 @@ fn fields(row: &Value, simple: &[&str], nested: &[&str]) -> Check {
 
 fn groups(nodes: &Value) -> Check {
     for group in nodes.as_array().ok_or("expected groups")? {
-        fields(group, &["id", "title", "subtitle"], &["blocks"])?;
+        fields(group, &["id", "title", "label", "subtitle", "badge"], &["blocks"])?;
         blocks(&group["blocks"])?;
+    }
+    Ok(())
+}
+
+fn portable_action(action: &Value) -> Check {
+    if let Some(inner) = action.get("action") {
+        fields(action, &["label", "icon", "style"], &["action"])?;
+        return portable_action(inner);
+    }
+    fields(
+        action,
+        &["type", "id", "session", "text", "url", "label", "icon", "style"],
+        &["payload"],
+    )?;
+    if let Some(args) = action["payload"].as_object()
+        && args.keys().any(|k| !public_name(k))
+    {
+        return Err("reserved action argument".into());
     }
     Ok(())
 }
@@ -87,17 +109,27 @@ fn blocks(nodes: &Value) -> Check {
         "id",
         "title",
         "subtitle",
+        "eyebrow",
         "badge",
         "badge_tone",
         "icon",
         "tone",
         "body",
         "text",
+        "code",
         "language",
+        "max_lines",
+        "copyable",
         "columns",
         "style",
+        "unit",
+        "selected",
         "expanded",
         "placeholder",
+        "label",
+        "button_label",
+        "action_id",
+        "payload_key",
         "dense",
         "sortable",
         "filterable",
@@ -105,13 +137,25 @@ fn blocks(nodes: &Value) -> Check {
     for block in nodes.as_array().ok_or("expected blocks")? {
         let kind = block["type"].as_str().unwrap_or("card");
         match kind {
-            "tabs" | "split" | "columns" => {
+            "tabs" => {
+                fields(block, DISPLAY, &["items", "tabs"])?;
+                groups(block.get("tabs").unwrap_or(&block["items"]))?;
+            }
+            "split" | "columns" => {
                 fields(block, DISPLAY, &["items"])?;
                 groups(&block["items"])?;
             }
-            "collapsible" => {
+            "collapsible" | "disclosure" | "grid" => {
                 fields(block, DISPLAY, &["blocks"])?;
                 blocks(&block["blocks"])?;
+            }
+            "hero" => {
+                fields(block, DISPLAY, &["primary_action", "secondary_action"])?;
+                for key in ["primary_action", "secondary_action"] {
+                    if let Some(act) = block.get(key) {
+                        portable_action(act)?;
+                    }
+                }
             }
             "table" => fields(block, DISPLAY, &["headers", "rows"])?,
             "metrics" | "kpi" | "stats" | "progress" | "gauges" | "chart" | "bars"
@@ -123,22 +167,13 @@ fn blocks(nodes: &Value) -> Check {
                         fields(
                             item,
                             &[
-                                "id", "label", "title", "subtitle", "value", "max", "detail",
-                                "delta", "tone", "icon", "badge", "style",
+                                "id", "label", "key", "title", "subtitle", "time", "value", "max",
+                                "detail", "delta", "tone", "icon", "badge", "style", "copyable",
                             ],
                             &["action"],
                         )?;
                         if let Some(action) = item.get("action") {
-                            fields(
-                                action,
-                                &["type", "id", "session", "text", "url"],
-                                &["payload"],
-                            )?;
-                            if let Some(args) = action["payload"].as_object()
-                                && args.keys().any(|k| !public_name(k))
-                            {
-                                return Err("reserved action argument".into());
-                            }
+                            portable_action(action)?;
                         }
                     }
                 }

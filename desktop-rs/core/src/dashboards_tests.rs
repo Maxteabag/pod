@@ -164,3 +164,43 @@ fn parses_action_result_fallbacks() {
     assert_eq!(res.message, "All green");
     assert!(res.refresh);
 }
+
+#[test]
+fn parses_pod_ui_v2_blocks_and_envelope() {
+    let row = json!({
+        "artifact_id": "v2-demo",
+        "type": "native_ui",
+        "title": "Pod UI v2",
+        "payload": {
+            "schema": "pod_ui_v2",
+            "revision": 3,
+            "spec": {
+                "header": {"title": "Ops", "badge": "Live", "badge_tone": "good", "badge_count": 5},
+                "blocks": [
+                    {"type": "hero", "eyebrow": "STATUS", "title": "Nominal", "primary_action": {"type": "refresh"}},
+                    {"type": "grid", "columns": 3, "blocks": [
+                        {"type": "card", "body": "A"},
+                        {"type": "card", "body": "B"},
+                        {"type": "card", "body": "C"}
+                    ]},
+                    {"type": "disclosure", "title": "More", "subtitle": "Details", "expanded": true, "blocks": [
+                        {"type": "code", "title": "Snippet", "language": "bash", "code": "echo hi", "max_lines": 5, "copyable": true}
+                    ]},
+                    {"type": "tabs", "selected": "b", "tabs": [
+                        {"id": "a", "label": "First", "blocks": [{"type": "divider"}]},
+                        {"id": "b", "label": "Second", "badge": "2", "blocks": [
+                            {"type": "kv", "title": "Meta", "items": [{"key": "Host", "value": "oslo-01", "copyable": true}]}
+                        ]}
+                    ]},
+                    {"type": "timeline", "items": [{"time": "09:00", "title": "Started", "detail": "Boot ok"}]},
+                    {"type": "chart", "title": "CPU", "subtitle": "1m avg", "style": "horizontal_bars", "unit": "%", "items": [{"label": "n1", "value": 42}]},
+                    {"type": "input", "label": "Note", "placeholder": "Add note...", "action_id": "add_note"}
+                ]
+            }
+        }
+    });
+    let art = native_artifact(&row).expect("parses pod_ui_v2 artifact");
+    assert_eq!(art.revision, 3);
+    assert_eq!(art.spec.header.as_ref().unwrap().badge_count, Some(5));
+    assert_eq!(art.spec.sections[0].blocks.len(), 7);
+}
