@@ -5027,7 +5027,7 @@ msgstr "Lagre"
 
 #. Organization Model Routing tab button to save routing policy (verb phrase)
 msgid "Save Routing Policy"
-msgstr "Lagre rutingpolicy"
+msgstr "Lagre retningslinjer"
 
 #. Organization Skills form primary save button (verb phrase)
 msgid "Save Skill"
