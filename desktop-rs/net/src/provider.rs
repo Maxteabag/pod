@@ -92,7 +92,7 @@ pub async fn fetch_balance(
                 Err("control_plane_url must use https://".to_string())
             }
         })
-        .map_err(|e| format!("{e}"))?;
+        .map_err(|e| e.to_string())?;
     let mut url = base;
     {
         let mut segments = url
