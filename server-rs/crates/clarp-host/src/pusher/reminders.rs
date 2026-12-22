@@ -106,11 +106,13 @@ impl Reminder {
         let view = member.agent.view();
         let artifact = view.books.artifacts.of_decision(&self.decision_id)?;
         let decision = artifact.decision.as_ref()?;
-        if !decision.needs_attention(now) || !waits(
-            (&decision.status, decision.revision, decision.expires_at),
-            self.revision,
-            now,
-        ) {
+        if !decision.needs_attention(now)
+            || !waits(
+                (&decision.status, decision.revision, decision.expires_at),
+                self.revision,
+                now,
+            )
+        {
             return None;
         }
         let body = artifact.public(&member.record.persona, &view.books.goals, now);
@@ -141,7 +143,12 @@ impl Pusher {
             .alert_routes()
             .filter(|row| directory.can_receive(&row.principal))
             .map(|row| {
-                Reminder::new(&asked, now, Duration::ZERO, Some(retry::Ticket::new(row, 0)))
+                Reminder::new(
+                    &asked,
+                    now,
+                    Duration::ZERO,
+                    Some(retry::Ticket::new(row, 0)),
+                )
             })
             .collect();
         if pending.is_empty() {

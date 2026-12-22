@@ -282,7 +282,6 @@ impl Desk {
     }
 }
 
-
 impl Desk {
     /// The ring a call of an agent's tool placed and waits for, when it placed one.
     pub fn waited_for(&self, tool_call: &str) -> Option<String> {
@@ -489,4 +488,3 @@ fn opening_line(reply: &clarp_kernel::conversation::Reply) -> bool {
             .as_deref()
             .is_some_and(|trace| trace.starts_with(clarp_kernel::calls::OPENING_TRACE))
 }
-

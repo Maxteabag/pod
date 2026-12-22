@@ -16,8 +16,8 @@ use serde_json::{Value, json};
 
 use super::{
     AUDIT_KEPT, Books, Desk, KIND, PREFS_KEPT, PUSH_WAIT, Placing, RINGS, RINGS_KEPT,
-    SETTINGS_KEPT, TAKING_KEPT, TIMER_SLACK, VOIP_KEPT, With, generation, live,
-    member_by_agent_id, roster, text,
+    SETTINGS_KEPT, TAKING_KEPT, TIMER_SLACK, VOIP_KEPT, With, generation, live, member_by_agent_id,
+    roster, text,
 };
 use crate::agent::Unavailable;
 use crate::edge::App;
@@ -572,5 +572,4 @@ impl Desk {
         }
         Ok((answer, out.pushes))
     }
-
 }
