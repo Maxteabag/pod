@@ -33,6 +33,8 @@ pub struct Clip<'a> {
     pub session: &'a str,
     pub run: i64,
     pub model: &'a str,
+    pub utterance_id: Option<&'a str>,
+    pub job_id: Option<&'a str>,
 }
 
 pub fn retain(root: &Path, clip: Clip<'_>, now: i64) -> io::Result<()> {
@@ -43,6 +45,8 @@ pub fn retain(root: &Path, clip: Clip<'_>, now: i64) -> io::Result<()> {
         session,
         run,
         model,
+        utterance_id,
+        job_id,
     } = clip;
     if !valid(trace) || data.is_empty() {
         return Ok(());
@@ -67,6 +71,8 @@ pub fn retain(root: &Path, clip: Clip<'_>, now: i64) -> io::Result<()> {
         model,
         bytes: data.len(),
         created_at: now,
+        utterance_id,
+        job_id,
     };
     let frame = domain::encode_clip_frame(&meta, data)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "clip metadata too large"))?;
@@ -80,6 +86,20 @@ pub fn retain(root: &Path, clip: Clip<'_>, now: i64) -> io::Result<()> {
     }
     write?;
     sweep(&dir, SystemTime::now())
+}
+
+/// Removes a temporary pre-STT clip once transcription succeeded with non-empty text,
+/// result persistence succeeded, and diagnostic audio retention is disabled.
+pub fn remove(root: &Path, trace: &str) -> io::Result<()> {
+    if !valid(trace) {
+        return Ok(());
+    }
+    let path = root.join("heard").join(format!("{trace}.clip"));
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err),
+    }
 }
 
 fn sweep(root: &Path, now: SystemTime) -> io::Result<()> {
@@ -98,7 +118,7 @@ fn sweep(root: &Path, now: SystemTime) -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn load(root: &Path, trace: &str) -> Option<(Value, Vec<u8>)> {
+pub(crate) fn load(root: &Path, trace: &str) -> Option<(Value, Vec<u8>)> {
     if !valid(trace) {
         return None;
     }

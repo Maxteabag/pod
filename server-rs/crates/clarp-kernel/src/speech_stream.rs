@@ -300,6 +300,14 @@ impl Ledger {
         (&self.trace_id, self.sound.len())
     }
 
+    /// Returns the open turn's trace ID and WAV-encoded audio when uncompleted audio is buffered.
+    pub fn open_wav(&self) -> Option<(&str, Vec<u8>)> {
+        if self.trace_id.is_empty() || self.sound.is_empty() {
+            return None;
+        }
+        Some((&self.trace_id, wav(&self.sound)))
+    }
+
     fn open_if_needed(&mut self, now_s: f64, keeps: &mut dyn Keeps) {
         if self.trace_id.is_empty() {
             self.trace_id = keeps.new_trace();

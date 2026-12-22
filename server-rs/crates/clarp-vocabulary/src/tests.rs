@@ -213,6 +213,8 @@ fn audio_clip_framing_validation_and_retention_eviction() {
         model: "whisper",
         bytes: audio.len(),
         created_at: 1_700_000_000_000,
+        utterance_id: Some("utt-123"),
+        job_id: Some("job-456"),
     };
     let encoded = encode_clip_frame(&meta, audio);
     assert!(encoded.is_some());
@@ -223,6 +225,8 @@ fn audio_clip_framing_validation_and_retention_eviction() {
             assert_eq!(parsed_audio, audio);
             assert_eq!(clip_content_type(&parsed_meta), "audio/ogg");
             assert_eq!(parsed_meta["run_id"], 7);
+            assert_eq!(parsed_meta["utterance_id"], "utt-123");
+            assert_eq!(parsed_meta["job_id"], "job-456");
         }
         // Truncated frame must be rejected.
         assert!(decode_clip_frame(&frame[..frame.len() - 1]).is_none());

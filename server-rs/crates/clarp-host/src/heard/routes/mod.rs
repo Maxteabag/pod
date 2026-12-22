@@ -15,7 +15,15 @@ pub(super) fn refuse(status: StatusCode, why: impl Into<String>) -> Told {
 async fn transcribe(State(app): State<App>, request: Request) -> Response {
     match heard_in(&app, request).await {
         Ok(answer) => Json(answer).into_response(),
-        Err((status, why)) => (status, Json(why)).into_response(),
+        Err(((status, why), retained_trace)) => {
+            let mut response = (status, Json(why)).into_response();
+            if let Some(trace) = retained_trace
+                && let Ok(val) = axum::http::HeaderValue::from_str(&trace)
+            {
+                response.headers_mut().insert("x-retained-clip-trace", val);
+            }
+            response
+        }
     }
 }
 
@@ -31,7 +39,8 @@ pub(crate) fn hears_locally_only(directory: &crate::fleet::Directory, session: &
         .is_some_and(|member| !member.record.speaks_to_cloud())
 }
 
-async fn heard_in(app: &App, request: Request) -> Result<Value, Told> {
+async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<String>)> {
+    let no_clip = |err: Told| (err, None);
     let (parts, body) = request.into_parts();
     let headers = &parts.headers;
     let uid = clarp_heard::extract_utterance_id(
@@ -55,29 +64,29 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, Told> {
             clarp_heard::AudioSizeError::BadContentLength,
         ) => {
             corrupt(json!({"reasons":["bad_content_length"]}));
-            return Err(refuse(StatusCode::BAD_REQUEST, heard::BAD_SIZE));
+            return Err(no_clip(refuse(StatusCode::BAD_REQUEST, heard::BAD_SIZE)));
         }
         clarp_heard::ContentLengthOutcome::Invalid(clarp_heard::AudioSizeError::OutOfRange(n)) => {
             corrupt(json!({"reasons":["bad_size"],"bytes":n}));
-            return Err(refuse(StatusCode::BAD_REQUEST, heard::BAD_SIZE));
+            return Err(no_clip(refuse(StatusCode::BAD_REQUEST, heard::BAD_SIZE)));
         }
     };
     let audio = axum::body::to_bytes(body, length).await.map_err(|_| {
         corrupt(json!({"reasons":["upload_read_error"],"expected":length}));
-        refuse(StatusCode::REQUEST_TIMEOUT, "incomplete audio upload")
+        no_clip(refuse(StatusCode::REQUEST_TIMEOUT, "incomplete audio upload"))
     })?;
     if audio.len() != length {
         corrupt(json!({"reasons":["incomplete_upload"],"expected":length,"received":audio.len()}));
-        return Err(refuse(
+        return Err(no_clip(refuse(
             StatusCode::REQUEST_TIMEOUT,
             "incomplete audio upload",
-        ));
+        )));
     }
     let requested = header_text(headers, "x-transcription-model");
     let content_type = clarp_heard::normalize_content_type(&header_text(headers, "content-type"));
     let hands_free = heard::truthy(Some(&header_text(headers, "x-hands-free")));
     let job = heard::job_id(Some(&header_text(headers, "x-transcription-id")))
-        .map_err(|why| refuse(StatusCode::BAD_REQUEST, why))?;
+        .map_err(|why| no_clip(refuse(StatusCode::BAD_REQUEST, why)))?;
     let scope = if headers.contains_key("x-clarp-call-id") {
         use crate::edge::Principal;
         let owner = match parts.extensions.get::<Principal>() {
@@ -85,9 +94,14 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, Told> {
             Some(Principal::Administrator) if app.config.auth_token.is_empty() => "",
             Some(Principal::Administrator) => clarp_kernel::calls::ADMINISTRATOR,
             Some(Principal::Tools) => {
-                return Err(refuse(StatusCode::FORBIDDEN, "not your call"));
+                return Err(no_clip(refuse(StatusCode::FORBIDDEN, "not your call")));
             }
-            None => return Err(refuse(StatusCode::UNAUTHORIZED, "authentication required")),
+            None => {
+                return Err(no_clip(refuse(
+                    StatusCode::UNAUTHORIZED,
+                    "authentication required",
+                )));
+            }
         };
         let id = header_text(headers, "x-clarp-call-id");
         let session = header_text(headers, "x-transcription-session");
@@ -106,12 +120,12 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, Told> {
                 )
             })
             .await
-            .map_err(|e| refuse(StatusCode::SERVICE_UNAVAILABLE, e.0))?
+            .map_err(|e| no_clip(refuse(StatusCode::SERVICE_UNAVAILABLE, e.0)))?
             .map_err(|e| {
-                (
+                no_clip((
                     StatusCode::from_u16(e.status).unwrap_or(StatusCode::CONFLICT),
                     e.body,
-                )
+                ))
             })?;
         Some(scope)
     } else {
@@ -128,6 +142,7 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, Told> {
     };
     let trace = ids::hex(8);
     let began = std::time::Instant::now();
+    let received_at = app.clock.now_ms();
     let directory = app.fleet.directory();
     // The chat a recording is for: the one the client names, else the one it last opened,
     // else the focus every client shares (`clarp_kernel::heard::transcription_session`). A
@@ -163,6 +178,54 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, Told> {
         .map(|s| s.session.as_str())
         .or_else(|| recorded_for.map(|m| m.record.session.as_str()))
         .unwrap_or("");
+
+    // Durably save raw audio BEFORE any routing plan or STT engine runs so a recording
+    // can never be lost on upstream billing/auth/network errors, conflicts, or crashes.
+    {
+        let root = app.config.data_dir.clone();
+        let pre_audio = audio.clone();
+        let pre_trace = trace.clone();
+        let pre_kind = content_type.clone();
+        let pre_session = session.to_string();
+        let pre_model = requested.clone();
+        let pre_uid = uid.clone();
+        let pre_job = job.clone();
+        let saved = tokio::task::spawn_blocking(move || {
+            crate::vocabulary::audio::retain(
+                &root,
+                crate::vocabulary::audio::Clip {
+                    trace: &pre_trace,
+                    data: &pre_audio,
+                    kind: &pre_kind,
+                    session: &pre_session,
+                    run: 0,
+                    model: &pre_model,
+                    utterance_id: (!pre_uid.is_empty()).then_some(pre_uid.as_str()),
+                    job_id: (!pre_job.is_empty()).then_some(pre_job.as_str()),
+                },
+                received_at,
+            )
+        })
+        .await;
+        match saved {
+            Ok(Ok(())) => {}
+            Ok(Err(why)) => {
+                eprintln!("clarp-host: failed to pre-retain raw audio clip {trace}: {why}");
+            }
+            Err(why) => {
+                eprintln!("clarp-host: failed to pre-retain raw audio clip {trace}: {why}");
+            }
+        }
+    }
+
+    let retain_failed = |err: Told| -> (Told, Option<String>) {
+        eprintln!(
+            "clarp-host: transcription failed (status={}); raw clip retained at data/heard/{trace}.clip (session={session}, utterance_id={uid})",
+            err.0.as_u16()
+        );
+        (err, Some(trace.clone()))
+    };
+
     let upload = upload::plan(
         app,
         &directory,
@@ -170,7 +233,8 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, Told> {
         session,
         &requested,
         scope.is_some(),
-    )?;
+    )
+    .map_err(&retain_failed)?;
     let personal = upload.is_none();
     // A managed retry cannot replay a different agent's cached transcript.
     let scoped_model = if personal {
@@ -191,6 +255,13 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, Told> {
         let before = tokio::task::spawn_blocking(move || asked.answered(&named, &print)).await;
         match before {
             Ok(Ok(Some(answer))) => {
+                // Idempotent replay of an already-completed job: drop this duplicate pre-save.
+                let root = app.config.data_dir.clone();
+                let dup_trace = trace.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    crate::vocabulary::audio::remove(&root, &dup_trace)
+                })
+                .await;
                 crate::voice_timeline::record(
                     app,
                     "retry",
@@ -204,7 +275,7 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, Told> {
                 );
                 return Ok(heard::again(answer));
             }
-            Ok(Err(why)) => return Err(refuse(StatusCode::CONFLICT, why)),
+            Ok(Err(why)) => return Err(retain_failed(refuse(StatusCode::CONFLICT, why))),
             Ok(Ok(None)) | Err(_) => {}
         }
     }
@@ -231,7 +302,7 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, Told> {
                 json!({"utterance_id":uid,"client_ts":client_ts,"detail":detail}),
             );
         }
-        err
+        retain_failed(err)
     };
     let (said, report, run_id, engine_fallback) = if let Some(upload) = upload {
         let (said, report) = upload
@@ -349,10 +420,41 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, Told> {
         }
         answer["vocab_run_id"] = json!(run_id);
     }
-    if crate::vocabulary::audio::enabled(&app.fleet.directory()) {
-        let root = app.config.data_dir.clone();
-        let (trace, model, session) = (trace.clone(), retained_model, session.to_string());
-        let now = app.clock.now_ms();
+    if let Some(report) = report {
+        answer["stt"] = report;
+    }
+    if let Some(fallback) = engine_fallback {
+        answer["engine_fallback"] = fallback;
+    }
+    if !job.is_empty() {
+        let (keeps, kept, keep_job) = (ears.clone(), answer.clone(), job.clone());
+        let done =
+            tokio::task::spawn_blocking(move || keeps.keep(&keep_job, &fingerprint, &kept)).await;
+        if !matches!(done, Ok(Ok(()))) {
+            eprintln!("clarp-host: the answer to a clip could not be kept");
+            let not_kept = "transcription result persistence failed";
+            return Err(retain_failed(refuse(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                not_kept,
+            )));
+        }
+    }
+    let retain_enabled = crate::vocabulary::audio::enabled(&app.fleet.directory());
+    let empty_text = text.trim().is_empty();
+    let root = app.config.data_dir.clone();
+    if retain_enabled || empty_text {
+        if !retain_enabled && empty_text {
+            eprintln!(
+                "clarp-host: empty/unheard transcript; raw clip retained at data/heard/{trace}.clip (session={session}, utterance_id={uid})"
+            );
+        }
+        let (trace, model, session, uid, job_id) = (
+            trace.clone(),
+            retained_model,
+            session.to_string(),
+            uid.clone(),
+            job.clone(),
+        );
         let _ = tokio::task::spawn_blocking(move || {
             crate::vocabulary::audio::retain(
                 &root,
@@ -363,26 +465,19 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, Told> {
                     session: &session,
                     run: run_id,
                     model: &model,
+                    utterance_id: (!uid.is_empty()).then_some(uid.as_str()),
+                    job_id: (!job_id.is_empty()).then_some(job_id.as_str()),
                 },
-                now,
+                received_at,
             )
         })
         .await;
-    }
-    if let Some(report) = report {
-        answer["stt"] = report;
-    }
-    if let Some(fallback) = engine_fallback {
-        answer["engine_fallback"] = fallback;
-    }
-    if !job.is_empty() {
-        let (keeps, kept) = (ears.clone(), answer.clone());
-        let done = tokio::task::spawn_blocking(move || keeps.keep(&job, &fingerprint, &kept)).await;
-        if !matches!(done, Ok(Ok(()))) {
-            eprintln!("clarp-host: the answer to a clip could not be kept");
-            let not_kept = "transcription result persistence failed";
-            return Err(refuse(StatusCode::INTERNAL_SERVER_ERROR, not_kept));
-        }
+    } else {
+        let cleanup_trace = trace.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            crate::vocabulary::audio::remove(&root, &cleanup_trace)
+        })
+        .await;
     }
     Ok(answer)
 }

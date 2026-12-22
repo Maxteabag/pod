@@ -46,7 +46,8 @@ const SAY_THE_REST: &str = r#"{"type": "CloseStream"}"#;
 /// How long the engine is given to take its own socket's end.
 const ENDS_WITHIN: Duration = Duration::from_secs(2);
 
-/// Records completed turns and retains their WAV only while the setting is enabled.
+/// Records completed turns and retains their WAV whenever retention is enabled
+/// or a turn fails / ends without a non-empty transcript.
 struct Named {
     vocab: crate::vocabulary::Desk,
     session: String,
@@ -54,6 +55,26 @@ struct Named {
     fleet: crate::fleet::FleetHandle,
     root: std::path::PathBuf,
     clock: std::sync::Arc<dyn clarp_ports::clock::Clock + Send + Sync>,
+    retain_next_always: bool,
+}
+
+impl Named {
+    fn retain_clip(&self, trace_id: &str, wav: &[u8]) {
+        let _ = crate::vocabulary::audio::retain(
+            &self.root,
+            crate::vocabulary::audio::Clip {
+                trace: trace_id,
+                data: wav,
+                kind: "audio/wav",
+                session: &self.session,
+                run: 0,
+                model: &self.model,
+                utterance_id: None,
+                job_id: None,
+            },
+            self.clock.now_ms(),
+        );
+    }
 }
 
 impl Keeps for Named {
@@ -71,19 +92,9 @@ impl Keeps for Named {
     }
 
     fn retain(&mut self, trace_id: &str, wav: Vec<u8>) {
-        if crate::vocabulary::audio::enabled(&self.fleet.directory()) {
-            let _ = crate::vocabulary::audio::retain(
-                &self.root,
-                crate::vocabulary::audio::Clip {
-                    trace: trace_id,
-                    data: &wav,
-                    kind: "audio/wav",
-                    session: &self.session,
-                    run: 0,
-                    model: &self.model,
-                },
-                self.clock.now_ms(),
-            );
+        let force = std::mem::take(&mut self.retain_next_always);
+        if force || crate::vocabulary::audio::enabled(&self.fleet.directory()) {
+            self.retain_clip(trace_id, &wav);
         }
     }
 }
@@ -163,7 +174,35 @@ async fn carried(
                     continue;
                 };
                 if rules::failed(&message).is_some() {
-                    eprintln!("clarp-host: listening stream failed: {message}");
+                    if let Some((trace_id, wav)) = ledger.open_wav() {
+                        let root = keeps.root.clone();
+                        let session = keeps.session.clone();
+                        let model = keeps.model.clone();
+                        let trace_id = trace_id.to_string();
+                        let now = keeps.clock.now_ms();
+                        eprintln!(
+                            "clarp-host: listening stream failed; raw clip retained at data/heard/{trace_id}.clip (session={session}): {message}"
+                        );
+                        let _ = tokio::task::spawn_blocking(move || {
+                            let _ = crate::vocabulary::audio::retain(
+                                &root,
+                                crate::vocabulary::audio::Clip {
+                                    trace: &trace_id,
+                                    data: &wav,
+                                    kind: "audio/wav",
+                                    session: &session,
+                                    run: 0,
+                                    model: &model,
+                                    utterance_id: None,
+                                    job_id: None,
+                                },
+                                now,
+                            );
+                        })
+                        .await;
+                    } else {
+                        eprintln!("clarp-host: listening stream failed: {message}");
+                    }
                     let word = clarp_kernel::heard::Failure::Failed.client_words().1;
                     line.tell(said(&json!({"type":"error","message":word}))).await;
                     continue;
@@ -173,6 +212,7 @@ async fn carried(
                 };
                 let at=began.elapsed().as_secs_f64();
                 let told=if event.kind=="end" {
+                    keeps.retain_next_always = event.text.trim().is_empty();
                     let Ok((next,book,told))=tokio::task::spawn_blocking(move||{let told=ledger.apply(&event,at,&mut keeps);(ledger,keeps,told)}).await else {return};
                     ledger=next;keeps=book;told
                 }else{ledger.apply(&event,at,&mut keeps)};
@@ -201,6 +241,35 @@ async fn carried(
             },
             () = last_moment => break,
         }
+    }
+    // If the stream ends (engine error, close, flush timeout, or disconnect) with buffered
+    // uncompleted turn audio, always retain the raw WAV durably in data/heard/.
+    if let Some((trace_id, wav)) = ledger.open_wav() {
+        let root = keeps.root.clone();
+        let session = keeps.session.clone();
+        let model = keeps.model.clone();
+        let trace_id = trace_id.to_string();
+        let now = keeps.clock.now_ms();
+        eprintln!(
+            "clarp-host: listening stream ended with uncompleted turn; raw clip retained at data/heard/{trace_id}.clip (session={session})"
+        );
+        let _ = tokio::task::spawn_blocking(move || {
+            let _ = crate::vocabulary::audio::retain(
+                &root,
+                crate::vocabulary::audio::Clip {
+                    trace: &trace_id,
+                    data: &wav,
+                    kind: "audio/wav",
+                    session: &session,
+                    run: 0,
+                    model: &model,
+                    utterance_id: None,
+                    job_id: None,
+                },
+                now,
+            );
+        })
+        .await;
     }
     let _ = tokio::time::timeout(ENDS_WITHIN, up.close()).await;
     line.tell(said(&rules::closed(ledger.turns_ended))).await;
@@ -279,6 +348,7 @@ async fn stream(
         fleet: app.fleet.clone(),
         root: app.config.data_dir.clone(),
         clock: app.clock.clone(),
+        retain_next_always: false,
     };
     socket.open(move |line| carried(line, engine, ledger, names, keeps))
 }
