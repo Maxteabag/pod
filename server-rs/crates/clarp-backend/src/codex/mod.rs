@@ -21,7 +21,6 @@
 //! (and an `error` line) and exits with 1. An item of type `error` is not a failure: it is
 //! Codex remarking on its own configuration, and it is left out.
 
-
 mod interpreter;
 #[cfg(test)]
 mod tests;
@@ -172,13 +171,12 @@ impl Backend for Codex {
                 .iter()
                 .position(|arg| arg == "exec")
                 .map_or(0, |idx| idx + 1);
-            launch
-                .args
-                .splice(insert_at..insert_at, ["--sandbox".to_owned(), "read-only".to_owned()]);
+            launch.args.splice(
+                insert_at..insert_at,
+                ["--sandbox".to_owned(), "read-only".to_owned()],
+            );
         }
-        if first_turn
-            && let Some(pos) = launch.args.iter().position(|arg| arg == "resume")
-        {
+        if first_turn && let Some(pos) = launch.args.iter().position(|arg| arg == "resume") {
             launch.args[pos] = "fork".to_owned();
         }
     }
@@ -190,7 +188,15 @@ impl Backend for Codex {
     }
 
     fn efforts(&self) -> &'static [&'static str] {
-        &["low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
+        &[
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "ultra",
+            "persistent",
+        ]
     }
 
     fn launch(&self, spec: &TurnSpec) -> Launch {
@@ -349,6 +355,7 @@ impl Backend for Codex {
             args.push(model);
         }
         let mut settings = vec![
+            QUIET_EXIT.to_string(),
             setting("approval_policy", "never"),
             setting("web_search", "disabled"),
             "project_doc_max_bytes=0".to_string(),
