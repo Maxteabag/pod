@@ -31,6 +31,16 @@ fn text_fields(row: &Value, names: &[&str]) -> Check {
     Ok(())
 }
 
+fn normalize_action_obj(action: &mut serde_json::Map<String, Value>) {
+    if let Some(inner) = action.get_mut("action").and_then(Value::as_object_mut) {
+        if !inner.contains_key("type") && inner.contains_key("id") {
+            inner.insert("type".into(), Value::String("action".into()));
+        }
+    } else if !action.contains_key("type") && action.contains_key("id") {
+        action.insert("type".into(), Value::String("action".into()));
+    }
+}
+
 /// Normalize only known containers. Never reinterpret payload data,
 /// sample text or action arguments as additional children.
 pub(super) fn normalize(spec: &mut Value) -> Check {
@@ -46,7 +56,9 @@ pub(super) fn normalize(spec: &mut Value) -> Check {
                     if let Some(items) = obj.get_mut("items").and_then(Value::as_array_mut) {
                         for item in items {
                             let row = item.as_object_mut().ok_or("expected key/value item")?;
-                            if let Some(title) = row.remove("title") {
+                            if let Some(title) = row.remove("title")
+                                && !row.contains_key("key")
+                            {
                                 row.entry("label").or_insert(title);
                             }
                         }
@@ -62,7 +74,21 @@ pub(super) fn normalize(spec: &mut Value) -> Check {
                     Some(("items", "rows"))
                 }
                 Some("list" | "rows" | "timeline") => Some(("rows", "items")),
-                Some("tabs" | "split" | "columns") => {
+                Some("tabs") => {
+                    if obj.contains_key("tabs") && obj.contains_key("items") {
+                        return Err("supply either tabs or items".into());
+                    }
+                    let key = if obj.contains_key("tabs") { "tabs" } else { "items" };
+                    if let Some(items) = obj.get_mut(key).and_then(Value::as_array_mut) {
+                        for item in items {
+                            if let Some(inner) = item.get_mut("blocks") {
+                                children(inner, depth + 1)?;
+                            }
+                        }
+                    }
+                    None
+                }
+                Some("split" | "columns") => {
                     if let Some(items) = obj.get_mut("items").and_then(Value::as_array_mut) {
                         for item in items {
                             if let Some(inner) = item.get_mut("blocks") {
@@ -72,9 +98,17 @@ pub(super) fn normalize(spec: &mut Value) -> Check {
                     }
                     None
                 }
-                Some("collapsible") => {
+                Some("collapsible" | "disclosure" | "grid") => {
                     if let Some(inner) = obj.get_mut("blocks") {
                         children(inner, depth + 1)?;
+                    }
+                    None
+                }
+                Some("hero") => {
+                    for key in ["primary_action", "secondary_action"] {
+                        if let Some(act) = obj.get_mut(key).and_then(Value::as_object_mut) {
+                            normalize_action_obj(act);
+                        }
                     }
                     None
                 }
@@ -134,14 +168,20 @@ pub(super) fn validate(spec: &Value, template: bool) -> Check {
         &spec["header"],
         &["title", "subtitle", "badge", "badge_tone"],
     )?;
+    if let Some(count) = spec["header"].get("badge_count")
+        && !placeholder(count, template)
+        && count.as_u64().is_none_or(|n| n > u32::MAX as u64)
+    {
+        return Err("header.badge_count must be a non-negative integer".into());
+    }
     let mut ids = HashSet::new();
     if let Some(blocks) = spec.get("blocks") {
-        check_blocks(blocks, template, &mut ids, 0)?;
+        check_blocks(blocks, template, &mut ids, 0, 0)?;
     }
     if let Some(sections) = spec.get("sections") {
         for section in array(sections)? {
             text_fields(section, &["id", "title", "subtitle"])?;
-            check_blocks(&section["blocks"], template, &mut ids, 0)?;
+            check_blocks(&section["blocks"], template, &mut ids, 0, 0)?;
         }
     }
     Ok(())
@@ -152,6 +192,7 @@ fn check_blocks<'a>(
     template: bool,
     ids: &mut HashSet<&'a str>,
     depth: usize,
+    grid_depth: usize,
 ) -> Check {
     if depth > 12 {
         return Err("native UI layout is nested too deeply".into());
@@ -163,7 +204,7 @@ fn check_blocks<'a>(
                 return Err("block ids must be stable and unique".into());
             }
         }
-        for flag in ["expanded", "dense", "filterable", "sortable"] {
+        for flag in ["expanded", "dense", "filterable", "sortable", "copyable"] {
             if block
                 .get(flag)
                 .is_some_and(|v| !v.is_boolean() && !placeholder(v, template))
@@ -188,6 +229,15 @@ fn check_blocks<'a>(
                 "tone",
                 "icon",
                 "placeholder",
+                "eyebrow",
+                "unit",
+                "language",
+                "code",
+                "label",
+                "button_label",
+                "action_id",
+                "payload_key",
+                "selected",
             ],
         )?;
         if block
@@ -200,30 +250,82 @@ fn check_blocks<'a>(
         if kind == "chart"
             && let Some(style) = block.get("style")
             && !placeholder(style, template)
-            && !matches!(style.as_str(), Some("bar" | "bars" | "line" | "sparkline"))
+            && !matches!(
+                style.as_str(),
+                Some("bar" | "bars" | "horizontal_bars" | "line" | "sparkline")
+            )
         {
             return Err("unsupported chart style".into());
         }
         match kind {
-            "tabs" | "split" | "columns" => {
-                let panes = array(&block["items"])?;
+            "hero" => {
+                if !placeholder(&block["title"], template) {
+                    text(&block["title"])?;
+                }
+                for key in ["primary_action", "secondary_action"] {
+                    if let Some(act) = block.get(key) {
+                        check_hero_action(act, template)?;
+                    }
+                }
+            }
+            "grid" => {
+                if grid_depth + 1 > 2 {
+                    return Err("grid nesting depth cannot exceed 2".into());
+                }
+                if let Some(cols) = block.get("columns")
+                    && !placeholder(cols, template)
+                    && !matches!(cols.as_i64(), Some(2 | 3))
+                {
+                    return Err("grid columns must be 2 or 3".into());
+                }
+                check_blocks(&block["blocks"], template, ids, depth + 1, grid_depth + 1)?;
+            }
+            "disclosure" => {
+                if !placeholder(&block["title"], template) {
+                    text(&block["title"])?;
+                }
+                check_blocks(&block["blocks"], template, ids, depth + 1, grid_depth)?;
+            }
+            "tabs" => {
+                if block.get("tabs").is_some() && block.get("items").is_some() {
+                    return Err("supply either tabs or items".into());
+                }
+                let panes = array(block.get("tabs").unwrap_or(&block["items"]))?;
                 if panes.is_empty() {
                     return Err("expected one or more panes".into());
                 }
                 let mut tabs = HashSet::new();
                 for pane in panes {
-                    text_fields(pane, &["id", "title", "subtitle"])?;
-                    if kind == "tabs" {
+                    text_fields(pane, &["id", "title", "label", "subtitle", "badge"])?;
+                    if pane.get("label").and_then(Value::as_str).is_none_or(|s| s.trim().is_empty()) {
                         text(&pane["title"])?;
-                        let id = text(&pane["id"])?;
-                        if id.contains("{{") || !tabs.insert(id) {
-                            return Err("tab ids must be stable and unique".into());
-                        }
                     }
-                    check_blocks(&pane["blocks"], template, ids, depth + 1)?;
+                    let id = text(&pane["id"])?;
+                    if id.contains("{{") || !tabs.insert(id) {
+                        return Err("tab ids must be stable and unique".into());
+                    }
+                    check_blocks(&pane["blocks"], template, ids, depth + 1, grid_depth)?;
+                }
+                if let Some(sel) = block.get("selected")
+                    && !placeholder(sel, template)
+                    && let Some(s) = sel.as_str()
+                    && !s.is_empty()
+                    && !tabs.contains(s)
+                {
+                    return Err("selected tab id does not match any tab".into());
                 }
             }
-            "collapsible" => check_blocks(&block["blocks"], template, ids, depth + 1)?,
+            "split" | "columns" => {
+                let panes = array(&block["items"])?;
+                if panes.is_empty() {
+                    return Err("expected one or more panes".into());
+                }
+                for pane in panes {
+                    text_fields(pane, &["id", "title", "subtitle"])?;
+                    check_blocks(&pane["blocks"], template, ids, depth + 1, grid_depth)?;
+                }
+            }
+            "collapsible" => check_blocks(&block["blocks"], template, ids, depth + 1, grid_depth)?,
             "table" => {
                 let headers = &block["headers"];
                 if !placeholder(headers, template)
@@ -253,10 +355,29 @@ fn check_blocks<'a>(
                     }
                 }
             }
-            "markdown" | "code" | "diff" if !block["body"].is_string() => {
+            "code" => {
+                if !block["code"].is_string() && !block["body"].is_string() {
+                    return Err("expected code or body text".into());
+                }
+                if let Some(ml) = block.get("max_lines")
+                    && !placeholder(ml, template)
+                    && ml.as_u64().is_none_or(|n| n == 0)
+                {
+                    return Err("code max_lines must be a positive integer".into());
+                }
+            }
+            "input" => {
+                if !block["placeholder"].is_string() {
+                    return Err("expected input placeholder".into());
+                }
+                if !placeholder(&block["action_id"], template) {
+                    text(&block["action_id"])?;
+                }
+            }
+            "markdown" | "diff" if !block["body"].is_string() => {
                 return Err("expected body text".into());
             }
-            "card" | "header" | "code" | "diff" | "markdown" | "divider" | "filter_bar" => {}
+            "card" | "header" | "diff" | "markdown" | "divider" | "filter_bar" => {}
             _ => return Err("unknown native UI block type".into()),
         }
     }
@@ -280,9 +401,16 @@ fn check_item(kind: &str, item: &Value, template: bool) -> Check {
     text_fields(
         item,
         &[
-            "title", "subtitle", "label", "tone", "delta", "icon", "detail", "badge", "style",
+            "title", "subtitle", "label", "key", "time", "tone", "delta", "icon", "detail",
+            "badge", "style",
         ],
     )?;
+    if let Some(copyable) = item.get("copyable")
+        && !copyable.is_boolean()
+        && !placeholder(copyable, template)
+    {
+        return Err("copyable must be a boolean".into());
+    }
     if let Some(max) = item.get("max")
         && !max.is_number()
         && !placeholder(max, template)
@@ -300,6 +428,11 @@ fn check_item(kind: &str, item: &Value, template: bool) -> Check {
     match kind {
         "list" | "rows" | "timeline" => {
             text(&item["title"])?;
+        }
+        "kv" | "key_value" => {
+            if item.get("key").and_then(Value::as_str).is_none_or(|s| s.trim().is_empty()) {
+                text(&item["label"])?;
+            }
         }
         _ => {
             text(&item["label"])?;
@@ -320,6 +453,18 @@ fn check_item(kind: &str, item: &Value, template: bool) -> Check {
         return Err("missing button action".into());
     }
     Ok(())
+}
+
+fn check_hero_action(action: &Value, template: bool) -> Check {
+    if !action.is_object() {
+        return Err("invalid native action".into());
+    }
+    if let Some(inner) = action.get("action") {
+        text_fields(action, &["label", "icon", "style"])?;
+        return check_action(inner, template);
+    }
+    text_fields(action, &["label", "icon", "style"])?;
+    check_action(action, template)
 }
 
 fn check_action(action: &Value, template: bool) -> Check {
@@ -376,22 +521,43 @@ fn check_action(action: &Value, template: bool) -> Check {
 
 /// Walk the rendered controls, never other JSON (metadata, code samples or raw data).
 pub(super) fn offers_action(spec: &Value, name: &str, args: &Value) -> bool {
+    fn matches_action(action: &Value, name: &str, args: &Value) -> bool {
+        let actual = action.get("action").filter(|v| v.is_object()).unwrap_or(action);
+        actual["type"].as_str().unwrap_or("action") == "action"
+            && actual["id"].as_str() == Some(name)
+            && actual.get("payload").map_or_else(
+                || args.as_object().is_some_and(|v| v.is_empty()),
+                |v| v == args,
+            )
+    }
     fn blocks(v: &Value, name: &str, args: &Value) -> bool {
         v.as_array().is_some_and(|a| {
             a.iter().any(|block| match block["type"].as_str() {
-                Some("collapsible") => blocks(&block["blocks"], name, args),
-                Some("tabs" | "split" | "columns") => groups(&block["items"], name, args),
+                Some("collapsible" | "disclosure" | "grid") => blocks(&block["blocks"], name, args),
+                Some("tabs") => {
+                    groups(block.get("tabs").unwrap_or(&block["items"]), name, args)
+                }
+                Some("split" | "columns") => groups(&block["items"], name, args),
+                Some("hero") => ["primary_action", "secondary_action"]
+                    .iter()
+                    .filter_map(|k| block.get(*k))
+                    .any(|act| matches_action(act, name, args)),
+                Some("input") => {
+                    block["action_id"].as_str() == Some(name)
+                        && args.as_object().is_some_and(|m| {
+                            let key = block
+                                .get("payload_key")
+                                .and_then(Value::as_str)
+                                .filter(|s| !s.is_empty())
+                                .unwrap_or("text");
+                            m.len() == 1 && m.get(key).is_some_and(Value::is_string)
+                        })
+                }
                 Some("list" | "rows" | "timeline" | "actions" | "buttons") => {
                     block["items"].as_array().is_some_and(|items| {
-                        items.iter().any(|item| {
-                            let action = &item["action"];
-                            action["type"].as_str().unwrap_or("action") == "action"
-                                && action["id"].as_str() == Some(name)
-                                && action.get("payload").map_or_else(
-                                    || args.as_object().is_some_and(|v| v.is_empty()),
-                                    |v| v == args,
-                                )
-                        })
+                        items
+                            .iter()
+                            .any(|item| matches_action(&item["action"], name, args))
                     })
                 }
                 _ => false,

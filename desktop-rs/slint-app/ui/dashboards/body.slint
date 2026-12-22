@@ -6,6 +6,7 @@ import { Palette, Look, ChromeText } from "../theme.slint";
 import { DashBand, DashBlockView, NativeBridge, DashboardsBridge } from "models.slint";
 import { DashToneBadge, MetricGrid } from "cards.slint";
 import { NativeButton, NativeFilter, NativeTable } from "controls.slint";
+import { HeroBlock, DisclosureBlock, KvBlock, CodeBlock, InputBlock } from "v2_blocks.slint";
 
 component NativeBlock inherits VerticalLayout {
     in property <length> lane-width;
@@ -30,6 +31,7 @@ component NativeBlock inherits VerticalLayout {
                 wrap: word-wrap;
             }
             if root.block.body != "": DashToneBadge { label: root.block.body; tone: root.block.tone; }
+            if root.block.badge-count >= 0: DashToneBadge { label: "" + root.block.badge-count; tone: "accent"; }
         }
         if root.block.subtitle != "": Text {
             text: root.block.subtitle;
@@ -38,6 +40,10 @@ component NativeBlock inherits VerticalLayout {
             wrap: word-wrap;
         }
     }
+    if root.block.kind == "hero": HeroBlock { block: root.block; artifact: root.artifact; }
+    if root.block.kind == "disclosure": DisclosureBlock { block: root.block; artifact: root.artifact; }
+    if root.block.kind == "kv": KvBlock { block: root.block; }
+    if root.block.kind == "input": InputBlock { block: root.block; artifact: root.artifact; }
     if root.block.kind == "metrics": MetricGrid { tiles: root.block.metrics; lane-width: root.lane-width; }
     // Progress bars card
     if root.block.kind == "progress": Rectangle {
@@ -92,7 +98,7 @@ component NativeBlock inherits VerticalLayout {
         }
     }
 
-    // Bar chart card
+    // Bar chart card (supports horizontal_bars and vertical bars)
     if root.block.kind == "chart" && root.block.plot == "": Rectangle {
         background: Glass.card;
         border-width: Design.stroke;
@@ -101,49 +107,98 @@ component NativeBlock inherits VerticalLayout {
         VerticalLayout {
             padding: Math.max(Space.normal, Design.inset + Design.gap);
             spacing: Space.room;
-            if root.block.title != "": Text {
-                text: root.block.title;
-                color: Palette.text;
-                font-size: ChromeText.key;
-                font-weight: Design.weight;
-            }
-            for bar in root.block.bars: HorizontalLayout {
-                spacing: Space.room;
-                Text {
-                    text: bar.label;
-                    color: Palette.muted;
-                    font-size: ChromeText.detail;
-                    width: 32%;
-                    overflow: elide;
-                    vertical-alignment: center;
+            if root.block.title != "" || root.block.subtitle != "": VerticalLayout {
+                spacing: Space.pin;
+                if root.block.title != "": Text {
+                    text: root.block.title;
+                    color: Palette.text;
+                    font-size: ChromeText.key;
+                    font-weight: Design.weight;
                 }
-                Rectangle {
+                if root.block.subtitle != "": Text {
+                    text: root.block.subtitle;
+                    color: Palette.muted;
+                    font-size: ChromeText.small;
+                    wrap: word-wrap;
+                }
+            }
+            if (root.block.style == "bars" || root.block.style == "bar") && root.block.bars.length > 0 && root.block.bars.length <= 12: HorizontalLayout {
+                spacing: Space.small;
+                height: Grid.u68;
+                for bar in root.block.bars: VerticalLayout {
                     horizontal-stretch: 1;
-                    height: Grid.u6;
-                    y: Grid.optical3;
-                    border-radius: Grid.u2;
-                    background: Glass.inset;
+                    spacing: Space.pin;
+                    alignment: end;
+                    Text {
+                        text: bar.value-label;
+                        color: Palette.text;
+                        font-family: Palette.code-family;
+                        font-size: ChromeText.caption;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                    }
                     Rectangle {
-                        x: 0;
-                        y: 0;
-                        width: parent.width * Math.abs(bar.ratio);
-                        height: parent.height;
-                        border-radius: Grid.u2;
-                        background: bar.tone == "good" ? Palette.success
-                            : bar.tone == "warn" ? Palette.warning
-                            : bar.tone == "bad" ? Palette.danger
-                            : Palette.accent;
+                        vertical-stretch: 1;
+                        Rectangle {
+                            y: parent.height * (1 - Math.clamp(Math.abs(bar.ratio), 0.04, 1));
+                            width: parent.width;
+                            height: parent.height * Math.clamp(Math.abs(bar.ratio), 0.04, 1);
+                            border-radius: Grid.u2;
+                            background: bar.tone == "good" ? Palette.success
+                                : bar.tone == "warn" ? Palette.warning
+                                : bar.tone == "bad" ? Palette.danger
+                                : Palette.accent;
+                        }
+                    }
+                    Text {
+                        text: bar.label;
+                        color: Palette.muted;
+                        font-size: ChromeText.caption;
+                        horizontal-alignment: center;
+                        overflow: elide;
                     }
                 }
-                Text {
-                    text: bar.value-label;
-                    color: Palette.text;
-                    font-family: Palette.code-family;
-                    font-size: ChromeText.small;
-                    font-weight: Design.weight;
-                    width: Grid.u32;
-                    horizontal-alignment: right;
-                    vertical-alignment: center;
+            }
+            if root.block.style == "horizontal_bars" || ((root.block.style != "bars" && root.block.style != "bar") || root.block.bars.length > 12): VerticalLayout {
+                spacing: Space.room;
+                for bar in root.block.bars: HorizontalLayout {
+                    spacing: Space.room;
+                    Text {
+                        text: bar.label;
+                        color: Palette.muted;
+                        font-size: ChromeText.detail;
+                        width: 32%;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        height: Grid.u6;
+                        y: Grid.optical3;
+                        border-radius: Grid.u2;
+                        background: Glass.inset;
+                        Rectangle {
+                            x: 0;
+                            y: 0;
+                            width: parent.width * Math.abs(bar.ratio);
+                            height: parent.height;
+                            border-radius: Grid.u2;
+                            background: bar.tone == "good" ? Palette.success
+                                : bar.tone == "warn" ? Palette.warning
+                                : bar.tone == "bad" ? Palette.danger
+                                : Palette.accent;
+                        }
+                    }
+                    Text {
+                        text: bar.value-label;
+                        color: Palette.text;
+                        font-family: Palette.code-family;
+                        font-size: ChromeText.small;
+                        font-weight: Design.weight;
+                        width: Grid.u32;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                    }
                 }
             }
         }
@@ -183,6 +238,12 @@ component NativeBlock inherits VerticalLayout {
                         horizontal-stretch: 1;
                         alignment: center;
                         spacing: Space.pin;
+                        if root.block.kind == "timeline" && row.time != "": Text {
+                            text: row.time;
+                            color: Palette.muted;
+                            font-family: Palette.code-family;
+                            font-size: ChromeText.caption;
+                        }
                         Text {
                             text: row.title;
                             color: Palette.text;
@@ -258,13 +319,22 @@ component NativeBlock inherits VerticalLayout {
             padding: Space.medium;
             spacing: Design.gap;
             HorizontalLayout {
-                Text {
-                    text: root.block.title;
-                    color: Palette.text;
-                    font-size: ChromeText.control;
-                    font-weight: Design.weight;
+                VerticalLayout {
                     horizontal-stretch: 1;
-                    overflow: elide;
+                    spacing: Space.pin;
+                    Text {
+                        text: root.block.title;
+                        color: Palette.text;
+                        font-size: ChromeText.control;
+                        font-weight: Design.weight;
+                        overflow: elide;
+                    }
+                    if root.block.subtitle != "": Text {
+                        text: root.block.subtitle;
+                        color: Palette.muted;
+                        font-size: ChromeText.small;
+                        wrap: word-wrap;
+                    }
                 }
                 Text {
                     text: root.block.bars[root.block.bars.length - 1].value-label;
@@ -348,7 +418,7 @@ component NativeBlock inherits VerticalLayout {
                 alignment: start;
                 cross-axis-alignment: center;
                 for item in root.block.choices: NativeButton {
-                    text: item.label;
+                    text: item.badge != "" ? item.label + " · " + item.badge : item.label;
                     width: Math.min(self.preferred-width, strip.button-limit);
                     wrap-label: true;
                     primary: root.block.active == item.key;
@@ -373,22 +443,7 @@ component NativeBlock inherits VerticalLayout {
         link-color: Palette.link;
         link-clicked(url) => { NativeBridge.link(url); }
     }
-    if root.block.kind == "code" || root.block.kind == "diff": Rectangle {
-        background: Glass.inset;
-        border-radius: Look.r-control;
-        VerticalLayout {
-            padding: Space.room;
-            for line in root.block.lines: Text {
-                text: line == "" ? " " : line;
-                color: root.block.kind == "diff" && line.starts-with("+") ? Palette.success
-                     : root.block.kind == "diff" && line.starts-with("-") ? Palette.danger
-                     : root.block.kind == "diff" && line.starts-with("@@") ? Palette.accent : Palette.text;
-                font-family: Palette.code-family;
-                font-size: ChromeText.detail;
-                wrap: char-wrap;
-            }
-        }
-    }
+    if root.block.kind == "code" || root.block.kind == "diff": CodeBlock { block: root.block; }
     if root.block.kind == "divider": Rectangle { height: Design.stroke; background: Palette.rule; }
 }
 

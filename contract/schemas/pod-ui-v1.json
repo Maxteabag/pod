@@ -19,11 +19,13 @@
     "hook": {"oneOf": [{"$ref": "#/$defs/text"}, {"type": "null"}]},
     "revision": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
     "interval": {"type": "integer", "anyOf": [{"const": 0}, {"minimum": 5, "maximum": 4294967295}]},
+    "schemaVersion": {"enum": ["pod_ui_v1", "pod_ui_v2"]},
     "header": {
       "type": "object",
       "properties": {
         "title": {"type": "string"}, "subtitle": {"type": "string"},
-        "badge": {"type": "string"}, "badge_tone": {"type": "string"}
+        "badge": {"type": "string"}, "badge_tone": {"type": "string"},
+        "badge_count": {"oneOf": [{"type": "integer", "minimum": 0, "maximum": 4294967295}, {"$ref": "#/$defs/token"}]}
       }
     },
     "layout": {
@@ -38,7 +40,8 @@
     "group": {
       "type": "object", "required": ["blocks"],
       "properties": {
-        "id": {"$ref": "#/$defs/text"}, "title": {"type": "string"}, "subtitle": {"type": "string"},
+        "id": {"$ref": "#/$defs/text"}, "title": {"type": "string"}, "label": {"type": "string"},
+        "subtitle": {"type": "string"}, "badge": {"type": "string"},
         "blocks": {"$ref": "#/$defs/blocks"}
       }
     },
@@ -48,6 +51,7 @@
         "type": {"enum": ["refresh", "open_chat", "send_agent", "action", "open_url"]},
         "session": {"$ref": "#/$defs/text"}, "text": {"$ref": "#/$defs/text"},
         "url": {"$ref": "#/$defs/text"}, "id": {"$ref": "#/$defs/text"},
+        "label": {"type": "string"}, "icon": {"type": "string"}, "style": {"type": "string"},
         "payload": {"oneOf": [{"$ref": "#/$defs/token"}, {"type": "object", "additionalProperties": {"$ref": "#/$defs/scalar"}}]}
       },
       "anyOf": [{"required": ["type"]}, {"required": ["id"]}],
@@ -59,16 +63,31 @@
         {"if": {"required": ["type"], "properties": {"type": {"const": "send_agent"}}}, "then": {"required": ["session", "text"]}}
       ]
     },
+    "heroAction": {
+      "oneOf": [
+        {"$ref": "#/$defs/action"},
+        {
+          "type": "object",
+          "required": ["action"],
+          "properties": {
+            "label": {"type": "string"}, "icon": {"type": "string"}, "style": {"type": "string"},
+            "action": {"$ref": "#/$defs/action"}
+          }
+        }
+      ]
+    },
     "cells": {"oneOf": [{"$ref": "#/$defs/token"}, {"type": "array", "items": {"$ref": "#/$defs/scalar"}}]},
     "itemArray": {"oneOf": [{"type": "array", "items": {"$ref": "#/$defs/item"}}, {"$ref": "#/$defs/token"}]},
     "tableRows": {"oneOf": [{"type": "array", "items": {"$ref": "#/$defs/cells"}}, {"$ref": "#/$defs/token"}]},
     "item": {
       "type": "object",
       "properties": {
-        "label": {"type": "string"}, "title": {"type": "string"}, "subtitle": {"type": "string"},
+        "label": {"type": "string"}, "key": {"type": "string"}, "title": {"type": "string"},
+        "subtitle": {"type": "string"}, "time": {"type": "string"},
         "value": {"$ref": "#/$defs/scalar"}, "tone": {"type": "string"}, "icon": {"type": "string"},
         "max": {"$ref": "#/$defs/scalar"}, "delta": {"type": "string"}, "badge": {"type": "string"},
-        "detail": {"type": "string"}, "style": {"type": "string"}, "action": {"$ref": "#/$defs/action"}
+        "detail": {"type": "string"}, "style": {"type": "string"},
+        "copyable": {"$ref": "#/$defs/flag"}, "action": {"$ref": "#/$defs/action"}
       }
     },
     "blocks": {
@@ -76,15 +95,20 @@
         "type": "object",
         "properties": {
           "type": {"enum": [
-            "header", "metrics", "kpi", "stats", "progress", "gauges", "chart", "bars", "sparkline",
-            "list", "rows", "table", "pills", "tags", "status", "actions", "buttons", "card",
-            "kv", "key_value", "code", "diff", "markdown", "timeline", "tabs", "collapsible",
-            "divider", "split", "columns", "filter_bar"
+            "header", "hero", "grid", "disclosure", "metrics", "kpi", "stats", "progress", "gauges",
+            "chart", "bars", "sparkline", "list", "rows", "table", "pills", "tags", "status",
+            "actions", "buttons", "card", "kv", "key_value", "code", "diff", "markdown",
+            "timeline", "tabs", "collapsible", "divider", "split", "columns", "filter_bar", "input"
           ]},
-          "id": {"$ref": "#/$defs/text"}, "title": {"type": "string"}, "body": {"type": "string"},
-          "style": {"type": "string"}, "subtitle": {"type": "string"}, "tone": {"type": "string"},
-          "badge": {"type": "string"}, "badge_tone": {"type": "string"}, "icon": {"type": "string"},
-          "placeholder": {"type": "string"}, "text": {"type": "string"},
+          "id": {"$ref": "#/$defs/text"}, "eyebrow": {"type": "string"}, "title": {"type": "string"},
+          "body": {"type": "string"}, "code": {"type": "string"}, "language": {"type": "string"},
+          "max_lines": {"oneOf": [{"type": "integer", "minimum": 1}, {"$ref": "#/$defs/token"}]},
+          "copyable": {"$ref": "#/$defs/flag"}, "style": {"type": "string"}, "unit": {"type": "string"},
+          "subtitle": {"type": "string"}, "tone": {"type": "string"}, "badge": {"type": "string"},
+          "badge_tone": {"type": "string"}, "icon": {"type": "string"}, "placeholder": {"type": "string"},
+          "text": {"type": "string"}, "label": {"type": "string"}, "button_label": {"type": "string"},
+          "action_id": {"type": "string"}, "payload_key": {"type": "string"}, "selected": {"type": "string"},
+          "primary_action": {"$ref": "#/$defs/heroAction"}, "secondary_action": {"$ref": "#/$defs/heroAction"},
           "columns": {"oneOf": [{"type": "integer"}, {"$ref": "#/$defs/token"}]},
           "headers": {"oneOf": [{"type": "array", "minItems": 1, "items": {"type": "string"}}, {"$ref": "#/$defs/token"}]},
           "blocks": {"$ref": "#/$defs/blocks"},
@@ -92,6 +116,13 @@
           "sortable": {"$ref": "#/$defs/flag"}, "filterable": {"$ref": "#/$defs/flag"}
         },
         "allOf": [
+          {"if": {"required": ["type"], "properties": {"type": {"const": "hero"}}}, "then": {"required": ["title"]}},
+          {"if": {"required": ["type"], "properties": {"type": {"const": "grid"}}}, "then": {
+            "required": ["blocks"],
+            "properties": {"columns": {"oneOf": [{"enum": [2, 3]}, {"$ref": "#/$defs/token"}]}}
+          }},
+          {"if": {"required": ["type"], "properties": {"type": {"const": "disclosure"}}}, "then": {"required": ["title", "blocks"]}},
+          {"if": {"required": ["type"], "properties": {"type": {"const": "input"}}}, "then": {"required": ["placeholder", "action_id"]}},
           {"if": {"required": ["type"], "properties": {"type": {"const": "table"}}}, "then": {
             "required": ["headers"], "oneOf": [{"required": ["rows"]}, {"required": ["items"]}],
             "properties": {"rows": {"$ref": "#/$defs/tableRows"}, "items": {"$ref": "#/$defs/tableRows"}}
@@ -101,20 +132,34 @@
             "properties": {"rows": {"$ref": "#/$defs/itemArray"}, "items": {"$ref": "#/$defs/itemArray"}}
           }},
           {"if": {"required": ["type"], "properties": {"type": {"const": "collapsible"}}}, "then": {"required": ["blocks"]}},
-          {"if": {"required": ["type"], "properties": {"type": {"enum": ["code", "diff", "markdown"]}}}, "then": {"required": ["body"]}},
-          {"if": {"required": ["type"], "properties": {"type": {"enum": ["tabs", "columns", "split"]}}},
+          {"if": {"required": ["type"], "properties": {"type": {"const": "code"}}}, "then": {
+            "anyOf": [{"required": ["code"]}, {"required": ["body"]}]
+          }},
+          {"if": {"required": ["type"], "properties": {"type": {"enum": ["diff", "markdown"]}}}, "then": {"required": ["body"]}},
+          {"if": {"required": ["type"], "properties": {"type": {"enum": ["columns", "split"]}}},
            "then": {"required": ["items"], "properties": {"items": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/group"}}}}},
-          {"if": {"required": ["type"], "properties": {"type": {"const": "tabs"}}},
-           "then": {"properties": {"items": {"items": {"required": ["id", "title"], "properties": {"title": {"$ref": "#/$defs/text"}}}}}}},
+          {"if": {"required": ["type"], "properties": {"type": {"const": "tabs"}}}, "then": {
+            "oneOf": [{"required": ["tabs"]}, {"required": ["items"]}],
+            "properties": {
+              "tabs": {"type": "array", "minItems": 1, "items": {
+                "allOf": [{"$ref": "#/$defs/group"}], "required": ["id"],
+                "anyOf": [{"required": ["label"]}, {"required": ["title"]}]
+              }},
+              "items": {"type": "array", "minItems": 1, "items": {
+                "allOf": [{"$ref": "#/$defs/group"}], "required": ["id"],
+                "anyOf": [{"required": ["label"]}, {"required": ["title"]}]
+              }}
+            }
+          }},
           {"if": {"required": ["type"], "properties": {"type": {"const": "chart"}}}, "then": {
-            "properties": {"style": {"oneOf": [{"enum": ["bar", "bars", "sparkline", "line"]}, {"$ref": "#/$defs/token"}]}}
+            "properties": {"style": {"oneOf": [{"enum": ["bar", "bars", "horizontal_bars", "sparkline", "line"]}, {"$ref": "#/$defs/token"}]}}
           }},
           {"if": {"required": ["type"], "properties": {"type": {"enum": ["actions", "buttons"]}}}, "then": {
             "properties": {"items": {"items": {"required": ["label", "action"]}}}
           }},
           {"if": {"required": ["type"], "properties": {"type": {"enum": ["kv", "key_value"]}}}, "then": {
             "properties": {"items": {"items": {"required": ["value"], "not": {"required": ["action"]},
-              "anyOf": [{"required": ["label"]}, {"required": ["title"]}]}}}
+              "anyOf": [{"required": ["key"]}, {"required": ["label"]}, {"required": ["title"]}]}}}
           }},
           {"if": {"required": ["type"], "properties": {"type": {"enum": ["metrics", "kpi", "stats", "progress", "gauges", "chart", "bars", "sparkline", "pills", "tags", "status", "actions", "buttons", "kv", "key_value"]}}},
            "then": {"required": ["items"], "properties": {"items": {"$ref": "#/$defs/itemArray"}}}}
@@ -126,7 +171,7 @@
       "type": "object",
       "not": {"required": ["desktop", "desktop_layout"]},
       "properties": {
-        "schema": {"const": "pod_ui_v1"}, "name": {"type": "string", "maxLength": 120},
+        "schema": {"$ref": "#/$defs/schemaVersion"}, "name": {"type": "string", "maxLength": 120},
         "spec": {"$ref": "#/$defs/layout"}, "desktop_layout": {"$ref": "#/$defs/layout"},
         "desktop": {"$ref": "#/$defs/layout"}, "desktop_only": {"type": "boolean"},
         "parameters": {"type": "object", "propertyNames": {"$ref": "#/$defs/field"}, "additionalProperties": {"enum": ["string", "number", "boolean", "array", "object"]}},
@@ -168,7 +213,7 @@
       "not": {"anyOf": [{"required": ["payload"]}, {"required": ["definition"]}, {"required": ["data"]},
                         {"required": ["command"]}, {"required": ["action_command"]}]},
       "properties": {
-        "artifact_id": {"$ref": "#/$defs/text"}, "type": {"const": "native_ui"}, "schema": {"const": "pod_ui_v1"},
+        "artifact_id": {"$ref": "#/$defs/text"}, "type": {"const": "native_ui"}, "schema": {"$ref": "#/$defs/schemaVersion"},
         "preview_only": {"const": true}, "revision": {"$ref": "#/$defs/revision"}, "spec": {"$ref": "#/$defs/layout"},
         "desktop_only": {"type": "boolean"}, "type_id": {"$ref": "#/$defs/slug"}
       }
@@ -180,7 +225,7 @@
       "then": {"required": ["type_id", "source"], "properties": {"source": {"const": "local"}}},
       "properties": {
         "preview_only": {"const": false}, "fleeting": {"type": "boolean"},
-        "schema": {"const": "pod_ui_v1"}, "revision": {"$ref": "#/$defs/revision"},
+        "schema": {"$ref": "#/$defs/schemaVersion"}, "revision": {"$ref": "#/$defs/revision"},
         "spec": {"$ref": "#/$defs/layout"}, "desktop_layout": {"$ref": "#/$defs/layout"},
         "desktop_only": {"type": "boolean"}, "data": {"type": "object"}, "type_id": {"$ref": "#/$defs/slug"},
         "source": {"enum": ["local", "org", "import"]}, "portable_digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
