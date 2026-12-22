@@ -1,0 +1,381 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { ScrollView } from "std-widgets.slint";
+import { ChromeText, Look, Palette } from "theme.slint";
+import { Field } from "fields.slint";
+import { TextButton } from "kit/buttons.slint";
+
+export struct ProviderConnectorRow {
+    id: string,
+    name: string,
+    url: string,
+    connected: bool,
+    status-label: string,
+    scopes-summary: string,
+    require-write-approval: bool,
+    can-manage: bool,
+}
+
+export global ProviderBridge {
+    in property <bool> offered;
+    in property <bool> online;
+    in property <bool> busy;
+    in property <string> provider-name;
+    in property <string> provider-id;
+    in-out property <string> provider-url;
+    in property <string> billing-mode;
+    in property <string> billing-badge;
+    in property <bool> show-purchase-ui;
+    in property <string> balance-label;
+    in property <string> usage-summary;
+    in property <string> auth-summary;
+    in property <string> privacy-status;
+    in property <string> privacy-badge;
+    in property <string> privacy-detail;
+    in property <string> tee-mode-label;
+    in property <string> measurement-short;
+    in property <string> vault-alias;
+    in property <string> vault-fingerprint;
+    in property <string> vault-generation;
+    in property <bool> vault-unlocked;
+    in property <bool> vault-hydrated;
+    in property <string> verified-timestamp;
+    in property <string> transparency-log-url;
+    in property <bool> privacy-modal-open;
+    in property <string> error;
+    in property <bool> connectors-busy;
+    in property <string> connectors-notice;
+    in property <[ProviderConnectorRow]> connectors;
+    callback discover-provider(string);
+    callback refresh-balance();
+    callback verify-privacy();
+    callback open-privacy-modal(bool);
+    callback refresh-connectors();
+    callback connect-connector(string);
+    callback disconnect-connector(string);
+    callback toggle-connector-approval(string);
+}
+
+component ProviderHeading inherits Text {
+    color: Palette.chrome-text;
+    font-family: Palette.chrome-family;
+    font-size: ChromeText.heading;
+    font-weight: 600;
+    wrap: word-wrap;
+    min-width: 0px;
+    vertical-alignment: center;
+}
+
+component ProviderDetail inherits Text {
+    color: Palette.muted;
+    font-family: Palette.chrome-family;
+    font-size: ChromeText.detail;
+    wrap: word-wrap;
+    min-width: 0px;
+    vertical-alignment: center;
+}
+
+component ProviderBadge inherits Rectangle {
+    in property <string> text;
+    in property <color> tone-bg: Palette.sunken;
+    in property <color> tone-fg: Palette.muted;
+    border-radius: Look.r-chip;
+    background: root.tone-bg;
+    min-width: 0px;
+    preferred-width: label.preferred-width + 2 * Space.normal;
+    preferred-height: label.preferred-height + 2 * Space.tight;
+    max-width: self.preferred-width;
+    max-height: self.preferred-height;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    label := Text {
+        x: Space.normal;
+        width: Math.max(0px, parent.width - 2 * self.x);
+        text: root.text;
+        color: root.tone-fg;
+        font-family: Palette.chrome-family;
+        font-size: ChromeText.caption;
+        font-weight: 600;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+}
+
+component ProviderCard inherits Rectangle {
+    border-radius: Look.r-card;
+    border-width: Grid.pixel;
+    border-color: Palette.border;
+    background: Palette.control;
+    accessible-role: groupbox;
+}
+
+component VerifyPrivacyDetailCard inherits Rectangle {
+    property <bool> is-verified: ProviderBridge.privacy-status == "verified";
+    property <bool> is-tampered: ProviderBridge.privacy-status == "tampered";
+    property <color> tone-fg: root.is-tampered ? Palette.danger
+        : root.is-verified ? Palette.success : Palette.muted;
+    property <color> tone-bg: root.is-tampered ? Palette.danger.with-alpha(0.14)
+        : root.is-verified ? Palette.success.with-alpha(0.14) : Palette.sunken;
+    border-radius: Look.r-card;
+    border-width: Grid.pixel;
+    border-color: root.is-tampered ? Palette.danger.with-alpha(0.6)
+        : root.is-verified ? Palette.success.with-alpha(0.45) : Palette.border;
+    background: Palette.control;
+    accessible-role: groupbox;
+    accessible-id: "verify-privacy-panel";
+    accessible-label: @tr("Verify Privacy");
+
+    VerticalLayout {
+        padding: Space.medium;
+        spacing: Space.small;
+
+        HorizontalLayout {
+            spacing: Space.normal;
+            alignment: stretch;
+            HorizontalLayout {
+                horizontal-stretch: 1;
+                spacing: Space.small;
+                cross-axis-alignment: center;
+                ProviderHeading {
+                    text: @tr("Verify Privacy");
+                }
+                ProviderBadge {
+                    text: ProviderBridge.privacy-badge;
+                    tone-bg: root.tone-bg;
+                    tone-fg: root.tone-fg;
+                }
+                ProviderBadge {
+                    text: ProviderBridge.tee-mode-label;
+                    tone-bg: Palette.sunken;
+                    tone-fg: Palette.chrome-text;
+                }
+            }
+            TextButton {
+                text: ProviderBridge.busy ? @tr("Verifying…") : @tr("Verify Now");
+                primary: true;
+                enabled: ProviderBridge.online && !ProviderBridge.busy;
+                accessible-id: "verify-privacy-run";
+                clicked => { ProviderBridge.verify-privacy(); }
+            }
+            TextButton {
+                text: ProviderBridge.privacy-modal-open ? @tr("Hide Details") : @tr("Details");
+                accessible-id: "verify-privacy-details-toggle";
+                clicked => { ProviderBridge.open-privacy-modal(!ProviderBridge.privacy-modal-open); }
+            }
+        }
+
+        ProviderDetail {
+            text: ProviderBridge.privacy-detail;
+            color: root.is-tampered ? Palette.danger : Palette.muted;
+        }
+
+        if ProviderBridge.privacy-modal-open: Rectangle {
+            border-radius: Look.r-chip;
+            border-width: Grid.pixel;
+            border-color: Palette.border;
+            background: Palette.sunken;
+            VerticalLayout {
+                padding: Space.normal;
+                spacing: Space.tight;
+                ProviderDetail {
+                    text: @tr("Hardware TEE Mode") + ": " + ProviderBridge.tee-mode-label;
+                    color: Palette.chrome-text;
+                }
+                if ProviderBridge.vault-fingerprint != "": ProviderDetail {
+                    text: @tr("Vault Key Fingerprint") + ": " + ProviderBridge.vault-fingerprint
+                        + (ProviderBridge.vault-generation != "" ? " (" + ProviderBridge.vault-generation + ")" : "");
+                    color: Palette.chrome-text;
+                }
+                if ProviderBridge.vault-alias != "": ProviderDetail {
+                    text: @tr("Vault Alias") + ": " + ProviderBridge.vault-alias;
+                }
+                if ProviderBridge.measurement-short != "": ProviderDetail {
+                    text: @tr("Attestation Measurement") + ": " + ProviderBridge.measurement-short;
+                }
+                if ProviderBridge.verified-timestamp != "": ProviderDetail {
+                    text: @tr("Verified At") + ": " + ProviderBridge.verified-timestamp;
+                }
+                if ProviderBridge.transparency-log-url != "": ProviderDetail {
+                    text: @tr("Transparency Log") + ": " + ProviderBridge.transparency-log-url;
+                }
+            }
+        }
+    }
+}
+
+component ConnectorItemCard inherits Rectangle {
+    in property <ProviderConnectorRow> item;
+    border-radius: Look.r-card;
+    border-width: Grid.pixel;
+    border-color: root.item.connected ? Palette.accent.with-alpha(0.45) : Palette.border;
+    background: Palette.control;
+    accessible-role: groupbox;
+    accessible-id: "provider-connector:" + root.item.id;
+    accessible-label: root.item.name;
+
+    VerticalLayout {
+        padding: Space.medium;
+        spacing: Space.small;
+
+        HorizontalLayout {
+            spacing: Space.normal;
+            alignment: stretch;
+            HorizontalLayout {
+                horizontal-stretch: 1;
+                spacing: Space.small;
+                cross-axis-alignment: center;
+                ProviderHeading {
+                    text: root.item.name;
+                }
+                ProviderBadge {
+                    text: root.item.status-label;
+                    tone-bg: root.item.connected ? Palette.success.with-alpha(0.14) : Palette.sunken;
+                    tone-fg: root.item.connected ? Palette.success : Palette.muted;
+                }
+            }
+            if root.item.can-manage: TextButton {
+                text: root.item.require-write-approval ? @tr("Writes: Approval") : @tr("Writes: Direct");
+                enabled: !ProviderBridge.connectors-busy;
+                clicked => { ProviderBridge.toggle-connector-approval(root.item.id); }
+            }
+            TextButton {
+                text: root.item.connected ? @tr("Disconnect") : @tr("Connect");
+                primary: !root.item.connected;
+                enabled: !ProviderBridge.connectors-busy;
+                clicked => {
+                    if (root.item.connected) {
+                        ProviderBridge.disconnect-connector(root.item.id);
+                    } else {
+                        ProviderBridge.connect-connector(root.item.id);
+                    }
+                }
+            }
+        }
+
+        if root.item.scopes-summary != "": ProviderDetail {
+            text: root.item.scopes-summary;
+        }
+        if root.item.url != "": ProviderDetail {
+            text: root.item.url;
+        }
+    }
+}
+
+export component ProviderPrivacyPanel inherits VerticalLayout {
+    spacing: Space.room;
+    accessible-role: groupbox;
+    accessible-id: "provider-privacy-panel";
+    accessible-label: @tr("Provider & Privacy");
+
+    if !ProviderBridge.offered: ProviderDetail {
+        text: @tr("Provider & Privacy is only active for Managed Pod Hosts.");
+    }
+
+    if ProviderBridge.offered: ScrollView {
+        vertical-stretch: 1;
+        horizontal-scrollbar-policy: always-off;
+
+        VerticalLayout {
+            spacing: Space.room;
+            padding-bottom: Space.large;
+
+            // Provider Identity & Billing Card (100% manifest-driven)
+            ProviderCard {
+                accessible-id: "provider-identity-card";
+                accessible-label: @tr("Provider & Billing");
+                VerticalLayout {
+                    padding: Space.medium;
+                    spacing: Space.small;
+
+                    HorizontalLayout {
+                        spacing: Space.normal;
+                        alignment: stretch;
+                        HorizontalLayout {
+                            horizontal-stretch: 1;
+                            spacing: Space.small;
+                            cross-axis-alignment: center;
+                            ProviderHeading {
+                                text: ProviderBridge.provider-name != "" ? ProviderBridge.provider-name : @tr("Pod Provider");
+                            }
+                            ProviderBadge {
+                                text: ProviderBridge.billing-badge;
+                                tone-bg: ProviderBridge.show-purchase-ui
+                                    ? Palette.accent.with-alpha(0.14)
+                                    : Palette.sunken;
+                                tone-fg: ProviderBridge.show-purchase-ui
+                                    ? Palette.accent
+                                    : Palette.chrome-text;
+                            }
+                        }
+                        TextButton {
+                            text: @tr("Refresh");
+                            enabled: !ProviderBridge.busy;
+                            clicked => { ProviderBridge.refresh-balance(); }
+                        }
+                    }
+
+                    if ProviderBridge.provider-id != "": ProviderDetail {
+                        text: ProviderBridge.provider-id
+                            + (ProviderBridge.auth-summary != "" ? " · " + ProviderBridge.auth-summary : "");
+                    }
+
+                    ProviderDetail {
+                        text: ProviderBridge.balance-label;
+                        color: Palette.chrome-text;
+                    }
+
+                    if ProviderBridge.usage-summary != "": ProviderDetail {
+                        text: ProviderBridge.usage-summary;
+                    }
+
+                    HorizontalLayout {
+                        spacing: Space.small;
+                        Field {
+                            horizontal-stretch: 1;
+                            height: Grid.u18;
+                            font-size: ChromeText.detail;
+                            text <=> ProviderBridge.provider-url;
+                            placeholder-text: @tr("Provider URL (https://…)");
+                            accessible-label: @tr("Provider URL");
+                        }
+                        TextButton {
+                            text: @tr("Discover");
+                            enabled: !ProviderBridge.busy;
+                            clicked => { ProviderBridge.discover-provider(ProviderBridge.provider-url); }
+                        }
+                    }
+
+                    if ProviderBridge.error != "": ProviderDetail {
+                        text: ProviderBridge.error;
+                        color: Palette.danger;
+                    }
+                }
+            }
+
+            // Verify Privacy Card (live /e2e/device-key + SEV-SNP / MAA attestation)
+            VerifyPrivacyDetailCard { }
+
+            // OAuth2 PKCE Connectors Card (synced connectors.toml state)
+            HorizontalLayout {
+                spacing: Space.normal;
+                alignment: stretch;
+                ProviderHeading {
+                    horizontal-stretch: 1;
+                    text: @tr("Connectors (OAuth2 PKCE)");
+                }
+                TextButton {
+                    text: @tr("Refresh");
+                    enabled: !ProviderBridge.connectors-busy;
+                    clicked => { ProviderBridge.refresh-connectors(); }
+                }
+            }
+
+            if ProviderBridge.connectors-notice != "": ProviderDetail {
+                text: ProviderBridge.connectors-notice;
+            }
+
+            for item in ProviderBridge.connectors: ConnectorItemCard {
+                item: item;
+            }
+        }
+    }
+}

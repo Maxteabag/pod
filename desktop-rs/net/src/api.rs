@@ -615,6 +615,8 @@ mod byte_reads;
 pub mod modules;
 #[path = "pulse_lab.rs"]
 pub mod pulse_lab;
+#[path = "provider.rs"]
+pub mod provider;
 
 impl ApiClient {
     fn snapshot(&self) -> (Option<Url>, Option<HeaderValue>) {

@@ -438,6 +438,14 @@ ProfileBridge set_schedule void string,bool
 ProfileBridge set_tool_activity void int
 ProfileBridge transit_back void -
 ProfileBridge voice void -
+ProviderBridge connect_connector void string
+ProviderBridge disconnect_connector void string
+ProviderBridge discover_provider void string
+ProviderBridge open_privacy_modal void bool
+ProviderBridge refresh_balance void -
+ProviderBridge refresh_connectors void -
+ProviderBridge toggle_connector_approval void string
+ProviderBridge verify_privacy void -
 PublicationsBridge activate void int
 PublicationsBridge cancel_delete void -
 PublicationsBridge choose_filter void int

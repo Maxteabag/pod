@@ -1,6 +1,6 @@
 //! Shared Settings and Organization connector rows. Each surface owns its
 //! authenticated client, browser listener and model independently.
-use crate::{App, AppWindow, OrgBridge, SettingRow};
+use crate::{App, AppWindow, OrgBridge, ProviderConnectorRow, SettingRow};
 use chrono::{DateTime, Local};
 use clarp_core::{
     i18n::{self, format},
@@ -77,7 +77,10 @@ impl Scope {
 
     fn show(self, app: &App, window: &AppWindow) {
         match self {
-            Self::Host => crate::settings_view::show(app, window),
+            Self::Host => {
+                crate::settings_view::show(app, window);
+                crate::provider_view::show(app, window);
+            }
             Self::Org => {
                 let rows = ORG.with_borrow(|p| p.rows(self));
                 window
@@ -366,6 +369,77 @@ pub fn sync_host(app: &App, refresh: bool) {
 pub fn host_action(app: &App, window: &AppWindow, key: &str) {
     sync_host(app, false);
     Scope::Host.activate(app, window, key);
+}
+
+pub fn host_provider_connectors(app: &App) -> (bool, String, Vec<ProviderConnectorRow>) {
+    HOST.with_borrow(|p| {
+        if !p.client.as_ref().is_some_and(|c| c.current())
+            || !app.engine.borrow().host_mode_info().oauth_connectors
+        {
+            return (false, tr!("No connectors configured."), Vec::new());
+        }
+        let busy = p.task.is_some();
+        let notice = if let Some(name) = &p.connecting {
+            format!("{name} · {}", tr!("Finish signing in using your browser."))
+        } else {
+            match p.error {
+                Some(Failure::Request) => tr!("Connector request failed. Refresh and try again."),
+                Some(Failure::Browser) => tr!("Could not start browser sign-in."),
+                Some(Failure::Denied) => tr!("Sign-in was declined."),
+                Some(Failure::Timeout) => tr!("Sign-in timed out. Try again."),
+                None if p.list.connectors.is_empty() => tr!("No connectors configured."),
+                None => String::new(),
+            }
+        };
+        let rows = p
+            .list
+            .connectors
+            .iter()
+            .map(|item| ProviderConnectorRow {
+                id: item.id.as_str().into(),
+                name: item.name.as_str().into(),
+                url: item.url.as_str().into(),
+                connected: item.connected,
+                status_label: if item.connected {
+                    tr!("Connected")
+                } else {
+                    tr!("Not connected")
+                }
+                .into(),
+                scopes_summary: details(item, Scope::Host).into(),
+                require_write_approval: item.require_approval_for_writes,
+                can_manage: p.list.can_manage,
+            })
+            .collect();
+        (busy, notice, rows)
+    })
+}
+
+pub fn host_connect_by_id(app: &App, window: &AppWindow, id: &str) {
+    sync_host(app, false);
+    Scope::Host.run(app, Action::Connect(id.to_owned()));
+    Scope::Host.show(app, window);
+}
+
+pub fn host_disconnect_by_id(app: &App, window: &AppWindow, id: &str) {
+    sync_host(app, false);
+    Scope::Host.run(app, Action::Disconnect(id.to_owned()));
+    Scope::Host.show(app, window);
+}
+
+pub fn host_toggle_policy_by_id(app: &App, window: &AppWindow, id: &str) {
+    sync_host(app, false);
+    let next = HOST.with_borrow(|p| {
+        p.list
+            .connectors
+            .iter()
+            .find(|c| c.id == id)
+            .map(|c| !c.require_approval_for_writes)
+    });
+    if let Some(required) = next {
+        Scope::Host.run(app, Action::Policy(id.to_owned(), required));
+        Scope::Host.show(app, window);
+    }
 }
 
 pub fn reset_host() {

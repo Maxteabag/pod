@@ -56,6 +56,7 @@ pub mod prefs;
 pub mod presentation;
 pub mod presence;
 pub mod preview;
+pub mod provider;
 pub mod protocol;
 pub mod queue_line;
 pub mod reading_theme;

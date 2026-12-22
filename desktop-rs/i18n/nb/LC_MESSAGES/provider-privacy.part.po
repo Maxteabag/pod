@@ -1,0 +1,139 @@
+#. Settings page, category tab under Connected Host for Pod Provider, Verify Privacy, and OAuth2 PKCE connectors
+msgid "Provider & Privacy"
+msgstr "Leverandør og personvern"
+
+#. Provider & Privacy panel, empty state when Host is self-hosted
+msgid "Provider & Privacy is only active for Managed Pod Hosts."
+msgstr "Leverandør og personvern er bare aktiv for administrerte Pod-verter."
+
+#. Provider & Privacy panel, identity and billing card title
+msgid "Provider & Billing"
+msgstr "Leverandør og fakturering"
+
+#. Provider & Privacy panel, fallback provider title
+msgid "Pod Provider"
+msgstr "Pod-leverandør"
+
+#. Provider & Privacy panel, billing badge for pay-as-you-go credit billing
+msgid "PAYG Credits"
+msgstr "PAYG-kreditt"
+
+#. Provider & Privacy panel, billing badge for organization-managed seat allocation
+msgid "Org Managed Seat"
+msgstr "Organisasjonslisens"
+
+#. Provider & Privacy panel, fallback badge before provider manifest is loaded
+msgid "Managed Pod"
+msgstr "Administrert Pod"
+
+#. Provider & Privacy panel, org seat remaining budget
+msgid "Seat allocation · {} remaining"
+msgstr "Lisenstildeling · {} gjenstår"
+
+#. Provider & Privacy panel, org seat allocation status without consumer purchase UI
+msgid "Managed by your organization"
+msgstr "Administrert av organisasjonen din"
+
+#. Provider & Privacy panel, PAYG credit balance display
+msgid "Balance: {}"
+msgstr "Saldo: {}"
+
+#. Provider & Privacy panel, placeholder before credit balance is fetched
+msgid "Balance unavailable"
+msgstr "Saldo utilgjengelig"
+
+#. Provider & Privacy panel, recent usage meter summary (tokens, audio seconds, cost)
+msgid "Recent usage: {0} tokens · {1} audio · {2}"
+msgstr "Nylig bruk: {0} tokens · {1} lyd · {2}"
+
+#. Provider & Privacy panel, URL input placeholder
+msgid "Provider URL (https://…)"
+msgstr "Leverandør-URL (https://…)"
+
+#. Provider & Privacy panel, URL input accessibility label
+msgid "Provider URL"
+msgstr "Leverandør-URL"
+
+#. Provider & Privacy panel, discover manifest button
+msgid "Discover"
+msgstr "Oppdag"
+
+#. Verify Privacy panel, section heading
+msgid "Verify Privacy"
+msgstr "Bekreft personvern"
+
+#. Verify Privacy panel, button while verifying
+msgid "Verifying…"
+msgstr "Bekrefter…"
+
+#. Verify Privacy panel, button to run live attestation check
+msgid "Verify Now"
+msgstr "Bekreft nå"
+
+#. Verify Privacy panel, button to collapse details
+msgid "Hide Details"
+msgstr "Skjul detaljer"
+
+#. Verify Privacy panel, button to expand details
+msgid "Details"
+msgstr "Detaljer"
+
+#. Verify Privacy panel, green badge when hardware attestation and device key are verified
+msgid "Verified"
+msgstr "Bekreftet"
+
+#. Verify Privacy panel, warning badge when attestation verification fails or detects tampering
+msgid "Tamper Warning"
+msgstr "Manipulasjonsvarsel"
+
+#. Verify Privacy panel, neutral badge before privacy verification has completed
+msgid "Not Verified"
+msgstr "Ikke bekreftet"
+
+#. Verify Privacy panel, detail text when vault key custody is verified
+msgid "Device-wrapped vault key unlocked inside attested session."
+msgstr "Enhetsbeskyttet hvelvnøkkel er låst opp i en attestert økt."
+
+#. Verify Privacy panel, prompt to run live attestation check
+msgid "Run Verify Privacy to inspect live enclave attestation and device-wrapped vault key status."
+msgstr "Kjør Bekreft personvern for å inspisere sanntids enklaveattestering og status for enhetsbeskyttet hvelvnøkkel."
+
+#. Verify Privacy panel, TEE mode label when running in local Docker dev without hardware enclave
+msgid "Local Docker Dev"
+msgstr "Lokal Docker-utvikling"
+
+#. Verify Privacy panel, hardware TEE mode field label
+msgid "Hardware TEE Mode"
+msgstr "Maskinvare-TEE-modus"
+
+#. Verify Privacy panel, vault key fingerprint field label
+msgid "Vault Key Fingerprint"
+msgstr "Fingeravtrykk for hvelvnøkkel"
+
+#. Verify Privacy panel, vault alias field label
+msgid "Vault Alias"
+msgstr "Hvelvalias"
+
+#. Verify Privacy panel, attestation measurement field label
+msgid "Attestation Measurement"
+msgstr "Attesteringsmåling"
+
+#. Verify Privacy panel, verified timestamp field label
+msgid "Verified At"
+msgstr "Bekreftet kl."
+
+#. Verify Privacy panel, transparency log URL field label
+msgid "Transparency Log"
+msgstr "Åpenhetslogg"
+
+#. Provider & Privacy panel, connectors section heading
+msgid "Connectors (OAuth2 PKCE)"
+msgstr "Tilkoblinger (OAuth2 PKCE)"
+
+#. Provider & Privacy panel, write approval policy button when approval is required
+msgid "Writes: Approval"
+msgstr "Skriving: Godkjenning"
+
+#. Provider & Privacy panel, write approval policy button when writes are direct
+msgid "Writes: Direct"
+msgstr "Skriving: Direkte"
