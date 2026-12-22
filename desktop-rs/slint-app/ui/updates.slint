@@ -695,7 +695,7 @@ export component Updates inherits GlassPage {
                                 accessible-id: "updates-publication:" + self.index;
                                 accessible-label: self.artifact.title;
                                 selected: self.index == root.selected-artifact;
-                                scroll-visible(top, height) => { root.ensure-publication(publication.y, height); }
+                                scroll-visible(top, height) => { root.ensure-publication(top, height); }
                                 open(id) => {
                                     root.selected-artifact = publication.index;
                                     root.open-report(id, publication.artifact.session);
