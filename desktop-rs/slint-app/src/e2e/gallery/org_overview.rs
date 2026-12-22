@@ -5,6 +5,7 @@ use crate::org_view::check::item;
 use i_slint_core::{
     accessibility::AccessibleStringProperty,
     items::{Clip, Flickable, TextInput, TextWrap},
+    lengths::LogicalLength,
 };
 
 const TEAM: &str = "Regional Rail — Accessibility and Passenger Information Operations";
@@ -15,7 +16,7 @@ fn ready(w: &AppWindow) -> bool {
     w.get_surface() == "organization" && w.global::<OrgBridge>().get_active_tab() == "connect"
 }
 
-fn inspect(w: &AppWindow, scene: &str) {
+fn inspect(w: &AppWindow, scene: &str, target: &str) {
     let org = w.global::<OrgBridge>();
     let gov = w.global::<OrgGovBridge>();
     for (id, present) in [
@@ -43,6 +44,24 @@ fn inspect(w: &AppWindow, scene: &str) {
             .find(|it| it.downcast::<Flickable>().is_some())
             .map(|it| row_overlap_checks::rect(&it));
         println!("overview control {scene} {id} {area:?} viewport {viewport:?}");
+        // A long result must not widen the entire scrolling form. Only
+        // require vertical visibility for the section scrolled into view.
+        check(
+            viewport.is_some_and(|v| area.2 > 0. && area.0 >= v.0 - 1.
+                && area.0 + area.2 <= v.0 + v.2 + 1.),
+            &format!("{scene} {id} fits horizontally"),
+        );
+        let visible = |r: Option<Rect>| {
+            in_window(w, r) && r.zip(viewport).is_some_and(|(r, v)| within(&r, &v))
+        };
+        let focused_section = match id {
+            "org-team-address" | "overview-check" | "overview-renew" | "overview-revoke" => target == "overview-server",
+            "overview-domain" | "overview-sign-in" | "overview-computer" | "overview-sso" => target == "overview-work",
+            "org-start-rooms" | "org-invite-join" => target.is_empty(),
+            "overview-health" => scene == "overview-04-health",
+            "overview-result" => target == id,
+            _ => false,
+        };
         if let Some(field) = node.downcast::<TextInput>() {
             let input = field.as_pin_ref();
             let expected = if id == "org-team-address" {
@@ -58,6 +77,19 @@ fn inspect(w: &AppWindow, scene: &str) {
                 adapter.renderer().text_size(input, &node, None, TextWrap::NoWrap).width
             });
             println!("overview input {scene} {id} width {needed:?} clip {clip:?}");
+            if focused_section {
+                let size = node.window_adapter().map(|adapter| {
+                    let width = LogicalLength::new(area.2);
+                    let shaped = adapter.renderer().text_size(input, &node, Some(width), input.wrap());
+                    (shaped.width, shaped.height)
+                });
+                let fits = size.zip(clip).is_some_and(|((width, height), slot)| {
+                    let text = (area.0, area.1.max(slot.1), width, height);
+                    width > 0. && height > 0. && within(&text, &slot) && within(&text, &area)
+                });
+                println!("overview rendered {scene} {id} {size:?}");
+                check(visible(clip) && fits, &format!("{scene} {id} address readable"));
+            }
         }
         if !matches!(id, "overview-server" | "overview-work" | "overview-result" | "overview-health"
             | "overview-domain" | "org-team-address")
@@ -66,10 +98,18 @@ fn inspect(w: &AppWindow, scene: &str) {
             let bounds = errorbar::label_bounds(&node, text.as_str());
             println!("overview action {scene} {id} {text:?} caption {bounds:?}");
             check(!text.is_empty(), &format!("{scene} {id} has a label"));
+            if focused_section {
+                check(visible(Some(area)) && bounds.is_some_and(|b| within(&b, &area)),
+                    &format!("{scene} {id} action readable"));
+            }
         }
         if id == "overview-result" || id == "overview-health" {
             let label = errorbar::label_bounds(&node, TEAM);
             println!("overview team {scene} {id} {label:?}");
+            if focused_section {
+                check(visible(label) && label.is_some_and(|b| within(&b, &area)),
+                    &format!("{scene} {id} team readable"));
+            }
         }
     }
 }
@@ -176,7 +216,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 return false;
             }
             shot(&out, name);
-            inspect(w, name);
+            inspect(w, name, target);
             true
         })));
     }
