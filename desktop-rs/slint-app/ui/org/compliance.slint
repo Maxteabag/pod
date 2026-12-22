@@ -84,7 +84,8 @@ export component InlineWarning inherits VerticalLayout {
 }
 
 component ReviewForm inherits VerticalLayout {
-    spacing: Space.small;
+    in property <bool> compact-editor;
+    spacing: root.compact-editor ? Space.tight : Space.small;
     // i18n: Organization settings, name of the person responsible for the attestation
     owner-label := ConsoleText { text: @tr("org.attestation" => "Owner"); }
     Field {
@@ -269,7 +270,9 @@ component Setting inherits OrgCard {
         // i18n: Organization settings, example with safeguard in place
         ConsoleText { text: @tr("With it: {}", root.entry.protected-example); }
     }
-    if root.organizational && OrgCompliance.editing == root.entry.key: ReviewForm {}
+    if root.organizational && OrgCompliance.editing == root.entry.key: ReviewForm {
+        compact-editor: root.compact-editor;
+    }
 }
 
 component FrameworkCard inherits Rectangle {
@@ -460,7 +463,11 @@ export component ComplianceTab inherits VerticalLayout {
                 font-size: ChromeText.copy;
                 font-weight: 600;
             }
-            for row in OrgCompliance.attestations: Setting { entry: row; organizational: true; }
+            for row in OrgCompliance.attestations: Setting {
+                entry: row;
+                organizational: true;
+                compact-editor: root.height < Grid.u160 && OrgCompliance.editing == row.key;
+            }
         }
     }
 }

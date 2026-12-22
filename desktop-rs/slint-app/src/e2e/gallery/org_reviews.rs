@@ -5,7 +5,7 @@ use crate::{AppWindow, OrgBridge, OrgCompliance, OrgConsole};
 use clarp_core::org_client::compliance::Posture;
 use clarp_core::tr;
 use clarp_net::org_console::ChangeResult;
-use i_slint_core::{accessibility::AccessibleStringProperty, items::{Clip, Flickable}};
+use i_slint_core::{accessibility::AccessibleStringProperty, item_tree::ItemRc, items::{Clip, Flickable}};
 use serde_json::json;
 
 const KEY: &str = "attestations.dpia";
@@ -62,10 +62,25 @@ fn stage(w: &AppWindow, scene: &str, edit: bool) {
     console.set_loading(scene == "review-08-saving");
 }
 
+fn review_view(w: &AppWindow) -> Option<ItemRc> {
+    let node = item(w, "status-all")?;
+    chrome_layout_checks::ancestors(node).find(|it| it.downcast::<Flickable>().is_some())
+}
+
 fn inspect(w: &AppWindow, scene: &str, edit: bool) {
     let ui = w.global::<OrgCompliance>();
     let row = ui.get_attestations().row_data(0).expect("local review");
     println!("review state {scene} {:?} {:?} {:?} {:?}", row.title, row.label, row.current, ui.get_validation());
+    // At the end of the scroll, the assessment title and the editor
+    // actions should be readable together in the gallery examples.
+    let viewport = review_view(w);
+    let view = viewport.as_ref().map(row_overlap_checks::rect);
+    let visible = |r: Rect| in_window(w, Some(r)) && view.is_some_and(|outer| within(&r, &outer));
+    if edit {
+        let title = viewport.as_ref().and_then(|node| errorbar::label_bounds(node, row.title.as_str()));
+        check(title.is_some_and(visible), &format!("{scene} editor heading visible"));
+        println!("review title {scene} {title:?}");
+    }
     let caption = |prefix: &str| {
         item(w, &format!("{prefix}:{KEY}"))
             .and_then(|node| node.accessible_string_property(AccessibleStringProperty::Label))
@@ -96,7 +111,7 @@ fn inspect(w: &AppWindow, scene: &str, edit: bool) {
         let measured = org_members::value_size(&node, expected.as_str());
         check(measured.is_some(), &format!("{scene} {id} field value"));
         let fits = clip.zip(measured).is_some_and(|(slot, (_, width, height))| {
-            in_window(w, Some(slot)) && (expected.is_empty()
+            visible(slot) && (expected.is_empty()
                 || (width > 0. && height > 0. && width <= slot.2 + 1. && height <= slot.3 + 1.))
         });
         check(fits, &format!("{scene} {id} field fits"));
@@ -109,7 +124,7 @@ fn inspect(w: &AppWindow, scene: &str, edit: bool) {
         let r = row_overlap_checks::rect(&button);
         let label = button.accessible_string_property(AccessibleStringProperty::Label).unwrap_or_default();
         let bounds = errorbar::label_bounds(&button, label.as_str());
-        check(in_window(w, Some(r)) && bounds.is_some_and(|b| within(&b, &r)),
+        check(visible(r) && bounds.is_some_and(|b| within(&b, &r)),
             &format!("{scene} {id} button fits"));
         println!("review button {scene} {id} {r:?} caption {bounds:?} label {label:?}");
     }
@@ -145,10 +160,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             if elapsed < Duration::from_millis(250) {
                 return false;
             }
-            let view = item(w, "status-all").and_then(|node| {
-                chrome_layout_checks::ancestors(node).find(|it| it.downcast::<Flickable>().is_some())
-            });
-            if let Some(view) = view {
+            if let Some(view) = review_view(w) {
                 let (x, y, width, height) = row_overlap_checks::rect(&view);
                 println!("review view {name} {x} {y} {width} {height}");
                 headless::wheel(x + 4., y + height * 0.6, -4000.);
