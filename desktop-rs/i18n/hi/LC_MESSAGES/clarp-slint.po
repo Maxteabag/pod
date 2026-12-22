@@ -10050,3 +10050,86 @@ msgstr "कमांड (stdio)"
 #. Organization MCP server inventory and editor
 msgid "Enter MCP server ID and display name."
 msgstr "MCP सर्वर की आईडी और दिखाई देने वाला नाम दर्ज करें।"
+
+#. Organization model routing, draft profiles and policy editor
+msgctxt "routing.profile"
+msgid "Fast"
+msgstr "तेज़"
+
+#. Organization model routing, draft profiles and policy editor
+msgctxt "routing.profile"
+msgid "Deep Analysis"
+msgstr "गहन विश्लेषण"
+
+#. Organization model routing, draft profiles and policy editor
+msgctxt "routing.profile"
+msgid "Private (Local)"
+msgstr "निजी (स्थानीय)"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Low-latency replies for quick tasks"
+msgstr "छोटे कामों के लिए तेज़ जवाब"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Balanced reasoning for everyday work"
+msgstr "रोज़मर्रा के काम के लिए संतुलित तर्क"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Thorough multi-step reasoning"
+msgstr "कई चरणों में गहन तर्क"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "On-premise model for confidential or DLP-rerouted prompts"
+msgstr "गोपनीय या DLP से रीडायरेक्ट किए गए अनुरोधों के लिए स्थानीय मॉडल"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Group slug"
+msgstr "समूह स्लग"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "AI gateway URL"
+msgstr "AI गेटवे का URL"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "DLP fallback profile"
+msgstr "DLP फ़ॉलबैक प्रोफ़ाइल"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Profile ID"
+msgstr "प्रोफ़ाइल आईडी"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Profile name"
+msgstr "प्रोफ़ाइल का नाम"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "No profiles in this draft."
+msgstr "इस ड्राफ़्ट में कोई प्रोफ़ाइल नहीं है।"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Save the policy to publish changes to these profiles."
+msgstr "प्रोफ़ाइल में बदलाव प्रकाशित करने के लिए नीति सहेजें।"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Upstream: {}"
+msgstr "अपस्ट्रीम मॉडल: {}"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Enter a group slug to load its policy."
+msgstr "नीति लोड करने के लिए समूह स्लग डालें।"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Enter a group slug before saving its policy."
+msgstr "नीति सहेजने से पहले समूह स्लग डालें।"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Enter a profile ID."
+msgstr "प्रोफ़ाइल आईडी डालें।"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Model routing policy saved."
+msgstr "मॉडल रूटिंग नीति सहेजी गई।"
+
+#. Organization model routing, policy editor guidance
+msgid "Load the policy for the selected scope before editing."
+msgstr "संपादन से पहले चुने गए दायरे की नीति लोड करें।"

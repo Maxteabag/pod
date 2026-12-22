@@ -132,6 +132,7 @@ fn sync_routing_profiles_model(window: &AppWindow) {
         gov_presenter::project_routing_profiles(&s.borrow().routing_profiles)
             .into_iter()
             .map(|p| OrgRoutingProfileItem {
+                title: p.title.into(),
                 id: p.id.into(),
                 label: p.label.into(),
                 description: p.description.into(),
@@ -225,7 +226,7 @@ pub(super) fn run_load_routing(window: &AppWindow) {
     let scope = gov.get_routing_scope().to_string();
     let group_slug = gov.get_routing_group_slug().to_string();
     if scope == "group" && group_slug.trim().is_empty() {
-        set_error(window, "Enter a group slug to load group routing.");
+        set_error(window, tr!("Enter a group slug to load its policy."));
         return;
     }
     let Some(read) = Read::start(window, "routing") else { return };
@@ -609,7 +610,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
         let g = window.global::<OrgGovBridge>();
         let id = g.get_prof_id().trim().to_owned();
         if id.is_empty() {
-            set_error(&window, "Enter a routing profile ID (e.g. pod-standard).");
+            set_error(&window, tr!("Enter a profile ID."));
             return;
         }
         let label_raw = g.get_prof_label().trim().to_owned();
@@ -664,7 +665,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
         let scope = g.get_routing_scope().to_string();
         let group_slug = g.get_routing_group_slug().to_string();
         if scope == "group" && group_slug.trim().is_empty() {
-            set_error(&window, "Enter a group slug before saving group routing.");
+            set_error(&window, tr!("Enter a group slug before saving its policy."));
             return;
         }
         let fallback = g.get_routing_dlp_fallback().trim().to_owned();
@@ -700,7 +701,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
                     Ok(saved) => {
                         EDITORS.with(|s| s.borrow_mut().routing_profiles = saved.profiles);
                         sync_routing_profiles_model(&window);
-                        set_status(&window, "Model routing policy saved.");
+                        set_status(&window, tr!("Model routing policy saved."));
                     }
                     Err(err) => set_error(&window, err),
                 }

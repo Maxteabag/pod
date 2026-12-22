@@ -10071,3 +10071,86 @@ msgstr "Kommando (stdio)"
 #. Organization MCP server inventory and editor
 msgid "Enter MCP server ID and display name."
 msgstr "Skriv inn server-ID og visningsnavn for MCP-serveren."
+
+#. Organization model routing, draft profiles and policy editor
+msgctxt "routing.profile"
+msgid "Fast"
+msgstr "Rask"
+
+#. Organization model routing, draft profiles and policy editor
+msgctxt "routing.profile"
+msgid "Deep Analysis"
+msgstr "Grundig analyse"
+
+#. Organization model routing, draft profiles and policy editor
+msgctxt "routing.profile"
+msgid "Private (Local)"
+msgstr "Privat (lokal)"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Low-latency replies for quick tasks"
+msgstr "Raske svar på enkle oppgaver"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Balanced reasoning for everyday work"
+msgstr "Balansert resonnering til daglig bruk"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Thorough multi-step reasoning"
+msgstr "Grundig resonnering i flere trinn"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "On-premise model for confidential or DLP-rerouted prompts"
+msgstr "Lokal modell for konfidensielle forespørsler og forespørsler omdirigert av DLP"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Group slug"
+msgstr "Gruppens kortnavn"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "AI gateway URL"
+msgstr "URL til KI-gateway"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "DLP fallback profile"
+msgstr "DLP-reserveprofil"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Profile ID"
+msgstr "Profil-ID"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Profile name"
+msgstr "Profilnavn"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "No profiles in this draft."
+msgstr "Ingen profiler i dette utkastet."
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Save the policy to publish changes to these profiles."
+msgstr "Lagre retningslinjene for å publisere profilendringene."
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Upstream: {}"
+msgstr "Oppstrømsmodell: {}"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Enter a group slug to load its policy."
+msgstr "Skriv inn gruppens kortnavn for å laste inn retningslinjene."
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Enter a group slug before saving its policy."
+msgstr "Skriv inn gruppens kortnavn før du lagrer retningslinjene."
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Enter a profile ID."
+msgstr "Skriv inn en profil-ID."
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Model routing policy saved."
+msgstr "Retningslinjene for modellruting er lagret."
+
+#. Organization model routing, policy editor guidance
+msgid "Load the policy for the selected scope before editing."
+msgstr "Last inn retningslinjene for valgt område før du redigerer."
