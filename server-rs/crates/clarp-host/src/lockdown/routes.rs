@@ -209,7 +209,7 @@ fn resolve_requested_scope(
         (None, scope) => scope,
     };
 
-    if requested_scope != Some(LockdownScope::Device) {
+    if requested_scope == Some(LockdownScope::AllDevices) {
         return Ok(ResolvedScope {
             scope: requested_scope,
             device_id: None,
@@ -233,7 +233,7 @@ fn resolve_requested_scope(
             }
             let device_name = device_name_for_id(app, device_id);
             Ok(ResolvedScope {
-                scope: Some(LockdownScope::Device),
+                scope: requested_scope,
                 device_id: Some(device_id.clone()),
                 device_name,
             })
@@ -243,17 +243,17 @@ fn resolve_requested_scope(
                 .device_id
                 .as_deref()
                 .map(str::trim)
-                .filter(|id| !id.is_empty())
-                .ok_or_else(|| {
-                    ApiError::new(
-                        StatusCode::BAD_REQUEST,
-                        "device_id is required when starting device-only lockdown with owner token",
-                    )
-                })?;
-            let device_name = device_name_for_id(app, requested_id);
+                .filter(|id| !id.is_empty());
+            if requested_scope == Some(LockdownScope::Device) && requested_id.is_none() {
+                return Err(ApiError::new(
+                    StatusCode::BAD_REQUEST,
+                    "device_id is required when starting device-only lockdown with owner token",
+                ));
+            }
+            let device_name = requested_id.and_then(|id| device_name_for_id(app, id));
             Ok(ResolvedScope {
-                scope: Some(LockdownScope::Device),
-                device_id: Some(requested_id.to_string()),
+                scope: requested_scope,
+                device_id: requested_id.map(str::to_string),
                 device_name,
             })
         }

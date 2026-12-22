@@ -369,6 +369,25 @@ impl Store {
         let current = self.read_state()?;
         let already_active = current.until_ms > now_ms;
         if already_active {
+            match current.scope {
+                LockdownScope::AllDevices => {
+                    if let Some(req_scope) = requested_scope
+                        && req_scope != LockdownScope::AllDevices
+                    {
+                        return Err(StoreError::CannotModifyScope);
+                    }
+                }
+                LockdownScope::Device => {
+                    if let Some(req_scope) = requested_scope
+                        && req_scope != LockdownScope::Device
+                    {
+                        return Err(StoreError::CannotModifyScope);
+                    }
+                    if normalized_device_id != current.locked_device_id {
+                        return Err(StoreError::CannotModifyScope);
+                    }
+                }
+            }
             if target_until_ms <= current.until_ms {
                 return Err(StoreError::CannotShorten {
                     until_ms: current.until_ms,
@@ -390,16 +409,6 @@ impl Store {
                 });
                 if expands {
                     return Err(StoreError::CannotModifyWhitelist);
-                }
-            }
-            if let Some(req_scope) = requested_scope {
-                if req_scope != current.scope {
-                    return Err(StoreError::CannotModifyScope);
-                }
-                if req_scope == LockdownScope::Device
-                    && normalized_device_id != current.locked_device_id
-                {
-                    return Err(StoreError::CannotModifyScope);
                 }
             }
         }
