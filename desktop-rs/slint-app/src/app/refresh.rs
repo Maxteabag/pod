@@ -422,6 +422,7 @@ impl App {
         if changes.iter().any(|change| matches!(change, Change::Modules | Change::Endpoint | Change::ServerInfo | Change::Connection | Change::LoadedSkills)) {
             crate::modules_view::refresh_changes(self, &window, changes);
         }
+        crate::pulse_lab_view::refresh_changes(self, &window, changes);
         // ---- updates, stories, intentions, dashboards (gated by active features + RefreshPlan)
         whole.lap("voice and settings");
         if plan.updates_surface {

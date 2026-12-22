@@ -98,6 +98,7 @@ impl Engine {
         self.sse.stop();
         self.server_info_loaded = false;
         self.reset_module_catalogue();
+        self.reset_pulse_lab();
         self.reset_host_update();
         self.reset_form_events();
         self.retire_cache_work();

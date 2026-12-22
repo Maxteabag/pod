@@ -242,6 +242,7 @@ pub fn router(app: App) -> Router {
         .merge(crate::turn_retry::routes())
         .merge(crate::schedules::routes())
         .merge(crate::lockdown::routes())
+        .merge(crate::pulse_lab::routes())
         .merge(crate::heartbeat::routes())
         .merge(crate::forks::routes())
         .merge(crate::launch_directories::routes())

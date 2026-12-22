@@ -118,6 +118,7 @@ pub mod pairs;
 pub mod past;
 pub mod peers;
 pub mod personas;
+pub mod pulse_lab;
 pub mod pictures;
 pub mod places;
 pub mod plans;

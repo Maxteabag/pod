@@ -33,6 +33,7 @@ pub mod ports;
 pub mod processes;
 pub mod profile;
 pub mod publications;
+pub mod pulse_lab;
 pub mod quick_summon;
 pub mod refresh;
 pub mod settings;

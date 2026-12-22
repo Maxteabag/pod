@@ -54,6 +54,7 @@ mod scroll_book;
 mod scroll_journal;
 mod settings_view;
 mod modules_view;
+mod pulse_lab_view;
 mod table_fit;
 mod triage;
 pub(crate) use clarp_presenter::unasked;

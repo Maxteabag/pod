@@ -449,6 +449,10 @@ PublicationsBridge load_older void -
 PublicationsBridge move_image void int
 PublicationsBridge open void string
 PublicationsBridge reload void -
+PulseLabBridge open_dashboard void string
+PulseLabBridge refresh void -
+PulseLabBridge refresh_tier void string
+PulseLabBridge toggle_tier void string
 QuickSummonBridge capture_screenshot void -
 QuickSummonBridge choose_target void int
 QuickSummonBridge dismiss void -
