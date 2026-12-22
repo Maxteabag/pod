@@ -85,7 +85,9 @@ pub fn validate_device_token(provider: &str, token: &str) -> Result<(), &'static
     match provider {
         "apns" | "" => {
             if trimmed.len() < 32 || trimmed.len() > 512 || !trimmed.len().is_multiple_of(2) {
-                return Err("apns token length must be an even hex string between 32 and 512 chars");
+                return Err(
+                    "apns token length must be an even hex string between 32 and 512 chars",
+                );
             }
             if !trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
                 return Err("apns token must be hexadecimal");

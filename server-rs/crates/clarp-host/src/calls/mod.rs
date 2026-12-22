@@ -50,23 +50,23 @@ pub(crate) const KEPT: &[crate::kept::Kind] = &[
     ),
 ];
 
+mod desk;
+#[cfg(test)]
+mod due_work_tests;
 pub mod generation;
 pub mod live;
 pub mod opening;
 pub mod opening_launch;
-pub(crate) mod tools;
-mod desk;
 mod port;
 mod routes;
+pub(crate) mod tools;
 mod transcript;
-#[cfg(test)]
-mod due_work_tests;
 
 pub use desk::resume;
 pub(crate) use live::{Voice, dial_at, dial_live};
 pub use port::{CallResult, CallsPort};
-pub use routes::{caller, routes, routes_for};
 use routes::{answered, ring_asked, text};
+pub use routes::{caller, routes, routes_for};
 
 /// What became of a request to ring, under the desk's lock.
 enum Placing {
@@ -208,4 +208,3 @@ fn roster(directory: &Directory) -> Vec<Contact> {
         })
         .collect()
 }
-
