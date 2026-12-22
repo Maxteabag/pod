@@ -235,6 +235,12 @@ fn rows_carry_their_view_and_the_anchor_its_session_rows() {
     let agent = clarp_core::protocol::Agent::from_json(&object(json!({"session": "s", "chat_view": "conversation", "conversation_fork": true})));
     assert_eq!(agent.chat_view, "conversation");
     assert!(agent.conversation_fork);
+    let casual_agent = clarp_core::protocol::Agent::from_json(&object(json!({"session": "c", "chat_view": "casual"})));
+    assert_eq!(casual_agent.chat_view, "casual");
+    let casual_row = row(json!({"id": "c-1", "role": "assistant", "view": "casual", "session_rows": 2}));
+    assert_eq!(casual_row.view, "casual");
+    assert!(chat_view::in_conversation(&casual_row));
+    assert!(chat_view::tagged(&[casual_row]));
 }
 
 /// #727: an opened turn's work is one box under its reply, as on iOS.

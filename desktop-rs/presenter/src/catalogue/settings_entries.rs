@@ -55,7 +55,7 @@ pub const CLEAN_CHAT: Entry = e(
     clarp_core::chat_view::TITLE,
     "chats",
     clarp_core::chat_view::SETTING_DETAIL,
-    &["clean chat", "conversation view", "session view", "chat view", "session", "conversation", "only replies", "hide work", "running box", "fork"],
+    &["clean chat", "conversation view", "casual view", "session view", "chat view", "session", "conversation", "casual", "only replies", "hide work", "running box", "fork"],
 );
 
 pub const AGENT_MESSAGES: Entry = e(

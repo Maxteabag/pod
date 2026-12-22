@@ -95,3 +95,81 @@ fn a_host_that_shows_helpers_conversations_has_its_cached_chats_read_afresh_once
         "the chat cached before is not kept as it was");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn casual_view_posts_casual_and_requests_log_with_view_casual() {
+    let host = Host::start("chat-view-casual");
+    host.control("/__control/chat-view", json!({"on": true, "casual": true}));
+    host.control(
+        "/__control/turns",
+        json!({
+            "session": "rachel",
+            "turns": [
+                {"id": "u-1", "role": "user", "text": "Status?", "revision": 1, "view": "conversation"},
+                {"id": "w-1", "role": "assistant", "text": "", "revision": 2, "view": "session"},
+                {"id": "f-1", "role": "assistant", "text": "Ready.", "revision": 3, "view": "conversation"}
+            ]
+        }),
+    );
+    let mut d = Driver::new(&host.base);
+    d.connect();
+    d.until("casual feature", |e| e.casual_view_offered("rachel"));
+    d.engine.select("rachel");
+    d.until("initial log", |e| e.conversation("rachel").is_some_and(|c| !c.rows().is_empty()));
+
+    // Pick Casual for the chat: posts chat_view: "casual" and reloads /log?view=casual.
+    d.engine.set_chat_view("rachel", "casual");
+    assert_eq!(d.engine.chat_view("rachel"), "casual");
+    assert!(d.engine.chat_view_conversation("rachel"));
+    d.until("casual write", |_| {
+        host.requests("POST", "/agent-chat-view")
+            .iter()
+            .any(|r| r["body"] == json!({"session": "rachel", "chat_view": "casual"}))
+    });
+    d.until("casual log request", |_| {
+        host.requests("GET", "/log")
+            .iter()
+            .any(|r| r["query"]["session"] == "rachel" && r["query"]["view"] == "casual")
+    });
+    d.until("casual rows loaded", |e| {
+        e.conversation("rachel").is_some_and(|c| {
+            !c.rows().is_empty() && c.rows().iter().all(|row| row.view == "casual")
+        })
+    });
+
+    // Switching back to Session reloads the full log without view=casual.
+    let before_logs = host.requests("GET", "/log").len();
+    d.engine.set_chat_view("rachel", "session");
+    d.until("session reload", |_| {
+        host.requests("GET", "/log")[before_logs..]
+            .iter()
+            .any(|r| r["query"]["session"] == "rachel" && r["query"].get("view").is_none())
+    });
+}
+
+#[test]
+fn casual_view_falls_back_to_conversation_on_older_host_without_casual_view() {
+    let host = Host::start("chat-view-casual-fallback");
+    host.control("/__control/chat-view", json!({"on": true, "casual": false}));
+    let mut d = Driver::new(&host.base);
+    d.connect();
+    d.until("chat_view feature", |e| e.chat_view_offered("rachel"));
+    assert!(!d.engine.casual_view_offered("rachel"));
+    d.engine.select("rachel");
+    d.until("initial log", |e| e.conversation("rachel").is_some_and(|c| !c.rows().is_empty()));
+
+    // Choosing Casual on an older Host falls back to conversation for both /agent-chat-view and /log.
+    d.engine.set_chat_view("rachel", "casual");
+    assert_eq!(d.engine.chat_view("rachel"), "conversation");
+    assert!(d.engine.chat_view_conversation("rachel"));
+    d.until("fallback write", |_| {
+        host.requests("POST", "/agent-chat-view")
+            .iter()
+            .any(|r| r["body"] == json!({"session": "rachel", "chat_view": "conversation"}))
+    });
+    d.until("fallback log request", |_| {
+        host.requests("GET", "/log")
+            .iter()
+            .any(|r| r["query"]["session"] == "rachel" && r["query"]["view"] == "conversation")
+    });
+}

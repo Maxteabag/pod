@@ -580,12 +580,18 @@ impl Engine {
                     peer.engine.settings.set(key, value.clone());
                 }
             }
-            for key in [clarp_core::modules::PRESET_KEY, clarp_core::modules::ENABLED_KEY] {
+            for key in [
+                clarp_core::modules::PRESET_KEY,
+                clarp_core::modules::ENABLED_KEY,
+                clarp_core::chat_view::DEFAULT_KEY,
+                clarp_core::chat_view::OWN_KEY,
+            ] {
                 if self.settings.get(key).is_none() && peer.engine.settings.get(key).is_some() {
                     peer.engine.settings.remove(key);
                 }
             }
             peer.engine.reload_preferences();
+            peer.engine.sync_open_chat_view_logs();
         }
     }
 

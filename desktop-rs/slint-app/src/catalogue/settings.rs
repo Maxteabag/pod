@@ -103,14 +103,15 @@ fn chats() -> Vec<Setting> {
         )
         .default(clarp_core::send_while_working::Mode::Steer.wire())
         .when(|app| app.engine.borrow().send_while_working_offered()),
-        // Default chat view for every chat (#702): explicit Session vs
-        // Conversation picker backed by `conversation/cleanChat`. A chat's own
-        // choice in its menu still wins. Listed while a Host offers the views.
+        // Default chat view for every chat (#702; Casual opt-in contract 295):
+        // Session vs Conversation (and Casual when any connected Host offers
+        // `casual_view`). A chat's own choice in its menu still wins.
         Setting::choice(
             entry::CLEAN_CHAT,
             "CHATS",
-            |_| {
-                vec![
+            |app| {
+                let engine = app.engine.borrow();
+                let mut choices = vec![
                     Choice::new(
                         clarp_core::chat_view::SESSION,
                         clarp_core::chat_view::label(clarp_core::chat_view::SESSION),
@@ -121,27 +122,28 @@ fn chats() -> Vec<Setting> {
                         clarp_core::chat_view::label(clarp_core::chat_view::CONVERSATION),
                     )
                     .about(clarp_core::chat_view::conversation_detail()),
-                ]
-            },
-            |app| {
-                if app.engine.borrow().clean_chat() {
-                    clarp_core::chat_view::CONVERSATION.to_owned()
-                } else {
-                    clarp_core::chat_view::SESSION.to_owned()
+                ];
+                if engine.casual_view_anywhere()
+                    || engine.default_chat_view() == clarp_core::chat_view::ChatView::Casual
+                {
+                    choices.push(
+                        Choice::new(
+                            clarp_core::chat_view::CASUAL,
+                            clarp_core::chat_view::label(clarp_core::chat_view::CASUAL),
+                        )
+                        .about(clarp_core::chat_view::casual_detail()),
+                    );
                 }
+                choices
             },
+            |app| app.engine.borrow().default_chat_view().as_str().to_owned(),
             |app, _, value| {
-                let on = value == clarp_core::chat_view::CONVERSATION;
-                app.engine.borrow_mut().set_clean_chat(on);
+                app.engine.borrow_mut().set_default_chat_view(value);
                 app.refresh(&[Change::Preferences]);
             },
         )
         .describe_from(|app| {
-            if app.engine.borrow().clean_chat() {
-                clarp_core::chat_view::conversation_detail()
-            } else {
-                clarp_core::chat_view::session_detail()
-            }
+            clarp_core::chat_view::detail(app.engine.borrow().default_chat_view().as_str())
         })
         .default(clarp_core::chat_view::SESSION)
         .when(|app| app.engine.borrow().chat_view_anywhere()),

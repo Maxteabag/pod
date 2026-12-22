@@ -38,8 +38,8 @@ pub(super) fn read(app: &App, w: &AppWindow) -> Value {
         "normal"
     };
     let session = e.selected_session();
-    let view = if session.is_empty() && e.clean_chat() {
-        "conversation"
+    let view = if session.is_empty() {
+        e.default_chat_view().as_str()
     } else {
         e.chat_view(session)
     };
@@ -189,7 +189,7 @@ pub(super) fn validate(app: &App, patch: &Value) -> Result<(), String> {
             | "chats.badges"
             | "desktop.sidebar_open"
             | "desktop.artifacts_panel_open" => v.is_boolean(),
-            "chats.view" => matches!(text, "conversation" | "session"),
+            "chats.view" => matches!(text, "conversation" | "casual" | "session"),
             "desktop.popups" => matches!(text, "never" | "always" | "follow_settings"),
             "desktop.window_layout" => matches!(text, "maximized" | "fullscreen" | "normal"),
             "shortcuts" => {
@@ -293,7 +293,7 @@ pub(super) fn apply(app: &Rc<App>, w: &AppWindow, patch: &Value) -> Result<(), S
                     "desktop.popups" => e.settings_mut().set(POPUPS, text),
                     "chats.badges" => e.set_host_badges_setting(on),
                     "chats.view" => {
-                        e.set_clean_chat(text == "conversation");
+                        e.set_default_chat_view(text);
                         if e.chat_view(&session) != text {
                             e.set_chat_view(&session, text)
                         }

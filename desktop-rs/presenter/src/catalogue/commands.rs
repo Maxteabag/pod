@@ -539,7 +539,7 @@ pub const ENTRIES: &[Entry] = &[
         "view",
         // i18n: Ctrl+K command palette, the line under the command “Conversation or Session view” saying what it does
         en::tr!("Shows the open chat the other way: Conversation (your messages, the replies, cards; the work behind Show work) or Session (everything as it ran). On a Host that offers it."),
-        &["conversation view", "session view", "chat view", "clean chat", "only replies"],
+        &["conversation view", "casual view", "session view", "chat view", "clean chat", "casual", "only replies"],
     ),
     e(
         "select-text",

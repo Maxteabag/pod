@@ -1,0 +1,8 @@
+#. chat menu and profile, name of the opt-in Casual chat view with concise replies and busy-turn handling (noun)
+msgctxt "chat view"
+msgid "Casual"
+msgstr "轻松"
+
+#. Settings > Chats > Chat view, 1-line description of Casual mode
+msgid "Casual keeps replies concise and lets a busy agent answer questions, steer, or pivot right away."
+msgstr "轻松视图保持回复简洁，并让忙碌的智能体立即回答问题、调整方向或切换任务。"

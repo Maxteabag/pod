@@ -556,6 +556,7 @@ pub(super) fn fill(app: &App, window: &AppWindow, session: &str) {
     sync_strings(&bridge.get_effort_ids(), &projected.effort_ids, |m| bridge.set_effort_ids(m));
     sync_strings(&bridge.get_models(), projected.model_labels, |m| bridge.set_models(m));
     sync_strings(&bridge.get_efforts(), projected.effort_labels, |m| bridge.set_efforts(m));
+    sync_strings(&bridge.get_chat_view_choices(), projected.chat_view_choices, |m| bridge.set_chat_view_choices(m));
     STATE.with(|s| {
         let mut state = s.borrow_mut();
         state.model_ids = projected.model_ids;

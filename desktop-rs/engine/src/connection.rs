@@ -133,6 +133,7 @@ impl Engine {
         self.rooms.clear();
         self.conversations.clear();
         self.conversation_lru.clear();
+        self.chat_view = crate::chat_view::ChatView::default();
         if !self.selected.is_empty() {
             self.selected.clear();
             self.changes.push(Change::Selection);

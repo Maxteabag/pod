@@ -341,3 +341,19 @@ fn hiding_coordination_keeps_user_startup_steps_but_never_infers_an_audience() {
         assert_eq!(line.meta, "1m 04s");
     }
 }
+
+#[test]
+fn casual_tagged_rows_activate_clean_chat_live_presentation() {
+    let rows = [
+        Message { id: "u-1".into(), role: "user".into(), trace_id: "t-1".into(), view: "casual".into(), ..Default::default() },
+        Message { id: "f-1".into(), role: "assistant".into(), trace_id: "t-1".into(), view: "casual".into(), ..Default::default() },
+    ];
+    let port = FakeLivePort {
+        active: true,
+        chat_view_conv: true,
+        agent: Some(Agent { busy: true, ..Agent::default() }),
+        ..FakeLivePort::default()
+    };
+    assert!(conversation_view(&port, "s", &rows));
+    assert!(running_box_shown(&FakeLivePort { rows: rows.to_vec(), ..port }, "s"));
+}

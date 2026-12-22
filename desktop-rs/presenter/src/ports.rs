@@ -48,6 +48,9 @@ pub trait ProfileDataPort {
     fn chat_coordination_choice(&self, session: &str) -> String;
     fn chat_activity_choice(&self, session: &str) -> Option<i32>;
     fn chat_view_offered(&self, session: &str) -> bool;
+    fn casual_view_offered(&self, _session: &str) -> bool {
+        false
+    }
     fn chat_view_menu_value(&self, session: &str) -> &'static str;
     fn chat_view_conversation(&self, session: &str) -> bool;
     fn profile_error(&self) -> &str;

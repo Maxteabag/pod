@@ -187,6 +187,7 @@ pub struct ProfileProjection {
     pub model_labels: Vec<String>,
     pub effort_ids: Vec<String>,
     pub effort_labels: Vec<String>,
+    pub chat_view_choices: Vec<String>,
     pub plan_items: Vec<PlanItemVm>,
     pub prompts: Vec<PromptItemVm>,
     pub heartbeat_history: Vec<String>,
@@ -445,6 +446,19 @@ pub fn project_profile(
             (ids, labels, index, efforts, effort_labels, effort_index)
         };
 
+    let own_view = port.chat_view_menu_value(session);
+    let casual_view_menu = port.casual_view_offered(session)
+        || own_view == clarp_core::chat_view::CASUAL;
+    let chat_view_menu = clarp_core::chat_view::menu_options(casual_view_menu);
+    let chat_view_choices: Vec<String> = chat_view_menu
+        .iter()
+        .map(|(v, _)| clarp_core::chat_view::menu_label(v))
+        .collect();
+    let chat_view_index = chat_view_menu
+        .iter()
+        .position(|(v, _)| *v == own_view)
+        .unwrap_or(0) as i32;
+
     let (tokens, window_size) = (
         details.get("context_tokens").and_then(Value::as_i64),
         count("context_window"),
@@ -525,10 +539,7 @@ pub fn project_profile(
         backend_moving: transit.moving,
         backend_failed: transit.failed,
         chat_view_shown: port.chat_view_offered(session),
-        chat_view_index: clarp_core::chat_view::MENU
-            .iter()
-            .position(|(v, _)| *v == port.chat_view_menu_value(session))
-            .unwrap_or(0) as i32,
+        chat_view_index,
         tool_activity_applies: !(port.chat_view_offered(session)
             && port.chat_view_conversation(session)),
         error: port.profile_error().to_owned(),
@@ -540,6 +551,7 @@ pub fn project_profile(
         model_labels,
         effort_ids,
         effort_labels,
+        chat_view_choices,
         plan_items,
         prompts,
         heartbeat_history,
