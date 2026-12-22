@@ -46,6 +46,7 @@ component BudgetEditor inherits OrgCard {
             placeholder-text: "0.00";
         }
         Chip {
+            accessible-id: "budget-soft";
             // i18n: Usage and budgets, select a warning-only spending limit
             label: @tr("Soft");
             active: !OrgConsole.hard;
@@ -64,6 +65,7 @@ component BudgetEditor inherits OrgCard {
         alignment: end;
         spacing: Space.normal;
         TextButton {
+            accessible-id: "budget-refresh";
             // i18n: Usage and budgets, reload the last 30 days and monthly limits
             text: @tr("Refresh");
             enabled: OrgConsole.editable;
@@ -104,6 +106,7 @@ component BudgetRow inherits VerticalLayout {
             tone: "danger";
         }
         TextButton {
+            accessible-id: "budget-edit:" + root.cap.index;
             // i18n: Usage and budgets, load this limit in the editor above
             text: @tr("Edit");
             enabled: OrgConsole.editable;
@@ -143,8 +146,13 @@ export component BudgetsTab inherits VerticalLayout {
             width: parent.width;
             spacing: Space.room;
             padding-right: Space.normal;
-            BudgetEditor {}
+            BudgetEditor {
+                accessible-id: "budget-editor";
+                accessible-role: groupbox;
+            }
             OrgCard {
+                accessible-id: "budget-limits";
+                accessible-role: groupbox;
                 // i18n: Usage and budgets, list of per-member and group spending caps
                 title: @tr("Current limits");
                 for issue in OrgCompliance.for-keys(["budgets.atomic", "budgets.members_without_hard_reservation"]): InlineWarning { entry: issue; }
@@ -161,6 +169,8 @@ export component BudgetsTab inherits VerticalLayout {
                 }
             }
             OrgCard {
+                accessible-id: "budget-usage";
+                accessible-role: groupbox;
                 // i18n: Usage and budgets, breakdown by service over the rolling 30-day window
                 title: @tr("Usage over 30 days");
                 subtitle: OrgConsole.total;

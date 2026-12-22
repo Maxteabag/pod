@@ -59,6 +59,21 @@ thread_local! {
     static EPOCH: Cell<u64> = const {Cell::new(0)};
 }
 
+#[cfg(feature = "e2e")]
+pub(crate) fn gallery_spending(
+    w: &AppWindow,
+    members: Vec<Member>,
+    budgets: Vec<Budget>,
+    usage: Vec<Usage>,
+) {
+    DATA.with_borrow_mut(|d| {
+        d.members = members;
+        d.budgets = budgets;
+        d.usage = usage;
+    });
+    rows::spending(w);
+}
+
 pub(super) fn epoch() -> u64 {
     EPOCH.get()
 }
