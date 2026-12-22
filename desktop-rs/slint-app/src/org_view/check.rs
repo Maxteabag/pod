@@ -23,6 +23,14 @@ pub(crate) fn gallery_activity_result(w: &AppWindow, ok: bool, checked: i64) {
     org.set_error_message(if ok { "" } else { label.as_str() }.into());
 }
 
+pub(crate) fn gallery_directory_item(user: clarp_core::org_client::OrgUserProfile) -> crate::OrgDirectoryUserItem {
+    super::governance::directory_item(user)
+}
+
+pub(crate) fn gallery_shared_skill(skill: clarp_presenter::org::OrgSkillVm) -> crate::OrgSkillItem {
+    super::governance::shared_skill(skill)
+}
+
 pub(crate) fn gallery_bundle(w: &AppWindow, bundle: &clarp_core::org_client::OrgSignedBundle) {
     super::apply_bundle_to_bridge(w, bundle);
 }

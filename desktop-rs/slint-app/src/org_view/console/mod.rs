@@ -5,6 +5,10 @@ mod compliance;
 mod inline;
 mod rows;
 
+pub(super) fn directory_role(role: &str) -> String {
+    rows::role(role)
+}
+
 use super::{STATE, set_error};
 use crate::{AppWindow, OrgBridge, OrgConsole};
 use clarp_core::{

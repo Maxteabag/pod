@@ -8,245 +8,453 @@ import { Badge, Chip } from "../kit/chips.slint";
 import { Field, Editor } from "../fields.slint";
 import { OrgBridge, OrgCard, FormLabel } from "models.slint";
 
-export component OrgPoliciesTab inherits VerticalLayout {
-    min-width: 0px;
-    ScrollView {
-    vertical-stretch: 1;
-    min-width: 0px;
-    VerticalLayout {
-        spacing: Space.gutter;
-        padding-right: Space.normal;
-        padding-bottom: Space.section;
+import { OrgConsole } from "console.slint";
 
-        // Caller Profile & Signed Policy Bundle side by side
-        HorizontalLayout {
-            spacing: Space.gutter;
-            OrgCard {
-                horizontal-stretch: 1;
-                min-width: 0px;
-                // i18n: Organization profile, heading for the signed-in member's identity and memberships
-                title: @tr("Your Profile & Groups");
+// i18n-screen: Organization policies
+component PolicyText inherits Text {
+    min-width: 0px;
+    wrap: word-wrap;
+    color: Palette.chrome-text;
+    font-size: ChromeText.detail;
+}
+
+component PolicyField inherits Field {
+    accessible-label: self.placeholder-text;
+    follow-caret: true;
+    height: Grid.u18;
+}
+
+component PolicyChoice inherits Chip {
+    chip-height: Grid.u14;
+    chip-radius: Look.r-chip;
+    label-size: ChromeText.detail;
+    pad-x: Space.room;
+}
+
+component Classification inherits HorizontalLayout {
+    in-out property <string> value;
+    spacing: Space.small;
+    PolicyChoice {
+        // i18n: Classification for data that can be made public.
+        label: @tr("org.policy" => "Public");
+        active: root.value == "public";
+        clicked => { root.value = "public"; }
+    }
+    PolicyChoice {
+        // i18n: Classification for organization-internal data.
+        label: @tr("org.policy" => "Internal");
+        active: root.value == "internal";
+        clicked => { root.value = "internal"; }
+    }
+    PolicyChoice {
+        // i18n: Classification for confidential data that must remain local.
+        label: @tr("org.policy" => "Confidential (local)");
+        active: root.value == "confidential_local";
+        clicked => { root.value = "confidential_local"; }
+    }
+}
+
+component PolicyHeading inherits PolicyText {
+    color: Palette.text;
+    font-size: ChromeText.copy;
+    font-weight: 600;
+    horizontal-stretch: 1;
+    vertical-alignment: center;
+}
+
+component GroupDraft inherits OrgCard {
+    min-width: 0px;
+    // i18n: Organization group administration, heading for the new group form.
+    title: @tr("Create Group");
+    PolicyField {
+        input-id: "group-slug";
+        text <=> OrgBridge.new-group-slug;
+        // i18n: Short identifier for the new group.
+        placeholder-text: @tr("Group slug");
+    }
+    PolicyField {
+        input-id: "group-name";
+        text <=> OrgBridge.new-group-name;
+        // i18n: Display name for the new group.
+        placeholder-text: @tr("Group name");
+    }
+    Classification { value <=> OrgBridge.new-group-classification; }
+    HorizontalLayout {
+        alignment: end;
+        TextButton {
+            accessible-id: "group-create";
+            // i18n: Button saving the new group.
+            text: @tr("Create Group");
+            primary: true;
+            enabled: OrgBridge.signed-in;
+            clicked => { OrgBridge.create-group(); }
+        }
+    }
+    Rectangle { vertical-stretch: 1; }
+}
+
+component MembershipDraft inherits OrgCard {
+    min-width: 0px;
+    // i18n: Organization group administration, heading for adding an existing member.
+    title: @tr("Add Group Member");
+    PolicyField {
+        input-id: "member-slug";
+        text <=> OrgBridge.member-group-slug;
+        // i18n: Short identifier of the group to join.
+        placeholder-text: @tr("Group slug");
+    }
+    PolicyField {
+        input-id: "member-user";
+        text <=> OrgBridge.member-user-id;
+        // i18n: Identifier of the member to add.
+        placeholder-text: @tr("User ID");
+    }
+    HorizontalLayout {
+        spacing: Space.normal;
+        alignment: space-between;
+        cross-axis-alignment: center;
+        PolicyChoice {
+            // i18n: Toggle whether the new member administers the group.
+            label: @tr("Group administrator");
+            active: OrgBridge.member-is-admin;
+            clicked => { OrgBridge.member-is-admin = !OrgBridge.member-is-admin; }
+        }
+        TextButton {
+            accessible-id: "group-add";
+            // i18n: Confirm adding the selected member.
+            text: @tr("Add Member");
+            primary: true;
+            enabled: OrgBridge.signed-in;
+            clicked => { OrgBridge.add-group-member(); }
+        }
+    }
+    if OrgBridge.directory-users.length > 0: VerticalLayout {
+        spacing: Space.tight;
+        FormLabel {
+            // i18n: Directory instruction above the list of members.
+            text: @tr("Select a member to fill in the user ID.");
+            wrap: word-wrap;
+        }
+        for u[idx] in OrgBridge.directory-users: Rectangle {
+            accessible-role: button;
+            accessible-label: identity.text;
+            accessible-id: "policy-directory:" + idx;
+            accessible-action-default => { OrgBridge.member-user-id = u.id; }
+            border-radius: Look.r-chip;
+            background: dir-t.has-hover ? Palette.hover : Palette.sunken;
+            VerticalLayout {
+                padding: Space.normal;
+                spacing: Space.tight;
                 HorizontalLayout {
-                    alignment: space-between;
-                    Text {
-                        // i18n: Organization profile, status shown when there is no current member
-                        text: OrgBridge.user-display-name != "" ? OrgBridge.user-display-name + " · " + OrgBridge.user-email : @tr("Not signed in");
+                    spacing: Space.normal;
+                    identity := PolicyText {
+                        text: u.display-name != "" ? u.display-name : u.id;
                         color: Palette.text;
-                        font-size: ChromeText.label;
-                        font-weight: 600;
-                        vertical-alignment: center;
+                        horizontal-stretch: 1;
                     }
-                    // i18n: Organization profile, button to reload the current member and groups
-                    TextButton { accessible-id: "profile-reload"; text: @tr("Refresh"); clicked => { OrgBridge.refresh-policies(); } }
+                    if u.role != "": PolicyText { text: u.role; color: Palette.muted; }
                 }
-                Text { text: "Role: " + OrgBridge.user-role + " · ID: " + OrgBridge.user-id; color: Palette.muted; font-size: ChromeText.detail; wrap: word-wrap; }
-                Text { text: "Groups: " + (OrgBridge.user-groups-label != "" ? OrgBridge.user-groups-label : "none"); color: Palette.chrome-text; font-size: ChromeText.detail; wrap: word-wrap; }
-                Text { text: "Group Admin: " + (OrgBridge.user-admin-groups-label != "" ? OrgBridge.user-admin-groups-label : "none"); color: Palette.chrome-text; font-size: ChromeText.detail; wrap: word-wrap; }
+                if u.email != "": PolicyText { text: u.email; }
             }
-
-            OrgCard {
-                horizontal-stretch: 1;
-                min-width: 0px;
-                // i18n: Organization profile, heading for policies that apply to the signed-in member
-                title: @tr("Active Policies");
-                HorizontalLayout {
-                    spacing: Space.normal;
-                    Badge { label: "v" + (OrgBridge.bundle-revision != "" ? OrgBridge.bundle-revision : "0"); tone: "accent"; }
-                    Badge { label: OrgBridge.bundle-classification != "" ? OrgBridge.bundle-classification : "internal"; tone: OrgBridge.bundle-classification == "confidential_local" ? "warn" : "good"; }
-                    if OrgBridge.bundle-local-stt != "": Badge { label: OrgBridge.bundle-local-stt; tone: "muted"; }
-                    // i18n: Organization profile, button to reload the effective policies
-                    TextButton { accessible-id: "bundle-reload"; text: @tr("Refresh"); primary: true; enabled: OrgBridge.signed-in; clicked => { OrgBridge.fetch-bundle(); } }
-                }
-                if OrgBridge.bundle-summary != "": Text {
-                    text: OrgBridge.bundle-summary;
-                    color: Palette.chrome-text;
-                    font-size: ChromeText.detail;
-                    wrap: word-wrap;
-                }
-            }
-        }
-
-        // Groups & Membership
-        HorizontalLayout {
-            spacing: Space.gutter;
-            OrgCard {
-                horizontal-stretch: 1;
-                min-width: 0px;
-                // i18n: Organization group administration, heading for the new group form
-                title: @tr("Create Group");
-                HorizontalLayout {
-                    spacing: Space.normal;
-                    Field { text <=> OrgBridge.new-group-slug; placeholder-text: "sales"; }
-                    Field { text <=> OrgBridge.new-group-name; placeholder-text: "Sales"; }
-                }
-                HorizontalLayout {
-                    spacing: Space.small;
-                    Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: "public"; active: OrgBridge.new-group-classification == "public"; clicked => { OrgBridge.new-group-classification = "public"; } }
-                    Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: "internal"; active: OrgBridge.new-group-classification == "internal"; clicked => { OrgBridge.new-group-classification = "internal"; } }
-                    Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: "confidential_local"; active: OrgBridge.new-group-classification == "confidential_local"; clicked => { OrgBridge.new-group-classification = "confidential_local"; } }
-                }
-                HorizontalLayout {
-                    alignment: end;
-                    // i18n: Organization group administration, button that saves a new group
-                    TextButton { accessible-id: "group-create"; text: @tr("Create Group"); primary: true; enabled: OrgBridge.signed-in; clicked => { OrgBridge.create-group(); } }
-                }
-            }
-
-            OrgCard {
-                horizontal-stretch: 1;
-                min-width: 0px;
-                // i18n: Organization group administration, heading for adding an existing member to a group
-                title: @tr("Add Group Member");
-                HorizontalLayout {
-                    spacing: Space.normal;
-                    // i18n: Organization group administration, hint for the group's short URL identifier
-                    Field { text <=> OrgBridge.member-group-slug; placeholder-text: @tr("Group slug"); }
-                    // i18n: Organization group administration, hint for the existing member's unique identifier
-                    Field { text <=> OrgBridge.member-user-id; placeholder-text: @tr("User ID"); }
-                }
-                HorizontalLayout {
-                    spacing: Space.normal;
-                    alignment: space-between;
-                    Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room;
-                        // i18n: Organization group administration, switch showing whether the member will administer this group
-                        label: OrgBridge.member-is-admin ? @tr("Group Admin: Yes") : @tr("Group Admin: No");
-                        active: OrgBridge.member-is-admin;
-                        clicked => { OrgBridge.member-is-admin = !OrgBridge.member-is-admin; }
-                    }
-                    // i18n: Organization group administration, button to confirm the new group membership
-                    TextButton { accessible-id: "group-add"; text: @tr("Add Member"); primary: true; enabled: OrgBridge.signed-in; clicked => { OrgBridge.add-group-member(); } }
-                }
-                if OrgBridge.directory-users.length > 0: VerticalLayout {
-                    spacing: Space.tight;
-                    // i18n: Organization group administration, label explaining that selecting an entry sets the member ID field
-                    FormLabel { text: @tr("Directory (click a member to fill User ID)"); }
-                    for u[idx] in OrgBridge.directory-users: Rectangle {
-                        accessible-role: groupbox;
-                        accessible-id: "policy-directory:" + idx;
-                        border-radius: Look.r-chip;
-                        background: dir-t.has-hover ? Palette.hover : Palette.sunken;
-                        dir-t := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => { OrgBridge.member-user-id = u.id; }
-                        }
-                        HorizontalLayout {
-                            padding: Space.small;
-                            spacing: Space.normal;
-                            Text { text: u.display-name + " (" + u.email + ")"; color: Palette.text; font-size: ChromeText.small; horizontal-stretch: 1; overflow: elide; }
-                            Badge { label: u.role; tone: "muted"; }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Policy Rules Editor (Org & Group)
-        OrgCard {
-            // i18n: Organization policy editor, heading for the rules applied to members
-            title: @tr("Policy Rules");
-            // i18n: Organization policy editor, description of the scope of tool, domain and data restrictions
-            subtitle: @tr("Set organization or group rules for blocked tools, blocked domains, and data handling.");
-            HorizontalLayout {
-                spacing: Space.normal;
-                // i18n: Organization policy editor, option to edit rules for the entire organization
-                Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: @tr("Org Policy"); active: OrgBridge.policy-target == "org"; clicked => { OrgBridge.policy-target = "org"; } }
-                // i18n: Organization policy editor, option to edit rules for one group
-                Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: @tr("Group Policy"); active: OrgBridge.policy-target == "group"; clicked => { OrgBridge.policy-target = "group"; } }
-                // i18n: Organization policy editor, field hint for the target group's short identifier
-                if OrgBridge.policy-target == "group": Field { text <=> OrgBridge.policy-group-slug; placeholder-text: @tr("Group slug"); }
-            }
-            HorizontalLayout {
-                spacing: Space.small;
-                Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: "public"; active: OrgBridge.policy-classification == "public"; clicked => { OrgBridge.policy-classification = "public"; } }
-                Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: "internal"; active: OrgBridge.policy-classification == "internal"; clicked => { OrgBridge.policy-classification = "internal"; } }
-                Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: "confidential_local"; active: OrgBridge.policy-classification == "confidential_local"; clicked => { OrgBridge.policy-classification = "confidential_local"; } }
-                Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room;
-                    label: OrgBridge.policy-target == "org" && !OrgBridge.policy-stt-known
-                        // i18n: Organization policy editor, choose whether to require local speech recognition when the stored value is unknown
-                        ? @tr("Choose local speech policy") : self.active ? @tr("Local STT: Required") : @tr("Local STT: Optional");
-                    active: OrgBridge.policy-target == "group" ? OrgBridge.group-policy-require-local-stt : OrgBridge.policy-require-local-stt;
-                    clicked => {
-                        if OrgBridge.policy-target == "group" {
-                            OrgBridge.group-policy-require-local-stt = !OrgBridge.group-policy-require-local-stt;
-                        } else {
-                            OrgBridge.policy-require-local-stt = !OrgBridge.policy-require-local-stt;
-                            OrgBridge.policy-stt-known = true;
-                            OrgBridge.policy-stt-edited = true;
-                        }
-                    }
-                }
-            }
-            for issue in OrgCompliance.for-keys([OrgBridge.policy-target == "org" ? "policies.data_classification" : "groups." + OrgBridge.policy-group-slug + ".data_classification", OrgBridge.policy-target == "org" ? "policies.require_local_stt" : ""]): InlineWarning { entry: issue; }
-            HorizontalLayout {
-                spacing: Space.normal;
-                // i18n: Organization policy editor, hint for a list of disallowed tools, keep the comma delimiter
-                Field { text <=> OrgBridge.policy-denied-tools; placeholder-text: @tr("Denied tools (comma-separated)"); }
-                // i18n: Organization policy editor, hint for a list of disallowed domain names, keep the comma delimiter
-                Field { text <=> OrgBridge.policy-denied-domains; placeholder-text: @tr("Denied domains (comma-separated)"); }
-            }
-            HorizontalLayout {
-                spacing: Space.normal;
-                Field { width: Grid.u85; horizontal-stretch: 0; text <=> OrgBridge.policy-rule-id; placeholder-text: "no-external-email"; }
-                // i18n: Organization policy editor, optional field for a rule that becomes mandatory once specified
-                Field { text <=> OrgBridge.policy-rule-text; placeholder-text: @tr("Mandatory rule text (optional)"); }
-                Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: "deny"; active: OrgBridge.policy-rule-enforcement == "deny"; clicked => { OrgBridge.policy-rule-enforcement = "deny"; } }
-                Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: "approval_required"; active: OrgBridge.policy-rule-enforcement == "approval_required"; clicked => { OrgBridge.policy-rule-enforcement = "approval_required"; } }
-                Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: "instruction"; active: OrgBridge.policy-rule-enforcement == "instruction"; clicked => { OrgBridge.policy-rule-enforcement = "instruction"; } }
-            }
-            HorizontalLayout {
-                alignment: end;
-                TextButton { accessible-id: "policy-save";
-                    // i18n: Organization policy editor, button applying rules at the selected scope
-                    text: @tr("Save Policy");
-                    primary: true;
-                    enabled: OrgBridge.signed-in && !OrgBridge.busy && !OrgCompliance.editor-saving
-                        && OrgCompliance.protected-tab != "policies"
-                        && (OrgBridge.policy-target == "group" || OrgBridge.policy-stt-known);
-                    clicked => { OrgBridge.save-policy(); }
-                }
-            }
-        }
-
-        // Shared Skills
-        OrgCard {
-            // i18n: Organization skills, heading for reusable instructions available to members
-            title: @tr("Shared Skills");
-            // i18n: Organization skills, help describing who can use a published skill
-            subtitle: @tr("Publish reusable skills for your organization or group.");
-            HorizontalLayout {
-                spacing: Space.normal;
-                Field { text <=> OrgBridge.skill-name; placeholder-text: "sales-rfp"; }
-                Field { width: Grid.u60; horizontal-stretch: 0; text <=> OrgBridge.skill-version; placeholder-text: "1.0.0"; }
-                Field { width: Grid.u90; horizontal-stretch: 0; text <=> OrgBridge.skill-scope; placeholder-text: "org | group:sales"; }
-            }
-            Editor {
-                text <=> OrgBridge.skill-content;
-                min-height: Grid.u35;
-                preferred-height: Grid.u40;
-                font-size: ChromeText.hint;
-                wrap: word-wrap;
-            }
-            HorizontalLayout {
-                alignment: end;
-                // i18n: Organization skills, button that shares a skill with the chosen audience
-                TextButton { accessible-id: "skill-publish"; text: @tr("Publish Skill"); primary: true; enabled: OrgBridge.signed-in; clicked => { OrgBridge.publish-skill(); } }
-            }
-            for sk[idx] in OrgBridge.skills: Rectangle {
-                accessible-role: groupbox;
-                accessible-id: "policy-shared:" + idx;
-                border-radius: Look.r-control;
-                background: Palette.sunken;
-                border-width: Grid.pixel;
-                border-color: Palette.rule;
-                HorizontalLayout {
-                    padding: Space.normal;
-                    spacing: Space.normal;
-                    Text { text: sk.name + " v" + sk.version; color: Palette.text; font-size: ChromeText.hint; font-weight: 600; horizontal-stretch: 1; }
-                    Badge { label: sk.scope; tone: "accent"; }
-                }
+            dir-t := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { OrgBridge.member-user-id = u.id; }
             }
         }
     }
+}
+
+export component OrgPoliciesTab inherits VerticalLayout {
+    min-width: 0px;
+    min-height: 0px;
+    property <bool> wide: root.width >= 70 * ChromeText.label;
+    ScrollView {
+        min-width: 0px;
+        min-height: 0px;
+        vertical-stretch: 1;
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width;
+        content-height: column.preferred-height;
+        column := VerticalLayout {
+            width: parent.width;
+            height: self.preferred-height;
+            spacing: Space.gutter;
+            padding-right: Space.normal;
+            padding-bottom: Space.section;
+
+            HorizontalLayout {
+                spacing: Space.gutter;
+                OrgCard {
+                    accessible-id: "profile-card";
+                    accessible-role: groupbox;
+                    min-width: 0px;
+                    preferred-width: 0px;
+                    horizontal-stretch: 1;
+                    HorizontalLayout {
+                        spacing: Space.normal;
+                        PolicyHeading {
+                            // i18n: Signed-in member identity and memberships.
+                            text: @tr("Your Profile & Groups");
+                        }
+                        TextButton {
+                            accessible-id: "profile-reload";
+                            // i18n: Reload the current profile and memberships.
+                            text: @tr("Refresh");
+                            clicked => { OrgBridge.refresh-policies(); }
+                        }
+                    }
+                    if !OrgBridge.signed-in: PolicyText {
+                        // i18n: Profile when the organization session is signed out.
+                        text: @tr("Not signed in");
+                    }
+                    if OrgBridge.signed-in: VerticalLayout {
+                        spacing: Space.tight;
+                        if OrgBridge.user-display-name != "": PolicyText {
+                            text: OrgBridge.user-display-name;
+                            color: Palette.text;
+                            font-size: ChromeText.label;
+                            font-weight: 600;
+                        }
+                        if OrgBridge.user-email != "" && OrgBridge.user-email != OrgBridge.user-display-name: PolicyText {
+                            text: OrgBridge.user-email;
+                        }
+                        if OrgConsole.role-label != "": PolicyText { text: OrgConsole.role-label; color: Palette.muted; }
+                        if OrgBridge.user-id != "": PolicyText {
+                            // i18n: Current member's identifier in the profile.
+                            text: @tr("User ID · {}", OrgBridge.user-id);
+                        }
+                        PolicyText {
+                            // i18n: Profile listing the groups the member belongs to.
+                            text: OrgBridge.user-groups-label != "" ? @tr("Groups · {}", OrgBridge.user-groups-label) : @tr("No groups");
+                        }
+                        if OrgBridge.user-admin-groups-label != "": PolicyText {
+                            // i18n: Groups the member administers.
+                            text: @tr("Manages · {}", OrgBridge.user-admin-groups-label);
+                        }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                }
+                OrgCard {
+                    accessible-id: "bundle-card";
+                    accessible-role: groupbox;
+                    min-width: 0px;
+                    preferred-width: 0px;
+                    horizontal-stretch: 1;
+                    HorizontalLayout {
+                        spacing: Space.normal;
+                        PolicyHeading {
+                            // i18n: Effective policies for the current member.
+                            text: @tr("Active Policies");
+                        }
+                        TextButton {
+                            accessible-id: "bundle-reload";
+                            // i18n: Reload the member's active policy bundle.
+                            text: @tr("Refresh");
+                            primary: true;
+                            enabled: OrgBridge.signed-in;
+                            clicked => { OrgBridge.fetch-bundle(); }
+                        }
+                    }
+                    if OrgBridge.bundle-revision == "": PolicyText {
+                        // i18n: Policy details are unavailable until a bundle has been loaded.
+                        text: @tr("No policy details loaded.");
+                    }
+                    if OrgBridge.bundle-revision != "": VerticalLayout {
+                        spacing: Space.tight;
+                        HorizontalLayout {
+                            spacing: Space.normal;
+                            cross-axis-alignment: center;
+                            Badge { label: "v" + OrgBridge.bundle-revision; tone: "accent"; horizontal-stretch: 0; }
+                            PolicyText {
+                                horizontal-stretch: 1;
+                                text: OrgBridge.bundle-classification == "public"
+                                    // i18n: Loaded policy data classification.
+                                    ? @tr("org.policy" => "Public")
+                                    // i18n: Loaded policy data classification.
+                                    : OrgBridge.bundle-classification == "internal" ? @tr("org.policy" => "Internal")
+                                    // i18n: Confidential data must remain on this device.
+                                    : OrgBridge.bundle-classification == "confidential_local" ? @tr("org.policy" => "Confidential (local)")
+                                    : OrgBridge.bundle-classification;
+                                color: OrgBridge.bundle-classification == "confidential_local" ? Palette.warning : Palette.text;
+                            }
+                        }
+                        PolicyText { text: OrgBridge.bundle-local-stt; }
+                        PolicyText { accessible-role: text; accessible-id: "policy-summary"; text: OrgBridge.bundle-summary; }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                }
+            }
+
+            if root.wide: HorizontalLayout {
+                spacing: Space.gutter;
+                GroupDraft { preferred-width: 0px; horizontal-stretch: 1; }
+                MembershipDraft { preferred-width: 0px; horizontal-stretch: 1; }
+            }
+            if !root.wide: GroupDraft { }
+            if !root.wide: MembershipDraft { }
+            // Policy Rules Editor (Org & Group)
+            OrgCard {
+                // i18n: Organization policy editor, heading for the rules applied to members
+                title: @tr("Policy Rules");
+                // i18n: Organization policy editor, description of the scope of tool, domain and data restrictions
+                subtitle: @tr("Set organization or group rules for blocked tools, blocked domains, and data handling.");
+                HorizontalLayout {
+                    spacing: Space.normal;
+                    // i18n: Organization policy editor, option to edit rules for the entire organization
+                    PolicyChoice { label: @tr("Org Policy"); active: OrgBridge.policy-target == "org"; clicked => { OrgBridge.policy-target = "org"; } }
+                    // i18n: Organization policy editor, option to edit rules for one group
+                    PolicyChoice { label: @tr("Group Policy"); active: OrgBridge.policy-target == "group"; clicked => { OrgBridge.policy-target = "group"; } }
+                }
+                if OrgBridge.policy-target == "group": PolicyField {
+                    input-id: "policy-target-group";
+                    text <=> OrgBridge.policy-group-slug;
+                    // i18n: Target group identifier for a group policy.
+                    placeholder-text: @tr("Group slug");
+                }
+                Classification { value <=> OrgBridge.policy-classification; }
+                HorizontalLayout {
+                    alignment: start;
+                    PolicyChoice {
+                        accessible-id: "policy-speech";
+                        label: OrgBridge.policy-target == "org" && !OrgBridge.policy-stt-known
+                            // i18n: Organization policy editor, choose whether to require local speech recognition when the stored value is unknown
+                            ? @tr("Choose local speech policy") : self.active ? @tr("Local speech recognition required") : @tr("Local speech recognition optional");
+                        active: OrgBridge.policy-target == "group" ? OrgBridge.group-policy-require-local-stt : OrgBridge.policy-require-local-stt;
+                        clicked => {
+                            if OrgBridge.policy-target == "group" {
+                                OrgBridge.group-policy-require-local-stt = !OrgBridge.group-policy-require-local-stt;
+                            } else {
+                                OrgBridge.policy-require-local-stt = !OrgBridge.policy-require-local-stt;
+                                OrgBridge.policy-stt-known = true;
+                                OrgBridge.policy-stt-edited = true;
+                            }
+                        }
+                    }
+                }
+                for issue in OrgCompliance.for-keys([OrgBridge.policy-target == "org" ? "policies.data_classification" : "groups." + OrgBridge.policy-group-slug + ".data_classification", OrgBridge.policy-target == "org" ? "policies.require_local_stt" : ""]): InlineWarning { entry: issue; }
+                PolicyField {
+                    text <=> OrgBridge.policy-denied-tools;
+                    // i18n: Comma-separated list of tools excluded by the policy.
+                    placeholder-text: @tr("Denied tools (comma-separated)");
+                }
+                PolicyField {
+                    text <=> OrgBridge.policy-denied-domains;
+                    // i18n: Comma-separated list of domains excluded by the policy.
+                    placeholder-text: @tr("Denied domains (comma-separated)");
+                }
+                PolicyField {
+                    input-id: "policy-rule-id";
+                    text <=> OrgBridge.policy-rule-id;
+                    // i18n: Optional rule identifier, paired with the rule text.
+                    placeholder-text: @tr("Rule ID (optional)");
+                }
+                PolicyField {
+                    input-id: "policy-rule-text";
+                    text <=> OrgBridge.policy-rule-text;
+                    // i18n: Text of the optional rule.
+                    placeholder-text: @tr("Mandatory rule text (optional)");
+                }
+                HorizontalLayout {
+                    spacing: Space.small;
+                    PolicyChoice {
+                        // i18n: Organization policy, how to enforce the rule.
+                        label: @tr("org.policy" => "Deny");
+                        active: OrgBridge.policy-rule-enforcement == "deny";
+                        clicked => { OrgBridge.policy-rule-enforcement = "deny"; }
+                    }
+                    PolicyChoice {
+                        // i18n: Organization policy, how to enforce the rule.
+                        label: @tr("org.policy" => "Require approval");
+                        active: OrgBridge.policy-rule-enforcement == "approval_required";
+                        clicked => { OrgBridge.policy-rule-enforcement = "approval_required"; }
+                    }
+                    PolicyChoice {
+                        // i18n: Organization policy, how to enforce the rule.
+                        label: @tr("org.policy" => "Instruction");
+                        active: OrgBridge.policy-rule-enforcement == "instruction";
+                        clicked => { OrgBridge.policy-rule-enforcement = "instruction"; }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    TextButton { accessible-id: "policy-save";
+                        // i18n: Organization policy editor, button applying rules at the selected scope
+                        text: @tr("Save Policy");
+                        primary: true;
+                        enabled: OrgBridge.signed-in && !OrgBridge.busy && !OrgCompliance.editor-saving
+                            && OrgCompliance.protected-tab != "policies"
+                            && (OrgBridge.policy-target == "group" || OrgBridge.policy-stt-known);
+                        clicked => { OrgBridge.save-policy(); }
+                    }
+                }
+            }
+
+            // Shared Skills
+            OrgCard {
+                // i18n: Organization skills, heading for reusable instructions available to members
+                title: @tr("Shared Skills");
+                // i18n: Organization skills, help describing who can use a published skill
+                subtitle: @tr("Publish reusable skills for your organization or group.");
+                HorizontalLayout {
+                    spacing: Space.normal;
+                    cross-axis-alignment: end;
+                    PolicyField {
+                        text <=> OrgBridge.skill-name;
+                        // i18n: Name to use for a shared skill.
+                        placeholder-text: @tr("Skill name");
+                    }
+                    VerticalLayout {
+                        spacing: Space.tight;
+                        width: Grid.u70;
+                        FormLabel {
+                            // i18n: Version of the shared skill.
+                            text: @tr("Version");
+                        }
+                        PolicyField {
+                            text <=> OrgBridge.skill-version;
+                            // i18n: Version of the shared skill.
+                            placeholder-text: @tr("Version");
+                        }
+                    }
+                }
+                FormLabel {
+                    // i18n: The skill scope field uses literal scope identifiers.
+                    text: @tr("Scope (org or group:slug)");
+                    wrap: word-wrap;
+                }
+                PolicyField {
+                    text <=> OrgBridge.skill-scope;
+                    // i18n: Scope identifier for the shared skill.
+                    placeholder-text: @tr("Scope");
+                }
+                Editor {
+                    text <=> OrgBridge.skill-content;
+                    min-height: Grid.u35;
+                    preferred-height: Grid.u40;
+                    font-size: ChromeText.hint;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    // i18n: Organization skills, button that shares a skill with the chosen audience
+                    TextButton { accessible-id: "skill-publish"; text: @tr("Publish Skill"); primary: true; enabled: OrgBridge.signed-in; clicked => { OrgBridge.publish-skill(); } }
+                }
+                for sk[idx] in OrgBridge.skills: Rectangle {
+                    accessible-role: groupbox;
+                    accessible-id: "policy-shared:" + idx;
+                    border-radius: Look.r-control;
+                    background: Palette.sunken;
+                    border-width: Grid.pixel;
+                    border-color: Palette.rule;
+                    VerticalLayout {
+                        padding: Space.normal;
+                        spacing: Space.tight;
+                        PolicyText { text: sk.title; color: Palette.text; font-weight: 600; }
+                        if sk.scope-label != "": PolicyText { text: sk.scope-label; color: Palette.muted; }
+                    }
+                }
+            }
+        }
     }
 }
 

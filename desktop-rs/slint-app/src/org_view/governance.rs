@@ -20,6 +20,28 @@ use super::{
     set_error, set_status, short_hash, split_csv,
 };
 
+pub(super) fn directory_item(user: clarp_core::org_client::OrgUserProfile) -> OrgDirectoryUserItem {
+    OrgDirectoryUserItem {
+        id: user.id.into(),
+        display_name: user.display_name.into(),
+        email: user.email.into(),
+        role: super::console::directory_role(&user.role).into(),
+        active: user.active,
+    }
+}
+
+pub(super) fn shared_skill(skill: clarp_presenter::org::OrgSkillVm) -> OrgSkillItem {
+    use clarp_presenter::org_governance::{skill_scope_label, skill_title};
+    OrgSkillItem {
+        title: skill_title(&skill.name, &skill.version).into(),
+        scope_label: skill_scope_label(&skill.scope).into(),
+        name: skill.name.into(),
+        version: skill.version.into(),
+        scope: skill.scope.into(),
+        sha_short: skill.sha_short.into(),
+    }
+}
+
 pub(super) fn run_refresh_policies(window: &AppWindow) {
     let Some((runtime, client, cfg)) = current_client(window) else {
         return;
@@ -50,13 +72,7 @@ pub(super) fn run_refresh_policies(window: &AppWindow) {
             if let Ok(users) = users_res {
                 let rows: Vec<OrgDirectoryUserItem> = users
                     .into_iter()
-                    .map(|u| OrgDirectoryUserItem {
-                        id: u.id.into(),
-                        display_name: u.display_name.into(),
-                        email: u.email.into(),
-                        role: u.role.into(),
-                        active: u.active,
-                    })
+                    .map(directory_item)
                     .collect();
                 model_sync::sync_model_rc(&bridge.get_directory_users(), rows, |m| {
                     bridge.set_directory_users(m)
@@ -65,12 +81,7 @@ pub(super) fn run_refresh_policies(window: &AppWindow) {
             if let Ok(skills) = skills_res {
                 let rows: Vec<OrgSkillItem> = clarp_presenter::org::project_skills(skills)
                     .into_iter()
-                    .map(|sk| OrgSkillItem {
-                        name: sk.name.into(),
-                        version: sk.version.into(),
-                        scope: sk.scope.into(),
-                        sha_short: sk.sha_short.into(),
-                    })
+                    .map(shared_skill)
                     .collect();
                 model_sync::sync_model_rc(&bridge.get_skills(), rows, |m| bridge.set_skills(m));
             }
@@ -241,7 +252,8 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         let name = b.get_new_group_name().to_string();
         let classification = b.get_new_group_classification().to_string();
         if slug.trim().is_empty() || name.trim().is_empty() {
-            set_error(&window, "Enter both group slug and group name.");
+            // i18n: New group form, missing name or slug.
+            set_error(&window, tr!("Enter a group slug and a group name."));
             return;
         }
         set_busy(&window, true);
@@ -254,10 +266,22 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                         let b = window.global::<OrgBridge>();
                         b.set_new_group_slug(SharedString::new());
                         b.set_new_group_name(SharedString::new());
-                        set_status(
-                            &window,
-                            format!("Created group {} ({}).", g.name, g.data_classification),
-                        );
+                        let classification = match g.data_classification.as_str() {
+                            // i18n: Public classification of the new group.
+                            "public" => tr!("org.policy" => "Public"),
+                            // i18n: Organization-internal classification of the new group.
+                            "internal" => tr!("org.policy" => "Internal"),
+                            // i18n: Confidential classification requiring local processing.
+                            "confidential_local" => tr!("org.policy" => "Confidential (local)"),
+                            other => other.to_owned(),
+                        };
+                        // i18n: Confirmation after creating a group.
+                        let message = tr!("Created group {}.", g.name);
+                        set_status(&window, if classification.is_empty() {
+                            message
+                        } else {
+                            format!("{message} {classification}")
+                        });
                         run_refresh_policies(&window);
                     }
                     Err(err) => set_error(&window, err),
@@ -276,7 +300,8 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         let user_id = b.get_member_user_id().to_string();
         let is_admin = b.get_member_is_admin();
         if slug.trim().is_empty() || user_id.trim().is_empty() {
-            set_error(&window, "Enter group slug and User ID.");
+            // i18n: Group membership form, missing group or member.
+            set_error(&window, tr!("Enter a group slug and a user ID."));
             return;
         }
         set_busy(&window, true);
@@ -286,7 +311,8 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                 let Some(window) = crate::window() else { return };
                 match res {
                     Ok(()) => {
-                        set_status(&window, format!("Added member to group {slug}."));
+                        // i18n: New group membership confirmation.
+                        set_status(&window, tr!("Added member to group {}.", slug));
                         run_refresh_policies(&window);
                     }
                     Err(err) => set_error(&window, err),
@@ -333,7 +359,8 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             });
         }
         if target == "group" && group_slug.trim().is_empty() {
-            set_error(&window, "Enter target group slug for group policy.");
+            // i18n: A group policy needs a group identifier.
+            set_error(&window, tr!("Enter the group slug for this policy."));
             return;
         }
         let generation = super::console::epoch();
@@ -369,7 +396,8 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                         if target == "org" {
                             window.global::<OrgBridge>().set_policy_stt_edited(false);
                         }
-                        set_status(&window, format!("Policy saved (revision {rev})."));
+                        // i18n: Confirmation with the saved revision number.
+                        set_status(&window, tr!("Policy saved (revision {}).", rev));
                         run_refresh_policies(&window);
                     }
                     Err(err) => set_error(&window, err),
@@ -389,7 +417,8 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         let scope = b.get_skill_scope().to_string();
         let content = b.get_skill_content().to_string();
         if name.trim().is_empty() || version.trim().is_empty() || content.trim().is_empty() {
-            set_error(&window, "Enter skill name, version, and content.");
+            // i18n: Skill form, missing required fields.
+            set_error(&window, tr!("Enter the skill name, version, and content."));
             return;
         }
         set_busy(&window, true);
@@ -402,10 +431,15 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                         let b = window.global::<OrgBridge>();
                         b.set_skill_name(SharedString::new());
                         b.set_skill_content(SharedString::new());
-                        set_status(
-                            &window,
-                            format!("Published verified skill {}@{} (sha {}).", sk.name, sk.version, short_hash(&sk.sha256)),
-                        );
+                        let title = clarp_presenter::org_governance::skill_title(&sk.name, &sk.version);
+                        let message = if sk.sha256.is_empty() {
+                            // i18n: Published skill name and version when no hash was returned.
+                            tr!("Published {}", title)
+                        } else {
+                            // i18n: Published skill name and version, followed by its short hash.
+                            tr!("Published {} ({})", title, short_hash(&sk.sha256))
+                        };
+                        set_status(&window, message);
                         run_refresh_policies(&window);
                     }
                     Err(err) => set_error(&window, err),
@@ -427,14 +461,16 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                 let Some(window) = crate::window() else { return };
                 match res {
                     Ok(OrgBundleFetch::NotModified { .. }) => {
-                        set_status(&window, "Signed policy bundle is up to date (unchanged).");
+                        // i18n: Reloading policies found no changes.
+                        set_status(&window, tr!("Policies are up to date."));
                     }
                     Ok(OrgBundleFetch::Updated(bundle)) => {
                         STATE.with(|s| s.borrow_mut().bundle_etag = bundle.etag.clone());
                         apply_bundle_to_bridge(&window, &bundle);
                         set_status(
                             &window,
-                            format!("Fetched signed policy bundle revision {}.", bundle.revision),
+                            // i18n: Confirmation after loading the current policy bundle.
+                            tr!("Loaded policy revision {}.", bundle.revision),
                         );
                     }
                     Err(err) => set_error(&window, err),

@@ -1,0 +1,214 @@
+#. Loaded policy data classification.
+msgctxt "org.policy"
+msgid "Public"
+msgstr "Public"
+
+#. Loaded policy data classification.
+msgctxt "org.policy"
+msgid "Internal"
+msgstr "Interne"
+
+#. Confidential data must remain on this device.
+msgctxt "org.policy"
+msgid "Confidential (local)"
+msgstr "Confidentiel (local)"
+
+#. Button saving the new group.
+msgid "Create Group"
+msgstr "Créer un groupe"
+
+#. Display name for the new group.
+msgid "Group name"
+msgstr "Nom du groupe"
+
+#. Organization group administration, heading for adding an existing member.
+msgid "Add Group Member"
+msgstr "Ajouter un membre au groupe"
+
+#. Identifier of the member to add.
+msgid "User ID"
+msgstr "ID utilisateur"
+
+#. Toggle whether the new member administers the group.
+msgid "Group administrator"
+msgstr "Administrateur du groupe"
+
+#. Confirm adding the selected member.
+msgid "Add Member"
+msgstr "Ajouter un membre"
+
+#. Directory instruction above the list of members.
+msgid "Select a member to fill in the user ID."
+msgstr "Sélectionnez un membre pour renseigner son identifiant"
+
+#. Signed-in member identity and memberships.
+msgid "Your Profile & Groups"
+msgstr "Profil et groupes"
+
+#. Current member's identifier in the profile.
+msgid "User ID · {}"
+msgstr "ID utilisateur · {}"
+
+#. Profile listing the groups the member belongs to.
+msgid "Groups · {}"
+msgstr "Groupes · {}"
+
+#. Groups the member administers.
+msgid "Manages · {}"
+msgstr "Gère · {}"
+
+#. Effective policies for the current member.
+msgid "Active Policies"
+msgstr "Règles en vigueur"
+
+#. Policy details are unavailable until a bundle has been loaded.
+msgid "No policy details loaded."
+msgstr "Aucune politique chargée."
+
+#. Organization policy editor, heading for the rules applied to members
+msgid "Policy Rules"
+msgstr "Règles de la politique"
+
+#. Organization policy editor, description of the scope of tool, domain and data restrictions
+msgid "Set organization or group rules for blocked tools, blocked domains, and data handling."
+msgstr "Définissez les outils et domaines bloqués et les règles de traitement des données pour l’organisation ou le groupe."
+
+#. Organization policy editor, option to edit rules for the entire organization
+msgid "Org Policy"
+msgstr "Organisation"
+
+#. Organization policy editor, option to edit rules for one group
+msgid "Group Policy"
+msgstr "Groupe"
+
+#. Active policy requires speech recognition on this device.
+msgid "Local speech recognition required"
+msgstr "Reconnaissance vocale locale obligatoire"
+
+#. Active policy permits speech recognition elsewhere.
+msgid "Local speech recognition optional"
+msgstr "Reconnaissance vocale locale facultative"
+
+#. Comma-separated list of tools excluded by the policy.
+msgid "Denied tools (comma-separated)"
+msgstr "Outils bloqués (séparés par des virgules)"
+
+#. Comma-separated list of domains excluded by the policy.
+msgid "Denied domains (comma-separated)"
+msgstr "Domaines bloqués (séparés par des virgules)"
+
+#. Optional rule identifier, paired with the rule text.
+msgid "Rule ID (optional)"
+msgstr "ID de la règle (facultatif)"
+
+#. Text of the optional rule.
+msgid "Mandatory rule text (optional)"
+msgstr "Texte de la règle obligatoire (facultatif)"
+
+#. Organization policy, how to enforce the rule.
+msgctxt "org.policy"
+msgid "Deny"
+msgstr "Refuser"
+
+#. Organization policy, how to enforce the rule.
+msgctxt "org.policy"
+msgid "Require approval"
+msgstr "Exiger une approbation"
+
+#. Organization policy, how to enforce the rule.
+msgctxt "org.policy"
+msgid "Instruction"
+msgstr "Instruction"
+
+#. Organization policy editor, button applying rules at the selected scope
+msgid "Save Policy"
+msgstr "Enregistrer la politique"
+
+#. Organization skills, heading for reusable instructions available to members
+msgid "Shared Skills"
+msgstr "Compétences partagées"
+
+#. Organization skills, help describing who can use a published skill
+msgid "Publish reusable skills for your organization or group."
+msgstr "Publiez des compétences réutilisables pour votre organisation ou votre groupe."
+
+#. Name to use for a shared skill.
+msgid "Skill name"
+msgstr "Nom de la compétence"
+
+#. The skill scope field uses literal scope identifiers.
+msgid "Scope (org or group:slug)"
+msgstr "Portée (org ou group:slug)"
+
+#. Scope identifier for the shared skill.
+msgid "Scope"
+msgstr "Portée"
+
+#. Organization skills, button that shares a skill with the chosen audience
+msgid "Publish Skill"
+msgstr "Publier la compétence"
+
+#. New group form, missing name or slug.
+msgid "Enter a group slug and a group name."
+msgstr "Saisissez l’identifiant et le nom du groupe."
+
+#. Confirmation after creating a group.
+msgid "Created group {}."
+msgstr "Groupe {} créé."
+
+#. Group membership form, missing group or member.
+msgid "Enter a group slug and a user ID."
+msgstr "Saisissez l’identifiant du groupe et un ID utilisateur."
+
+#. New group membership confirmation.
+msgid "Added member to group {}."
+msgstr "Membre ajouté au groupe {}."
+
+#. A group policy needs a group identifier.
+msgid "Enter the group slug for this policy."
+msgstr "Saisissez l’identifiant du groupe visé par cette politique."
+
+#. Confirmation with the saved revision number.
+msgid "Policy saved (revision {})."
+msgstr "Politique enregistrée (révision {})."
+
+#. Skill form, missing required fields.
+msgid "Enter the skill name, version, and content."
+msgstr "Saisissez le nom, la version et le contenu de la compétence."
+
+#. Published skill name and version, followed by its short hash.
+msgid "Published {} ({})"
+msgstr "Publication de {} ({})"
+
+#. Reloading policies found no changes.
+msgid "Policies are up to date."
+msgstr "Les politiques sont à jour."
+
+#. Confirmation after loading the current policy bundle.
+msgid "Loaded policy revision {}."
+msgstr "Révision {} de la politique chargée."
+
+#. Policy summary, empty list of blocked tools or domains.
+msgctxt "org.policy"
+msgid "None"
+msgstr "Aucun"
+
+#. Active policy counts, organization rules followed by group rules.
+msgid "Organization rules · {0}   Group rules · {1}"
+msgstr "Règles de l’organisation · {0}   Règles de groupe · {1}"
+
+#. Active policy counts, shared skills followed by MCP servers.
+msgid "Skills · {0}   MCP servers · {1}"
+msgstr "Compétences · {0}   Serveurs MCP · {1}"
+
+#. Active policy summary, tools denied by the organization.
+msgid "Denied tools: {}"
+msgstr "Outils bloqués · {}"
+
+#. Active policy summary, domain names denied by the organization.
+msgid "Denied domains: {}"
+msgstr "Domaines bloqués · {}"
+
+#. Published skill name and version when no hash was returned.
+msgid "Published {}"
+msgstr "Publication de {}"

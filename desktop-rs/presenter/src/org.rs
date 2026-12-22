@@ -110,30 +110,34 @@ pub fn format_ts_ms(ts_ms: i64) -> String {
 }
 
 pub fn project_bundle(bundle: &OrgSignedBundle) -> OrgBundleVm {
-    let summary = format!(
-        "Org rules: {} · Group rules: {} · Denied tools: {} · Denied domains: {} · Skills: {} · MCP servers: {}",
-        bundle.org_rules.len(),
-        bundle.group_rules.len(),
-        if bundle.denied_tools.is_empty() {
-            "none".to_owned()
+    use clarp_core::tr;
+    let list = |items: &[String]| {
+        if items.is_empty() {
+            // i18n: Policy summary, empty list of blocked tools or domains.
+            tr!("org.policy" => "None")
         } else {
-            bundle.denied_tools.join(", ")
-        },
-        if bundle.denied_domains.is_empty() {
-            "none".to_owned()
-        } else {
-            bundle.denied_domains.join(", ")
-        },
-        bundle.skills.len(),
-        bundle.mcp_servers.len(),
-    );
+            items.join(", ")
+        }
+    };
+    let summary = [
+        // i18n: Active policy counts, organization rules followed by group rules.
+        tr!("Organization rules · {0}   Group rules · {1}", bundle.org_rules.len(), bundle.group_rules.len()),
+        // i18n: Active policy counts, shared skills followed by MCP servers.
+        tr!("Skills · {0}   MCP servers · {1}", bundle.skills.len(), bundle.mcp_servers.len()),
+        // i18n: Active policy summary, tools denied by the organization.
+        tr!("Denied tools: {}", list(&bundle.denied_tools)),
+        // i18n: Active policy summary, domain names denied by the organization.
+        tr!("Denied domains: {}", list(&bundle.denied_domains)),
+    ].join("\n");
     OrgBundleVm {
         revision: bundle.revision.to_string(),
         classification: bundle.effective_classification.clone(),
         local_stt_label: if bundle.require_local_stt {
-            "Local STT required".to_owned()
+            // i18n: Active policy requires speech recognition on this device.
+            tr!("Local speech recognition required")
         } else {
-            "Local STT optional".to_owned()
+            // i18n: Active policy permits speech recognition elsewhere.
+            tr!("Local speech recognition optional")
         },
         signature: bundle.signature.clone(),
         etag: bundle.etag.clone().unwrap_or_default(),
@@ -236,6 +240,25 @@ pub fn activity_outcome(raw: &str) -> (String, &'static str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn policy_summary_preserves_zero_and_full_resource_names() {
+        let bundle = OrgSignedBundle {
+            effective_classification: "confidential_local".into(),
+            denied_tools: vec!["publish-announcement".into(), "share-document".into()],
+            denied_domains: vec!["preview.invalid".into()],
+            ..Default::default()
+        };
+        let view = project_bundle(&bundle);
+        assert_eq!(view.revision, "0");
+        assert_eq!(view.classification, bundle.effective_classification);
+        assert_eq!(view.summary.lines().count(), 4);
+        for item in bundle.denied_tools.iter().chain(&bundle.denied_domains) {
+            assert!(view.summary.contains(item));
+        }
+        let required = project_bundle(&OrgSignedBundle { require_local_stt: true, ..bundle });
+        assert_ne!(view.local_stt_label, required.local_stt_label);
+    }
 
     #[test]
     fn activity_preserves_full_sequence_and_newest_first_order() {
