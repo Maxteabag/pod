@@ -47,8 +47,8 @@ mod session;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use session::{Voice, dial_at, dial_live};
 use session::socket;
+pub(crate) use session::{Voice, dial_at, dial_live};
 /// Where the voice of a live call is reached.
 const VOICE_URL: &str = "wss://api.openai.com/v1/live/sessions";
 /// How long the voice has to take the connection.
@@ -172,8 +172,10 @@ pub(super) fn androids(directory: &Directory) -> Vec<Android> {
         .push
         .active()
         .filter_map(|row| {
-            let modes =
-                clarp_calls::policy::parse_android_modes(&row.provider, &row.supported_conversation_modes)?;
+            let modes = clarp_calls::policy::parse_android_modes(
+                &row.provider,
+                &row.supported_conversation_modes,
+            )?;
             Some(Android {
                 owner: row.principal.clone(),
                 modes,
@@ -386,7 +388,6 @@ struct PhoneAudioAppend<'a> {
 fn valid_phone_audio(event: &Value) -> bool {
     clarp_calls::audio::valid_phone_audio(event, rules::SOUND_SIGNS)
 }
-
 
 // ---- what an app asks ------------------------------------------------------------------
 
@@ -611,7 +612,6 @@ fn unbound_alerts(directory: &Directory) -> usize {
     rows.filter(|row| row.principal.is_empty()).count()
 }
 
-
 pub(super) fn routes(router: Router<App>) -> Router<App> {
     router
         .route("/calls/live", post(user_call))
@@ -620,4 +620,3 @@ pub(super) fn routes(router: Router<App>) -> Router<App> {
         .route("/calls/ring/live/fallback", post(fallback))
         .route("/calls/ring/device", get(receiving).post(receive))
 }
-

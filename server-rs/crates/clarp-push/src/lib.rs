@@ -16,8 +16,7 @@ pub use framing::{
 };
 pub use policy::{
     BADGE_COALESCE_MS, BADGE_MAX_PER_HOUR, BADGE_SPACING_MS, BADGE_WINDOW_MS, BadgeWakePolicy,
-    DeliveryClass, Reads, RingAlerts, classify_apns_status, decision_still_waits,
-    retry_backoff_ms,
+    DeliveryClass, Reads, RingAlerts, classify_apns_status, decision_still_waits, retry_backoff_ms,
 };
 pub use types::{
     BADGE_SYNC_COLLAPSE_ID, ChatCursor, Counted, FAILED_CATEGORY, FrameMeta, Order, PushPriority,

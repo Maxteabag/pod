@@ -514,7 +514,7 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
             decision_age_secs,
         };
         let agent_backend = about.map(|r| r.backend.as_str());
-        let agent_model = about.and_then(|r| r.model.as_deref());
+        let agent_model = about.map(|r| r.model.as_str()).filter(|m| !m.is_empty());
         let verdict =
             attention_arbiter::evaluate(works, &directory, &candidate, agent_backend, agent_model);
         if !verdict.decision.pushes() {
