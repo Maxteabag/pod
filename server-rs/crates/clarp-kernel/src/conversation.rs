@@ -88,6 +88,10 @@ pub struct Message {
     /// told to the agent's tool beside its prompt, never written into `text`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intention: Option<String>,
+    /// Lockdown Security Gate instruction injected on user turns sent to whitelisted
+    /// agents while Lockdown Mode is active; never written into `text`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lockdown_gate: Option<String>,
 }
 
 /// The key the log keeps a waiting message's send time under in its row ([`Message::sent_at_ms`]).

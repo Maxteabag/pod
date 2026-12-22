@@ -589,15 +589,18 @@ pub(super) async fn agent_diff_comments(
     Path(session): Path<String>,
     Json(request): Json<crate::review_diff::DiffCommentsRequest>,
 ) -> Result<Json<Value>, ApiError> {
-    if !principal.is_agent_request(&headers)
-        && let Some(summary) = app.lockdown.active_status(app.clock.now_ms())
-    {
-        return Err(crate::lockdown::locked_api_error(&summary));
-    }
     let by = crate::controls::MutationCaller::from_request(&app, &principal, &headers).await?;
     let member = app
         .member(session.trim())
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "agent not found"))?;
+    let now_ms = app.clock.now_ms();
+    if !principal.is_agent_request(&headers)
+        && let Some(summary) = app
+            .lockdown
+            .blocked_for_session(now_ms, &member.record.session)
+    {
+        return Err(crate::lockdown::locked_api_error(&summary));
+    }
     by.require_readable(&member.record)?;
     let valid_count = request
         .comments
@@ -613,6 +616,12 @@ pub(super) async fn agent_diff_comments(
     let text =
         crate::review_diff::format_comments_message(request.summary.as_deref(), &request.comments);
     let message_id = format!("u-{}", ids::uuid());
+    let lockdown_gate = (!principal.is_agent_request(&headers))
+        .then(|| {
+            app.lockdown
+                .security_gate_for_session(now_ms, &member.record.session)
+        })
+        .flatten();
     let message = Message {
         id: message_id.clone(),
         text,
@@ -620,6 +629,7 @@ pub(super) async fn agent_diff_comments(
         trace_id: Some(ids::hex(8)),
         sender: None,
         client: None,
+        lockdown_gate,
         ..Message::default()
     };
     let sent = member.agent.send(message, Admission::Queue).await?;

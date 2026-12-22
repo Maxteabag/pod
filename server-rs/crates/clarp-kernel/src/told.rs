@@ -493,6 +493,9 @@ pub struct Turn {
     /// turn of a backend session, after reset/compaction/fork/adopt, or when the agent's
     /// persona or session name changed since the last primed turn.
     pub include_whose: bool,
+    /// Lockdown Security Gate instruction injected when a whitelisted agent handles a
+    /// user turn during active Lockdown Mode.
+    pub lockdown_gate: Option<String>,
 }
 
 impl Default for Turn {
@@ -505,6 +508,7 @@ impl Default for Turn {
             intention: None,
             include_guidance: true,
             include_whose: true,
+            lockdown_gate: None,
         }
     }
 }
@@ -542,7 +546,11 @@ impl Turn {
                 ),
             );
         }
-        in_call(instruction, self.call.as_deref())
+        let mut instruction = in_call(instruction, self.call.as_deref());
+        if let Some(gate) = self.lockdown_gate.as_deref().filter(|g| !g.is_empty()) {
+            append_section(&mut instruction, gate);
+        }
+        instruction
     }
 }
 

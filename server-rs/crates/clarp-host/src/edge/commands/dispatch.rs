@@ -274,6 +274,36 @@ pub(in crate::edge) async fn send_as_with(
         }
         (false, _) => Origin::User,
     };
+    let now_ms = app.clock.now_ms();
+    // Defense-in-depth Lockdown Mode v2 enforcement:
+    // 1. User sends to any non-whitelisted session (including hands-free routed targets) are rejected.
+    // 2. Whitelisted agents cannot relay/message non-whitelisted agents during active Lockdown.
+    //    Non-whitelisted autonomous background agents are unaffected.
+    let mut lockdown_gate = None;
+    if origin == Origin::User && !own {
+        if let Some(summary) = app
+            .lockdown
+            .blocked_for_session(now_ms, &member.record.session)
+        {
+            return Err(crate::lockdown::locked_api_error(&summary));
+        }
+        lockdown_gate = app
+            .lockdown
+            .security_gate_for_session(now_ms, &member.record.session);
+    } else if !own {
+        let caller_session_name = caller_session
+            .as_deref()
+            .or_else(|| sender.as_ref().map(|s| s.session.as_str()));
+        if let Some(from_sess) = caller_session_name
+            && let Some(summary) = app.lockdown.blocked_cross_agent_bypass(
+                now_ms,
+                from_sess,
+                Some(member.record.session.as_str()),
+            )
+        {
+            return Err(crate::lockdown::bypass_blocked_api_error(&summary));
+        }
+    }
     // A person's words in a call are speech, answered aloud unless the app says otherwise:
     // its greeting, and what it sends with the call's id.
     let in_a_call = binding.is_some()
@@ -372,6 +402,7 @@ pub(in crate::edge) async fn send_as_with(
         call: Some(call_header).filter(|header| !header.is_empty()),
         voice_call,
         intention: None,
+        lockdown_gate,
     };
     let guard = if binding.is_some() {
         Some(app.mouth.binding_admission.write().await)

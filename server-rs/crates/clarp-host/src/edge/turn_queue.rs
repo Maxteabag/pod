@@ -238,11 +238,6 @@ async fn send_by_hand(
     Path(id): Path<String>,
     body: axum::body::Bytes,
 ) -> Result<Response, ApiError> {
-    if !principal.is_agent_request(&headers)
-        && let Some(summary) = app.lockdown.active_status(app.clock.now_ms())
-    {
-        return Err(crate::lockdown::locked_api_error(&summary));
-    }
     // The body may be empty: then the message keeps how it was to be answered. One that says
     // something says it in JSON.
     let said: Value = if body.iter().all(u8::is_ascii_whitespace) {
@@ -256,6 +251,13 @@ async fn send_by_hand(
     let Some((member, waiting)) = waiting_named(&app, &id, &by).await? else {
         return Err(not_waiting());
     };
+    if !principal.is_agent_request(&headers)
+        && let Some(summary) = app
+            .lockdown
+            .blocked_for_session(app.clock.now_ms(), &member.record.session)
+    {
+        return Err(crate::lockdown::locked_api_error(&summary));
+    }
     // Not aloud where nothing on this Host could speak the agent (issue 802).
     let speak = match speak {
         Some(true) => Some(app.mouth.can_speak(&member.record).await),
@@ -314,15 +316,17 @@ async fn steer_waiting(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
-    if !principal.is_agent_request(&headers)
-        && let Some(summary) = app.lockdown.active_status(app.clock.now_ms())
-    {
-        return Err(crate::lockdown::locked_api_error(&summary));
-    }
     let by = crate::controls::MutationCaller::from_request(&app, &principal, &headers).await?;
     let Some((member, waiting)) = waiting_named(&app, &id, &by).await? else {
         return Err(not_waiting_coded());
     };
+    if !principal.is_agent_request(&headers)
+        && let Some(summary) = app
+            .lockdown
+            .blocked_for_session(app.clock.now_ms(), &member.record.session)
+    {
+        return Err(crate::lockdown::locked_api_error(&summary));
+    }
     match member.agent.steer(waiting.turn).await? {
         Steered::Done => {
             let answer = json!({
@@ -359,15 +363,17 @@ async fn take_over(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
-    if !principal.is_agent_request(&headers)
-        && let Some(summary) = app.lockdown.active_status(app.clock.now_ms())
-    {
-        return Err(crate::lockdown::locked_api_error(&summary));
-    }
     let by = crate::controls::MutationCaller::from_request(&app, &principal, &headers).await?;
     let Some((member, waiting)) = waiting_named(&app, &id, &by).await? else {
         return Err(not_waiting_coded());
     };
+    if !principal.is_agent_request(&headers)
+        && let Some(summary) = app
+            .lockdown
+            .blocked_for_session(app.clock.now_ms(), &member.record.session)
+    {
+        return Err(crate::lockdown::locked_api_error(&summary));
+    }
     match member.agent.take_over(waiting.turn, by.actor).await? {
         TakenOver::Done => {
             let answer = json!({

@@ -103,24 +103,31 @@ pub(crate) async fn send(
         Err(why) => return why.into_response(),
     };
     let user_send = is_user_send(&request, &made);
-    if user_send && let Some(summary) = app.lockdown.active_status(app.clock.now_ms()) {
-        return crate::lockdown::locked_response(&summary);
+    let mut agent_id = String::new();
+    let asked_session = {
+        let asked = python::strip(&request.session);
+        if asked.is_empty() {
+            addressed::DEFAULT_SESSION
+        } else {
+            asked
+        }
+    };
+    if user_send {
+        let now_ms = app.clock.now_ms();
+        let resolved_session = app
+            .member(asked_session)
+            .map(|member| {
+                agent_id.clone_from(&member.record.agent_id);
+                member.record.session.clone()
+            })
+            .unwrap_or_else(|| asked_session.to_string());
+        if let Some(summary) = app.lockdown.blocked_for_session(now_ms, &resolved_session) {
+            return crate::lockdown::locked_response(&summary);
+        }
     }
     made.text_chat = user_send
         && !principal.is_agent_request(&headers)
         && crate::text_turn_ack::is_text(&request);
-    let mut agent_id = String::new();
-    if user_send {
-        let asked = python::strip(&request.session);
-        let asked = if asked.is_empty() {
-            addressed::DEFAULT_SESSION
-        } else {
-            asked
-        };
-        if let Some(member) = app.member(asked) {
-            agent_id.clone_from(&member.record.agent_id);
-        }
-    }
     let response = sent_from(
         &app,
         &principal,

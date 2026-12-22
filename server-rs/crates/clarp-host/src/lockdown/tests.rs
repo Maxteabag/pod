@@ -17,7 +17,9 @@ fn lock_persists_across_reopen_and_cannot_be_shortened() {
     let desk = Desk::open(path.clone()).unwrap();
     assert!(!desk.is_active(now));
 
-    let started = desk.start(now, until, Some("Deep work".into())).unwrap();
+    let started = desk
+        .start(now, until, Some("Deep work".into()), None, None)
+        .unwrap();
     assert!(started.active);
     assert_eq!(started.until_ms, Some(until));
     assert_eq!(started.remaining_seconds, 3600);
@@ -35,12 +37,14 @@ fn lock_persists_across_reopen_and_cannot_be_shortened() {
 
     // Cannot shorten via start()
     let err = reopened
-        .start(now + 10_000, until - 1_000, None)
+        .start(now + 10_000, until - 1_000, None, None, None)
         .unwrap_err();
     assert_eq!(err, StoreError::CannotShorten { until_ms: until });
 
     // Cannot keep same timestamp via start() or extend()
-    let err = reopened.start(now + 10_000, until, None).unwrap_err();
+    let err = reopened
+        .start(now + 10_000, until, None, None, None)
+        .unwrap_err();
     assert_eq!(err, StoreError::CannotShorten { until_ms: until });
     let err = reopened.extend(now + 10_000, until).unwrap_err();
     assert_eq!(err, StoreError::CannotShorten { until_ms: until });
@@ -151,24 +155,162 @@ fn schedule_auto_triggers_including_overnight_and_editing_never_unlocks() {
 }
 
 #[test]
-fn notes_crud_works_while_locked() {
+fn presets_frozen_whitelist_security_gate_and_cross_agent_bypass() {
+    let path = temp_db("presets-v2");
+    let now = 1_700_000_000_000_i64;
+    let until = now + 3_600_000;
+    let desk = Desk::open(path.clone()).unwrap();
+
+    // Built-in Full Lockdown preset exists and cannot be deleted or given whitelisted agents.
+    let initial = desk.list_presets().unwrap();
+    assert_eq!(initial.len(), 1);
+    assert_eq!(initial[0].id, BUILTIN_FULL_PRESET_ID);
+    assert!(initial[0].allowed_sessions.is_empty());
+    assert!(desk.delete_preset(BUILTIN_FULL_PRESET_ID).is_err());
+    assert!(
+        desk.update_preset(
+            now,
+            BUILTIN_FULL_PRESET_ID,
+            None,
+            None,
+            Some(vec!["writer".into()]),
+            None,
+        )
+        .is_err()
+    );
+
+    // Create custom preset "Writing Mode" with one whitelisted agent.
+    let writing = desk
+        .create_preset(
+            now,
+            "Writing Mode".into(),
+            "Only writing assistant stays reachable".into(),
+            &["writer".into(), "WRITER".into()],
+            90,
+        )
+        .unwrap();
+    assert_eq!(writing.allowed_sessions, vec!["writer"]);
+    assert_eq!(writing.default_duration_mins, 90);
+
+    // Activate Lockdown with the Writing Mode preset.
+    let active = desk
+        .start(now, until, None, Some(writing.id.clone()), None)
+        .unwrap();
+    assert!(active.active);
+    assert_eq!(active.active_preset_id.as_deref(), Some(writing.id.as_str()));
+    assert_eq!(active.active_preset_name, "Writing Mode");
+    assert_eq!(active.allowed_sessions, vec!["writer"]);
+
+    // Whitelisted agent is allowed; non-whitelisted agent is blocked.
+    assert!(desk.blocked_for_session(now + 1000, "writer").is_none());
+    assert!(desk.blocked_for_session(now + 1000, "neon-fixer").is_some());
+
+    // Security gate instruction is injected ONLY for whitelisted agents.
+    let gate = desk.security_gate_for_session(now + 1000, "writer").unwrap();
+    assert!(gate.contains("[LOCKDOWN SECURITY GATE]"));
+    assert!(gate.contains("Writing Mode"));
+    assert!(desk.security_gate_for_session(now + 1000, "neon-fixer").is_none());
+
+    // Cross-agent anti-bypass gate:
+    // - whitelisted -> non-whitelisted: BLOCKED
+    assert!(
+        desk.blocked_cross_agent_bypass(now + 1000, "writer", Some("neon-fixer"))
+            .is_some()
+    );
+    // - whitelisted -> remote peer (None): BLOCKED
+    assert!(
+        desk.blocked_cross_agent_bypass(now + 1000, "writer", None)
+            .is_some()
+    );
+    // - whitelisted -> self: ALLOWED
+    assert!(
+        desk.blocked_cross_agent_bypass(now + 1000, "writer", Some("writer"))
+            .is_none()
+    );
+    // - non-whitelisted background agent -> any agent: ALLOWED (never breaks autonomous fleets)
+    assert!(
+        desk.blocked_cross_agent_bypass(now + 1000, "neon-fixer", Some("helper-1"))
+            .is_none()
+    );
+
+    // ANTI-BYPASS: Editing the preset while locked NEVER expands the frozen active whitelist!
+    let updated_preset = desk
+        .update_preset(
+            now + 2000,
+            &writing.id,
+            None,
+            None,
+            Some(vec!["writer".into(), "neon-fixer".into()]),
+            None,
+        )
+        .unwrap();
+    assert_eq!(updated_preset.allowed_sessions, vec!["writer", "neon-fixer"]);
+    assert_eq!(desk.summary(now + 2000).allowed_sessions, vec!["writer"]);
+    assert!(desk.blocked_for_session(now + 2000, "neon-fixer").is_some());
+
+    // ANTI-BYPASS: Attempting to expand active whitelist via start() is rejected with CannotModifyWhitelist.
+    let err = desk
+        .start(
+            now + 3000,
+            until + 600_000,
+            None,
+            None,
+            Some(vec!["writer".into(), "neon-fixer".into()]),
+        )
+        .unwrap_err();
+    assert_eq!(err, StoreError::CannotModifyWhitelist);
+
+    // Natural expiry clears active preset & whitelist.
+    let expired = desk.tick(until).unwrap();
+    assert!(!expired.active);
+    assert!(expired.allowed_sessions.is_empty());
+    assert!(expired.active_preset_id.is_none());
+
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
+#[test]
+fn notes_and_attachments_crud_works_while_locked() {
     let path = temp_db("notes");
     let now = 1_700_000_000_000_i64;
     let desk = Desk::open(path.clone()).unwrap();
-    desk.start(now, now + 3_600_000, None).unwrap();
+    desk.start(now, now + 3_600_000, None, None, None).unwrap();
     assert!(desk.is_active(now));
 
+    let att = LockdownAttachment {
+        upload_id: "u-abc123".into(),
+        filename: "whiteboard.jpg".into(),
+        url: "/uploads/u-abc123/content".into(),
+        mime_type: "image/jpeg".into(),
+        kind: "image".into(),
+        size_bytes: 42_000,
+    };
+
+    // Photo-only note (empty text + attachment) is allowed.
+    let photo_only = desk
+        .create_note(now + 500, "", vec![att.clone()])
+        .unwrap();
+    assert_eq!(photo_only.attachments.len(), 1);
+    assert_eq!(photo_only.attachments[0].filename, "whiteboard.jpg");
+
     let n1 = desk
-        .create_note(now + 1000, "Remember to refactor widget cache")
+        .create_note(now + 1000, "Remember to refactor widget cache", vec![])
         .unwrap();
     assert!(!n1.processed);
+    let with_att = desk
+        .add_note_attachment(now + 1500, &n1.id, att.clone())
+        .unwrap();
+    assert_eq!(with_att.attachments.len(), 1);
+
     let updated = desk
-        .update_note(now + 2000, &n1.id, Some("Updated idea"), Some(true))
+        .update_note(now + 2000, &n1.id, Some("Updated idea"), Some(true), None)
         .unwrap();
     assert_eq!(updated.text, "Updated idea");
     assert!(updated.processed);
-    assert_eq!(desk.list_notes().unwrap().len(), 1);
+    assert_eq!(updated.attachments.len(), 1);
+    assert_eq!(desk.list_notes().unwrap().len(), 2);
     desk.delete_note(&n1.id).unwrap();
+    desk.delete_note(&photo_only.id).unwrap();
     assert!(desk.list_notes().unwrap().is_empty());
 
     let _ = std::fs::remove_dir_all(path.parent().unwrap());

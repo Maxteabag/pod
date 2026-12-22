@@ -514,6 +514,7 @@ impl Desk {
             },
             text: rules::header(op),
             intention: None,
+            lockdown_gate: None,
         };
         let _guard = app.mouth.binding_admission.write().await;
         let proof = json!({"ring_id":ring_id,"kind":"initiative","epoch":op["epoch"]});

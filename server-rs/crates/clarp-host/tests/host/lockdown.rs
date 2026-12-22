@@ -320,3 +320,187 @@ fn lockdown_schedule_auto_triggers_sse_and_editing_schedule_never_unlocks() {
     assert_eq!(host.get("/lockdown")["until_ms"], locked_until);
     assert_eq!(host.get("/lockdown")["schedules"], json!([]));
 }
+
+#[test]
+fn lockdown_v2_presets_whitelist_anti_bypass_and_note_attachments() {
+    let place = Place::new("lockdown-v2");
+    let host = place.start_with_token(OWNER);
+
+    // Contract feature advertised.
+    let info = host.get("/server-info");
+    assert_eq!(info["contract"]["features"]["lockdown_mode_v2"], 292);
+
+    let writer = host.new_agent("Writer");
+    let blocked_agent = host.new_agent("NeonFixer");
+
+    // Built-in Full Lockdown preset exists by default.
+    let initial_presets = host.get("/lockdown/presets");
+    assert_eq!(
+        initial_presets["presets"].as_array().unwrap().len(),
+        1,
+        "{initial_presets}"
+    );
+    assert_eq!(initial_presets["presets"][0]["id"], "lkp-full");
+
+    // Create a custom preset whitelisting only `writer`.
+    let (status, created_preset) = host.ask(
+        "POST",
+        "/lockdown/presets",
+        Some(&json!({
+            "name": "Writing Mode",
+            "description": "Only Writer is reachable",
+            "allowed_sessions": [writer],
+            "default_duration_mins": 90
+        })),
+    );
+    assert_eq!(status, 201, "{created_preset}");
+    let preset_id = created_preset["preset"]["id"].as_str().unwrap().to_string();
+
+    // Activate Lockdown with the Writing Mode preset via /lockdown/activate.
+    let (status, activated) = host.ask(
+        "POST",
+        "/lockdown/activate",
+        Some(&json!({
+            "duration_minutes": 30,
+            "preset_id": preset_id
+        })),
+    );
+    assert_eq!(status, 200, "{activated}");
+    assert_eq!(activated["active"], true);
+    assert_eq!(activated["active_preset_id"], preset_id);
+    assert_eq!(activated["active_preset_name"], "Writing Mode");
+    assert_eq!(activated["allowed_sessions"], json!([writer]));
+
+    // Non-whitelisted agent is strictly blocked with 423 Locked.
+    let (status, denied) = host.ask(
+        "POST",
+        "/send",
+        Some(&json!({ "session": blocked_agent, "text": "hey blocked agent" })),
+    );
+    assert_eq!(status, 423, "{denied}");
+    assert_eq!(denied["error"], "lockdown_active");
+
+    // Whitelisted agent accepts user sends!
+    let (status, allowed_send) = host.ask(
+        "POST",
+        "/send",
+        Some(&json!({ "session": writer, "text": "help me draft chapter 3" })),
+    );
+    assert!(
+        status == 200 || status == 202,
+        "whitelisted send failed {status}: {allowed_send}"
+    );
+    wait_for("whitelisted agent reply during lockdown", || {
+        let log = host.get(&format!("/log?session={writer}"));
+        log["turns"]
+            .as_array()
+            .is_some_and(|turns| turns.iter().any(|t| t["role"] == "assistant"))
+    });
+
+    // ANTI-BYPASS: Editing the preset while locked does NOT expand the frozen active whitelist!
+    let (status, edited_preset) = host.ask(
+        "PUT",
+        &format!("/lockdown/presets/{preset_id}"),
+        Some(&json!({
+            "allowed_sessions": [writer, blocked_agent]
+        })),
+    );
+    assert_eq!(status, 200, "{edited_preset}");
+    assert_eq!(
+        host.get("/lockdown")["allowed_sessions"],
+        json!([writer]),
+        "active whitelist must remain frozen"
+    );
+    let (status, still_denied) = host.ask(
+        "POST",
+        "/send",
+        Some(&json!({ "session": blocked_agent, "text": "still blocked" })),
+    );
+    assert_eq!(status, 423, "{still_denied}");
+
+    // ANTI-BYPASS: Attempting to expand active whitelist via /lockdown/start returns 409.
+    let (status, expand_err) = host.ask(
+        "POST",
+        "/lockdown/start",
+        Some(&json!({
+            "duration_minutes": 120,
+            "allowed_sessions": [writer, blocked_agent]
+        })),
+    );
+    assert_eq!(status, 409, "{expand_err}");
+    assert_eq!(expand_err["error"], "cannot_modify_active_whitelist");
+
+    // ANTI-BYPASS: Whitelisted agent trying to message non-whitelisted agent is blocked with 423.
+    let (status, relay_blocked) = host.ask(
+        "POST",
+        "/send",
+        Some(&json!({
+            "session": blocked_agent,
+            "text": "relay attempt",
+            "sender": writer,
+            "origin": "agent"
+        })),
+    );
+    assert_eq!(status, 423, "{relay_blocked}");
+    assert_eq!(relay_blocked["error"], "lockdown_bypass_blocked");
+
+    // Upload an image during active Lockdown and attach it to a Lockdown Quick Note.
+    let png_bytes = b"\x89PNG\r\n\x1a\nfake-image-payload";
+    let up = fetch(
+        &host,
+        OWNER,
+        "POST",
+        "/upload",
+        &[
+            ("Content-Type", "image/png"),
+            ("X-Session", "lockdown"),
+            ("X-File-Name", "sketch.png"),
+            ("X-Upload-Source", "lockdown"),
+        ],
+        png_bytes,
+    );
+    assert_eq!(up.status, 200, "{}", up.text());
+    let up_json: Value = serde_json::from_str(&up.text()).unwrap();
+    let upload_id = up_json["upload"]["id"].as_str().unwrap().to_string();
+    let upload_url = up_json["upload"]["url"].as_str().unwrap().to_string();
+
+    // Uploads library is readable while locked.
+    let uploads_list = host.get("/uploads");
+    assert!(
+        uploads_list["uploads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|u| u["id"] == upload_id),
+        "{uploads_list}"
+    );
+
+    // Create a Lockdown Note with the uploaded image attached.
+    let (status, note_res) = host.ask(
+        "POST",
+        "/lockdown/notes",
+        Some(&json!({
+            "text": "Sketch from whiteboard",
+            "attachments": [{
+                "upload_id": upload_id,
+                "filename": "sketch.png",
+                "url": upload_url,
+                "mime_type": "image/png",
+                "kind": "image",
+                "size_bytes": png_bytes.len()
+            }]
+        })),
+    );
+    assert_eq!(status, 201, "{note_res}");
+    assert_eq!(
+        note_res["note"]["attachments"].as_array().unwrap().len(),
+        1
+    );
+    assert_eq!(note_res["note"]["attachments"][0]["upload_id"], upload_id);
+
+    // Delete custom preset works; deleting built-in Full Lockdown fails with 400.
+    let (status, _) = host.ask("DELETE", &format!("/lockdown/presets/{preset_id}"), None);
+    assert_eq!(status, 200);
+    let (status, _) = host.ask("DELETE", "/lockdown/presets/lkp-full", None);
+    assert_eq!(status, 400);
+}

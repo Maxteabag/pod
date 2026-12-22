@@ -1,7 +1,8 @@
 //! SQLite persistence for Lockdown Mode (`lockdown.sqlite`).
 //!
 //! Enforces the core monotonic invariant in storage: while a lock is active (`until_ms > now_ms`),
-//! `until_ms` can only increase and can never be shortened or cancelled.
+//! `until_ms` can only increase, can never be shortened or cancelled, and the active
+//! `allowed_sessions` whitelist snapshot is frozen and can never be expanded.
 
 use std::path::Path;
 use std::time::Duration;
@@ -14,6 +15,9 @@ use super::schedule::{LockdownSchedule, active_window_for, validate_schedule_fie
 /// Maximum single start/extend duration (365 days in seconds).
 pub(crate) const MAX_DURATION_SECONDS: i64 = 365 * 24 * 60 * 60;
 
+/// Built-in default preset ID ("Full Lockdown", 0 whitelisted agents).
+pub const BUILTIN_FULL_PRESET_ID: &str = "lkp-full";
+
 /// Raw persisted active-lock row.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct LockRow {
@@ -21,6 +25,36 @@ pub(crate) struct LockRow {
     pub started_at_ms: i64,
     pub active_schedule_id: Option<String>,
     pub label: String,
+    pub active_preset_id: Option<String>,
+    pub active_preset_name: String,
+    pub allowed_sessions: Vec<String>,
+}
+
+/// A named Lockdown Mode preset with an optional whitelist of agent sessions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LockdownPreset {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub allowed_sessions: Vec<String>,
+    pub default_duration_mins: i64,
+    pub is_default: bool,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
+}
+
+/// File or image attachment linked to a Lockdown Quick Note.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LockdownAttachment {
+    pub upload_id: String,
+    pub filename: String,
+    pub url: String,
+    #[serde(default)]
+    pub mime_type: String,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub size_bytes: u64,
 }
 
 /// A lightweight note captured during (or outside) Lockdown Mode.
@@ -31,6 +65,8 @@ pub struct LockdownNote {
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
     pub processed: bool,
+    #[serde(default)]
+    pub attachments: Vec<LockdownAttachment>,
 }
 
 /// Domain errors from Lockdown store mutations.
@@ -38,6 +74,7 @@ pub struct LockdownNote {
 pub(crate) enum StoreError {
     BadInput(String),
     CannotShorten { until_ms: i64 },
+    CannotModifyWhitelist,
     NotActive,
     NotFound(String),
     Db(String),
@@ -47,6 +84,81 @@ impl From<rusqlite::Error> for StoreError {
     fn from(err: rusqlite::Error) -> Self {
         Self::Db(err.to_string())
     }
+}
+
+pub(crate) fn normalize_sessions(raw: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen = Vec::new();
+    for item in raw {
+        let trimmed: String = item.trim().chars().take(128).collect();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let lower = trimmed.to_ascii_lowercase();
+        if seen.contains(&lower) {
+            continue;
+        }
+        seen.push(lower);
+        out.push(trimmed);
+        if out.len() >= 64 {
+            break;
+        }
+    }
+    out
+}
+
+fn validate_attachments(
+    raw: Vec<LockdownAttachment>,
+) -> Result<Vec<LockdownAttachment>, StoreError> {
+    if raw.len() > 20 {
+        return Err(StoreError::BadInput(
+            "a note can have at most 20 attachments".to_string(),
+        ));
+    }
+    let mut out = Vec::with_capacity(raw.len());
+    for mut att in raw {
+        att.upload_id = att.upload_id.trim().chars().take(128).collect();
+        att.filename = att.filename.trim().chars().take(256).collect();
+        att.url = att.url.trim().chars().take(512).collect();
+        att.mime_type = att.mime_type.trim().chars().take(128).collect();
+        att.kind = att.kind.trim().chars().take(32).collect();
+        if att.upload_id.is_empty() || att.filename.is_empty() {
+            return Err(StoreError::BadInput(
+                "attachment upload_id and filename are required".to_string(),
+            ));
+        }
+        if att.url.is_empty() {
+            att.url = format!("/uploads/{}/content", att.upload_id);
+        }
+        if !out
+            .iter()
+            .any(|existing: &LockdownAttachment| existing.upload_id == att.upload_id)
+        {
+            out.push(att);
+        }
+    }
+    Ok(out)
+}
+
+fn ensure_column(
+    conn: &Connection,
+    table: &str,
+    column: &str,
+    definition: &str,
+) -> Result<(), StoreError> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let exists = stmt
+        .query_map([], |r| r.get::<_, String>(1))?
+        .filter_map(Result::ok)
+        .any(|name| name == column);
+    drop(stmt);
+    if !exists {
+        conn.execute(
+            &format!("ALTER TABLE {table} ADD COLUMN {column} {definition}"),
+            [],
+        )?;
+    }
+    Ok(())
 }
 
 pub(crate) struct Store {
@@ -91,8 +203,47 @@ impl Store {
                  created_at_ms INTEGER NOT NULL,
                  updated_at_ms INTEGER NOT NULL,
                  processed INTEGER NOT NULL DEFAULT 0
+             );
+             CREATE TABLE IF NOT EXISTS lockdown_presets (
+                 id TEXT PRIMARY KEY,
+                 name TEXT NOT NULL,
+                 description TEXT NOT NULL DEFAULT '',
+                 allowed_sessions_json TEXT NOT NULL DEFAULT '[]',
+                 default_duration_mins INTEGER NOT NULL DEFAULT 60,
+                 is_default INTEGER NOT NULL DEFAULT 0,
+                 created_at_ms INTEGER NOT NULL,
+                 updated_at_ms INTEGER NOT NULL
              );",
         )?;
+        // Additive schema migrations for Lockdown Mode v2.
+        ensure_column(&conn, "lockdown_state", "active_preset_id", "TEXT")?;
+        ensure_column(
+            &conn,
+            "lockdown_state",
+            "active_preset_name",
+            "TEXT NOT NULL DEFAULT ''",
+        )?;
+        ensure_column(
+            &conn,
+            "lockdown_state",
+            "allowed_sessions_json",
+            "TEXT NOT NULL DEFAULT '[]'",
+        )?;
+        ensure_column(
+            &conn,
+            "lockdown_notes",
+            "attachments_json",
+            "TEXT NOT NULL DEFAULT '[]'",
+        )?;
+
+        // Seed built-in Full Lockdown preset if not already present.
+        conn.execute(
+            "INSERT OR IGNORE INTO lockdown_presets
+             (id, name, description, allowed_sessions_json, default_duration_mins, is_default, created_at_ms, updated_at_ms)
+             VALUES (?1, 'Full Lockdown', 'Blocks all agent chats. Only Recorder, Quick Notes, and Uploads stay open.', '[]', 60, 1, 0, 0)",
+            params![BUILTIN_FULL_PRESET_ID],
+        )?;
+
         Ok(Self { conn })
     }
 
@@ -100,15 +251,22 @@ impl Store {
         let row = self
             .conn
             .query_row(
-                "SELECT until_ms, started_at_ms, active_schedule_id, label
+                "SELECT until_ms, started_at_ms, active_schedule_id, label,
+                        active_preset_id, active_preset_name, allowed_sessions_json
                  FROM lockdown_state WHERE id = 1",
                 [],
                 |r| {
+                    let allowed_json: String = r.get(6)?;
+                    let allowed_sessions: Vec<String> =
+                        serde_json::from_str(&allowed_json).unwrap_or_default();
                     Ok(LockRow {
                         until_ms: r.get(0)?,
                         started_at_ms: r.get(1)?,
                         active_schedule_id: r.get(2)?,
                         label: r.get(3)?,
+                        active_preset_id: r.get(4)?,
+                        active_preset_name: r.get(5)?,
+                        allowed_sessions,
                     })
                 },
             )
@@ -117,15 +275,19 @@ impl Store {
         Ok(row)
     }
 
-    /// Starts a lock until `target_until_ms`.
+    /// Starts a lock until `target_until_ms`, freezing the active preset and `allowed_sessions`.
     ///
     /// If a lock is already active (`current.until_ms > now_ms`), `target_until_ms` MUST be
-    /// strictly greater than `current.until_ms`; otherwise returns `StoreError::CannotShorten`.
+    /// strictly greater than `current.until_ms` (otherwise `StoreError::CannotShorten`), and
+    /// any attempt to switch presets or expand the active whitelist is rejected with
+    /// `StoreError::CannotModifyWhitelist`.
     pub(crate) fn start(
         &self,
         now_ms: i64,
         target_until_ms: i64,
         label: Option<String>,
+        preset_id: Option<String>,
+        allowed_sessions: Option<Vec<String>>,
     ) -> Result<LockRow, StoreError> {
         if target_until_ms <= now_ms {
             return Err(StoreError::BadInput(
@@ -140,19 +302,59 @@ impl Store {
         }
         let current = self.read_state()?;
         let already_active = current.until_ms > now_ms;
-        if already_active && target_until_ms <= current.until_ms {
-            return Err(StoreError::CannotShorten {
-                until_ms: current.until_ms,
-            });
+        if already_active {
+            if target_until_ms <= current.until_ms {
+                return Err(StoreError::CannotShorten {
+                    until_ms: current.until_ms,
+                });
+            }
+            if let Some(ref pid) = preset_id {
+                let trimmed = pid.trim();
+                if !trimmed.is_empty() && current.active_preset_id.as_deref() != Some(trimmed) {
+                    return Err(StoreError::CannotModifyWhitelist);
+                }
+            }
+            if let Some(ref requested) = allowed_sessions {
+                let normalized = normalize_sessions(requested);
+                let expands = normalized.iter().any(|sess| {
+                    !current
+                        .allowed_sessions
+                        .iter()
+                        .any(|cur| cur.eq_ignore_ascii_case(sess))
+                });
+                if expands {
+                    return Err(StoreError::CannotModifyWhitelist);
+                }
+            }
         }
+
         let started_at_ms = if already_active && current.started_at_ms > 0 {
             current.started_at_ms
         } else {
             now_ms
         };
+        let (next_preset_id, next_preset_name, next_allowed) = if already_active {
+            (
+                current.active_preset_id,
+                current.active_preset_name,
+                current.allowed_sessions,
+            )
+        } else if let Some(pid) = preset_id.map(|p| p.trim().to_string()).filter(|p| !p.is_empty())
+        {
+            let preset = self
+                .get_preset(&pid)?
+                .ok_or_else(|| StoreError::NotFound("preset not found".to_string()))?;
+            (Some(preset.id), preset.name, preset.allowed_sessions)
+        } else if let Some(sessions) = allowed_sessions {
+            (None, String::new(), normalize_sessions(&sessions))
+        } else {
+            (None, String::new(), Vec::new())
+        };
+
         let next_label = match label {
             Some(l) => l.trim().chars().take(120).collect(),
             None if already_active => current.label,
+            None if !next_preset_name.is_empty() => next_preset_name.clone(),
             None => String::new(),
         };
         let next_schedule_id = if already_active {
@@ -160,15 +362,22 @@ impl Store {
         } else {
             None
         };
+        let allowed_json =
+            serde_json::to_string(&next_allowed).unwrap_or_else(|_| "[]".to_string());
         self.conn.execute(
             "UPDATE lockdown_state
-             SET until_ms = ?1, started_at_ms = ?2, active_schedule_id = ?3, label = ?4, updated_at_ms = ?5
+             SET until_ms = ?1, started_at_ms = ?2, active_schedule_id = ?3, label = ?4,
+                 active_preset_id = ?5, active_preset_name = ?6, allowed_sessions_json = ?7,
+                 updated_at_ms = ?8
              WHERE id = 1",
             params![
                 target_until_ms,
                 started_at_ms,
                 next_schedule_id,
                 next_label,
+                next_preset_id,
+                next_preset_name,
+                allowed_json,
                 now_ms
             ],
         )?;
@@ -210,7 +419,9 @@ impl Store {
         if current.until_ms > 0 && current.until_ms <= now_ms {
             self.conn.execute(
                 "UPDATE lockdown_state
-                 SET until_ms = 0, started_at_ms = 0, active_schedule_id = NULL, label = '', updated_at_ms = ?1
+                 SET until_ms = 0, started_at_ms = 0, active_schedule_id = NULL, label = '',
+                     active_preset_id = NULL, active_preset_name = '', allowed_sessions_json = '[]',
+                     updated_at_ms = ?1
                  WHERE id = 1",
                 params![now_ms],
             )?;
@@ -293,6 +504,199 @@ impl Store {
         }
         Ok(changed.then_some(current))
     }
+
+    // MARK: - Presets
+
+    pub(crate) fn list_presets(&self) -> Result<Vec<LockdownPreset>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, description, allowed_sessions_json, default_duration_mins,
+                    is_default, created_at_ms, updated_at_ms
+             FROM lockdown_presets
+             ORDER BY is_default DESC, created_at_ms ASC",
+        )?;
+        let presets = stmt
+            .query_map([], |r| {
+                let allowed_json: String = r.get(3)?;
+                let allowed_sessions: Vec<String> =
+                    serde_json::from_str(&allowed_json).unwrap_or_default();
+                Ok(LockdownPreset {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    description: r.get(2)?,
+                    allowed_sessions,
+                    default_duration_mins: r.get(4)?,
+                    is_default: r.get::<_, i64>(5)? != 0,
+                    created_at_ms: r.get(6)?,
+                    updated_at_ms: r.get(7)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(presets)
+    }
+
+    pub(crate) fn get_preset(&self, id: &str) -> Result<Option<LockdownPreset>, StoreError> {
+        let preset = self
+            .conn
+            .query_row(
+                "SELECT id, name, description, allowed_sessions_json, default_duration_mins,
+                        is_default, created_at_ms, updated_at_ms
+                 FROM lockdown_presets WHERE id = ?1",
+                params![id],
+                |r| {
+                    let allowed_json: String = r.get(3)?;
+                    let allowed_sessions: Vec<String> =
+                        serde_json::from_str(&allowed_json).unwrap_or_default();
+                    Ok(LockdownPreset {
+                        id: r.get(0)?,
+                        name: r.get(1)?,
+                        description: r.get(2)?,
+                        allowed_sessions,
+                        default_duration_mins: r.get(4)?,
+                        is_default: r.get::<_, i64>(5)? != 0,
+                        created_at_ms: r.get(6)?,
+                        updated_at_ms: r.get(7)?,
+                    })
+                },
+            )
+            .optional()?;
+        Ok(preset)
+    }
+
+    pub(crate) fn create_preset(
+        &self,
+        now_ms: i64,
+        name: String,
+        description: String,
+        allowed_sessions: &[String],
+        default_duration_mins: i64,
+    ) -> Result<LockdownPreset, StoreError> {
+        let name: String = name.trim().chars().take(120).collect();
+        if name.is_empty() {
+            return Err(StoreError::BadInput("preset name is required".to_string()));
+        }
+        let description: String = description.trim().chars().take(500).collect();
+        let allowed_sessions = normalize_sessions(allowed_sessions);
+        let default_duration_mins = default_duration_mins.clamp(5, 24 * 60);
+        let id = format!("lkp-{}", crate::ids::hex(6));
+        let allowed_json =
+            serde_json::to_string(&allowed_sessions).unwrap_or_else(|_| "[]".to_string());
+        self.conn.execute(
+            "INSERT INTO lockdown_presets
+             (id, name, description, allowed_sessions_json, default_duration_mins, is_default, created_at_ms, updated_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7)",
+            params![
+                id,
+                name,
+                description,
+                allowed_json,
+                default_duration_mins,
+                now_ms,
+                now_ms
+            ],
+        )?;
+        Ok(LockdownPreset {
+            id,
+            name,
+            description,
+            allowed_sessions,
+            default_duration_mins,
+            is_default: false,
+            created_at_ms: now_ms,
+            updated_at_ms: now_ms,
+        })
+    }
+
+    /// Updates a preset definition. NEVER modifies `lockdown_state` (the active whitelist stays frozen!).
+    pub(crate) fn update_preset(
+        &self,
+        now_ms: i64,
+        id: &str,
+        name: Option<String>,
+        description: Option<String>,
+        allowed_sessions: Option<Vec<String>>,
+        default_duration_mins: Option<i64>,
+    ) -> Result<LockdownPreset, StoreError> {
+        let existing = self
+            .get_preset(id)?
+            .ok_or_else(|| StoreError::NotFound("preset not found".to_string()))?;
+
+        let next_name: String = name
+            .unwrap_or(existing.name)
+            .trim()
+            .chars()
+            .take(120)
+            .collect();
+        if next_name.is_empty() {
+            return Err(StoreError::BadInput("preset name cannot be empty".to_string()));
+        }
+        let next_description: String = description
+            .unwrap_or(existing.description)
+            .trim()
+            .chars()
+            .take(500)
+            .collect();
+        let next_allowed = match allowed_sessions {
+            Some(sessions) => {
+                let normalized = normalize_sessions(&sessions);
+                if id == BUILTIN_FULL_PRESET_ID && !normalized.is_empty() {
+                    return Err(StoreError::BadInput(
+                        "Full Lockdown preset must have zero whitelisted agents".to_string(),
+                    ));
+                }
+                normalized
+            }
+            None => existing.allowed_sessions,
+        };
+        let next_duration = default_duration_mins
+            .unwrap_or(existing.default_duration_mins)
+            .clamp(5, 24 * 60);
+        let allowed_json =
+            serde_json::to_string(&next_allowed).unwrap_or_else(|_| "[]".to_string());
+
+        self.conn.execute(
+            "UPDATE lockdown_presets
+             SET name = ?1, description = ?2, allowed_sessions_json = ?3,
+                 default_duration_mins = ?4, updated_at_ms = ?5
+             WHERE id = ?6",
+            params![
+                next_name,
+                next_description,
+                allowed_json,
+                next_duration,
+                now_ms,
+                id
+            ],
+        )?;
+
+        Ok(LockdownPreset {
+            id: existing.id,
+            name: next_name,
+            description: next_description,
+            allowed_sessions: next_allowed,
+            default_duration_mins: next_duration,
+            is_default: existing.is_default,
+            created_at_ms: existing.created_at_ms,
+            updated_at_ms: now_ms,
+        })
+    }
+
+    /// Deletes a custom preset. NEVER modifies `lockdown_state`.
+    pub(crate) fn delete_preset(&self, id: &str) -> Result<(), StoreError> {
+        if id == BUILTIN_FULL_PRESET_ID {
+            return Err(StoreError::BadInput(
+                "built-in Full Lockdown preset cannot be deleted".to_string(),
+            ));
+        }
+        let affected = self
+            .conn
+            .execute("DELETE FROM lockdown_presets WHERE id = ?1", params![id])?;
+        if affected == 0 {
+            return Err(StoreError::NotFound("preset not found".to_string()));
+        }
+        Ok(())
+    }
+
+    // MARK: - Schedules
 
     pub(crate) fn list_schedules(&self) -> Result<Vec<LockdownSchedule>, StoreError> {
         let mut stmt = self.conn.prepare(
@@ -442,30 +846,44 @@ impl Store {
         Ok(())
     }
 
+    // MARK: - Notes
+
     pub(crate) fn list_notes(&self) -> Result<Vec<LockdownNote>, StoreError> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, text, created_at_ms, updated_at_ms, processed
+            "SELECT id, text, created_at_ms, updated_at_ms, processed, attachments_json
              FROM lockdown_notes
              ORDER BY created_at_ms DESC",
         )?;
         let notes = stmt
             .query_map([], |r| {
+                let att_json: String = r.get(5)?;
+                let attachments: Vec<LockdownAttachment> =
+                    serde_json::from_str(&att_json).unwrap_or_default();
                 Ok(LockdownNote {
                     id: r.get(0)?,
                     text: r.get(1)?,
                     created_at_ms: r.get(2)?,
                     updated_at_ms: r.get(3)?,
                     processed: r.get::<_, i64>(4)? != 0,
+                    attachments,
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(notes)
     }
 
-    pub(crate) fn create_note(&self, now_ms: i64, text: &str) -> Result<LockdownNote, StoreError> {
+    pub(crate) fn create_note(
+        &self,
+        now_ms: i64,
+        text: &str,
+        attachments: Vec<LockdownAttachment>,
+    ) -> Result<LockdownNote, StoreError> {
         let trimmed = text.trim();
-        if trimmed.is_empty() {
-            return Err(StoreError::BadInput("note text is required".to_string()));
+        let attachments = validate_attachments(attachments)?;
+        if trimmed.is_empty() && attachments.is_empty() {
+            return Err(StoreError::BadInput(
+                "note text or attachment is required".to_string(),
+            ));
         }
         if trimmed.len() > 32 * 1024 {
             return Err(StoreError::BadInput(
@@ -473,10 +891,11 @@ impl Store {
             ));
         }
         let id = format!("lkn-{}", crate::ids::hex(6));
+        let att_json = serde_json::to_string(&attachments).unwrap_or_else(|_| "[]".to_string());
         self.conn.execute(
-            "INSERT INTO lockdown_notes (id, text, created_at_ms, updated_at_ms, processed)
-             VALUES (?1, ?2, ?3, ?4, 0)",
-            params![id, trimmed, now_ms, now_ms],
+            "INSERT INTO lockdown_notes (id, text, created_at_ms, updated_at_ms, processed, attachments_json)
+             VALUES (?1, ?2, ?3, ?4, 0, ?5)",
+            params![id, trimmed, now_ms, now_ms, att_json],
         )?;
         Ok(LockdownNote {
             id,
@@ -484,6 +903,7 @@ impl Store {
             created_at_ms: now_ms,
             updated_at_ms: now_ms,
             processed: false,
+            attachments,
         })
     }
 
@@ -493,20 +913,25 @@ impl Store {
         id: &str,
         text: Option<&str>,
         processed: Option<bool>,
+        attachments: Option<Vec<LockdownAttachment>>,
     ) -> Result<LockdownNote, StoreError> {
         let existing: Option<LockdownNote> = self
             .conn
             .query_row(
-                "SELECT id, text, created_at_ms, updated_at_ms, processed
+                "SELECT id, text, created_at_ms, updated_at_ms, processed, attachments_json
                  FROM lockdown_notes WHERE id = ?1",
                 params![id],
                 |r| {
+                    let att_json: String = r.get(5)?;
+                    let attachments: Vec<LockdownAttachment> =
+                        serde_json::from_str(&att_json).unwrap_or_default();
                     Ok(LockdownNote {
                         id: r.get(0)?,
                         text: r.get(1)?,
                         created_at_ms: r.get(2)?,
                         updated_at_ms: r.get(3)?,
                         processed: r.get::<_, i64>(4)? != 0,
+                        attachments,
                     })
                 },
             )
@@ -514,12 +939,16 @@ impl Store {
         let existing =
             existing.ok_or_else(|| StoreError::NotFound("note not found".to_string()))?;
 
+        let next_attachments = match attachments {
+            Some(atts) => validate_attachments(atts)?,
+            None => existing.attachments,
+        };
         let next_text = match text {
             Some(raw) => {
                 let trimmed = raw.trim();
-                if trimmed.is_empty() {
+                if trimmed.is_empty() && next_attachments.is_empty() {
                     return Err(StoreError::BadInput(
-                        "note text cannot be empty".to_string(),
+                        "note text cannot be empty without attachments".to_string(),
                     ));
                 }
                 if trimmed.len() > 32 * 1024 {
@@ -532,9 +961,13 @@ impl Store {
             None => existing.text,
         };
         let next_processed = processed.unwrap_or(existing.processed);
+        let att_json =
+            serde_json::to_string(&next_attachments).unwrap_or_else(|_| "[]".to_string());
         self.conn.execute(
-            "UPDATE lockdown_notes SET text = ?1, processed = ?2, updated_at_ms = ?3 WHERE id = ?4",
-            params![next_text, i64::from(next_processed), now_ms, id],
+            "UPDATE lockdown_notes
+             SET text = ?1, processed = ?2, attachments_json = ?3, updated_at_ms = ?4
+             WHERE id = ?5",
+            params![next_text, i64::from(next_processed), att_json, now_ms, id],
         )?;
         Ok(LockdownNote {
             id: existing.id,
@@ -542,7 +975,24 @@ impl Store {
             created_at_ms: existing.created_at_ms,
             updated_at_ms: now_ms,
             processed: next_processed,
+            attachments: next_attachments,
         })
+    }
+
+    pub(crate) fn add_note_attachment(
+        &self,
+        now_ms: i64,
+        id: &str,
+        attachment: LockdownAttachment,
+    ) -> Result<LockdownNote, StoreError> {
+        let existing = self
+            .list_notes()?
+            .into_iter()
+            .find(|n| n.id == id)
+            .ok_or_else(|| StoreError::NotFound("note not found".to_string()))?;
+        let mut next = existing.attachments;
+        next.push(attachment);
+        self.update_note(now_ms, id, None, None, Some(next))
     }
 
     pub(crate) fn delete_note(&self, id: &str) -> Result<(), StoreError> {

@@ -276,6 +276,9 @@ impl Actor {
                     .and_then(|message| message.intention.clone()),
                 include_guidance: false,
                 include_whose: true,
+                lockdown_gate: steered
+                    .as_ref()
+                    .and_then(|message| message.lockdown_gate.clone()),
             });
         let blocks = match &tell {
             Some(told) => self
