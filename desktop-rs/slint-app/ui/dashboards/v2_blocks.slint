@@ -1,4 +1,5 @@
 import { Glass } from "../glass.slint";
+import { ScrollView } from "std-widgets.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { Palette, Look, ChromeText } from "../theme.slint";
@@ -59,18 +60,30 @@ export component HeroBlock inherits Rectangle {
             font-size: ChromeText.label;
             wrap: word-wrap;
         }
-        if root.block.actions.length > 0: HorizontalLayout {
-            padding-top: Space.small;
-            spacing: Space.small;
-            alignment: start;
-            for btn in root.block.actions: NativeButton {
-                text: btn.label;
-                primary: btn.style == "primary";
-                danger: btn.style == "destructive";
-                enabled: !root.busy && btn.action-index >= 0;
-                clicked => {
-                    if (root.artifact) { NativeBridge.run-action(btn.action-index); }
-                    else { DashboardsBridge.run-action(btn.action-index); }
+        if root.block.actions.length > 0: hero-actions := ScrollView {
+            min-width: 0px;
+            preferred-width: 0px;
+            vertical-scrollbar-policy: always-off;
+            content-width: Math.max(self.visible-width, hero-row.preferred-width);
+            content-height: hero-row.preferred-height;
+            height: hero-row.preferred-height + (hero-row.preferred-width > self.width ? Grid.u10 : 0px);
+            property <length> button-limit: Math.max(Grid.pixel, self.visible-width - Space.tight);
+            hero-row := HorizontalLayout {
+                padding-top: Space.small;
+                spacing: Space.small;
+                alignment: start;
+                cross-axis-alignment: center;
+                for btn in root.block.actions: NativeButton {
+                    text: btn.label;
+                    width: Math.min(self.preferred-width, hero-actions.button-limit);
+                    wrap-label: true;
+                    primary: btn.style == "primary";
+                    danger: btn.style == "destructive";
+                    enabled: !root.busy && btn.action-index >= 0;
+                    clicked => {
+                        if (root.artifact) { NativeBridge.run-action(btn.action-index); }
+                        else { DashboardsBridge.run-action(btn.action-index); }
+                    }
                 }
             }
         }
