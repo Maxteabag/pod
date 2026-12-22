@@ -10,6 +10,7 @@ impl Engine {
         while let Ok(message) = self.receiver.try_recv() {
             match message {
                 Message::Edge(update) => self.edge_update(update),
+                Message::Provider(update) => self.provider_update(update),
                 Message::Reply(scope, reply) => {
                     // An earlier item in this very pump can replace the
                     // endpoint. Check each answer before any observer runs.
@@ -187,6 +188,7 @@ fn dedup_changes(mut changes: Vec<Change>) -> Vec<Change> {
             Change::Intentions => take_bit(&mut unit_mask, 30),
             Change::Modules => take_bit(&mut unit_mask, 34),
             Change::PulseLab => take_bit(&mut unit_mask, 35),
+            Change::Provider => take_bit(&mut unit_mask, 36),
             Change::Dashboards => take_bit(&mut unit_mask, 31),
             Change::LoadedSkills => take_bit(&mut unit_mask, 32),
             Change::Profile => take_bit(&mut unit_mask, 22),

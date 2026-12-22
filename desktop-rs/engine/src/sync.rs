@@ -173,6 +173,7 @@ impl Engine {
         self.server_info_loaded = false;
         self.reset_module_catalogue();
         self.reset_pulse_lab();
+        self.reset_provider();
         self.host_modules = clarp_core::modules::HostModuleManifest::default();
         self.reconcile_features();
         self.reset_launch_capabilities();

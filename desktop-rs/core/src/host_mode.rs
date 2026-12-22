@@ -10,6 +10,10 @@ use crate::json::{self, Object};
 pub const FEATURE_HOST_MODE_MANAGED: &str = "host_mode_managed";
 /// Feature advertised by `/server-info` when `GET /skills/loaded` and `GET /mcp/loaded` exist.
 pub const FEATURE_LOADED_SKILLS: &str = "loaded_skills";
+/// Feature advertised by `/server-info` when Managed Pod v1 (Contract 287) is active.
+pub const FEATURE_MANAGED_POD_V1: &str = "managed_pod_v1";
+/// Feature advertised by `/server-info` when `/e2e/tunnel` is available.
+pub const FEATURE_E2E_TUNNEL_V1: &str = "e2e_tunnel_v1";
 
 /// Whether a Pod Host is self-hosted (full developer controls) or managed by
 /// an Organization (abstract routing profiles, simplified user chrome).
@@ -112,6 +116,8 @@ pub struct HostModeInfo {
     pub tiers: Vec<crate::catalog::Tier>,
     pub loaded_skills_offered: bool,
     pub oauth_connectors: bool,
+    pub managed_pod_v1: bool,
+    pub e2e_tunnel_v1: bool,
 }
 
 impl HostModeInfo {
@@ -128,19 +134,23 @@ impl HostModeInfo {
             .map(str::to_owned);
         let routing_profiles = parse_routing_profiles(&json::array(info, "routing_profiles"));
         let loaded_skills_offered = has_server_info_feature(info, FEATURE_LOADED_SKILLS);
+        let contract_host = info
+            .get("contract")
+            .and_then(|c| c.get("host").unwrap_or(c).as_u64());
         Self {
             host_mode,
             managed_org_name,
             routing_profiles,
             tiers: crate::catalog::tiers(&json::array(info, "routing_profiles")),
             loaded_skills_offered,
-            oauth_connectors: info.get("contract")
-                .and_then(|c| c.get("host").unwrap_or(c).as_u64())
-                .is_some_and(|n| n >= 248)
+            oauth_connectors: contract_host.is_some_and(|n| n >= 248)
                 && info.get("capabilities")
                     .and_then(|c| c.get("features"))
                     .and_then(Value::as_array)
                     .is_some_and(|features| features.iter().any(|v| v == "oauth_connectors")),
+            managed_pod_v1: contract_host.is_some_and(|n| n >= crate::provider::CONTRACT_MANAGED_POD_V1)
+                && has_server_info_feature(info, FEATURE_MANAGED_POD_V1),
+            e2e_tunnel_v1: has_server_info_feature(info, FEATURE_E2E_TUNNEL_V1),
         }
     }
 

@@ -32,6 +32,7 @@ pub mod org_governance;
 pub mod ports;
 pub mod processes;
 pub mod profile;
+pub mod provider;
 pub mod publications;
 pub mod pulse_lab;
 pub mod quick_summon;

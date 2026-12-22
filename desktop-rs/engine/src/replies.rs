@@ -39,6 +39,7 @@ impl Engine {
         self.server_info_release = json::string(object, "version");
         self.note_module_capability(object);
         self.note_pulse_lab_capability(object);
+        self.note_provider_capability(object);
         self.host_modules = clarp_core::modules::HostModuleManifest::from_server_info(object);
         self.reconcile_features();
         self.changes.push(Change::ServerInfo);

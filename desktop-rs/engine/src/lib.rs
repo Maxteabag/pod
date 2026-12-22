@@ -52,6 +52,7 @@ pub use recordings::Recordings;
 pub mod module_catalogue;
 pub use clarp_net::modules;
 pub mod pulse_lab;
+pub mod provider;
 pub use clarp_net::pulse_lab as pulse_lab_api;
 pub mod lifecycle;
 pub mod live;
@@ -201,6 +202,7 @@ pub enum Change {
     Intentions,
     Modules,
     PulseLab,
+    Provider,
     /// Custom Host dashboards, active spec/HTML payload, or action status changed.
     Dashboards,
     /// The profile's plan, heartbeat, prompts, loading or error.
@@ -227,6 +229,7 @@ pub enum Change {
 enum Message {
     Reply(ReplyScope, ApiReply),
     Edge(managed_edge::Update),
+    Provider(provider::Update),
     Sse(u64, u64, SseSignal),
     Credential { base: String, token: String, generation: u64 },
     SnapshotDue(u64),
@@ -581,6 +584,7 @@ pub struct Engine {
     recordings: Recordings,
     module_catalogue: module_catalogue::Modules,
     pulse_lab: pulse_lab::PulseLab,
+    provider: provider::ProviderState,
     dashboards: dashboards::Dashboards,
     profile: profile::Profile,
     publications: publications::Publications,
@@ -800,12 +804,9 @@ impl Engine {
             pending_sends: HashMap::new(),
             delivery_counter: 0,
             sending: false,
-
-            // lifecycle
             launch,
             queue: queue::TurnQueue::default(),
             send_while_working: send_while_working::SendWhileWorking::default(),
-            // panels
             updates: Default::default(),
             transcript_images: Default::default(),
             media_identity: 0,
@@ -817,6 +818,7 @@ impl Engine {
             recordings: Default::default(),
             module_catalogue: Default::default(),
             pulse_lab: Default::default(),
+            provider: Default::default(),
             dashboards: Default::default(),
             profile: Default::default(),
             publications: Default::default(),
@@ -842,5 +844,4 @@ impl Engine {
             }
         });
     }
-
 }
