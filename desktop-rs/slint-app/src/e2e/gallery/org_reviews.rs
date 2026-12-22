@@ -66,21 +66,40 @@ fn inspect(w: &AppWindow, scene: &str, edit: bool) {
     let ui = w.global::<OrgCompliance>();
     let row = ui.get_attestations().row_data(0).expect("local review");
     println!("review state {scene} {:?} {:?} {:?} {:?}", row.title, row.label, row.current, ui.get_validation());
-    for (id, expected) in [
-        ("attestation-owner", ui.get_owner()),
-        ("attestation-reviewed", ui.get_reviewed()),
-        ("attestation-expires", ui.get_expires()),
+    let caption = |prefix: &str| {
+        item(w, &format!("{prefix}:{KEY}"))
+            .and_then(|node| node.accessible_string_property(AccessibleStringProperty::Label))
+    };
+    check(caption("control-key").as_deref() == Some("GDPR Art. 35"),
+        &format!("{scene} clause shown once"));
+    // i18n: Organization settings, the value required by the review rule
+    let requirement = tr!("org.attestation" => "Required: {}", row.required);
+    check(caption("review-requirement").as_deref() == Some(requirement.as_str()),
+        &format!("{scene} labeled requirement"));
+    for (id, expected, heading) in [
+        // i18n: Organization settings, name of the person responsible for the attestation
+        ("attestation-owner", ui.get_owner(), tr!("org.attestation" => "Owner")),
+        // i18n: Organization settings, date of last review
+        ("attestation-reviewed", ui.get_reviewed(), tr!("Reviewed")),
+        // i18n: Organization settings, date the attestation expires
+        ("attestation-expires", ui.get_expires(), tr!("Expires")),
     ] {
         let node = item(w, id);
         check(node.is_some() == edit, &format!("{scene} {id} presence"));
         let Some(node) = node else { continue };
         let r = row_overlap_checks::rect(&node);
         let label = node.accessible_string_property(AccessibleStringProperty::Label);
+        check(label.as_deref() == Some(heading.as_str()), &format!("{scene} {id} field label"));
         let clip = chrome_layout_checks::ancestors(node.clone())
             .find(|it| it.downcast::<Clip>().is_some_and(|c| c.as_pin_ref().clip()))
             .map(|it| row_overlap_checks::rect(&it));
         let measured = org_members::value_size(&node, expected.as_str());
         check(measured.is_some(), &format!("{scene} {id} field value"));
+        let fits = clip.zip(measured).is_some_and(|(slot, (_, width, height))| {
+            in_window(w, Some(slot)) && (expected.is_empty()
+                || (width > 0. && height > 0. && width <= slot.2 + 1. && height <= slot.3 + 1.))
+        });
+        check(fits, &format!("{scene} {id} field fits"));
         println!("review field {scene} {id} {r:?} label {label:?} clip {clip:?} size {measured:?} value {expected:?}");
     }
     for (id, show) in [("attest-attestations.dpia", !edit), ("attestation-cancel", edit), ("attestation-save", edit)] {
@@ -90,6 +109,8 @@ fn inspect(w: &AppWindow, scene: &str, edit: bool) {
         let r = row_overlap_checks::rect(&button);
         let label = button.accessible_string_property(AccessibleStringProperty::Label).unwrap_or_default();
         let bounds = errorbar::label_bounds(&button, label.as_str());
+        check(in_window(w, Some(r)) && bounds.is_some_and(|b| within(&b, &r)),
+            &format!("{scene} {id} button fits"));
         println!("review button {scene} {id} {r:?} caption {bounds:?} label {label:?}");
     }
 }
@@ -169,7 +190,21 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             }
             shot(&out, name);
             inspect(w, name, edit);
+            if name == "review-12-renew" {
+                org_members::edit_suffix(w, "attestation-owner", OWNER);
+            }
             true
         })));
     }
+    stages.push(("verify unsent owner edit", Box::new(|_, w, _| {
+        let ui = w.global::<OrgCompliance>();
+        let edited = ui.get_owner() == format!("{OWNER}!").as_str();
+        check(edited, "typing extends the review owner suffix");
+        if edited {
+            headless::press(slint::platform::Key::Backspace);
+        }
+        check(ui.get_owner() == OWNER && ui.get_reviewed() == "2026-12-19"
+            && ui.get_expires() == "2027-12-19", "backspace restores owner and dates");
+        true
+    })));
 }

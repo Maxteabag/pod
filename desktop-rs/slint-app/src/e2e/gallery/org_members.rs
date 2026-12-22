@@ -244,30 +244,30 @@ fn inspect(w: &AppWindow, scene: &str) {
 
 // Use the actual suffix position so a soft break must work for hit testing
 // as well as for drawing. Edit the unsent draft only.
-fn edit_suffix(w: &AppWindow) {
+pub(super) fn edit_suffix(w: &AppWindow, id: &str, expected: &str) {
     use i_slint_core::items::{TextCursorAffinity, TextInput};
-    let Some(node) = item(w, "invite-name") else {
-        return check(false, "missing editable invitation name");
+    let Some(node) = item(w, id) else {
+        return check(false, "missing editable draft field");
     };
     let Some(field) = node.downcast::<TextInput>() else {
-        return check(false, "expected invitation name input");
+        return check(false, "expected draft input");
     };
     let input = field.as_pin_ref();
     let Some(adapter) = node.window_adapter() else {
-        return check(false, "missing invitation window");
+        return check(false, "missing draft window");
     };
     let end = adapter.renderer().text_input_cursor_rect_for_byte_offset(
-        input, &node, NAME.len(), TextCursorAffinity::PreviousCharacter,
+        input, &node, expected.len(), TextCursorAffinity::PreviousCharacter,
     );
     let r = row_overlap_checks::rect(&node);
     let target = (r.0 + end.origin.x + 1., r.1 + end.origin.y, 1., end.size.height);
-    println!("directory suffix {target:?} input {r:?}");
-    if !in_window(w, Some(target)) || !within(&target, &r) || input.text() != NAME {
-        return check(false, "invitation suffix must be inside the field");
+    println!("draft suffix {target:?} input {r:?}");
+    if !in_window(w, Some(target)) || !within(&target, &r) || input.text() != expected {
+        return check(false, "draft suffix must be inside the field");
     }
     headless::click(target.0, target.1 + target.3 / 2.);
-    let at_end = input.has_focus() && input.selection_anchor_and_cursor() == (NAME.len(), NAME.len());
-    check(at_end, "click selects the end of the invitation name");
+    let at_end = input.has_focus() && input.selection_anchor_and_cursor() == (expected.len(), expected.len());
+    check(at_end, "click selects the end of the draft field");
     if at_end {
         headless::type_text("!");
     }
@@ -379,7 +379,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push(feeds::capture(out, "people-14-return", ready, |w| {
         inspect(w, "return");
         check(w.global::<OrgBridge>().get_invite_name() == NAME, "unsent invite retained");
-        edit_suffix(w);
+        edit_suffix(w, "invite-name", NAME);
     }));
     stages.push(feeds::capture(out, "people-15-edit", ready, |w| {
         let org = w.global::<OrgBridge>();
