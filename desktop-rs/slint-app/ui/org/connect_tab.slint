@@ -82,6 +82,8 @@ export component OrgConnectTab inherits VerticalLayout {
 
         // Server URL & Health
         OrgCard {
+            accessible-role: groupbox;
+            accessible-id: "overview-server";
             // i18n: Organization connection, heading for the server address and session controls
             title: @tr("Server");
             // i18n: Organization connection, help for entering the organization's server address
@@ -97,6 +99,7 @@ export component OrgConnectTab inherits VerticalLayout {
                     accepted => { OrgBridge.check-health(); }
                 }
                 TextButton {
+                    accessible-id: "overview-check";
                     // i18n: Organization connection, button to check whether the server responds
                     text: @tr("Check connection");
                     enabled: !OrgBridge.busy && OrgBridge.server-url != "";
@@ -104,11 +107,13 @@ export component OrgConnectTab inherits VerticalLayout {
                     clicked => { OrgBridge.check-health(); }
                 }
                 if OrgBridge.signed-in: TextButton {
+                    accessible-id: "overview-renew";
                     // i18n: Organization connection, button to renew the current device's access token
                     text: @tr("Renew access");
                     clicked => { OrgBridge.refresh-token(); }
                 }
                 if OrgBridge.signed-in && OrgBridge.device-id != "": TextButton {
+                    accessible-id: "overview-revoke";
                     // i18n: Organization connection, button to revoke this device's access
                     text: @tr("Revoke Device");
                     danger: true;
@@ -116,6 +121,8 @@ export component OrgConnectTab inherits VerticalLayout {
                 }
             }
             if OrgBridge.server-healthy: Rectangle {
+                accessible-role: groupbox;
+                accessible-id: "overview-health";
                 border-radius: Look.r-control;
                 background: Palette.sunken;
                 border-width: Grid.pixel;
@@ -143,6 +150,8 @@ export component OrgConnectTab inherits VerticalLayout {
 
         // Add Managed Host (Org Discovery -> OIDC / Org session -> POST /v1/me/host)
         OrgCard {
+            accessible-role: groupbox;
+            accessible-id: "overview-work";
             // i18n: Organization Overview tab card title for adding an organization-managed Host
             title: @tr("Sign in through work");
             // i18n: Organization Overview tab card subtitle explaining discovery and provisioning
@@ -150,12 +159,14 @@ export component OrgConnectTab inherits VerticalLayout {
             HorizontalLayout {
                 spacing: Space.normal;
                 Field {
+                    input-id: "overview-domain";
                     text <=> OrgGovBridge.managed-domain;
                     // i18n: Organization Add Managed Host placeholder for org domain or URL
                     placeholder-text: @tr("acme.com or https://org.acme.com");
                     accepted => { OrgGovBridge.discover-and-add-managed-host(OrgGovBridge.managed-domain); }
                 }
                 TextButton {
+                    accessible-id: "overview-sign-in";
                     // i18n: Organization Add Managed Host button to discover and connect (verb phrase)
                     text: OrgGovBridge.managed-host-busy ? @tr("Connecting…") : @tr("Sign in");
                     primary: true;
@@ -163,12 +174,14 @@ export component OrgConnectTab inherits VerticalLayout {
                     clicked => { OrgGovBridge.discover-and-add-managed-host(OrgGovBridge.managed-domain); }
                 }
                 if OrgBridge.signed-in: TextButton {
+                    accessible-id: "overview-computer";
                     // i18n: Organization Add Managed Host button to provision a managed Host using the active org session
                     text: @tr("Connect my computer");
                     enabled: !OrgGovBridge.managed-host-busy;
                     clicked => { OrgGovBridge.provision-managed-host(); }
                 }
                 if !OrgBridge.signed-in && OrgGovBridge.discovered-oidc-enabled: TextButton {
+                    accessible-id: "overview-sso";
                     // i18n: Organization Add Managed Host button to sign in with SSO / OIDC
                     text: @tr("Sign in with SSO");
                     enabled: !OrgGovBridge.managed-host-busy;
@@ -176,6 +189,8 @@ export component OrgConnectTab inherits VerticalLayout {
                 }
             }
             if OrgGovBridge.discovered-org-name != "": Rectangle {
+                accessible-role: groupbox;
+                accessible-id: "overview-result";
                 border-radius: Look.r-control;
                 background: Palette.sunken;
                 border-width: Grid.pixel;
