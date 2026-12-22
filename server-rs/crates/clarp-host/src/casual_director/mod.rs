@@ -7,6 +7,7 @@
 //! blocking, while mutating worker actions (`steer_or_pivot`) are strictly serialized per session.
 
 pub mod actions;
+mod codex_warm;
 mod progress;
 mod snapshot;
 mod workspace;
@@ -17,9 +18,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::http::StatusCode;
+use clarp_actor::conversation::Which;
 use clarp_backend::Reading;
 use clarp_kernel::chat_view::View;
-use clarp_kernel::conversation::Message;
+use clarp_kernel::conversation::{Entry, Message};
 use clarp_kernel::turn::{Admission, Origin};
 use clarp_kernel::while_busy::WhileBusy;
 use clarp_protocol::responses::SendResponse;
@@ -33,11 +35,11 @@ use self::actions::{
     hard_cancel_ack, parse_director_action,
 };
 use self::progress::WatchState;
-use self::snapshot::collect_snapshot;
+use self::snapshot::{collect_snapshot, format_live_tool};
 pub use self::snapshot::{DirectorEvent, TrajectorySnapshot, TrajectoryTurn, WorkerSnapshot};
 pub use self::workspace::{WorkspaceFile, WorkspaceSnapshot};
 
-const SYSTEM_PROMPT: &str = include_str!("prompt.md");
+pub(super) const SYSTEM_PROMPT: &str = include_str!("prompt.md");
 pub(super) const DIRECTOR_TIMEOUT: Duration = Duration::from_secs(20);
 const CANCEL_WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -53,6 +55,8 @@ pub struct Desk {
     in_flight_users: Mutex<HashMap<String, usize>>,
     /// Tracks `(turn_id, last_visible, last_check)` per `agent_id` for the progress heartbeat.
     watched_turns: Mutex<HashMap<String, WatchState>>,
+    /// Persistent strictly read-only `codex app-server` pool eliminating cold CLI boot on Codex.
+    codex_warm: codex_warm::CodexWarmPool,
 }
 
 struct InFlightGuard {
@@ -219,7 +223,9 @@ async fn process_user_message(app: App, member: Arc<Member>, message: Message) {
     };
     let live_turn = live.turn.0;
     let live_message_id = live.message_id.clone();
+    let live_trace_id = live.trace_id.clone();
     let live_tool_count = u64::from(live.tool_count);
+    let running_tools: Vec<String> = live.tools.iter().map(format_live_tool).collect();
     let worker_steerable = member
         .agent
         .queue()
@@ -232,6 +238,7 @@ async fn process_user_message(app: App, member: Arc<Member>, message: Message) {
         &live_message_id,
         worker_steerable,
         live_tool_count,
+        running_tools,
         true,
     )
     .await;
@@ -241,12 +248,14 @@ async fn process_user_message(app: App, member: Arc<Member>, message: Message) {
     };
     let mut reading = build_reading(&snapshot, &event);
     let cwd = PathBuf::from(&member.record.cwd);
-    if cwd.is_dir() {
+    // Only enable read-only workspace tools (e.g. Claude `Read,Glob,Grep` in `plan` mode) when
+    // the workspace snapshot was truncated; when every text file is already inlined, omitting
+    // tool schemas eliminates redundant tool-call roundtrips and keeps direct answers sub-5s.
+    if cwd.is_dir() && snapshot.workspace.as_ref().is_none_or(|ws| ws.truncated) {
         reading.read_dir = Some(cwd);
     }
-    let decided = crate::once::read_on(&app, &member.record.backend, &reading, DIRECTOR_TIMEOUT)
+    let decided = run_director_read(&app, &member, &reading, DIRECTOR_TIMEOUT)
         .await
-        .map_err(|why| why.words())
         .and_then(|raw| parse_director_action(&raw));
     let elapsed_ms = started.elapsed().as_millis() as u64;
     match decided {
@@ -256,6 +265,7 @@ async fn process_user_message(app: App, member: Arc<Member>, message: Message) {
                 &member,
                 &message,
                 live_turn,
+                live_trace_id,
                 worker_steerable,
                 action,
                 elapsed_ms,
@@ -295,11 +305,33 @@ async fn process_user_message(app: App, member: Arc<Member>, message: Message) {
     }
 }
 
+pub(super) async fn run_director_read(
+    app: &App,
+    member: &Member,
+    reading: &Reading,
+    timeout: Duration,
+) -> Result<String, String> {
+    if clarp_backend::canonical_id(&member.record.backend) == "codex"
+        && let Ok(answer) = app
+            .casual_director
+            .codex_warm
+            .read(app, &member.record.agent_id, reading, timeout)
+            .await
+    {
+        return Ok(answer);
+    }
+    crate::once::read_on(app, &member.record.backend, reading, timeout)
+        .await
+        .map_err(|why| why.words())
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn execute_action(
     app: &App,
     member: &Arc<Member>,
     incoming: &Message,
     live_turn: u64,
+    live_trace_id: Option<String>,
     worker_steerable: bool,
     action: DirectorAction,
     elapsed_ms: u64,
@@ -425,12 +457,25 @@ async fn execute_action(
                     // barrier guarantees two backend processes never run simultaneously while
                     // keeping the agent busy with zero spurious idle gap.
                     let outcome = wait_for_turn_stop(member, live_turn, CANCEL_WAIT_TIMEOUT).await;
-                    if let Some(ack) = hard_cancel_ack(outcome, user_ack.as_deref()) {
+                    let orig_trace = live_trace_id
+                        .as_deref()
+                        .filter(|orig| !orig.is_empty() && Some(*orig) != trace_id.as_deref());
+                    let orig_needs_closure = match orig_trace {
+                        Some(orig) => !trace_has_visible_reply(member, orig).await,
+                        None => false,
+                    };
+                    let ack_trace = if orig_needs_closure {
+                        orig_trace.map(str::to_owned)
+                    } else {
+                        trace_id.clone()
+                    };
+                    let ack = hard_cancel_ack(outcome, user_ack.as_deref()).or_else(|| {
+                        (outcome.is_exited() && orig_needs_closure)
+                            .then(|| "Stopped the previous task and switching now.".to_owned())
+                    });
+                    if let Some(ack) = ack {
                         app.casual_director.note_visible(&member.record.agent_id);
-                        let _ = member
-                            .agent
-                            .casual_reply(reply_id, ack, trace_id.clone())
-                            .await;
+                        let _ = member.agent.casual_reply(reply_id, ack, ack_trace).await;
                     }
                     if outcome.is_exited() {
                         let _ = dispatch_worker(
@@ -499,6 +544,19 @@ pub(super) fn urgent_kind_name(kind: UrgentKind) -> &'static str {
         UrgentKind::Decision => "decision",
         UrgentKind::Final => "final",
     }
+}
+
+async fn trace_has_visible_reply(member: &Member, trace: &str) -> bool {
+    let Ok(page) = member.agent.tail(48, Which::All.conversation_view(false)).await else {
+        return false;
+    };
+    page.entries.iter().any(|item| match &item.entry {
+        Entry::Reply(reply) => {
+            reply.trace_id.as_deref() == Some(trace) && !reply.text.trim().is_empty()
+        }
+        Entry::Note(note) => note.trace_id.as_deref() == Some(trace) && !note.text.trim().is_empty(),
+        _ => false,
+    })
 }
 
 async fn wait_for_turn_stop(member: &Member, turn_id: u64, timeout: Duration) -> CancelOutcome {
@@ -600,7 +658,10 @@ mod tests {
                 pid: Some(4242),
                 active_brief: Some("Run replay".into()),
                 tool_count: 2,
-                recent_tools: vec!["Bash (Running)".into()],
+                running_tools: vec!["Bash: python3 replay.py".into()],
+                recent_tools: vec!["Bash: python3 replay.py (Running)".into()],
+                recent_commentary: vec!["Checking replay failures.".into()],
+                edited_files: vec!["limits.py".into()],
                 stdout_tail: "Batch 8 complete".into(),
                 git_status_short: "M limits.py".into(),
             },
