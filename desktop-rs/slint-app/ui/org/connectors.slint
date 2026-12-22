@@ -14,6 +14,8 @@ export component ConnectorsTab inherits VerticalLayout {
             padding-right: Space.normal;
             padding-bottom: Space.section;
             OrgCard {
+                accessible-role: groupbox;
+                accessible-id: "org-connector-list";
                 for row in OrgBridge.connector-rows: VerticalLayout {
                     spacing: Space.normal;
                     HorizontalLayout {

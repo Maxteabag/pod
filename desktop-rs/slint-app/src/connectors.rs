@@ -197,6 +197,10 @@ impl Panel {
         if self.client.is_none() {
             return vec![];
         }
+        self.display_rows(scope, self.task.is_some())
+    }
+
+    fn display_rows(&self, scope: Scope, busy: bool) -> Vec<SettingRow> {
         let row = |kind: &str, key: &str, label: String, detail: String, description: String| {
             SettingRow {
                 kind: kind.into(),
@@ -219,7 +223,7 @@ impl Panel {
             let prompt = tr!("Finish signing in using your browser.");
             return vec![row("action", "cancel", title, cancel, prompt)];
         }
-        if self.task.is_some() {
+        if busy {
             // i18n: Connectors, progress while retrieving or changing server state.
             return vec![row("info", "", title, tr!("Working…"), String::new())];
         }
@@ -283,6 +287,24 @@ impl Panel {
         }
         rows
     }
+}
+
+#[cfg(feature = "e2e")]
+pub(crate) fn gallery_rows(
+    list: List,
+    error: Option<Failure>,
+    connecting: Option<String>,
+    busy: bool,
+) -> Vec<SettingRow> {
+    Panel {
+        client: None,
+        list,
+        revision: Uuid::nil(),
+        task: None,
+        connecting,
+        error,
+    }
+    .display_rows(Scope::Org, busy)
 }
 
 fn details(item: &Connector) -> String {
