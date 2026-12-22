@@ -5,7 +5,7 @@
 //! HTML/CSS/JS dashboards (`kind == "html"`), matching `server-rs/crates/clarp-host/src/dashboards.rs`
 //! and the iOS `ServerDashboard` contract.
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::json::{self, Object};
 
@@ -110,6 +110,7 @@ pub struct NativeDashboardHeader {
     pub subtitle: String,
     pub badge: String,
     pub badge_tone: DashboardTone,
+    pub badge_count: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -157,10 +158,12 @@ pub struct NativeChartPoint {
 pub struct NativeListItem {
     pub title: String,
     pub subtitle: String,
+    pub time: String,
     pub value: String,
     pub badge: String,
     pub tone: DashboardTone,
     pub icon: String,
+    pub copyable: bool,
     pub action: Option<NativeDashboardAction>,
 }
 
@@ -183,21 +186,67 @@ pub struct NativeActionItem {
 pub struct NativeGroup {
     pub id: String,
     pub title: String,
+    pub subtitle: String,
+    pub badge: String,
+    pub tone: DashboardTone,
     pub blocks: Vec<NativeDashboardBlock>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum NativeDashboardBlock {
     Header(NativeDashboardHeader),
+    Hero {
+        eyebrow: String,
+        title: String,
+        subtitle: String,
+        badge: String,
+        tone: DashboardTone,
+        icon: String,
+        primary_action: Option<NativeActionItem>,
+        secondary_action: Option<NativeActionItem>,
+    },
+    Grid {
+        columns: u8,
+        blocks: Vec<NativeDashboardBlock>,
+    },
+    Disclosure {
+        id: String,
+        title: String,
+        subtitle: String,
+        badge: String,
+        tone: DashboardTone,
+        expanded: bool,
+        blocks: Vec<NativeDashboardBlock>,
+    },
     Group {
         kind: String,
         group: NativeGroup,
         expanded: bool,
+        selected: String,
         items: Vec<NativeGroup>,
     },
     Filter {
         id: String,
         placeholder: String,
+    },
+    Code {
+        title: String,
+        language: String,
+        code: String,
+        max_lines: Option<u32>,
+        copyable: bool,
+    },
+    Kv {
+        title: String,
+        items: Vec<NativeListItem>,
+    },
+    Input {
+        id: String,
+        label: String,
+        placeholder: String,
+        button_label: String,
+        action_id: String,
+        payload_key: String,
     },
     Text {
         kind: String,
@@ -215,6 +264,8 @@ pub enum NativeDashboardBlock {
     },
     Chart {
         title: String,
+        subtitle: String,
+        unit: String,
         style: String,
         items: Vec<NativeChartPoint>,
     },
@@ -286,7 +337,7 @@ pub struct DashboardActionResult {
     pub refresh: bool,
 }
 
-fn opt_string(obj: &Object, key: &str) -> Option<String> {
+pub(super) fn opt_string(obj: &Object, key: &str) -> Option<String> {
     obj.get(key)
         .and_then(Value::as_str)
         .map(str::trim)
@@ -294,7 +345,7 @@ fn opt_string(obj: &Object, key: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn scalar_string(value: Option<&Value>) -> String {
+pub(super) fn scalar_string(value: Option<&Value>) -> String {
     match value {
         Some(Value::String(s)) => s.clone(),
         Some(Value::Number(n)) => n.to_string(),
@@ -347,379 +398,6 @@ pub fn parse_list(object: &Object) -> DashboardList {
     }
 }
 
-fn parse_action(value: &Value) -> Option<NativeDashboardAction> {
-    let obj = value.as_object()?;
-    let kind = json::string(obj, "type");
-    let id = json::string(obj, "id");
-    if kind.is_empty() && id.is_empty() {
-        return None;
-    }
-    let payload = obj
-        .get("payload")
-        .cloned()
-        .unwrap_or_else(|| Value::Object(Map::new()));
-    Some(NativeDashboardAction {
-        kind: if kind.is_empty() {
-            "action".to_owned()
-        } else {
-            kind.to_ascii_lowercase()
-        },
-        id,
-        payload,
-        session: json::string(obj, "session"),
-        text: json::string(obj, "text"),
-        url: json::string(obj, "url"),
-    })
-}
-
-fn header(obj: &Object) -> NativeDashboardHeader {
-    NativeDashboardHeader {
-        title: json::string(obj, "title"),
-        subtitle: json::string(obj, "subtitle"),
-        badge: json::string(obj, "badge"),
-        badge_tone: DashboardTone::parse(&json::string(obj, "badge_tone")),
-    }
-}
-
-fn parse_group(obj: &Object) -> NativeGroup {
-    NativeGroup {
-        id: json::string(obj, "id"),
-        title: json::string(obj, "title"),
-        blocks: obj
-            .get("blocks")
-            .and_then(Value::as_array)
-            .map(|blocks| blocks.iter().filter_map(parse_block).collect())
-            .unwrap_or_default(),
-    }
-}
-
-// Keep legacy leaves intact and use a heading group for optional block titles.
-fn parse_block(value: &Value) -> Option<NativeDashboardBlock> {
-    let block = parse_content(value)?;
-    let title = value
-        .get("title")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    if title.is_empty()
-        || matches!(
-            block,
-            NativeDashboardBlock::Group { .. }
-                | NativeDashboardBlock::Header(_)
-                | NativeDashboardBlock::Card { .. }
-                | NativeDashboardBlock::Chart { .. }
-        )
-    {
-        return Some(block);
-    }
-    Some(NativeDashboardBlock::Group {
-        kind: "heading".into(),
-        group: NativeGroup {
-            id: String::new(),
-            title: title.to_owned(),
-            blocks: vec![block],
-        },
-        expanded: true,
-        items: vec![],
-    })
-}
-
-fn parse_content(value: &Value) -> Option<NativeDashboardBlock> {
-    let obj = value.as_object()?;
-    let raw_type = json::string(obj, "type").to_ascii_lowercase();
-    let kind = if raw_type.is_empty() {
-        "card"
-    } else {
-        raw_type.as_str()
-    };
-
-    match kind {
-        "header" => Some(NativeDashboardBlock::Header(header(obj))),
-        "tabs" | "collapsible" | "split" | "columns" => Some(NativeDashboardBlock::Group {
-            kind: kind.to_owned(),
-            group: parse_group(obj),
-            expanded: obj
-                .get("expanded")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            items: obj
-                .get("items")
-                .and_then(Value::as_array)
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(Value::as_object)
-                        .map(parse_group)
-                        .collect()
-                })
-                .unwrap_or_default(),
-        }),
-        "filter_bar" => Some(NativeDashboardBlock::Filter {
-            id: json::string(obj, "id"),
-            placeholder: json::string(obj, "placeholder"),
-        }),
-        "code" | "diff" | "markdown" => Some(NativeDashboardBlock::Text {
-            kind: kind.to_owned(),
-            body: obj
-                .get("body")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned(),
-        }),
-        "metrics" | "kpi" | "stats" => {
-            let items: Vec<NativeMetric> = obj
-                .get("items")
-                .and_then(Value::as_array)
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(Value::as_object)
-                        .map(|m| NativeMetric {
-                            label: json::string(m, "label"),
-                            value: scalar_string(m.get("value")),
-                            delta: json::string(m, "delta"),
-                            tone: DashboardTone::parse(&json::string(m, "tone")),
-                            icon: json::string(m, "icon"),
-                        })
-                        .filter(|m| !m.label.is_empty() || !m.value.is_empty())
-                        .collect()
-                })
-                .unwrap_or_default();
-            if items.is_empty() {
-                return None;
-            }
-            let default_cols = if items.len() == 3 { 3 } else { 2 };
-            let columns = obj
-                .get("columns")
-                .and_then(Value::as_u64)
-                .map(|c| c.clamp(1, 3) as u8)
-                .unwrap_or(default_cols);
-            Some(NativeDashboardBlock::Metrics { columns, items })
-        }
-        "progress" | "gauges" => {
-            let items: Vec<NativeProgress> = obj
-                .get("items")
-                .and_then(Value::as_array)
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(Value::as_object)
-                        .map(|p| NativeProgress {
-                            label: json::string(p, "label"),
-                            value: p.get("value").and_then(Value::as_f64).unwrap_or(0.0),
-                            max: p.get("max").and_then(Value::as_f64).unwrap_or(100.0),
-                            detail: json::string(p, "detail"),
-                            tone: DashboardTone::parse(&json::string(p, "tone")),
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            (!items.is_empty()).then_some(NativeDashboardBlock::Progress { items })
-        }
-        "chart" | "bars" | "sparkline" => {
-            let items: Vec<NativeChartPoint> = obj
-                .get("items")
-                .and_then(Value::as_array)
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(Value::as_object)
-                        .map(|c| NativeChartPoint {
-                            label: json::string(c, "label"),
-                            value: c.get("value").and_then(Value::as_f64).unwrap_or(0.0),
-                            tone: DashboardTone::parse(&json::string(c, "tone")),
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            (!items.is_empty()).then_some(NativeDashboardBlock::Chart {
-                title: json::string(obj, "title"),
-                style: opt_string(obj, "style").unwrap_or_else(|| kind.to_owned()),
-                items,
-            })
-        }
-        "list" | "rows" | "kv" | "key_value" | "timeline" => {
-            let items: Vec<NativeListItem> = obj
-                .get("items")
-                .and_then(Value::as_array)
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(Value::as_object)
-                        .map(|row| {
-                            let title = {
-                                let t = json::string(row, "title");
-                                if t.is_empty() {
-                                    json::string(row, "label")
-                                } else {
-                                    t
-                                }
-                            };
-                            NativeListItem {
-                                title,
-                                subtitle: json::string(row, "subtitle"),
-                                value: scalar_string(row.get("value")),
-                                badge: json::string(row, "badge"),
-                                tone: DashboardTone::parse(&json::string(row, "tone")),
-                                icon: json::string(row, "icon"),
-                                action: row.get("action").and_then(parse_action),
-                            }
-                        })
-                        .filter(|r| !r.title.is_empty() || !r.value.is_empty())
-                        .collect()
-                })
-                .unwrap_or_default();
-            (!items.is_empty()).then_some(if kind == "timeline" {
-                NativeDashboardBlock::Timeline { items }
-            } else {
-                NativeDashboardBlock::List { items }
-            })
-        }
-        "pills" | "tags" | "status" => {
-            let items: Vec<NativePill> = obj
-                .get("items")
-                .and_then(Value::as_array)
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(Value::as_object)
-                        .map(|p| NativePill {
-                            label: json::string(p, "label"),
-                            icon: json::string(p, "icon"),
-                            tone: DashboardTone::parse(&json::string(p, "tone")),
-                        })
-                        .filter(|p| !p.label.is_empty())
-                        .collect()
-                })
-                .unwrap_or_default();
-            (!items.is_empty()).then_some(NativeDashboardBlock::Pills { items })
-        }
-        "actions" | "buttons" => {
-            let items: Vec<NativeActionItem> = obj
-                .get("items")
-                .and_then(Value::as_array)
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(Value::as_object)
-                        .filter_map(|a| {
-                            let action = a.get("action").and_then(parse_action)?;
-                            let label = json::string(a, "label");
-                            if label.is_empty() {
-                                return None;
-                            }
-                            let style = json::string(a, "style").to_ascii_lowercase();
-                            Some(NativeActionItem {
-                                label,
-                                icon: json::string(a, "icon"),
-                                style: if style.is_empty() {
-                                    "secondary".to_owned()
-                                } else {
-                                    style
-                                },
-                                action,
-                            })
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            (!items.is_empty()).then_some(NativeDashboardBlock::Actions { items })
-        }
-        "table" => {
-            let headers: Vec<String> = obj
-                .get("headers")
-                .and_then(Value::as_array)
-                .map(|arr| arr.iter().map(|v| scalar_string(Some(v))).collect())
-                .unwrap_or_default();
-            let rows: Vec<Vec<String>> = obj
-                .get("rows")
-                .and_then(Value::as_array)
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(Value::as_array)
-                        .map(|r| r.iter().map(|v| scalar_string(Some(v))).collect())
-                        .collect()
-                })
-                .unwrap_or_default();
-            if headers.is_empty() && rows.is_empty() {
-                None
-            } else {
-                Some(NativeDashboardBlock::Table {
-                    id: json::string(obj, "id"),
-                    dense: json::truthy(obj.get("dense")),
-                    sortable: obj.get("sortable").and_then(Value::as_bool).unwrap_or(true),
-                    filterable: obj
-                        .get("filterable")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(true),
-                    headers,
-                    rows,
-                })
-            }
-        }
-        "divider" => Some(NativeDashboardBlock::Divider),
-        _ => {
-            let title = json::string(obj, "title");
-            let body = {
-                let b = json::string(obj, "body");
-                if b.is_empty() {
-                    json::string(obj, "text")
-                } else {
-                    b
-                }
-            };
-            if title.is_empty() && body.is_empty() {
-                None
-            } else {
-                Some(NativeDashboardBlock::Card {
-                    title,
-                    body,
-                    icon: json::string(obj, "icon"),
-                    tone: DashboardTone::parse(&json::string(obj, "tone")),
-                })
-            }
-        }
-    }
-}
-
-/// Parses a `NativeDashboardSpec` JSON value (also accepting shorthand top-level `blocks`/`sections`).
-pub fn parse_native_spec(value: &Value) -> Option<NativeDashboardSpec> {
-    let obj = value.as_object()?;
-    let header = obj.get("header").and_then(Value::as_object).map(header);
-
-    let mut sections: Vec<NativeDashboardSection> = Vec::new();
-    if let Some(top_blocks) = obj.get("blocks").and_then(Value::as_array) {
-        let parsed: Vec<NativeDashboardBlock> = top_blocks.iter().filter_map(parse_block).collect();
-        if !parsed.is_empty() {
-            sections.push(NativeDashboardSection {
-                title: String::new(),
-                subtitle: String::new(),
-                blocks: parsed,
-            });
-        }
-    }
-    if let Some(raw_sections) = obj.get("sections").and_then(Value::as_array) {
-        for sec in raw_sections.iter().filter_map(Value::as_object) {
-            let blocks: Vec<NativeDashboardBlock> = sec
-                .get("blocks")
-                .and_then(Value::as_array)
-                .map(|arr| arr.iter().filter_map(parse_block).collect())
-                .unwrap_or_default();
-            let title = json::string(sec, "title");
-            let subtitle = json::string(sec, "subtitle");
-            if !title.is_empty() || !blocks.is_empty() {
-                sections.push(NativeDashboardSection {
-                    title,
-                    subtitle,
-                    blocks,
-                });
-            }
-        }
-    }
-
-    let spec = NativeDashboardSpec { header, sections };
-    (!spec.is_empty()).then_some(spec)
-}
-
-fn parse_desktop_spec(value: &Value) -> Option<NativeDashboardSpec> {
-    value
-        .get("desktop_layout")
-        .and_then(parse_native_spec)
-        .or_else(|| parse_native_spec(value))
-}
-
 /// Only Host-bound fields are renderable. The reusable definition and raw
 /// instance parameters never participate in rendering or action dispatch.
 #[derive(Debug, Clone, PartialEq)]
@@ -735,44 +413,9 @@ pub struct NativeArtifact {
     pub refresh_interval_sec: u64,
 }
 
-pub fn native_payload(row: &Value) -> Option<&Value> {
-    if row.get("type")?.as_str()? != "native_ui" {
-        return None;
-    }
-    let payload = row.get("payload").filter(|v| v.is_object()).unwrap_or(row);
-    (payload.get("schema")?.as_str()? == "pod_ui_v1").then_some(payload)
-}
-
-pub fn native_artifact(row: &Value) -> Option<NativeArtifact> {
-    let payload = native_payload(row)?.as_object()?;
-    // An empty reading is an authoritative revision. An empty desktop
-    // override also replaces every control in the base layout.
-    let layout = payload
-        .get("desktop_layout")
-        .or_else(|| payload.get("spec"))?;
-    let spec = parse_native_spec(layout).or_else(|| {
-        (layout["blocks"].is_array() || layout["sections"].is_array())
-            .then(NativeDashboardSpec::default)
-    })?;
-    Some(NativeArtifact {
-        id: opt_string(row.as_object()?, "artifact_id")?,
-        title: json::string(row.as_object()?, "title"),
-        revision: payload.get("revision")?.as_u64()?,
-        spec,
-        type_id: json::string(payload, "type_id"),
-        portable_digest: if payload.get("source").and_then(Value::as_str) == Some("local") {
-            json::string(payload, "portable_digest")
-        } else {
-            String::new()
-        },
-        has_action_command: json::truthy(payload.get("has_action_command")),
-        has_command: json::truthy(payload.get("has_command")),
-        refresh_interval_sec: payload
-            .get("refresh_interval_sec")
-            .and_then(Value::as_u64)
-            .unwrap_or(0),
-    })
-}
+#[path = "dashboards_parse.rs"]
+mod parse;
+pub use parse::{native_artifact, native_payload, parse_native_spec};
 
 /// Leniently parses `GET /dashboards/{id}`.
 pub fn parse_detail(object: &Object) -> Option<DashboardDetail> {
@@ -784,7 +427,7 @@ pub fn parse_detail(object: &Object) -> Option<DashboardDetail> {
     let spec = object
         .get("desktop_layout")
         .and_then(parse_native_spec)
-        .or_else(|| object.get("spec").and_then(parse_desktop_spec))
+        .or_else(|| object.get("spec").and_then(parse::parse_desktop_spec))
         .or_else(|| object.get("render_spec").and_then(parse_native_spec));
     Some(DashboardDetail {
         summary,

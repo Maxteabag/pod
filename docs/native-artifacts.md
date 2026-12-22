@@ -6,7 +6,8 @@ for every revision. Slint and SwiftUI display the resulting tree using the
 current theme. New arrangements of supported blocks require no client rebuild.
 Adding a new primitive still requires a renderer on each platform.
 
-Check `GET /server-info` for `contract.features.pod_ui_v1` (Host 247). Use a
+Check `GET /server-info` for `contract.features.pod_ui_v1` (Host 247) or
+`contract.features.pod_ui_v2` (Host 288). Use a
 Desktop or iOS build with a native artifact viewer. The [wire schema](../contract/schemas/pod-ui-v1.json)
 and [Pod Labs Command fixture](../contract/fixtures/pod-labs-command.json) cover
 Android implementers too. No Android app update is included in this change.
@@ -118,15 +119,37 @@ Leave a mobile layout in `spec` for universal artifacts.
 - `metrics`, `progress`, `chart`, `list`, `pills`, `actions`, `card` and
   `divider` retain the dashboard item shapes. `kpi`, `stats`, `gauges`, `bars`,
   `sparkline`, `rows`, `tags`, `status` and `buttons` remain aliases.
-  Chart styles include `bar`, `line` and `sparkline`.
-- `header` uses the same title, subtitle, badge and badge tone as the root.
-  `kv` has read-only label/value items. The Host accepts `key_value`
-  and converts a row's `title` to `label`. Use a list for actionable rows.
-  `timeline` uses list items. `code`, `diff` and
-  `markdown` have a text `body`.
-- `tabs`, `split` and `columns` have `items:[{id,title,blocks}]`.
-  `collapsible` holds `blocks` and optional `expanded`.
-  On narrow screens columns can stack in source order.
+  Chart styles include `bar`, `bars`, `horizontal_bars`, `line` and `sparkline`,
+  with optional `unit` and `subtitle`.
+- `header` uses `title`, `subtitle`, `badge`, `badge_tone`, and optional
+  `badge_count` (non-negative integer for Activity Bar / Tab Bar badges).
+- `hero`: `{ "type": "hero", "eyebrow"?: str, "title": str, "subtitle"?: str,
+  "badge"?: str, "tone"?: Tone, "icon"?: str, "primary_action"?: Action,
+  "secondary_action"?: Action }`. Prominent summary banner with optional CTA buttons.
+- `grid`: `{ "type": "grid", "columns"?: 2|3, "blocks": [Block] }`. Responsive
+  2- or 3-column container (default 2, collapses to 1 column on narrow widths;
+  maximum `grid` nesting depth is 2).
+- `disclosure`: `{ "type": "disclosure", "title": str, "subtitle"?: str,
+  "badge"?: str, "tone"?: Tone, "expanded"?: bool, "blocks": [Block] }`.
+  Collapsible progressive-disclosure group (`collapsible` remains an alias).
+- `tabs`: `{ "type": "tabs", "selected"?: str, "tabs": [{ "id": str,
+  "label": str, "badge"?: str, "blocks": [Block] }] }`. Local segmented tab
+  switcher with zero Host round-trip (`items` with `title` remains supported).
+- `timeline`: `{ "type": "timeline", "items": [{ "time"?: str, "title": str,
+  "detail"?: str, "badge"?: str, "tone"?: Tone, "icon"?: str,
+  "action"?: Action }] }`. Chronological feed (`subtitle`/`value` remain accepted).
+- `code`: `{ "type": "code", "title"?: str, "language"?: str, "code": str,
+  "max_lines"?: int, "copyable"?: bool }`. Monospace code/log/diff card with
+  Copy button (default `copyable: true`; `body` remains accepted as an alias for
+  `code`). `diff` and `markdown` continue to take `body`.
+- `kv`: `{ "type": "kv", "title"?: str, "items": [{ "key": str, "value": scalar,
+  "tone"?: Tone, "copyable"?: bool }] }`. Aligned read-only key-value inspector
+  (`key_value` and `label`/`title` remain accepted). Use `list` for row actions.
+- `input`: `{ "type": "input", "label"?: str, "placeholder": str,
+  "button_label"?: str, "action_id": str, "payload_key"?: str }`. Inline text
+  field dispatching `action_id` with `{ [payload_key]: user_text }` (defaults:
+  `button_label: "Send"`, `payload_key: "text"`).
+- `split` and `columns` take `items:[{id,title,blocks}]` and stack on narrow screens.
 - `table` uses headers and equally wide scalar rows. Use the boolean
   `sortable`, `filterable` and `dense` flags. Native artifacts default to sortable
   and filterable. Set either to false to omit that control. The Host accepts
@@ -134,10 +157,20 @@ Leave a mobile layout in `spec` for universal artifacts.
   Use just one key per collection. `filter_bar` accepts a placeholder.
 - Use semantic tones such as `good`, `warn`, `bad`, `accent` and `muted`.
   The client chooses colors and typography. Avoid presentation code.
-- A list item or button can offer an action. Use `{type:"refresh"}`,
+- A list item, hero button, or action button can offer an action. Use `{type:"refresh"}`,
   `{type:"open_chat",session}`, `{type:"send_agent",session,text}`,
   `{type:"open_url",url}` for a web link, or `{type:"action",id,payload}`
   for an explicitly invoked local hook. Payloads are flat objects.
+
+### Fast offline validation
+
+Validate any `pod_ui_v1` or `pod_ui_v2` JSON spec locally in `<50ms` with
+structured diagnostics (`path`, `code`, `message`, `hint`) before publishing:
+
+```bash
+python3 server-rs/tools/native-ui-lab.py validate path/to/spec.json
+python3 server-rs/tools/native-ui-lab.py validate path/to/spec.json --json
+```
 
 ## Host API
 

@@ -39,10 +39,19 @@ pub struct DashChartBarVm {
 pub struct DashListRowVm {
     pub title: String,
     pub subtitle: String,
+    pub time: String,
     pub value: String,
     pub badge: String,
     pub tone: String,
+    pub copyable: bool,
     pub action_index: i32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DashChoiceVm {
+    pub key: String,
+    pub label: String,
+    pub badge: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -70,14 +79,26 @@ pub struct DashBlockVm {
     pub descending: bool,
     pub selected_row: Option<usize>,
     pub total: usize,
-    pub choices: Vec<(String, String)>,
+    pub choices: Vec<DashChoiceVm>,
     pub active: String,
     pub style: String,
     pub kind: String,
+    pub eyebrow: String,
     pub title: String,
     pub subtitle: String,
     pub body: String,
+    pub badge: String,
+    pub badge_count: i32,
     pub tone: String,
+    pub language: String,
+    pub unit: String,
+    pub copyable: bool,
+    pub max_lines: i32,
+    pub label: String,
+    pub placeholder: String,
+    pub button_label: String,
+    pub action_id: String,
+    pub payload_key: String,
     pub columns: i32,
     pub metrics: Vec<DashMetricTileVm>,
     pub progress: Vec<DashProgressRowVm>,
@@ -94,6 +115,7 @@ impl DashBlockVm {
         Self {
             kind: kind.to_owned(),
             tone: "muted".to_owned(),
+            badge_count: -1,
             columns: 2,
             ..Self::default()
         }
@@ -160,6 +182,7 @@ pub struct DashboardSurfaceVm {
     pub active_has_header: bool,
     pub active_badge: String,
     pub active_badge_tone: String,
+    pub active_badge_count: i32,
     pub active_has_command: bool,
     pub active_refresh_label: String,
     pub active_error: String,
@@ -256,6 +279,9 @@ pub fn project_surface_with_state(
             active_has_header: header.is_some(),
             active_badge: header.map_or("", |h| h.badge.as_str()).to_owned(),
             active_badge_tone: header.map_or("muted", |h| h.badge_tone.as_str()).to_owned(),
+            active_badge_count: header
+                .and_then(|h| h.badge_count)
+                .map_or(-1, |c| c.min(i32::MAX as u32) as i32),
             active_has_command: active.summary.has_command,
             active_refresh_label: format_refresh_label(active.summary.refresh_interval_sec),
             active_error: active.error.clone().unwrap_or_default(),
@@ -283,6 +309,7 @@ pub fn project_surface_with_state(
             active_has_header: false,
             active_badge: String::new(),
             active_badge_tone: "muted".to_owned(),
+            active_badge_count: -1,
             active_has_command: fallback.is_some_and(|d| d.has_command),
             active_refresh_label: String::new(),
             active_error: String::new(),
@@ -444,6 +471,7 @@ mod tests {
                     subtitle: "Cluster".into(),
                     badge: "OK".into(),
                     badge_tone: DashboardTone::Good,
+                    badge_count: Some(4),
                 }),
                 sections: vec![NativeDashboardSection {
                     title: "Health".into(),
@@ -463,6 +491,7 @@ mod tests {
         let vm = project_surface(&port, true);
         assert_eq!(vm.active_title, "Live Ops");
         assert_eq!(vm.active_badge, "OK");
+        assert_eq!(vm.active_badge_count, 4);
         assert_eq!(vm.active_refresh_label, "Every 1m");
         assert_eq!(vm.blocks.len(), 2);
         assert!(vm.confirm_delete);

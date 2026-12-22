@@ -6,7 +6,8 @@ description: Create and update live native UI artifacts, promote a useful layout
 # Native artifacts
 
 Use when someone benefits from a reusable or live view in chat. Check
-`GET /server-info` for `contract.features.pod_ui_v1` (Host 247) and a
+`GET /server-info` for `contract.features.pod_ui_v1` (Host 247) or
+`contract.features.pod_ui_v2` (Host 288) and a
 supporting Slint Desktop or SwiftUI iOS app. Android has a schema only in
 this release. For an older target use a supported document or data artifact.
 
@@ -58,14 +59,24 @@ Declare string, number, boolean, object or array parameters as needed.
 `"items":"{{readings}}"` or `"rows":"{{rows}}"`. Include a complete
 `desktop_layout` for wide screens. `desktop_only:true` shows a notice on iOS.
 
-- Use dashboard metrics, progress, chart (bar, line or sparkline), pills,
-  list, card, divider and action items. Tones are good, warn, bad, accent or muted.
+- Use dashboard `metrics`, `progress`, `chart` (`bars`, `horizontal_bars`,
+  `line`, `sparkline`, plus optional `unit` and `subtitle`), `pills`, `list`,
+  `card`, `divider`, and `actions`. Tones are `good`, `warn`, `bad`, `accent`
+  or `muted`. `header` also supports optional `badge_count` (u32).
+- `pod_ui_v2` adds `hero` (`eyebrow?`, `title`, `subtitle?`, `badge?`, `tone?`,
+  `icon?`, `primary_action?`, `secondary_action?`), `grid` (`columns?: 2|3`,
+  `blocks`, max depth 2), `disclosure` (`title`, `subtitle?`, `badge?`, `tone?`,
+  `expanded?`, `blocks`), `tabs` (`selected?`, `tabs: [{id, label, badge?,
+  blocks}]`, plus v1 `items`), `timeline` (`items: [{time?, title, detail?,
+  badge?, tone?, icon?, action?}]`), `code` (`title?`, `language?`, `code`,
+  `max_lines?`, `copyable?`), `kv` (`title?`, `items: [{key, value, tone?,
+  copyable?}]`), and `input` (`label?`, `placeholder`, `button_label?`,
+  `action_id`, `payload_key?`).
 - Table blocks use `headers`, `rows` and optional `filterable`, `sortable`,
   `dense` booleans. Use `filter_bar` for a search field.
-- Use `kv` label/value items, `timeline` list items or `code`, `diff`,
-  `markdown` with a text `body`.
-- `tabs`, `split` and `columns` take `items:[{id,title,blocks}]`. A
-  `collapsible` takes `title`, `blocks` and optional `expanded`.
+- `split` and `columns` take `items:[{id,title,blocks}]`. `collapsible`, `diff`,
+  and `markdown` remain supported.
+- Validate specs offline in `<50ms` with `python3 server-rs/tools/native-ui-lab.py validate <file.json>`.
 - List rows and buttons support `refresh`, `open_chat` (session),
   `send_agent` (session, text), `open_url` (HTTP or HTTPS URL) and
   `action` (id, flat payload). Use only user-authorized actions.

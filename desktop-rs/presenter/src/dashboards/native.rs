@@ -53,6 +53,8 @@ fn heading(h: &NativeDashboardHeader) -> DashBlockVm {
     b.title = h.title.clone();
     b.subtitle = h.subtitle.clone();
     b.body = h.badge.clone();
+    b.badge = h.badge.clone();
+    b.badge_count = h.badge_count.map_or(-1, |c| c.min(i32::MAX as u32) as i32);
     b.tone = h.badge_tone.as_str().to_owned();
     b
 }
@@ -143,10 +145,103 @@ impl Projection<'_> {
         for (index, block) in blocks.iter().enumerate() {
             let path = format!("{path}/{index}");
             match block {
+                NativeDashboardBlock::Hero {
+                    eyebrow,
+                    title,
+                    subtitle,
+                    badge,
+                    tone,
+                    primary_action,
+                    secondary_action,
+                    ..
+                } => {
+                    let mut b = DashBlockVm::empty("hero");
+                    b.eyebrow = eyebrow.clone();
+                    b.title = title.clone();
+                    b.subtitle = subtitle.clone();
+                    b.badge = badge.clone();
+                    b.tone = tone.as_str().to_owned();
+                    for act in [primary_action.as_ref(), secondary_action.as_ref()]
+                        .into_iter()
+                        .flatten()
+                    {
+                        let idx = self.actions.len() as i32;
+                        self.actions.push(act.action.clone());
+                        b.actions.push(DashActionButtonVm {
+                            label: act.label.clone(),
+                            style: act.style.clone(),
+                            action_index: idx,
+                        });
+                    }
+                    out.push(b);
+                }
+                NativeDashboardBlock::Grid { columns, blocks } => {
+                    let cols = (*columns).clamp(2, 3) as usize;
+                    for (row_idx, chunk) in blocks.chunks(cols).enumerate() {
+                        if self.in_column {
+                            let mut child = Projection {
+                                state: self.state,
+                                actions: self.actions,
+                                in_column: true,
+                            };
+                            child.blocks(
+                                chunk,
+                                &format!("{path}/g{row_idx}"),
+                                &mut filter.clone(),
+                                out,
+                            );
+                        } else {
+                            let mut band = DashBlockVm::empty("columns");
+                            band.columns = cols as i32;
+                            for (col_idx, item) in chunk.iter().enumerate() {
+                                let mut lane = vec![];
+                                let mut child = Projection {
+                                    state: self.state,
+                                    actions: self.actions,
+                                    in_column: true,
+                                };
+                                child.blocks(
+                                    std::slice::from_ref(item),
+                                    &format!("{path}/g{row_idx}/{col_idx}"),
+                                    &mut filter.clone(),
+                                    &mut lane,
+                                );
+                                band.lanes.push(lane);
+                            }
+                            if !band.lanes.is_empty() {
+                                out.push(band);
+                            }
+                        }
+                    }
+                }
+                NativeDashboardBlock::Disclosure {
+                    id,
+                    title,
+                    subtitle,
+                    badge,
+                    tone,
+                    expanded,
+                    blocks,
+                } => {
+                    let key_id = key(&path, id);
+                    let open = *self.state.expanded.get(&key_id).unwrap_or(expanded);
+                    let mut b = DashBlockVm::empty("disclosure");
+                    b.key = key_id.clone();
+                    b.title = title.clone();
+                    b.subtitle = subtitle.clone();
+                    b.badge = badge.clone();
+                    b.tone = tone.as_str().to_owned();
+                    b.active = open.to_string();
+                    out.push(b);
+                    if open {
+                        self.blocks(blocks, &key_id, &mut filter.clone(), out);
+                    }
+                }
                 NativeDashboardBlock::Group {
                     kind,
                     group,
                     expanded,
+                    selected: default_selected,
                     items,
                 } => {
                     let id = key(&path, &group.id);
@@ -162,18 +257,27 @@ impl Projection<'_> {
                             b.choices = items
                                 .iter()
                                 .enumerate()
-                                .map(|(i, item)| {
-                                    (key(&i.to_string(), &item.id), item.title.clone())
+                                .map(|(i, item)| DashChoiceVm {
+                                    key: key(&i.to_string(), &item.id),
+                                    label: item.title.clone(),
+                                    badge: item.badge.clone(),
                                 })
                                 .collect();
                             let selected = self
                                 .state
                                 .tabs
                                 .get(&id)
-                                .and_then(|k| b.choices.iter().position(|(choice, _)| choice == k))
+                                .and_then(|k| b.choices.iter().position(|c| &c.key == k))
+                                .or_else(|| {
+                                    (!default_selected.is_empty()).then(|| {
+                                        items
+                                            .iter()
+                                            .position(|item| item.id == *default_selected)
+                                    })?
+                                })
                                 .unwrap_or(0);
                             if let Some(item) = items.get(selected) {
-                                b.active = b.choices[selected].0.clone();
+                                b.active = b.choices[selected].key.clone();
                                 let child = format!("{id}/{}", b.active);
                                 out.push(b);
                                 self.blocks(&item.blocks, &child, &mut filter.clone(), out);
@@ -193,6 +297,57 @@ impl Projection<'_> {
                         "split" | "columns" => self.columns(items, &id, filter, out),
                         _ => self.blocks(&group.blocks, &id, filter, out),
                     }
+                }
+                NativeDashboardBlock::Code {
+                    title,
+                    language,
+                    code,
+                    max_lines,
+                    copyable,
+                } => {
+                    let mut b = DashBlockVm::empty("code");
+                    b.title = title.clone();
+                    b.language = language.clone();
+                    b.body = code.clone();
+                    b.copyable = *copyable;
+                    b.max_lines = max_lines.map_or(0, |n| n.min(i32::MAX as u32) as i32);
+                    out.push(b);
+                }
+                NativeDashboardBlock::Kv { title, items } => {
+                    let mut b = DashBlockVm::empty("kv");
+                    b.title = title.clone();
+                    b.rows = items
+                        .iter()
+                        .filter(|row| matches_filter([&row.title, &row.value], filter))
+                        .map(|item| DashListRowVm {
+                            title: item.title.clone(),
+                            subtitle: String::new(),
+                            time: String::new(),
+                            value: item.value.clone(),
+                            badge: String::new(),
+                            tone: item.tone.as_str().to_owned(),
+                            copyable: item.copyable,
+                            action_index: -1,
+                        })
+                        .collect();
+                    out.push(b);
+                }
+                NativeDashboardBlock::Input {
+                    id,
+                    label,
+                    placeholder,
+                    button_label,
+                    action_id,
+                    payload_key,
+                } => {
+                    let mut b = DashBlockVm::empty("input");
+                    b.key = key(&path, id);
+                    b.label = label.clone();
+                    b.placeholder = placeholder.clone();
+                    b.button_label = button_label.clone();
+                    b.action_id = action_id.clone();
+                    b.payload_key = payload_key.clone();
+                    out.push(b);
                 }
                 NativeDashboardBlock::Filter { id, placeholder } => {
                     let mut b = DashBlockVm::empty("filter");
@@ -359,6 +514,8 @@ fn leaf(
         }
         NativeDashboardBlock::Chart {
             title,
+            subtitle,
+            unit,
             items,
             style,
         } => {
@@ -369,6 +526,8 @@ fn leaf(
                 .max(1e-9);
             let mut b = DashBlockVm::empty("chart");
             b.title = title.clone();
+            b.subtitle = subtitle.clone();
+            b.unit = unit.clone();
             b.style = style.clone();
             let min = items
                 .iter()
@@ -380,19 +539,29 @@ fn leaf(
                 .fold(f64::NEG_INFINITY, f64::max);
             b.bars = items
                 .iter()
-                .map(|c| DashChartBarVm {
-                    label: c.label.clone(),
-                    value_label: format_number(c.value),
-                    ratio: if matches!(style.as_str(), "line" | "sparkline") {
-                        if min == max {
-                            0.5
-                        } else {
-                            ((c.value / max_val - min) / (max - min)) as f32
-                        }
+                .map(|c| {
+                    let formatted = format_number(c.value);
+                    let value_label = if unit.is_empty() {
+                        formatted
+                    } else if unit.starts_with('%') {
+                        format!("{formatted}{unit}")
                     } else {
-                        (c.value / max_val) as f32
-                    },
-                    tone: c.tone.as_str().to_owned(),
+                        format!("{formatted} {unit}")
+                    };
+                    DashChartBarVm {
+                        label: c.label.clone(),
+                        value_label,
+                        ratio: if matches!(style.as_str(), "line" | "sparkline") {
+                            if min == max {
+                                0.5
+                            } else {
+                                ((c.value / max_val - min) / (max - min)) as f32
+                            }
+                        } else {
+                            (c.value / max_val) as f32
+                        },
+                        tone: c.tone.as_str().to_owned(),
+                    }
                 })
                 .collect();
             out.push(b);
@@ -407,7 +576,10 @@ fn leaf(
             b.rows = items
                 .iter()
                 .filter(|row| {
-                    matches_filter([&row.title, &row.subtitle, &row.badge, &row.value], filter)
+                    matches_filter(
+                        [&row.title, &row.subtitle, &row.time, &row.badge, &row.value],
+                        filter,
+                    )
                 })
                 .map(|item| {
                     let action_index = if let Some(act) = &item.action {
@@ -420,9 +592,11 @@ fn leaf(
                     DashListRowVm {
                         title: item.title.clone(),
                         subtitle: item.subtitle.clone(),
+                        time: item.time.clone(),
                         value: item.value.clone(),
                         badge: item.badge.clone(),
                         tone: item.tone.as_str().to_owned(),
+                        copyable: item.copyable,
                         action_index,
                     }
                 })
@@ -473,120 +647,5 @@ fn leaf(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use clarp_core::{dashboards::native_artifact, update_feeds};
-    use serde_json::json;
-
-    #[test]
-    fn native_ui_saves_avoid_builtin_ids_and_invalid_title_characters() {
-        assert_eq!(suggested_type_id("Pod Labs Command"), "pod-labs-command");
-        assert_eq!(suggested_type_id("Report"), "view-report");
-        assert_eq!(suggested_type_id("Data!"), "view-data");
-        assert_eq!(suggested_type_id("3 jobs"), "view-3-jobs");
-        assert_eq!(suggested_type_id("重要な結果"), "custom-view");
-        let long = "a".repeat(63);
-        assert_eq!(suggested_type_id(&format!("{long} b")), long);
-        assert_eq!(suggested_type_id(&"a".repeat(90)).len(), 64);
-    }
-
-    #[test]
-    fn native_ui_tables_preserve_selection_on_value_changes_and_respect_opt_out() {
-        let spec = dashboards::parse_native_spec(&json!({"blocks":[
-            {"id":"status","type":"table","sortable":false,"filterable":false,
-             "headers":["Zone","Load"],"rows":[["Beta",12],["Alpha",2]]}
-        ]}))
-        .unwrap();
-        let key = project_native_blocks(&spec).0[0].key.clone();
-        let mut state = NativeState::default();
-        state.filters.insert(key.clone(), "missing".into());
-        state.sort(key.clone(), 1);
-        state
-            .selections
-            .insert(key, vec!["Alpha".into(), "4".into()]);
-        let (blocks, _) = project_with_state(&spec, &state);
-        let b = &blocks[0];
-        assert_eq!(b.selected_row, Some(1));
-        assert_eq!(b.table_rows.len(), 2);
-        assert!(b.filter.is_empty() && b.sort_column.is_none());
-    }
-
-    #[test]
-    fn native_ui_numeric_order_survives_units_and_unicode_labels() {
-        for (small, large) in [
-            ("Worker 2", "worker 10"),
-            ("Øst 7.9", "Øst 12.1"),
-            ("12 ms", "101 ms"),
-            ("-1.5", "-0.1"),
-            ("Node 9007199254740992", "Node 9007199254740993"),
-        ] {
-            assert!(compare(small, large).is_lt());
-            assert!(compare(large, small).is_gt());
-        }
-        assert!(compare("East 02", "east 2").is_eq());
-    }
-
-    #[test]
-    fn native_ui_bound_layout_and_stable_controls() {
-        let mut row: serde_json::Value = serde_json::from_str(r#"{
-            "type":"native_ui", "artifact_id":"a", "title":"Hosts",
-            "payload":{"schema":"pod_ui_v1","revision":5,
-                "definition":{"spec":{"blocks":[{"body":"{{secret}}"}]}},
-                "spec":{"blocks":[{"body":"mobile"}]},
-                "desktop_layout":{"blocks":[
-                    {"type":"filter_bar","id":"global"},
-                    {"type":"tabs","id":"pages","items":[
-                        {"id":"first","title":"Start","blocks":[{"body":"Overview"}]},
-                        {"id":"next","title":"Hosts","blocks":[
-                            {"type":"collapsible","id":"details","blocks":[
-                                {"type":"split","items":[
-                                    {"blocks":[{"type":"table","id":"hosts","headers":["Host","Load"],
-                                        "rows":[["West","10"],["west","2"],["East","3"],["West","N/A"]]}]},
-                                    {"blocks":[{"type":"timeline","items":[
-                                        {"title":"West","action":{"id":"probe","payload":{"index":1}}},
-                                        {"title":"East","action":{"id":"unused"}}
-                                    ]}]}
-                                ]}
-                            ]}
-                        ]}
-                    ]}
-                ]}
-            }
-        }"#).unwrap();
-        let full = native_artifact(&row).unwrap();
-        update_feeds::flatten(&mut row);
-        assert_eq!(native_artifact(&row).unwrap(), full);
-        assert!(row.get("definition").is_none());
-        let mut state = NativeState::default();
-        let (initial, actions) = project_with_state(&full.spec, &state);
-        assert_eq!(initial[2].body, "Overview");
-        assert!(actions.is_empty());
-        state
-            .tabs
-            .insert(initial[1].key.clone(), initial[1].choices[1].0.clone());
-        state.filters.insert(initial[0].key.clone(), "WEST".into());
-        let (closed, actions) = project_with_state(&full.spec, &state);
-        assert!(actions.is_empty());
-        state.expanded.insert(closed[2].key.clone(), true);
-        let (open, actions) = project_with_state(&full.spec, &state);
-        assert_eq!(actions.len(), 1);
-        assert_eq!(actions[0].payload, json!({"index":1}));
-        let table = &open[3].lanes[0][0];
-        assert_eq!(table.table_rows.len(), 3);
-        state.sort(table.key.clone(), 1);
-        state
-            .selections
-            .insert(table.key.clone(), table.table_rows[0].clone());
-        row["desktop_layout"]["blocks"]
-            .as_array_mut()
-            .unwrap()
-            .insert(0, json!({"type":"divider"}));
-        let (new, _) = project_with_state(&native_artifact(&row).unwrap().spec, &state);
-        let sorted = &new[4].lanes[0][0];
-        assert_eq!(sorted.table_rows[0][1], "2");
-        assert_eq!(sorted.selected_row, Some(1));
-        state.filters.insert(table.key.clone(), "10".into());
-        let (filtered, _) = project_with_state(&full.spec, &state);
-        assert_eq!(filtered[3].lanes[0][0].table_rows.len(), 1);
-    }
-}
+#[path = "native_tests.rs"]
+mod tests;

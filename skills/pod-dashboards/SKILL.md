@@ -5,7 +5,7 @@ description: Create, update, list, or delete custom user dashboards served by th
 
 # Pod Custom Dashboards
 
-On builds with `pod_ui_v1`, native dashboards and artifacts share the same
+On builds with `pod_ui_v1` or `pod_ui_v2`, native dashboards and artifacts share the same
 SwiftUI and Slint block vocabulary. Use `pod-native-artifacts` for an inline
 chat view, live instance edits or saving and sharing a template. The dashboard
 manifest and its command output keep their existing formats.
@@ -115,7 +115,8 @@ CLARP_URL="${CLARP_SERVER_URL:-http://${CLARP_HOST_ADDR:-127.0.0.1:7690}}"
     "title": "Optional override title",
     "subtitle": "Optional subtitle",
     "badge": "Live",
-    "badge_tone": "good"
+    "badge_tone": "good",
+    "badge_count": 3
   },
   "blocks": [ /* optional untitled top-level blocks */ ],
   "sections": [
@@ -130,15 +131,23 @@ CLARP_URL="${CLARP_SERVER_URL:-http://${CLARP_HOST_ADDR:-127.0.0.1:7690}}"
 
 ### Supported Block Types
 
-| `type` (and aliases) | Fields | Item Schema |
+| `type` (and aliases) | Fields | Item / Child Schema |
 |---|---|---|
+| `hero` (`pod_ui_v2`) | `eyebrow?`, `title`, `subtitle?`, `badge?`, `tone?`, `icon?`, `primary_action?`, `secondary_action?` | Prominent banner with optional primary/secondary CTA buttons |
+| `grid` (`pod_ui_v2`) | `columns?` (`2`\|`3`, default `2`), `blocks` | Responsive 2/3-col container (collapses to 1-col on narrow widths; max nesting depth 2) |
+| `disclosure` (`pod_ui_v2`, `collapsible`) | `title`, `subtitle?`, `badge?`, `tone?`, `expanded?` (default `false`), `blocks` | Collapsible progressive-disclosure group |
+| `tabs` (`pod_ui_v2`) | `selected?`, `tabs` (or `items`) | `[{ "id", "label" (or "title"), "badge?", "blocks": [...] }]` — local segmented switcher |
+| `timeline` (`pod_ui_v2`) | `items` | `{ "time?", "title", "detail?", "subtitle?", "badge?", "tone?", "icon?", "action?" }` |
+| `code` (`pod_ui_v2`) | `title?`, `language?`, `code` (or `body`), `max_lines?`, `copyable?` (default `true`) | Monospace code/diff/log card with Copy button |
+| `kv` (`pod_ui_v2`, `key_value`) | `title?`, `items` | `{ "key" (or "label"), "value", "tone?", "copyable?" }` — aligned key-value inspector |
+| `input` (`pod_ui_v2`) | `label?`, `placeholder`, `button_label?` (default `"Send"`), `action_id`, `payload_key?` (default `"text"`) | Inline text input dispatching `action_id` with `{ [payload_key]: user_text }` |
 | `metrics` (`kpi`, `stats`) | `columns` (`1`–`3`, default `3` if 3 items else `2`), `items` | `{ "label", "value", "delta?", "tone?", "icon?" }` |
 | `progress` (`gauges`) | `items` | `{ "label", "value": number, "max?": number (default 100), "detail?", "tone?" }` |
-| `chart` (`bars`, `sparkline`) | `title?`, `style?`, `items` | `{ "label", "value": number, "tone?" }` (rendered as vertical bar chart) |
+| `chart` (`bars`, `sparkline`) | `title?`, `subtitle?`, `unit?`, `style?` (`"bars"`\|`"horizontal_bars"`\|`"sparkline"`\|`"line"`), `items` | `{ "label", "value": number, "tone?" }` |
 | `list` (`rows`) | `items` | `{ "title", "subtitle?", "value?", "badge?", "tone?", "icon?", "action?" }` |
 | `pills` (`tags`, `status`) | `items` | `{ "label", "icon?", "tone?" }` (horizontal scrollable capsule strip) |
 | `actions` (`buttons`) | `items` | `{ "label", "icon?", "style?": "primary"\|"secondary"\|"destructive", "action": {...} }` |
-| `table` | `headers`: `[string]`, `rows`: `[[string]]` | Horizontally scrollable native table card |
+| `table` | `headers`: `[string]`, `rows`: `[[string]]`, `sortable?`, `filterable?`, `dense?` | Interactive sortable/filterable native table card |
 | `card` (default fallback) | `title?`, `body?` (or `text?`), `icon?`, `tone?` | Informational card |
 | `divider` | _(none)_ | Horizontal rule |
 

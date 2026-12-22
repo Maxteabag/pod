@@ -238,3 +238,132 @@ fn native_ui_shared_parser_keeps_aliases_and_rejects_hidden_hooks_before_sending
     raw["spec"]["blocks"][1]["action_command"] = json!("not portable");
     assert!(Definition::from_catalog("lab", &raw).is_err());
 }
+
+#[test]
+fn pod_ui_v2_blocks_validate_authorize_and_round_trip_portably() {
+    let raw = json!({
+        "schema": "pod_ui_v2",
+        "type_id": "ops-v2",
+        "name": "Ops v2",
+        "spec": {
+            "header": {
+                "title": "Cluster",
+                "subtitle": "Live",
+                "badge": "OK",
+                "badge_tone": "good",
+                "badge_count": 3
+            },
+            "blocks": [
+                {
+                    "type": "hero",
+                    "eyebrow": "FLEET",
+                    "title": "All systems operational",
+                    "subtitle": "12/12 workers online",
+                    "badge": "Healthy",
+                    "tone": "good",
+                    "icon": "checkmark.seal",
+                    "primary_action": {"type": "action", "id": "deploy", "label": "Deploy", "payload": {"env": "prod"}},
+                    "secondary_action": {"type": "refresh", "label": "Refresh"}
+                },
+                {
+                    "type": "grid",
+                    "columns": 2,
+                    "blocks": [
+                        {"type": "kv", "title": "Runtime", "items": [
+                            {"key": "Region", "value": "eu-north-1", "tone": "accent", "copyable": true}
+                        ]},
+                        {"type": "code", "title": "Build Log", "language": "bash", "code": "cargo test\nok", "max_lines": 10, "copyable": true}
+                    ]
+                },
+                {
+                    "type": "disclosure",
+                    "id": "more",
+                    "title": "Diagnostics",
+                    "subtitle": "2 checks",
+                    "badge": "Info",
+                    "tone": "accent",
+                    "expanded": false,
+                    "blocks": [{"type": "card", "body": "All green"}]
+                },
+                {
+                    "type": "tabs",
+                    "id": "views",
+                    "selected": "events",
+                    "tabs": [
+                        {"id": "summary", "label": "Summary", "blocks": [{"type": "divider"}]},
+                        {"id": "events", "label": "Events", "badge": "2", "blocks": [
+                            {"type": "timeline", "items": [
+                                {"time": "10:42", "title": "Deployed", "detail": "v2.4 live", "badge": "OK", "tone": "good"}
+                            ]}
+                        ]}
+                    ]
+                },
+                {
+                    "type": "chart",
+                    "title": "Latency",
+                    "subtitle": "Last 5m",
+                    "style": "horizontal_bars",
+                    "unit": "ms",
+                    "items": [{"label": "p95", "value": 42, "tone": "good"}]
+                },
+                {
+                    "type": "input",
+                    "id": "quick-cmd",
+                    "label": "Run command",
+                    "placeholder": "Type a command...",
+                    "button_label": "Run",
+                    "action_id": "exec",
+                    "payload_key": "cmd"
+                }
+            ]
+        }
+    });
+    let def = Definition::from_catalog("ops-v2", &raw).unwrap();
+    let compiled = compile_check(&raw).unwrap();
+    assert_eq!(compiled, def);
+    let view = def.instance(Fields::new(), 1).unwrap();
+    assert_eq!(view["schema"], "pod_ui_v2");
+    assert!(offers_action(&view, "deploy", &json!({"env": "prod"})));
+    assert!(!offers_action(&view, "deploy", &json!({"env": "staging"})));
+    assert!(offers_action(&view, "exec", &json!({"cmd": "status"})));
+    assert!(!offers_action(&view, "exec", &json!({"text": "status"})));
+    assert!(!offers_action(&view, "exec", &json!({"cmd": "status", "extra": 1})));
+}
+
+#[test]
+fn compile_check_reports_structured_diagnostics_with_hints() {
+    let bad = json!({
+        "spec": {
+            "header": {"title": "Bad", "badge_count": -1},
+            "blocks": [
+                {"type": "grid", "columns": 4, "blocks": [
+                    {"type": "grid", "columns": 2, "blocks": [
+                        {"type": "grid", "columns": 2, "blocks": [{"type": "divider"}]}
+                    ]}
+                ]},
+                {"type": "chart", "style": "pie", "items": [{"label": "A", "value": 1}]},
+                {"type": "tabs", "selected": "missing", "tabs": [
+                    {"id": "one", "label": "One", "blocks": []}
+                ]},
+                {"type": "kv", "items": [{"key": "Host", "value": "a", "action": {"type": "refresh"}}]},
+                {"type": "input", "placeholder": "Ask"},
+                {"type": "unknown_widget"}
+            ]
+        }
+    });
+    let diags = compile_check(&bad).unwrap_err();
+    let codes: Vec<&str> = diags.iter().map(|d| d.code.as_str()).collect();
+    for expected in [
+        "INVALID_BADGE_COUNT",
+        "INVALID_COLUMNS",
+        "GRID_MAX_DEPTH",
+        "UNSUPPORTED_CHART_STYLE",
+        "UNKNOWN_TAB_ID",
+        "DISALLOWED_FIELD",
+        "MISSING_REQUIRED_FIELD",
+        "UNKNOWN_BLOCK_TYPE",
+    ] {
+        assert!(codes.contains(&expected), "missing {expected} in {diags:?}");
+    }
+    assert!(diags.iter().all(|d| !d.path.is_empty() && !d.hint.is_empty()));
+}

@@ -599,6 +599,8 @@ fn dashboards_presenter_chunks_metrics_and_indexes_actions() {
                 },
                 NativeDashboardBlock::Chart {
                     title: "Latency".into(),
+                    subtitle: String::new(),
+                    unit: String::new(),
                     style: "bar".into(),
                     items: vec![
                         NativeChartPoint { label: "p50".into(), value: 50.0, tone: DashboardTone::Accent },
@@ -609,10 +611,12 @@ fn dashboards_presenter_chunks_metrics_and_indexes_actions() {
                     items: vec![NativeListItem {
                         title: "Open".into(),
                         subtitle: "".into(),
+                        time: String::new(),
                         value: "".into(),
                         badge: "".into(),
                         tone: DashboardTone::Muted,
                         icon: String::new(),
+                        copyable: false,
                         action: Some(NativeDashboardAction {
                             kind: "refresh".into(),
                             ..NativeDashboardAction::default()

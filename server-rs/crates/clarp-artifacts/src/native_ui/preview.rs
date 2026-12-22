@@ -35,7 +35,8 @@ fn sample(layout: &Value) -> Option<Value> {
             let ty = block["type"].as_str().unwrap_or("card");
             match ty {
                 "tabs" | "split" | "columns" => {
-                    for pane in block["items"].as_array()? {
+                    let panes = block.get("tabs").unwrap_or(&block["items"]).as_array()?;
+                    for pane in panes {
                         if let Some(first) = sample(pane) {
                             return Some(first);
                         }
@@ -44,10 +45,21 @@ fn sample(layout: &Value) -> Option<Value> {
                         }
                     }
                 }
-                "collapsible" if block["expanded"] == true => {
+                "grid" => {
                     if let Some(first) = sample(block) {
                         return Some(first);
                     }
+                }
+                "collapsible" | "disclosure" if block["expanded"] == true => {
+                    if let Some(first) = sample(block) {
+                        return Some(first);
+                    }
+                }
+                "hero" => {
+                    return Some(selected(
+                        block,
+                        &["type", "eyebrow", "title", "subtitle", "badge", "tone"],
+                    ));
                 }
                 "metrics" | "kpi" | "stats" | "progress" | "gauges" | "list" | "rows"
                 | "timeline" | "pills" | "tags" | "status" | "kv" | "key_value" => {
@@ -58,7 +70,7 @@ fn sample(layout: &Value) -> Option<Value> {
                         .map(|v| {
                             selected(
                                 v,
-                                &["title", "label", "value", "delta", "tone", "max", "detail"],
+                                &["title", "label", "key", "time", "value", "delta", "tone", "max", "detail"],
                             )
                         })
                         .collect();
@@ -82,7 +94,7 @@ fn sample(layout: &Value) -> Option<Value> {
                     return Some(json!({"type":"metrics","items":values}));
                 }
                 "card" | "code" | "diff" | "markdown" => {
-                    return Some(selected(block, &["type", "title", "body", "text"]));
+                    return Some(selected(block, &["type", "title", "body", "code", "text", "language"]));
                 }
                 _ => {}
             }
@@ -93,7 +105,11 @@ fn sample(layout: &Value) -> Option<Value> {
 
 pub fn preview(payload: &Fields) -> Fields {
     let mut fields = Fields::new();
-    fields.insert("schema".into(), json!(SCHEMA));
+    let schema = payload
+        .get("schema")
+        .and_then(Value::as_str)
+        .unwrap_or(SCHEMA);
+    fields.insert("schema".into(), json!(schema));
     fields.insert("preview_only".into(), Value::Bool(true));
     for k in ["revision", "desktop_only", "type_id"] {
         if let Some(v) = payload.get(k) {
@@ -103,7 +119,10 @@ pub fn preview(payload: &Fields) -> Fields {
     if let Some(spec) = payload.get("spec") {
         let mut compact = json!({"blocks":sample(spec).into_iter().collect::<Vec<_>>()});
         if let Some(header) = spec.get("header") {
-            compact["header"] = selected(header, &["title", "subtitle", "badge", "badge_tone"]);
+            compact["header"] = selected(
+                header,
+                &["title", "subtitle", "badge", "badge_tone", "badge_count"],
+            );
         }
         fields.insert("spec".into(), compact);
     }

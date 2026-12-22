@@ -9,6 +9,7 @@ import json
 import os
 import secrets
 import subprocess
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -690,6 +691,11 @@ def verify(stack, owner, member, ui):
 
 
 def main():
+    if len(sys.argv) >= 2 and sys.argv[1] == "validate":
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import native_ui_validate
+
+        raise SystemExit(native_ui_validate.run_cli(sys.argv[2:]))
     if not __debug__:
         raise RuntimeError("fixture checks require Python assertions")
     assert Path("/.dockerenv").exists() and os.getuid() != 0
