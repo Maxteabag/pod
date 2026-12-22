@@ -10113,3 +10113,86 @@ msgstr "Comando (stdio)"
 #. Organization MCP server inventory and editor
 msgid "Enter MCP server ID and display name."
 msgstr "Introduce el ID y el nombre para mostrar del servidor MCP."
+
+#. Organization model routing, draft profiles and policy editor
+msgctxt "routing.profile"
+msgid "Fast"
+msgstr "Rápido"
+
+#. Organization model routing, draft profiles and policy editor
+msgctxt "routing.profile"
+msgid "Deep Analysis"
+msgstr "Análisis profundo"
+
+#. Organization model routing, draft profiles and policy editor
+msgctxt "routing.profile"
+msgid "Private (Local)"
+msgstr "Privado (local)"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Low-latency replies for quick tasks"
+msgstr "Respuestas rápidas para tareas sencillas"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Balanced reasoning for everyday work"
+msgstr "Razonamiento equilibrado para el trabajo diario"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Thorough multi-step reasoning"
+msgstr "Razonamiento detallado en varios pasos"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "On-premise model for confidential or DLP-rerouted prompts"
+msgstr "Modelo local para solicitudes confidenciales o redirigidas por DLP"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Group slug"
+msgstr "Slug del grupo"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "AI gateway URL"
+msgstr "URL de la puerta de enlace de IA"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "DLP fallback profile"
+msgstr "Perfil alternativo de DLP"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Profile ID"
+msgstr "ID del perfil"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Profile name"
+msgstr "Nombre del perfil"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "No profiles in this draft."
+msgstr "No hay perfiles en este borrador."
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Save the policy to publish changes to these profiles."
+msgstr "Guarda la política para publicar los cambios en estos perfiles."
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Upstream: {}"
+msgstr "Modelo ascendente: {}"
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Enter a group slug to load its policy."
+msgstr "Introduce el slug del grupo para cargar su política."
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Enter a group slug before saving its policy."
+msgstr "Introduce el slug del grupo antes de guardar su política."
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Enter a profile ID."
+msgstr "Introduce un ID de perfil."
+
+#. Organization model routing, draft profiles and policy editor
+msgid "Model routing policy saved."
+msgstr "Política de enrutamiento de modelos guardada."
+
+#. Organization model routing, policy editor guidance
+msgid "Load the policy for the selected scope before editing."
+msgstr "Carga la política del ámbito seleccionado antes de editarla."

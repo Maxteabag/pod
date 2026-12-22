@@ -82,6 +82,7 @@ pub struct OrgGovMcpVm {
 /// Projected row for a Model Routing abstract profile.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OrgRoutingProfileVm {
+    pub title: String,
     pub id: String,
     pub label: String,
     pub description: String,
@@ -315,16 +316,51 @@ pub fn default_routing_profiles() -> Vec<RoutingProfile> {
     ]
 }
 
+// Only translate the built-in copy for the inventory. The editable draft
+// keeps its original values, including any names supplied by the organization.
+fn routing_display_text(p: &RoutingProfile) -> (String, String) {
+    match (p.id.as_str(), p.label.as_str(), p.description.as_str()) {
+        ("pod-fast", "Fast", "Low-latency replies for quick tasks") => (
+            tr!("routing.profile" => "Fast"),
+            tr!("Low-latency replies for quick tasks"),
+        ),
+        ("pod-standard", "Standard", "Balanced reasoning for everyday work") => (
+            tr!("Standard"),
+            tr!("Balanced reasoning for everyday work"),
+        ),
+        ("pod-deep", "Deep Analysis", "Thorough multi-step reasoning") => (
+            tr!("routing.profile" => "Deep Analysis"),
+            tr!("Thorough multi-step reasoning"),
+        ),
+        ("pod-private", "Private (Local)", "On-premise model for confidential or DLP-rerouted prompts") => (
+            tr!("routing.profile" => "Private (Local)"),
+            tr!("On-premise model for confidential or DLP-rerouted prompts"),
+        ),
+        _ => (p.label.clone(), p.description.clone()),
+    }
+}
+
 pub fn project_routing_profiles(profiles: &[RoutingProfile]) -> Vec<OrgRoutingProfileVm> {
     profiles
         .iter()
-        .map(|p| OrgRoutingProfileVm {
-            id: p.id.clone(),
-            label: p.label.clone(),
-            description: p.description.clone(),
-            upstream_model: p.upstream_model.clone().unwrap_or_default(),
-            is_default: p.default,
-            local_only: p.local_only,
+        .map(|p| {
+            let (label, description) = routing_display_text(p);
+            let title = if label.trim().is_empty() {
+                p.id.clone()
+            } else if p.id.is_empty() || label == p.id {
+                label.clone()
+            } else {
+                format!("{label} ({})", p.id)
+            };
+            OrgRoutingProfileVm {
+                id: p.id.clone(),
+                title,
+                label,
+                description,
+                upstream_model: p.upstream_model.clone().unwrap_or_default(),
+                is_default: p.default,
+                local_only: p.local_only,
+            }
         })
         .collect()
 }
@@ -508,6 +544,35 @@ mod tests {
         assert_eq!(projected.len(), 1);
         assert_eq!(projected[0].allowed_tools, "search_deals, list_accounts");
         assert!(projected[0].locked);
+    }
+
+    #[test]
+    fn routing_list_preserves_custom_text_and_shows_a_fallback_id_once() {
+        let mut profiles = default_routing_profiles();
+        profiles[0].description = "Custom speed tier".into();
+        profiles[1].label.clear();
+        profiles[2].label = profiles[2].id.clone();
+        profiles[3].label = "Station access".into();
+        profiles[3].upstream_model = Some("local/transit".into());
+        let rows = project_routing_profiles(&profiles);
+        assert_eq!(rows[0].title, "Fast (pod-fast)");
+        assert_eq!(rows[0].description, "Custom speed tier");
+        assert_eq!(rows[1].title, "pod-standard");
+        assert_eq!(rows[2].title, "pod-deep");
+        assert_eq!(rows[3].title, "Station access (pod-private)");
+        assert_eq!(rows[3].upstream_model, "local/transit");
+        assert!(rows[3].local_only && rows[1].is_default);
+    }
+
+    #[test]
+    fn routing_presets_keep_their_editable_values() {
+        let profiles = default_routing_profiles();
+        let rows = project_routing_profiles(&profiles);
+        assert_eq!(rows[0].label, tr!("routing.profile" => "Fast"));
+        assert_eq!(rows[2].description, tr!("Thorough multi-step reasoning"));
+        assert_eq!(rows[3].label, tr!("routing.profile" => "Private (Local)"));
+        assert_eq!(profiles[3].label, "Private (Local)");
+        assert_eq!(profiles[0].description, "Low-latency replies for quick tasks");
     }
 
     #[test]
