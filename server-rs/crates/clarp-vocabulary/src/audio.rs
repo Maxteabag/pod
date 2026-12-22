@@ -27,19 +27,27 @@ pub struct ClipMeta<'a> {
     pub model: &'a str,
     pub bytes: usize,
     pub created_at: i64,
+    pub utterance_id: Option<&'a str>,
+    pub job_id: Option<&'a str>,
 }
 
 impl ClipMeta<'_> {
     pub fn to_json(&self) -> Value {
-        json!({
-            "trace_id": self.trace_id,
-            "content_type": self.content_type,
-            "session": self.session,
-            "run_id": self.run_id,
-            "model": self.model,
-            "bytes": self.bytes,
-            "created_at": self.created_at,
-        })
+        let mut obj = serde_json::Map::new();
+        obj.insert("trace_id".into(), json!(self.trace_id));
+        obj.insert("content_type".into(), json!(self.content_type));
+        obj.insert("session".into(), json!(self.session));
+        obj.insert("run_id".into(), json!(self.run_id));
+        obj.insert("model".into(), json!(self.model));
+        obj.insert("bytes".into(), json!(self.bytes));
+        obj.insert("created_at".into(), json!(self.created_at));
+        if let Some(uid) = self.utterance_id.filter(|s| !s.is_empty()) {
+            obj.insert("utterance_id".into(), json!(uid));
+        }
+        if let Some(job) = self.job_id.filter(|s| !s.is_empty()) {
+            obj.insert("job_id".into(), json!(job));
+        }
+        Value::Object(obj)
     }
 }
 

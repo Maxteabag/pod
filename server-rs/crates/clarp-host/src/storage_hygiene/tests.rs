@@ -86,6 +86,52 @@ fn heard_prunes_expired_and_oversized_clips_oldest_first_while_protecting_active
 }
 
 #[test]
+fn heard_prune_preserves_failed_retained_clips_past_temp_stale_age() {
+    let dir = TempDir::new("heard-failed-retained");
+    let now = SystemTime::UNIX_EPOCH + Duration::from_secs(2_000_000_000);
+    // Write a pre-STT / failed clip via vocabulary::audio::retain (run_id = 0).
+    let clip_bytes = b"RIFF-raw-norwegian-audio-bytes";
+    crate::vocabulary::audio::retain(
+        dir.path(),
+        crate::vocabulary::audio::Clip {
+            trace: "0123456789abcdef",
+            data: clip_bytes,
+            kind: "audio/wav",
+            session: "kasper",
+            run: 0,
+            model: "google:gemini-transcribe-1",
+            utterance_id: Some("5AFF6CDD-7F5C-4FA1-AC84-C32E06C92E29"),
+            job_id: Some("job-failed-402"),
+        },
+        1_999_990_000_000,
+    )
+    .unwrap();
+    let clip_path = dir.path().join("heard").join("0123456789abcdef.clip");
+    assert!(clip_path.is_file());
+    // Age the failed clip past TEMP_STALE_AGE (2 hours old), well under HEARD_MAX_AGE (30 days).
+    File::options()
+        .write(true)
+        .open(&clip_path)
+        .unwrap()
+        .set_modified(now - Duration::from_secs(7_200))
+        .unwrap();
+
+    let stats = prune_heard_with_limits(
+        &dir.path().join("heard"),
+        now,
+        HEARD_MAX_AGE,
+        HEARD_MAX_BYTES,
+    );
+    assert_eq!(stats.files, 0);
+    assert!(clip_path.is_file());
+    let (meta, raw) = crate::vocabulary::audio::load(dir.path(), "0123456789abcdef").unwrap();
+    assert_eq!(raw, clip_bytes);
+    assert_eq!(meta["session"], "kasper");
+    assert_eq!(meta["utterance_id"], "5AFF6CDD-7F5C-4FA1-AC84-C32E06C92E29");
+    assert_eq!(meta["job_id"], "job-failed-402");
+}
+
+#[test]
 fn sub_agents_prunes_stale_and_excess_groups_while_preserving_active_and_latest_cap() {
     let dir = TempDir::new("sub-agents");
     let now = SystemTime::UNIX_EPOCH + Duration::from_secs(2_000_000_000);
