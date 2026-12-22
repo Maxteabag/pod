@@ -29,6 +29,11 @@ WALKS = {
         "09-transcript", "10-preview", "11-zero", "12-one",
         "13-many",
     )],
+    "org-artifacts": ["pub-" + name for name in (
+        "01-empty", "02-filtered", "03-list", "04-detail",
+        "05-team", "06-private", "07-organization", "08-missing",
+        "09-form", "10-draft", "11-group", "12-closed",
+    )],
     "org-hosts": ["hosts-" + name for name in (
         "01-empty", "02-registry", "03-default", "04-user",
         "05-group", "06-local", "07-form", "08-member",

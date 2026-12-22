@@ -96,7 +96,7 @@ pub(super) fn sync_agent_turns_model(window: &AppWindow) {
     });
 }
 
-fn sync_artifacts_model(window: &AppWindow) {
+pub(super) fn sync_artifacts_model(window: &AppWindow) {
     let selected_id = STATE.with(|s| {
         s.borrow()
             .selected_artifact
@@ -123,6 +123,25 @@ fn sync_artifacts_model(window: &AppWindow) {
     model_sync::sync_model_rc(&bridge.get_artifacts(), rows, |m| bridge.set_artifacts(m));
 }
 
+
+pub(super) fn show_artifact_detail(window: &AppWindow, detail: org_client::OrgArtifactDetail) {
+    let b = window.global::<OrgBridge>();
+    b.set_selected_artifact_id(detail.summary.artifact_id.clone().into());
+    b.set_selected_artifact_title(detail.summary.title.clone().into());
+    b.set_selected_artifact_meta(
+        format!(
+            "Scope: {} · {} · SHA-256: {} · {}",
+            detail.summary.scope,
+            detail.summary.content_type,
+            short_hash(&detail.summary.sha256),
+            format_ts_ms(detail.summary.created_at)
+        )
+        .into(),
+    );
+    b.set_selected_artifact_content(detail.content.clone().into());
+    STATE.with(|s| s.borrow_mut().selected_artifact = Some(detail));
+    sync_artifacts_model(window);
+}
 
 pub(super) fn run_refresh_agents(window: &AppWindow) {
     let Some((runtime, client, cfg)) = current_client(window) else {
@@ -344,22 +363,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                 let Some(window) = crate::window() else { return };
                 match res {
                     Ok(detail) => {
-                        let b = window.global::<OrgBridge>();
-                        b.set_selected_artifact_id(detail.summary.artifact_id.clone().into());
-                        b.set_selected_artifact_title(detail.summary.title.clone().into());
-                        b.set_selected_artifact_meta(
-                            format!(
-                                "Scope: {} · {} · SHA-256: {} · {}",
-                                detail.summary.scope,
-                                detail.summary.content_type,
-                                short_hash(&detail.summary.sha256),
-                                format_ts_ms(detail.summary.created_at)
-                            )
-                            .into(),
-                        );
-                        b.set_selected_artifact_content(detail.content.clone().into());
-                        STATE.with(|s| s.borrow_mut().selected_artifact = Some(detail));
-                        sync_artifacts_model(&window);
+                        show_artifact_detail(&window, detail);
                         set_busy(&window, false);
                     }
                     Err(err) => set_error(&window, err),

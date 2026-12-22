@@ -56,6 +56,26 @@ pub(crate) fn gallery_agents(
     w.global::<OrgBridge>().set_active_tab("agents".into());
 }
 
+pub(crate) fn gallery_publications(
+    w: &AppWindow,
+    rows: Vec<clarp_core::org_client::OrgArtifactSummary>,
+    selected: Option<clarp_core::org_client::OrgArtifactDetail>,
+) {
+    super::STATE.with(|state| state.borrow_mut().artifacts = rows);
+    let b = w.global::<OrgBridge>();
+    if let Some(detail) = selected {
+        super::agents::show_artifact_detail(w, detail);
+    } else {
+        super::STATE.with(|state| state.borrow_mut().selected_artifact = None);
+        b.set_selected_artifact_id("".into());
+        b.set_selected_artifact_title("".into());
+        b.set_selected_artifact_meta("".into());
+        b.set_selected_artifact_content("".into());
+        super::agents::sync_artifacts_model(w);
+    }
+    b.set_active_tab("artifacts".into());
+}
+
 pub(crate) fn gallery_rooms(
     w: &AppWindow,
     rooms: Vec<clarp_core::org_client::OrgRoomSummary>,
