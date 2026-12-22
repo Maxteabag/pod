@@ -284,6 +284,7 @@ async fn serve(mut config: Config) -> Result<(), String> {
         clock.clone(),
     ));
     let lockdown = clarp_host::lockdown::Desk::open(config.data_dir.join("lockdown.sqlite"))?;
+    let calls = Arc::new(clarp_host::calls::Desk::default());
     to_push.run(pusher::Works {
         android: android.clone(),
         relay: relay.clone(),
@@ -291,6 +292,10 @@ async fn serve(mut config: Config) -> Result<(), String> {
         desks: desks.clone(),
         clock: clock.clone(),
         lockdown: lockdown.clone(),
+        calls: calls.clone(),
+        data_dir: config.data_dir.clone(),
+        shim: config.shim.clone(),
+        push_history: Arc::new(Mutex::new(pusher::PushHistory::default())),
         server_id: server_id.clone(),
         faces: faces.clone(),
         secret: config.auth_token.clone(),
@@ -348,7 +353,7 @@ async fn serve(mut config: Config) -> Result<(), String> {
         desks,
         blobs,
         activity: Arc::default(),
-        calls: Arc::default(),
+        calls,
         chip: Arc::new(clarp_host::chip::Chip::new(relay, direct, limited)),
         schedules: Arc::default(),
         heartbeat: Arc::default(),

@@ -228,7 +228,12 @@ pub(super) fn live_rings(rx: mpsc::Receiver<Rung>, works: &Works) {
 
 /// Revalidate after a slow previous device and on every retry. A session
 /// can be reused by a different agent. A newer read can cover a queued reply.
-fn still_eligible(directory: &crate::fleet::Directory, job: &Job, now: i64) -> bool {
+fn still_eligible(
+    directory: &crate::fleet::Directory,
+    job: &Job,
+    now: i64,
+    arbiter_approved: bool,
+) -> bool {
     if let Job::Read(read) = job {
         return !directory
             .cursors
@@ -264,7 +269,9 @@ fn still_eligible(directory: &crate::fleet::Directory, job: &Job, now: i64) -> b
     if record.session != *session
         || record.is_quiet()
         || record.is_helper()
-        || !crate::notify_settings::alerts(directory, event, record, now)
+        || record.muted
+        || record.active_snoozed_until(now).is_some()
+        || (!arbiter_approved && !crate::notify_settings::alerts(directory, event, record, now))
     {
         return false;
     }
@@ -375,49 +382,10 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
         let signed_by = (works.secret.as_str(), now / 1_000);
         clarp_kernel::portraits::face_for_push(&row.base_url, (agent_id, own), &shipped, signed_by)
     };
-    // A user who sits at a desk with the app open sees it there. A ring goes to the phones
-    // all the same: an agent calling is the interruption its user chose to allow.
-    let desk_can_suppress = match job {
-        Job::Turn(..) => true,
-        Job::Request(asked) => !asked.escalated,
-        _ => false,
-    };
-    let at_a_desk = desk_can_suppress
-        && works
-            .desks
-            .lock()
-            .is_ok_and(|desks| desks.active(now, &|owner| directory.can_receive(owner)));
     let mut counted = Counted {
         enabled: true,
         ..Counted::default()
     };
-    // The owner's choice for this event of this agent (`notify_events`). A muted agent pages
-    // nobody. Rings are switched in the pusher's loop ([`RingAlerts`]), so that what became of
-    // a ring follows it.
-    let switched = match job {
-        Job::Turn(told, _) => Some((told.event, about.is_some_and(|record| record.muted))),
-        Job::Request(_) => Some((Event::NeedsYou, about.is_some_and(|record| record.muted))),
-        Job::Ring(..) | Job::BadgeWake | Job::Read(_) => None,
-    };
-    if let Some((event, muted)) = switched {
-        let agent = match job {
-            // A janitor's notice names it: it is no member a session finds.
-            Job::Turn(told, _) if !told.agent_id.is_empty() => told.agent_id.as_str(),
-            _ => agent_id,
-        };
-        let settings = Settings::stored(directory.setting(clarp_kernel::notify_events::KEY));
-        if !settings.alerts(event, agent, muted, true) {
-            eprintln!(
-                "clarp-host: push {name}: not sent, {} is switched off",
-                event.id()
-            );
-            return counted;
-        }
-    }
-    if at_a_desk && !matches!(job, Job::Request(_)) {
-        eprintln!("clarp-host: push {name}: not sent, a desktop is active");
-        return counted;
-    }
     // A revoked device's rows are stopped when it is revoked; this is for any that outlived
     // that. Phones that are reached through another push service are not reached yet.
     let left_out = |row: &PushRow| match job {
@@ -445,6 +413,122 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
     if rows.is_empty() {
         return counted;
     }
+    // Evaluate user-facing candidate pushes (Turn / Request) through the stateless
+    // Frontier Attention Arbiter. Badge wakes, silent read clears, and live rings
+    // remain 100% deterministic transport physics.
+    let mut arbiter_approved = false;
+    let mut arbiter_urgent = false;
+    let mut history_key = String::new();
+    let candidate_meta = match job {
+        Job::Turn(told, _) => Some((
+            told.event,
+            if !told.agent_id.is_empty() {
+                told.agent_id.as_str()
+            } else {
+                agent_id
+            },
+            told.preview.clone(),
+            false,
+            None,
+        )),
+        Job::Request(asked) => {
+            let preview = if asked.title.is_empty() {
+                asked.question.clone()
+            } else if asked.question.is_empty() {
+                asked.title.clone()
+            } else {
+                format!("{}: {}", asked.title, asked.question)
+            };
+            let age =
+                (asked.order.seq > 0).then(|| now.saturating_sub(asked.order.at_ms).max(0) / 1_000);
+            Some((
+                Event::NeedsYou,
+                if !asked.agent_id.is_empty() {
+                    asked.agent_id.as_str()
+                } else {
+                    agent_id
+                },
+                preview,
+                asked.response_type == "approval" || asked.time_sensitive,
+                age,
+            ))
+        }
+        Job::Ring(..) | Job::BadgeWake | Job::Read(_) => None,
+    };
+    if let Some((event, agent, preview, is_explicit_approval_gate, decision_age_secs)) =
+        candidate_meta
+    {
+        let hard_muted = about.is_some_and(|record| {
+            record.muted
+                || record.is_quiet()
+                || record.is_helper()
+                || record.active_snoozed_until(now).is_some()
+        });
+        if hard_muted {
+            eprintln!("clarp-host: push {name}: not sent, agent is muted/quiet/snoozed");
+            return counted;
+        }
+        let settings = Settings::stored(directory.setting(clarp_kernel::notify_events::KEY));
+        let static_alert_on = settings.alerts(event, agent, false, true);
+        let desk_active = works
+            .desks
+            .lock()
+            .is_ok_and(|desks| desks.active(now, &|owner| directory.can_receive(owner)));
+        let last_read_age_secs = directory
+            .cursors
+            .get(agent)
+            .and_then(|row| row.last_read_at_ms())
+            .map(|at| now.saturating_sub(at).max(0) / 1_000);
+        let agent_key = if !agent.is_empty() { agent } else { session };
+        history_key = agent_key.to_string();
+        let (recent_pushes_10m, recent_agent_pushes_10m) = works
+            .push_history
+            .lock()
+            .map(|mut h| h.counts(agent_key, now))
+            .unwrap_or((0, 0));
+        let is_janitor = about.is_some_and(|r| r.is_janitor)
+            || event == Event::Account
+            || directory.janitor(agent).is_some();
+        let agent_name = if !persona.trim().is_empty() {
+            persona.to_string()
+        } else if !session.trim().is_empty() {
+            session.to_string()
+        } else {
+            agent.to_string()
+        };
+        let candidate = attention_arbiter::Candidate {
+            event_kind: event.id().to_string(),
+            agent_name,
+            agent_id: agent.to_string(),
+            session: session.to_string(),
+            message_preview: attention_arbiter::clip_preview(&preview),
+            desk_active,
+            last_read_age_secs,
+            active_voice_call: works.calls.has_active_call(),
+            local_time_hhmm: attention_arbiter::local_time_hhmm(now),
+            recent_pushes_10m,
+            recent_agent_pushes_10m,
+            is_janitor,
+            static_alert_on,
+            is_explicit_approval_gate,
+            decision_age_secs,
+        };
+        let agent_backend = about.map(|r| r.backend.as_str());
+        let agent_model = about.and_then(|r| r.model.as_deref());
+        let verdict =
+            attention_arbiter::evaluate(works, &directory, &candidate, agent_backend, agent_model);
+        if !verdict.decision.pushes() {
+            eprintln!(
+                "clarp-host: push {name}: {} by attention arbiter ({:?}: {})",
+                verdict.decision.as_str(),
+                verdict.source,
+                verdict.reasoning
+            );
+            return counted;
+        }
+        arbiter_approved = true;
+        arbiter_urgent = verdict.decision.is_urgent();
+    }
     let (mut sent, mut failed, mut disabled) = (0, 0, 0);
     while let Some(original) = rows.pop_front() {
         let current = works.fleet.directory();
@@ -461,41 +545,22 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
         }) else {
             continue;
         };
-        if !still_eligible(&current, job, works.clock.now_ms()) {
-            break;
-        }
-        if desk_can_suppress
-            && works
-                .desks
-                .lock()
-                .is_ok_and(|d| d.active(works.clock.now_ms(), &|owner| current.can_receive(owner)))
-        {
-            // A desk can appear during a slow first send or a backoff.
-            // Re-arm only the unsent recipient. Escalating to everyone here
-            // would give an already successful phone the same card twice.
-            if let Job::Request(asked) = job {
-                let Some((timers, prior)) = targets.retry_for(row) else {
-                    continue;
-                };
-                let target = prior.cloned().unwrap_or_else(|| retry::Ticket::new(row, 0));
-                escalate_later(works, timers, asked, Some(target));
-                continue;
-            }
+        if !still_eligible(&current, job, works.clock.now_ms(), arbiter_approved) {
             break;
         }
         // Bind, grant verification and FCM authentication may all block.
         // Recheck the exact route and policy at the point of submission.
         let still_current = || {
             let latest = works.fleet.directory();
-            latest.can_receive(&row.principal)
+            !works.lockdown.is_active(works.clock.now_ms())
+                && latest.can_receive(&row.principal)
                 && latest.push.current(&row.token, row.registration)
                 && latest.push.row(&row.token).is_some_and(|r| {
                     r.grant_only == row.grant_only
                         && r.disabled_at == row.disabled_at
                         && r.push_grant == row.push_grant
                 })
-                && still_eligible(&latest, job, works.clock.now_ms())
-                && !(desk_can_suppress && desk_present(works))
+                && still_eligible(&latest, job, works.clock.now_ms(), arbiter_approved)
         };
         if row.grant_only {
             if !matches!(mode.as_str(), "relay" | "auto") || row.push_grant.is_empty() {
@@ -533,6 +598,9 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
             .as_ref()
             .map_or(("", false), |(address, own)| (address.as_str(), *own));
         let (mut payload, _) = payload(job, &works.server_id, face);
+        if arbiter_urgent {
+            attention_arbiter::elevate_urgent_payload(&mut payload);
+        }
         if matches!(targets, Targets::Live(_)) {
             payload["conversation_mode"] = serde_json::json!("agent_live_v1");
         }
@@ -723,6 +791,12 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
                 );
             }
         }
+    }
+    if sent > 0
+        && !history_key.is_empty()
+        && let Ok(mut history) = works.push_history.lock()
+    {
+        history.record(&history_key, works.clock.now_ms());
     }
     eprintln!("clarp-host: push {name}: sent {sent}, failed {failed}, disabled {disabled}");
     (counted.sent, counted.failed, counted.disabled) = (sent, failed, disabled);
