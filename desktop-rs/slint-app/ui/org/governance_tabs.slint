@@ -417,11 +417,11 @@ export component OrgAuditTab inherits VerticalLayout {
         alignment: space-between;
         HorizontalLayout {
             spacing: Space.normal;
-            Field { width: Grid.u55; horizontal-stretch: 0; text <=> OrgBridge.audit-limit; placeholder-text: "100"; }
+            Field { accessible-id: "activity-limit"; width: Grid.u55; horizontal-stretch: 0; text <=> OrgBridge.audit-limit; placeholder-text: "100"; }
             // i18n: Organization activity log, button reloading recent activity
-            TextButton { text: @tr("Refresh"); clicked => { OrgBridge.refresh-audit(); } }
+            TextButton { accessible-id: "activity-refresh"; text: @tr("Refresh"); clicked => { OrgBridge.refresh-audit(); } }
             // i18n: Organization activity log, button checking the integrity of the audit chain
-            TextButton { text: @tr("Verify Integrity"); primary: true; enabled: OrgBridge.signed-in; clicked => { OrgBridge.verify-audit-chain(); } }
+            TextButton { accessible-id: "activity-verify"; text: @tr("Verify Integrity"); primary: true; enabled: OrgBridge.signed-in; clicked => { OrgBridge.verify-audit-chain(); } }
         }
         if OrgBridge.audit-verify-status != "": Badge {
             y: (parent.height - self.height) / 2;
