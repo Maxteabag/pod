@@ -123,6 +123,7 @@ component ReviewForm inherits VerticalLayout {
         alignment: end;
         spacing: Space.small;
         TextButton {
+            accessible-id: "attestation-cancel";
             // i18n: Organization settings, discard the review draft
             text: @tr("Cancel");
             enabled: OrgConsole.editable;
