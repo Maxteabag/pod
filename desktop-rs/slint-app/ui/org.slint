@@ -193,18 +193,17 @@ export component OrgView inherits GlassPage {
                 border-color: Palette.rule;
                 property <bool> overflowed: tabs-row.preferred-width > self.width - Grid.u4;
                 property <length> edge: self.overflowed ? Grid.u19 : Grid.u2;
-                property <length> selected-x;
-                property <length> selected-width;
+                property <{left: length, right: length}> view: {
+                    left: -track.content-x, right: track.width - track.content-x,
+                };
+                property <{left: length, span: length}> selected-range;
+                changed selected-range => { self.reveal(); }
                 function reveal() {
-                    if (self.selected-width <= 0px || track.width <= 0px) { return; }
-                    let air = Math.clamp((track.width - self.selected-width) / 2, 0px, Space.tight);
-                    track.content-x = Look.reveal(track.content-x, self.selected-x - air,
-                        Math.min(track.width, self.selected-width + 2 * air), track.width, track.content-width);
-                }
-                function place(start: length, extent: length) {
-                    self.selected-x = start;
-                    self.selected-width = extent;
-                    self.reveal();
+                    let span = self.selected-range.span;
+                    if (span <= 0px || track.width <= 0px) { return; }
+                    let air = Math.clamp((track.width - span) / 2, 0px, Space.tight);
+                    track.content-x = Look.reveal(track.content-x, self.selected-range.left - air,
+                        Math.min(track.width, span + 2 * air), track.width, track.content-width);
                 }
                 function scroll-by(delta: length) {
                     track.content-x = Math.clamp(track.content-x + delta, track.width - track.content-width, 0px);
@@ -255,54 +254,132 @@ export component OrgView inherits GlassPage {
                         height: track.height;
                         spacing: Space.tight;
                         cross-axis-alignment: center;
-                        // i18n: Organization navigation, tab for the member's profile and current policies
-                        TabButton { target-bounds <=> selection.target-bounds; label: @tr("org.navigation" => "Overview"); tab-id: "connect"; placed(left, extent) => { strip.place(left, extent); } }
+                        TabButton {
+                            target-bounds <=> selection.target-bounds;
+                            // i18n: Organization navigation, tab for the member's profile and current policies
+                            label: @tr("org.navigation" => "Overview");
+                            tab-id: "connect";
+                            strip-view: strip.view;
+                            selected-range <=> strip.selected-range;
+                            picked(t) => { OrgBridge.select-tab(t); }
+                        }
                         if OrgConsole.allowed: TabButton {
                             target-bounds <=> selection.target-bounds;
                             // i18n: Organization, tab for member and invitation management
                             label: @tr("Members");
                             tab-id: "members";
-                            placed(left, extent) => { strip.place(left, extent); }
+                            strip-view: strip.view;
+                            selected-range <=> strip.selected-range;
+                            picked(t) => { OrgBridge.select-tab(t); }
                         }
                         if OrgConsole.allowed: TabButton {
                             target-bounds <=> selection.target-bounds;
                             // i18n: Organization, tab for service usage and monthly spending caps
                             label: @tr("Usage & Budgets");
                             tab-id: "budgets";
-                            placed(left, extent) => { strip.place(left, extent); }
+                            strip-view: strip.view;
+                            selected-range <=> strip.selected-range;
+                            picked(t) => { OrgBridge.select-tab(t); }
                         }
                         if OrgConsole.allowed && OrgBridge.org-id != "": TabButton {
                             target-bounds <=> selection.target-bounds;
                             // i18n: Organization, admin settings and compliance profile
                             label: @tr("Org Settings");
                             tab-id: "compliance";
-                            placed(left, extent) => { strip.place(left, extent); }
+                            strip-view: strip.view;
+                            selected-range <=> strip.selected-range;
+                            picked(t) => { OrgBridge.select-tab(t); }
                         }
                         if OrgBridge.signed-in: TabButton {
                             target-bounds <=> selection.target-bounds;
                             // i18n: Organization navigation, tab for browser-authorized MCP connections.
                             label: @tr("Connectors");
                             tab-id: "connectors";
-                            placed(left, extent) => { strip.place(left, extent); }
+                            strip-view: strip.view;
+                            selected-range <=> strip.selected-range;
+                            picked(t) => { OrgBridge.select-tab(t); }
                         }
-                        // i18n: Organization navigation, tab for shared conversations
-                        TabButton { target-bounds <=> selection.target-bounds; label: @tr("Rooms"); tab-id: "rooms"; placed(left, extent) => { strip.place(left, extent); } }
-                        // i18n: Organization navigation, tab for agents shared with the member's groups
-                        TabButton { target-bounds <=> selection.target-bounds; label: @tr("Agents"); tab-id: "agents"; placed(left, extent) => { strip.place(left, extent); } }
-                        // i18n: Organization navigation, tab for shared files and publications
-                        TabButton { target-bounds <=> selection.target-bounds; label: @tr("Artifacts"); tab-id: "artifacts"; placed(left, extent) => { strip.place(left, extent); } }
-                        // i18n: Organization navigation, tab for administration of organization and group rules
-                        TabButton { target-bounds <=> selection.target-bounds; label: @tr("Policies"); tab-id: "policies"; placed(left, extent) => { strip.place(left, extent); } }
-                        // i18n: Organization navigation tab for Org & Group Skills governance (noun)
-                        if OrgGovBridge.is-governance-admin: TabButton { target-bounds <=> selection.target-bounds; label: @tr("Skills"); tab-id: "skills"; placed(left, extent) => { strip.place(left, extent); } }
-                        // i18n: Organization navigation tab for Org & Group MCP Servers governance (noun phrase)
-                        if OrgGovBridge.is-governance-admin: TabButton { target-bounds <=> selection.target-bounds; label: @tr("MCP Servers"); tab-id: "mcp"; placed(left, extent) => { strip.place(left, extent); } }
-                        // i18n: Organization navigation tab for Org & Group Model Routing governance (noun phrase)
-                        if OrgGovBridge.is-governance-admin: TabButton { target-bounds <=> selection.target-bounds; label: @tr("Model Routing"); tab-id: "routing"; placed(left, extent) => { strip.place(left, extent); } }
-                        // i18n: Organization navigation tab for Managed Hosts registry (noun phrase)
-                        if OrgGovBridge.is-org-admin: TabButton { target-bounds <=> selection.target-bounds; label: @tr("Managed Hosts"); tab-id: "managed-hosts"; placed(left, extent) => { strip.place(left, extent); } }
-                        // i18n: Organization navigation, tab for reviewing the audit log
-                        TabButton { target-bounds <=> selection.target-bounds; label: @tr("Activity"); tab-id: "audit"; placed(left, extent) => { strip.place(left, extent); } }
+                        TabButton {
+                            target-bounds <=> selection.target-bounds;
+                            // i18n: Organization navigation, tab for shared conversations
+                            label: @tr("Rooms");
+                            tab-id: "rooms";
+                            strip-view: strip.view;
+                            selected-range <=> strip.selected-range;
+                            picked(t) => { OrgBridge.select-tab(t); }
+                        }
+                        TabButton {
+                            target-bounds <=> selection.target-bounds;
+                            // i18n: Organization navigation, tab for agents shared with the member's groups
+                            label: @tr("Agents");
+                            tab-id: "agents";
+                            strip-view: strip.view;
+                            selected-range <=> strip.selected-range;
+                            picked(t) => { OrgBridge.select-tab(t); }
+                        }
+                        TabButton {
+                            target-bounds <=> selection.target-bounds;
+                            // i18n: Organization navigation, tab for shared files and publications
+                            label: @tr("Artifacts");
+                            tab-id: "artifacts";
+                            strip-view: strip.view;
+                            selected-range <=> strip.selected-range;
+                            picked(t) => { OrgBridge.select-tab(t); }
+                        }
+                        TabButton {
+                            target-bounds <=> selection.target-bounds;
+                            // i18n: Organization navigation, tab for administration of organization and group rules
+                            label: @tr("Policies");
+                            tab-id: "policies";
+                            strip-view: strip.view;
+                            selected-range <=> strip.selected-range;
+                            picked(t) => { OrgBridge.select-tab(t); }
+                        }
+                        if OrgGovBridge.is-governance-admin: TabButton {
+                            target-bounds <=> selection.target-bounds;
+                            // i18n: Organization navigation tab for Org & Group Skills governance (noun)
+                            label: @tr("Skills");
+                            tab-id: "skills";
+                            strip-view: strip.view;
+                            selected-range <=> strip.selected-range;
+                            picked(t) => { OrgBridge.select-tab(t); }
+                        }
+                        if OrgGovBridge.is-governance-admin: TabButton {
+                            target-bounds <=> selection.target-bounds;
+                            // i18n: Organization navigation tab for Org & Group MCP Servers governance (noun phrase)
+                            label: @tr("MCP Servers");
+                            tab-id: "mcp";
+                            strip-view: strip.view;
+                            selected-range <=> strip.selected-range;
+                            picked(t) => { OrgBridge.select-tab(t); }
+                        }
+                        if OrgGovBridge.is-governance-admin: TabButton {
+                            target-bounds <=> selection.target-bounds;
+                            // i18n: Organization navigation tab for Org & Group Model Routing governance (noun phrase)
+                            label: @tr("Model Routing");
+                            tab-id: "routing";
+                            strip-view: strip.view;
+                            selected-range <=> strip.selected-range;
+                            picked(t) => { OrgBridge.select-tab(t); }
+                        }
+                        if OrgGovBridge.is-org-admin: TabButton {
+                            target-bounds <=> selection.target-bounds;
+                            // i18n: Organization navigation tab for Managed Hosts registry (noun phrase)
+                            label: @tr("Managed Hosts");
+                            tab-id: "managed-hosts";
+                            strip-view: strip.view;
+                            selected-range <=> strip.selected-range;
+                            picked(t) => { OrgBridge.select-tab(t); }
+                        }
+                        TabButton {
+                            target-bounds <=> selection.target-bounds;
+                            // i18n: Organization navigation, tab for reviewing the audit log
+                            label: @tr("Activity");
+                            tab-id: "audit";
+                            strip-view: strip.view;
+                            selected-range <=> strip.selected-range;
+                            picked(t) => { OrgBridge.select-tab(t); }
+                        }
                     }
                 }
             }

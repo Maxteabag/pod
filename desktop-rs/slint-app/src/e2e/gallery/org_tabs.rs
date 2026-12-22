@@ -21,11 +21,34 @@ fn inspect(w: &AppWindow, name: &str, active: &str, owner: bool) {
         let label = button.accessible_string_property(AccessibleStringProperty::Label).unwrap_or_default();
         let r = row_overlap_checks::rect(&button);
         let text = errorbar::label_bounds(&button, label.as_str());
-        let viewport = chrome_layout_checks::ancestors(button)
+        let viewport = chrome_layout_checks::ancestors(button.clone())
             .find(|it| it.downcast::<Flickable>().is_some())
             .map(|it| row_overlap_checks::rect(&it));
         let inside = in_window(w, Some(r)) && viewport.is_some_and(|v| within(&r, &v));
         println!("org strip {name} {tab} {label:?} rect {r:?} viewport {viewport:?} text {text:?} inside {inside}");
+        if let Some(view) = viewport {
+            if inside {
+                check(text.is_some(), &format!("{name} {tab} full caption"));
+            } else if r.0 < view.0 + view.2 && r.0 + r.2 > view.0 {
+                // Partial neighbors can elide but never paint past the track.
+                let mut caption = None;
+                row_overlap_checks::visit(&button, &mut |child| {
+                    use i_slint_core::items::{ComplexText, SimpleText};
+                    if child.is_visible() && (child.downcast::<SimpleText>().is_some()
+                        || child.downcast::<ComplexText>().is_some())
+                    {
+                        caption = Some(row_overlap_checks::rect(child));
+                    }
+                    caption.is_some()
+                });
+                println!("org edge {name} {tab} caption {caption:?}");
+                let exposed = (r.0 + r.2).min(view.0 + view.2) - r.0.max(view.0);
+                check(
+                    caption.map_or(exposed < 2. * r.3, |b| within(&b, &view) && within(&b, &r)),
+                    &format!("{name} {tab} edge caption contained"),
+                );
+            }
+        }
         if let Some(right) = previous {
             check(r.0 >= right - 1., &format!("{name} {tab} follows previous tab"));
         }
