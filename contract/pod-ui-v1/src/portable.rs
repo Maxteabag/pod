@@ -155,6 +155,7 @@ fn blocks(nodes: &Value) -> Check {
         "placeholder",
         "label",
         "button_label",
+        "submit_label",
         "action_id",
         "payload_key",
         "dense",

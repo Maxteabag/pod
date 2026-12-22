@@ -230,7 +230,7 @@ def _check_blocks(blocks: Any, path: str, template: bool, ids: set[str], depth: 
             block, bp,
             ("type", "title", "subtitle", "body", "text", "badge", "badge_tone", "style",
              "tone", "icon", "placeholder", "eyebrow", "unit", "language", "code",
-             "label", "button_label", "action_id", "payload_key", "selected"),
+             "label", "button_label", "submit_label", "action_id", "payload_key", "selected"),
             out,
         )
         kind = block.get("type") if isinstance(block.get("type"), str) else "card"
@@ -248,6 +248,14 @@ def _check_blocks(blocks: Any, path: str, template: bool, ids: set[str], depth: 
                     out.append(_diag(f"{bp}.columns", "INVALID_COLUMNS", "`grid.columns` must be 2 or 3", 'Set `"columns": 2` or `"columns": 3` (or omit to default to 2).'))
             if "blocks" in block:
                 _check_blocks(block["blocks"], f"{bp}.blocks", template, ids, depth + 1, grid_depth + 1, drill_depth, out)
+            elif isinstance(block.get("items"), list):
+                flat = []
+                for entry in block["items"]:
+                    if isinstance(entry, dict) and isinstance(entry.get("blocks"), list):
+                        flat.extend(entry["blocks"])
+                    else:
+                        flat.append(entry)
+                _check_blocks(flat, f"{bp}.items", template, ids, depth + 1, grid_depth + 1, drill_depth, out)
             else:
                 out.append(_diag(f"{bp}.blocks", "MISSING_REQUIRED_FIELD", "`grid` requires a `blocks` array", 'Add `"blocks": [...]` inside the `grid`.'))
         elif kind == "disclosure":

@@ -112,7 +112,7 @@
           "subtitle": {"type": "string"}, "tone": {"type": "string"}, "badge": {"type": "string"},
           "badge_tone": {"type": "string"}, "icon": {"type": "string"}, "placeholder": {"type": "string"},
           "text": {"type": "string"}, "label": {"type": "string"}, "button_label": {"type": "string"},
-          "action_id": {"type": "string"}, "payload_key": {"type": "string"}, "selected": {"type": "string"},
+          "submit_label": {"type": "string"}, "action_id": {"type": "string"}, "payload_key": {"type": "string"}, "selected": {"type": "string"},
           "primary_action": {"$ref": "#/$defs/heroAction"}, "secondary_action": {"$ref": "#/$defs/heroAction"},
           "columns": {"oneOf": [{"type": "integer"}, {"$ref": "#/$defs/token"}]},
           "headers": {"oneOf": [{"type": "array", "minItems": 1, "items": {"type": "string"}}, {"$ref": "#/$defs/token"}]},
@@ -123,7 +123,7 @@
         "allOf": [
           {"if": {"required": ["type"], "properties": {"type": {"const": "hero"}}}, "then": {"required": ["title"]}},
           {"if": {"required": ["type"], "properties": {"type": {"const": "grid"}}}, "then": {
-            "required": ["blocks"],
+            "anyOf": [{"required": ["blocks"]}, {"required": ["items"]}],
             "properties": {"columns": {"oneOf": [{"enum": [2, 3]}, {"$ref": "#/$defs/token"}]}}
           }},
           {"if": {"required": ["type"], "properties": {"type": {"const": "disclosure"}}}, "then": {"required": ["title", "blocks"]}},

@@ -237,3 +237,34 @@ fn pod_ui_v2_blocks_project_all_eight_types_and_chart_styles() {
     assert_eq!(expanded[3].kind, "card");
     assert_eq!(expanded[3].body, "Hidden details");
 }
+
+#[test]
+fn four_metrics_avoid_orphan_and_llm_aliases_parse_cleanly() {
+    let spec = dashboards::parse_native_spec(&json!({
+        "blocks": [
+            {"type": "metrics", "items": [
+                {"label": "A", "value": "1"}, {"label": "B", "value": "2"},
+                {"label": "C", "value": "3"}, {"label": "D", "value": "4"}
+            ]},
+            {"type": "grid", "columns": 2, "items": [
+                {"type": "kv", "items": [{"label": "Env", "value": "prod"}]},
+                {"type": "input", "placeholder": "Ask...", "submit_label": "Go", "action_id": "ask"}
+            ]},
+            {"type": "tabs", "items": [
+                {"id": "one", "title": "Tab One", "blocks": [{"type": "card", "body": "Hi"}]}
+            ]}
+        ]
+    }))
+    .unwrap();
+    let (blocks, _) = project_native_blocks(&spec);
+    // 4 metrics stay in a single 4-tile MetricGrid (4-up on wide, 2x2 on medium, never 3+1 orphan)
+    assert_eq!(blocks[0].kind, "metrics");
+    assert_eq!(blocks[0].metrics.len(), 4);
+    assert_eq!(blocks[0].columns, 4);
+    // grid.items flattened into 2 lanes, kv.label -> key, input.submit_label -> button_label
+    assert_eq!(blocks[1].kind, "columns");
+    assert_eq!(blocks[1].lanes[0][0].rows[0].title, "Env");
+    assert_eq!(blocks[1].lanes[1][0].button_label, "Go");
+    // tabs.items[].title -> label
+    assert_eq!(blocks[2].choices[0].label, "Tab One");
+}

@@ -479,10 +479,13 @@ fn leaf(
 ) {
     match block {
         NativeDashboardBlock::Metrics { columns, items } => {
-            let cols = (*columns).clamp(1, 3) as usize;
-            for chunk in items.chunks(cols) {
+            let cols = (*columns).clamp(1, 4) as usize;
+            // Avoid a 3+1 orphan row when 4 metrics are given with columns=3:
+            // let MetricGrid render 4-up on wide viewports and 2x2 when narrower.
+            let chunk_size = if items.len() == 4 && cols == 3 { 4 } else { cols };
+            for chunk in items.chunks(chunk_size) {
                 let mut b = DashBlockVm::empty("metrics");
-                b.columns = cols as i32;
+                b.columns = chunk_size as i32;
                 b.metrics = chunk
                     .iter()
                     .map(|m| DashMetricTileVm {
