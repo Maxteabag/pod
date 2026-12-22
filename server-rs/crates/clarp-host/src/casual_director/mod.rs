@@ -163,19 +163,25 @@ impl Desk {
         let interval = progress_heartbeat_interval();
         let poll_step = (interval / 4).clamp(Duration::from_millis(50), Duration::from_secs(2));
         tokio::spawn(async move {
-            let initial_status = member.agent.view().status;
-            let mut last_revision = initial_status.head_revision;
-            let mut last_tools = initial_status
-                .live
-                .as_ref()
-                .map_or(0, |live| live.tool_count);
+            let (mut last_revision, mut last_tools) = {
+                let initial_view = member.agent.view();
+                let initial_status = &initial_view.status;
+                (
+                    initial_status.head_revision,
+                    initial_status
+                        .live
+                        .as_ref()
+                        .map_or(0, |live| live.tool_count),
+                )
+            };
             let mut seq = 0u64;
             loop {
                 tokio::time::sleep(poll_step).await;
                 if !is_casual(&app, &member) {
                     break;
                 }
-                let status = member.agent.view().status;
+                let view = member.agent.view();
+                let status = &view.status;
                 let Some(live) = status.live.as_ref() else {
                     break;
                 };
@@ -213,7 +219,7 @@ impl Desk {
                         turn_id,
                         trace_id: live.trace_id.clone(),
                         elapsed_secs: started_at.elapsed().as_secs(),
-                        tool_count: live.tool_count,
+                        tool_count: u64::from(live.tool_count),
                         seq,
                     },
                 );
@@ -887,7 +893,8 @@ async fn wait_for_turn_exit(member: &Member, turn_id: u64, timeout: Duration) ->
     let started = Instant::now();
     let deadline = started + timeout;
     loop {
-        let status = member.agent.view().status;
+        let view = member.agent.view();
+        let status = &view.status;
         let still_live = status
             .live
             .as_ref()
