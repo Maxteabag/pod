@@ -21,6 +21,17 @@ fn register_phone(host: &Host) {
     assert_eq!(registered, (200, json!({ "ok": true })));
 }
 
+fn relay_payloads(relay: &StandInRelay) -> Vec<Value> {
+    relay
+        .taken()
+        .into_iter()
+        .filter_map(|(_, _, body)| {
+            let payload = &body["notifications"][0]["payload"];
+            (!payload.is_null()).then(|| payload.clone())
+        })
+        .collect()
+}
+
 #[test]
 fn attention_arbiter_handles_all_four_outcomes_and_catches_needs_only_urgent_outage() {
     let relay = StandInRelay::start();
@@ -67,30 +78,27 @@ printf '{"type":"item.completed","item":{"type":"agent_message","text":"{\\"deci
     // 1. RING_URGENT on a needs-only agent reply MUST push as time-sensitive with sound.
     host.send(&session, "OUTAGE_CRITICAL prod host crashed", "m-urgent");
     wait_for("RING_URGENT push for needs-only agent", || {
-        relay.taken().iter().any(|(_, _, body)| {
-            body["payload"]["aps"]["interruption-level"] == "time-sensitive"
-                && body["payload"]["attention_decision"] == "RING_URGENT"
+        relay_payloads(&relay).iter().any(|payload| {
+            payload["aps"]["interruption-level"] == "time-sensitive"
+                && payload["attention_decision"] == "RING_URGENT"
         })
     });
-    let urgent = relay
-        .taken()
+    let urgent = relay_payloads(&relay)
         .into_iter()
-        .map(|(_, _, body)| body)
-        .find(|body| body["payload"]["attention_decision"] == "RING_URGENT")
+        .find(|payload| payload["attention_decision"] == "RING_URGENT")
         .unwrap();
-    assert_eq!(urgent["payload"]["aps"]["sound"], "default");
-    assert_eq!(urgent["payload"]["aps"]["relevance-score"], 1.0);
-    assert_eq!(urgent["payload"]["needs_response"], true);
+    assert_eq!(urgent["aps"]["sound"], "default");
+    assert_eq!(urgent["aps"]["relevance-score"], 1.0);
+    assert_eq!(urgent["needs_response"], true);
 
     // 2. AMBIENT_DIGEST and SILENT on normal replies produce ZERO pushes.
     host.post(
         "/notification-settings",
         json!({ "agent": session, "events": { "reply": true } }),
     );
-    let count_before_suppressed = relay
-        .taken()
+    let count_before_suppressed = relay_payloads(&relay)
         .iter()
-        .filter(|(_, _, body)| body["payload"]["kind"] == "user-notification")
+        .filter(|payload| payload["kind"] == "user-notification")
         .count();
 
     host.send(&session, "ROUTINE_DIGEST 18/18 tests passed", "m-digest");
@@ -121,19 +129,17 @@ printf '{"type":"item.completed","item":{"type":"agent_message","text":"{\\"deci
         "m-push-now",
     );
     wait_for("PUSH_NOW delivered", || {
-        relay.taken().iter().any(|(_, _, body)| {
-            body["payload"]["aps"]["alert"]["body"]
+        relay_payloads(&relay).iter().any(|payload| {
+            payload["aps"]["alert"]["body"]
                 .as_str()
                 .unwrap_or("")
                 .contains("ACTION_NEEDED")
         })
     });
 
-    let user_pushes: Vec<_> = relay
-        .taken()
+    let user_pushes: Vec<_> = relay_payloads(&relay)
         .into_iter()
-        .map(|(_, _, body)| body)
-        .filter(|body| body["payload"]["kind"] == "user-notification")
+        .filter(|payload| payload["kind"] == "user-notification")
         .collect();
     assert_eq!(
         user_pushes.len(),
@@ -175,10 +181,12 @@ fn lockdown_suppresses_before_arbiter_runs_and_fail_safe_preserves_approval_gate
     );
     assert_eq!(status, 201, "{created}");
     wait_for("explicit approval push preserved on arbiter error", || {
-        relay
-            .taken()
-            .iter()
-            .any(|(_, _, body)| body["payload"]["kind"] == "decision")
+        relay_payloads(&relay).iter().any(|payload| {
+            payload["event"] == "needs_you"
+                && payload["decision_id"]
+                    .as_str()
+                    .is_some_and(|id| !id.is_empty())
+        })
     });
 
     // Part B: Activate Lockdown Mode — zero pushes AND arbiter is never invoked.
