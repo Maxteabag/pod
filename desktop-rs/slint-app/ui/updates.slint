@@ -124,6 +124,17 @@ component ArtifactCard inherits UpdateCard {
     property <length> action-limit: (root.width - 2 * Space.gutter - 2 * Space.normal) / 3;
     callback open(string);
     callback chat(string);
+    callback scroll-visible(length, length);
+    property <bool> scroll-pending;
+    changed selected => { root.scroll-pending = root.selected; }
+    Timer {
+        interval: 1ms;
+        running: root.scroll-pending;
+        triggered => {
+            root.scroll-pending = false;
+            root.scroll-visible(root.y, root.height);
+        }
+    }
     callback delete(string);
     callback cancel-delete();
     danger: root.artifact.failed || root.artifact.confirm-delete;
@@ -684,9 +695,7 @@ export component Updates inherits GlassPage {
                                 accessible-id: "updates-publication:" + self.index;
                                 accessible-label: self.artifact.title;
                                 selected: self.index == root.selected-artifact;
-                                changed selected => {
-                                    if (self.selected) { root.ensure-publication(self.y, self.height); }
-                                }
+                                scroll-visible(top, height) => { root.ensure-publication(publication.y, height); }
                                 open(id) => {
                                     root.selected-artifact = publication.index;
                                     root.open-report(id, publication.artifact.session);
