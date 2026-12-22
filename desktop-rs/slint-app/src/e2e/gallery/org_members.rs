@@ -53,14 +53,20 @@ fn example(w: &AppWindow, state: &str) {
 
 // Shape the populated field itself. A fixed-width TextInput can have the
 // same bounds as its clip while its value extends past the right inset.
-fn natural_width(node: &i_slint_core::item_tree::ItemRc, expected: &str) -> Option<f32> {
+fn value_size(node: &i_slint_core::item_tree::ItemRc, expected: &str) -> Option<(f32, f32, f32)> {
+    use i_slint_core::lengths::LogicalLength;
     use i_slint_core::items::{TextInput, TextWrap};
     let field = node.downcast::<TextInput>()?;
     let input = field.as_pin_ref();
     if input.text() != expected {
         return None;
     }
-    Some(node.window_adapter()?.renderer().text_size(input, node, None, TextWrap::NoWrap).width)
+    let adapter = node.window_adapter()?;
+    let renderer = adapter.renderer();
+    let natural = renderer.text_size(input, node, None, TextWrap::NoWrap);
+    let limit = LogicalLength::new(row_overlap_checks::rect(node).2);
+    let actual = renderer.text_size(input, node, Some(limit), input.wrap());
+    Some((natural.width, actual.width, actual.height))
 }
 
 fn inspect(w: &AppWindow, scene: &str) {
@@ -111,15 +117,14 @@ fn inspect(w: &AppWindow, scene: &str) {
                 ("no-match", "members-search") => "station",
                 _ => continue,
             };
-            let width = natural_width(&node, expected);
-            let echo = item(w, &format!("{id}-full"))
-                .and_then(|label| errorbar::label_bounds(&label, expected));
-            let inline = width.zip(clip).is_some_and(|(width, slot)| {
-                r.0 >= slot.0 - 1. && r.0 + width <= slot.0 + slot.2 + 1.
+            let size = value_size(&node, expected);
+            let visible_text = size.zip(clip).is_some_and(|((_, width, height), slot)| {
+                let text = (r.0, r.1.max(slot.1), width, height);
+                width > 0. && height > 0. && within(&text, &slot) && within(&text, &r)
             });
-            println!("directory fit {scene} {id} width {width:?} slot {clip:?} inline {inline} echo {echo:?}");
+            println!("directory size {scene} {id} measured {size:?} slot {clip:?}");
             check(
-                width.is_some() && visible(clip, v) && (inline || visible(echo, v)),
+                visible(clip, v) && visible_text,
                 &format!("{scene} {id} value readable"),
             );
         }
@@ -174,6 +179,37 @@ fn inspect(w: &AppWindow, scene: &str) {
             println!("directory action {scene} {part} {r:?}");
             check(r.is_some() == expected, &format!("{scene} {part} availability"));
         }
+    }
+}
+
+// Use the actual suffix position so a soft break must work for hit testing
+// as well as for drawing. Edit the unsent draft only.
+fn edit_suffix(w: &AppWindow) {
+    use i_slint_core::items::{TextCursorAffinity, TextInput};
+    let Some(node) = item(w, "invite-name") else {
+        return check(false, "missing editable invitation name");
+    };
+    let Some(field) = node.downcast::<TextInput>() else {
+        return check(false, "expected invitation name input");
+    };
+    let input = field.as_pin_ref();
+    let Some(adapter) = node.window_adapter() else {
+        return check(false, "missing invitation window");
+    };
+    let end = adapter.renderer().text_input_cursor_rect_for_byte_offset(
+        input, &node, NAME.len(), TextCursorAffinity::PreviousCharacter,
+    );
+    let r = row_overlap_checks::rect(&node);
+    let target = (r.0 + end.origin.x + 1., r.1 + end.origin.y, 1., end.size.height);
+    println!("directory suffix {target:?} input {r:?}");
+    if !in_window(w, Some(target)) || !within(&target, &r) || input.text() != NAME {
+        return check(false, "invitation suffix must be inside the field");
+    }
+    headless::click(target.0, target.1 + target.3 / 2.);
+    let at_end = input.has_focus() && input.selection_anchor_and_cursor() == (NAME.len(), NAME.len());
+    check(at_end, "click selects the end of the invitation name");
+    if at_end {
+        headless::type_text("!");
     }
 }
 
@@ -283,5 +319,20 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push(feeds::capture(out, "people-14-return", ready, |w| {
         inspect(w, "return");
         check(w.global::<OrgBridge>().get_invite_name() == NAME, "unsent invite retained");
+        edit_suffix(w);
+    }));
+    stages.push(feeds::capture(out, "people-15-edit", ready, |w| {
+        let org = w.global::<OrgBridge>();
+        let edited = org.get_invite_name() == format!("{NAME}!").as_str();
+        check(edited, "typing extends only the invitation name suffix");
+        if edited {
+            headless::press(slint::platform::Key::Backspace);
+        }
+        check(
+            org.get_invite_name() == NAME && org.get_invite_email() == EMAIL
+                && org.get_invite_groups() == GROUPS && org.get_invite_rooms() == ROOMS
+                && w.global::<OrgConsole>().get_invite_index() == 2,
+            "backspace restores the unsent invitation draft",
+        );
     }));
 }

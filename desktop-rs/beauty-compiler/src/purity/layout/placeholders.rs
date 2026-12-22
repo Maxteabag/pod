@@ -121,12 +121,27 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
                 "H: share the placeholder line origin with the caret and keep multiline editing top aligned",
             );
         }
-        "TextInput" if matches!(component, "Field" | "FormLeafView") => {
-            let position = if component == "Field" {
-                "Look.field-shift(root.placeholder-text,self.font-size,parent.height,self.font-metrics.ascent,self.font-metrics.descent)"
-            } else {
-                "root.leaf.multiline?Grid.optical5:Look.field-shift(root.leaf.placeholder,self.font-size,parent.height,self.font-metrics.ascent,self.font-metrics.descent)"
-            };
+        "TextInput" if component == "Field" => {
+            // A soft break changes the block origin only for a populated value
+            // wider than its editor. Empty and one-line fields keep the hint shift.
+            let aligned = super::matches(element, &[
+                ("wrapped", r#"root.wrap-value&&root.text!=""&&self.preferred-width>self.width"#),
+                ("wrap", "root.wrap-value?word-wrap:no-wrap"),
+                ("single-line", "true"),
+                ("vertical-alignment", "self.wrapped?top:center"),
+                ("height", "self.wrapped?parent.height-self.y:parent.height"),
+                ("y", concat!(
+                    "self.wrapped?Math.max(0px,(parent.height-self.preferred-height)/2):",
+                    "Look.field-shift(root.placeholder-text,self.font-size,parent.height,",
+                    "self.font-metrics.ascent,self.font-metrics.descent)"
+                )),
+            ]);
+            if !aligned {
+                report("H: keep the hint shift for single lines and center the entire wrapped value");
+            }
+        }
+        "TextInput" if component == "FormLeafView" => {
+            let position = "root.leaf.multiline?Grid.optical5:Look.field-shift(root.leaf.placeholder,self.font-size,parent.height,self.font-metrics.ascent,self.font-metrics.descent)";
             if get("y").as_deref() != Some(position) {
                 report(
                     "H: center single-line fields by the hint's ink and keep multiline fields top aligned",
