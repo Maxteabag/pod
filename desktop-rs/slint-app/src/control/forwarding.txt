@@ -4,6 +4,7 @@ ArtifactCard.cancel_delete - void ui.updates.cancel_delete_artifact
 ArtifactCard.chat string void ui.updates.open_chat
 ArtifactCard.delete string void ui.updates.delete_artifact
 ArtifactCard.open string void ui.updates.open_report
+ArtifactCard.scroll_visible length,length void window.key
 ArtifactLibraryCard.cancel_delete - void ui.artifactslibrary.cancel_delete_artifact
 ArtifactLibraryCard.chat string void ui.artifactslibrary.open_chat
 ArtifactLibraryCard.delete string void ui.artifactslibrary.delete_artifact
