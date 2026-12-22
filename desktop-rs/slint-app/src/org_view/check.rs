@@ -9,6 +9,12 @@ use i_slint_core::item_tree::ItemRc;
 use i_slint_core::window::WindowInner;
 use slint::{ComponentHandle, Model};
 
+pub(crate) fn gallery_routing(w: &AppWindow) {
+    let org = w.global::<OrgBridge>();
+    super::enterprise_gov::sync_governance_roles(w, &org.get_user_role(), &[]);
+    org.set_active_tab("routing".into());
+}
+
 pub(crate) fn gallery_servers(w: &AppWindow, servers: Vec<clarp_core::org_client::OrgMcpServer>) {
     let org = w.global::<OrgBridge>();
     super::enterprise_gov::sync_governance_roles(w, &org.get_user_role(), &[]);

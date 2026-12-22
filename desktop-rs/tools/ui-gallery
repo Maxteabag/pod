@@ -13,6 +13,11 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 THEMES = ["obsidian-frost-dark", "studio-light", "cyber-terminal", "hacker", "lemon-pop"]
 WALKS = {
+    "org-routing": ["routing-" + name for name in (
+        "01-empty", "02-group", "03-populated", "04-profiles",
+        "05-private", "06-custom", "07-applied", "08-reopened",
+        "09-fallback", "10-restored",
+    )],
     "org-servers": ["servers-" + name for name in (
         "01-top", "02-list", "03-org", "04-groups",
         "05-match", "06-disabled", "07-empty", "08-localized",
