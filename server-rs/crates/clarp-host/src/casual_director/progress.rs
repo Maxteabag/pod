@@ -4,8 +4,31 @@
 //! quiet interval since the last user-visible message and has produced new log revisions or tool
 //! calls, enqueues a read-only `progress_check` for the `ConversationDirector`.
 
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+pub(super) fn compact_tail(text: &str, max_bytes: usize) -> String {
+    if text.len() <= max_bytes {
+        return text.to_owned();
+    }
+    let mut start = text.len().saturating_sub(max_bytes);
+    while start < text.len() && !text.is_char_boundary(start) {
+        start += 1;
+    }
+    text[start..].to_owned()
+}
+
+pub(super) fn capture_git_status(cwd: &Path) -> String {
+    clarp_child::command("git")
+        .args(["status", "--short"])
+        .current_dir(cwd)
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+        .unwrap_or_default()
+}
 
 use crate::edge::App;
 use crate::fleet::Member;
