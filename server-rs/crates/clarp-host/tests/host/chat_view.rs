@@ -414,7 +414,7 @@ if "--output-schema" in sys.argv:
         }
     elif "err-1" in msg_id:
         sys.exit(1)
-    if "slow-" in msg_id:
+    elif "slow-" in msg_id:
         with (root / "director_order.jsonl").open("a") as log:
             log.write(json.dumps({"phase": "start", "msg_id": msg_id}) + "\n")
         time.sleep(0.7)
