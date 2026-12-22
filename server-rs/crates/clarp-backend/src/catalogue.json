@@ -154,6 +154,19 @@
     "context_tokens": 1000000
    },
    {
+    "id": "claude-sonnet-5-6",
+    "label": "Claude Sonnet 5.6",
+    "default_effort": null,
+    "supported_efforts": [
+     "low",
+     "medium",
+     "high",
+     "xhigh",
+     "max"
+    ],
+    "context_tokens": 1000000
+   },
+   {
     "id": "claude-sonnet-5-5",
     "label": "Claude Sonnet 5.5",
     "default_effort": null,
