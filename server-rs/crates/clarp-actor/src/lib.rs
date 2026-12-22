@@ -254,6 +254,9 @@ struct LiveTurn {
     /// The `(persona, session)` pair this non-bare attempt carried, used to mark the
     /// backend session primed once the turn completes without compacting.
     primed_with: Option<(String, String)>,
+    /// True when this non-bare attempt ran in `View::Casual` and carried (or inherited) the
+    /// Casual conversation mode guidance.
+    casual_primed: bool,
 }
 
 impl LiveTurn {
@@ -429,6 +432,7 @@ struct PrimedSession {
     backend_session: String,
     persona: String,
     session: String,
+    casual_primed: bool,
 }
 
 /// What a turn that waits for an account says of itself to those who watch.
