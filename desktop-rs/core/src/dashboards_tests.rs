@@ -204,3 +204,37 @@ fn parses_pod_ui_v2_blocks_and_envelope() {
     assert_eq!(art.spec.header.as_ref().unwrap().badge_count, Some(5));
     assert_eq!(art.spec.sections[0].blocks.len(), 7);
 }
+
+#[test]
+fn parses_optional_badge_count_on_summary_and_header() {
+    let raw = json!({
+        "id": "pulse-briefing",
+        "title": "Pulse — Raw-Compute Briefing",
+        "icon": "waveform.path.ecg",
+        "kind": "native",
+        "badge_count": 2,
+        "spec": {
+            "header": {"title": "Pulse", "badge": "Live", "badge_count": 7},
+            "sections": []
+        }
+    });
+    let detail = parse_detail(raw.as_object().unwrap()).expect("parses detail");
+    assert_eq!(detail.summary.badge_count, Some(2));
+    assert_eq!(detail.badge_count(), Some(7));
+
+    let numeric_badge = json!({
+        "id": "alerts",
+        "kind": "native",
+        "spec": {"header": {"title": "Alerts", "badge": "4"}, "sections": []}
+    });
+    let detail2 = parse_detail(numeric_badge.as_object().unwrap()).expect("parses numeric badge");
+    assert_eq!(detail2.badge_count(), Some(4));
+
+    let text_badge = json!({
+        "id": "health",
+        "kind": "native",
+        "spec": {"header": {"title": "Health", "badge": "OK"}, "sections": []}
+    });
+    let detail3 = parse_detail(text_badge.as_object().unwrap()).expect("parses text badge");
+    assert_eq!(detail3.badge_count(), None);
+}

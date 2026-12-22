@@ -3,6 +3,21 @@ use crate::{NavBridge, RailItem};
 use slint::ComponentHandle;
 
 pub const KEY: &str = "control/menubar";
+
+/// Extracts the dashboard ID from either `dashboard:<id>` or `dashboards/<id>`.
+pub(crate) fn dashboard_id(id: &str) -> Option<&str> {
+    id.strip_prefix("dashboard:")
+        .or_else(|| id.strip_prefix("dashboards/"))
+        .filter(|s| !s.is_empty())
+}
+
+fn canonical_tab_id(id: &str) -> String {
+    match dashboard_id(id) {
+        Some(dash) => format!("dashboard:{dash}"),
+        None => id.to_owned(),
+    }
+}
+
 pub(super) fn read(app: &App) -> Value {
     if let Some(v) = app.engine.borrow().settings().get(KEY) {
         return v.clone();
@@ -30,8 +45,9 @@ pub(super) fn change(mut menu: Value, action: &str, p: &Value) -> Result<Value, 
             let id = field(p, if pin { "dashboard_id" } else { "tab" })?;
             if pin {
                 let route = format!("dashboards/{id}");
+                let prefixed = format!("dashboard:{id}");
                 if let Some(tabs) = menu["tabs"].as_array_mut() {
-                    tabs.retain(|v| v != &route);
+                    tabs.retain(|v| v != &route && v != &prefixed);
                 }
             }
             let list = menu[key].as_array_mut().ok_or("missing list")?;
@@ -54,12 +70,16 @@ pub fn validate(menu: &Value) -> Result<(), String> {
             return Err("unknown menu key".into());
         }
         let list = values.as_array().ok_or("expected array")?;
-        for (i, v) in list.iter().enumerate() {
+        let mut seen = Vec::with_capacity(list.len());
+        for v in list {
             let id = v.as_str().filter(|v| !v.is_empty()).ok_or("empty tab")?;
-            if list[..i].contains(v) {
+            let norm = if key == "tabs" { canonical_tab_id(id) } else { id.to_owned() };
+            if seen.contains(&norm) {
                 return Err("duplicate menu item".into());
             }
+            seen.push(norm);
             if key == "tabs"
+                && dashboard_id(id).is_none()
                 && !routes::known(id)
                 && !EXTRA.iter().any(|t| t.0 == id)
                 && !matches!(
@@ -244,11 +264,38 @@ fn order(menu: &Value, choices: &[crate::ActivityTile]) -> Vec<String> {
             .filter_map(Value::as_str)
         {
             let id = if key == "tabs" {
-                value.to_owned()
+                canonical_tab_id(value)
+            } else if !value.is_empty() {
+                format!("dashboard:{value}")
             } else {
-                format!("dashboards/{value}")
+                continue;
             };
             if choices.iter().any(|tile| tile.id == id.as_str()) && !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+    }
+    ids
+}
+
+fn unavailable_dashboards(menu: &Value, choices: &[crate::ActivityTile]) -> Vec<String> {
+    let mut ids = Vec::new();
+    for key in ["tabs", "pinned_dashboards"] {
+        for value in menu[key]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            let Some(dash) = (if key == "tabs" {
+                dashboard_id(value)
+            } else {
+                (!value.is_empty()).then_some(value)
+            }) else {
+                continue;
+            };
+            let id = format!("dashboard:{dash}");
+            if !choices.iter().any(|tile| tile.id == id.as_str()) && !ids.contains(&id) {
                 ids.push(id);
             }
         }
@@ -271,7 +318,7 @@ pub(crate) fn prime(app: &App, editor: bool) {
             .is_some_and(|ids| !ids.is_empty())
             || m["tabs"].as_array().is_some_and(|ids| {
                 ids.iter()
-                    .any(|id| id.as_str().is_some_and(|s| s.starts_with("dashboards/")))
+                    .any(|id| id.as_str().and_then(dashboard_id).is_some())
             })
     });
     if (editor || pinned)
@@ -353,23 +400,6 @@ pub(crate) fn sync(app: &App, w: &AppWindow) {
             add(key, icon, &local(name), &local(desc), action);
         }
     }
-    if registry.is_surface_active("dashboards") {
-        for dash in engine.dashboards().iter().filter(|d| !d.id.is_empty()) {
-            let key = format!("dashboards/{}", dash.id);
-            let title = if dash.title.is_empty() {
-                &dash.id
-            } else {
-                &dash.title
-            };
-            add(
-                &key,
-                "dashboards",
-                title,
-                &local("Open this Host dashboard"),
-                format!("nav/{key}"),
-            );
-        }
-    }
     // Existing control clients can also pin specific routes and utility commands.
     for id in menu["tabs"]
         .as_array()
@@ -391,8 +421,42 @@ pub(crate) fn sync(app: &App, w: &AppWindow) {
             add(id, "sidebar", id, &local("Navigation shortcut"), action);
         }
     }
+    if registry.is_surface_active("dashboards") {
+        for dash in engine.dashboards().iter().filter(|d| !d.id.is_empty()) {
+            let key = format!("dashboard:{}", dash.id);
+            let icon = clarp_presenter::dashboards::rail_icon_key(&dash.icon);
+            let title = if dash.title.is_empty() {
+                &dash.id
+            } else {
+                &dash.title
+            };
+            let desc = if dash.subtitle.is_empty() {
+                local("Open this Host dashboard")
+            } else {
+                dash.subtitle.clone()
+            };
+            choices.push(ActivityTile {
+                id: key.as_str().into(),
+                icon: icon.into(),
+                name: title.into(),
+                description: desc.into(),
+            });
+            items.push(RailItem {
+                id: key.into(),
+                icon_key: icon.into(),
+                tip: title.into(),
+                action: format!("nav/dashboards/{}", dash.id).into(),
+                action_kind: "command".into(),
+                accessible_id: format!("rail-dashboard-{}", dash.id).into(),
+                badge_kind: "".into(),
+                badge: engine.dashboard_badge_count(&dash.id) as i32,
+                selected: false,
+            });
+        }
+    }
     let mut ids = order(&menu, &choices);
-    let custom = !ids.is_empty();
+    let unavailable = unavailable_dashboards(&menu, &choices);
+    let custom = !ids.is_empty() || !unavailable.is_empty();
     if !custom {
         ids = defaults;
     }
@@ -408,12 +472,29 @@ pub(crate) fn sync(app: &App, w: &AppWindow) {
             primary.push(item);
         }
     }
+    for id in unavailable {
+        let name = dashboard_id(&id).unwrap_or(&id).to_owned();
+        pinned.push(ActivityTile {
+            id: id.into(),
+            icon: "dashboards".into(),
+            name: name.into(),
+            description: local("Unavailable on this Host").into(),
+        });
+    }
     if custom {
         footer.clear();
     }
+    let (available_dashboards, available): (Vec<_>, Vec<_>) = choices
+        .into_iter()
+        .partition(|tile| dashboard_id(tile.id.as_str()).is_some());
     let b = w.global::<NavBridge>();
     sync_model_rc(&b.get_pinned(), pinned, |m| b.set_pinned(m));
-    sync_model_rc(&b.get_available(), choices, |m| b.set_available(m));
+    sync_model_rc(&b.get_available(), available, |m| b.set_available(m));
+    sync_model_rc(
+        &b.get_available_dashboards(),
+        available_dashboards,
+        |m| b.set_available_dashboards(m),
+    );
     if sync_model_rc(&b.get_primary_items(), primary, |m| b.set_primary_items(m)) {
         b.set_revision(b.get_revision().wrapping_add(1));
     }
@@ -429,7 +510,12 @@ pub(crate) fn edit(app: &App, w: &AppWindow, op: &str, id: &str) {
         .collect();
     match op {
         "reset" => tabs.clear(),
-        "pin" if bridge.get_available().iter().any(|t| t.id == id) => tabs.push(id.to_owned()),
+        "pin"
+            if bridge.get_available().iter().any(|t| t.id == id)
+                || bridge.get_available_dashboards().iter().any(|t| t.id == id) =>
+        {
+            tabs.push(id.to_owned())
+        }
         _ => {
             let Some(i) = tabs.iter().position(|t| t == id) else {
                 return;
@@ -516,19 +602,79 @@ mod tests {
 
     #[test]
     fn stored_order_keeps_known_unique_ids_and_legacy_dashboard_pins() {
-        let choices = ["chats", "questions", "dashboards/fleet"].map(|id| crate::ActivityTile {
+        let choices = ["chats", "questions", "dashboard:fleet"].map(|id| crate::ActivityTile {
             id: id.into(),
             ..Default::default()
         });
         let menu = json!({"tabs":["questions","unknown","questions","chats"],"pinned_dashboards":["fleet"]});
         assert_eq!(
             order(&menu, &choices),
-            ["questions", "chats", "dashboards/fleet"]
+            ["questions", "chats", "dashboard:fleet"]
         );
         assert!(order(&json!({"tabs":["removed"]}), &choices).is_empty());
         assert!(order(&Value::Null, &choices).is_empty());
         for tile in EXTRA {
             assert!(validate(&json!({"tabs":[tile.0]})).is_ok());
         }
+    }
+
+    #[test]
+    fn custom_dashboard_pin_reorder_and_unpin_builtins_work_cleanly() {
+        let choices = [
+            "chats",
+            "intentions",
+            "goals",
+            "updates",
+            "dashboard:pulse-briefing",
+        ]
+        .map(|id| crate::ActivityTile {
+            id: id.into(),
+            ..Default::default()
+        });
+
+        // Pinning custom dashboard via `dashboard:<id>` persists and validates.
+        let pinned = json!({
+            "tabs": ["chats", "dashboard:pulse-briefing", "updates"],
+            "pinned_dashboards": []
+        });
+        assert!(validate(&pinned).is_ok());
+        assert_eq!(
+            order(&pinned, &choices),
+            ["chats", "dashboard:pulse-briefing", "updates"]
+        );
+
+        // Equivalent `dashboard:<id>` and `dashboards/<id>` reject duplicates.
+        assert!(
+            validate(&json!({
+                "tabs": ["dashboard:pulse-briefing", "dashboards/pulse-briefing"],
+                "pinned_dashboards": []
+            }))
+            .is_err()
+        );
+
+        // Reordering custom dashboard first while unpinning Intentions & Goals works cleanly.
+        let reordered = change(
+            pinned,
+            "menubar.reorder",
+            &json!({"tabs": ["dashboard:pulse-briefing", "chats"]}),
+        )
+        .unwrap();
+        assert!(validate(&reordered).is_ok());
+        assert_eq!(
+            order(&reordered, &choices),
+            ["dashboard:pulse-briefing", "chats"]
+        );
+
+        // Unavailable pinned dashboard on another Host is omitted from rail order
+        // but preserved in unavailable_dashboards for Settings persistence.
+        let other_host_choices = ["chats", "updates"].map(|id| crate::ActivityTile {
+            id: id.into(),
+            ..Default::default()
+        });
+        assert_eq!(order(&reordered, &other_host_choices), ["chats"]);
+        assert_eq!(
+            unavailable_dashboards(&reordered, &other_host_choices),
+            ["dashboard:pulse-briefing"]
+        );
     }
 }
