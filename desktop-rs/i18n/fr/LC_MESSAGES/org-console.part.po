@@ -320,3 +320,11 @@ msgstr "Utilisation sur 30 jours"
 #. Organization management, progress while waiting for the server
 msgid "Working..."
 msgstr "Traitement…"
+
+#. Organization navigation, reveal tabs hidden beyond the left edge
+msgid "Scroll tabs left"
+msgstr "Faire défiler les onglets vers la gauche"
+
+#. Organization navigation, reveal tabs hidden beyond the right edge
+msgid "Scroll tabs right"
+msgstr "Faire défiler les onglets vers la droite"

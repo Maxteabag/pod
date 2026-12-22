@@ -320,3 +320,11 @@ msgstr "Uso en 30 días"
 #. Organization management, progress while waiting for the server
 msgid "Working..."
 msgstr "Procesando…"
+
+#. Organization navigation, reveal tabs hidden beyond the left edge
+msgid "Scroll tabs left"
+msgstr "Desplazar pestañas a la izquierda"
+
+#. Organization navigation, reveal tabs hidden beyond the right edge
+msgid "Scroll tabs right"
+msgstr "Desplazar pestañas a la derecha"

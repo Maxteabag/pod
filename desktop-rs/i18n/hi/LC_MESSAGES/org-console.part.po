@@ -319,3 +319,11 @@ msgstr "पिछले 30 दिनों का उपयोग"
 #. Organization management, progress while waiting for the server
 msgid "Working..."
 msgstr "कार्य जारी है…"
+
+#. Organization navigation, reveal tabs hidden beyond the left edge
+msgid "Scroll tabs left"
+msgstr "टैब बाईं ओर स्क्रॉल करें"
+
+#. Organization navigation, reveal tabs hidden beyond the right edge
+msgid "Scroll tabs right"
+msgstr "टैब दाईं ओर स्क्रॉल करें"
