@@ -756,6 +756,7 @@ fn context_meter_shows_the_window_of_the_claude_model() {
     for (model, window) in [
         ("claude-fable-5-2", 1_000_000),
         ("claude-opus-5-6", 1_000_000),
+        ("claude-sonnet-5-6", 1_000_000),
         ("claude-haiku-4-5", 200_000),
         ("claude-sonnet-4-6[1m]", 1_000_000),
     ] {

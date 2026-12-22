@@ -195,6 +195,12 @@ fn settings_validation_enforces_contracts() {
             && m["label"] == "Claude Opus 5.6"
             && m["recommended"] == false
     }));
+    assert!(models.iter().any(|m| {
+        m["provider"] == "anthropic"
+            && m["id"] == "claude-sonnet-5-6"
+            && m["label"] == "Claude Sonnet 5.6"
+            && m["recommended"] == false
+    }));
 }
 
 #[test]
