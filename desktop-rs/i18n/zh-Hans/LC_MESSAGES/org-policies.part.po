@@ -29,10 +29,6 @@ msgstr "添加群组成员"
 msgid "User ID"
 msgstr "用户 ID"
 
-#. Toggle whether the new member administers the group.
-msgid "Group administrator"
-msgstr "群组管理员"
-
 #. Confirm adding the selected member.
 msgid "Add Member"
 msgstr "添加成员"
@@ -212,3 +208,15 @@ msgstr "禁用的域名 · {}"
 #. Published skill name and version when no hash was returned.
 msgid "Published {}"
 msgstr "已发布 {}"
+
+#. Organization policies, membership role or skill editor label.
+msgid "Group administrator · Yes"
+msgstr "群组管理员 · 是"
+
+#. Organization policies, membership role or skill editor label.
+msgid "Group administrator · No"
+msgstr "群组管理员 · 否"
+
+#. Organization policies, membership role or skill editor label.
+msgid "Skill instructions"
+msgstr "技能说明"

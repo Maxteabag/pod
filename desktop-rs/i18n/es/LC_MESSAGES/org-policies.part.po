@@ -29,10 +29,6 @@ msgstr "Añadir miembro al grupo"
 msgid "User ID"
 msgstr "ID de usuario"
 
-#. Toggle whether the new member administers the group.
-msgid "Group administrator"
-msgstr "Administrador del grupo"
-
 #. Confirm adding the selected member.
 msgid "Add Member"
 msgstr "Añadir miembro"
@@ -212,3 +208,15 @@ msgstr "Dominios bloqueados · {}"
 #. Published skill name and version when no hash was returned.
 msgid "Published {}"
 msgstr "Se publicó {}"
+
+#. Organization policies, membership role or skill editor label.
+msgid "Group administrator · Yes"
+msgstr "Administrador del grupo · Sí"
+
+#. Organization policies, membership role or skill editor label.
+msgid "Group administrator · No"
+msgstr "Administrador del grupo · No"
+
+#. Organization policies, membership role or skill editor label.
+msgid "Skill instructions"
+msgstr "Instrucciones de la habilidad"

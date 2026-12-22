@@ -15,7 +15,7 @@ THEMES = ["obsidian-frost-dark", "studio-light", "cyber-terminal", "hacker", "le
 WALKS = {
     "org-policies": ["policies-" + name for name in (
         "01-unloaded", "02-email", "03-name", "04-bundle", "04-summary",
-        "05-group", "06-draft", "07-member", "08-directory", "08-speech",
+        "05-group", "06-draft", "06-standard", "07-member", "08-directory", "08-speech",
         "09-rule", "09-target", "10-approval", "11-publish", "12-shared",
     )],
     "org-activity": ["activity-" + name for name in (
