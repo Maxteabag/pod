@@ -3,6 +3,7 @@
 use crate::control::bindings::*;
 use std::collections::BTreeMap;
 
+use clarp_core::tr;
 use clarp_core::org_client::{
     OrgBundleFetch, OrgGroupPolicyInput, OrgPolicyInput, OrgPolicyRule, OrgRegisterMcpServer,
 };
@@ -148,14 +149,31 @@ pub(super) fn sync_activity(window: &AppWindow, entries: Vec<clarp_core::org_cli
     let bridge = window.global::<OrgBridge>();
     let rows: Vec<OrgAuditRow> = clarp_presenter::org::project_audit_rows(entries)
         .into_iter()
-        .map(|e| OrgAuditRow {
-            seq: e.seq,
-            time_label: e.time_label.into(),
-            member: e.member.into(),
-            action: e.action.into(),
-            resource: e.resource.into(),
-            outcome: e.outcome.into(),
-            hash_short: e.hash_short.into(),
+        .map(|e| {
+            let (outcome, tone) = clarp_presenter::org::activity_outcome(&e.outcome);
+            let member = if e.system_actor {
+                // i18n: Activity log, actor when no individual member was recorded.
+                tr!("org.activity" => "System")
+            } else {
+                // i18n: Activity event, member identifier.
+                tr!("org.activity" => "Member · {}", e.member)
+            };
+            let resource = if e.resource.is_empty() {
+                String::new()
+            } else {
+                // i18n: Activity event, name or identifier of the affected resource.
+                tr!("org.activity" => "Resource · {}", e.resource)
+            };
+            OrgAuditRow {
+                seq: e.seq.to_string().into(),
+                time_label: e.time_label.into(),
+                member: member.into(),
+                action: e.action.into(),
+                resource: resource.into(),
+                outcome: outcome.into(),
+                outcome_tone: tone.into(),
+                hash_short: e.hash_short.into(),
+            }
         })
         .collect();
     model_sync::sync_model_rc(&bridge.get_audit_rows(), rows, |m| {
@@ -165,9 +183,11 @@ pub(super) fn sync_activity(window: &AppWindow, entries: Vec<clarp_core::org_cli
 
 pub(super) fn activity_result(ok: bool, checked: i64) -> String {
     if ok {
-        format!("Chain valid · {checked} records checked")
+        // i18n: Activity, successful log verification and number of records examined.
+        tr!("Log verified · {n} record checked" | "Log verified · {n} records checked" % checked)
     } else {
-        format!("Chain mismatch · {checked} records checked")
+        // i18n: Activity, verification detected a mismatch in the log.
+        tr!("Log mismatch · {n} record checked" | "Log mismatch · {n} records checked" % checked)
     }
 }
 
@@ -577,10 +597,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                 let Some(window) = crate::window() else { return };
                 match res {
                     Ok(v) => {
-                        let b = window.global::<OrgBridge>();
-                        b.set_audit_verify_ok(v.ok);
                         let label = activity_result(v.ok, v.checked);
-                        b.set_audit_verify_status(label.clone().into());
                         if v.ok {
                             set_status(&window, label);
                         } else {

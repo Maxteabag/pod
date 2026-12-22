@@ -50,9 +50,10 @@ pub struct OrgApprovalVm {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OrgAuditRowVm {
-    pub seq: i32,
+    pub seq: i64,
     pub time_label: String,
     pub member: String,
+    pub system_actor: bool,
     pub action: String,
     pub resource: String,
     pub outcome: String,
@@ -96,14 +97,16 @@ pub fn short_hash(hash: &str) -> String {
     }
 }
 
-pub fn format_ts_ms(ts_ms: i64) -> String {
+fn event_time(ts_ms: i64) -> Option<String> {
     if ts_ms <= 0 {
-        return String::new();
+        return Some(String::new());
     }
-    match Local.timestamp_millis_opt(ts_ms).single() {
-        Some(dt) => dt.format("%Y-%m-%d %H:%M:%S").to_string(),
-        None => ts_ms.to_string(),
-    }
+    Local.timestamp_millis_opt(ts_ms).single()
+        .map(|dt| dt.format("%Y-%m-%d %H:%M:%S").to_string())
+}
+
+pub fn format_ts_ms(ts_ms: i64) -> String {
+    event_time(ts_ms).unwrap_or_else(|| ts_ms.to_string())
 }
 
 pub fn project_bundle(bundle: &OrgSignedBundle) -> OrgBundleVm {
@@ -191,8 +194,9 @@ pub fn project_audit_rows(entries: Vec<OrgAuditEntry>) -> Vec<OrgAuditRowVm> {
         .into_iter()
         .rev()
         .map(|e| OrgAuditRowVm {
-            seq: e.seq as i32,
-            time_label: format_ts_ms(e.ts_ms),
+            seq: e.seq,
+            system_actor: e.actor_user_id.is_empty(),
+            time_label: event_time(e.ts_ms).unwrap_or_default(),
             member: if e.actor_user_id.is_empty() {
                 "system".to_owned()
             } else {
@@ -204,4 +208,78 @@ pub fn project_audit_rows(entries: Vec<OrgAuditEntry>) -> Vec<OrgAuditRowVm> {
             hash_short: short_hash(&e.entry_hash),
         })
         .collect()
+}
+
+// Only explicit successes use the success color. Preserve unfamiliar outcome
+// values so an operator can still identify them in the original event.
+pub fn activity_outcome(raw: &str) -> (String, &'static str) {
+    use clarp_core::tr;
+    match raw {
+        // i18n: Activity event with a successful result.
+        "ok" | "success" | "succeeded" => (tr!("org.activity" => "Succeeded"), "good"),
+        // i18n: Activity event blocked by policy.
+        "denied" => (tr!("org.activity" => "Denied"), "danger"),
+        // i18n: Activity event explicitly rejected.
+        "rejected" => (tr!("org.activity" => "Rejected"), "danger"),
+        // i18n: Activity event that ended in an error.
+        "failed" | "error" => (tr!("org.activity" => "Failed"), "danger"),
+        // i18n: Activity event awaiting permission.
+        "approval_required" => (tr!("org.activity" => "Approval required"), "warn"),
+        // i18n: Activity event without a final decision yet.
+        "pending" => (tr!("org.activity" => "Pending"), "warn"),
+        // i18n: Activity event with a missing outcome.
+        _ if raw.trim().is_empty() => (tr!("org.activity" => "No outcome recorded"), "muted"),
+        _ => (raw.to_owned(), "muted"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn activity_preserves_full_sequence_and_newest_first_order() {
+        let entries = [1, i64::from(i32::MAX) + 1, i64::MAX]
+            .into_iter()
+            .map(|seq| OrgAuditEntry { seq, ..Default::default() })
+            .collect();
+        let rows = project_audit_rows(entries);
+        assert_eq!(rows.iter().map(|r| r.seq).collect::<Vec<_>>(), [i64::MAX, 2_147_483_648, 1]);
+    }
+
+    #[test]
+    fn activity_does_not_relabel_a_member_named_system() {
+        let rows = project_audit_rows(vec![
+            OrgAuditEntry::default(),
+            OrgAuditEntry { actor_user_id: "system".into(), ..Default::default() },
+        ]);
+        assert!(!rows[0].system_actor);
+        assert_eq!(rows[0].member, "system");
+        assert!(rows[1].system_actor);
+    }
+
+    #[test]
+    fn activity_omits_invalid_times_and_keeps_seconds() {
+        let entries = [0, i64::MAX, 1_797_800_000_000]
+            .into_iter()
+            .map(|ts_ms| OrgAuditEntry { ts_ms, ..Default::default() })
+            .collect();
+        let rows = project_audit_rows(entries);
+        assert_eq!(rows[0].time_label, format_ts_ms(1_797_800_000_000));
+        assert!(rows[1].time_label.is_empty() && rows[2].time_label.is_empty());
+    }
+
+    #[test]
+    fn activity_does_not_color_failures_or_unknown_results_as_success() {
+        for code in ["denied", "rejected", "failed", "error"] {
+            assert_eq!(activity_outcome(code).1, "danger");
+        }
+        for code in ["pending", "approval_required"] {
+            assert_eq!(activity_outcome(code).1, "warn");
+        }
+        assert_eq!(activity_outcome("ok").1, "good");
+        assert_eq!(activity_outcome("awaiting_review"), ("awaiting_review".to_owned(), "muted"));
+        assert_eq!(activity_outcome("").1, "muted");
+        assert!(!activity_outcome("").0.is_empty());
+    }
 }

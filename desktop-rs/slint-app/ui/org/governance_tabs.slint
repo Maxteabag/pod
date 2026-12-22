@@ -411,85 +411,129 @@ export component OrgMcpTab inherits VerticalLayout {
 export component OrgAuditTab inherits VerticalLayout {
     spacing: Space.medium;
     min-width: 0px;
+    min-height: 0px;
 
     HorizontalLayout {
         spacing: Space.normal;
-        alignment: space-between;
-        HorizontalLayout {
-            spacing: Space.normal;
-            Field { accessible-id: "activity-limit"; width: Grid.u55; horizontal-stretch: 0; text <=> OrgBridge.audit-limit; placeholder-text: "100"; }
-            // i18n: Organization activity log, button reloading recent activity
-            TextButton { accessible-id: "activity-refresh"; text: @tr("Refresh"); clicked => { OrgBridge.refresh-audit(); } }
-            // i18n: Organization activity log, button checking the integrity of the audit chain
-            TextButton { accessible-id: "activity-verify"; text: @tr("Verify Integrity"); primary: true; enabled: OrgBridge.signed-in; clicked => { OrgBridge.verify-audit-chain(); } }
+        cross-axis-alignment: center;
+        FormLabel {
+            // i18n: Activity toolbar, maximum number of recent events to load.
+            text: @tr("org.activity" => "Event limit");
         }
-        if OrgBridge.audit-verify-status != "": Badge {
-            y: (parent.height - self.height) / 2;
-            label: OrgBridge.audit-verify-status;
-            tone: OrgBridge.audit-verify-ok ? "good" : "danger";
+        Field {
+            input-id: "activity-limit";
+            // i18n: Activity toolbar, screen reader label for the maximum event count.
+            accessible-label: @tr("org.activity" => "Event limit");
+            width: Grid.u40;
+            horizontal-stretch: 0;
+            text <=> OrgBridge.audit-limit;
+            placeholder-text: "100";
+        }
+        Rectangle { horizontal-stretch: 1; }
+        TextButton {
+            accessible-id: "activity-refresh";
+            // i18n: Organization, button reloading recent activity.
+            text: @tr("Refresh");
+            clicked => { OrgBridge.refresh-audit(); }
+        }
+        TextButton {
+            accessible-id: "activity-verify";
+            // i18n: Organization, button checking the integrity of the activity log.
+            text: @tr("Verify Integrity");
+            primary: true;
+            enabled: OrgBridge.signed-in;
+            clicked => { OrgBridge.verify-audit-chain(); }
         }
     }
 
     for issue in OrgCompliance.for-keys(["audit.chain_valid", "infrastructure.log_retention_days"]): InlineWarning { entry: issue; }
-    Rectangle {
+    ScrollView {
         vertical-stretch: 1;
-        border-radius: Look.r-card;
-        background: Palette.raised;
-        border-width: Grid.pixel;
-        border-color: Palette.rule;
-        VerticalLayout {
-            padding: Space.medium;
-            spacing: Space.small;
+        min-height: 0px;
+        min-width: 0px;
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width;
+        content-height: events.preferred-height;
+        events := VerticalLayout {
+            width: parent.width;
+            height: self.preferred-height;
+            spacing: Space.normal;
+            padding-right: Space.normal;
+            padding-bottom: Space.section;
 
-            // Table header
-            HorizontalLayout {
-                spacing: Space.normal;
-                padding-left: Space.normal;
-                padding-right: Space.normal;
-                // i18n: Organization activity log, narrow column heading for ascending sequence numbers
-                Text { width: Grid.u23; text: @tr("Seq"); color: Palette.muted; font-size: ChromeText.note; font-family: Palette.chrome-family; font-weight: 600; }
-                // i18n: Organization activity log, column heading for the time an event occurred
-                Text { width: Grid.u60; text: @tr("Time"); color: Palette.muted; font-size: ChromeText.note; font-weight: 600; }
-                // i18n: Organization activity log, column heading for the member who took the action
-                Text { width: Grid.u70; text: @tr("Member"); color: Palette.muted; font-size: ChromeText.note; font-weight: 600; }
-                // i18n: Organization activity log, column heading for the operation recorded
-                Text { width: Grid.u85; text: @tr("Action"); color: Palette.muted; font-size: ChromeText.note; font-family: Palette.chrome-family; font-weight: 600; }
-                // i18n: Organization activity log, column heading for the item affected by an action
-                Text { horizontal-stretch: 1; text: @tr("Resource"); color: Palette.muted; font-size: ChromeText.note; font-weight: 600; }
-                // i18n: Organization activity log, column heading indicating how the operation ended
-                Text { width: Grid.u50; text: @tr("Outcome"); color: Palette.muted; font-size: ChromeText.note; font-weight: 600; }
+            if OrgBridge.audit-rows.length == 0: Text {
+                // i18n: Organization, empty activity log.
+                text: @tr("No activity recorded yet.");
+                color: Palette.muted;
+                font-size: ChromeText.detail;
+                wrap: word-wrap;
             }
-            Rectangle { height: Grid.pixel; background: Palette.rule; }
-
-            ScrollView {
-                vertical-stretch: 1;
+            for row in OrgBridge.audit-rows: Rectangle {
+                accessible-role: groupbox;
+                accessible-id: "activity-row:" + row.seq;
+                border-radius: Look.r-control;
+                background: Palette.raised;
+                border-width: Grid.pixel;
+                border-color: Palette.rule;
                 VerticalLayout {
+                    padding: Space.room;
                     spacing: Space.tight;
-                    if OrgBridge.audit-rows.length == 0: Text {
-                        // i18n: Organization activity log, empty state before any activity has been recorded
-                        text: @tr("No activity recorded yet.");
-                        color: Palette.muted;
-                        font-size: ChromeText.detail;
+                    HorizontalLayout {
+                        spacing: Space.normal;
+                        cross-axis-alignment: center;
+                        Text {
+                            text: row.action;
+                            color: Palette.text;
+                            font-size: ChromeText.label;
+                            font-weight: 600;
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: row.outcome;
+                            color: row.outcome-tone == "danger" ? Palette.danger
+                                : row.outcome-tone == "warn" ? Palette.warning
+                                : row.outcome-tone == "good" ? Palette.success : Palette.chrome-text;
+                            font-size: ChromeText.detail;
+                            font-weight: 600;
+                            horizontal-alignment: right;
+                            min-width: 0px;
+                            max-width: root.width * 0.4;
+                            wrap: word-wrap;
+                        }
                     }
-                    for row in OrgBridge.audit-rows: Rectangle {
-                        border-radius: Look.r-chip;
-                        background: Palette.sunken;
-                        HorizontalLayout {
-                            padding: Space.normal;
-                            spacing: Space.normal;
-                            Text { width: Grid.u23; text: "#" + row.seq; color: Palette.faint; font-family: Palette.code-family; font-size: ChromeText.small; overflow: elide; }
-                            Text { width: Grid.u60; text: row.time-label; color: Palette.muted; font-family: Palette.code-family; font-size: ChromeText.note; overflow: elide; }
-                            Text { width: Grid.u70; text: row.member; color: Palette.chrome-text; font-family: Palette.code-family; font-size: ChromeText.note; overflow: elide; }
-                            Text { width: Grid.u85; text: row.action; color: Palette.text; font-size: ChromeText.detail; font-weight: 600; overflow: elide; }
-                            Text { horizontal-stretch: 1; text: row.resource; color: Palette.chrome-text; font-family: Palette.code-family; font-size: ChromeText.small; overflow: elide; }
-                            Text {
-                                width: Grid.u50;
-                                text: row.outcome;
-                                color: row.outcome == "denied" || row.outcome == "rejected" ? Palette.danger : row.outcome == "approval_required" ? Palette.warning : Palette.success;
-                                font-size: ChromeText.small;
-                                font-weight: 600;
-                                overflow: elide;
-                            }
+                    Text {
+                        text: row.member;
+                        color: Palette.chrome-text;
+                        font-size: ChromeText.detail;
+                        min-width: 0px;
+                        wrap: word-wrap;
+                    }
+                    if row.resource != "": Text {
+                        text: row.resource;
+                        color: Palette.chrome-text;
+                        font-size: ChromeText.detail;
+                        min-width: 0px;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: Space.normal;
+                        Text {
+                            text: "#" + row.seq;
+                            color: Palette.muted;
+                            font-family: Palette.code-family;
+                            font-size: ChromeText.note;
+                        }
+                        if row.time-label != "": Text {
+                            text: row.time-label;
+                            color: Palette.muted;
+                            font-family: Palette.code-family;
+                            font-size: ChromeText.note;
+                            horizontal-stretch: 1;
+                            horizontal-alignment: right;
+                            min-width: 0px;
+                            wrap: word-wrap;
                         }
                     }
                 }
