@@ -93,9 +93,7 @@ fn a_turn_is_started_with_the_message_on_standard_input() {
         told: Some(told::Turn {
             persona: "Rachel".to_string(),
             spoken: Some(told::Sound::default()),
-            call: Some(
-                "[Group call] You are Rachel, on a voice call with the user.".to_string(),
-            ),
+            call: Some("[Group call] You are Rachel, on a voice call with the user.".to_string()),
             text_ack: false,
             intention: None,
             ..told::Turn::default()
@@ -642,6 +640,7 @@ fn codex_is_started_to_read_with_nothing_to_act_with() {
         schema: "{}".to_string(),
         model: Some("gpt-6-sol".to_string()),
         effort: Some("low".to_string()),
+        read_dir: None,
     };
     let apart = codex.reads(&reading).unwrap();
     let args: Vec<&str> = apart.launch.args.iter().map(String::as_str).collect();
@@ -671,6 +670,7 @@ fn codex_is_started_to_read_with_nothing_to_act_with() {
     assert_eq!(
         after("-c"),
         [
+            "analytics.enabled=false",
             "approval_policy=\"never\"",
             "web_search=\"disabled\"",
             "project_doc_max_bytes=0",
@@ -851,8 +851,7 @@ fn a_bound_turn_whose_rollout_names_another_provider_is_halted_and_fails() {
             format!(
                 r#"{{"type":"item.completed","item":{{"id":"item_0","type":"agent_message","text":"{reply}"}}}}"#
             ),
-            r#"{"type":"turn.completed","usage":{"input_tokens":5,"output_tokens":1}}"#
-                .to_string(),
+            r#"{"type":"turn.completed","usage":{"input_tokens":5,"output_tokens":1}}"#.to_string(),
         ]
     };
     let run = |own: &OwnProvider, exit: ShimEvent| {
@@ -968,8 +967,7 @@ fn a_bound_turn_whose_provider_cannot_be_read_fails_closed_and_shows_nothing() {
     assert!(reason.contains("could not be verified"), "{reason}");
 
     // A lane's turn is verified by the lane: what it says is taken as it comes.
-    let mut lane =
-        CodexInterpreter::reading(1, "u2", Some(own.sessions())).bound_to(own.clone());
+    let mut lane = CodexInterpreter::reading(1, "u2", Some(own.sessions())).bound_to(own.clone());
     let mut out = Vec::new();
     for (t, line) in [
         r#"{"type":"turn.started"}"#,
@@ -1016,8 +1014,7 @@ fn bound_run(own: &OwnProvider, lines: &[(i64, &str)], exit: ShimEvent) -> Vec<S
 fn a_bound_exec_turn_whose_rollout_is_not_in_its_home_fails_at_its_exit() {
     // Codex ran with another home: the agent's has no rollout of the thread, then or later.
     let (home, own) = bound_home("019a0000-0000-7000-8000-0000000000f1", "stand-in");
-    let thread =
-        r#"{"type":"thread.started","thread_id":"019a0000-0000-7000-8000-0000000000f2"}"#;
+    let thread = r#"{"type":"thread.started","thread_id":"019a0000-0000-7000-8000-0000000000f2"}"#;
     let item = r#"{"type":"item.started","item":{"id":"item_0","type":"command_execution","command":"ls","status":"in_progress"}}"#;
     let out = bound_run(
         &own,
@@ -1049,8 +1046,7 @@ fn a_bound_exec_turn_whose_rollout_is_not_in_its_home_fails_at_its_exit() {
 fn a_bound_exec_turn_whose_rollout_never_appears_is_stopped_at_its_window() {
     // Codex runs with another home: the agent's never gets a rollout of the thread.
     let (home, own) = bound_home("019a0000-0000-7000-8000-0000000000fc", "stand-in");
-    let thread =
-        r#"{"type":"thread.started","thread_id":"019a0000-0000-7000-8000-0000000000fd"}"#;
+    let thread = r#"{"type":"thread.started","thread_id":"019a0000-0000-7000-8000-0000000000fd"}"#;
     let item = r#"{"type":"item.started","item":{"id":"item_0","type":"command_execution","command":"ls","status":"in_progress"}}"#;
     let later = r#"{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"rm -rf build","status":"in_progress"}}"#;
     let out = bound_run(
@@ -1157,7 +1153,8 @@ fn a_bound_turn_whose_rollout_is_flushed_after_its_end_is_judged_at_its_exit() {
     );
     // Codex flushes its rollout as it exits.
     let day = home.join("sessions/2026/11/24");
-    let meta = json!({"type": "session_meta", "payload": {"id": thread, "model_provider": "stand-in"}});
+    let meta =
+        json!({"type": "session_meta", "payload": {"id": thread, "model_provider": "stand-in"}});
     std::fs::write(
         day.join(format!("rollout-2026-11-24T09-00-00-{thread}.jsonl")),
         format!("{meta}\n"),
@@ -1212,7 +1209,8 @@ fn the_window_counts_from_the_first_item_and_an_exit_without_an_end_is_still_jud
     feed(20_000, said.to_string(), &mut out);
     assert!(!out.contains(&Signal::Halt), "{out:?}");
     // Its process ends without a turn.completed; by then its rollout names its provider.
-    let meta = json!({"type": "session_meta", "payload": {"id": thread, "model_provider": "stand-in"}});
+    let meta =
+        json!({"type": "session_meta", "payload": {"id": thread, "model_provider": "stand-in"}});
     std::fs::write(&rollout, format!("{meta}\n")).unwrap();
     let exited = ShimEvent::Exited {
         code: Some(0),

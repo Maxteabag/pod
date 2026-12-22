@@ -118,16 +118,17 @@ impl Actor {
         if let Ok(Some(end)) = self.turn_end(live.turn.0) {
             self.remembered.take(&end);
         }
+        let stopped = live.ended_at == Some(EndsAt::Stop);
         self.lingering = Some(Lingering {
             turn: live.turn,
             attempt: live.attempt,
             offset: live.offset,
             interpreter: Some(live.interpreter),
-            stopped: live.ended_at == Some(EndsAt::Stop),
+            stopped,
             origin: live.origin,
             trace_id: live.trace_id,
             since_ms: now_ms,
-            stop_sent_ms: None,
+            stop_sent_ms: stopped.then_some(now_ms),
         });
     }
 

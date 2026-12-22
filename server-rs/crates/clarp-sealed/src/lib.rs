@@ -177,6 +177,7 @@ pub const ABSENT: &[(&str, &str)] = &[
     ("POD_ORG_PUBLIC_KEY", "caller"),
     ("CLARP_ORG_PUBLIC_KEY", "caller"),
     ("POD_HOST_MODE", "switch"),
+    ("CLARP_CASUAL_PROGRESS_INTERVAL_MS", "switch"),
     ("POD_RELEASE_CHECK_BASE_URL", "endpoint"),
     ("POD_ANTHROPIC_MODELS_BASE_URL", "endpoint"),
     ("POD_REMOTE_CATALOGUE_URL", "endpoint"),

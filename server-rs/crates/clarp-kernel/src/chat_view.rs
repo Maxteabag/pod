@@ -35,17 +35,26 @@ impl View {
     }
 
     pub fn reminder(self, session: &str) -> String {
-        if self != Self::Conversation {
-            return String::new();
+        match self {
+            Self::Session => String::new(),
+            Self::Casual => "Casual conversation mode: reply in plain, natural language with no \
+                internal tool jargon or references to future sessions. Respect any requested \
+                length or brevity limit strictly. When asked to produce or include something in \
+                a final output (such as a plan, summary, or quote), deliver it directly in your \
+                reply rather than only promising it. Only claim facts, test results, or file \
+                states you directly observed in this turn."
+                .to_owned(),
+            Self::Conversation => {
+                let session = if session.is_empty() {
+                    "<your session>"
+                } else {
+                    session
+                };
+                format!(
+                    "Conversation view: the user reads this chat in Conversation view. Your final reply reaches them; text you write in between, and your tool work, does not. To tell them something mid-turn, run `pod-admin tell-user --from {session} --text '...'`."
+                )
+            }
         }
-        let session = if session.is_empty() {
-            "<your session>"
-        } else {
-            session
-        };
-        format!(
-            "Conversation view: the user reads this chat in Conversation view. Your final reply reaches them; text you write in between, and your tool work, does not. To tell them something mid-turn, run `pod-admin tell-user --from {session} --text '...'`."
-        )
     }
 }
 
