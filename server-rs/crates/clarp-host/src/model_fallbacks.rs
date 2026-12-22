@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 //! Retry a pure, session-free question. Publication and conversation dispatch stay
 //! with the caller, after it has an accepted answer.
 use crate::edge::App;

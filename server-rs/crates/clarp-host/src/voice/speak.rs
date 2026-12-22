@@ -342,6 +342,7 @@ impl Mouth {
             .transpose()
     }
 
+    #[allow(dead_code)]
     pub(super) async fn tag_opening(&self, event: &mut Value, turn: u64) {
         let Ok(Some(tag)) = self
             .opening_audio(event["agent_id"].as_str().unwrap_or(""), turn)

@@ -3,17 +3,13 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use clarp_kernel::cartesia_language::Language;
 use clarp_kernel::herald::{self, Attempt, Moment, Play};
 use clarp_kernel::said;
 use clarp_speech::speak::{Mute, Speaker, said_by_the_first_that_can};
 use serde_json::{Value, json};
-use toml::Table;
 
 use super::profile::{Chosen, chosen, speaker};
-use super::{
-    HeldClip, Mouth, OutsideClip, SpeechUse, member_by_agent_id, save_outside_clip,
-};
+use super::{HeldClip, Mouth, OutsideClip, member_by_agent_id, save_outside_clip};
 use crate::fleet::{AgentRecord, Directory, Member};
 use crate::wire;
 
@@ -148,6 +144,7 @@ impl Mouth {
 
     /// Plays again what an agent last said aloud: its newest clip, told to the apps once
     /// more. Answers whether it has one.
+    #[allow(dead_code)]
     pub(crate) async fn again(&self, member: &Member) -> bool {
         let view = member.agent.view();
         let lines = view.speech.lines().iter().rev();
@@ -216,32 +213,6 @@ impl Mouth {
             .ok()
             .flatten()
             .map(|(name, path, _)| (name, path))
-    }
-
-    pub(crate) async fn make_announcement(
-        &self,
-        record: &AgentRecord,
-        text: String,
-        owners: &Table,
-        voice: &clarp_kernel::router::phrases::Voice,
-        primary: bool,
-        cartesia: Option<Language>,
-    ) -> Result<Option<(String, Option<Vec<u8>>)>, Mute> {
-        if !said::has_voice(Some(&record.voice_id)) || !record.speaks_to_cloud() {
-            return Ok(None);
-        }
-        let engine = self
-            .has_key(&voice.provider, owners)
-            .then(|| self.engine(owners, &voice.provider, SpeechUse::Turn, cartesia))
-            .flatten();
-        let engines = engine
-            .into_iter()
-            .map(|engine| (engine, voice.voice.clone()))
-            .collect();
-        Ok(self
-            .make_clip(record, text, "", engines, primary)
-            .await?
-            .map(|(name, _, bytes)| (name, bytes)))
     }
 
     async fn make_clip(

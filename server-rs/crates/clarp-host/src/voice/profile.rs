@@ -1,13 +1,12 @@
 //! Voice selection and host speech profile resolution.
 
-use clarp_kernel::cartesia_language::Language;
 use clarp_kernel::python;
 use clarp_kernel::said::{self, Who};
 use clarp_kernel::voice_profile;
 use toml::Table;
 
-use super::{BUILT, Mouth};
-use crate::fleet::{AgentRecord, Directory};
+use super::BUILT;
+use crate::fleet::AgentRecord;
 use crate::owner;
 
 /// Google's own code for a failure, when an engine's error begins with one.
@@ -146,53 +145,6 @@ pub(super) fn chosen(view: &voice_profile::HostView, file: &Table, agent: voice_
 pub(super) fn eleven_model(file: &Table) -> String {
     owner::text_at(file, &["elevenlabs", "model"])
         .unwrap_or_else(|| clarp_voice::profile::DEFAULT_ELEVEN_MODEL.into())
-}
-
-/// The configured primary voice, before checking credentials or constructing a speaker.
-/// Google and Deepgram select the model through the engine's voice name.
-pub(crate) fn phrase_voices(
-    mouth: &Mouth,
-    directory: &Directory,
-    file: &Table,
-    record: &AgentRecord,
-) -> Vec<(clarp_kernel::router::phrases::Voice, bool, Option<Language>)> {
-    let voices = owner::voices(file);
-    let who = Who {
-        agent_id: &record.agent_id,
-        name: &record.persona,
-        persona: &record.persona,
-        session: &record.session,
-    };
-    let route = voices.route(who);
-    if route.provider == "none" || route.provider == super::central::ENGINE {
-        return Vec::new();
-    }
-    let stored = Some(record.voice_id.as_str()).filter(|voice| !voice.is_empty());
-    [(&route.provider, true), (&route.fallback, false)]
-        .into_iter()
-        .filter_map(|(provider, primary)| {
-            let voice = resolved_voice(file, &voices, who, stored, &route, provider)?;
-            let model = match provider.as_str() {
-                said::CARTESIA => owner::cartesia_model(file),
-                said::GEMINI => owner::gemini(file).model,
-                said::ELEVENLABS => eleven_model(file),
-                "deepgram" | "google" => voice.clone(),
-                _ => return None,
-            };
-            let cartesia = (provider == said::CARTESIA)
-                .then(|| mouth.cartesia_language(directory, who, &model));
-            Some((
-                clarp_kernel::router::phrases::Voice {
-                    provider: provider.clone(),
-                    voice,
-                    model,
-                    language: cartesia.as_ref().map(|language| language.code.to_string()),
-                },
-                primary,
-                cartesia,
-            ))
-        })
-        .collect()
 }
 
 /// The name of the key an engine needs, as the owner's file is asked for it.

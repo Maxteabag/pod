@@ -30,7 +30,6 @@ pub static REGISTRY: &[&[crate::kept::Kind]] = &[
     crate::places::KEPT,
     crate::quota::KEPT,
     crate::router::KEPT,
-    crate::router::phrases::KEPT,
     crate::schedules::KEPT,
     crate::turn_retry::KEPT,
     crate::seats::KINDS,

@@ -69,7 +69,7 @@ use crate::owner::{self, OwnerFile};
 
 pub use routes::routes;
 pub(crate) use preview::{Audition, preview_not_modified};
-pub(crate) use profile::{phrase_voices, speaker};
+pub(crate) use profile::speaker;
 pub(crate) use serve::{send_open_file, speaker_of};
 
 /// How long a player waits for more of a clip that is being made, and for a clip to be
@@ -95,8 +95,6 @@ const RECENT_CLIP_ENTRY_MAX: usize = 2 * 1024 * 1024;
 
 /// Cache-Control header for completed immutable clips under `/audio/<name>`.
 const AUDIO_IMMUTABLE_CACHE: &str = clarp_voice::herald::AUDIO_IMMUTABLE_CACHE;
-/// Cache-Control header for content-addressed router phrase blobs under `/audio/phrase-*.mp3`.
-const PHRASE_IMMUTABLE_CACHE: &str = clarp_voice::herald::PHRASE_IMMUTABLE_CACHE;
 
 /// Maximum entries in the bounded `clip_id -> agent_id` lookup hint table.
 const CLIP_OWNER_CAP: usize = 4096;

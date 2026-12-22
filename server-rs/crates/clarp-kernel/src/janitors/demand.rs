@@ -133,9 +133,8 @@ fn demand_budget(role: &str, options: &Map<String, Value>, chain: &Value) -> i64
         .unwrap_or(crate::router::DEFAULT_TIMEOUT_MS);
     let (_, alternates) = super::fallbacks::choices(super::fallbacks::Pick::default(), chain);
     let attempts = i64::try_from(alternates.len()).unwrap_or_default() + 1;
-    // The focused and broad questions can each use their fallback chain. Leave time
-    // for transcript search and for recording and applying the final answer.
-    let budget = 2 * attempts * timeout + crate::router::HISTORY_BUDGET_MS as i64 + 15_000;
+    // Single stateless frontier call plus fallback chain and applying the final answer.
+    let budget = attempts * timeout + 15_000;
     budget.max(GIVEN_UP_AFTER_MS)
 }
 

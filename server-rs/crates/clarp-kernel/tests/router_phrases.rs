@@ -1,22 +1,11 @@
 #![allow(clippy::unwrap_used)]
-use clarp_kernel::router::{flow::phrase_key, phrases::*};
+use clarp_kernel::router::phrases::*;
 use serde_json::Value;
 
 #[test]
 fn fixed_words_and_playback_match_the_reference() {
     let fixture: Value =
         serde_json::from_str(include_str!("fixtures/router-phrases.json")).unwrap();
-    for (key, text) in fixture["table"].as_object().unwrap() {
-        assert_eq!(phrase_key(text.as_str().unwrap()), Some(key.as_str()));
-    }
-    let rows = fixture["keys"].as_array().unwrap();
-    for row in rows {
-        let own = row[3].as_bool().unwrap();
-        assert_eq!(
-            phrase_key(row[0].as_str().unwrap()),
-            if own { row[2].as_str() } else { None }
-        );
-    }
     for row in fixture["events"].as_array().unwrap() {
         assert_eq!(
             event(
@@ -29,14 +18,7 @@ fn fixed_words_and_playback_match_the_reference() {
             *row
         );
     }
-    assert_eq!(
-        (
-            fixture["table"].as_object().unwrap().len(),
-            rows.len(),
-            fixture["events"].as_array().unwrap().len()
-        ),
-        (16, 57, 3)
-    );
+    assert_eq!(fixture["events"].as_array().unwrap().len(), 3);
 }
 
 #[test]
