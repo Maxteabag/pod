@@ -268,6 +268,24 @@ pub(super) fn run_load_routing(window: &AppWindow) {
     });
 }
 
+pub(super) fn sync_managed_hosts(window: &AppWindow, hosts: &[clarp_core::org_client::OrgManagedHost]) {
+    let gov = window.global::<OrgGovBridge>();
+    let rows: Vec<OrgManagedHostItem> = gov_presenter::project_managed_hosts(hosts)
+        .into_iter()
+        .map(|h| OrgManagedHostItem {
+            id: h.id.into(),
+            host_name: h.host_name.into(),
+            host_url: h.host_url.into(),
+            target_label: h.target_label.into(),
+            host_mode: h.host_mode.into(),
+            updated_label: h.updated_label.into(),
+        })
+        .collect();
+    model_sync::sync_model_rc(&gov.get_managed_hosts(), rows, |m| {
+        gov.set_managed_hosts(m)
+    });
+}
+
 pub(super) fn run_refresh_managed_hosts(window: &AppWindow) {
     let Some((runtime, client, cfg)) = current_client(window) else { return };
     if !cfg.has_session() {
@@ -281,21 +299,7 @@ pub(super) fn run_refresh_managed_hosts(window: &AppWindow) {
             let Some(window) = read.finish() else { return };
             match res {
                 Ok(hosts) => {
-                    let gov = window.global::<OrgGovBridge>();
-                    let rows: Vec<OrgManagedHostItem> = gov_presenter::project_managed_hosts(&hosts)
-                        .into_iter()
-                        .map(|h| OrgManagedHostItem {
-                            id: h.id.into(),
-                            host_name: h.host_name.into(),
-                            host_url: h.host_url.into(),
-                            target_label: h.target_label.into(),
-                            host_mode: h.host_mode.into(),
-                            updated_label: h.updated_label.into(),
-                        })
-                        .collect();
-                    model_sync::sync_model_rc(&gov.get_managed_hosts(), rows, |m| {
-                        gov.set_managed_hosts(m)
-                    });
+                    sync_managed_hosts(&window, &hosts);
                     set_busy(&window, false);
                 }
                 Err(clarp_net::org_console::Failure::Denied) => super::console::denied(&window),

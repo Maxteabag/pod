@@ -33,6 +33,7 @@ export component OrgManagedHostsTab inherits VerticalLayout {
                     alignment: end;
                     TextButton {
                         // i18n: Organization Managed Hosts tab refresh button (verb)
+                        accessible-id: "managed-refresh";
                         text: @tr("Refresh");
                         enabled: OrgBridge.signed-in;
                         clicked => { OrgGovBridge.refresh-managed-hosts(); }
@@ -69,6 +70,7 @@ export component OrgManagedHostsTab inherits VerticalLayout {
                             Badge { label: mh.host-mode; tone: "good"; }
                             TextButton {
                                 // i18n: Organization Managed Hosts tab row button to remove a managed host (verb)
+                                accessible-id: "managed-remove:" + mh.id;
                                 text: @tr("Remove");
                                 danger: true;
                                 clicked => { OrgGovBridge.delete-managed-host(mh.id); }
@@ -129,6 +131,7 @@ export component OrgManagedHostsTab inherits VerticalLayout {
                     alignment: end;
                     TextButton {
                         // i18n: Organization Managed Hosts form submit button (verb phrase)
+                        accessible-id: "managed-register";
                         text: @tr("Register Managed Host");
                         primary: true;
                         enabled: OrgBridge.signed-in;

@@ -9,6 +9,13 @@ use i_slint_core::item_tree::ItemRc;
 use i_slint_core::window::WindowInner;
 use slint::{ComponentHandle, Model};
 
+pub(crate) fn gallery_hosts(w: &AppWindow, hosts: &[clarp_core::org_client::OrgManagedHost]) {
+    let org = w.global::<OrgBridge>();
+    super::enterprise_gov::sync_governance_roles(w, &org.get_user_role(), &[]);
+    super::enterprise_gov::sync_managed_hosts(w, hosts);
+    org.set_active_tab("managed-hosts".into());
+}
+
 pub(crate) fn gallery_routing(w: &AppWindow) {
     let org = w.global::<OrgBridge>();
     super::enterprise_gov::sync_governance_roles(w, &org.get_user_role(), &[]);
