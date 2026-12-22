@@ -13,6 +13,11 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 THEMES = ["obsidian-frost-dark", "studio-light", "cyber-terminal", "hacker", "lemon-pop"]
 WALKS = {
+    "org-overview": ["overview-" + name for name in (
+        "01-start", "02-device", "03-checking", "04-health",
+        "05-work", "06-working", "07-results", "08-details",
+        "09-signed-out", "10-address", "11-company", "12-result",
+    )],
     "org-tabs": ["tabs-" + name for name in (
         "01-start", "02-members", "03-budgets", "04-settings",
         "05-connectors", "06-rooms", "07-agents", "08-artifacts",
