@@ -14,10 +14,10 @@ manifest and its command output keep their existing formats.
 
 Build and maintain custom dashboards that render directly in the **Dashboards** tab of the Pod iOS app, served live by the Pod Host from `<data_dir>/dashboards/` (no Host restart needed).
 
-Dashboards support two render modes:
+Dashboards support two render modes. **Default to `kind: "native"` for all dashboards** unless the user explicitly asks for custom HTML/SVG/Canvas or a bespoke web visualization that cannot be expressed with native blocks:
 
-1. **Dynamic Native SwiftUI (`kind: "native"`)**: Declarative JSON spec rendered with native Pod iOS cards, KPI tiles, progress bars, bar charts, status pills, lists, tables, and action buttons. Best for fast, clean, native-feeling status boards, focus panels, and operational overviews.
-2. **Custom HTML / CSS / JS (`kind: "html"`)**: Full interactive web view (`WKWebView`) with a live JavaScript bridge (`window.clarpDashboard`) to run Host actions, trigger haptics, refresh data, message agents, or open agent chats. Best for custom visualizations, SVG/Canvas charts, calculators, timelines, and bespoke layouts.
+1. **Dynamic Native (`kind: "native"`, DEFAULT):** Declarative JSON spec rendered inline natively on **both** Pod iOS (SwiftUI) and Pod Desktop (Rust/Slint) using shared cards, KPI tiles, progress bars, bar charts, status pills, lists, tables, and action buttons (`open_chat`, `send_agent`, `refresh`, `action`). Always prefer this for status boards, briefings, focus panels, operational overviews, and interactive lists/toggles.
+2. **Custom HTML / CSS / JS (`kind: "html"`, opt-in only):** Renders inline in an iOS `WKWebView` with a live JavaScript bridge (`window.clarpDashboard`), **but Pod Desktop cannot render HTML inline and shows an "Open in browser" placeholder card instead.** Use `kind: "html"` only when bespoke SVG/Canvas charts, custom calculators, or rich web layouts are explicitly required and native blocks genuinely cannot represent the view.
 
 Both modes can be **static** or **live-generated** on every open/refresh via a Host shell `command`, and both can trigger server-side scripts via `action_command`.
 
