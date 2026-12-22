@@ -113,9 +113,39 @@ fn normalize_with_depth(spec: &mut Value, drill_depth: usize) -> Check {
                     }
                     None
                 }
-                Some("collapsible" | "disclosure" | "grid") => {
+                Some("collapsible" | "disclosure") => {
                     if let Some(inner) = obj.get_mut("blocks") {
                         children(inner, depth + 1, drill_depth)?;
+                    }
+                    None
+                }
+                Some("grid") => {
+                    if !obj.contains_key("blocks")
+                        && let Some(items) = obj.remove("items")
+                    {
+                        let flattened = if let Some(arr) = items.as_array() {
+                            let mut out = Vec::new();
+                            for entry in arr {
+                                if let Some(inner) = entry.get("blocks").and_then(Value::as_array) {
+                                    out.extend(inner.iter().cloned());
+                                } else {
+                                    out.push(entry.clone());
+                                }
+                            }
+                            Value::Array(out)
+                        } else {
+                            items
+                        };
+                        obj.insert("blocks".into(), flattened);
+                    }
+                    if let Some(inner) = obj.get_mut("blocks") {
+                        children(inner, depth + 1, drill_depth)?;
+                    }
+                    None
+                }
+                Some("input") => {
+                    if let Some(sub) = obj.remove("submit_label") {
+                        obj.entry("button_label").or_insert(sub);
                     }
                     None
                 }
@@ -252,6 +282,7 @@ fn check_blocks<'a>(
                 "code",
                 "label",
                 "button_label",
+                "submit_label",
                 "action_id",
                 "payload_key",
                 "selected",

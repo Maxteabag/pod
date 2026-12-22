@@ -7,7 +7,7 @@ description: Create and update live native UI artifacts, promote a useful layout
 
 Use when someone benefits from a reusable or live view in chat. Check
 `GET /server-info` for `contract.features.pod_ui_v1` (Host 247) or
-`contract.features.pod_ui_v2` (Host 288) and a
+`contract.features.pod_ui_v2` (Host 289) and a
 supporting Slint Desktop or SwiftUI iOS app. Android has a schema only in
 this release. For an older target use a supported document or data artifact.
 

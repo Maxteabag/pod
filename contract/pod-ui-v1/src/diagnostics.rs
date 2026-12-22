@@ -450,7 +450,7 @@ fn check_blocks_diag<'a>(
             &[
                 "type", "title", "subtitle", "body", "text", "badge", "badge_tone", "style",
                 "tone", "icon", "placeholder", "eyebrow", "unit", "language", "code", "label",
-                "button_label", "action_id", "payload_key", "selected",
+                "button_label", "submit_label", "action_id", "payload_key", "selected",
             ],
         );
         let kind = obj.get("type").and_then(Value::as_str).unwrap_or("card");
@@ -490,6 +490,18 @@ fn check_blocks_diag<'a>(
                 }
                 if let Some(inner) = obj.get("blocks") {
                     check_blocks_diag(inner, &format!("{bp}.blocks"), template, ids, depth + 1, grid_depth + 1, drill_depth, out);
+                } else if let Some(items_val) = obj.get("items")
+                    && let Some(items) = items_val.as_array()
+                {
+                    if items.iter().any(|e| e.get("blocks").is_some()) {
+                        for (ii, entry) in items.iter().enumerate() {
+                            if let Some(inner) = entry.get("blocks") {
+                                check_blocks_diag(inner, &format!("{bp}.items[{ii}].blocks"), template, ids, depth + 1, grid_depth + 1, drill_depth, out);
+                            }
+                        }
+                    } else {
+                        check_blocks_diag(items_val, &format!("{bp}.items"), template, ids, depth + 1, grid_depth + 1, drill_depth, out);
+                    }
                 } else {
                     push(
                         out,

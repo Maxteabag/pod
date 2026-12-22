@@ -397,3 +397,24 @@ fn drill_down_validates_inline_depth_bound_and_on_demand_actions() {
     let diags = compile_check(&too_deep).unwrap_err();
     assert!(diags.iter().any(|d| d.code == "DRILL_DOWN_MAX_DEPTH"));
 }
+
+#[test]
+fn pod_ui_v2_accepts_llm_alias_variants() {
+    let raw = json!({
+        "schema": "pod_ui_v2",
+        "spec": {
+            "blocks": [
+                {"type": "grid", "columns": 2, "items": [
+                    {"type": "kv", "items": [{"label": "Host", "value": "oslo-01"}]},
+                    {"type": "input", "placeholder": "Run...", "submit_label": "Execute", "action_id": "run"}
+                ]},
+                {"type": "tabs", "items": [
+                    {"id": "t1", "title": "First Tab", "blocks": [{"type": "divider"}]}
+                ]}
+            ]
+        }
+    });
+    let def = compile_check(&raw).unwrap();
+    assert_eq!(def.spec["blocks"][0]["blocks"][1]["button_label"], "Execute");
+    assert_eq!(def.spec["blocks"][0]["blocks"][0]["items"][0]["label"], "Host");
+}

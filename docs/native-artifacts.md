@@ -7,7 +7,7 @@ current theme. New arrangements of supported blocks require no client rebuild.
 Adding a new primitive still requires a renderer on each platform.
 
 Check `GET /server-info` for `contract.features.pod_ui_v1` (Host 247) or
-`contract.features.pod_ui_v2` (Host 288). Use a
+`contract.features.pod_ui_v2` (Host 289). Use a
 Desktop or iOS build with a native artifact viewer. The [wire schema](../contract/schemas/pod-ui-v1.json)
 and [Pod Labs Command fixture](../contract/fixtures/pod-labs-command.json) cover
 Android implementers too. No Android app update is included in this change.

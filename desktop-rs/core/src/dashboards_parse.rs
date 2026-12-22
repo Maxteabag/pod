@@ -201,11 +201,18 @@ fn parse_content(value: &Value) -> Option<NativeDashboardBlock> {
                 .and_then(Value::as_u64)
                 .map(|c| c.clamp(2, 3) as u8)
                 .unwrap_or(2);
-            let blocks: Vec<NativeDashboardBlock> = obj
-                .get("blocks")
-                .and_then(Value::as_array)
-                .map(|arr| arr.iter().filter_map(parse_block).collect())
-                .unwrap_or_default();
+            let mut blocks: Vec<NativeDashboardBlock> = Vec::new();
+            if let Some(arr) = obj.get("blocks").and_then(Value::as_array) {
+                blocks.extend(arr.iter().filter_map(parse_block));
+            } else if let Some(arr) = obj.get("items").and_then(Value::as_array) {
+                for entry in arr {
+                    if let Some(inner) = entry.get("blocks").and_then(Value::as_array) {
+                        blocks.extend(inner.iter().filter_map(parse_block));
+                    } else if let Some(b) = parse_block(entry) {
+                        blocks.push(b);
+                    }
+                }
+            }
             (!blocks.is_empty()).then_some(NativeDashboardBlock::Grid { columns, blocks })
         }
         "disclosure" => {
@@ -307,7 +314,12 @@ fn parse_content(value: &Value) -> Option<NativeDashboardBlock> {
             }
             let button_label = {
                 let b = json::string(obj, "button_label");
-                if b.is_empty() { "Send".to_owned() } else { b }
+                if !b.is_empty() {
+                    b
+                } else {
+                    let s = json::string(obj, "submit_label");
+                    if !s.is_empty() { s } else { "Send".to_owned() }
+                }
             };
             let payload_key = {
                 let k = json::string(obj, "payload_key");
@@ -343,11 +355,17 @@ fn parse_content(value: &Value) -> Option<NativeDashboardBlock> {
             if items.is_empty() {
                 return None;
             }
-            let default_cols = if items.len() == 3 { 3 } else { 2 };
+            let default_cols = if items.len() == 4 {
+                4
+            } else if items.len() == 3 {
+                3
+            } else {
+                2
+            };
             let columns = obj
                 .get("columns")
                 .and_then(Value::as_u64)
-                .map(|c| c.clamp(1, 3) as u8)
+                .map(|c| c.clamp(1, 4) as u8)
                 .unwrap_or(default_cols);
             Some(NativeDashboardBlock::Metrics { columns, items })
         }
