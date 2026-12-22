@@ -8,33 +8,56 @@ import { Field, Editor } from "../fields.slint";
 import { OrgBridge, OrgCard, FormLabel } from "models.slint";
 
 export component OrgRoomsTab inherits HorizontalLayout {
-    spacing: Space.gutter;
+    property <bool> short-panel: root.height < Grid.u170;
+    property <bool> narrow: root.width < 48 * ChromeText.label;
+    property <bool> selected: OrgBridge.selected-room-id != "";
+    property <bool> writable: root.selected && !OrgBridge.selected-room-stopped;
+    spacing: root.narrow ? Space.normal : Space.gutter;
+    min-height: 0px;
     min-width: 0px;
 
     // Left: Rooms list & Create Room
     Rectangle {
-        width: Grid.u155;
+        width: Math.min(Grid.u155, root.width * 0.44);
+        min-height: 0px;
         border-radius: Look.r-card;
         background: Palette.raised;
         border-width: Grid.pixel;
         border-color: Palette.rule;
         VerticalLayout {
-            padding: Space.medium;
-            spacing: Space.room;
+            padding: root.narrow || root.short-panel ? Space.small : Space.medium;
+            spacing: root.short-panel ? Space.tight : Space.normal;
             HorizontalLayout {
-                alignment: space-between;
-                // i18n: Organization rooms, heading above the list of shared conversations
-                Text { text: @tr("Organization Rooms"); color: Palette.text; font-size: ChromeText.control; font-weight: 600; vertical-alignment: center; }
+                spacing: Space.small;
+                Text {
+                    // i18n: Organization rooms, heading above the list of shared conversations
+                    text: root.narrow ? @tr("Rooms") : @tr("Organization Rooms");
+                    min-width: 0px;
+                    horizontal-stretch: 1;
+                    wrap: word-wrap;
+                    color: Palette.text;
+                    font-size: ChromeText.control;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
                 // i18n: Organization rooms, button reloading the available rooms
                 TextButton { accessible-id: "room-refresh"; text: @tr("Refresh"); clicked => { OrgBridge.refresh-rooms(); } }
             }
             ScrollView {
                 vertical-stretch: 1;
-                VerticalLayout {
+                min-height: 0px;
+                min-width: 0px;
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width;
+                content-height: room-list.preferred-height;
+                room-list := VerticalLayout {
+                    width: parent.width;
+                    height: self.preferred-height;
+                    padding-right: Space.small;
                     spacing: Space.small;
                     if OrgBridge.rooms.length == 0: Text {
-                        // i18n: Organization rooms, empty state pointing to the room creation form below
-                        text: @tr("No rooms yet. Create one below.");
+                        // i18n: Organization rooms, empty list
+                        text: @tr("No rooms yet.");
                         color: Palette.muted;
                         font-size: ChromeText.detail;
                         wrap: word-wrap;
@@ -49,19 +72,27 @@ export component OrgRoomsTab inherits HorizontalLayout {
                             clicked => { OrgBridge.select-room(r.room-id); }
                         }
                         VerticalLayout {
-                            padding: Space.room;
+                            padding: root.short-panel ? Space.tight : Space.normal;
                             spacing: Space.tight;
-                            HorizontalLayout {
-                                spacing: Space.small;
-                                Text { text: "# " + r.name; color: Palette.text; font-size: ChromeText.label; font-weight: 600; horizontal-stretch: 1; overflow: elide; }
-                                // i18n: Organization rooms, status badge beside a room with posting paused
-                                if r.stopped: Badge { label: @tr("Paused"); tone: "danger"; }
+                            Text {
+                                text: "# " + (r.name != "" ? r.name : r.room-id);
+                                color: Palette.text;
+                                font-size: ChromeText.label;
+                                font-weight: 600;
+                                min-width: 0px;
+                                wrap: word-wrap;
                             }
                             if r.group-slug != "": Text {
                                 text: r.group-slug;
                                 color: Palette.muted;
                                 font-size: ChromeText.note;
-                                overflow: elide;
+                                min-width: 0px;
+                                wrap: word-wrap;
+                            }
+                            if r.stopped: HorizontalLayout {
+                                alignment: start;
+                                // i18n: Organization rooms, status of a room where posting has stopped
+                                Badge { label: @tr("Paused"); tone: "danger"; }
                             }
                         }
                     }
@@ -69,9 +100,9 @@ export component OrgRoomsTab inherits HorizontalLayout {
             }
             Rectangle { height: Grid.pixel; background: Palette.rule; }
             // i18n: Organization rooms, heading for creating a shared conversation
-            Text { text: @tr("New Room"); color: Palette.text; font-size: ChromeText.hint; font-weight: 600; }
+            if !root.short-panel: Text { text: @tr("New Room"); color: Palette.text; font-size: ChromeText.hint; font-weight: 600; }
             // i18n: Organization rooms, hint for the title of the room
-            Field { text <=> OrgBridge.new-room-name; placeholder-text: @tr("Room name"); }
+            Field { follow-caret: true; accessible-label: self.placeholder-text; text <=> OrgBridge.new-room-name; placeholder-text: @tr("Room name"); }
             HorizontalLayout {
                 spacing: Space.small;
                 // i18n: Organization rooms, room type option for a group conversation
@@ -80,7 +111,7 @@ export component OrgRoomsTab inherits HorizontalLayout {
                 Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: @tr("Direct"); active: OrgBridge.new-room-kind == "dm"; clicked => { OrgBridge.new-room-kind = "dm"; } }
             }
             // i18n: Organization rooms, optional field identifying the team that can access the room
-            Field { text <=> OrgBridge.new-room-group; placeholder-text: @tr("Team group (optional)"); }
+            Field { follow-caret: true; accessible-label: self.placeholder-text; text <=> OrgBridge.new-room-group; placeholder-text: @tr("Team group (optional)"); }
             TextButton { accessible-id: "room-create";
                 // i18n: Organization rooms, button creating the selected kind of room
                 text: @tr("Create Room");
@@ -91,8 +122,11 @@ export component OrgRoomsTab inherits HorizontalLayout {
         }
     }
 
-    // Right: Live room stream & emergency stop/resume
+    // Keep the stop action outside the scrolling timeline.
     Rectangle {
+        accessible-role: groupbox;
+        accessible-id: "room-detail";
+        min-height: 0px;
         horizontal-stretch: 1;
         min-width: 0px;
         border-radius: Look.r-card;
@@ -100,86 +134,91 @@ export component OrgRoomsTab inherits HorizontalLayout {
         border-width: Grid.pixel;
         border-color: Palette.rule;
         VerticalLayout {
-            padding: Space.gutter;
-            spacing: Space.room;
-            HorizontalLayout {
-                spacing: Space.normal;
-                alignment: space-between;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: Space.pin;
-                    HorizontalLayout {
-                        spacing: Space.normal;
-                        Text {
-                            // i18n: Organization rooms, detail title before a room is selected
-                            text: OrgBridge.selected-room-name != "" ? "# " + OrgBridge.selected-room-name : @tr("Select a room");
-                            color: Palette.text;
-                            font-size: ChromeText.body;
-                            font-family: Palette.chrome-family;
-                            font-weight: 600;
-                            vertical-alignment: center;
-                        }
-                        if OrgBridge.selected-room-id != "" && !OrgBridge.room-stream-live: Badge {
-                            // i18n: Organization rooms, transient status while opening the live message stream
-                            label: @tr("Connecting");
-                            tone: "warn";
-                        }
-                        if OrgBridge.selected-room-stopped: Badge {
-                            // i18n: Organization rooms, status showing that posting in this room is paused
-                            label: @tr("Paused");
-                            tone: "danger";
-                        }
-                    }
-                    if OrgBridge.selected-room-meta != "": Text {
-                        text: OrgBridge.selected-room-meta;
-                        color: Palette.muted;
-                        font-size: ChromeText.small;
-                        overflow: elide;
-                    }
+            padding: root.narrow || root.short-panel ? Space.small : Space.gutter;
+            spacing: root.short-panel ? Space.tight : Space.normal;
+            Text {
+                // i18n: Organization rooms, detail title before a room is selected
+                text: root.selected ? "# " + (OrgBridge.selected-room-name != "" ? OrgBridge.selected-room-name : OrgBridge.selected-room-id)
+                    // i18n: Organization rooms, empty list or prompt to choose a room
+                    : OrgBridge.rooms.length == 0 ? @tr("Rooms") : @tr("Select a room");
+                color: Palette.text;
+                font-size: ChromeText.body;
+                font-family: Palette.chrome-family;
+                font-weight: 600;
+                min-width: 0px;
+                wrap: word-wrap;
+            }
+            if OrgBridge.selected-room-meta != "": Text {
+                text: OrgBridge.selected-room-meta;
+                color: Palette.muted;
+                font-size: ChromeText.small;
+                min-width: 0px;
+                wrap: word-wrap;
+            }
+            if root.selected: HorizontalLayout {
+                spacing: Space.small;
+                cross-axis-alignment: center;
+                if OrgBridge.selected-room-stopped: Badge {
+                    // i18n: Organization rooms, posting has stopped
+                    label: @tr("Paused");
+                    tone: "danger";
                 }
-                HorizontalLayout {
-                    spacing: Space.normal;
-                    if OrgBridge.selected-room-id != "": TextButton { accessible-id: "room-state";
-                        // i18n: Organization rooms, button changing whether members can post in this room
-                        text: OrgBridge.selected-room-stopped ? @tr("Resume Room") : @tr("Pause Room");
-                        danger: !OrgBridge.selected-room-stopped;
-                        primary: OrgBridge.selected-room-stopped;
-                        clicked => { OrgBridge.toggle-room-stopped(); }
-                    }
+                if root.writable && !OrgBridge.room-stream-live && OrgBridge.error-message == "": Badge {
+                    // i18n: Organization rooms, opening the message stream
+                    label: @tr("Connecting");
+                    tone: "warn";
+                }
+                Rectangle { horizontal-stretch: 1; }
+                TextButton {
+                    accessible-id: "room-state";
+                    // i18n: Organization rooms, button changing whether members can post in this room
+                    text: OrgBridge.selected-room-stopped ? @tr("Resume Room") : @tr("Pause Room");
+                    width-limit: parent.width - 8 * ChromeText.label;
+                    danger: !OrgBridge.selected-room-stopped;
+                    primary: OrgBridge.selected-room-stopped;
+                    clicked => { OrgBridge.toggle-room-stopped(); }
                 }
             }
-
-            if OrgBridge.peer-card-summary != "": Rectangle {
-                border-radius: Look.r-control;
-                background: Palette.sunken;
-                border-width: Grid.pixel;
-                border-color: Palette.rule;
-                VerticalLayout {
-                    padding: Space.normal;
-                    Text {
-                        text: OrgBridge.peer-card-summary;
-                        color: Palette.muted;
-                        font-family: Palette.code-family;
-                        font-size: ChromeText.note;
-                        wrap: word-wrap;
-                    }
-                }
-            }
-
             Rectangle { height: Grid.pixel; background: Palette.rule; }
 
             ScrollView {
                 vertical-stretch: 1;
-                VerticalLayout {
-                    spacing: Space.normal;
+                min-height: 0px;
+                min-width: 0px;
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width;
+                content-height: timeline.preferred-height;
+                timeline := VerticalLayout {
+                    width: parent.width;
+                    height: self.preferred-height;
                     padding-right: Space.small;
+                    spacing: Space.normal;
+                    if OrgBridge.peer-card-summary != "": Rectangle {
+                        border-radius: Look.r-control;
+                        background: Palette.sunken;
+                        border-width: Grid.pixel;
+                        border-color: Palette.rule;
+                        VerticalLayout {
+                            padding: Space.normal;
+                            Text {
+                                text: OrgBridge.peer-card-summary;
+                                color: Palette.muted;
+                                font-family: Palette.code-family;
+                                font-size: ChromeText.note;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+
                     if OrgBridge.room-messages.length == 0: Text {
                         // i18n: Organization rooms, guidance before selection or empty history message after selection
                         text: OrgBridge.busy ? @tr("Loading messages…")
-                            // i18n: Organization, no rooms have been shared yet
-                            : OrgBridge.rooms.length == 0 ? @tr("Ask a teammate to add you to a room.")
+                            // i18n: Organization rooms, two ways to join a first conversation
+                            : !root.selected && OrgBridge.rooms.length == 0 ? @tr("Create a room or ask a teammate to invite you.")
                             // i18n: Organization, a room must be selected first
-                            : OrgBridge.selected-room-id == "" ? @tr("Choose a room to read the conversation.")
+                            : !root.selected ? @tr("Choose a room to read the conversation.")
+                            // i18n: Organization rooms, empty history while posting is paused
+                            : OrgBridge.selected-room-stopped ? @tr("No messages yet.")
                             // i18n: Organization, suggest how to begin in an empty room
                             : @tr("Say hello and share what you’re working on.");
                         wrap: word-wrap;
@@ -193,7 +232,11 @@ export component OrgRoomsTab inherits HorizontalLayout {
                         HorizontalLayout {
                             spacing: Space.normal;
                             Text {
-                                text: msg.from-display-name + (msg.from-agent != "" ? " · " + msg.from-agent : "");
+                                text: msg.from-display-name == "" ? msg.from-agent
+                                    : msg.from-display-name + (msg.from-agent != "" ? " · " + msg.from-agent : "");
+                                min-width: 0px;
+                                horizontal-stretch: 1;
+                                wrap: word-wrap;
                                 color: Palette.text;
                                 font-size: ChromeText.hint;
                                 font-weight: 600;
@@ -204,14 +247,15 @@ export component OrgRoomsTab inherits HorizontalLayout {
                                 label: @tr("External");
                                 tone: "warn";
                             }
-                            if msg.time-label != "": Text {
-                                text: msg.time-label;
-                                color: Palette.faint;
-                                font-size: ChromeText.note;
-                                vertical-alignment: center;
-                            }
+                        }
+                        if msg.time-label != "": Text {
+                            text: msg.time-label;
+                            color: Palette.muted;
+                            font-size: ChromeText.note;
+                            wrap: word-wrap;
                         }
                         StyledText {
+                            min-width: 0px;
                             text: msg.body-styled;
                             default-color: Palette.text;
                             default-font-size: ChromeText.key;
@@ -223,21 +267,34 @@ export component OrgRoomsTab inherits HorizontalLayout {
                 }
             }
 
-            HorizontalLayout {
-                spacing: Space.normal;
+            // At larger text scales give the draft the full conversation width.
+            Rectangle {
+                property <bool> stacked: !root.short-panel && self.width < 28 * ChromeText.label;
+                height: Grid.u18 + (self.stacked ? Space.tight + send.height : 0px);
                 Field {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.stacked ? parent.width : parent.width - send.width - Space.normal;
+                    height: Grid.u18;
                     input-id: "room-compose";
+                    accessible-label: self.placeholder-text;
+                    follow-caret: self.has-focus;
+                    font-size: ChromeText.hint;
                     text <=> OrgBridge.room-composer-text;
-                    enabled: OrgBridge.selected-room-id != "" && !OrgBridge.selected-room-stopped;
+                    enabled: root.writable;
                     // i18n: Organization rooms, message field hint for the paused or writable state
                     placeholder-text: OrgBridge.selected-room-stopped ? @tr("Room is paused") : @tr("Message");
                     accepted => { OrgBridge.send-room-message(); }
                 }
-                TextButton { accessible-id: "room-send";
+                send := TextButton {
+                    accessible-id: "room-send";
+                    x: parent.width - self.width;
+                    y: parent.stacked ? parent.height - self.height : (parent.height - self.height) / 2;
+                    width: self.min-width;
                     // i18n: Organization rooms, button sending a message to the current room
                     text: @tr("Send");
                     primary: true;
-                    enabled: OrgBridge.selected-room-id != "" && !OrgBridge.selected-room-stopped;
+                    enabled: root.writable;
                     clicked => { OrgBridge.send-room-message(); }
                 }
             }

@@ -2,6 +2,7 @@
 
 use crate::control::bindings::*;
 use clarp_core::org_client::{OrgCreateRoom, OrgRoomStreamEvent, OrgSendRoomMessage};
+use clarp_core::tr;
 use clarp_net::org::OrgRoomStreamSignal;
 use slint::{ComponentHandle, SharedString};
 
@@ -91,7 +92,8 @@ pub(super) fn run_refresh_rooms(window: &AppWindow) {
         return;
     };
     if !cfg.has_session() {
-        set_error(window, "Sign in on the Overview & Connect tab first.");
+        // i18n: Organization rooms, sign in before loading rooms
+        set_error(window, tr!("Sign in on the Overview tab first."));
         return;
     }
     set_busy(window, true);
@@ -205,7 +207,8 @@ fn run_select_room(window: &AppWindow, room_id: String) {
                                             }
                                         });
                                         sync_rooms_model(&window);
-                                        set_status(&window, "Room halted by emergency stop.");
+                                        // i18n: Organization rooms, emergency stop reported by a room event
+                                        set_status(&window, tr!("Emergency stop activated. Posting is paused."));
                                     }
                                     OrgRoomStreamSignal::Error(err) => {
                                         window.global::<OrgBridge>().set_room_stream_live(false);
@@ -249,7 +252,8 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         let group = b.get_new_room_group().to_string();
         let max_hops = b.get_new_room_max_hops().trim().parse::<i64>().unwrap_or(2);
         if name.trim().is_empty() {
-            set_error(&window, "Enter a room name.");
+            // i18n: Organization rooms, missing room name when creating a room
+            set_error(&window, tr!("Enter a room name."));
             return;
         }
         let req = OrgCreateRoom {
@@ -273,7 +277,8 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                             .set_new_room_name(SharedString::new());
                         STATE.with(|s| s.borrow_mut().rooms.push(room));
                         sync_rooms_model(&window);
-                        set_status(&window, "Room created.");
+                        // i18n: Organization rooms, confirmation after creating a room
+                        set_status(&window, tr!("Room created."));
                         run_select_room(&window, room_id);
                     }
                     Err(err) => set_error(&window, err),
@@ -375,9 +380,11 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                         set_status(
                             &window,
                             if next_stopped {
-                                "Room halted (emergency stop active)."
+                                // i18n: Organization rooms, confirmation after pausing a room
+                                tr!("Emergency stop activated. Posting is paused.")
                             } else {
-                                "Room resumed; posting re-enabled."
+                                // i18n: Organization rooms, confirmation after resuming a room
+                                tr!("Room resumed. You can post again.")
                             },
                         );
                     }
@@ -399,8 +406,9 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                 let Some(window) = crate::window() else { return };
                 match res {
                     Ok(card) => {
-                        let summary = format!(
-                            "Peer Card ({}) · Protocol v{} · Capabilities: {} · Key: {}",
+                        // i18n: Organization rooms, peer name, protocol version, capabilities and short key identifier
+                        let summary = tr!(
+                            "Peer card · {0} · Protocol v{1} · Capabilities: {2} · Key: {3}",
                             card.org_name,
                             card.protocol_version,
                             card.capabilities.join(", "),

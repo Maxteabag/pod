@@ -56,8 +56,53 @@ fn measure(w: &AppWindow, scene: &str) {
         if id == "room-state" && !has_room {
             continue;
         }
-        let bounds = crate::org_view::check::item(w, id).as_ref().map(row_overlap_checks::rect);
+        let item = crate::org_view::check::item(w, id);
+        let bounds = item.as_ref().map(row_overlap_checks::rect);
         println!("room control {scene} {id} {bounds:?} in window {}", in_window(w, bounds));
+        check(in_window(w, bounds), &format!("{scene} {id} inside window"));
+        let label = match id {
+            "room-refresh" => tr!("Refresh"),
+            "room-create" => tr!("Create Room"),
+            "room-state" if b.get_selected_room_stopped() => tr!("Resume Room"),
+            "room-state" => tr!("Pause Room"),
+            "room-send" => tr!("Send"),
+            _ => continue,
+        };
+        let text = item.as_ref().and_then(|it| errorbar::label_bounds(it, &label));
+        check(in_window(w, text), &format!("{scene} {id} full label"));
+    }
+
+    let Some(detail) = crate::org_view::check::item(w, "room-detail") else {
+        return check(false, "missing conversation panel");
+    };
+    let visible = |label: &str| {
+        let bounds = errorbar::label_bounds(&detail, label);
+        println!("room label {scene} {label:?} {bounds:?}");
+        in_window(w, bounds)
+    };
+    if has_room {
+        check(visible(&format!("# {}", b.get_selected_room_name())), &format!("{scene} room title"));
+        let meta = b.get_selected_room_meta();
+        if !meta.is_empty() {
+            check(visible(&meta), &format!("{scene} team group"));
+        }
+        let paused = b.get_selected_room_stopped();
+        check(visible(&tr!("Paused")) == paused
+            && visible(&tr!("Connecting")) == (!paused && !b.get_room_stream_live()),
+            &format!("{scene} room status"));
+    }
+    match scene {
+        "empty" => check(visible(&tr!("Create a room or ask a teammate to invite you.")), "room creation guidance"),
+        "paused" => check(visible(&tr!("No messages yet."))
+            && !visible(&tr!("Say hello and share what you’re working on.")), "paused empty guidance"),
+        "external" | "draft" => {
+            let msg = b.get_room_messages().row_data(0).unwrap();
+            check(visible(&tr!("External"))
+                && visible(&format!("{} · {}", msg.from_display_name, msg.from_agent))
+                && !msg.time_label.is_empty() && visible(&msg.time_label),
+                &format!("{scene} external attribution"));
+        }
+        _ => (),
     }
 }
 
