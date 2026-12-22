@@ -144,6 +144,33 @@ pub(super) fn run_refresh_mcp(window: &AppWindow) {
     });
 }
 
+pub(super) fn sync_activity(window: &AppWindow, entries: Vec<clarp_core::org_client::OrgAuditEntry>) {
+    let bridge = window.global::<OrgBridge>();
+    let rows: Vec<OrgAuditRow> = clarp_presenter::org::project_audit_rows(entries)
+        .into_iter()
+        .map(|e| OrgAuditRow {
+            seq: e.seq,
+            time_label: e.time_label.into(),
+            member: e.member.into(),
+            action: e.action.into(),
+            resource: e.resource.into(),
+            outcome: e.outcome.into(),
+            hash_short: e.hash_short.into(),
+        })
+        .collect();
+    model_sync::sync_model_rc(&bridge.get_audit_rows(), rows, |m| {
+        bridge.set_audit_rows(m)
+    });
+}
+
+pub(super) fn activity_result(ok: bool, checked: i64) -> String {
+    if ok {
+        format!("Chain valid · {checked} records checked")
+    } else {
+        format!("Chain mismatch · {checked} records checked")
+    }
+}
+
 pub(super) fn run_refresh_audit(window: &AppWindow) {
     let Some((runtime, client, cfg)) = current_client(window) else {
         return;
@@ -166,22 +193,7 @@ pub(super) fn run_refresh_audit(window: &AppWindow) {
             let Some(window) = crate::window() else { return };
             match res {
                 Ok(entries) => {
-                    let bridge = window.global::<OrgBridge>();
-                    let rows: Vec<OrgAuditRow> = clarp_presenter::org::project_audit_rows(entries)
-                        .into_iter()
-                        .map(|e| OrgAuditRow {
-                            seq: e.seq,
-                            time_label: e.time_label.into(),
-                            member: e.member.into(),
-                            action: e.action.into(),
-                            resource: e.resource.into(),
-                            outcome: e.outcome.into(),
-                            hash_short: e.hash_short.into(),
-                        })
-                        .collect();
-                    model_sync::sync_model_rc(&bridge.get_audit_rows(), rows, |m| {
-                        bridge.set_audit_rows(m)
-                    });
+                    sync_activity(&window, entries);
                     set_busy(&window, false);
                 }
                 Err(err) => set_error(&window, err),
@@ -567,11 +579,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                     Ok(v) => {
                         let b = window.global::<OrgBridge>();
                         b.set_audit_verify_ok(v.ok);
-                        let label = if v.ok {
-                            format!("Chain valid · {} records checked", v.checked)
-                        } else {
-                            format!("Chain mismatch · {} records checked", v.checked)
-                        };
+                        let label = activity_result(v.ok, v.checked);
                         b.set_audit_verify_status(label.clone().into());
                         if v.ok {
                             set_status(&window, label);

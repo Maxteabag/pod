@@ -22,6 +22,7 @@ mod marks;
 mod motion;
 mod onboarding;
 pub(super) mod options;
+mod org_activity;
 mod org_hosts;
 mod org_routing;
 mod org_servers;
@@ -120,6 +121,7 @@ pub(super) fn start(name: &str, out: String) {
         "gallery-scroll-keys" => scrollbars::stages(&mut stages, &out, Scene::Keys),
         "gallery-presets" => presets::stages(&mut stages, &out),
         "gallery-settings" => settings::stages(&mut stages, &out),
+        "gallery-org-activity" => org_activity::stages(&mut stages, &out),
         "gallery-org-hosts" => org_hosts::stages(&mut stages, &out),
         "gallery-org-routing" => org_routing::stages(&mut stages, &out),
         "gallery-org-servers" => org_servers::stages(&mut stages, &out),
