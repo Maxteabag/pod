@@ -346,13 +346,16 @@ export global OrgBridge {
 export component OrgCard inherits Rectangle {
     in property <string> title;
     in property <string> subtitle;
+    in property <bool> compact-editor;
     border-radius: Look.r-card;
     background: Glass.card;
     border-width: Grid.pixel;
     border-color: Palette.rule;
     VerticalLayout {
         padding: Space.large;
-        spacing: Space.room;
+        padding-top: root.compact-editor ? Space.normal : Space.large;
+        padding-bottom: root.compact-editor ? Space.normal : Space.large;
+        spacing: root.compact-editor ? Space.tight : Space.room;
         if root.title != "": VerticalLayout {
             spacing: Space.pin;
             Text {
