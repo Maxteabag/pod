@@ -1,0 +1,74 @@
+#. Activity toolbar, screen reader label for the maximum event count.
+msgctxt "org.activity"
+msgid "Event limit"
+msgstr "इवेंट सीमा"
+
+#. Organization, button checking the integrity of the activity log.
+msgid "Verify Integrity"
+msgstr "अखंडता जाँचें"
+
+#. Organization, empty activity log.
+msgid "No activity recorded yet."
+msgstr "अभी तक कोई गतिविधि दर्ज नहीं हुई है।"
+
+#. Activity log, actor when no individual member was recorded.
+msgctxt "org.activity"
+msgid "System"
+msgstr "सिस्टम"
+
+#. Activity event, member identifier.
+msgctxt "org.activity"
+msgid "Member · {}"
+msgstr "सदस्य · {}"
+
+#. Activity event, name or identifier of the affected resource.
+msgctxt "org.activity"
+msgid "Resource · {}"
+msgstr "संसाधन · {}"
+
+#. Activity, successful log verification and number of records examined.
+msgid "Log verified · {n} record checked"
+msgid_plural "Log verified · {n} records checked"
+msgstr[0] "लॉग सत्यापित · {n} रिकॉर्ड जाँचा गया"
+msgstr[1] "लॉग सत्यापित · {n} रिकॉर्ड जाँचे गए"
+
+#. Activity, verification detected a mismatch in the log.
+msgid "Log mismatch · {n} record checked"
+msgid_plural "Log mismatch · {n} records checked"
+msgstr[0] "लॉग में विसंगति · {n} रिकॉर्ड जाँचा गया"
+msgstr[1] "लॉग में विसंगति · {n} रिकॉर्ड जाँचे गए"
+
+#. Activity event with a successful result.
+msgctxt "org.activity"
+msgid "Succeeded"
+msgstr "सफल"
+
+#. Activity event blocked by policy.
+msgctxt "org.activity"
+msgid "Denied"
+msgstr "अनुमति नहीं मिली"
+
+#. Activity event explicitly rejected.
+msgctxt "org.activity"
+msgid "Rejected"
+msgstr "अस्वीकृत"
+
+#. Activity event that ended in an error.
+msgctxt "org.activity"
+msgid "Failed"
+msgstr "विफल"
+
+#. Activity event awaiting permission.
+msgctxt "org.activity"
+msgid "Approval required"
+msgstr "अनुमोदन आवश्यक"
+
+#. Activity event without a final decision yet.
+msgctxt "org.activity"
+msgid "Pending"
+msgstr "लंबित"
+
+#. Activity event with a missing outcome.
+msgctxt "org.activity"
+msgid "No outcome recorded"
+msgstr "कोई नतीजा दर्ज नहीं है"

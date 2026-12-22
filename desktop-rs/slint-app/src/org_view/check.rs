@@ -19,8 +19,6 @@ pub(crate) fn gallery_activity(w: &AppWindow, entries: Vec<clarp_core::org_clien
 pub(crate) fn gallery_activity_result(w: &AppWindow, ok: bool, checked: i64) {
     let org = w.global::<OrgBridge>();
     let label = super::governance::activity_result(ok, checked);
-    org.set_audit_verify_ok(ok);
-    org.set_audit_verify_status(label.as_str().into());
     org.set_status_message(if ok { label.as_str() } else { "" }.into());
     org.set_error_message(if ok { "" } else { label.as_str() }.into());
 }

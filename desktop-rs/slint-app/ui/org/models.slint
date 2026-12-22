@@ -96,12 +96,13 @@ export struct OrgApprovalItem {
 }
 
 export struct OrgAuditRow {
-    seq: int,
+    seq: string,
     time-label: string,
     member: string,
     action: string,
     resource: string,
     outcome: string,
+    outcome-tone: string,
     hash-short: string,
 }
 
@@ -283,8 +284,6 @@ export global OrgBridge {
     // Audit Log
     in property <[OrgAuditRow]> audit-rows;
     in-out property <string> audit-limit: "100";
-    in property <string> audit-verify-status;
-    in property <bool> audit-verify-ok;
 
     // Callbacks
     callback select-tab(string);
