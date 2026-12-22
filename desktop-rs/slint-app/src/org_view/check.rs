@@ -1,5 +1,6 @@
 //! Headless organization checks. See slint-app/tests/org_console.py for the
 //! isolated servers and independent assertions on actual request bodies.
+pub(crate) use super::console::gallery_spending;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 

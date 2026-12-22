@@ -25,6 +25,7 @@ pub(super) mod options;
 mod org_activity;
 mod org_agents;
 mod org_artifacts;
+mod org_budgets;
 mod org_connectors;
 mod org_hosts;
 mod org_policies;
@@ -129,6 +130,7 @@ pub(super) fn start(name: &str, out: String) {
         "gallery-org-activity" => org_activity::stages(&mut stages, &out),
         "gallery-org-agents" => org_agents::stages(&mut stages, &out),
         "gallery-org-artifacts" => org_artifacts::stages(&mut stages, &out),
+        "gallery-org-budgets" => org_budgets::stages(&mut stages, &out),
         "gallery-org-connectors" => org_connectors::stages(&mut stages, &out),
         "gallery-org-hosts" => org_hosts::stages(&mut stages, &out),
         "gallery-org-policies" => org_policies::stages(&mut stages, &out),
