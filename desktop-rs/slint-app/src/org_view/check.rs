@@ -35,6 +35,24 @@ pub(crate) fn gallery_bundle(w: &AppWindow, bundle: &clarp_core::org_client::Org
     super::apply_bundle_to_bridge(w, bundle);
 }
 
+pub(crate) fn gallery_rooms(
+    w: &AppWindow,
+    rooms: Vec<clarp_core::org_client::OrgRoomSummary>,
+    selected: &str,
+    messages: Vec<clarp_core::org_client::OrgRoomMessage>,
+) {
+    super::STATE.with(|state| {
+        let mut state = state.borrow_mut();
+        assert!(state.room_stream.is_none());
+        state.rooms = rooms;
+        state.selected_room_id = selected.to_owned();
+        state.room_messages = messages;
+    });
+    super::rooms::sync_rooms_model(w);
+    super::rooms::sync_room_messages_model(w);
+    w.global::<OrgBridge>().set_active_tab("rooms".into());
+}
+
 pub(crate) fn gallery_hosts(w: &AppWindow, hosts: &[clarp_core::org_client::OrgManagedHost]) {
     let org = w.global::<OrgBridge>();
     super::enterprise_gov::sync_governance_roles(w, &org.get_user_role(), &[]);

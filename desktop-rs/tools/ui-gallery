@@ -28,6 +28,11 @@ WALKS = {
         "05-group", "06-local", "07-form", "08-member",
         "09-team", "10-organization",
     )],
+    "org-rooms": ["rooms-" + name for name in (
+        "01-empty", "02-list", "03-group", "04-direct",
+        "05-loading", "06-connecting", "07-paused", "08-live",
+        "09-external", "10-draft", "11-history", "12-selected",
+    )],
     "org-routing": ["routing-" + name for name in (
         "01-empty", "01-list", "02-group", "03-populated", "04-profiles",
         "05-private", "06-custom", "07-applied", "08-reopened",
