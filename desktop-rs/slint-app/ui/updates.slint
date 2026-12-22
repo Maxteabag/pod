@@ -669,6 +669,9 @@ export component Updates inherits GlassPage {
                                 property <int> index: line * root.columns + column;
                                 width: root.column-width;
                                 artifact: root.artifacts[self.index];
+                                accessible-role: groupbox;
+                                accessible-id: "updates-publication:" + self.index;
+                                accessible-label: self.artifact.title;
                                 selected: self.index == root.selected-artifact;
                                 open(id) => {
                                     root.selected-artifact = publication.index;

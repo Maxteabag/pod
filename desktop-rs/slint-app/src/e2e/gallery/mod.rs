@@ -41,6 +41,7 @@ mod org_tabs;
 mod overlays;
 mod panebar;
 mod presets;
+mod publications;
 mod queuebar;
 mod scrollbars;
 mod settings;
@@ -184,6 +185,7 @@ pub(super) fn start(name: &str, out: String) {
         "gallery-menus" => menus::stages(&mut stages, &out),
         "gallery-exports" => exports::stages(&mut stages, &out),
         "gallery-panebar" => panebar::stages(&mut stages, &out),
+        "gallery-publications" => publications::stages(&mut stages, &out),
         "gallery-queuebar" => queuebar::stages(&mut stages, &out),
         _ => panic!("unknown gallery walk {name}"),
     }
