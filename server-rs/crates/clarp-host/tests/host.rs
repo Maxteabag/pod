@@ -6687,7 +6687,7 @@ fn an_agent_rings_its_owner_and_the_answer_starts_a_call_with_its_opening_line_f
     let lines = place.root.join("lines");
     let claude = place.root.join("claude");
     let script = [
-        "#!/bin/sh\nread -r message\n",
+        "#!/bin/sh\nfor arg in \"$@\"; do\n  if [ \"$arg\" = \"--no-session-persistence\" ]; then exit 1; fi\ndone\nread -r message\n",
         &format!("printf '%s\\n' \"$message\" >> \"{}\"\n", lines.display()),
         &STAND_IN_ANSWERS.replace("on it", "<speak>Reply from the call.</speak>"),
     ]

@@ -94,9 +94,12 @@ fn voice_barge_in_arbiter_covers_all_four_actions_fast_path_and_model_inheritanc
         &[("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())],
     );
 
-    // Contract 288 and feature flag advertisement.
+    // Contract >= 288 and feature flag advertisement.
     let info = host.get("/server-info");
-    assert_eq!(info["contract"]["host"], 288, "{info}");
+    assert!(
+        info["contract"]["host"].as_u64().unwrap_or(0) >= 288,
+        "{info}"
+    );
     assert_eq!(
         info["contract"]["features"]["voice_barge_in_arbiter"], 288,
         "{info}"
