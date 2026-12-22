@@ -509,12 +509,12 @@ mod tests {
 
     #[test]
     fn split_interrupted_clip_handles_ratios_and_unicode() {
-        let text = "Så neste steg er å kjøre testen på ai-swarm";
+        let text = "Så neste steg er å kjøre testen på byggeserveren";
         assert_eq!(split_interrupted_clip(text, None), (None, None));
         assert_eq!(split_interrupted_clip(text, Some(f32::NAN)), (None, None));
         let (spoken, remaining) = split_interrupted_clip(text, Some(0.5));
         assert_eq!(spoken.as_deref(), Some("Så neste steg er å"));
-        assert_eq!(remaining.as_deref(), Some("kjøre testen på ai-swarm"));
+        assert_eq!(remaining.as_deref(), Some("kjøre testen på byggeserveren"));
         let (all_spoken, none_left) = split_interrupted_clip(text, Some(1.5));
         assert_eq!(all_spoken.as_deref(), Some(text));
         assert_eq!(none_left.as_deref(), Some(""));
