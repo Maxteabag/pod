@@ -127,10 +127,41 @@ pub fn acknowledged(req: &ActionRequest) -> Value {
 }
 
 /// `POST /dashboards/{id}/action`, after its `action_command` ran.
+///
+/// When `action_command` exits 0 and prints a JSON object carrying a valid
+/// native `spec` (e.g. `{"spec": {...}, "message"?: "..."}`), the validated
+/// `spec` is passed through in the response for on-demand `drill_down` views.
+/// Plain-text stdout continues to populate `message` with `refresh: true`.
 pub fn action(req: &ActionRequest, ran: Ran) -> Value {
     let Ran { stdout, stderr, ok } = ran;
     let trimmed_out = stdout.trim().to_string();
-    let message = if ok {
+    let mut drill_spec: Option<Value> = None;
+    let mut custom_message: Option<String> = None;
+    let mut refresh = true;
+
+    if ok
+        && trimmed_out.starts_with('{')
+        && let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(&trimmed_out)
+        && let Some(raw_spec) = obj.get("spec").filter(|v| v.is_object())
+        && let Ok(def) = pod_ui_v1::compile_check(&json!({ "spec": raw_spec }))
+    {
+        drill_spec = Some(def.spec);
+        custom_message = Some(
+            obj.get("message")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_owned(),
+        );
+        refresh = obj
+            .get("refresh")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+    }
+
+    let message = if let Some(msg) = custom_message {
+        msg
+    } else if ok {
         if trimmed_out.is_empty() {
             format!("Ran {}", req.action)
         } else {
@@ -141,12 +172,18 @@ pub fn action(req: &ActionRequest, ran: Ran) -> Value {
     } else {
         format!("Action {} failed", req.action)
     };
-    json!({
+    let mut out = json!({
         "ok": ok,
         "action": req.action,
         "stdout": trimmed_out,
         "stderr": stderr.trim(),
         "message": message,
-        "refresh": true,
-    })
+        "refresh": refresh,
+    });
+    if let Some(spec) = drill_spec
+        && let Some(map) = out.as_object_mut()
+    {
+        map.insert("spec".to_string(), spec);
+    }
+    out
 }

@@ -28,7 +28,8 @@ FIELD_RE = re.compile(r"^[a-z](?:[a-z0-9_]{0,62}[a-z0-9])?$")
 EXACT_TOKEN_RE = re.compile(r"^\{\{\s*([a-z](?:[a-z0-9_]{0,62}[a-z0-9])?)\s*\}\}$")
 CHART_STYLES = {"bar", "bars", "horizontal_bars", "line", "sparkline"}
 PARAM_TYPES = {"string", "number", "boolean", "array", "object"}
-ACTION_TYPES = {"refresh", "action", "open_chat", "send_agent", "open_url"}
+ACTION_TYPES = {"refresh", "action", "drill_down", "open_chat", "send_agent", "open_url"}
+MAX_INLINE_DRILL_DEPTH = 3
 BLOCK_TYPES = {
     "header", "hero", "grid", "disclosure", "metrics", "kpi", "stats",
     "progress", "gauges", "chart", "bars", "sparkline", "list", "rows",
@@ -105,15 +106,15 @@ def _check_req_text(obj: dict[str, Any], base: str, key: str, hint: str, out: li
         out.append(_diag(f"{base}.{key}", "MISSING_REQUIRED_FIELD", f"`{key}` must be a non-empty string", hint))
 
 
-def _check_action(action: Any, path: str, template: bool, allow_wrapper: bool, out: list[dict[str, str]]) -> None:
+def _check_action(action: Any, path: str, template: bool, allow_wrapper: bool, drill_depth: int, out: list[dict[str, str]]) -> None:
     if not isinstance(action, dict):
         out.append(_diag(path, "INVALID_ACTION", "action must be an object", 'Use `{"type": "refresh"}` or `{"type": "action", "id": "run"}`.'))
         return
     if allow_wrapper and "action" in action:
         _check_opt_text(action, path, ("label", "icon", "style"), out)
-        _check_action(action["action"], f"{path}.action", template, False, out)
+        _check_action(action["action"], f"{path}.action", template, False, drill_depth, out)
         return
-    _check_opt_text(action, path, ("type", "id", "session", "text", "url", "label", "icon", "style"), out)
+    _check_opt_text(action, path, ("type", "id", "session", "text", "url", "label", "icon", "style", "title", "action_id"), out)
     kind = action.get("type") if isinstance(action.get("type"), str) else "action"
     if "url" in action and kind != "open_url":
         out.append(_diag(f"{path}.url", "INVALID_ACTION_URL", "`url` is only valid when `type` is `open_url`", 'Set `"type": "open_url"` or remove `url`.'))
@@ -121,6 +122,20 @@ def _check_action(action: Any, path: str, template: bool, allow_wrapper: bool, o
         pass
     elif kind == "action":
         _check_req_text(action, path, "id", 'Provide a non-empty action `id` (e.g. `"id": "deploy"`).', out)
+    elif kind == "drill_down":
+        if not _is_placeholder(action.get("title"), template):
+            _check_req_text(action, path, "title", "Provide a breadcrumb `title` for the `drill_down` destination.", out)
+        has_spec = action.get("spec") is not None
+        has_action = action.get("action_id") is not None
+        if not has_spec and not has_action:
+            out.append(_diag(path, "MISSING_REQUIRED_FIELD", "`drill_down` requires either an inline `spec` or an on-demand `action_id`", 'Provide `"spec": {"blocks": [...]}` or `"action_id": "..."`.'))
+        if has_action and not _is_placeholder(action.get("action_id"), template):
+            _check_req_text(action, path, "action_id", "Provide a non-empty `action_id` string.", out)
+        if has_spec and not _is_placeholder(action["spec"], template):
+            if drill_depth >= MAX_INLINE_DRILL_DEPTH:
+                out.append(_diag(f"{path}.spec", "DRILL_DOWN_MAX_DEPTH", "inline `drill_down` spec nesting cannot exceed 3 levels", "Use `action_id` + `payload` for on-demand drill-down beyond 3 inline levels."))
+            else:
+                _validate_layout(action["spec"], f"{path}.spec", template, drill_depth + 1, out)
     elif kind == "open_chat":
         _check_req_text(action, path, "session", "Provide the target agent `session` slug.", out)
     elif kind == "send_agent":
@@ -135,14 +150,14 @@ def _check_action(action: Any, path: str, template: bool, allow_wrapper: bool, o
             if not (parsed and parsed.scheme in ("http", "https") and parsed.hostname and not parsed.username and parsed.password is None):
                 out.append(_diag(f"{path}.url", "INVALID_ACTION_URL", "open_url requires a valid http:// or https:// URL without credentials", "Use a full `https://example.com/...` URL."))
     else:
-        out.append(_diag(f"{path}.type", "UNKNOWN_ACTION_TYPE", f"unknown action type `{kind}`", "Use one of: `refresh`, `action`, `open_chat`, `send_agent`, `open_url`."))
+        out.append(_diag(f"{path}.type", "UNKNOWN_ACTION_TYPE", f"unknown action type `{kind}`", "Use one of: `refresh`, `action`, `drill_down`, `open_chat`, `send_agent`, `open_url`."))
     if "payload" in action and not _is_placeholder(action["payload"], template):
         p = action["payload"]
         if not (isinstance(p, dict) and all(_is_scalar(v) for v in p.values())):
             out.append(_diag(f"{path}.payload", "INVALID_ACTION_PAYLOAD", "action `payload` must be a flat object of strings, numbers, or booleans", "Flatten nested objects/arrays in `payload` into scalar key-value pairs."))
 
 
-def _check_items(kind: str, obj: dict[str, Any], bp: str, template: bool, out: list[dict[str, str]]) -> None:
+def _check_items(kind: str, obj: dict[str, Any], bp: str, template: bool, drill_depth: int, out: list[dict[str, str]]) -> None:
     if kind in ("list", "rows", "timeline"):
         if "items" in obj and "rows" in obj:
             out.append(_diag(bp, "CONFLICTING_FIELDS", f"`{kind}` cannot define both `items` and `rows`", "Keep only `items`."))
@@ -183,12 +198,12 @@ def _check_items(kind: str, obj: dict[str, Any], bp: str, template: bool, out: l
             if kind in ("kv", "key_value"):
                 out.append(_diag(f"{ip}.action", "DISALLOWED_FIELD", "`kv` rows are read-only and cannot carry `action`", "Use a `list` block for actionable rows, or `copyable: true` for copyable values."))
             else:
-                _check_action(item["action"], f"{ip}.action", template, False, out)
+                _check_action(item["action"], f"{ip}.action", template, False, drill_depth, out)
         elif kind in ("actions", "buttons"):
             out.append(_diag(f"{ip}.action", "MISSING_REQUIRED_FIELD", "action button requires an `action` object", 'Add `"action": {"type": "refresh"}`.'))
 
 
-def _check_blocks(blocks: Any, path: str, template: bool, ids: set[str], depth: int, grid_depth: int, out: list[dict[str, str]]) -> None:
+def _check_blocks(blocks: Any, path: str, template: bool, ids: set[str], depth: int, grid_depth: int, drill_depth: int, out: list[dict[str, str]]) -> None:
     if depth > 12:
         out.append(_diag(path, "MAX_DEPTH_EXCEEDED", "native UI layout is nested too deeply (max 12)", "Flatten deeply nested containers so the tree stays within 12 levels."))
         return
@@ -224,7 +239,7 @@ def _check_blocks(blocks: Any, path: str, template: bool, ids: set[str], depth: 
                 _check_req_text(block, bp, "title", 'Add a `"title"` string to the `hero` block.', out)
             for ak in ("primary_action", "secondary_action"):
                 if ak in block:
-                    _check_action(block[ak], f"{bp}.{ak}", template, True, out)
+                    _check_action(block[ak], f"{bp}.{ak}", template, True, drill_depth, out)
         elif kind == "grid":
             if grid_depth + 1 > 2:
                 out.append(_diag(bp, "GRID_MAX_DEPTH", "grid nesting depth cannot exceed 2", "Limit nested `grid` blocks to at most 2 levels so narrow layouts stay crisp."))
@@ -232,19 +247,19 @@ def _check_blocks(blocks: Any, path: str, template: bool, ids: set[str], depth: 
                 if not (_is_int(block["columns"]) and block["columns"] in (2, 3)):
                     out.append(_diag(f"{bp}.columns", "INVALID_COLUMNS", "`grid.columns` must be 2 or 3", 'Set `"columns": 2` or `"columns": 3` (or omit to default to 2).'))
             if "blocks" in block:
-                _check_blocks(block["blocks"], f"{bp}.blocks", template, ids, depth + 1, grid_depth + 1, out)
+                _check_blocks(block["blocks"], f"{bp}.blocks", template, ids, depth + 1, grid_depth + 1, drill_depth, out)
             else:
                 out.append(_diag(f"{bp}.blocks", "MISSING_REQUIRED_FIELD", "`grid` requires a `blocks` array", 'Add `"blocks": [...]` inside the `grid`.'))
         elif kind == "disclosure":
             if not _is_placeholder(block.get("title"), template):
                 _check_req_text(block, bp, "title", 'Add a `"title"` string to the `disclosure` block.', out)
             if "blocks" in block:
-                _check_blocks(block["blocks"], f"{bp}.blocks", template, ids, depth + 1, grid_depth, out)
+                _check_blocks(block["blocks"], f"{bp}.blocks", template, ids, depth + 1, grid_depth, drill_depth, out)
             else:
                 out.append(_diag(f"{bp}.blocks", "MISSING_REQUIRED_FIELD", "`disclosure` requires a `blocks` array", 'Add `"blocks": [...]` to the `disclosure`.'))
         elif kind == "collapsible":
             if "blocks" in block:
-                _check_blocks(block["blocks"], f"{bp}.blocks", template, ids, depth + 1, grid_depth, out)
+                _check_blocks(block["blocks"], f"{bp}.blocks", template, ids, depth + 1, grid_depth, drill_depth, out)
             else:
                 out.append(_diag(f"{bp}.blocks", "MISSING_REQUIRED_FIELD", "`collapsible` requires a `blocks` array", 'Add `"blocks": [...]` to the `collapsible`.'))
         elif kind == "tabs":
@@ -273,7 +288,7 @@ def _check_blocks(blocks: Any, path: str, template: bool, ids: set[str], depth: 
                 else:
                     tab_ids.add(tid)
                 if "blocks" in pane:
-                    _check_blocks(pane["blocks"], f"{tp}.blocks", template, ids, depth + 1, grid_depth, out)
+                    _check_blocks(pane["blocks"], f"{tp}.blocks", template, ids, depth + 1, grid_depth, drill_depth, out)
                 else:
                     out.append(_diag(f"{tp}.blocks", "MISSING_REQUIRED_FIELD", "tab requires a `blocks` array", 'Add `"blocks": [...]` to the tab.'))
             sel = block.get("selected")
@@ -289,7 +304,7 @@ def _check_blocks(blocks: Any, path: str, template: bool, ids: set[str], depth: 
                     if isinstance(pane, dict):
                         _check_opt_text(pane, pp, ("id", "title", "subtitle"), out)
                         if "blocks" in pane:
-                            _check_blocks(pane["blocks"], f"{pp}.blocks", template, ids, depth + 1, grid_depth, out)
+                            _check_blocks(pane["blocks"], f"{pp}.blocks", template, ids, depth + 1, grid_depth, drill_depth, out)
                         else:
                             out.append(_diag(f"{pp}.blocks", "MISSING_REQUIRED_FIELD", "pane requires `blocks`", 'Add `"blocks": [...]` to each pane.'))
                     else:
@@ -312,7 +327,7 @@ def _check_blocks(blocks: Any, path: str, template: bool, ids: set[str], depth: 
             if kind == "chart" and "style" in block and not _is_placeholder(block["style"], template):
                 if block["style"] not in CHART_STYLES:
                     out.append(_diag(f"{bp}.style", "UNSUPPORTED_CHART_STYLE", f"unsupported chart style `{block['style']}`", "Use one of: `bars`, `horizontal_bars`, `sparkline`, `line`."))
-            _check_items(kind, block, bp, template, out)
+            _check_items(kind, block, bp, template, drill_depth, out)
         elif kind == "table":
             headers = block.get("headers")
             hlen = None
@@ -344,7 +359,7 @@ def _check_blocks(blocks: Any, path: str, template: bool, ids: set[str], depth: 
         elif kind in ("metrics", "kpi", "stats", "progress", "gauges", "list", "rows", "kv", "key_value", "timeline", "pills", "tags", "status", "actions", "buttons"):
             if kind in ("metrics", "kpi", "stats") and "columns" in block and not _is_placeholder(block["columns"], template) and not _is_int(block["columns"]):
                 out.append(_diag(f"{bp}.columns", "INVALID_COLUMNS", "`columns` must be an integer", "Set `columns` to 1, 2, or 3."))
-            _check_items(kind, block, bp, template, out)
+            _check_items(kind, block, bp, template, drill_depth, out)
         elif kind in ("card", "header", "divider", "filter_bar"):
             pass
         else:
@@ -355,7 +370,7 @@ def _check_blocks(blocks: Any, path: str, template: bool, ids: set[str], depth: 
             ))
 
 
-def _validate_layout(spec: Any, base: str, template: bool, out: list[dict[str, str]]) -> None:
+def _validate_layout(spec: Any, base: str, template: bool, drill_depth: int, out: list[dict[str, str]]) -> None:
     if not isinstance(spec, dict):
         out.append(_diag(base, "EXPECTED_OBJECT", "layout spec must be a JSON object", 'Wrap your blocks in `{"blocks": [...]}` or `{"header": {...}, "sections": [...]}`.'))
         return
@@ -373,7 +388,7 @@ def _validate_layout(spec: Any, base: str, template: bool, out: list[dict[str, s
             out.append(_diag(f"{base}.header", "EXPECTED_OBJECT", "`header` must be an object", 'Use `{"title": "...", "subtitle": "...", "badge": "..."}`.'))
     ids: set[str] = set()
     if "blocks" in spec:
-        _check_blocks(spec["blocks"], f"{base}.blocks", template, ids, 0, 0, out)
+        _check_blocks(spec["blocks"], f"{base}.blocks", template, ids, 0, 0, drill_depth, out)
     if "sections" in spec:
         sections = spec["sections"]
         if not isinstance(sections, list):
@@ -386,7 +401,7 @@ def _validate_layout(spec: Any, base: str, template: bool, out: list[dict[str, s
                     continue
                 _check_opt_text(sec, sp, ("id", "title", "subtitle"), out)
                 if "blocks" in sec:
-                    _check_blocks(sec["blocks"], f"{sp}.blocks", template, ids, 0, 0, out)
+                    _check_blocks(sec["blocks"], f"{sp}.blocks", template, ids, 0, 0, drill_depth, out)
                 else:
                     out.append(_diag(f"{sp}.blocks", "MISSING_REQUIRED_FIELD", "section is missing `blocks` array", 'Add `"blocks": [...]` to each section.'))
 
@@ -423,15 +438,15 @@ def validate_document(raw: Any) -> list[dict[str, str]]:
     if "desktop_layout" in raw and "desktop" in raw:
         out.append(_diag("$", "CONFLICTING_FIELDS", "cannot define both `desktop_layout` and `desktop`", "Keep only `desktop_layout`."))
     if has_spec:
-        _validate_layout(raw["spec"], "$.spec", True, out)
+        _validate_layout(raw["spec"], "$.spec", True, 0, out)
         _check_tokens(raw["spec"], "$.spec", out)
     elif has_bare:
-        _validate_layout(raw, "$", True, out)
+        _validate_layout(raw, "$", True, 0, out)
         _check_tokens({k: raw[k] for k in ("header", "blocks", "sections") if k in raw}, "$", out)
     elif not (desktop_only and desktop is not None):
         out.append(_diag("$.spec", "MISSING_REQUIRED_FIELD", "missing `spec` (or top-level `blocks`/`sections`/`header`)", 'Add `"blocks": [...]` or `"spec": {"blocks": [...]}`.'))
     if desktop is not None:
-        _validate_layout(desktop, "$.desktop_layout", True, out)
+        _validate_layout(desktop, "$.desktop_layout", True, 0, out)
         _check_tokens(desktop, "$.desktop_layout", out)
     return out
 

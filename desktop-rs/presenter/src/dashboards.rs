@@ -193,6 +193,11 @@ pub struct DashboardSurfaceVm {
     pub actions: Vec<NativeDashboardAction>,
     pub auto_refresh_id: String,
     pub auto_refresh_sec: u64,
+    pub breadcrumbs: Vec<String>,
+    pub drill_depth: usize,
+    pub drill_loading: bool,
+    pub drill_error: String,
+    pub drill_can_retry: bool,
 }
 
 pub fn format_html_length(bytes: usize) -> String {
@@ -229,20 +234,58 @@ pub fn project_surface_with_state(
         .collect();
 
     if let Some(active) = port.active_dashboard() {
-        let header = active.spec.as_ref().and_then(|s| s.header.as_ref());
+        let root_header = active.spec.as_ref().and_then(|s| s.header.as_ref());
+        let root_title = root_header
+            .filter(|h| !h.title.is_empty())
+            .map(|h| h.title.as_str())
+            .unwrap_or(&active.summary.title)
+            .to_owned();
+        let drill_stack = port.dashboard_drill_stack();
+        let drill_depth = drill_stack.len();
+        let breadcrumbs = if drill_depth > 0 {
+            let mut crumbs = Vec::with_capacity(drill_depth + 1);
+            crumbs.push(root_title.clone());
+            for frame in drill_stack {
+                crumbs.push(frame.title.clone());
+            }
+            crumbs
+        } else {
+            Vec::new()
+        };
+        let top_frame = drill_stack.last();
+        let drill_loading = top_frame.is_some_and(|f| f.loading);
+        let drill_error = top_frame.map_or("", |f| f.error.as_str()).to_owned();
+        let drill_can_retry = top_frame.is_some_and(|f| !f.action_id.is_empty());
+
+        let header = top_frame
+            .and_then(|f| f.spec.as_ref())
+            .and_then(|s| s.header.as_ref())
+            .or(if top_frame.is_some() { None } else { root_header });
         let active_title = header
             .filter(|h| !h.title.is_empty())
             .map(|h| h.title.as_str())
+            .or_else(|| top_frame.map(|f| f.title.as_str()).filter(|s| !s.is_empty()))
             .unwrap_or(&active.summary.title)
             .to_owned();
         let active_subtitle = header
             .filter(|h| !h.subtitle.is_empty())
             .map(|h| h.subtitle.as_str())
-            .unwrap_or(&active.summary.subtitle)
+            .unwrap_or(if top_frame.is_some() {
+                ""
+            } else {
+                &active.summary.subtitle
+            })
             .to_owned();
 
         let (html_has_content, html_preview, html_length_label, blocks, actions) =
-            if active.summary.kind == DashboardKind::Html {
+            if let Some(frame) = top_frame {
+                if let Some(spec) = &frame.spec {
+                    let (blocks, actions) = project_with_state(spec, state);
+                    (false, String::new(), String::new(), blocks, actions)
+                } else {
+                    (false, String::new(), String::new(), Vec::new(), Vec::new())
+                }
+            } else if active.summary.kind == DashboardKind::Html {
                 if let Some(html) = active.html.as_deref() {
                     (
                         true,
@@ -264,7 +307,11 @@ pub fn project_surface_with_state(
         DashboardSurfaceVm {
             dashboards: list_rows,
             auto_refresh_id: selected_id.clone(),
-            auto_refresh_sec: active.summary.refresh_interval_sec,
+            auto_refresh_sec: if drill_depth > 0 {
+                0
+            } else {
+                active.summary.refresh_interval_sec
+            },
             selected_id,
             loading: port.dashboards_loading(),
             detail_loading: port.dashboard_detail_loading(),
@@ -290,6 +337,11 @@ pub fn project_surface_with_state(
             html_length_label,
             blocks,
             actions,
+            breadcrumbs,
+            drill_depth,
+            drill_loading,
+            drill_error,
+            drill_can_retry,
         }
     } else {
         let fallback = port.dashboards().iter().find(|d| d.id == selected_id);
@@ -320,6 +372,11 @@ pub fn project_surface_with_state(
             actions: Vec::new(),
             auto_refresh_id: String::new(),
             auto_refresh_sec: 0,
+            breadcrumbs: Vec::new(),
+            drill_depth: 0,
+            drill_loading: false,
+            drill_error: String::new(),
+            drill_can_retry: false,
         }
     }
 }
