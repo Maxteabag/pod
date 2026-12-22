@@ -15724,7 +15724,7 @@ fn an_apps_picker_is_told_the_tools_and_the_models_each_can_run() {
     assert_eq!(models[0], "claude-stand-in-1[1m]");
     assert_eq!(of_claude["models"][0]["label"], "Stand-in 1");
     assert!(
-        models.contains(&"sonnet".to_string()) && models.len() == 14,
+        models.contains(&"sonnet".to_string()) && models.len() == 15,
         "{models:?}"
     );
     assert_eq!(of_claude["models"][0]["default"], true);
