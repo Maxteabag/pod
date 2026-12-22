@@ -1,0 +1,35 @@
+#. Organization rooms, empty list
+msgid "No rooms yet."
+msgstr "Aucun salon pour le moment."
+
+#. Organization rooms, two ways to join a first conversation
+msgid "Create a room or ask a teammate to invite you."
+msgstr "Créez un salon ou demandez à un collègue de vous inviter."
+
+#. Organization rooms, empty history while posting is paused
+msgid "No messages yet."
+msgstr "Aucun message pour le moment."
+
+#. Organization rooms, sign in before loading rooms
+msgid "Sign in on the Overview tab first."
+msgstr "Connectez-vous d’abord dans l’onglet Aperçu."
+
+#. Organization rooms, confirmation after pausing a room
+msgid "Emergency stop activated. Posting is paused."
+msgstr "Arrêt d’urgence activé. L’envoi de messages est suspendu."
+
+#. Organization rooms, missing room name when creating a room
+msgid "Enter a room name."
+msgstr "Saisissez un nom de salon."
+
+#. Organization rooms, confirmation after creating a room
+msgid "Room created."
+msgstr "Salon créé."
+
+#. Organization rooms, confirmation after resuming a room
+msgid "Room resumed. You can post again."
+msgstr "Salon réactivé. Vous pouvez à nouveau envoyer des messages."
+
+#. Organization rooms, peer name, protocol version, capabilities and short key identifier
+msgid "Peer card · {0} · Protocol v{1} · Capabilities: {2} · Key: {3}"
+msgstr "Fiche du pair · {0} · Protocole v{1} · Fonctionnalités : {2} · Clé : {3}"

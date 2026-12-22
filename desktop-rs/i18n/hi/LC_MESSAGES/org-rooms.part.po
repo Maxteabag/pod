@@ -1,0 +1,35 @@
+#. Organization rooms, empty list
+msgid "No rooms yet."
+msgstr "अभी कोई कमरा नहीं है।"
+
+#. Organization rooms, two ways to join a first conversation
+msgid "Create a room or ask a teammate to invite you."
+msgstr "एक कमरा बनाएँ या टीम के किसी सदस्य से आपको आमंत्रित करने को कहें।"
+
+#. Organization rooms, empty history while posting is paused
+msgid "No messages yet."
+msgstr "अभी कोई संदेश नहीं है।"
+
+#. Organization rooms, sign in before loading rooms
+msgid "Sign in on the Overview tab first."
+msgstr "पहले अवलोकन टैब में साइन इन करें।"
+
+#. Organization rooms, confirmation after pausing a room
+msgid "Emergency stop activated. Posting is paused."
+msgstr "आपातकालीन रोक लागू है। संदेश भेजना फ़िलहाल बंद है।"
+
+#. Organization rooms, missing room name when creating a room
+msgid "Enter a room name."
+msgstr "कमरे का नाम दर्ज करें।"
+
+#. Organization rooms, confirmation after creating a room
+msgid "Room created."
+msgstr "कमरा बन गया है।"
+
+#. Organization rooms, confirmation after resuming a room
+msgid "Room resumed. You can post again."
+msgstr "कमरा फिर से चालू है। आप अब संदेश भेज सकते हैं।"
+
+#. Organization rooms, peer name, protocol version, capabilities and short key identifier
+msgid "Peer card · {0} · Protocol v{1} · Capabilities: {2} · Key: {3}"
+msgstr "पीयर कार्ड · {0} · प्रोटोकॉल v{1} · क्षमताएँ: {2} · कुंजी: {3}"
