@@ -18,9 +18,42 @@ use clarp_kernel::takeover::{self, Input};
 use clarp_kernel::told;
 use serde_json::Value;
 
-use crate::{Backend, Interpreter, Launch, SESSION_ENV, TurnSpec};
+use crate::{Apart, Backend, Interpreter, Launch, Reading, SESSION_ENV, TurnSpec};
 
 pub use interpreter::ClaudeInterpreter;
+
+/// Minimal system prompt for read-only structured calls (`Claude::reads`), replacing the
+/// heavyweight coding-agent prompt so TTFT stays low without changing the configured model.
+const READ_SYSTEM_PROMPT: &str = "You are a fast read-only assistant. Follow the user instructions and return only the requested JSON object.";
+
+/// Environment variables retained for isolated read-only Claude calls.
+const KEPT_APART: [&str; 25] = [
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "LANG",
+    "LC_ALL",
+    "CLAUDE_CONFIG_DIR",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "XDG_RUNTIME_DIR",
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_BASE_URL",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "HTTPS_PROXY",
+    "HTTP_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "https_proxy",
+    "http_proxy",
+    "all_proxy",
+    "no_proxy",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+];
 
 /// What a turn that ran into the provider's limit failed with, where the tool's own words do
 /// not say so: before them.
@@ -296,6 +329,50 @@ impl Backend for Claude {
             args,
             env: Vec::new(),
             stdin: question.prompt.clone().into_bytes(),
+        })
+    }
+
+    /// Lightweight isolated `claude -p` for read-only JSON decisions: disables all built-in
+    /// tools, MCP servers, slash commands/skills, and setting/CLAUDE.md sources while keeping
+    /// the agent's configured frontier model.
+    fn reads(&self, reading: &Reading) -> Option<Apart> {
+        let mut args: Vec<String> = [
+            "-p",
+            "--no-session-persistence",
+            "--strict-mcp-config",
+            "--tools",
+            "",
+            "--disable-slash-commands",
+            "--setting-sources",
+            "",
+            "--system-prompt",
+            READ_SYSTEM_PROMPT,
+        ]
+        .iter()
+        .map(|arg| (*arg).to_string())
+        .collect();
+        for (flag, value) in [("--model", &reading.model), ("--effort", &reading.effort)] {
+            if let Some(value) = value.as_ref().filter(|value| !value.trim().is_empty()) {
+                args.push(flag.to_string());
+                args.push(value.clone());
+            }
+        }
+        let prompt = format!(
+            "{}\n{}\nReturn only the assistant answer as one JSON object matching this \
+             exact schema: {}",
+            reading.instructions, reading.asked, reading.schema
+        );
+        Some(Apart {
+            launch: Launch {
+                prompt_as_file: false,
+                before_stop: None,
+                program: self.program.clone(),
+                args,
+                env: Vec::new(),
+                stdin: prompt.into_bytes(),
+            },
+            files: Vec::new(),
+            keeps: KEPT_APART.to_vec(),
         })
     }
 }

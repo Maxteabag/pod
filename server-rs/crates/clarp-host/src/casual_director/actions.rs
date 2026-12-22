@@ -1,9 +1,10 @@
 //! Typed fluid actions for Shift-Left Track C (`ConversationDirector`) and the deterministic
 //! Physics P2 process-exit barrier (`cancel_and_wait`).
 
+use std::collections::{BTreeSet, HashMap};
 use std::time::{Duration, Instant};
 
-use rustix::process::{Pid, Signal, kill_process, test_kill_process};
+use rustix::process::{Pid, Signal, getpgid, kill_process, kill_process_group, test_kill_process};
 use serde::{Deserialize, Serialize};
 
 /// The four fluid actions the `ConversationDirector` can emit.
@@ -137,27 +138,31 @@ impl CancelOutcome {
     }
 }
 
-/// Physics P2 exit barrier: send `SIGTERM`, wait up to `grace`, escalate to `SIGKILL` if still
-/// alive, and return `CancelOutcome::Exited` ONLY after the OS confirms the PID has exited.
+/// Physics P2 exit barrier: send `SIGTERM` to the entire child process group and descendant tree,
+/// wait up to `grace`, escalate to `SIGKILL` on the process group and all surviving descendants
+/// if any remain alive, and return `CancelOutcome::Exited` ONLY after the OS confirms the root
+/// PID and every descendant / process-group member has exited.
 pub fn cancel_and_wait(pid: u32, grace: Duration, kill_timeout: Duration) -> CancelOutcome {
     let Some(target) = i32::try_from(pid).ok().and_then(Pid::from_raw) else {
         return CancelOutcome::AlreadyGone;
     };
-    if !process_alive(target, pid) {
+    let mut tracked = collect_tree_pids(pid);
+    let pgid = target_process_group(target);
+    if !any_alive(&tracked, pgid) {
         return CancelOutcome::AlreadyGone;
     }
     let started = Instant::now();
-    if kill_process(target, Signal::TERM).is_err() && !process_alive(target, pid) {
-        return CancelOutcome::AlreadyGone;
-    }
-    if wait_until_gone(target, pid, grace) {
+    signal_tree(&tracked, pgid, Signal::TERM);
+    if wait_tree_until_gone(pid, &mut tracked, pgid, grace) {
         return CancelOutcome::Exited {
             signal: CancelSignal::SigTerm,
             elapsed_ms: started.elapsed().as_millis() as u64,
         };
     }
-    let _ = kill_process(target, Signal::KILL);
-    if wait_until_gone(target, pid, kill_timeout) {
+    // Re-scan before SIGKILL to catch any late-spawned children before hard termination.
+    tracked.extend(collect_tree_pids(pid));
+    signal_tree(&tracked, pgid, Signal::KILL);
+    if wait_tree_until_gone(pid, &mut tracked, pgid, kill_timeout) {
         return CancelOutcome::Exited {
             signal: CancelSignal::SigKill,
             elapsed_ms: started.elapsed().as_millis() as u64,
@@ -184,10 +189,34 @@ pub fn hard_cancel_ack(outcome: CancelOutcome, requested_ack: Option<&str>) -> O
     }
 }
 
-fn wait_until_gone(target: Pid, raw_pid: u32, limit: Duration) -> bool {
+fn target_process_group(target: Pid) -> Option<Pid> {
+    let own_pgid = getpgid(None).ok()?;
+    let target_pgid = getpgid(Some(target)).ok()?;
+    // Only signal the process group when the target is in a distinct group from this Host process.
+    (target_pgid != own_pgid).then_some(target_pgid)
+}
+
+fn signal_tree(pids: &BTreeSet<u32>, pgid: Option<Pid>, signal: Signal) {
+    if let Some(group) = pgid {
+        let _ = kill_process_group(group, signal);
+    }
+    for &raw in pids {
+        if let Some(target) = i32::try_from(raw).ok().and_then(Pid::from_raw) {
+            let _ = kill_process(target, signal);
+        }
+    }
+}
+
+fn wait_tree_until_gone(
+    root_pid: u32,
+    tracked: &mut BTreeSet<u32>,
+    pgid: Option<Pid>,
+    limit: Duration,
+) -> bool {
     let deadline = Instant::now() + limit;
     loop {
-        if !process_alive(target, raw_pid) {
+        tracked.extend(collect_tree_pids(root_pid));
+        if !any_alive(tracked, pgid) {
             return true;
         }
         if Instant::now() >= deadline {
@@ -195,6 +224,25 @@ fn wait_until_gone(target: Pid, raw_pid: u32, limit: Duration) -> bool {
         }
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+fn any_alive(pids: &BTreeSet<u32>, pgid: Option<Pid>) -> bool {
+    for &raw in pids {
+        if let Some(target) = i32::try_from(raw).ok().and_then(Pid::from_raw)
+            && process_alive(target, raw)
+        {
+            return true;
+        }
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(group) = pgid
+        && linux_group_has_live_members(group.as_raw_nonzero().get())
+    {
+        return true;
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = pgid;
+    false
 }
 
 fn process_alive(target: Pid, raw_pid: u32) -> bool {
@@ -210,14 +258,84 @@ fn process_alive(target: Pid, raw_pid: u32) -> bool {
     true
 }
 
+fn collect_tree_pids(root_pid: u32) -> BTreeSet<u32> {
+    let mut pids = BTreeSet::new();
+    pids.insert(root_pid);
+    #[cfg(target_os = "linux")]
+    {
+        let mut children_by_parent: HashMap<u32, Vec<u32>> = HashMap::new();
+        if let Ok(entries) = std::fs::read_dir("/proc") {
+            for entry in entries.flatten() {
+                let Some(raw) = entry
+                    .file_name()
+                    .to_str()
+                    .and_then(|name| name.parse::<u32>().ok())
+                else {
+                    continue;
+                };
+                if let Some((state, ppid, _)) = linux_proc_stat(raw)
+                    && state != "Z"
+                    && state != "X"
+                {
+                    children_by_parent.entry(ppid).or_default().push(raw);
+                }
+            }
+        }
+        let mut stack = vec![root_pid];
+        while let Some(parent) = stack.pop() {
+            if let Some(kids) = children_by_parent.get(&parent) {
+                for &kid in kids {
+                    if pids.insert(kid) {
+                        stack.push(kid);
+                    }
+                }
+            }
+        }
+    }
+    pids
+}
+
+#[cfg(target_os = "linux")]
+fn linux_group_has_live_members(pgid: i32) -> bool {
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let Some(raw) = entry
+            .file_name()
+            .to_str()
+            .and_then(|name| name.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        if let Some((state, _, pgrp)) = linux_proc_stat(raw)
+            && pgrp == pgid
+            && state != "Z"
+            && state != "X"
+        {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(target_os = "linux")]
+fn linux_proc_stat(pid: u32) -> Option<(String, u32, i32)> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let (_, rest) = stat.rsplit_once(')')?;
+    let mut fields = rest.split_whitespace();
+    let state = fields.next()?.to_owned();
+    let ppid = fields.next()?.parse::<u32>().ok()?;
+    let pgrp = fields.next()?.parse::<i32>().ok()?;
+    Some((state, ppid, pgrp))
+}
+
 #[cfg(target_os = "linux")]
 fn is_linux_zombie(pid: u32) -> bool {
-    let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
-        return true;
-    };
-    stat.rsplit_once(')')
-        .and_then(|(_, rest)| rest.split_whitespace().next())
-        .is_some_and(|state| state == "Z" || state == "X")
+    match linux_proc_stat(pid) {
+        Some((state, _, _)) => state == "Z" || state == "X",
+        None => true,
+    }
 }
 
 #[cfg(test)]
@@ -372,6 +490,47 @@ mod tests {
         assert_eq!(
             hard_cancel_ack(exited, Some("Stopped the tax refactor.")),
             Some("Stopped the tax refactor.".to_owned())
+        );
+    }
+
+    #[test]
+    fn cancel_and_wait_terminates_entire_process_group_and_descendants_before_returning() {
+        use std::os::unix::process::CommandExt as _;
+        let pid_file = std::env::temp_dir().join(format!(
+            "clarp-cancel-tree-{}-{}.pid",
+            std::process::id(),
+            Instant::now().elapsed().as_nanos()
+        ));
+        let script = format!("sleep 30 & echo $! > {}; wait", pid_file.to_string_lossy());
+        let mut parent = Command::new("sh")
+            .args(["-c", &script])
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let parent_pid = parent.id();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let child_pid = loop {
+            if let Ok(raw) = std::fs::read_to_string(&pid_file)
+                && let Ok(parsed) = raw.trim().parse::<u32>()
+            {
+                break parsed;
+            }
+            assert!(Instant::now() < deadline, "child pid file never appeared");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        let _ = std::fs::remove_file(&pid_file);
+
+        let outcome = cancel_and_wait(
+            parent_pid,
+            Duration::from_millis(500),
+            Duration::from_secs(2),
+        );
+        let _ = parent.wait();
+        assert!(outcome.is_exited());
+        let child_target = Pid::from_raw(i32::try_from(child_pid).unwrap()).unwrap();
+        assert!(
+            !process_alive(child_target, child_pid),
+            "descendant child PID {child_pid} must be dead before cancel_and_wait returns"
         );
     }
 }

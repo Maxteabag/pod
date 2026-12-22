@@ -263,6 +263,7 @@ fn status(live: Option<Activity>, last: Option<Outcome>) -> Status {
             waits_for_the_network: false,
             network_retry_at_ms: None,
         }),
+        lingering_turn: None,
         last: last.map(|outcome| Settled {
             id: TurnId(1),
             message_seq: 1,

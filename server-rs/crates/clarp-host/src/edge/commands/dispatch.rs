@@ -559,6 +559,12 @@ pub(in crate::edge) async fn send_as_with(
             return Err(why.into());
         }
     };
+    if let Some(turn) = sent.turn
+        && crate::casual_director::is_casual(app, &member)
+    {
+        app.casual_director
+            .watch_turn(app.clone(), Arc::clone(&member), turn.0);
+    }
     if let (Some((ring, id, epoch)), Some(turn)) = (binding, sent.turn) {
         app.calls
             .bind_clip(

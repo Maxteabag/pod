@@ -270,6 +270,7 @@ pub(crate) fn never_ran() -> Status {
     Status {
         moved: None,
         live: None,
+        lingering_turn: None,
         last: None,
         interrupted_since_ms: None,
         waiting: Vec::new(),

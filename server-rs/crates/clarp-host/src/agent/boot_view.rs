@@ -112,6 +112,7 @@ impl IdleStatusCache {
         Status {
             moved: self.moved,
             live: None,
+            lingering_turn: None,
             last: self.last,
             interrupted_since_ms: self.interrupted_since_ms,
             waiting: self.waiting,
