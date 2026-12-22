@@ -7,6 +7,16 @@ import { Badge, Chip } from "../kit/chips.slint";
 import { Field, Editor } from "../fields.slint";
 import { OrgBridge, OrgCard, FormLabel } from "models.slint";
 
+component RoomListStatus inherits Badge {
+    in property <string> room-id;
+    accessible-role: text;
+    accessible-id: "room-paused:" + root.room-id;
+    accessible-label: root.label;
+    // i18n: Organization rooms, identifies a room where posting has stopped
+    label: @tr("Paused");
+    tone: "danger";
+}
+
 export component OrgRoomsTab inherits HorizontalLayout {
     property <bool> short-panel: root.height < Grid.u170;
     property <bool> narrow: root.width < 48 * ChromeText.label;
@@ -79,13 +89,19 @@ export component OrgRoomsTab inherits HorizontalLayout {
                         VerticalLayout {
                             padding: root.short-panel ? Space.tight : Space.normal;
                             spacing: Space.tight;
-                            Text {
-                                text: "# " + (r.name != "" ? r.name : r.room-id);
-                                color: Palette.text;
-                                font-size: ChromeText.label;
-                                font-weight: 600;
-                                min-width: 0px;
-                                wrap: word-wrap;
+                            HorizontalLayout {
+                                cross-axis-alignment: center;
+                                spacing: Space.small;
+                                Text {
+                                    text: "# " + (r.name != "" ? r.name : r.room-id);
+                                    color: Palette.text;
+                                    font-size: ChromeText.label;
+                                    font-weight: 600;
+                                    min-width: 0px;
+                                    horizontal-stretch: 1;
+                                    wrap: word-wrap;
+                                }
+                                if root.short-panel && r.stopped: RoomListStatus { room-id: r.room-id; }
                             }
                             if r.group-slug != "": Text {
                                 text: r.group-slug;
@@ -94,10 +110,9 @@ export component OrgRoomsTab inherits HorizontalLayout {
                                 min-width: 0px;
                                 wrap: word-wrap;
                             }
-                            if r.stopped: HorizontalLayout {
+                            if !root.short-panel && r.stopped: HorizontalLayout {
                                 alignment: start;
-                                // i18n: Organization rooms, status of a room where posting has stopped
-                                Badge { label: @tr("Paused"); tone: "danger"; }
+                                RoomListStatus { room-id: r.room-id; }
                             }
                         }
                     }
@@ -240,6 +255,11 @@ export component OrgRoomsTab inherits HorizontalLayout {
                         spacing: Space.tight;
                         HorizontalLayout {
                             spacing: Space.normal;
+                            if msg.trust-tier == "external_peer": Badge {
+                                // i18n: Organization rooms, badge identifying a participant from outside the organization
+                                label: @tr("External");
+                                tone: "warn";
+                            }
                             Text {
                                 text: msg.from-display-name == "" ? msg.from-agent
                                     : msg.from-display-name + (msg.from-agent != "" ? " · " + msg.from-agent : "");
@@ -250,11 +270,6 @@ export component OrgRoomsTab inherits HorizontalLayout {
                                 font-size: ChromeText.hint;
                                 font-weight: 600;
                                 vertical-alignment: center;
-                            }
-                            if msg.trust-tier == "external_peer": Badge {
-                                // i18n: Organization rooms, badge identifying a participant from outside the organization
-                                label: @tr("External");
-                                tone: "warn";
                             }
                         }
                         if msg.time-label != "": Text {
