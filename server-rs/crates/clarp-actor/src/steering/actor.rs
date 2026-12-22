@@ -3,9 +3,7 @@ use clarp_kernel::conversation::Message;
 use clarp_kernel::takeover;
 use clarp_kernel::turn::{Origin, TurnId};
 
-use super::super::{
-    Action, Actor, ActorError, Outputs, Steering, message_at,
-};
+use super::super::{Action, Actor, ActorError, Outputs, Steering, message_at};
 use super::*;
 
 impl Actor {

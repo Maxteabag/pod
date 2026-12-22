@@ -636,7 +636,6 @@ pub fn routes() -> Router<App> {
 mod due_work_tests {
     use super::*;
 
-
     #[tokio::test]
     async fn the_cached_book_matches_what_the_store_accepted() {
         let place = crate::unkept::at_the_port::place("heartbeat-kept");

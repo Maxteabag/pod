@@ -237,7 +237,11 @@ mod tests {
     #[test]
     fn discovery_formatter_highlights_ready_local_and_cloud_providers() {
         let report = rank_discovered_providers(&[
-            ProbeSignal::present("deepgram", SignalKind::CloudApiKeyPresent, "env:DEEPGRAM_API_KEY"),
+            ProbeSignal::present(
+                "deepgram",
+                SignalKind::CloudApiKeyPresent,
+                "env:DEEPGRAM_API_KEY",
+            ),
             ProbeSignal::present(
                 "faster-whisper",
                 SignalKind::ManagedLocalModel,

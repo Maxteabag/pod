@@ -2,8 +2,7 @@ use super::*;
 
 #[test]
 fn a_file_that_is_there_and_cannot_be_used_is_told_apart_from_none() {
-    let dir =
-        std::env::temp_dir().join(format!("clarp-owner-unreadable-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("clarp-owner-unreadable-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let named = |name: &str| OwnerFile::new(Some(dir.join(name)));
     assert_eq!(OwnerFile::new(None).unreadable(), None, "none named");
@@ -251,9 +250,10 @@ fn the_sessions_that_answer_in_the_owners_place_are_read_as_the_python_host_read
 
 #[test]
 fn gemini_key_reads_toml_sections_and_gemini_api_yaml_fallback() {
-    let with_gemini: Table = "[gemini]\napi_key = \"gem-main\"\n[gemini_tts]\napi_key = \"gem-tts\"\n"
-        .parse()
-        .unwrap();
+    let with_gemini: Table =
+        "[gemini]\napi_key = \"gem-main\"\n[gemini_tts]\napi_key = \"gem-tts\"\n"
+            .parse()
+            .unwrap();
     assert_eq!(
         OwnerFile::key_from(Some(&with_gemini), "gemini").as_deref(),
         Some("gem-main")

@@ -19,11 +19,7 @@ use crate::roster::{Fields, Refusal};
 pub(crate) trait TransitPort: Clone + Send + Sync + 'static {
     fn start_transit(&self, asked: Fields) -> BoxFuture<'_, Result<String, Refusal>>;
 
-    fn read_transit(
-        &self,
-        transit_id: String,
-        session: String,
-    ) -> BoxFuture<'_, Option<Value>>;
+    fn read_transit(&self, transit_id: String, session: String) -> BoxFuture<'_, Option<Value>>;
 }
 
 impl TransitPort for App {
@@ -31,11 +27,7 @@ impl TransitPort for App {
         Box::pin(async move { super::start(self, &asked).await })
     }
 
-    fn read_transit(
-        &self,
-        transit_id: String,
-        session: String,
-    ) -> BoxFuture<'_, Option<Value>> {
+    fn read_transit(&self, transit_id: String, session: String) -> BoxFuture<'_, Option<Value>> {
         Box::pin(async move { super::book().state_for_query(&transit_id, &session) })
     }
 }
@@ -56,7 +48,10 @@ async fn read_for<P: TransitPort>(
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
     let asked = |key: &str| query.get(key).map_or("", |said| said.trim()).to_string();
-    match port.read_transit(asked("transit_id"), asked("session")).await {
+    match port
+        .read_transit(asked("transit_id"), asked("session"))
+        .await
+    {
         Some(state) => Json(state).into_response(),
         None => (
             StatusCode::NOT_FOUND,

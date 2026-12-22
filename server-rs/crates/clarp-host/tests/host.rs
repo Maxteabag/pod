@@ -47,6 +47,8 @@ mod artifact_libraries;
 mod attention_arbiter;
 #[path = "host/audio_artifacts.rs"]
 mod audio_artifacts;
+#[path = "host/auto_model_discovery.rs"]
+mod auto_model_discovery;
 #[path = "host/backend_auth.rs"]
 mod backend_auth;
 #[path = "host/body_text.rs"]
@@ -169,10 +171,10 @@ mod launch_directories;
 mod launch_refused;
 #[path = "host/list_etags.rs"]
 mod list_etags;
-#[path = "host/lockdown.rs"]
-mod lockdown;
 #[path = "host/live_model.rs"]
 mod live_model;
+#[path = "host/lockdown.rs"]
+mod lockdown;
 #[path = "host/managed_skills.rs"]
 mod managed_skills;
 #[path = "host/mcp_selection.rs"]
@@ -273,16 +275,14 @@ mod render_spec_export;
 mod report_recovery;
 #[path = "host/roster_fields.rs"]
 mod roster_fields;
-#[path = "host/shift_left_delegator.rs"]
-mod shift_left_delegator;
 #[path = "host/send_while_busy.rs"]
 mod send_while_busy;
 #[path = "host/server_update.rs"]
 mod server_update;
-#[path = "host/auto_model_discovery.rs"]
-mod auto_model_discovery;
 #[path = "host/session_history.rs"]
 mod session_history;
+#[path = "host/shift_left_delegator.rs"]
+mod shift_left_delegator;
 #[path = "host/source_trace.rs"]
 mod source_trace;
 #[path = "host/speech_unset.rs"]

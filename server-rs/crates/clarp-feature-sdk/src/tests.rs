@@ -325,9 +325,11 @@ fn catalog_audit_catches_missing_duplicate_baseline_and_overlapping_claims() {
     ];
 
     let errors = FeatureBoundaryAudit::audit_catalog(&bad).unwrap_err();
-    assert!(errors.contains(&CatalogViolation::BaselineModuleInOptionalCatalog(
-        Module::Core
-    )));
+    assert!(
+        errors.contains(&CatalogViolation::BaselineModuleInOptionalCatalog(
+            Module::Core
+        ))
+    );
     assert!(errors.contains(&CatalogViolation::DuplicateModule(Module::Stories)));
     assert!(errors.contains(&CatalogViolation::MissingOptionalModule(Module::Oracle)));
     assert!(errors.iter().any(|e| matches!(
@@ -341,14 +343,16 @@ fn catalog_audit_catches_missing_duplicate_baseline_and_overlapping_claims() {
         e,
         CatalogViolation::DuplicateAdminCommand { command: "cmd", .. }
     )));
-    assert!(errors.iter().any(|e| matches!(
-        e,
-        CatalogViolation::DuplicateAgentTool { tool: "tool", .. }
-    )));
-    assert!(errors.iter().any(|e| matches!(
-        e,
-        CatalogViolation::EventOverlap { .. }
-    )));
+    assert!(
+        errors
+            .iter()
+            .any(|e| matches!(e, CatalogViolation::DuplicateAgentTool { tool: "tool", .. }))
+    );
+    assert!(
+        errors
+            .iter()
+            .any(|e| matches!(e, CatalogViolation::EventOverlap { .. }))
+    );
 }
 
 #[test]

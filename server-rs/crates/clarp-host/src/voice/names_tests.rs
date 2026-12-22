@@ -129,8 +129,7 @@ fn voice_names_refresh_uses_its_private_file_and_bounded_provider_calls() {
     fs::write(&path, initial).unwrap();
     desk.read().unwrap();
     assert!(desk.start_due(&Sources::default()));
-    let stale =
-        SystemTime::now() - voice_names::REFRESH_EVERY - std::time::Duration::from_secs(5);
+    let stale = SystemTime::now() - voice_names::REFRESH_EVERY - std::time::Duration::from_secs(5);
     File::open(&path).unwrap().set_modified(stale).unwrap();
     desk.read().unwrap();
     assert!(desk.start_due(&Sources::default()));

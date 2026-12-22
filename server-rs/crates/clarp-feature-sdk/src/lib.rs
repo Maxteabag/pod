@@ -18,8 +18,8 @@
 
 pub mod audit;
 pub mod descriptor;
-pub mod nutrition;
 pub mod events;
+pub mod nutrition;
 
 pub use audit::{CatalogViolation, FeatureBoundaryAudit, SourceLineAuditReport};
 pub use descriptor::{FeatureDescriptor, FeatureManifestEntry, RegistrySpec};

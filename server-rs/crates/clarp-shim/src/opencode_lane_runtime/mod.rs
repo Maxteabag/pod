@@ -11,8 +11,8 @@
 //! unread when the turn ends, by its idle or a Stop, are taken out of the session again: the
 //! Host runs them as a turn of their own.
 
-mod serve;
 mod events;
+mod serve;
 mod steer;
 #[cfg(test)]
 mod tests;
@@ -584,5 +584,4 @@ impl Lane {
             .map(|_| ())
             .map_err(|error| io::Error::other(error.to_string()))
     }
-
 }

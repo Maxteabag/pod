@@ -196,9 +196,7 @@ pub fn strip_tool_prefix(stderr: &str) -> &str {
 fn parse_i64(given: &str) -> Result<i64, ParseError> {
     given.trim().parse().map_err(|_| ParseError {
         exit: 1,
-        message: format_refusal(format!(
-            "invalid literal for int() with base 10: '{given}'"
-        )),
+        message: format_refusal(format!("invalid literal for int() with base 10: '{given}'")),
     })
 }
 
@@ -275,10 +273,7 @@ pub fn parse_argv(argv: &[String]) -> Result<Ask, ParseError> {
         ("read", [plan_id, name, revision @ ..]) if revision.len() <= 1 => Ask::Read {
             plan_id: text(plan_id),
             name: text(name),
-            revision: revision
-                .first()
-                .map(|given| parse_i64(given))
-                .transpose()?,
+            revision: revision.first().map(|given| parse_i64(given)).transpose()?,
         },
         ("get", [plan_id]) => Ask::Get {
             plan_id: text(plan_id),

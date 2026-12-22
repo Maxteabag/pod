@@ -43,9 +43,7 @@ impl DeliverySnapshot {
             .unwrap_or(false);
         let mut by_seq = BTreeMap::new();
         let mut by_trace = HashMap::new();
-        if complete
-            && let Some(updates) = top.get("delivery_updates").and_then(Value::as_array)
-        {
+        if complete && let Some(updates) = top.get("delivery_updates").and_then(Value::as_array) {
             for item in updates {
                 let Some(delivery) = item.get("delivery").and_then(Value::as_object) else {
                     continue;
@@ -318,7 +316,13 @@ impl AgentHandle {
             if log.last_seq().ok()? != snapshot.last_seq {
                 return None;
             }
-            read(&*log, &snapshot.meta, snapshot.head_revision, effective_which).ok()
+            read(
+                &*log,
+                &snapshot.meta,
+                snapshot.head_revision,
+                effective_which,
+            )
+            .ok()
         })
         .await
         .flatten()?;
@@ -722,9 +726,10 @@ impl AgentHandle {
                 let feed = SnapshotFeed {
                     snapshot: &snapshot.delivery,
                 };
-                let top = clarp_kernel::delivery::answer(&feed, &scope, &mut turns, &query, |trace| {
-                    snapshot.delivery.by_trace.get(trace).cloned()
-                });
+                let top =
+                    clarp_kernel::delivery::answer(&feed, &scope, &mut turns, &query, |trace| {
+                        snapshot.delivery.by_trace.get(trace).cloned()
+                    });
                 return Ok((turns, top));
             }
         }
@@ -742,5 +747,4 @@ impl AgentHandle {
     pub async fn revision_at(&self, ts_ms: i64) -> Result<u64, Unavailable> {
         self.ask(|answer| Ask::RevisionAt { ts_ms, answer }).await
     }
-
 }

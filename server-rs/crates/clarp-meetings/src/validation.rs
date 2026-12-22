@@ -81,16 +81,14 @@ pub fn validate_participant_list(raw: &[String]) -> Result<Vec<String>, MeetingV
 }
 
 /// Validates a JSON create-meeting request object.
-pub fn validate_create_meeting(body: &Value) -> Result<CreateMeetingRequest, MeetingValidationError> {
+pub fn validate_create_meeting(
+    body: &Value,
+) -> Result<CreateMeetingRequest, MeetingValidationError> {
     if !body.is_object() {
-        return Err(MeetingValidationError::bad_request(
-            "json object required",
-        ));
+        return Err(MeetingValidationError::bad_request("json object required"));
     }
     let Some(raw_list) = body.get("agents").and_then(Value::as_array) else {
-        return Err(MeetingValidationError::bad_request(
-            "agents must be a list",
-        ));
+        return Err(MeetingValidationError::bad_request("agents must be a list"));
     };
     let raw_names: Vec<String> = raw_list
         .iter()
@@ -125,9 +123,7 @@ pub fn validate_meeting_action(
     let action = FloorAction::parse(action_name)
         .ok_or_else(|| MeetingValidationError::bad_request("unknown meeting action"))?;
     if !body.is_object() {
-        return Err(MeetingValidationError::bad_request(
-            "json object required",
-        ));
+        return Err(MeetingValidationError::bad_request("json object required"));
     }
     let target_agent = body
         .get("agent")

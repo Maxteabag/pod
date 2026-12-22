@@ -66,7 +66,6 @@ pub use computer_jobs::{ComputerJob, ComputerJobRefusal, JobOwner};
 pub use directory::{Directory, doing};
 pub use handle::FleetHandle;
 use records::Amended;
-pub(crate) use storage::KEPT;
 pub(crate) use records::{
     AboveWork, Adopted, Peer, PersonaRemoval, VoiceMigration, admitted, backend_of, check_binding,
     non_empty,
@@ -75,6 +74,7 @@ pub use records::{
     AgentBinding, AgentRecord, Amend, ArchivedBy, ContactAsked, JanitorSeed, Left, Member,
     NotAmended, NotMade, PersonaSaid, PushRegistration, Pushed, Told, picture_name, shelf,
 };
+pub(crate) use storage::KEPT;
 
 const LAUNCH_USAGE: &str = "launch-path-usage";
 
@@ -272,7 +272,13 @@ impl Fleet {
                     catalogue,
                     answer,
                 } => {
-                    let _ = answer.send(Ok(self.create(request, forked, contact, &catalogue, branch.as_deref())));
+                    let _ = answer.send(Ok(self.create(
+                        request,
+                        forked,
+                        contact,
+                        &catalogue,
+                        branch.as_deref(),
+                    )));
                 }
                 Ask::StartAgain {
                     replaces,
@@ -303,7 +309,11 @@ impl Fleet {
                 Ask::PrepareHandoff { pair, answer } => {
                     let _ = answer.send(self.prepare_handoff(pair));
                 }
-                Ask::FinishHandoff { ticket, accepted, answer } => {
+                Ask::FinishHandoff {
+                    ticket,
+                    accepted,
+                    answer,
+                } => {
                     let _ = answer.send(self.finish_handoff(ticket, accepted));
                 }
                 Ask::Amend {
@@ -364,13 +374,21 @@ impl Fleet {
                 Ask::DecisionAgents { lookup, answer } => {
                     let _ = answer.send(Ok(decisions.agents(&lookup)));
                 }
-                Ask::DeferDelivery { reminders, order, answer } => {
+                Ask::DeferDelivery {
+                    reminders,
+                    order,
+                    answer,
+                } => {
                     let _ = answer.send(self.defer_deliveries(reminders, order));
                 }
                 Ask::TakeReminder { key, answer } => {
                     let _ = answer.send(self.take_reminder(&key));
                 }
-                Ask::ChatRead { session, expected, answer } => {
+                Ask::ChatRead {
+                    session,
+                    expected,
+                    answer,
+                } => {
                     let _ = answer.send(self.chat_read(&session, expected.as_ref()));
                 }
                 Ask::ChatNotice { event, push } => self.chat_notice(event, push),
@@ -388,7 +406,12 @@ impl Fleet {
                     ttl_seconds,
                     answer,
                 } => {
-                    let _ = answer.send(Ok(self.issue(&device_name, scope, ttl_seconds, agent_issued)));
+                    let _ = answer.send(Ok(self.issue(
+                        &device_name,
+                        scope,
+                        ttl_seconds,
+                        agent_issued,
+                    )));
                 }
                 Ask::Exchange {
                     code,
@@ -489,7 +512,11 @@ impl Fleet {
                 } => {
                     let _ = answer.send(self.push_disable(&token, &owner, only_owner.as_deref()));
                 }
-                Ask::Pushed { token, generation, outcome } => {
+                Ask::Pushed {
+                    token,
+                    generation,
+                    outcome,
+                } => {
                     if self.push.current(&token, generation) {
                         self.pushed(&token, outcome);
                     }

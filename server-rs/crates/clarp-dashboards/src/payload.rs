@@ -153,10 +153,7 @@ pub fn action(req: &ActionRequest, ran: Ran) -> Value {
                 .trim()
                 .to_owned(),
         );
-        refresh = obj
-            .get("refresh")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
+        refresh = obj.get("refresh").and_then(Value::as_bool).unwrap_or(false);
     }
 
     let message = if let Some(msg) = custom_message {

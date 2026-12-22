@@ -5,9 +5,7 @@ use std::path::Path;
 use clarp_kernel::quota;
 use serde_json::{Value, json};
 
-use super::rollout::{
-    claude_marker, completed_at, keyed, name_of, named, newest_record, taken,
-};
+use super::rollout::{claude_marker, completed_at, keyed, name_of, named, newest_record, taken};
 use super::rows::judge;
 use super::*;
 
@@ -30,8 +28,7 @@ fn a_waiting_turn_and_a_hard_limit_are_told_by_the_pool_while_its_judgement_hold
         let mut all = desk.pooled.lock().unwrap();
         all.insert(CODEX.to_string(), pooled);
     };
-    let hard =
-        json!({ "type": "provider-limit", "kind": "hard_limit", "provider_id": "codex" });
+    let hard = json!({ "type": "provider-limit", "kind": "hard_limit", "provider_id": "codex" });
     // Not judged yet: the tool's word, and the limit told as not known.
     assert_eq!(desk.shown_reset(CODEX, Some(9_000), 0), Some(9_000));
     let told = desk.pooled(CODEX, hard.clone(), 0).unwrap();

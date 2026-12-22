@@ -157,7 +157,9 @@ pub(super) fn live_model_of(file: Option<&toml_edit::DocumentMut>) -> &'static s
 /// and that name keeps what it had; a key that differs from a built-in name only in its case is
 /// taken as written and said; a value that is no table is ignored and said. Each line carries the
 /// table's name, once, when the configuration is read.
-pub(super) fn live_model_min_client_of(file: Option<&toml_edit::DocumentMut>) -> Vec<(String, i64)> {
+pub(super) fn live_model_min_client_of(
+    file: Option<&toml_edit::DocumentMut>,
+) -> Vec<(String, i64)> {
     let built_in = clarp_kernel::live_call::AGENT_LIVE_MODEL_MIN_CLIENT;
     let mut minimums: Vec<(String, i64)> = built_in
         .iter()
@@ -265,4 +267,3 @@ pub fn stand_in(variable: &str, given: &str, rule: Local) -> Result<String, Stri
         format!("{variable}: {what}")
     })
 }
-

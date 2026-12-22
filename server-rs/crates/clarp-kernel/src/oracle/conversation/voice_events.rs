@@ -50,9 +50,7 @@ impl Conversation {
                 self.drain_audio(wire);
             }
             "oracle_v2.interrupt_ack" if self.item_bound_realtime() => wire.phone(event.clone()),
-            "oracle_v2.realtime_audio_complete"
-                if self.item_bound_realtime() =>
-            {
+            "oracle_v2.realtime_audio_complete" if self.item_bound_realtime() => {
                 self.drain_audio(wire);
             }
             "session.output_audio.interrupted" => {
@@ -116,7 +114,13 @@ impl Conversation {
     }
 
     /// The voice says what it heard, or what it said: the talk grows by it.
-    pub(super) fn transcribed(&mut self, of_user: bool, event: &Value, wire: &mut dyn Wire, now: Now) {
+    pub(super) fn transcribed(
+        &mut self,
+        of_user: bool,
+        event: &Value,
+        wire: &mut dyn Wire,
+        now: Now,
+    ) {
         // What was told twice is taken once: by its own name where it has one, else by what
         // it says.
         let source = match &event["event_id"] {

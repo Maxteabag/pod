@@ -216,12 +216,7 @@ impl Previews {
     }
 
     /// Allocation-free check for whether `(session, agent_id)` is shown whole.
-    pub fn full_refs(
-        &self,
-        live: Option<&HashSet<String>>,
-        session: &str,
-        agent_id: &str,
-    ) -> bool {
+    pub fn full_refs(&self, live: Option<&HashSet<String>>, session: &str, agent_id: &str) -> bool {
         shown_whole_refs(live, &self.visible, session, agent_id)
     }
 

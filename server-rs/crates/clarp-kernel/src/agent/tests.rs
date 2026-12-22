@@ -55,9 +55,9 @@ impl Driven {
         transit_held: bool,
     ) -> Result<Vec<Effect>, Refusal> {
         self.now_ms += 10;
-        let decision =
-            self.agent
-                .decide_with_transit_hold(command, self.now_ms, transit_held)?;
+        let decision = self
+            .agent
+            .decide_with_transit_hold(command, self.now_ms, transit_held)?;
         for event in &decision.events {
             self.agent.apply(event).expect("a decided event applies");
         }

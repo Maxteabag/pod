@@ -5,6 +5,10 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::Path as FilePath;
 use std::sync::Arc;
 
+use super::profile::resolved_voice;
+use super::serve::{answer, chunked_body, no_such_part, part_of, read_from_open};
+use super::{CHUNK, CLOUD_SPEECH_OFF, Mouth, SpeechUse};
+use crate::owner;
 use axum::body::{Body, Bytes};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -12,10 +16,6 @@ use clarp_kernel::media::{self, Part};
 use clarp_kernel::said::{self, Who};
 use clarp_speech::speak::Mute;
 use toml::Table;
-use super::profile::resolved_voice;
-use super::serve::{answer, chunked_body, no_such_part, part_of, read_from_open};
-use super::{CHUNK, CLOUD_SPEECH_OFF, Mouth, SpeechUse};
-use crate::owner;
 
 impl Mouth {
     pub(crate) async fn legacy_preview(
@@ -106,8 +106,7 @@ impl Mouth {
             )
         });
         let _lock = if let Some(name) = name {
-            let bucket =
-                clarp_voice::preview::preview_lock_bucket(name, self.preview_locks.len());
+            let bucket = clarp_voice::preview::preview_lock_bucket(name, self.preview_locks.len());
             Some(self.preview_locks[bucket].lock().await)
         } else {
             None

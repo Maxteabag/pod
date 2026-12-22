@@ -570,4 +570,3 @@ fn resumed(attempt: &Attempt) -> Effect {
         relapsed: attempt.relapsed,
     }
 }
-

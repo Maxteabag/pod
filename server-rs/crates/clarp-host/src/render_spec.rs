@@ -332,7 +332,12 @@ pub(crate) async fn publish(
     let library_id = match data.get("library_id") {
         None | Some(J::Null) => None,
         Some(J::Text(_)) => Some(field(data, "library_id", "")),
-        Some(_) => return Err(ApiError::new(StatusCode::BAD_REQUEST, "library_id must be a string")),
+        Some(_) => {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "library_id must be a string",
+            ));
+        }
     };
     let envelope = Envelope {
         library_id: library.map(str::to_owned).or(library_id),
@@ -442,8 +447,12 @@ async fn published(
                     .is_some()
         });
     let (library_id, library_guard) = library::libraries::assignment(
-        app, envelope.library_id, &member.record.agent_id, !validate_only,
-    ).await?;
+        app,
+        envelope.library_id,
+        &member.record.agent_id,
+        !validate_only,
+    )
+    .await?;
     let asked = Publish {
         library_id,
         artifact_id,
@@ -463,7 +472,13 @@ async fn published(
         checked(app, &member, &asked).map_err(|why| refused(why, Ok(catalog)))?;
         return Ok(None);
     }
-    let done = library::claims::publish(member, Want::SpecPublish(Box::new(asked)), claim, library_guard).await?;
+    let done = library::claims::publish(
+        member,
+        Want::SpecPublish(Box::new(asked)),
+        claim,
+        library_guard,
+    )
+    .await?;
     let done = done.map_err(|why| refused(why, Ok(catalog)))?;
     Ok(Some(library::shown(app, done.artifact, "", capable).await))
 }

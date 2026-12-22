@@ -113,8 +113,7 @@ fn what_a_command_gave_back_is_read_without_what_is_written_around_it() {
     let wrapped = "Created At: 2026-11-17T14:01:27+01:00\nCompleted At: 2026-11-17T14:01:27+01:00\n\
                    Command exited with code 0.\n\nCommand output:\nAGY_OK";
     assert_eq!(came_back(wrapped), ("AGY_OK".to_string(), Some(0)));
-    let failed =
-        "Created At: x\nCommand exited with code -2.\n\nCommand output:\n  no such file\n";
+    let failed = "Created At: x\nCommand exited with code -2.\n\nCommand output:\n  no such file\n";
     assert_eq!(came_back(failed), ("no such file".to_string(), Some(-2)));
     // As older versions gave it: what the command printed, and nothing around it.
     assert_eq!(came_back("AGY_TOOL_OK"), ("AGY_TOOL_OK".to_string(), None));

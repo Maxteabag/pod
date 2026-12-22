@@ -574,8 +574,7 @@ fn gaps_limit_the_look_back_for_a_tail_or_delta() {
                 row: json!({"role":"user","text":"visible"}),
             };
             items.push(
-                NewItem::new(kind::IMPORTED, 0, serde_json::to_vec(&row).unwrap())
-                    .keyed("visible"),
+                NewItem::new(kind::IMPORTED, 0, serde_json::to_vec(&row).unwrap()).keyed("visible"),
             );
         }
         log.append(&items).unwrap();

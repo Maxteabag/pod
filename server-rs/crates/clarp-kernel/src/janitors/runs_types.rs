@@ -23,8 +23,10 @@ pub(in crate::janitors) const NO_RUN: &str = "Maintenance run not found";
 pub(in crate::janitors) const RUN_OVER: &str = "This maintenance run is no longer active";
 pub(in crate::janitors) const CUT_OFF: &str = "This maintenance run was paused or superseded";
 pub(in crate::janitors) const OTHER_MODEL: &str = "This maintenance run's model policy changed";
-pub(in crate::janitors) const OTHER_OPTIONS: &str = "This maintenance run's options were superseded";
-pub(in crate::janitors) const RUN_MISSING: &str = "The admitted run is missing; configuration requires review";
+pub(in crate::janitors) const OTHER_OPTIONS: &str =
+    "This maintenance run's options were superseded";
+pub(in crate::janitors) const RUN_MISSING: &str =
+    "The admitted run is missing; configuration requires review";
 pub(in crate::janitors) const GIVEN_UP: &str = "Run expired without a terminal";
 pub(in crate::janitors) const TASK_FAILED: &str = "The scheduled task failed";
 pub(in crate::janitors) const NO_RECEIPTS: &str = "Maintenance ended without all review receipts";
@@ -241,7 +243,10 @@ pub(in crate::janitors) fn one_line(text: &str) -> String {
 
 /// What a run says of itself, as it is kept: one of the three words, and one line of at most
 /// three hundred signs. Otherwise why not, in the Python Host's words.
-pub(in crate::janitors) fn activity_values(activity: &str, summary: &str) -> Result<(String, String), Refused> {
+pub(in crate::janitors) fn activity_values(
+    activity: &str,
+    summary: &str,
+) -> Result<(String, String), Refused> {
     let invalid = |why: String| Refused::new(400, "invalid_activity", why);
     if !adaptive::known(activity) {
         return Err(invalid(
@@ -256,4 +261,3 @@ pub(in crate::janitors) fn activity_values(activity: &str, summary: &str) -> Res
     }
     Ok((activity.to_string(), summary))
 }
-

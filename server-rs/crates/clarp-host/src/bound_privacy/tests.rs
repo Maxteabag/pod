@@ -166,8 +166,7 @@ fn bound_privacy_blanks_a_withheld_agents_objects_and_keeps_its_name_and_state()
 fn bound_privacy_blanks_a_withheld_agents_events_in_a_stream() {
     let bound = record("ada", "/homes/ada", "theirs");
     let withheld = withheld_among([&bound], &Reader::Unknown).unwrap();
-    let frame =
-        b"id: 4\ndata: {\"type\":\"log-row\",\"session\":\"ada\",\"text\":\"secret\"}\n\n";
+    let frame = b"id: 4\ndata: {\"type\":\"log-row\",\"session\":\"ada\",\"text\":\"secret\"}\n\n";
     let out = String::from_utf8(withheld.frame(frame)).unwrap();
     assert!(out.starts_with("id: 4\ndata: "), "{out}");
     assert!(!out.contains("secret"), "{out}");
@@ -478,13 +477,21 @@ fn declared_reads() -> Vec<(String, String)> {
                 .items
                 .iter()
                 .filter_map(|item| {
-                    let syn::Item::Const(c) = item else { return None };
+                    let syn::Item::Const(c) = item else {
+                        return None;
+                    };
                     if is_test_attr(&c.attrs) {
                         return None;
                     }
-                    let syn::Expr::Lit(lit) = c.expr.as_ref() else { return None };
-                    let syn::Lit::Str(path) = &lit.lit else { return None };
-                    path.value().starts_with('/').then(|| (c.ident.to_string(), vec![path.value()]))
+                    let syn::Expr::Lit(lit) = c.expr.as_ref() else {
+                        return None;
+                    };
+                    let syn::Lit::Str(path) = &lit.lit else {
+                        return None;
+                    };
+                    path.value()
+                        .starts_with('/')
+                        .then(|| (c.ident.to_string(), vec![path.value()]))
                 })
                 .collect(),
             found: Vec::new(),
@@ -622,14 +629,8 @@ fn bound_privacy_wildcard_and_double_slash_routes_never_bypass_via_query_params(
 
     // Route-level wildcard slash guards reject leading/duplicate slashes.
     assert_eq!(crate::terminal::terminal_session_param("/ada"), None);
-    assert_eq!(
-        crate::terminal::terminal_session_param("ada//extra"),
-        None
-    );
-    assert_eq!(
-        crate::terminal::terminal_session_param("ada"),
-        Some("ada")
-    );
+    assert_eq!(crate::terminal::terminal_session_param("ada//extra"), None);
+    assert_eq!(crate::terminal::terminal_session_param("ada"), Some("ada"));
     assert_eq!(
         crate::library::artifact_rest_param("/art-secret/html"),
         None

@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use clarp_kernel::live::Glimpse;
 use serde_json::{Value, json};
 
-use crate::Signal;
 use super::text_of;
+use crate::Signal;
 
 /// A message of the agent's while it is being written.
 pub(super) struct Draft {
@@ -45,7 +45,6 @@ pub(super) struct ResultFacts {
 
 /// What the ids of Claude Code's live items begin with.
 pub(super) const SHOWN: &str = "cl";
-
 
 /// What kind of item a block of a message is shown as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

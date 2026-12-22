@@ -180,7 +180,8 @@ pub fn append_crash_marker(data_dir: &Path, line: &str) {
             .iter()
             .position(|&b| b == b'\n')
             .map_or(existing.len(), |pos| tail_start + pos + 1);
-        let mut buf = Vec::with_capacity(existing.len().saturating_sub(aligned) + entry_bytes.len());
+        let mut buf =
+            Vec::with_capacity(existing.len().saturating_sub(aligned) + entry_bytes.len());
         buf.extend_from_slice(&existing[aligned..]);
         buf.extend_from_slice(entry_bytes);
         buf
@@ -213,7 +214,12 @@ mod tests {
     #[test]
     fn panic_record_redacts_secrets_and_includes_structured_fields() {
         let payload = "boom token=supersecret cld_abc123456 1.6f6d6172.7.0123456789abcdef0123456789abcdef https://user:pass@host.example/x";
-        let line = format_panic_record("tokio-worker-1", Some(("src/main.rs", 42, 9)), payload, 1_700_000_000_000);
+        let line = format_panic_record(
+            "tokio-worker-1",
+            Some(("src/main.rs", 42, 9)),
+            payload,
+            1_700_000_000_000,
+        );
         let parsed: serde_json::Value = serde_json::from_str(&line).unwrap();
         assert_eq!(parsed["thread"], "tokio-worker-1");
         assert_eq!(parsed["location"], "src/main.rs:42:9");
@@ -239,7 +245,12 @@ mod tests {
 
         let big_payload = "x".repeat(1500);
         for i in 0..300 {
-            let line = format_panic_record("worker", Some(("src/lib.rs", i, 1)), &big_payload, i64::from(i));
+            let line = format_panic_record(
+                "worker",
+                Some(("src/lib.rs", i, 1)),
+                &big_payload,
+                i64::from(i),
+            );
             append_crash_marker(&dir, &line);
         }
 

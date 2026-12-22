@@ -534,8 +534,16 @@ impl OwnerFile {
     pub(crate) fn writable_oracle_file(&self) -> std::io::Result<()> {
         use std::io::{Error, ErrorKind};
         use std::os::unix::fs::OpenOptionsExt;
-        let path = self.path.as_ref().ok_or_else(|| Error::from(ErrorKind::NotFound))?;
-        match std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(path) {
+        let path = self
+            .path
+            .as_ref()
+            .ok_or_else(|| Error::from(ErrorKind::NotFound))?;
+        match std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(path)
+        {
             Ok(_) => Ok(()),
             Err(error) if error.kind() == ErrorKind::AlreadyExists => Ok(()),
             Err(error) => Err(error),
@@ -549,20 +557,28 @@ impl OwnerFile {
     ) -> std::io::Result<()> {
         use std::io::{Error, ErrorKind, Write};
         use std::os::unix::fs::OpenOptionsExt;
-        let path = self.path.as_ref().ok_or_else(|| Error::from(ErrorKind::NotFound))?;
+        let path = self
+            .path
+            .as_ref()
+            .ok_or_else(|| Error::from(ErrorKind::NotFound))?;
         let path = path.canonicalize()?;
         let raw = std::fs::read_to_string(&path)?;
-        let mut document = raw.parse::<toml_edit::DocumentMut>()
+        let mut document = raw
+            .parse::<toml_edit::DocumentMut>()
             .map_err(|_| Error::from(ErrorKind::InvalidData))?;
         if !document.contains_key(section) {
             document.insert(section, toml_edit::Item::Table(toml_edit::Table::new()));
         }
-        let table = document[section].as_table_like_mut()
+        let table = document[section]
+            .as_table_like_mut()
             .ok_or_else(|| Error::from(ErrorKind::InvalidData))?;
         edit(table)?;
         let temporary = path.with_file_name(format!(".speech-config-{}", crate::ids::hex(12)));
-        let mut file = std::fs::OpenOptions::new().create_new(true).write(true)
-            .mode(0o600).open(&temporary)?;
+        let mut file = std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(&temporary)?;
         let result = (|| {
             file.write_all(document.to_string().as_bytes())?;
             file.sync_all()?;
@@ -624,13 +640,19 @@ impl OwnerFile {
         let written = file.and_then(|file| text_at(file, path));
         let own = || std::env::var(variable).ok();
         written
-            .or_else(|| own().map(|key| key.trim().to_string()).filter(|key| !key.is_empty()))
+            .or_else(|| {
+                own()
+                    .map(|key| key.trim().to_string())
+                    .filter(|key| !key.is_empty())
+            })
             .or_else(|| {
                 if provider != "muse" {
                     return None;
                 }
-                std::env::var("MODEL_API_KEY").ok()
-                    .map(|key| key.trim().to_owned()).filter(|key| !key.is_empty())
+                std::env::var("MODEL_API_KEY")
+                    .ok()
+                    .map(|key| key.trim().to_owned())
+                    .filter(|key| !key.is_empty())
             })
     }
 }

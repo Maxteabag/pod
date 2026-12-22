@@ -430,7 +430,11 @@ impl Actor {
 
     /// Starts the next attempt of the turn that waits for one. `network_back`: it waited for
     /// the network, which was gone and is back.
-    pub(super) fn retry_as(&mut self, now_ms: i64, network_back: bool) -> Result<Outputs, ActorError> {
+    pub(super) fn retry_as(
+        &mut self,
+        now_ms: i64,
+        network_back: bool,
+    ) -> Result<Outputs, ActorError> {
         if let Some(out) = self.settle_moved_wait(now_ms)? {
             return Ok(out);
         }

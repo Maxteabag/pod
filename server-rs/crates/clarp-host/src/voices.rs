@@ -170,7 +170,6 @@ async fn choose_validated(app: App, changes: Vec<(String, String)>) -> Result<Va
     Ok(result)
 }
 
-
 const CATALOG_CACHE_MAX: usize = 32;
 const CARTESIA_LIST_CACHE_MAX: usize = 8;
 

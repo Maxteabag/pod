@@ -2,6 +2,7 @@ use serde_json::json;
 
 use crate::floor::{FloorAction, FloorError, Meeting, MeetingEndReason, MeetingState};
 use crate::history::{KEPT_ENDED, MeetingBook, PrincipalHistory, STALE_MS};
+use crate::is_meeting_event_type;
 use crate::roster::{
     MAX_PARTICIPANTS, MeetingContact, ParticipantState, RosterError, normalize_letters,
     resolve_contact, session_stem,
@@ -10,7 +11,6 @@ use crate::validation::{
     MAX_TOPIC_CHARS, validate_create_meeting, validate_meeting_action, validate_participant_list,
     validate_topic,
 };
-use crate::is_meeting_event_type;
 
 fn contact(session: &str, persona: &str, helper: bool) -> MeetingContact {
     MeetingContact {
@@ -170,7 +170,11 @@ fn history_supersedes_sweeps_stale_and_caps_ended_meetings() {
     assert_eq!(history.ended[0].reason, Some(MeetingEndReason::Superseded));
 
     // Stale sweep ends m2 after STALE_MS.
-    assert!(history.sweep_stale(2_000 + STALE_MS - 1, STALE_MS).is_none());
+    assert!(
+        history
+            .sweep_stale(2_000 + STALE_MS - 1, STALE_MS)
+            .is_none()
+    );
     assert_eq!(
         history.sweep_stale(2_000 + STALE_MS, STALE_MS).as_deref(),
         Some("m2")
@@ -193,12 +197,8 @@ fn request_validation_checks_topic_participants_and_actions() {
     assert_eq!(validate_topic("  Sync  ").unwrap(), "Sync");
     assert!(validate_topic(&"x".repeat(MAX_TOPIC_CHARS + 1)).is_err());
 
-    let deduped = validate_participant_list(&[
-        " alpha ".into(),
-        "beta".into(),
-        "alpha".into(),
-    ])
-    .unwrap();
+    let deduped =
+        validate_participant_list(&[" alpha ".into(), "beta".into(), "alpha".into()]).unwrap();
     assert_eq!(deduped, vec!["alpha", "beta"]);
     assert!(validate_participant_list(&[]).is_err());
     assert!(validate_participant_list(&[" ".into()]).is_err());
@@ -215,11 +215,8 @@ fn request_validation_checks_topic_participants_and_actions() {
     assert_eq!(created.topic, "Review");
     assert_eq!(created.participants, vec!["alpha", "beta"]);
 
-    let act = validate_meeting_action(
-        "switch",
-        &json!({"meeting_id": "m-1", "agent": "beta"}),
-    )
-    .unwrap();
+    let act =
+        validate_meeting_action("switch", &json!({"meeting_id": "m-1", "agent": "beta"})).unwrap();
     assert_eq!(act.action, FloorAction::Switch);
     assert_eq!(act.meeting_id, "m-1");
     assert_eq!(act.target_agent, "beta");

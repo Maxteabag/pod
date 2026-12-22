@@ -9,10 +9,7 @@ fn shift_left_delegator_routes_clarifies_ignores_and_never_runs_recall() {
     let stall_recall = place.root.join("recall-stall");
     program(&codex, super::bound_privacy::CODEX);
     // If the Host ever invokes `recall`, this script sleeps 60s and fails the test.
-    program(
-        &stall_recall,
-        "#!/bin/sh\nsleep 60\nexit 1\n",
-    );
+    program(&stall_recall, "#!/bin/sh\nsleep 60\nexit 1\n");
 
     let model = place.root.join("claude-delegator");
     program(
@@ -106,7 +103,10 @@ print(json.dumps(out))
         Some(&json!({"session": ben, "text": "Can you check the status?", "hands_free": true})),
     );
     assert_eq!(status, 200, "{clarified}");
-    assert_eq!(clarified["orchestrator"]["action"], "clarify", "{clarified}");
+    assert_eq!(
+        clarified["orchestrator"]["action"], "clarify",
+        "{clarified}"
+    );
     assert_eq!(clarified["session"], "");
 
     // Verify weak model was NEVER passed on argv, bound transcripts were NEVER leaked,
@@ -121,7 +121,9 @@ print(json.dumps(out))
         let argv = call["argv"].to_string();
         assert!(!argv.contains("haiku"), "weak model leaked to argv: {argv}");
         assert!(
-            !call["packet"].to_string().contains("SecretBoundTranscriptLine"),
+            !call["packet"]
+                .to_string()
+                .contains("SecretBoundTranscriptLine"),
             "bound agent transcript leaked into delegator packet"
         );
     }

@@ -1772,9 +1772,8 @@ fn a_preview_is_one_line_without_markup_and_not_long() {
         preview_parts(&image),
         json!({"kind": "image", "caption": "Synthetic picker fixture", "own": false})
     );
-    let sent = asked_text(
-        "![photo](clarp-media://asset/asset_1)\n![two](clarp-media://asset/asset_2)",
-    );
+    let sent =
+        asked_text("![photo](clarp-media://asset/asset_1)\n![two](clarp-media://asset/asset_2)");
     assert_eq!(preview(&sent), "You: 2 images");
     assert_eq!(
         preview_parts(&sent),
@@ -2148,7 +2147,9 @@ fn log_budget_in_place_truncation_and_header_compaction_preserve_utf8_wire_parit
     assert_eq!(huge["truncated"], true);
     assert_eq!(huge["full_bytes"], expected_huge_full);
     assert!(huge["text"].as_str().unwrap().len() <= LOG_ROW_PREVIEW_FIELD_LIMIT_BYTES);
-    assert!(huge["tools"][0]["output"].as_str().unwrap().len() <= LOG_ROW_PREVIEW_FIELD_LIMIT_BYTES);
+    assert!(
+        huge["tools"][0]["output"].as_str().unwrap().len() <= LOG_ROW_PREVIEW_FIELD_LIMIT_BYTES
+    );
     assert!(
         huge["display_cells"][0]["detail"].as_str().unwrap().len()
             <= LOG_ROW_PREVIEW_FIELD_LIMIT_BYTES
@@ -2217,7 +2218,10 @@ fn typed_activity_and_live_activity_borrow_static_strings_with_exact_json_parity
     assert!(matches!(typed_done.summary, Cow::Borrowed("Done")));
     let done_json = serde_json::to_value(&typed_done).unwrap();
     let legacy_done = activity(&rec, &done);
-    for key in ["type", "agent_id", "session", "persona", "kind", "phase", "action", "state", "status", "summary", "ts"] {
+    for key in [
+        "type", "agent_id", "session", "persona", "kind", "phase", "action", "state", "status",
+        "summary", "ts",
+    ] {
         assert_eq!(done_json[key], legacy_done[key], "mismatch on key {key}");
     }
 
@@ -2226,7 +2230,17 @@ fn typed_activity_and_live_activity_borrow_static_strings_with_exact_json_parity
     assert!(matches!(live.headline, Some(Cow::Borrowed("Thinking"))));
     let live_json = serde_json::to_value(&live).unwrap();
     let expected = summary(&rec, &thinking, "codex", None, None, false);
-    for key in ["state", "headline", "since_ms", "turn_id", "turn_started_ms", "running_tools"] {
-        assert_eq!(live_json[key], expected["live_activity"][key], "mismatch on live_activity.{key}");
+    for key in [
+        "state",
+        "headline",
+        "since_ms",
+        "turn_id",
+        "turn_started_ms",
+        "running_tools",
+    ] {
+        assert_eq!(
+            live_json[key], expected["live_activity"][key],
+            "mismatch on live_activity.{key}"
+        );
     }
 }

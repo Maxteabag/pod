@@ -480,8 +480,7 @@ fn the_answer_a_read_message_decided_is_given_again_past_a_forks_rows() {
         .unwrap();
     let mut batch = recorder.batch();
     batch.item(
-        NewItem::new(kind::FORK, 330, b"fork-session".to_vec())
-            .keyed(crate::fork::turn_key(fork)),
+        NewItem::new(kind::FORK, 330, b"fork-session".to_vec()).keyed(crate::fork::turn_key(fork)),
     );
     let answer = Entry::Reply(Reply {
         id: "r-fork".into(),

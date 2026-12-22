@@ -323,7 +323,6 @@ pub const STALE_NOTE: &str = "reconcile: heartbeat stale";
 /// And when it gives the job up.
 pub const LOST_NOTE: &str = "reconcile: heartbeat lost";
 
-
 /// What becomes of a running job nobody can be asked after, by how long it has been silent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
@@ -350,4 +349,3 @@ pub fn heartbeat_verdict(age_ms: i64, verified: bool, stale_ms: i64, grace_ms: i
     }
     Verdict::Keep
 }
-

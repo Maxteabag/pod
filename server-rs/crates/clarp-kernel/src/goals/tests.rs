@@ -26,8 +26,7 @@ fn counter() -> impl FnMut(usize) -> String {
 /// Does to the book what the Host does with a change: writes its record, takes it.
 fn keep(book: &mut GoalBook, change: &Change, now: i64) -> GoalRecord {
     let record = book.record(change, now);
-    let read: GoalRecord =
-        serde_json::from_slice(&serde_json::to_vec(&record).unwrap()).unwrap();
+    let read: GoalRecord = serde_json::from_slice(&serde_json::to_vec(&record).unwrap()).unwrap();
     assert_eq!(read, record, "a record is read as it was written");
     book.apply(&read);
     let mut kept = book.plan(&change.plan.plan_id).cloned().unwrap();
@@ -66,9 +65,7 @@ fn a_goal_refusal_names_the_next_command_at_its_current_revision() {
                 { "id": "build", "title": "Build" },
                 { "id": "note", "title": "Write a note", "required": false },
             ]),
-            Some(
-                &json!({ "outcome": "It is done", "criteria": ["It runs"], "limits": "None" }),
-            ),
+            Some(&json!({ "outcome": "It is done", "criteria": ["It runs"], "limits": "None" })),
             &mut world(1_000, &mut ids),
         )
         .unwrap();
@@ -249,8 +246,7 @@ fn a_plan_that_moves_with_its_agent_is_the_same_plan_where_it_arrives() {
         .taken_over(VERA, &shown, std::slice::from_ref(&document))
         .unwrap();
     let record = here.record(&arrived, 6_000);
-    let read: GoalRecord =
-        serde_json::from_slice(&serde_json::to_vec(&record).unwrap()).unwrap();
+    let read: GoalRecord = serde_json::from_slice(&serde_json::to_vec(&record).unwrap()).unwrap();
     here.apply(&read);
     assert_eq!(here.get(&plan_id, 5_000).unwrap(), shown);
     assert_eq!(here.read(&plan_id, "notes.md", None).unwrap(), document);
@@ -857,8 +853,7 @@ fn dormant_slim_shrinks_snapshot_preserves_digest_and_reads_legacy_v1() {
         let full_history = &full_goal_doc["history"];
         let expected_entries = full_history.as_array().unwrap();
         let expected_last_at = expected_entries.last().and_then(|e| e.get("at")).cloned();
-        let expected_digest =
-            format!("h1:{}", sha256_hex(&crate::python::canonical(full_history)));
+        let expected_digest = format!("h1:{}", sha256_hex(&crate::python::canonical(full_history)));
         let slim_goal_doc = roundtripped
             .plan(pid)
             .unwrap()
@@ -911,7 +906,13 @@ fn explicit_user_completion_preserves_evidence_and_checks_the_revision() {
     let id = a_goal(&mut book, &mut ids);
     assert!(book.finish(&id, "completed", "", Some(0), 2_000).is_err());
     let change = book
-        .act_for_user(&id, 0, "pause", &json!({"reason":"Stop"}), &mut world(2_000, &mut ids))
+        .act_for_user(
+            &id,
+            0,
+            "pause",
+            &json!({"reason":"Stop"}),
+            &mut world(2_000, &mut ids),
+        )
         .unwrap();
     keep(&mut book, &change, 2_000);
     assert!(book.complete_by_user(&id, 0, "Mark done", 3_000).is_err());

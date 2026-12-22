@@ -316,9 +316,7 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
     } else {
         String::new()
     };
-    let repair_preview = if claude
-        && let Ok(body) = &read
-    {
+    let repair_preview = if claude && let Ok(body) = &read {
         repair::reconcile_accounts(
             app,
             &mut accounts,
@@ -534,9 +532,7 @@ async fn tick(app: &App, id: &str, generation: u64, options: &Value, tool: &str)
         });
     }
     crate::janitors::changed(app);
-    if repair_enabled
-        && let Ok(body) = &read
-    {
+    if repair_enabled && let Ok(body) = &read {
         repair::offer(app, id, generation, &run, body);
     }
 }

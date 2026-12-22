@@ -21,16 +21,16 @@ use crate::edge::{HOST_CONTRACT, router};
 use crate::loaded_skills::{collect_loaded_mcp, collect_loaded_skills, parse_skill_frontmatter};
 use crate::mcp::loaded_personal_metadata;
 
-fn make_signed_managed_bundle(
-    allow_raw_models: bool,
-) -> (Value, String, PolicyBundle) {
+fn make_signed_managed_bundle(allow_raw_models: bool) -> (Value, String, PolicyBundle) {
     let rng = SystemRandom::new();
     let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
     let pair = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap();
     let pub_b64 = encode_base64(pair.public_key().as_ref());
 
-    let org_skill_body = "---\nname: org-compliance\ndescription: Mandatory compliance checks\n---\n# Compliance\n";
-    let group_skill_body = "---\nname: sales-playbook\ndescription: Sales team pricing guide\n---\n# Sales\n";
+    let org_skill_body =
+        "---\nname: org-compliance\ndescription: Mandatory compliance checks\n---\n# Compliance\n";
+    let group_skill_body =
+        "---\nname: sales-playbook\ndescription: Sales team pricing guide\n---\n# Sales\n";
 
     let bundle = PolicyBundle {
         org_id: "acme-corp".to_string(),
@@ -154,9 +154,10 @@ fn make_signed_managed_bundle(
     let mut val = serde_json::to_value(&bundle).unwrap();
     let payload = clarp_org::canonical_bundle_payload(&val).unwrap();
     let sig = pair.sign(&payload);
-    val.as_object_mut()
-        .unwrap()
-        .insert("signature".to_string(), Value::String(encode_base64(sig.as_ref())));
+    val.as_object_mut().unwrap().insert(
+        "signature".to_string(),
+        Value::String(encode_base64(sig.as_ref())),
+    );
     (val, pub_b64, bundle)
 }
 
@@ -367,11 +368,13 @@ async fn server_info_and_model_options_switch_between_self_hosted_and_managed() 
     signed_allow = serde_json::to_value(&b).unwrap();
     let payload = clarp_org::canonical_bundle_payload(&signed_allow).unwrap();
     let sig = pair.sign(&payload);
-    signed_allow
-        .as_object_mut()
-        .unwrap()
-        .insert("signature".to_string(), Value::String(encode_base64(sig.as_ref())));
-    app.org.install_verified(&signed_allow, &pub_allow2).unwrap();
+    signed_allow.as_object_mut().unwrap().insert(
+        "signature".to_string(),
+        Value::String(encode_base64(sig.as_ref())),
+    );
+    app.org
+        .install_verified(&signed_allow, &pub_allow2)
+        .unwrap();
 
     let (status, opts) = get_json(app.clone(), "/agent-model-options").await;
     assert_eq!(status, StatusCode::OK);
@@ -581,10 +584,8 @@ async fn skills_and_mcp_loaded_http_routes_answer_through_bound_privacy_guard() 
 
 #[test]
 fn home_cwd_never_duplicates_personal_or_managed_skills_as_workspace() {
-    let tmp = std::env::temp_dir().join(format!(
-        "clarp-loaded-home-boundary-{}",
-        std::process::id()
-    ));
+    let tmp =
+        std::env::temp_dir().join(format!("clarp-loaded-home-boundary-{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     let home = tmp.join("home");
     let dotfiles_skills = tmp.join("dotfiles-skills");
@@ -622,13 +623,8 @@ fn home_cwd_never_duplicates_personal_or_managed_skills_as_workspace() {
     })];
 
     // When cwd == home, ZERO workspace skills should be emitted and personal/managed stay clean.
-    let home_skills = collect_loaded_skills(
-        &home,
-        Some(&home),
-        &managed_rows,
-        Some(&managed_tree),
-        None,
-    );
+    let home_skills =
+        collect_loaded_skills(&home, Some(&home), &managed_rows, Some(&managed_tree), None);
     let summary: Vec<(&str, &str)> = home_skills
         .iter()
         .map(|s| (s.id.as_str(), s.source.as_str()))

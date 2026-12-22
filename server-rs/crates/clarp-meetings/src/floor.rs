@@ -2,9 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::roster::{
-    MAX_PARTICIPANTS, MeetingContact, Participant, ParticipantState, RosterError,
-};
+use crate::roster::{MAX_PARTICIPANTS, MeetingContact, Participant, ParticipantState, RosterError};
 
 /// Lifecycle state of a meeting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

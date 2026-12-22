@@ -2,7 +2,10 @@
 //!
 //! Returns actionable `(path, code, message, hint)` entries so agents and
 //! validation loops can repair a spec in one pass without guessing.
-use super::{Definition, MAX_SPEC_BYTES, RESERVED_BUILTIN_TYPE_IDS, bind, is_supported_schema, is_valid_field_key, is_valid_slug};
+use super::{
+    Definition, MAX_SPEC_BYTES, RESERVED_BUILTIN_TYPE_IDS, bind, is_supported_schema,
+    is_valid_field_key, is_valid_slug,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::HashSet;
@@ -130,14 +133,32 @@ fn check_action_diag(
     };
     if allow_wrapper && let Some(inner) = obj.get("action") {
         check_opt_text(out, obj, path, &["label", "icon", "style"]);
-        check_action_diag(out, inner, &format!("{path}.action"), template, false, drill_depth);
+        check_action_diag(
+            out,
+            inner,
+            &format!("{path}.action"),
+            template,
+            false,
+            drill_depth,
+        );
         return;
     }
     check_opt_text(
         out,
         obj,
         path,
-        &["type", "id", "session", "text", "url", "label", "icon", "style", "title", "action_id"],
+        &[
+            "type",
+            "id",
+            "session",
+            "text",
+            "url",
+            "label",
+            "icon",
+            "style",
+            "title",
+            "action_id",
+        ],
     );
     if obj.get("url").is_some() && obj.get("type").and_then(Value::as_str) != Some("open_url") {
         push(
@@ -159,7 +180,10 @@ fn check_action_diag(
             "Provide a non-empty action `id` (e.g. `\"id\": \"deploy\"`).",
         ),
         "drill_down" => {
-            if !obj.get("title").is_some_and(|v| is_placeholder(v, template)) {
+            if !obj
+                .get("title")
+                .is_some_and(|v| is_placeholder(v, template))
+            {
                 check_req_text(
                     out,
                     obj,
@@ -179,7 +203,11 @@ fn check_action_diag(
                     "Provide `\"spec\": {\"blocks\": [...]}` for instant drill-down or `\"action_id\": \"...\"` for on-demand loading.",
                 );
             }
-            if has_action && !obj.get("action_id").is_some_and(|v| is_placeholder(v, template)) {
+            if has_action
+                && !obj
+                    .get("action_id")
+                    .is_some_and(|v| is_placeholder(v, template))
+            {
                 check_req_text(
                     out,
                     obj,
@@ -212,7 +240,13 @@ fn check_action_diag(
             "Provide the target agent `session` slug.",
         ),
         "send_agent" => {
-            check_req_text(out, obj, path, "session", "Provide the target agent `session` slug.");
+            check_req_text(
+                out,
+                obj,
+                path,
+                "session",
+                "Provide the target agent `session` slug.",
+            );
             check_req_text(out, obj, path, "text", "Provide the prompt `text` to send.");
         }
         "open_url" => {
@@ -311,7 +345,12 @@ fn validate_layout(
         && !is_placeholder(header, template)
     {
         if let Some(h) = header.as_object() {
-            check_opt_text(out, h, &format!("{base}.header"), &["title", "subtitle", "badge", "badge_tone"]);
+            check_opt_text(
+                out,
+                h,
+                &format!("{base}.header"),
+                &["title", "subtitle", "badge", "badge_tone"],
+            );
             if let Some(count) = h.get("badge_count")
                 && !is_placeholder(count, template)
                 && count.as_u64().is_none_or(|n| n > u32::MAX as u64)
@@ -336,7 +375,16 @@ fn validate_layout(
     }
     let mut ids = HashSet::new();
     if let Some(blocks) = obj.get("blocks") {
-        check_blocks_diag(blocks, &format!("{base}.blocks"), template, &mut ids, 0, 0, drill_depth, out);
+        check_blocks_diag(
+            blocks,
+            &format!("{base}.blocks"),
+            template,
+            &mut ids,
+            0,
+            0,
+            drill_depth,
+            out,
+        );
     }
     if let Some(sections) = obj.get("sections") {
         if let Some(arr) = sections.as_array() {
@@ -345,7 +393,16 @@ fn validate_layout(
                 if let Some(so) = section.as_object() {
                     check_opt_text(out, so, &sp, &["id", "title", "subtitle"]);
                     if let Some(b) = so.get("blocks") {
-                        check_blocks_diag(b, &format!("{sp}.blocks"), template, &mut ids, 0, 0, drill_depth, out);
+                        check_blocks_diag(
+                            b,
+                            &format!("{sp}.blocks"),
+                            template,
+                            &mut ids,
+                            0,
+                            0,
+                            drill_depth,
+                            out,
+                        );
                     } else {
                         push(
                             out,
@@ -356,7 +413,13 @@ fn validate_layout(
                         );
                     }
                 } else {
-                    push(out, sp, "EXPECTED_OBJECT", "section must be an object", "Use `{\"title\": \"...\", \"blocks\": [...]}`.");
+                    push(
+                        out,
+                        sp,
+                        "EXPECTED_OBJECT",
+                        "section must be an object",
+                        "Use `{\"title\": \"...\", \"blocks\": [...]}`.",
+                    );
                 }
             }
         } else {
@@ -404,7 +467,13 @@ fn check_blocks_diag<'a>(
     for (i, block) in arr.iter().enumerate() {
         let bp = format!("{path}[{i}]");
         let Some(obj) = block.as_object() else {
-            push(out, bp, "EXPECTED_OBJECT", "block must be a JSON object", "Each entry in `blocks` must be an object with a `type` field.");
+            push(
+                out,
+                bp,
+                "EXPECTED_OBJECT",
+                "block must be a JSON object",
+                "Each entry in `blocks` must be an object with a `type` field.",
+            );
             continue;
         };
         if let Some(id_val) = obj.get("id") {
@@ -448,23 +517,68 @@ fn check_blocks_diag<'a>(
             obj,
             &bp,
             &[
-                "type", "title", "subtitle", "body", "text", "badge", "badge_tone", "style",
-                "tone", "icon", "placeholder", "eyebrow", "unit", "language", "code", "label",
-                "button_label", "submit_label", "action_id", "payload_key", "selected",
-                "src", "url", "alt", "caption", "poster",
+                "type",
+                "title",
+                "subtitle",
+                "body",
+                "text",
+                "badge",
+                "badge_tone",
+                "style",
+                "tone",
+                "icon",
+                "placeholder",
+                "eyebrow",
+                "unit",
+                "language",
+                "code",
+                "label",
+                "button_label",
+                "submit_label",
+                "action_id",
+                "payload_key",
+                "selected",
+                "src",
+                "url",
+                "alt",
+                "caption",
+                "poster",
             ],
         );
         let kind = obj.get("type").and_then(Value::as_str).unwrap_or("card");
         match kind {
             "hero" => {
-                if !obj.get("title").is_some_and(|v| is_placeholder(v, template)) {
-                    check_req_text(out, obj, &bp, "title", "Add a `\"title\"` string to the `hero` block.");
+                if !obj
+                    .get("title")
+                    .is_some_and(|v| is_placeholder(v, template))
+                {
+                    check_req_text(
+                        out,
+                        obj,
+                        &bp,
+                        "title",
+                        "Add a `\"title\"` string to the `hero` block.",
+                    );
                 }
                 if let Some(act) = obj.get("primary_action") {
-                    check_action_diag(out, act, &format!("{bp}.primary_action"), template, true, drill_depth);
+                    check_action_diag(
+                        out,
+                        act,
+                        &format!("{bp}.primary_action"),
+                        template,
+                        true,
+                        drill_depth,
+                    );
                 }
                 if let Some(act) = obj.get("secondary_action") {
-                    check_action_diag(out, act, &format!("{bp}.secondary_action"), template, true, drill_depth);
+                    check_action_diag(
+                        out,
+                        act,
+                        &format!("{bp}.secondary_action"),
+                        template,
+                        true,
+                        drill_depth,
+                    );
                 }
             }
             "grid" => {
@@ -490,18 +604,45 @@ fn check_blocks_diag<'a>(
                     );
                 }
                 if let Some(inner) = obj.get("blocks") {
-                    check_blocks_diag(inner, &format!("{bp}.blocks"), template, ids, depth + 1, grid_depth + 1, drill_depth, out);
+                    check_blocks_diag(
+                        inner,
+                        &format!("{bp}.blocks"),
+                        template,
+                        ids,
+                        depth + 1,
+                        grid_depth + 1,
+                        drill_depth,
+                        out,
+                    );
                 } else if let Some(items_val) = obj.get("items")
                     && let Some(items) = items_val.as_array()
                 {
                     if items.iter().any(|e| e.get("blocks").is_some()) {
                         for (ii, entry) in items.iter().enumerate() {
                             if let Some(inner) = entry.get("blocks") {
-                                check_blocks_diag(inner, &format!("{bp}.items[{ii}].blocks"), template, ids, depth + 1, grid_depth + 1, drill_depth, out);
+                                check_blocks_diag(
+                                    inner,
+                                    &format!("{bp}.items[{ii}].blocks"),
+                                    template,
+                                    ids,
+                                    depth + 1,
+                                    grid_depth + 1,
+                                    drill_depth,
+                                    out,
+                                );
                             }
                         }
                     } else {
-                        check_blocks_diag(items_val, &format!("{bp}.items"), template, ids, depth + 1, grid_depth + 1, drill_depth, out);
+                        check_blocks_diag(
+                            items_val,
+                            &format!("{bp}.items"),
+                            template,
+                            ids,
+                            depth + 1,
+                            grid_depth + 1,
+                            drill_depth,
+                            out,
+                        );
                     }
                 } else {
                     push(
@@ -514,68 +655,180 @@ fn check_blocks_diag<'a>(
                 }
             }
             "disclosure" => {
-                if !obj.get("title").is_some_and(|v| is_placeholder(v, template)) {
-                    check_req_text(out, obj, &bp, "title", "Add a `\"title\"` string to the `disclosure` block.");
+                if !obj
+                    .get("title")
+                    .is_some_and(|v| is_placeholder(v, template))
+                {
+                    check_req_text(
+                        out,
+                        obj,
+                        &bp,
+                        "title",
+                        "Add a `\"title\"` string to the `disclosure` block.",
+                    );
                 }
                 if let Some(inner) = obj.get("blocks") {
-                    check_blocks_diag(inner, &format!("{bp}.blocks"), template, ids, depth + 1, grid_depth, drill_depth, out);
+                    check_blocks_diag(
+                        inner,
+                        &format!("{bp}.blocks"),
+                        template,
+                        ids,
+                        depth + 1,
+                        grid_depth,
+                        drill_depth,
+                        out,
+                    );
                 } else {
-                    push(out, format!("{bp}.blocks"), "MISSING_REQUIRED_FIELD", "`disclosure` requires a `blocks` array", "Add `\"blocks\": [...]` to the `disclosure`.");
+                    push(
+                        out,
+                        format!("{bp}.blocks"),
+                        "MISSING_REQUIRED_FIELD",
+                        "`disclosure` requires a `blocks` array",
+                        "Add `\"blocks\": [...]` to the `disclosure`.",
+                    );
                 }
             }
             "collapsible" => {
                 if let Some(inner) = obj.get("blocks") {
-                    check_blocks_diag(inner, &format!("{bp}.blocks"), template, ids, depth + 1, grid_depth, drill_depth, out);
+                    check_blocks_diag(
+                        inner,
+                        &format!("{bp}.blocks"),
+                        template,
+                        ids,
+                        depth + 1,
+                        grid_depth,
+                        drill_depth,
+                        out,
+                    );
                 } else {
-                    push(out, format!("{bp}.blocks"), "MISSING_REQUIRED_FIELD", "`collapsible` requires a `blocks` array", "Add `\"blocks\": [...]` to the `collapsible`.");
+                    push(
+                        out,
+                        format!("{bp}.blocks"),
+                        "MISSING_REQUIRED_FIELD",
+                        "`collapsible` requires a `blocks` array",
+                        "Add `\"blocks\": [...]` to the `collapsible`.",
+                    );
                 }
             }
             "tabs" => {
                 let (key, panes_val) = match (obj.get("tabs"), obj.get("items")) {
                     (Some(_), Some(_)) => {
-                        push(out, &bp, "CONFLICTING_FIELDS", "`tabs` cannot define both `tabs` and `items`", "Use `tabs` (pod_ui_v2) or `items` (pod_ui_v1), not both.");
+                        push(
+                            out,
+                            &bp,
+                            "CONFLICTING_FIELDS",
+                            "`tabs` cannot define both `tabs` and `items`",
+                            "Use `tabs` (pod_ui_v2) or `items` (pod_ui_v1), not both.",
+                        );
                         continue;
                     }
                     (Some(v), None) => ("tabs", v),
                     (None, Some(v)) => ("items", v),
                     (None, None) => {
-                        push(out, format!("{bp}.tabs"), "MISSING_REQUIRED_FIELD", "`tabs` requires a non-empty `tabs` (or `items`) array", "Add `\"tabs\": [{\"id\": \"overview\", \"label\": \"Overview\", \"blocks\": [...]}]`.");
+                        push(
+                            out,
+                            format!("{bp}.tabs"),
+                            "MISSING_REQUIRED_FIELD",
+                            "`tabs` requires a non-empty `tabs` (or `items`) array",
+                            "Add `\"tabs\": [{\"id\": \"overview\", \"label\": \"Overview\", \"blocks\": [...]}]`.",
+                        );
                         continue;
                     }
                 };
                 let Some(panes) = panes_val.as_array() else {
-                    push(out, format!("{bp}.{key}"), "EXPECTED_ARRAY", format!("`{key}` must be an array"), "Supply an array of tab objects.");
+                    push(
+                        out,
+                        format!("{bp}.{key}"),
+                        "EXPECTED_ARRAY",
+                        format!("`{key}` must be an array"),
+                        "Supply an array of tab objects.",
+                    );
                     continue;
                 };
                 if panes.is_empty() {
-                    push(out, format!("{bp}.{key}"), "EMPTY_COLLECTION", "`tabs` must contain at least one tab", "Add at least one tab object with `id`, `label`, and `blocks`.");
+                    push(
+                        out,
+                        format!("{bp}.{key}"),
+                        "EMPTY_COLLECTION",
+                        "`tabs` must contain at least one tab",
+                        "Add at least one tab object with `id`, `label`, and `blocks`.",
+                    );
                     continue;
                 }
                 let mut tab_ids = HashSet::new();
                 for (ti, pane) in panes.iter().enumerate() {
                     let tp = format!("{bp}.{key}[{ti}]");
                     let Some(po) = pane.as_object() else {
-                        push(out, tp, "EXPECTED_OBJECT", "tab entry must be an object", "Use `{\"id\": \"...\", \"label\": \"...\", \"blocks\": [...]}`.");
+                        push(
+                            out,
+                            tp,
+                            "EXPECTED_OBJECT",
+                            "tab entry must be an object",
+                            "Use `{\"id\": \"...\", \"label\": \"...\", \"blocks\": [...]}`.",
+                        );
                         continue;
                     };
                     check_opt_text(out, po, &tp, &["id", "title", "label", "subtitle", "badge"]);
-                    let has_label = po.get("label").and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty())
-                        || po.get("title").and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty());
+                    let has_label = po
+                        .get("label")
+                        .and_then(Value::as_str)
+                        .is_some_and(|s| !s.trim().is_empty())
+                        || po
+                            .get("title")
+                            .and_then(Value::as_str)
+                            .is_some_and(|s| !s.trim().is_empty());
                     if !has_label {
-                        push(out, format!("{tp}.label"), "MISSING_REQUIRED_FIELD", "tab requires a non-empty `label` (or `title`)", "Add `\"label\": \"Overview\"` to the tab.");
+                        push(
+                            out,
+                            format!("{tp}.label"),
+                            "MISSING_REQUIRED_FIELD",
+                            "tab requires a non-empty `label` (or `title`)",
+                            "Add `\"label\": \"Overview\"` to the tab.",
+                        );
                     }
-                    match po.get("id").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+                    match po
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.trim().is_empty())
+                    {
                         Some(tid) if !tid.contains("{{") => {
                             if !tab_ids.insert(tid) {
-                                push(out, format!("{tp}.id"), "DUPLICATE_ID", format!("duplicate tab id `{tid}`"), "Use unique `id` values for each tab.");
+                                push(
+                                    out,
+                                    format!("{tp}.id"),
+                                    "DUPLICATE_ID",
+                                    format!("duplicate tab id `{tid}`"),
+                                    "Use unique `id` values for each tab.",
+                                );
                             }
                         }
-                        _ => push(out, format!("{tp}.id"), "INVALID_ID", "tab `id` must be a non-empty static string", "Add a unique static `id`, e.g. `\"id\": \"tab-1\"`."),
+                        _ => push(
+                            out,
+                            format!("{tp}.id"),
+                            "INVALID_ID",
+                            "tab `id` must be a non-empty static string",
+                            "Add a unique static `id`, e.g. `\"id\": \"tab-1\"`.",
+                        ),
                     }
                     if let Some(inner) = po.get("blocks") {
-                        check_blocks_diag(inner, &format!("{tp}.blocks"), template, ids, depth + 1, grid_depth, drill_depth, out);
+                        check_blocks_diag(
+                            inner,
+                            &format!("{tp}.blocks"),
+                            template,
+                            ids,
+                            depth + 1,
+                            grid_depth,
+                            drill_depth,
+                            out,
+                        );
                     } else {
-                        push(out, format!("{tp}.blocks"), "MISSING_REQUIRED_FIELD", "tab requires a `blocks` array", "Add `\"blocks\": [...]` to the tab.");
+                        push(
+                            out,
+                            format!("{tp}.blocks"),
+                            "MISSING_REQUIRED_FIELD",
+                            "tab requires a `blocks` array",
+                            "Add `\"blocks\": [...]` to the tab.",
+                        );
                     }
                 }
                 if let Some(sel) = obj.get("selected")
@@ -598,23 +851,56 @@ fn check_blocks_diag<'a>(
             "split" | "columns" => {
                 if let Some(panes) = obj.get("items").and_then(Value::as_array) {
                     if panes.is_empty() {
-                        push(out, format!("{bp}.items"), "EMPTY_COLLECTION", format!("`{kind}` requires at least one pane"), "Add at least one `{blocks: [...]}` pane.");
+                        push(
+                            out,
+                            format!("{bp}.items"),
+                            "EMPTY_COLLECTION",
+                            format!("`{kind}` requires at least one pane"),
+                            "Add at least one `{blocks: [...]}` pane.",
+                        );
                     }
                     for (pi, pane) in panes.iter().enumerate() {
                         let pp = format!("{bp}.items[{pi}]");
                         if let Some(po) = pane.as_object() {
                             check_opt_text(out, po, &pp, &["id", "title", "subtitle"]);
                             if let Some(inner) = po.get("blocks") {
-                                check_blocks_diag(inner, &format!("{pp}.blocks"), template, ids, depth + 1, grid_depth, drill_depth, out);
+                                check_blocks_diag(
+                                    inner,
+                                    &format!("{pp}.blocks"),
+                                    template,
+                                    ids,
+                                    depth + 1,
+                                    grid_depth,
+                                    drill_depth,
+                                    out,
+                                );
                             } else {
-                                push(out, format!("{pp}.blocks"), "MISSING_REQUIRED_FIELD", "pane requires `blocks`", "Add `\"blocks\": [...]` to each pane.");
+                                push(
+                                    out,
+                                    format!("{pp}.blocks"),
+                                    "MISSING_REQUIRED_FIELD",
+                                    "pane requires `blocks`",
+                                    "Add `\"blocks\": [...]` to each pane.",
+                                );
                             }
                         } else {
-                            push(out, pp, "EXPECTED_OBJECT", "pane must be an object", "Use `{\"blocks\": [...]}`.");
+                            push(
+                                out,
+                                pp,
+                                "EXPECTED_OBJECT",
+                                "pane must be an object",
+                                "Use `{\"blocks\": [...]}`.",
+                            );
                         }
                     }
                 } else {
-                    push(out, format!("{bp}.items"), "MISSING_REQUIRED_FIELD", format!("`{kind}` requires an `items` array"), "Add `\"items\": [{\"blocks\": [...]}]`.");
+                    push(
+                        out,
+                        format!("{bp}.items"),
+                        "MISSING_REQUIRED_FIELD",
+                        format!("`{kind}` requires an `items` array"),
+                        "Add `\"items\": [{\"blocks\": [...]}]`.",
+                    );
                 }
             }
             "code" => {
@@ -644,15 +930,36 @@ fn check_blocks_diag<'a>(
             }
             "diff" | "markdown" => {
                 if !obj.get("body").is_some_and(Value::is_string) {
-                    push(out, format!("{bp}.body"), "MISSING_REQUIRED_FIELD", format!("`{kind}` requires a `body` string"), "Add `\"body\": \"...\"`.");
+                    push(
+                        out,
+                        format!("{bp}.body"),
+                        "MISSING_REQUIRED_FIELD",
+                        format!("`{kind}` requires a `body` string"),
+                        "Add `\"body\": \"...\"`.",
+                    );
                 }
             }
             "input" => {
                 if !obj.get("placeholder").is_some_and(Value::is_string) {
-                    push(out, format!("{bp}.placeholder"), "MISSING_REQUIRED_FIELD", "`input` requires a `placeholder` string", "Add `\"placeholder\": \"Type a command...\"`.");
+                    push(
+                        out,
+                        format!("{bp}.placeholder"),
+                        "MISSING_REQUIRED_FIELD",
+                        "`input` requires a `placeholder` string",
+                        "Add `\"placeholder\": \"Type a command...\"`.",
+                    );
                 }
-                if !obj.get("action_id").is_some_and(|v| is_placeholder(v, template)) {
-                    check_req_text(out, obj, &bp, "action_id", "Add a non-empty `\"action_id\"` to route submitted text.");
+                if !obj
+                    .get("action_id")
+                    .is_some_and(|v| is_placeholder(v, template))
+                {
+                    check_req_text(
+                        out,
+                        obj,
+                        &bp,
+                        "action_id",
+                        "Add a non-empty `\"action_id\"` to route submitted text.",
+                    );
                 }
             }
             "chart" | "bars" | "sparkline" => {
@@ -678,20 +985,40 @@ fn check_blocks_diag<'a>(
                 let headers = obj.get("headers");
                 let header_len = match headers {
                     Some(h) if is_placeholder(h, template) => None,
-                    Some(Value::Array(a)) if !a.is_empty() && a.iter().all(Value::is_string) => Some(a.len()),
+                    Some(Value::Array(a)) if !a.is_empty() && a.iter().all(Value::is_string) => {
+                        Some(a.len())
+                    }
                     _ => {
-                        push(out, format!("{bp}.headers"), "MISSING_REQUIRED_FIELD", "`table` requires a non-empty string array `headers`", "Add `\"headers\": [\"Name\", \"Status\"]`.");
+                        push(
+                            out,
+                            format!("{bp}.headers"),
+                            "MISSING_REQUIRED_FIELD",
+                            "`table` requires a non-empty string array `headers`",
+                            "Add `\"headers\": [\"Name\", \"Status\"]`.",
+                        );
                         None
                     }
                 };
                 let rows_val = match (obj.get("rows"), obj.get("items")) {
                     (Some(_), Some(_)) => {
-                        push(out, &bp, "CONFLICTING_FIELDS", "`table` cannot define both `rows` and `items`", "Keep only `rows`.");
+                        push(
+                            out,
+                            &bp,
+                            "CONFLICTING_FIELDS",
+                            "`table` cannot define both `rows` and `items`",
+                            "Keep only `rows`.",
+                        );
                         None
                     }
                     (Some(r), None) | (None, Some(r)) => Some(r),
                     (None, None) => {
-                        push(out, format!("{bp}.rows"), "MISSING_REQUIRED_FIELD", "`table` requires a `rows` array", "Add `\"rows\": [[\"cell1\", \"cell2\"]]`.");
+                        push(
+                            out,
+                            format!("{bp}.rows"),
+                            "MISSING_REQUIRED_FIELD",
+                            "`table` requires a `rows` array",
+                            "Add `\"rows\": [[\"cell1\", \"cell2\"]]`.",
+                        );
                         None
                     }
                 };
@@ -704,19 +1031,51 @@ fn check_blocks_diag<'a>(
                                 continue;
                             }
                             if let Some(cells) = row.as_array() {
-                                if cells.iter().any(|c| c.is_array() || c.is_object() || c.is_null()) {
-                                    push(out, format!("{bp}.rows[{ri}]"), "INVALID_TABLE_CELL", "table cells must be strings, numbers, or booleans", "Convert nested objects/nulls in table cells to strings.");
+                                if cells
+                                    .iter()
+                                    .any(|c| c.is_array() || c.is_object() || c.is_null())
+                                {
+                                    push(
+                                        out,
+                                        format!("{bp}.rows[{ri}]"),
+                                        "INVALID_TABLE_CELL",
+                                        "table cells must be strings, numbers, or booleans",
+                                        "Convert nested objects/nulls in table cells to strings.",
+                                    );
                                 } else if let Some(hlen) = header_len
                                     && cells.len() != hlen
                                 {
-                                    push(out, format!("{bp}.rows[{ri}]"), "ROW_WIDTH_MISMATCH", format!("row has {} cells, expected {hlen} to match headers", cells.len()), format!("Ensure every row in `rows` has exactly {hlen} cells."));
+                                    push(
+                                        out,
+                                        format!("{bp}.rows[{ri}]"),
+                                        "ROW_WIDTH_MISMATCH",
+                                        format!(
+                                            "row has {} cells, expected {hlen} to match headers",
+                                            cells.len()
+                                        ),
+                                        format!(
+                                            "Ensure every row in `rows` has exactly {hlen} cells."
+                                        ),
+                                    );
                                 }
                             } else {
-                                push(out, format!("{bp}.rows[{ri}]"), "EXPECTED_ARRAY", "each table row must be an array of scalars", "Wrap each row in `[...]` matching `headers` length.");
+                                push(
+                                    out,
+                                    format!("{bp}.rows[{ri}]"),
+                                    "EXPECTED_ARRAY",
+                                    "each table row must be an array of scalars",
+                                    "Wrap each row in `[...]` matching `headers` length.",
+                                );
                             }
                         }
                     } else {
-                        push(out, format!("{bp}.rows"), "EXPECTED_ARRAY", "`table.rows` must be an array of rows", "Provide `\"rows\": [[...]]`.");
+                        push(
+                            out,
+                            format!("{bp}.rows"),
+                            "EXPECTED_ARRAY",
+                            "`table.rows` must be an array of rows",
+                            "Provide `\"rows\": [[...]]`.",
+                        );
                     }
                 }
             }
@@ -727,13 +1086,25 @@ fn check_blocks_diag<'a>(
                     && !is_placeholder(cols, template)
                     && cols.as_i64().is_none()
                 {
-                    push(out, format!("{bp}.columns"), "INVALID_COLUMNS", "`columns` must be an integer", "Set `columns` to 1, 2, or 3.");
+                    push(
+                        out,
+                        format!("{bp}.columns"),
+                        "INVALID_COLUMNS",
+                        "`columns` must be an integer",
+                        "Set `columns` to 1, 2, or 3.",
+                    );
                 }
                 check_items_diag(kind, obj, &bp, template, drill_depth, out);
             }
             "image" => {
                 if obj.contains_key("src") && obj.contains_key("url") {
-                    push(out, &bp, "CONFLICTING_FIELDS", "`image` cannot define both `src` and `url`", "Keep only `src`.");
+                    push(
+                        out,
+                        &bp,
+                        "CONFLICTING_FIELDS",
+                        "`image` cannot define both `src` and `url`",
+                        "Keep only `src`.",
+                    );
                 } else {
                     let src_val = obj.get("src").or_else(|| obj.get("url"));
                     match src_val {
@@ -771,12 +1142,25 @@ fn check_blocks_diag<'a>(
                     }
                 }
                 if let Some(act) = obj.get("action") {
-                    check_action_diag(out, act, &format!("{bp}.action"), template, false, drill_depth);
+                    check_action_diag(
+                        out,
+                        act,
+                        &format!("{bp}.action"),
+                        template,
+                        false,
+                        drill_depth,
+                    );
                 }
             }
             "audio" => {
                 if obj.contains_key("src") && obj.contains_key("url") {
-                    push(out, &bp, "CONFLICTING_FIELDS", "`audio` cannot define both `src` and `url`", "Keep only `src`.");
+                    push(
+                        out,
+                        &bp,
+                        "CONFLICTING_FIELDS",
+                        "`audio` cannot define both `src` and `url`",
+                        "Keep only `src`.",
+                    );
                 } else {
                     let src_val = obj.get("src").or_else(|| obj.get("url"));
                     match src_val {
@@ -814,7 +1198,13 @@ fn check_blocks_diag<'a>(
             }
             "video" => {
                 if obj.contains_key("src") && obj.contains_key("url") {
-                    push(out, &bp, "CONFLICTING_FIELDS", "`video` cannot define both `src` and `url`", "Keep only `src`.");
+                    push(
+                        out,
+                        &bp,
+                        "CONFLICTING_FIELDS",
+                        "`video` cannot define both `src` and `url`",
+                        "Keep only `src`.",
+                    );
                 } else {
                     let src_val = obj.get("src").or_else(|| obj.get("url"));
                     match src_val {
@@ -888,84 +1278,185 @@ fn check_items_diag(
     let items_val = if matches!(kind, "list" | "rows" | "timeline") {
         match (obj.get("items"), obj.get("rows")) {
             (Some(_), Some(_)) => {
-                push(out, bp, "CONFLICTING_FIELDS", format!("`{kind}` cannot define both `items` and `rows`"), "Keep only `items`.");
+                push(
+                    out,
+                    bp,
+                    "CONFLICTING_FIELDS",
+                    format!("`{kind}` cannot define both `items` and `rows`"),
+                    "Keep only `items`.",
+                );
                 return;
             }
             (Some(v), None) | (None, Some(v)) => v,
             (None, None) => {
-                push(out, format!("{bp}.items"), "MISSING_REQUIRED_FIELD", format!("`{kind}` requires an `items` array"), "Add `\"items\": [...]`.");
+                push(
+                    out,
+                    format!("{bp}.items"),
+                    "MISSING_REQUIRED_FIELD",
+                    format!("`{kind}` requires an `items` array"),
+                    "Add `\"items\": [...]`.",
+                );
                 return;
             }
         }
     } else if let Some(v) = obj.get("items") {
         v
     } else {
-        push(out, format!("{bp}.items"), "MISSING_REQUIRED_FIELD", format!("`{kind}` requires an `items` array"), "Add `\"items\": [...]`.");
+        push(
+            out,
+            format!("{bp}.items"),
+            "MISSING_REQUIRED_FIELD",
+            format!("`{kind}` requires an `items` array"),
+            "Add `\"items\": [...]`.",
+        );
         return;
     };
     if is_placeholder(items_val, template) {
         return;
     }
     let Some(arr) = items_val.as_array() else {
-        push(out, format!("{bp}.items"), "EXPECTED_ARRAY", "`items` must be an array", "Provide a JSON array of item objects.");
+        push(
+            out,
+            format!("{bp}.items"),
+            "EXPECTED_ARRAY",
+            "`items` must be an array",
+            "Provide a JSON array of item objects.",
+        );
         return;
     };
     for (idx, item) in arr.iter().enumerate() {
         let ip = format!("{bp}.items[{idx}]");
         let Some(io) = item.as_object() else {
-            push(out, ip, "EXPECTED_OBJECT", "item must be a JSON object", "Each entry in `items` must be an object.");
+            push(
+                out,
+                ip,
+                "EXPECTED_OBJECT",
+                "item must be a JSON object",
+                "Each entry in `items` must be an object.",
+            );
             continue;
         };
         check_opt_text(
             out,
             io,
             &ip,
-            &["title", "subtitle", "label", "key", "time", "tone", "delta", "icon", "detail", "badge", "style"],
+            &[
+                "title", "subtitle", "label", "key", "time", "tone", "delta", "icon", "detail",
+                "badge", "style",
+            ],
         );
         if let Some(copyable) = io.get("copyable")
             && !copyable.is_boolean()
             && !is_placeholder(copyable, template)
         {
-            push(out, format!("{ip}.copyable"), "EXPECTED_BOOLEAN", "`copyable` must be a boolean", "Set `\"copyable\": true` or `false`.");
+            push(
+                out,
+                format!("{ip}.copyable"),
+                "EXPECTED_BOOLEAN",
+                "`copyable` must be a boolean",
+                "Set `\"copyable\": true` or `false`.",
+            );
         }
         match kind {
             "list" | "rows" | "timeline" => {
-                check_req_text(out, io, &ip, "title", "Add a non-empty `title` string to each item.");
+                check_req_text(
+                    out,
+                    io,
+                    &ip,
+                    "title",
+                    "Add a non-empty `title` string to each item.",
+                );
             }
             "kv" | "key_value" => {
-                let has_key = ["key", "label", "title"]
-                    .iter()
-                    .any(|k| io.get(*k).and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty()));
+                let has_key = ["key", "label", "title"].iter().any(|k| {
+                    io.get(*k)
+                        .and_then(Value::as_str)
+                        .is_some_and(|s| !s.trim().is_empty())
+                });
                 if !has_key {
-                    push(out, format!("{ip}.key"), "MISSING_REQUIRED_FIELD", "`kv` item requires a non-empty `key` (or `label`)", "Add `\"key\": \"Region\"` to each `kv` item.");
+                    push(
+                        out,
+                        format!("{ip}.key"),
+                        "MISSING_REQUIRED_FIELD",
+                        "`kv` item requires a non-empty `key` (or `label`)",
+                        "Add `\"key\": \"Region\"` to each `kv` item.",
+                    );
                 }
             }
-            _ => check_req_text(out, io, &ip, "label", "Add a non-empty `label` string to each item."),
+            _ => check_req_text(
+                out,
+                io,
+                &ip,
+                "label",
+                "Add a non-empty `label` string to each item.",
+            ),
         }
         if matches!(kind, "metrics" | "kpi" | "stats" | "kv" | "key_value")
-            && !matches!(io.get("value"), Some(Value::Number(_) | Value::String(_) | Value::Bool(_)))
+            && !matches!(
+                io.get("value"),
+                Some(Value::Number(_) | Value::String(_) | Value::Bool(_))
+            )
         {
-            push(out, format!("{ip}.value"), "MISSING_REQUIRED_FIELD", format!("`{kind}` item requires a scalar `value`"), "Set `value` to a string, number, or boolean.");
+            push(
+                out,
+                format!("{ip}.value"),
+                "MISSING_REQUIRED_FIELD",
+                format!("`{kind}` item requires a scalar `value`"),
+                "Set `value` to a string, number, or boolean.",
+            );
         }
         if matches!(kind, "chart" | "bars" | "sparkline" | "progress" | "gauges")
-            && !io.get("value").is_some_and(|v| v.is_number() || is_placeholder(v, template))
+            && !io
+                .get("value")
+                .is_some_and(|v| v.is_number() || is_placeholder(v, template))
         {
-            push(out, format!("{ip}.value"), "EXPECTED_NUMBER", format!("`{kind}` item requires a numeric `value`"), "Provide a JSON number for `value` (e.g. `42`).");
+            push(
+                out,
+                format!("{ip}.value"),
+                "EXPECTED_NUMBER",
+                format!("`{kind}` item requires a numeric `value`"),
+                "Provide a JSON number for `value` (e.g. `42`).",
+            );
         }
         if let Some(max) = io.get("max")
             && !max.is_number()
             && !is_placeholder(max, template)
         {
-            push(out, format!("{ip}.max"), "EXPECTED_NUMBER", "`max` must be a number", "Set `max` to a positive number (e.g. `100`).");
+            push(
+                out,
+                format!("{ip}.max"),
+                "EXPECTED_NUMBER",
+                "`max` must be a number",
+                "Set `max` to a positive number (e.g. `100`).",
+            );
         }
         if let Some(act) = io.get("action") {
             if matches!(kind, "kv" | "key_value") {
-                push(out, format!("{ip}.action"), "DISALLOWED_FIELD", "`kv` rows are read-only and cannot carry `action`", "Use a `list` block for actionable rows, or `copyable: true` for copyable values.");
+                push(
+                    out,
+                    format!("{ip}.action"),
+                    "DISALLOWED_FIELD",
+                    "`kv` rows are read-only and cannot carry `action`",
+                    "Use a `list` block for actionable rows, or `copyable: true` for copyable values.",
+                );
             } else {
-                check_action_diag(out, act, &format!("{ip}.action"), template, false, drill_depth);
+                check_action_diag(
+                    out,
+                    act,
+                    &format!("{ip}.action"),
+                    template,
+                    false,
+                    drill_depth,
+                );
             }
         } else if matches!(kind, "actions" | "buttons") {
-            push(out, format!("{ip}.action"), "MISSING_REQUIRED_FIELD", "action button requires an `action` object", "Add `\"action\": {\"type\": \"refresh\"}` or `{\"type\": \"action\", \"id\": \"...\"}`.");
+            push(
+                out,
+                format!("{ip}.action"),
+                "MISSING_REQUIRED_FIELD",
+                "action button requires an `action` object",
+                "Add `\"action\": {\"type\": \"refresh\"}` or `{\"type\": \"action\", \"id\": \"...\"}`.",
+            );
         }
     }
 }
@@ -975,7 +1466,13 @@ fn check_items_diag(
 pub fn compile_check(raw: &Value) -> Result<Definition, Vec<Diagnostic>> {
     let mut out = Vec::new();
     let Some(obj) = raw.as_object() else {
-        push(&mut out, "$", "EXPECTED_OBJECT", "root value must be a JSON object", "Provide a JSON object containing `spec` or `blocks`.");
+        push(
+            &mut out,
+            "$",
+            "EXPECTED_OBJECT",
+            "root value must be a JSON object",
+            "Provide a JSON object containing `spec` or `blocks`.",
+        );
         return Err(out);
     };
     let mut wrapped = obj.clone();
@@ -996,7 +1493,13 @@ pub fn compile_check(raw: &Value) -> Result<Definition, Vec<Diagnostic>> {
     if let Some(schema) = wrapped.get("schema").and_then(Value::as_str)
         && !is_supported_schema(schema)
     {
-        push(&mut out, "$.schema", "UNSUPPORTED_SCHEMA", format!("unsupported schema `{schema}`"), "Use `\"pod_ui_v2\"` or `\"pod_ui_v1\"` (or omit `schema`).");
+        push(
+            &mut out,
+            "$.schema",
+            "UNSUPPORTED_SCHEMA",
+            format!("unsupported schema `{schema}`"),
+            "Use `\"pod_ui_v2\"` or `\"pod_ui_v1\"` (or omit `schema`).",
+        );
     }
     if let Some(tid) = wrapped.get("type_id").and_then(Value::as_str)
         && !tid.is_empty()
@@ -1004,25 +1507,58 @@ pub fn compile_check(raw: &Value) -> Result<Definition, Vec<Diagnostic>> {
             || RESERVED_BUILTIN_TYPE_IDS.contains(&tid)
             || matches!(tid, "countdown" | "story" | "audio" | "video" | "question"))
     {
-        push(&mut out, "$.type_id", "INVALID_TYPE_ID", format!("invalid or reserved type_id `{tid}`"), "Use 2-64 lowercase ASCII letters, digits, hyphens, or underscores starting with a letter.");
+        push(
+            &mut out,
+            "$.type_id",
+            "INVALID_TYPE_ID",
+            format!("invalid or reserved type_id `{tid}`"),
+            "Use 2-64 lowercase ASCII letters, digits, hyphens, or underscores starting with a letter.",
+        );
     }
     if let Some(params) = wrapped.get("parameters").and_then(Value::as_object) {
         for (k, v) in params {
             if !is_valid_field_key(k) {
-                push(&mut out, format!("$.parameters.{k}"), "INVALID_PARAMETER_KEY", format!("invalid parameter key `{k}`"), "Use lowercase snake_case keys like `ready_count`.");
+                push(
+                    &mut out,
+                    format!("$.parameters.{k}"),
+                    "INVALID_PARAMETER_KEY",
+                    format!("invalid parameter key `{k}`"),
+                    "Use lowercase snake_case keys like `ready_count`.",
+                );
             }
-            if !matches!(v.as_str(), Some("string" | "number" | "boolean" | "array" | "object")) {
-                push(&mut out, format!("$.parameters.{k}"), "INVALID_PARAMETER_TYPE", "unsupported parameter type", "Use one of: `string`, `number`, `boolean`, `array`, `object`.");
+            if !matches!(
+                v.as_str(),
+                Some("string" | "number" | "boolean" | "array" | "object")
+            ) {
+                push(
+                    &mut out,
+                    format!("$.parameters.{k}"),
+                    "INVALID_PARAMETER_TYPE",
+                    "unsupported parameter type",
+                    "Use one of: `string`, `number`, `boolean`, `array`, `object`.",
+                );
             }
         }
     }
     if let Some(iv) = wrapped.get("refresh_interval_sec").and_then(Value::as_u64)
         && (1..=4).contains(&iv)
     {
-        push(&mut out, "$.refresh_interval_sec", "INVALID_REFRESH_INTERVAL", "`refresh_interval_sec` must be 0 or at least 5", "Set `refresh_interval_sec` to `0` (manual) or `5`+.");
+        push(
+            &mut out,
+            "$.refresh_interval_sec",
+            "INVALID_REFRESH_INTERVAL",
+            "`refresh_interval_sec` must be 0 or at least 5",
+            "Set `refresh_interval_sec` to `0` (manual) or `5`+.",
+        );
     }
     if serde_json::to_vec(raw).map(|v| v.len()).unwrap_or(0) > MAX_SPEC_BYTES {
-        push(&mut out, "$", "SPEC_TOO_LARGE", "definition exceeds 128 KiB limit", "Move large readings into `data` or trim static content.");
+        push(
+            &mut out,
+            "$",
+            "SPEC_TOO_LARGE",
+            "definition exceeds 128 KiB limit",
+            "Move large readings into `data` or trim static content.",
+        );
     }
     if let Some(spec) = wrapped.get("spec") {
         validate_layout(spec, "$.spec", true, 0, &mut out);
@@ -1030,9 +1566,18 @@ pub fn compile_check(raw: &Value) -> Result<Definition, Vec<Diagnostic>> {
     } else if !(wrapped.get("desktop_only") == Some(&Value::Bool(true))
         && (wrapped.contains_key("desktop_layout") || wrapped.contains_key("desktop")))
     {
-        push(&mut out, "$.spec", "MISSING_REQUIRED_FIELD", "missing `spec` (or top-level `blocks`/`sections`/`header`)", "Add `\"blocks\": [...]` or `\"spec\": {\"blocks\": [...]}`.");
+        push(
+            &mut out,
+            "$.spec",
+            "MISSING_REQUIRED_FIELD",
+            "missing `spec` (or top-level `blocks`/`sections`/`header`)",
+            "Add `\"blocks\": [...]` or `\"spec\": {\"blocks\": [...]}`.",
+        );
     }
-    if let Some(dl) = wrapped.get("desktop_layout").or_else(|| wrapped.get("desktop")) {
+    if let Some(dl) = wrapped
+        .get("desktop_layout")
+        .or_else(|| wrapped.get("desktop"))
+    {
         validate_layout(dl, "$.desktop_layout", true, 0, &mut out);
         check_tokens(dl, "$.desktop_layout", &mut out);
     }

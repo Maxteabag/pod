@@ -457,4 +457,3 @@ impl<'de> serde::de::DeserializeSeed<'de> for OlderGoalSeed<'_> {
         deserializer.deserialize_map(RecordVisitor(self.plan))
     }
 }
-

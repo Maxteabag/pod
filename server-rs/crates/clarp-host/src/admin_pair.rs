@@ -118,10 +118,7 @@ pub(crate) async fn run(app: &App, args: &[String], owner_token: bool) -> ToolAn
 }
 
 fn usage(line: &str, command: &str, why: &str) -> ToolAnswer {
-    ToolAnswer::said(
-        2,
-        format!("{line}\npod-admin pair {command}: error: {why}"),
-    )
+    ToolAnswer::said(2, format!("{line}\npod-admin pair {command}: error: {why}"))
 }
 
 fn refused(why: &ApiError) -> ToolAnswer {

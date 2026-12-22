@@ -91,10 +91,7 @@ fn empty_signals_recommends_one_click_local_install() {
     assert_eq!(rec.id, "faster-whisper");
     assert_eq!(rec.tier, ReadinessTier::OneClickLocalInstall);
     assert!(report.providers[0].recommended);
-    assert_eq!(
-        report.providers.iter().filter(|p| p.recommended).count(),
-        1
-    );
+    assert_eq!(report.providers.iter().filter(|p| p.recommended).count(), 1);
 }
 
 #[test]
@@ -212,7 +209,11 @@ fn ranking_is_deterministic_idempotent_and_ignores_absent_or_unknown_signals() {
             SignalKind::ManagedLocalModel,
             "host:absent",
         ),
-        ProbeSignal::present("unknown-stt-xyz", SignalKind::LocalBinaryInstalled, "path:x"),
+        ProbeSignal::present(
+            "unknown-stt-xyz",
+            SignalKind::LocalBinaryInstalled,
+            "path:x",
+        ),
         ProbeSignal::present("groq", SignalKind::CloudApiKeyPresent, "env:GROQ_API_KEY"),
         ProbeSignal::present("groq", SignalKind::CloudApiKeyPresent, "env:GROQ_API_KEY"),
         ProbeSignal::present(

@@ -9,10 +9,9 @@ use clarp_kernel::turn::{Activity, ProviderRetry, RunOutcome};
 use clarp_spool::{Entry, Record, ShimEvent};
 use serde_json::Value;
 
-use crate::{ErrorTail, Interpreter, LiveReply, Signal, shorten};
 use super::shown::{Draft, ResultFacts, SHOWN, Shown};
 use super::{MAX_TOOL_OUTPUT, USAGE_LIMIT, text_of};
-
+use crate::{ErrorTail, Interpreter, LiveReply, Signal, shorten};
 
 #[path = "interpreter_events.rs"]
 mod events;
@@ -525,7 +524,6 @@ impl ClaudeInterpreter {
             );
         }
     }
-
 }
 
 impl Interpreter for ClaudeInterpreter {

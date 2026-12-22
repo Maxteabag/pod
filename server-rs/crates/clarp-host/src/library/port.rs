@@ -153,7 +153,12 @@ impl ArtifactsPort for App {
         query: HashMap<String, String>,
         headers: HeaderMap,
     ) -> BoxFuture<'_, Result<Response, ApiError>> {
-        Box::pin(pinned_artifacts(State(self.clone()), Extension(principal), Query(query), headers))
+        Box::pin(pinned_artifacts(
+            State(self.clone()),
+            Extension(principal),
+            Query(query),
+            headers,
+        ))
     }
 
     fn create_decision(&self, body: Bytes) -> BoxFuture<'_, Result<Response, ApiError>> {

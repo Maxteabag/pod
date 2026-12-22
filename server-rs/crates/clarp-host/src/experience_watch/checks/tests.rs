@@ -1,12 +1,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-
 #[test]
 fn a_devices_flash_opens_tells_at_most_hourly_and_clears_after_a_quiet_day() {
     use super::super::book::{Book, Notice};
     let settings = Settings::from_section(Some(
-        &toml::from_str("front_desk = 'desk'\n[owners]\nscroll_flash_ios = 'ios-owner'\n")
-            .unwrap(),
+        &toml::from_str("front_desk = 'desk'\n[owners]\nscroll_flash_ios = 'ios-owner'\n").unwrap(),
     ));
     let directory = Directory::default();
     let zone = TimeZone::UTC;
@@ -61,15 +59,14 @@ fn a_devices_flash_opens_tells_at_most_hourly_and_clears_after_a_quiet_day() {
 
 #[test]
 fn a_phone_apps_flashes_open_a_finding_only_from_a_released_build() {
-    let row = |device: &str, client: &str, build: &str, at| {
-        clarp_store_sqlite::client_events::Flash {
+    let row =
+        |device: &str, client: &str, build: &str, at| clarp_store_sqlite::client_events::Flash {
             device: device.into(),
             client: client.into(),
             client_build: build.into(),
             received_at: at,
             detail: Some(r#"{"rule":"jump_back","events":[{"kind":"reload"}]}"#.into()),
-        }
-    };
+        };
     let rows = [
         // The iOS simulator's debug build: jumps made on purpose.
         row("sim", "ios", "1", 1_800_000_000_000),
@@ -174,13 +171,13 @@ fn one_scroll_flash_is_a_finding_of_its_device_and_goes_to_the_apps_owner() {
 
 use super::*;
 use crate::experience_watch::book::{Book, BookExt as _, Notice};
-use serde_json::Value;
 use axum::{
     body::Body,
     http::{Method, Request, StatusCode, header},
 };
 use clarp_kernel::experience::Read;
 use clarp_kernel::turn::{Admission, Origin, TurnId};
+use serde_json::Value;
 use tower::ServiceExt as _;
 
 fn release_steps(settings: &Settings, zone: &jiff::tz::TimeZone, now: i64) {
@@ -475,9 +472,10 @@ async fn a_silent_tool_with_queued_user_words_marks_and_clears_the_live_stall() 
                 .is_some_and(|live| !live.starting);
             if running
                 && let Ok(window) = reader.read_window(0, u64::MAX, 4096)
-                && let Some(first) = window.records.iter().find(|record| {
-                    matches!(record.entry, Entry::Shim(ShimEvent::Spawned { .. }))
-                })
+                && let Some(first) = window
+                    .records
+                    .iter()
+                    .find(|record| matches!(record.entry, Entry::Shim(ShimEvent::Spawned { .. })))
             {
                 break first.t;
             }
@@ -508,8 +506,7 @@ async fn a_silent_tool_with_queued_user_words_marks_and_clears_the_live_stall() 
 
     let entered = tokio::time::timeout(Duration::from_secs(20), async {
         loop {
-            let event: Value =
-                serde_json::from_str(&events.recv().await.unwrap().json).unwrap();
+            let event: Value = serde_json::from_str(&events.recv().await.unwrap().json).unwrap();
             if event["type"] == "agent-activity"
                 && event["agent_id"] == worker.agent_id
                 && event["stalled_action"] == "stop"
@@ -571,8 +568,7 @@ async fn a_silent_tool_with_queued_user_words_marks_and_clears_the_live_stall() 
 
     let cleared = tokio::time::timeout(Duration::from_secs(30), async {
         loop {
-            let event: Value =
-                serde_json::from_str(&events.recv().await.unwrap().json).unwrap();
+            let event: Value = serde_json::from_str(&events.recv().await.unwrap().json).unwrap();
             if event["type"] == "agent-activity"
                 && event["agent_id"] == worker.agent_id
                 && event.get("stalled_since") == Some(&Value::Null)
@@ -977,8 +973,7 @@ async fn experience_watch_findings_open_clear_and_summarize_once() {
         historical_wait.as_object_mut().unwrap().remove(key);
     }
     let historical_wait = serde_json::from_value(historical_wait).unwrap();
-    let shown =
-        super::super::render(vec![historical_wait], &settings, &directory, &zone, false);
+    let shown = super::super::render(vec![historical_wait], &settings, &directory, &zone, false);
     assert!(shown.stdout.contains(agent_label));
     let wait_json = rows.iter().find(|row| row["kind"] == "wait").unwrap();
     assert_eq!(wait_json["agent_name"], watched.persona);
@@ -1117,8 +1112,7 @@ async fn experience_watch_findings_open_clear_and_summarize_once() {
     .unwrap();
     let seen = collect(&app, &settings, since, after_hour).await;
     assert!(
-        seen.found[&("app_crash_unknown".into(), proof_phone.device_id)]
-            .contains("3 crash events"),
+        seen.found[&("app_crash_unknown".into(), proof_phone.device_id)].contains("3 crash events"),
     );
     assert_eq!(app.experience.malformed_clients.lock().unwrap().len(), 1);
 }

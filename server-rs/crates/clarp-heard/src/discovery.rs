@@ -199,7 +199,11 @@ pub fn rank_discovered_providers(signals: &[ProbeSignal]) -> DiscoveryReport {
         })
         .collect();
 
-    providers.sort_by(|a, b| Reverse(a.score).cmp(&Reverse(b.score)).then_with(|| a.id.cmp(&b.id)));
+    providers.sort_by(|a, b| {
+        Reverse(a.score)
+            .cmp(&Reverse(b.score))
+            .then_with(|| a.id.cmp(&b.id))
+    });
 
     let mut recommended = None;
     if let Some(top) = providers.iter_mut().find(|p| p.tier.is_recommendable()) {

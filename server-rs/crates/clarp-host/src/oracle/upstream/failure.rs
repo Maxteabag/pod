@@ -23,7 +23,10 @@ impl Failure {
     }
 
     pub(in crate::oracle) fn protocol(event: &Value) -> Option<Self> {
-        let error = event.get("error").or_else(|| event["message"].get("error")).unwrap_or(&Value::Null);
+        let error = event
+            .get("error")
+            .or_else(|| event["message"].get("error"))
+            .unwrap_or(&Value::Null);
         let typed = event["event_type"]
             .as_str()
             .or_else(|| event["type"].as_str());
@@ -39,7 +42,10 @@ impl Failure {
         failure.client_detail = true;
         failure.error_code = match &error["code"] {
             code @ (Value::String(_) | Value::Number(_)) => Some(code.clone()),
-            _ => error["status"].as_str().or_else(|| error["type"].as_str()).map(|status| json!(status)),
+            _ => error["status"]
+                .as_str()
+                .or_else(|| error["type"].as_str())
+                .map(|status| json!(status)),
         };
         Some(failure)
     }

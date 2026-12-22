@@ -81,8 +81,7 @@ async fn diagnostic_request_captures_only_allowed_log_query_fields() {
     let capture = Capture::start(
         Box::new(Probe(tx)),
         clock.clone(),
-        Settings::update(&json!({"enabled":true,"categories":["database","transcript"]}))
-            .unwrap(),
+        Settings::update(&json!({"enabled":true,"categories":["database","transcript"]})).unwrap(),
         PathBuf::new(),
     );
     let app = Router::new()

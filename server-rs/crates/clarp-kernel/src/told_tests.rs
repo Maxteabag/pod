@@ -336,9 +336,7 @@ fn primed_turn_omits_static_boilerplate_and_suppresses_empty_head() {
     };
     let renamed_beside = renamed.beside("mike-1234");
     assert!(!renamed_beside.contains("You are running inside Pod."));
-    assert!(
-        renamed_beside.starts_with("This turn belongs to Michael (Pod session mike-1234).")
-    );
+    assert!(renamed_beside.starts_with("This turn belongs to Michael (Pod session mike-1234)."));
 
     // Primed voice turn emits voice directives cleanly without repeated guidance/whose.
     let voice = Turn {
@@ -387,7 +385,9 @@ fn primed_turn_omits_static_boilerplate_and_suppresses_empty_head() {
     };
     let ack_text = with_ack.beside("mike-1234");
     assert!(!ack_text.starts_with('\n'));
-    assert!(ack_text.contains(
-        "Otherwise, before any other tool, use `pod-admin tell-user --from mike-1234"
-    ));
+    assert!(
+        ack_text.contains(
+            "Otherwise, before any other tool, use `pod-admin tell-user --from mike-1234"
+        )
+    );
 }

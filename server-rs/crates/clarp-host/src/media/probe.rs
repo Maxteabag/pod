@@ -14,7 +14,10 @@ use crate::edge::App;
 /// Read embedded chapter metadata from an already-published audio blob.
 pub(crate) async fn probe_chapters(app: &App, asset: &Asset) -> Option<Vec<Value>> {
     let (_, extension) = asset.source_name.rsplit_once('.')?;
-    let format = match (extension.to_ascii_lowercase().as_str(), asset.mime_type.as_str()) {
+    let format = match (
+        extension.to_ascii_lowercase().as_str(),
+        asset.mime_type.as_str(),
+    ) {
         ("m4a" | "m4b", "audio/mp4" | "audio/x-m4a") => "mov",
         ("mp3", "audio/mpeg") => "mp3",
         _ => return None,
@@ -22,17 +25,26 @@ pub(crate) async fn probe_chapters(app: &App, asset: &Asset) -> Option<Vec<Value
     let path = clarp_store_files::blob_path(&app.config.data_dir.join("media"), &asset.blob())?;
     let mut cmd = crate::child::asynchronous("ffprobe");
     // Only the selected local audio container is opened. Bound output as well as runtime.
-    let mut child = cmd.args([
-        "-v", "quiet", "-protocol_whitelist", "file", "-f", format,
-        "-print_format", "json", "-show_chapters", "--",
-    ])
-    .arg(path)
-    .stdin(Stdio::null())
-    .stdout(Stdio::piped())
-    .stderr(Stdio::null())
-    .kill_on_drop(true)
-    .spawn()
-    .ok()?;
+    let mut child = cmd
+        .args([
+            "-v",
+            "quiet",
+            "-protocol_whitelist",
+            "file",
+            "-f",
+            format,
+            "-print_format",
+            "json",
+            "-show_chapters",
+            "--",
+        ])
+        .arg(path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .ok()?;
     let mut stdout = child.stdout.take()?.take(2 * 1024 * 1024 + 1);
     let mut bytes = Vec::new();
     tokio::time::timeout(PROBE_TIMEOUT, async {
@@ -41,7 +53,10 @@ pub(crate) async fn probe_chapters(app: &App, asset: &Asset) -> Option<Vec<Value
             return None;
         }
         chapters_from_probe(serde_json::from_slice(&bytes).ok()?)
-    }).await.ok().flatten()
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 fn chapters_from_probe(output: Value) -> Option<Vec<Value>> {

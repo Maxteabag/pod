@@ -32,7 +32,8 @@ fn differences(path: &str, ours: &Value, theirs: &Value, found: &mut Vec<String>
                     None if key == "latest_submission"
                         && a.get("type").and_then(Value::as_str) == Some("html_form") => {}
                     None if matches!(key.as_str(), "library_id" | "library_name")
-                        && a.contains_key("artifact_id") && a.contains_key("agent_id") => {}
+                        && a.contains_key("artifact_id")
+                        && a.contains_key("agent_id") => {}
                     None => found.push(format!("{path}.{key}: only here: {value}")),
                 }
             }

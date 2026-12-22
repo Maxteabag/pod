@@ -4,9 +4,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use super::{
-    Failed, Place, Role, Said, Writer, Written, random, spoken, title, uuid4, write_new,
-};
+use super::{Failed, Place, Role, Said, Writer, Written, random, spoken, title, uuid4, write_new};
 
 // ---- OpenCode -------------------------------------------------------------------------------
 

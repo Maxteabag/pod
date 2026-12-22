@@ -285,7 +285,10 @@ impl WarmServer {
         self.idle_threads
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert((agent_id.to_owned(), model.to_owned()), (thread_id, turns_used));
+            .insert(
+                (agent_id.to_owned(), model.to_owned()),
+                (thread_id, turns_used),
+            );
     }
 
     fn evict_agent(&self, agent_id: &str) {
@@ -454,11 +457,7 @@ impl CodexWarmPool {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .contains_key(&(agent_id.to_owned(), model_key.clone()));
-        if !has_idle
-            && let Ok(tid) = server
-                .start_thread(model, instructions, INIT_TIMEOUT)
-                .await
-        {
+        if !has_idle && let Ok(tid) = server.start_thread(model, instructions, INIT_TIMEOUT).await {
             server.return_idle_thread(agent_id, &model_key, tid, 0);
         }
     }
@@ -500,9 +499,7 @@ fn current_fingerprint() -> ServerFingerprint {
     let login_path = codex_home
         .as_deref()
         .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".codex"))
-        })
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".codex")))
         .map(|dir| dir.join("auth.json"));
     let login_mtime = login_path
         .as_deref()

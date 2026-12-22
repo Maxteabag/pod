@@ -40,11 +40,24 @@ fn redial_delay_damps_consecutive_flaps_with_bounded_jitter() {
     assert!((flap3 - 2.0).abs() < 1e-6);
     assert!((flap9 - REDIAL_MAX_S).abs() < 1e-6);
 
-    let healthy = redial_delay_secs(REDIAL_FAST_S, REDIAL_MIN_S, REDIAL_MAX_S, Some(30.0), 0, 0.0);
+    let healthy = redial_delay_secs(
+        REDIAL_FAST_S,
+        REDIAL_MIN_S,
+        REDIAL_MAX_S,
+        Some(30.0),
+        0,
+        0.0,
+    );
     assert!((healthy - 0.3).abs() < 1e-6);
 
-    let replaced =
-        redial_delay_secs(REDIAL_REPLACED_S, REDIAL_MIN_S, REDIAL_MAX_S, Some(1.0), 4, 1.0);
+    let replaced = redial_delay_secs(
+        REDIAL_REPLACED_S,
+        REDIAL_MIN_S,
+        REDIAL_MAX_S,
+        Some(1.0),
+        4,
+        1.0,
+    );
     assert!((replaced - 5.75).abs() < 1e-6);
 
     assert_eq!(next_consecutive_flaps(Some(2.0), 0), 1);
@@ -175,7 +188,10 @@ fn framing_and_header_codec_helpers() {
     assert_eq!(latin1_header_bytes("ok\u{2603}"), None);
 
     let long_reason = "r".repeat(200);
-    assert_eq!(extract_close_reason(&long_reason).len(), MAX_CLOSE_REASON_CHARS);
+    assert_eq!(
+        extract_close_reason(&long_reason).len(),
+        MAX_CLOSE_REASON_CHARS
+    );
 }
 
 #[test]

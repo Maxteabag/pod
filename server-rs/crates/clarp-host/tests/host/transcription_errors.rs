@@ -174,9 +174,18 @@ fn transcribe_retains_raw_audio_clip_on_upstream_402_and_502_even_when_retain_au
     );
     assert_eq!(res_402.status, 402, "{}", res_402.text());
     let trace_402 = res_402.header("x-retained-clip-trace").to_string();
-    assert!(!trace_402.is_empty(), "failed transcribe must report retained clip trace");
-    let clip_402_path = place.root.join("data/heard").join(format!("{trace_402}.clip"));
-    assert!(clip_402_path.is_file(), "raw .clip must exist after 402 failure");
+    assert!(
+        !trace_402.is_empty(),
+        "failed transcribe must report retained clip trace"
+    );
+    let clip_402_path = place
+        .root
+        .join("data/heard")
+        .join(format!("{trace_402}.clip"));
+    assert!(
+        clip_402_path.is_file(),
+        "raw .clip must exist after 402 failure"
+    );
     let clip_402_raw = std::fs::read(&clip_402_path).unwrap();
     let (meta_402, bytes_402) = clarp_vocabulary::audio::decode_clip_frame(&clip_402_raw).unwrap();
     assert_eq!(bytes_402, payload_402);
@@ -207,7 +216,13 @@ fn transcribe_retains_raw_audio_clip_on_upstream_402_and_502_even_when_retain_au
     assert_eq!(res_502.status, 500, "{}", res_502.text());
     let trace_502 = res_502.header("x-retained-clip-trace").to_string();
     assert!(!trace_502.is_empty());
-    let clip_502_raw = std::fs::read(place.root.join("data/heard").join(format!("{trace_502}.clip"))).unwrap();
+    let clip_502_raw = std::fs::read(
+        place
+            .root
+            .join("data/heard")
+            .join(format!("{trace_502}.clip")),
+    )
+    .unwrap();
     let (meta_502, bytes_502) = clarp_vocabulary::audio::decode_clip_frame(&clip_502_raw).unwrap();
     assert_eq!(bytes_502, payload_502);
     assert_eq!(meta_502["utterance_id"], "utt-502");
@@ -263,8 +278,18 @@ fn transcribe_updates_retained_clip_metadata_on_success_and_keeps_empty_transcri
         .flatten()
         .filter(|e| e.path().extension().is_some_and(|ext| ext == "clip"))
         .collect();
-    assert_eq!(clip_files.len(), 1, "must update single clip in place without duplicates");
-    let raw = std::fs::read(place.root.join("data/heard").join(format!("{ok_trace}.clip"))).unwrap();
+    assert_eq!(
+        clip_files.len(),
+        1,
+        "must update single clip in place without duplicates"
+    );
+    let raw = std::fs::read(
+        place
+            .root
+            .join("data/heard")
+            .join(format!("{ok_trace}.clip")),
+    )
+    .unwrap();
     let (meta, bytes) = clarp_vocabulary::audio::decode_clip_frame(&raw).unwrap();
     assert_eq!(bytes, ok_payload);
     assert_eq!(meta["run_id"], ok_run);
@@ -321,8 +346,13 @@ fn transcribe_updates_retained_clip_metadata_on_success_and_keeps_empty_transcri
     let empty_body: Value = serde_json::from_slice(&empty_res.body).unwrap();
     assert_eq!(empty_body["text"], "");
     let empty_trace = empty_body["trace_id"].as_str().unwrap();
-    let empty_raw =
-        std::fs::read(place.root.join("data/heard").join(format!("{empty_trace}.clip"))).unwrap();
+    let empty_raw = std::fs::read(
+        place
+            .root
+            .join("data/heard")
+            .join(format!("{empty_trace}.clip")),
+    )
+    .unwrap();
     let (_, empty_bytes) = clarp_vocabulary::audio::decode_clip_frame(&empty_raw).unwrap();
     assert_eq!(empty_bytes, empty_payload);
 }
@@ -389,6 +419,9 @@ fn listening_stream_retains_raw_wav_when_stream_fails_mid_turn_with_retain_audio
     let (meta, wav_bytes) = clarp_vocabulary::audio::decode_clip_frame(&raw).unwrap();
     assert_eq!(meta["session"], session);
     assert_eq!(meta["content_type"], "audio/wav");
-    assert!(wav_bytes.starts_with(b"RIFF"), "retained stream clip must be a valid WAV");
+    assert!(
+        wav_bytes.starts_with(b"RIFF"),
+        "retained stream clip must be a valid WAV"
+    );
     assert_eq!(wav_bytes.len(), 44 + 3200);
 }

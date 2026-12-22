@@ -6,7 +6,10 @@ use super::*;
 impl Fleet {
     /// Makes a janitor as one. An id or a session name another member has is not given
     /// twice, and neither is a tool this Host has not.
-    pub(in crate::fleet) fn make_janitor(&mut self, seed: JanitorSeed) -> Result<AgentRecord, NotMade> {
+    pub(in crate::fleet) fn make_janitor(
+        &mut self,
+        seed: JanitorSeed,
+    ) -> Result<AgentRecord, NotMade> {
         // One of the Host's own comes with its id, and is installed before anybody listens.
         // Any other is made because a request asked for it.
         let by_request = seed.agent_id.is_none();
@@ -237,7 +240,10 @@ impl Fleet {
         Ok(())
     }
 
-    pub(in crate::fleet) fn stored_agent(&self, id: &str) -> Result<Option<AgentRecord>, Unavailable> {
+    pub(in crate::fleet) fn stored_agent(
+        &self,
+        id: &str,
+    ) -> Result<Option<AgentRecord>, Unavailable> {
         self.store
             .get(AGENTS, id)
             .map_err(|e| Unavailable::new(e.to_string()))?
@@ -311,8 +317,13 @@ impl Fleet {
         );
         self.members.remove(at);
         Arc::make_mut(&mut self.cursors).remove(&record.agent_id);
-        if let Err(why) = self.store.delete(super::super::chat_cursor::TABLE, &record.agent_id) {
-            self.works.log.unkept("removed chat cursor", &why.to_string());
+        if let Err(why) = self
+            .store
+            .delete(super::super::chat_cursor::TABLE, &record.agent_id)
+        {
+            self.works
+                .log
+                .unkept("removed chat cursor", &why.to_string());
         }
         let retired = retire_goals(
             &self.works,

@@ -324,7 +324,11 @@ pub(super) async fn voice_events_store(
     Ok(json!({"ok":true,"stored":count,"clock_offset_ms":offset,"server_now":app.clock.now_ms()}))
 }
 
-pub(super) async fn timeline(app: App, raw: Option<String>, grouped: bool) -> Result<Json<Value>, ApiError> {
+pub(super) async fn timeline(
+    app: App,
+    raw: Option<String>,
+    grouped: bool,
+) -> Result<Json<Value>, ApiError> {
     let params: Vec<_> = url::form_urlencoded::parse(raw.as_deref().unwrap_or("").as_bytes())
         .into_owned()
         .filter(|(_, v)| !v.is_empty())
@@ -359,4 +363,3 @@ pub(super) async fn timeline(app: App, raw: Option<String>, grouped: bool) -> Re
 pub fn routes() -> Router<App> {
     routes_for::<App>()
 }
-

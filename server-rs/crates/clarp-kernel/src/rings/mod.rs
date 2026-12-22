@@ -422,4 +422,3 @@ pub fn declared_modes(said: &Value) -> Result<Vec<&'static str>, Refused> {
     }
     Ok(known)
 }
-

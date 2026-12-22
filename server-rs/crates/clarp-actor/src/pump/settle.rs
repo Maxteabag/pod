@@ -21,9 +21,9 @@ pub(super) fn observe_steering_evidence(
     };
     let read_before = out.joined_reads.len();
     let separate_before = live.steering.separate.is_some();
-    if let Some(sharing) = live
-        .steering
-        .observe(event, batch, facts, (&live.last_row, rows), t, out)?
+    if let Some(sharing) =
+        live.steering
+            .observe(event, batch, facts, (&live.last_row, rows), t, out)?
     {
         if sharing.user && !live.in_call {
             live.speak = sharing.speak;

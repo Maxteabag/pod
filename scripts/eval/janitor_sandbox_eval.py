@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build on ai-swarm, run in an isolated container and collect synthetic evidence."""
+"""Build on the remote build VM, run in an isolated container and collect synthetic evidence."""
 
 import argparse
 import base64
@@ -187,7 +187,7 @@ def run(args, save, evidence):
         "-T",
         "-oBatchMode=yes",
         "-oStrictHostKeyChecking=yes",
-        "ai-swarm",
+        os.environ.get("POD_EVAL_SSH_HOST", "buildbox"),
         shlex.join(cmd),
     ]
     with sp.Popen(ssh, stdin=sp.PIPE, stdout=sp.PIPE, text=True) as proc:

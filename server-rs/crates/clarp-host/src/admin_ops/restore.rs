@@ -30,8 +30,12 @@ pub struct HostDataLock {
 /// Acquires an exclusive non-blocking lock on `data_dir/host.lock` and records the current PID.
 /// Fails with a clear operator error when a live Host already holds the data directory.
 pub fn acquire_host_lock(data_dir: &Path) -> Result<HostDataLock, String> {
-    crate::crash_hook::ensure_private_dir(data_dir)
-        .map_err(|why| format!("cannot prepare data directory {}: {why}", data_dir.display()))?;
+    crate::crash_hook::ensure_private_dir(data_dir).map_err(|why| {
+        format!(
+            "cannot prepare data directory {}: {why}",
+            data_dir.display()
+        )
+    })?;
     let lock_path = data_dir.join(HOST_LOCK_FILE);
     let mut opts = OpenOptions::new();
     opts.read(true).write(true).create(true).truncate(false);
@@ -88,7 +92,11 @@ fn sqlite_sidecar_paths(base: &Path) -> [PathBuf; 3] {
     shm.push("-shm");
     let mut journal = base.as_os_str().to_os_string();
     journal.push("-journal");
-    [PathBuf::from(wal), PathBuf::from(shm), PathBuf::from(journal)]
+    [
+        PathBuf::from(wal),
+        PathBuf::from(shm),
+        PathBuf::from(journal),
+    ]
 }
 
 fn remove_sqlite_sidecars(base: &Path) -> Result<(), String> {
@@ -113,11 +121,7 @@ fn move_sqlite_sidecars(src_base: &Path, dst_base: &Path) -> Result<(), String> 
     for (src, dst) in srcs.into_iter().zip(dsts) {
         if std::fs::symlink_metadata(&src).is_ok() {
             std::fs::rename(&src, &dst).map_err(|why| {
-                format!(
-                    "cannot move {} to {}: {why}",
-                    src.display(),
-                    dst.display()
-                )
+                format!("cannot move {} to {}: {why}", src.display(), dst.display())
             })?;
         }
     }
@@ -125,9 +129,9 @@ fn move_sqlite_sidecars(src_base: &Path, dst_base: &Path) -> Result<(), String> 
 }
 
 fn copy_file_atomic_private(src: &Path, dst: &Path) -> Result<(), String> {
-    let parent = dst.parent().ok_or_else(|| {
-        format!("destination path {} has no parent directory", dst.display())
-    })?;
+    let parent = dst
+        .parent()
+        .ok_or_else(|| format!("destination path {} has no parent directory", dst.display()))?;
     let temp = parent.join(format!(
         ".restore-{}-{}.tmp",
         std::process::id(),
@@ -146,17 +150,15 @@ fn copy_file_atomic_private(src: &Path, dst: &Path) -> Result<(), String> {
         let mut writer = opts
             .open(&temp)
             .map_err(|why| format!("cannot create staging file {}: {why}", temp.display()))?;
-        std::io::copy(&mut reader, &mut writer).map_err(|why| {
-            format!("cannot copy {} to {}: {why}", src.display(), temp.display())
-        })?;
+        std::io::copy(&mut reader, &mut writer)
+            .map_err(|why| format!("cannot copy {} to {}: {why}", src.display(), temp.display()))?;
         writer
             .sync_all()
             .map_err(|why| format!("cannot sync {}: {why}", temp.display()))?;
         drop(writer);
         set_private_file_mode(&temp)?;
-        std::fs::rename(&temp, dst).map_err(|why| {
-            format!("cannot place restored file {}: {why}", dst.display())
-        })?;
+        std::fs::rename(&temp, dst)
+            .map_err(|why| format!("cannot place restored file {}: {why}", dst.display()))?;
         set_private_file_mode(dst)?;
         Ok(())
     })();
@@ -192,9 +194,8 @@ fn move_existing_file(
             ensure_private_subdir(pre_restore, parent)?;
         }
         let dst = pre_restore.join(rel);
-        std::fs::rename(&src, &dst).map_err(|why| {
-            format!("cannot move {} to {}: {why}", src.display(), dst.display())
-        })?;
+        std::fs::rename(&src, &dst)
+            .map_err(|why| format!("cannot move {} to {}: {why}", src.display(), dst.display()))?;
     }
     if with_sidecars {
         if let Some(parent) = rel.parent() {
@@ -256,12 +257,22 @@ pub(crate) fn restore_backup(
     };
 
     let manifest = validate_backup_for_restore(backup_dir)?;
-    if manifest.files.iter().any(|entry| entry.relpath == "connector.key" || entry.relpath == "connectors.sqlite") {
+    if manifest
+        .files
+        .iter()
+        .any(|entry| entry.relpath == "connector.key" || entry.relpath == "connectors.sqlite")
+    {
         return Err("connector keys are restored separately from database exports".into());
     }
-    if manifest.databases.iter().any(|entry| entry.relpath == "connectors.sqlite") {
+    if manifest
+        .databases
+        .iter()
+        .any(|entry| entry.relpath == "connectors.sqlite")
+    {
         pod_oauth::Broker::verify_restore(data_dir, &backup_dir.join("connectors.sqlite"))
-            .map_err(|_| "connector backup requires its matching private connector.key".to_string())?;
+            .map_err(|_| {
+                "connector backup requires its matching private connector.key".to_string()
+            })?;
     }
 
     let _lock = match _lock {
@@ -269,10 +280,18 @@ pub(crate) fn restore_backup(
         None => acquire_host_lock(data_dir)?,
     };
 
-    let canonical_backup = std::fs::canonicalize(backup_dir)
-        .map_err(|why| format!("cannot resolve backup directory {}: {why}", backup_dir.display()))?;
-    let canonical_data = std::fs::canonicalize(data_dir)
-        .map_err(|why| format!("cannot resolve data directory {}: {why}", data_dir.display()))?;
+    let canonical_backup = std::fs::canonicalize(backup_dir).map_err(|why| {
+        format!(
+            "cannot resolve backup directory {}: {why}",
+            backup_dir.display()
+        )
+    })?;
+    let canonical_data = std::fs::canonicalize(data_dir).map_err(|why| {
+        format!(
+            "cannot resolve data directory {}: {why}",
+            data_dir.display()
+        )
+    })?;
     if canonical_backup == canonical_data {
         return Err("backup directory and target data directory must be different paths".into());
     }
@@ -318,12 +337,12 @@ pub(crate) fn restore_backup(
             let src = canonical_data.join(sub);
             if let Ok(meta) = std::fs::symlink_metadata(&src) {
                 let dst = pre_restore.join(sub);
-                if meta.file_type().is_dir() || meta.file_type().is_file() || meta.file_type().is_symlink() {
+                if meta.file_type().is_dir()
+                    || meta.file_type().is_file()
+                    || meta.file_type().is_symlink()
+                {
                     std::fs::rename(&src, &dst).map_err(|why| {
-                        format!(
-                            "cannot move live {sub}/ to {}: {why}",
-                            dst.display()
-                        )
+                        format!("cannot move live {sub}/ to {}: {why}", dst.display())
                     })?;
                 }
             }
@@ -407,8 +426,8 @@ fn default_data_dir() -> PathBuf {
     if let Some(share) = env_path("CLARP_SHARE_DIR") {
         return share.join("data");
     }
-    let xdg_data = env_path("XDG_DATA_HOME")
-        .unwrap_or_else(|| crate::config::home().join(".local/share"));
+    let xdg_data =
+        env_path("XDG_DATA_HOME").unwrap_or_else(|| crate::config::home().join(".local/share"));
     xdg_data.join("clarp-host").join("data")
 }
 
@@ -423,7 +442,10 @@ fn now_ms() -> i64 {
 /// Offline CLI entrypoint for `pod-admin backup restore [--data DIR] [--json] <dir>`.
 /// Runs directly in the invoking `clarp-host tool` process without requiring a running Host.
 pub fn offline_restore_cli(args: &[String]) -> ToolOutcome {
-    if args.iter().any(|arg| matches!(arg.as_str(), "-h" | "--help")) {
+    if args
+        .iter()
+        .any(|arg| matches!(arg.as_str(), "-h" | "--help"))
+    {
         return ToolOutcome {
             exit: 0,
             stdout: "usage: pod-admin backup restore [-h] [--data DIR] [--json] path\n".into(),

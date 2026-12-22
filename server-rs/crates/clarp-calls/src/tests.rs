@@ -114,7 +114,10 @@ fn live_user_call_request_checks_auth_shape_and_cloud_speech_in_order() {
     let no_cloud = validate_live_user_call_request("device_1", true, &body, true).unwrap_err();
     assert_eq!(no_cloud.status, 409);
     assert_eq!(no_cloud.error, CLOUD_SPEECH_OFF);
-    assert_eq!(no_cloud.body(), json!({"ok": false, "error": CLOUD_SPEECH_OFF}));
+    assert_eq!(
+        no_cloud.body(),
+        json!({"ok": false, "error": CLOUD_SPEECH_OFF})
+    );
 }
 
 #[test]
@@ -246,7 +249,10 @@ fn audio_b64_validation_decoding_and_wire_encoding_match_contract() {
     assert!(!valid_b64_pcm("AQ==", SOUND_SIGNS_MAX));
     assert!(!valid_b64_pcm("", SOUND_SIGNS_MAX));
     assert!(!valid_b64_pcm("bad!", SOUND_SIGNS_MAX));
-    assert!(valid_phone_audio(&json!({"audio": "AQI="}), SOUND_SIGNS_MAX));
+    assert!(valid_phone_audio(
+        &json!({"audio": "AQI="}),
+        SOUND_SIGNS_MAX
+    ));
 
     let mut buf = Vec::new();
     assert!(decode_b64_into("AQI=", &mut buf));
@@ -269,20 +275,38 @@ fn audio_b64_validation_decoding_and_wire_encoding_match_contract() {
 
 #[test]
 fn live_tool_policies_classify_receipts_reconciliation_and_auto_callback() {
-    assert!(!ledger_row_expired(Some(1000.0), 1000.0 + LIVE_TOOL_LEDGER_TTL_SECS - 1.0));
-    assert!(ledger_row_expired(Some(1000.0), 1000.0 + LIVE_TOOL_LEDGER_TTL_SECS));
+    assert!(!ledger_row_expired(
+        Some(1000.0),
+        1000.0 + LIVE_TOOL_LEDGER_TTL_SECS - 1.0
+    ));
+    assert!(ledger_row_expired(
+        Some(1000.0),
+        1000.0 + LIVE_TOOL_LEDGER_TTL_SECS
+    ));
     assert_eq!(
         failed_ledger_receipt("delegate_to_agent")["error"],
         "ledger unavailable"
     );
     assert_eq!(classify_delegation_status(Some("refused")), "not_done");
-    assert_eq!(classify_delegation_status(Some("unknown_delivery")), "unconfirmed");
+    assert_eq!(
+        classify_delegation_status(Some("unknown_delivery")),
+        "unconfirmed"
+    );
     assert_eq!(classify_delegation_status(Some("forwarded")), "done");
 
     assert_eq!(classify_reconcile_status(Some("sendt"), true), "forwarded");
-    assert_eq!(classify_reconcile_status(Some("sendt"), false), "unknown_delivery");
-    assert_eq!(classify_reconcile_status(Some("sender"), false), "queued_at_regi");
-    assert_eq!(classify_reconcile_status(Some("feil"), false), "not_forwarded");
+    assert_eq!(
+        classify_reconcile_status(Some("sendt"), false),
+        "unknown_delivery"
+    );
+    assert_eq!(
+        classify_reconcile_status(Some("sender"), false),
+        "queued_at_regi"
+    );
+    assert_eq!(
+        classify_reconcile_status(Some("feil"), false),
+        "not_forwarded"
+    );
 
     assert!(is_recorded_tool_receipt_status(Some("forwarded")));
     assert!(!is_recorded_tool_receipt_status(Some("failed")));
@@ -309,9 +333,18 @@ fn live_tool_policies_classify_receipts_reconciliation_and_auto_callback() {
 
 #[test]
 fn cli_subcommands_and_ring_validation_work() {
-    assert_eq!(parse_call_subcommand("status"), Some(CallCliCommand::Status));
-    assert_eq!(parse_call_subcommand("transfer"), Some(CallCliCommand::Change("transfer")));
-    assert_eq!(parse_call_subcommand("ring"), Some(CallCliCommand::Ring("ring")));
+    assert_eq!(
+        parse_call_subcommand("status"),
+        Some(CallCliCommand::Status)
+    );
+    assert_eq!(
+        parse_call_subcommand("transfer"),
+        Some(CallCliCommand::Change("transfer"))
+    );
+    assert_eq!(
+        parse_call_subcommand("ring"),
+        Some(CallCliCommand::Ring("ring"))
+    );
     assert_eq!(parse_call_subcommand("unknown"), None);
 
     assert!(validate_ring_cli(Some("why"), Some("hi"), false, None).is_ok());

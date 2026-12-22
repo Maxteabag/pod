@@ -10,10 +10,10 @@ pub mod wire;
 
 pub use query::{
     AFTER_START, Asking, BREATH, BUSY_AFTER, DEFAULT_LIMIT, EVERY, MAX_INDEXED_TEXT_BYTES,
-    MAX_LIMIT, MOST_POSITIONS, NormalizedQuery, PACE, PAGE_SIZE, PURGE_CHUNK,
-    QueryValidationError, SLOW_EVERY, SLOW_READ, SNIPPET_CLOSE, SNIPPET_OPEN, SNIPPET_WORDS,
-    WRITER_IDLE_SHRINK, Whole, cap_indexed_text, fts_query, json_string_list, normalize_query,
-    parse_cursor, strip_snippet_sentinels,
+    MAX_LIMIT, MOST_POSITIONS, NormalizedQuery, PACE, PAGE_SIZE, PURGE_CHUNK, QueryValidationError,
+    SLOW_EVERY, SLOW_READ, SNIPPET_CLOSE, SNIPPET_OPEN, SNIPPET_WORDS, WRITER_IDLE_SHRINK, Whole,
+    cap_indexed_text, fts_query, json_string_list, normalize_query, parse_cursor,
+    strip_snippet_sentinels,
 };
 pub use wire::{
     HubSearchSignal, SearchAgentMeta, SearchHitInput, SearchMatchedWire, SearchPositionInput,

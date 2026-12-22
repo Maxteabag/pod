@@ -163,10 +163,7 @@ fn media_read_cache_serves_head_and_tail_slabs_and_enforces_lru_cap() {
         "video.mp4".to_owned(),
         total,
         Some(Bytes::copy_from_slice(&head[..16])),
-        Some((
-            total - 16,
-            Bytes::copy_from_slice(&tail[tail.len() - 16..]),
-        )),
+        Some((total - 16, Bytes::copy_from_slice(&tail[tail.len() - 16..]))),
     );
 
     // Head probe `bytes=0-1` and sub-range hit RAM with exact bytes.
@@ -190,7 +187,11 @@ fn media_read_cache_serves_head_and_tail_slabs_and_enforces_lru_cap() {
         &tail[TAIL_SLAB_BYTES - 65_536..]
     );
     // Middle bytes outside head & tail miss cleanly.
-    assert!(cache.get_slice(&hub, "video.mp4", HEAD_SLAB_BYTES as u64, 1024).is_none());
+    assert!(
+        cache
+            .get_slice(&hub, "video.mp4", HEAD_SLAB_BYTES as u64, 1024)
+            .is_none()
+    );
 
     // Fill beyond the byte cap: the oldest slabs are evicted.
     for idx in 0..55usize {
@@ -583,7 +584,9 @@ async fn media_lab_benchmark() {
     let hub = Arc::new(Hub::new(0));
     warm_published_slabs(&hub, "lab.mp4".to_owned(), &payload);
 
-    println!("chunk={CHUNK} head={HEAD_SLAB_BYTES} tail={TAIL_SLAB_BYTES} cap={SLAB_CACHE_MAX_BYTES}");
+    println!(
+        "chunk={CHUNK} head={HEAD_SLAB_BYTES} tail={TAIL_SLAB_BYTES} cap={SLAB_CACHE_MAX_BYTES}"
+    );
     for (case, first, length, iterations) in [
         ("warm_probe", 0, 2, 101),
         ("warm_head", 0, 1024 * 1024, 101),

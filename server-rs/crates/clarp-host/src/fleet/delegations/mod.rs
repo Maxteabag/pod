@@ -2,11 +2,11 @@
 //! actor. Every change produced here is one KeyValue transaction.
 mod desk;
 
-pub(crate) use desk::{ActiveListener, Desk, Rejoin, lineage};
 pub(super) use desk::Mismatch;
-use desk::remove_credential;
 #[cfg(test)]
 use desk::recover;
+use desk::remove_credential;
+pub(crate) use desk::{ActiveListener, Desk, Rejoin, lineage};
 
 use clarp_actor::delegation::Binding;
 use clarp_ports::kv::{KeyValue, Write};

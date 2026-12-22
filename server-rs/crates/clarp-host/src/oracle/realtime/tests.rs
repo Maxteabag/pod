@@ -32,9 +32,7 @@ fn awaiting_confirmation(direct: bool) -> (Session, Value) {
 fn ready(direct: bool) -> Session {
     let (mut session, ack) = awaiting_confirmation(direct);
     let accepted = session.receive(&ack);
-    assert!(
-        matches!(&accepted[..], [Effect::Event(event)] if event["type"] == "session.started")
-    );
+    assert!(matches!(&accepted[..], [Effect::Event(event)] if event["type"] == "session.started"));
     assert!(session.ready_for_readouts());
     assert_eq!(session.deadline(), None);
     session

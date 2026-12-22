@@ -38,10 +38,7 @@ fn text_fields(row: &Value, names: &[&str]) -> Check {
 /// backslashes, control characters, and `..` traversal.
 pub(crate) fn is_safe_media_src(raw: &str) -> bool {
     let s = raw.trim();
-    if s.is_empty()
-        || s.bytes().any(|b| b < 0x20 || b == 0x7f)
-        || s.contains('\\')
-    {
+    if s.is_empty() || s.bytes().any(|b| b < 0x20 || b == 0x7f) || s.contains('\\') {
         return false;
     }
     let lower = s.to_ascii_lowercase();
@@ -145,7 +142,11 @@ fn normalize_with_depth(spec: &mut Value, drill_depth: usize) -> Check {
                     if obj.contains_key("tabs") && obj.contains_key("items") {
                         return Err("supply either tabs or items".into());
                     }
-                    let key = if obj.contains_key("tabs") { "tabs" } else { "items" };
+                    let key = if obj.contains_key("tabs") {
+                        "tabs"
+                    } else {
+                        "items"
+                    };
                     if let Some(items) = obj.get_mut(key).and_then(Value::as_array_mut) {
                         for item in items {
                             if let Some(inner) = item.get_mut("blocks") {
@@ -423,7 +424,11 @@ fn check_blocks<'a>(
                 let mut tabs = HashSet::new();
                 for pane in panes {
                     text_fields(pane, &["id", "title", "label", "subtitle", "badge"])?;
-                    if pane.get("label").and_then(Value::as_str).is_none_or(|s| s.trim().is_empty()) {
+                    if pane
+                        .get("label")
+                        .and_then(Value::as_str)
+                        .is_none_or(|s| s.trim().is_empty())
+                    {
                         text(&pane["title"])?;
                     }
                     let id = text(&pane["id"])?;
@@ -528,7 +533,10 @@ fn check_blocks<'a>(
                 if block.get("src").is_some() && block.get("url").is_some() {
                     return Err("supply either src or url".into());
                 }
-                let src_val = block.get("src").or_else(|| block.get("url")).unwrap_or(&Value::Null);
+                let src_val = block
+                    .get("src")
+                    .or_else(|| block.get("url"))
+                    .unwrap_or(&Value::Null);
                 if !placeholder(src_val, template) {
                     let s = text(src_val)?;
                     if !is_safe_media_src(s) {
@@ -552,7 +560,10 @@ fn check_blocks<'a>(
                 if block.get("src").is_some() && block.get("url").is_some() {
                     return Err("supply either src or url".into());
                 }
-                let src_val = block.get("src").or_else(|| block.get("url")).unwrap_or(&Value::Null);
+                let src_val = block
+                    .get("src")
+                    .or_else(|| block.get("url"))
+                    .unwrap_or(&Value::Null);
                 if !placeholder(src_val, template) {
                     let s = text(src_val)?;
                     if !is_safe_media_src(s) {
@@ -571,7 +582,10 @@ fn check_blocks<'a>(
                 if block.get("src").is_some() && block.get("url").is_some() {
                     return Err("supply either src or url".into());
                 }
-                let src_val = block.get("src").or_else(|| block.get("url")).unwrap_or(&Value::Null);
+                let src_val = block
+                    .get("src")
+                    .or_else(|| block.get("url"))
+                    .unwrap_or(&Value::Null);
                 if !placeholder(src_val, template) {
                     let s = text(src_val)?;
                     if !is_safe_media_src(s) {
@@ -648,7 +662,11 @@ fn check_item(kind: &str, item: &Value, template: bool, drill_depth: usize) -> C
             text(&item["title"])?;
         }
         "kv" | "key_value" => {
-            if item.get("key").and_then(Value::as_str).is_none_or(|s| s.trim().is_empty()) {
+            if item
+                .get("key")
+                .and_then(Value::as_str)
+                .is_none_or(|s| s.trim().is_empty())
+            {
                 text(&item["label"])?;
             }
         }
@@ -764,7 +782,10 @@ fn check_action(action: &Value, template: bool, drill_depth: usize) -> Check {
 /// Walk the rendered controls, never other JSON (metadata, code samples or raw data).
 pub(super) fn offers_action(spec: &Value, name: &str, args: &Value) -> bool {
     fn matches_action(action: &Value, name: &str, args: &Value) -> bool {
-        let actual = action.get("action").filter(|v| v.is_object()).unwrap_or(action);
+        let actual = action
+            .get("action")
+            .filter(|v| v.is_object())
+            .unwrap_or(action);
         let kind = actual["type"].as_str().unwrap_or("action");
         if kind == "drill_down" {
             let direct = actual["action_id"].as_str() == Some(name)
@@ -789,9 +810,7 @@ pub(super) fn offers_action(spec: &Value, name: &str, args: &Value) -> bool {
         v.as_array().is_some_and(|a| {
             a.iter().any(|block| match block["type"].as_str() {
                 Some("collapsible" | "disclosure" | "grid") => blocks(&block["blocks"], name, args),
-                Some("tabs") => {
-                    groups(block.get("tabs").unwrap_or(&block["items"]), name, args)
-                }
+                Some("tabs") => groups(block.get("tabs").unwrap_or(&block["items"]), name, args),
                 Some("split" | "columns") => groups(&block["items"], name, args),
                 Some("hero") => ["primary_action", "secondary_action"]
                     .iter()

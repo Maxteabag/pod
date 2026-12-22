@@ -110,7 +110,9 @@ impl PairCache {
         let mut hits = Vec::with_capacity(eligible.len());
         let mut misses = Vec::new();
         for member in eligible {
-            let stamp = member.agent.pair_cache_stamp(&member.record.conversation_id);
+            let stamp = member
+                .agent
+                .pair_cache_stamp(&member.record.conversation_id);
             if let Some(ref current) = stamp
                 && let Some(cached) = guard.get(&member.record.agent_id)
                 && cached.stamp == *current
@@ -154,7 +156,9 @@ impl PairCache {
                     .agent
                     .tail_without_waking(PAIR_LIST_SCAN_LIMIT, Which::chat(true))
                     .await;
-                let stamp_after = member.agent.pair_cache_stamp(&member.record.conversation_id);
+                let stamp_after = member
+                    .agent
+                    .pair_cache_stamp(&member.record.conversation_id);
                 let cacheable_stamp = match (stamp_before, stamp_after) {
                     (Some(before), Some(after)) if before == after => Some(after),
                     _ => None,

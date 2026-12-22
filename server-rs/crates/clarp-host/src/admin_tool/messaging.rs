@@ -4,7 +4,6 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::time::Duration;
 
-use clarp_backend::SESSION_ENV;
 use clarp_kernel::python;
 use clarp_protocol::requests::SendRequest;
 use serde_json::{Value, json};
@@ -14,7 +13,6 @@ use crate::artifact_tool::parse;
 use crate::edge::{self, App};
 use crate::ids;
 use crate::peers::{self, Failed};
-use crate::roster;
 use crate::tools::{ToolAnswer, ToolCall};
 
 const PROMPT_TIMER: &str = "--scheduled-prompt";
@@ -537,12 +535,8 @@ pub(crate) fn stop_resume_help(args: &[String]) -> Option<ToolAnswer> {
 }
 
 pub(super) async fn resume(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer {
-    let usage = |why| {
-        ToolAnswer::said(
-            2,
-            format!("{RESUME_USAGE}\npod-admin resume: error: {why}"),
-        )
-    };
+    let usage =
+        |why| ToolAnswer::said(2, format!("{RESUME_USAGE}\npod-admin resume: error: {why}"));
     let parsed = match parse(args, &["--session", "--from"], &[], &[]) {
         Ok(parsed) => parsed,
         Err(why) => return usage(why),
@@ -585,7 +579,12 @@ pub(super) async fn resume(app: &App, call: &ToolCall, args: &[String]) -> ToolA
 /// turn the command runs in, as the Python tool asks it (`X-Clarp-Turn`), so that an agent is
 /// known by its turn and not by its word. What is printed is the Python tool's: the answer, as
 /// `json.dumps(answer, indent=2)` writes it, or the refusal it does not catch.
-pub(super) async fn control(app: &App, call: &ToolCall, command: &str, args: &[String]) -> ToolAnswer {
+pub(super) async fn control(
+    app: &App,
+    call: &ToolCall,
+    command: &str,
+    args: &[String],
+) -> ToolAnswer {
     let usage = |why: &str| {
         ToolAnswer::said(
             2,
@@ -659,94 +658,4 @@ pub(super) async fn control(app: &App, call: &ToolCall, command: &str, args: &[S
     }
 }
 
-/// `pod-admin sessions`: the agents of this Host, by their names: what an agent reads
-/// before it writes to another.
-pub(super) fn sessions(app: &App) -> ToolAnswer {
-    let directory = app.fleet.directory();
-    let mut records: Vec<_> = directory
-        .members
-        .iter()
-        .map(|member| &member.record)
-        .collect();
-    records.sort_by(|a, b| (&a.persona, &a.session).cmp(&(&b.persona, &b.session)));
-    let listed: Vec<Value> = records
-        .into_iter()
-        .map(|record| {
-            json!({
-                "session": record.session,
-                "agent_id": record.agent_id,
-                "persona": record.persona,
-                "backend": record.backend,
-                "cwd": record.cwd,
-            })
-        })
-        .collect();
-    shown(&json!(listed))
-}
-
-/// `pod-admin model [MODEL] [--effort EFFORT] [--session SESSION]`: shows or sets an
-/// agent's model and effort; with no session, those of the agent that calls. `default`
-/// clears one back to the tool's own choice. A change holds from the agent's next turn:
-/// the turn that runs the command keeps what it was started with.
-pub(super) async fn model(app: &App, call: &ToolCall, args: &[String]) -> ToolAnswer {
-    let parsed = match parse(args, &["--effort", "--session"], &[], &["[model]"]) {
-        Ok(parsed) => parsed,
-        Err(why) => {
-            return ToolAnswer::said(
-                2,
-                format!(
-                    "usage: pod-admin model [-h] [--effort EFFORT] [--session SESSION] [model]\n\
-                     pod-admin model: error: {why}"
-                ),
-            );
-        }
-    };
-    let own = call.env.get(SESSION_ENV).map_or("", String::as_str);
-    let session = parsed.option("--session").unwrap_or(own).trim().to_string();
-    if session.is_empty() {
-        return ToolAnswer::said(
-            1,
-            "no session: pass --session (CLAUDE_PWA_SESSION is unset)",
-        );
-    }
-    let Some(member) = app.member(&session) else {
-        return ToolAnswer::said(1, format!("no such agent session: {session}"));
-    };
-    let cleared = |said: &str| {
-        if said == "default" {
-            String::new()
-        } else {
-            said.to_string()
-        }
-    };
-    let mut asked = roster::Fields::new();
-    asked.insert("session".to_string(), json!(session));
-    if let Some(model) = parsed.positional.first() {
-        asked.insert("model".to_string(), json!(cleared(model)));
-    }
-    if let Some(effort) = parsed.option("--effort") {
-        asked.insert("effort".to_string(), json!(cleared(effort)));
-    }
-    if asked.len() == 1 {
-        // Which models a tool offers, this Host does not know yet: it lists none, and
-        // takes the name it is given.
-        return shown(&json!({
-            "session": session,
-            "backend": member.record.backend,
-            "model": member.record.model,
-            "effort": member.record.effort,
-            "available": [],
-        }));
-    }
-    match roster::tune(app, &asked).await {
-        Ok(mut result) => {
-            result["session"] = json!(session);
-            result["applies"] = json!("next turn");
-            shown(&result)
-        }
-        Err(refused) => {
-            let (status, detail) = refused.answered();
-            ToolAnswer::said(1, format!("model change refused (HTTP {status}): {detail}"))
-        }
-    }
-}
+pub(super) use super::sessions::{model, sessions};

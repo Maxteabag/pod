@@ -204,7 +204,12 @@ impl Standing {
 
     /// All known quota windows for this tool's account (even below the `near` threshold),
     /// for the composer meter (issue 869).
-    pub fn windows_meter(&self, tool: Tool<'_>, active: Option<&str>, now_ms: i64) -> Option<Value> {
+    pub fn windows_meter(
+        &self,
+        tool: Tool<'_>,
+        active: Option<&str>,
+        now_ms: i64,
+    ) -> Option<Value> {
         let fresh = self.fresh(active, now_ms)?;
         if active.is_none() && !fresh {
             return None;

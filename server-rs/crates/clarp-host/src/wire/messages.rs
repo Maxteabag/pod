@@ -448,7 +448,6 @@ pub fn turn_error_of(
     }))
 }
 
-
 /// A page of a conversation as `GET /log` answers it. `hides` says whether the agent's rows
 /// of turns that answer another agent are shown as such (`coordination::can_leave_note`): an
 /// agent that cannot leave a note for its user has every row the user's.
@@ -582,6 +581,9 @@ pub(super) fn activity_count(tools: &[Value], cells: &[Value]) -> usize {
 
 #[path = "messages_budget.rs"]
 mod budget;
-pub use budget::{LOG_PAGE_BUDGET_BYTES, LOG_ROW_PREVIEW_FIELD_LIMIT_BYTES, LOG_ROW_PREVIEW_THRESHOLD_BYTES, apply_log_budget, no_conversation, roster_names, without_tool_details};
 #[cfg(test)]
 pub(crate) use budget::serialized_json_len;
+pub use budget::{
+    LOG_PAGE_BUDGET_BYTES, LOG_ROW_PREVIEW_FIELD_LIMIT_BYTES, LOG_ROW_PREVIEW_THRESHOLD_BYTES,
+    apply_log_budget, no_conversation, roster_names, without_tool_details,
+};

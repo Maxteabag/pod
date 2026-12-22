@@ -683,4 +683,3 @@ impl Turn {
         Ok(turn)
     }
 }
-

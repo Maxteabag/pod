@@ -165,7 +165,12 @@ fn route_classes_are_unique_and_fail_closed_on_unknown_routes() {
 #[test]
 fn upload_writes_do_not_open_a_read_surface() {
     // The table covers GET/HEAD only. Every upload mutation must fail closed as a read.
-    for route in ["/upload", "/upload/chunked/start", "/upload/chunked/{id}", "/upload/chunked/{id}/finish"] {
+    for route in [
+        "/upload",
+        "/upload/chunked/start",
+        "/upload/chunked/{id}",
+        "/upload/chunked/{id}/finish",
+    ] {
         assert_eq!(class_of(route), None);
         assert_eq!(effective_class(route), Class::OwnerOnly(Names::Nobody));
     }
@@ -185,7 +190,10 @@ fn operator_status_routes_explicitly_keep_the_restricted_read_policy() {
 #[test]
 fn path_decoding_and_evaluate_named_classify_targets() {
     assert_eq!(percent_decode_segment("a+b%20c%2Fd"), "a+b c/d");
-    assert_eq!(path_segments("/agents/my%20agent/diff"), vec!["agents", "my agent", "diff"]);
+    assert_eq!(
+        path_segments("/agents/my%20agent/diff"),
+        vec!["agents", "my agent", "diff"]
+    );
 
     let secret = bound_agent("b1", "vault", "Vault", "/h/a", "acme", &[]);
     let withheld = Withheld::among([secret], &Reader::Unknown).unwrap();
@@ -224,7 +232,12 @@ fn policy_cards_binding_must_ask_and_serde_roundtrip() {
 
     let rc = reader_card("ask", "Asker", "Vault", "Guest", "");
     assert_eq!(rc["title"], "Let Guest read Vault's conversation?");
-    assert!(rc["question"].as_str().unwrap().contains("machine's own provider"));
+    assert!(
+        rc["question"]
+            .as_str()
+            .unwrap()
+            .contains("machine's own provider")
+    );
 
     let bc = binding_card("ask", "Asker", "Vault", "acme", &unbind);
     assert_eq!(bc["title"], "Unbind Vault from its provider?");
@@ -251,9 +264,18 @@ fn policy_cards_binding_must_ask_and_serde_roundtrip() {
 fn withheld_messages_and_tool_verb_classification() {
     let secret = bound_agent("b1", "vault", "Vault", "/h/a", "acme", &[]);
     let stranger = unbound_agent("s1", "stranger", "Stranger");
-    assert!(withheld_message(&secret, &stranger).unwrap().contains("Vault sent you a message"));
+    assert!(
+        withheld_message(&secret, &stranger)
+            .unwrap()
+            .contains("Vault sent you a message")
+    );
     assert!(withheld_message(&stranger, &secret).is_none());
-    for tool in ["pod-goal", "clarp-goal", "pod-agent-tasks", "clarp-agent-tasks"] {
+    for tool in [
+        "pod-goal",
+        "clarp-goal",
+        "pod-agent-tasks",
+        "clarp-agent-tasks",
+    ] {
         assert!(reads_about(tool, "status"));
     }
     for tool in ["pod-agent-artifacts", "clarp-agent-artifacts"] {

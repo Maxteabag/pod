@@ -36,7 +36,6 @@ pub fn pre_upgrade_backup_cli(args: &[String]) -> Result<(), String> {
     backup::pre_upgrade_backup(Path::new(data), Path::new(dest), now_ms, previous)
 }
 
-
 /// `pod-admin doctor [--json]`: health read covering version, data folder and free disk,
 /// open file descriptors, push configuration, connection relays, live lanes, and broken agents.
 pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
@@ -45,9 +44,7 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
         Err(why) => {
             return ToolAnswer::said(
                 2,
-                format!(
-                    "usage: pod-admin doctor [-h] [--json]\npod-admin doctor: error: {why}"
-                ),
+                format!("usage: pod-admin doctor [-h] [--json]\npod-admin doctor: error: {why}"),
             );
         }
     };
@@ -384,7 +381,13 @@ pub(crate) async fn backup(app: &App, args: &[String], owner_token: bool) -> Too
             let server_id = app.server_id.clone();
             let now_ms = app.clock.now_ms();
             let created = tokio::task::spawn_blocking(move || {
-                backup::create_backup_with_options(&data_dir, &dest, &server_id, now_ms, include_files)
+                backup::create_backup_with_options(
+                    &data_dir,
+                    &dest,
+                    &server_id,
+                    now_ms,
+                    include_files,
+                )
             })
             .await;
             match created {
@@ -565,7 +568,10 @@ pub(crate) async fn skills(
                 Err(why) => ToolAnswer::said(1, format!("pod-admin skills repair-links: {why}")),
             }
         }
-        _ => ToolAnswer::said(2, "usage: pod-admin skills [-h] {show NAME [--json],repair-links}"),
+        _ => ToolAnswer::said(
+            2,
+            "usage: pod-admin skills [-h] {show NAME [--json],repair-links}",
+        ),
     }
 }
 

@@ -118,7 +118,8 @@ fn validate_blocks_rec(
                 }
             }
             ArtifactBlockSpec::BadgeList { field, .. } => {
-                if let Some(def) = require_field_ref(field, &format!("{path}.field"), fields, errors)
+                if let Some(def) =
+                    require_field_ref(field, &format!("{path}.field"), fields, errors)
                     && !matches!(
                         def.kind,
                         ArtifactFieldKind::Tags
@@ -165,8 +166,12 @@ fn validate_blocks_rec(
                 }
             }
             ArtifactBlockSpec::MarkdownBody { field, .. } => {
-                if let Some(def) = require_field_ref(field, &format!("{path}.field"), fields, errors)
-                    && !matches!(def.kind, ArtifactFieldKind::Markdown | ArtifactFieldKind::Text)
+                if let Some(def) =
+                    require_field_ref(field, &format!("{path}.field"), fields, errors)
+                    && !matches!(
+                        def.kind,
+                        ArtifactFieldKind::Markdown | ArtifactFieldKind::Text
+                    )
                 {
                     errors.push(ValidationError::new(
                         "incompatible_block_field",
@@ -179,7 +184,8 @@ fn validate_blocks_rec(
                 }
             }
             ArtifactBlockSpec::Checklist { field, .. } => {
-                if let Some(def) = require_field_ref(field, &format!("{path}.field"), fields, errors)
+                if let Some(def) =
+                    require_field_ref(field, &format!("{path}.field"), fields, errors)
                     && !matches!(def.kind, ArtifactFieldKind::Checklist)
                 {
                     errors.push(ValidationError::new(
@@ -200,7 +206,8 @@ fn validate_blocks_rec(
                         format!("link_button label must be 1..={MAX_LABEL_LEN} characters"),
                     ));
                 }
-                if let Some(def) = require_field_ref(field, &format!("{path}.field"), fields, errors)
+                if let Some(def) =
+                    require_field_ref(field, &format!("{path}.field"), fields, errors)
                     && !matches!(
                         def.kind,
                         ArtifactFieldKind::Url
@@ -306,7 +313,9 @@ fn validate_template_binding(
                     errors.push(ValidationError::new(
                         "unknown_template_token",
                         path,
-                        format!("template token '{{{{{token}}}}}' does not match any declared field"),
+                        format!(
+                            "template token '{{{{{token}}}}}' does not match any declared field"
+                        ),
                     ));
                 }
             }

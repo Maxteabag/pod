@@ -266,7 +266,11 @@ pub(super) fn url(app: &App, args: &[String]) -> ToolAnswer {
         return misread("url", LINE, &format!("unrecognized arguments: {extra}"));
     }
     let urls = crate::admin_pair::resolved_urls(app);
-    format_url_answer(&urls, parsed.flags.contains("--qr"), parsed.flags.contains("--json"))
+    format_url_answer(
+        &urls,
+        parsed.flags.contains("--qr"),
+        parsed.flags.contains("--json"),
+    )
 }
 
 pub(super) fn format_url_answer(

@@ -698,4 +698,3 @@ fn indented(value: &Value, depth: usize, out: &mut String) {
         plain => out.push_str(&plain.to_string()),
     }
 }
-

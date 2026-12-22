@@ -27,8 +27,11 @@ use crate::voice::central::{self, ENGINE};
 pub trait VoiceCatalogPort: Clone + Send + Sync + 'static {
     fn now_ms(&self) -> i64;
     fn google_refusal(&self) -> BoxFuture<'_, Option<&'static str>>;
-    fn catalog(&self, query: HashMap<String, String>, headers: HeaderMap)
-        -> BoxFuture<'_, Response>;
+    fn catalog(
+        &self,
+        query: HashMap<String, String>,
+        headers: HeaderMap,
+    ) -> BoxFuture<'_, Response>;
     fn engines_status(&self) -> BoxFuture<'_, Value>;
     fn save_provider_selection(
         &self,
@@ -208,7 +211,11 @@ impl VoiceCatalogPort for App {
         raw_query: Option<String>,
         grouped: bool,
     ) -> BoxFuture<'_, Result<Value, ApiError>> {
-        Box::pin(async move { timeline(self.clone(), raw_query, grouped).await.map(|j| j.0) })
+        Box::pin(async move {
+            timeline(self.clone(), raw_query, grouped)
+                .await
+                .map(|j| j.0)
+        })
     }
 }
 
@@ -423,10 +430,7 @@ async fn h_utterance_rows<P: VoiceCatalogPort>(
 pub fn routes_for<P: VoiceCatalogPort>() -> Router<P> {
     Router::new()
         .route("/voice-catalog", get(h_catalog::<P>))
-        .route(
-            "/tts/providers",
-            get(h_engines::<P>).post(h_choose::<P>),
-        )
+        .route("/tts/providers", get(h_engines::<P>).post(h_choose::<P>))
         .route("/voices", get(h_settings_voices::<P>))
         .route("/agent-voice", post(h_agent_voice::<P>))
         .route("/voice-preview", get(h_preview::<P>))

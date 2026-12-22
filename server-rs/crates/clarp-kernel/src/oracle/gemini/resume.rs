@@ -2,7 +2,8 @@ use super::*;
 
 impl Gemini {
     pub fn due(&self, now: f64) -> bool {
-        self.deadline.is_some_and(|at| (!self.is_duplex() && !self.speaking) || now >= at)
+        self.deadline
+            .is_some_and(|at| (!self.is_duplex() && !self.speaking) || now >= at)
     }
     pub fn handle(&self) -> Option<&Value> {
         (!self.closed && self.setup.is_some() && truthy(&self.handle)).then_some(&self.handle)

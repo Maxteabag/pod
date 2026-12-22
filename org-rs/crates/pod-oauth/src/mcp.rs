@@ -155,7 +155,10 @@ impl<'a> Session<'a> {
         {
             let data = read_error_body(response, 65536).await?;
             if let Ok(v) = serde_json::from_slice::<Value>(&data) {
-                if let Some(supported) = v["error"]["data"].get("supported").and_then(Value::as_array) {
+                if let Some(supported) = v["error"]["data"]
+                    .get("supported")
+                    .and_then(Value::as_array)
+                {
                     if !supported.is_empty() {
                         if let Some(chosen) = pick_supported_legacy(&v) {
                             self.version = chosen.into();
@@ -270,7 +273,9 @@ impl<'a> Session<'a> {
                 Some(next) => params = json!({"cursor":next}),
             }
         }
-        Err(Error::upstream_reason("tools/list pagination limit exceeded"))
+        Err(Error::upstream_reason(
+            "tools/list pagination limit exceeded",
+        ))
     }
     pub async fn call(&mut self, name: &str, args: &Value) -> Result<Value> {
         self.send(json!({"jsonrpc":"2.0","id":100,"method":"tools/call","params":{"name":name,"arguments":args}})).await
@@ -338,7 +343,9 @@ async fn event(mut r: reqwest::Response, id: &Value) -> Result<Value> {
             return Ok(msg);
         }
     }
-    Err(Error::upstream_reason("SSE stream ended without matching JSON-RPC response"))
+    Err(Error::upstream_reason(
+        "SSE stream ended without matching JSON-RPC response",
+    ))
 }
 
 // Best effort even on denied calls, pagination errors or cancelled requests.

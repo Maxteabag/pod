@@ -329,7 +329,10 @@ impl Actor {
         message.text_chat
             && message.origin == Origin::User
             && !message.in_call()
-            && self.turn_settings.as_ref().is_some_and(|settings| settings().text_ack)
+            && self
+                .turn_settings
+                .as_ref()
+                .is_some_and(|settings| settings().text_ack)
     }
 
     /// Sets whether the agent's turns that answer another agent are shown as such: only an

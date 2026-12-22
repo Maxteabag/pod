@@ -18,7 +18,10 @@ fn decode(raw: &str) -> Result<String> {
         return Ok(raw.to_owned());
     };
     let mut value = String::new();
-    let mut chars = quoted.strip_suffix('"').ok_or_else(Error::upstream)?.chars();
+    let mut chars = quoted
+        .strip_suffix('"')
+        .ok_or_else(Error::upstream)?
+        .chars();
     while let Some(c) = chars.next() {
         match c {
             '\\' => value.push(chars.next().ok_or_else(Error::upstream)?),

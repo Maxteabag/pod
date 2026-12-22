@@ -122,7 +122,9 @@ impl Worker {
                 && self.actor.as_ref().and_then(|actor| actor.status().live)
                     .is_some_and(|live| live.turn == order.turn && !live.from_queue && live.origin.is_user_send()));
         let launch = if starting {
-            out.actions.pop().and_then(|action| self.prepare_action(action))
+            out.actions
+                .pop()
+                .and_then(|action| self.prepare_action(action))
         } else {
             None
         };

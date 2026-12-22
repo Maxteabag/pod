@@ -1,8 +1,8 @@
 //! Quota desk state transitions, verification caching, and provider-limit updates.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, PoisonError};
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use clarp_kernel::conversation::LimitsSaid;

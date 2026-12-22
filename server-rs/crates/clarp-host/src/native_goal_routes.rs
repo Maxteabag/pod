@@ -100,19 +100,31 @@ async fn read<P: NativeGoalsPort>(
     })))
 }
 
-async fn start<P: NativeGoalsPort>(State(port): State<P>, body: Bytes) -> Result<Json<Value>, ApiError> {
+async fn start<P: NativeGoalsPort>(
+    State(port): State<P>,
+    body: Bytes,
+) -> Result<Json<Value>, ApiError> {
     mutate(port, &body, GoalAction::Start).await
 }
 
-async fn pause<P: NativeGoalsPort>(State(port): State<P>, body: Bytes) -> Result<Json<Value>, ApiError> {
+async fn pause<P: NativeGoalsPort>(
+    State(port): State<P>,
+    body: Bytes,
+) -> Result<Json<Value>, ApiError> {
     mutate(port, &body, GoalAction::Pause).await
 }
 
-async fn resume<P: NativeGoalsPort>(State(port): State<P>, body: Bytes) -> Result<Json<Value>, ApiError> {
+async fn resume<P: NativeGoalsPort>(
+    State(port): State<P>,
+    body: Bytes,
+) -> Result<Json<Value>, ApiError> {
     mutate(port, &body, GoalAction::Resume).await
 }
 
-async fn clear<P: NativeGoalsPort>(State(port): State<P>, body: Bytes) -> Result<Json<Value>, ApiError> {
+async fn clear<P: NativeGoalsPort>(
+    State(port): State<P>,
+    body: Bytes,
+) -> Result<Json<Value>, ApiError> {
     mutate(port, &body, GoalAction::Clear).await
 }
 

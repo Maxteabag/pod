@@ -164,7 +164,12 @@ mod tests {
             Some(How::Empty)
         );
         assert_eq!(
-            judged(&failed("process exited 1\nmore", "runner_exit"), &user, false, false),
+            judged(
+                &failed("process exited 1\nmore", "runner_exit"),
+                &user,
+                false,
+                false
+            ),
             Some(crash("process exited 1"))
         );
         assert_eq!(
@@ -297,10 +302,7 @@ mod tests {
                 .map(|owed| (owed.to.clone(), owed.notice.clone()))
                 .collect::<Vec<_>>()
         };
-        assert_eq!(
-            pass(START, vec![ended(1, START, crash("exit 1"))]).len(),
-            3
-        );
+        assert_eq!(pass(START, vec![ended(1, START, crash("exit 1"))]).len(), 3);
         assert!(pass(START + MINUTE, Vec::new()).is_empty());
         assert!(
             pass(

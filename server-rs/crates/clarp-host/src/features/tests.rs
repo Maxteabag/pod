@@ -418,10 +418,7 @@ fn a_shared_part_is_prepared_once_for_every_feature_that_declares_it() {
 
 #[test]
 fn disabled_events_only_features_are_never_registered_and_still_classify_events() {
-    let config = config_with(
-        "no-events-only",
-        without(&["car_mode", "watch", "flic"]),
-    );
+    let config = config_with("no-events-only", without(&["car_mode", "watch", "flic"]));
     let registry = compose(&config);
     for key in ["car_mode", "watch", "flic"] {
         assert!(!registry.has(key), "{key}");

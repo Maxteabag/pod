@@ -41,9 +41,8 @@ fn scope_normalization_populates_both_sides() {
         own["scope"],
         json!({ "agent_ids": [], "exclude_agent_ids": [] })
     );
-    let set = normalize_scope(
-        json!({ "scope": { "agent_ids": ["a"], "exclude_agent_ids": ["b"] } }),
-    );
+    let set =
+        normalize_scope(json!({ "scope": { "agent_ids": ["a"], "exclude_agent_ids": ["b"] } }));
     assert_eq!(
         set["scope"],
         json!({ "agent_ids": ["a"], "exclude_agent_ids": ["b"] })
@@ -66,7 +65,10 @@ fn book_table_diff_emits_only_changed_rows_and_removals() {
 
     let (rows, gone) = diff_book_values(Some(before), after);
     let row_keys: Vec<(&str, &str)> = rows.iter().map(|(k, id, _)| (*k, id.as_str())).collect();
-    assert_eq!(row_keys, vec![("janitor-config", "a1"), ("janitor-run", "r2")]);
+    assert_eq!(
+        row_keys,
+        vec![("janitor-config", "a1"), ("janitor-run", "r2")]
+    );
     assert_eq!(gone, vec![("janitor-config", "a2".to_string())]);
 }
 
@@ -118,7 +120,9 @@ fn policy_helpers_detect_providers_and_extract_frozen_managed_model() {
             { "provider": "antigravity", "model": "gemini-4-neon" }
         ]
     });
-    assert!(policy_mentions_provider(&cfg, "agy", |p| if p == "antigravity" { "agy" } else { p }));
+    assert!(policy_mentions_provider(&cfg, "agy", |p| {
+        if p == "antigravity" { "agy" } else { p }
+    }));
     assert!(!policy_mentions_provider(&cfg, "codex", |p| p));
 
     let mut run_cfg = Map::new();
@@ -276,7 +280,13 @@ fn cli_helpers_encode_validate_and_build_janitor_payloads() {
     assert!(validate_review_label("changed", None, char::is_whitespace).is_err());
     assert!(validate_review_label("changed", Some("Solo"), char::is_whitespace).is_err());
     assert!(validate_review_label("changed", Some("Fix Auth"), char::is_whitespace).is_ok());
-    let review = build_review_body(Some("nova"), Some(7), "changed", Some("clear"), Some("Fix Auth"));
+    let review = build_review_body(
+        Some("nova"),
+        Some(7),
+        "changed",
+        Some("clear"),
+        Some("Fix Auth"),
+    );
     assert_eq!(review["label"], "Fix Auth");
     assert_eq!(review["observed_state_id"], 7);
 

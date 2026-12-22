@@ -2,12 +2,15 @@ use super::*;
 
 fn report() -> Arc<Artifact> {
     let content = "<i>🫐</i>\n".repeat(2000);
-    Arc::new(serde_json::from_value(json!({
-        "artifact_id":"report", "agent_id":"one", "session":"maker", "type":"html_form",
-        "title":"Rendered", "summary":"", "status":"ready", "reference_id":"",
-        "payload":{"version":"1", "read_only":true, "connect_origins":["https://test.invalid"]},
-        "created_at":1, "updated_at":2, "page": Page::of(&content)
-    })).unwrap())
+    Arc::new(
+        serde_json::from_value(json!({
+            "artifact_id":"report", "agent_id":"one", "session":"maker", "type":"html_form",
+            "title":"Rendered", "summary":"", "status":"ready", "reference_id":"",
+            "payload":{"version":"1", "read_only":true, "connect_origins":["https://test.invalid"]},
+            "created_at":1, "updated_at":2, "page": Page::of(&content)
+        }))
+        .unwrap(),
+    )
 }
 
 fn encoded(n: usize) -> Encoded {
@@ -244,7 +247,7 @@ fn native_detail_reuses_only_the_bound_revision_and_redacted_representation() {
         Source {
             artifact: Arc::new(serde_json::from_value(row).unwrap()),
             persona: "Maker".into(),
-        library_name: "Maker".into(),
+            library_name: "Maker".into(),
             books: Arc::default(),
         }
     };

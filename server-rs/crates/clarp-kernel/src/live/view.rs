@@ -2,9 +2,7 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
-use super::{
-    FETCH_LIVE, Fields, append_output, idle, merge_patch, text_of, truthy, whole_of,
-};
+use super::{FETCH_LIVE, Fields, append_output, idle, merge_patch, text_of, truthy, whole_of};
 
 /// One conversation's live state, built from snapshots and events: the reference reducer.
 #[derive(Debug, Clone, PartialEq)]

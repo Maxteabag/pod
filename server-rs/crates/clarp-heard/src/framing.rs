@@ -200,7 +200,10 @@ pub fn build_kept_job_record(fingerprint: &str, answer: &Value) -> Value {
 }
 
 /// Checks a persisted job JSON record against an incoming request fingerprint.
-pub fn match_kept_job_record(kept: &Value, fingerprint: &str) -> Result<Option<Value>, KeptJobError> {
+pub fn match_kept_job_record(
+    kept: &Value,
+    fingerprint: &str,
+) -> Result<Option<Value>, KeptJobError> {
     if kept["fingerprint"].as_str() != Some(fingerprint) {
         return Err(KeptJobError::FingerprintMismatch);
     }

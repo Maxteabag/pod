@@ -10,9 +10,8 @@ use tokio_tungstenite::tungstenite::Message as Said;
 
 use super::*;
 
-type Client = tokio_tungstenite::WebSocketStream<
-    tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
->;
+type Client =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 /// The route of the tests behind a door of its own: where it listens, and how many
 /// sockets it serves.
@@ -39,9 +38,7 @@ async fn a_client(address: SocketAddr) -> Client {
 }
 
 /// The next thing a client hears of its socket, when it hears anything in time.
-async fn next(
-    client: &mut Client,
-) -> Option<Result<Said, tokio_tungstenite::tungstenite::Error>> {
+async fn next(client: &mut Client) -> Option<Result<Said, tokio_tungstenite::tungstenite::Error>> {
     let heard = tokio::time::timeout(PATIENCE, client.next()).await;
     heard.expect("the client hears of its socket in time")
 }

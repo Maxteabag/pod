@@ -126,7 +126,9 @@ impl Withheld {
                 }
                 // A readable branch can point to a source whose individual
                 // message IDs this reader must not learn.
-                let mut changed = fields.get("branch_from").and_then(Value::as_object)
+                let mut changed = fields
+                    .get("branch_from")
+                    .and_then(Value::as_object)
                     .is_some_and(|origin| self.names_one(origin));
                 if changed {
                     fields.remove("branch_from");

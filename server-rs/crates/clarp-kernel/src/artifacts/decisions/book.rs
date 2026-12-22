@@ -120,7 +120,12 @@ impl ArtifactBook {
         self.artifacts()
             .filter_map(|artifact| artifact.decision.as_ref())
             .filter(|decision| decision.status == "pending")
-            .flat_map(|decision| decision.expires_at.into_iter().chain(decision.snoozed_until))
+            .flat_map(|decision| {
+                decision
+                    .expires_at
+                    .into_iter()
+                    .chain(decision.snoozed_until)
+            })
             .min()
     }
 
@@ -437,8 +442,12 @@ impl ArtifactBook {
 
     /// Whether the agent has anything the user has not answered.
     pub fn has_pending_decision(&self, now: i64) -> bool {
-        self.artifacts()
-            .any(|artifact| artifact.decision.as_ref().is_some_and(|d| d.needs_attention(now)))
+        self.artifacts().any(|artifact| {
+            artifact
+                .decision
+                .as_ref()
+                .is_some_and(|d| d.needs_attention(now))
+        })
     }
 
     /// IDs of pending decisions open at `now`, newest first (ties broken by id).

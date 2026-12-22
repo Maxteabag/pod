@@ -10,15 +10,14 @@
 //! becomes; what a stretch of a tool's output means, with the position in that output the log
 //! has now reached. There is never one without the other.
 
-
 pub mod kind;
 
 mod batch;
 mod recorder;
-mod turn_sessions;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests;
+mod turn_sessions;
 
 use std::collections::{HashMap, HashSet};
 

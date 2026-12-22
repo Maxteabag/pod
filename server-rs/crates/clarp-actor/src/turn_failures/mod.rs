@@ -115,7 +115,12 @@ pub(super) fn handoff_notice(failures: u32, reason: &str, fallback: &str) -> Str
 
 /// The row that tells the sender a message was never run (R121): where the turn's failure is
 /// told, in the Python Host's words.
-pub(super) fn never_run(turn: TurnId, message_id: &str, text: String, trace_id: Option<String>) -> Entry {
+pub(super) fn never_run(
+    turn: TurnId,
+    message_id: &str,
+    text: String,
+    trace_id: Option<String>,
+) -> Entry {
     Entry::Notice(Notice {
         id: format!("marker-{message_id}"),
         turn: Some(turn.0),
@@ -254,7 +259,12 @@ pub(super) fn signal_name(signal: i32) -> String {
 
 /// How the turn that has just ended in this batch ended, for the row that closed it. What the
 /// user's compaction did, when the turn was one, is written with it.
-pub(super) fn closing(batch: &mut Batch<'_>, turn: TurnId, closes: &str, facts: Facts) -> Option<Entry> {
+pub(super) fn closing(
+    batch: &mut Batch<'_>,
+    turn: TurnId,
+    closes: &str,
+    facts: Facts,
+) -> Option<Entry> {
     compaction_said(batch, turn, &facts);
     let ended = batch.agent().last().filter(|last| last.id == turn)?;
     let mut end = TurnEnd::of(ended, closes)?;
@@ -366,7 +376,13 @@ pub(super) fn kept(text: String, origin: &Origin) -> String {
     clarp_kernel::heartbeat::kept(&text, origin.name() == "heartbeat").0
 }
 
-pub(super) fn show(drafts: &mut Vec<Draft>, turn: TurnId, origin: &Origin, live: LiveReply, ts_ms: i64) {
+pub(super) fn show(
+    drafts: &mut Vec<Draft>,
+    turn: TurnId,
+    origin: &Origin,
+    live: LiveReply,
+    ts_ms: i64,
+) {
     let text = kept(live.text, origin);
     // An answer that is no answer is not shown while it is written.
     if text.is_empty() || text == clarp_kernel::heartbeat::NOTHING_TO_DO {
@@ -385,7 +401,5 @@ pub(super) fn show(drafts: &mut Vec<Draft>, turn: TurnId, origin: &Origin, live:
         }),
     }
 }
-
-
 
 mod actor;

@@ -88,8 +88,7 @@ fn what_is_metadata_is_neither_shown_nor_spoken() {
         "Visible."
     );
     assert!(
-        !spoken_for_tts("All done. <team>refactored the parser</team> Cheers.")
-            .contains("parser")
+        !spoken_for_tts("All done. <team>refactored the parser</team> Cheers.").contains("parser")
     );
 }
 
@@ -122,9 +121,7 @@ fn what_is_spoken_keeps_the_fillers_words_and_the_pauses() {
 #[test]
 fn a_long_spoken_text_is_cut_into_pieces_and_nothing_is_lost() {
     let text = (0..120)
-        .map(|n| {
-            format!("Sentence {n} contains enough words to exercise provider-safe splitting.")
-        })
+        .map(|n| format!("Sentence {n} contains enough words to exercise provider-safe splitting."))
         .collect::<Vec<_>>()
         .join(" ");
     let chunks = spoken_chunks_for_tts(&text, 500);
@@ -142,9 +139,9 @@ fn a_long_spoken_text_is_cut_into_pieces_and_nothing_is_lost() {
     );
     let chunks = spoken_chunks_for_tts(&text, 100);
     assert!(
-        chunks.iter().all(
-            |chunk| !chunk.contains("<break") || chunk.contains(r#"<break time="350ms"/>"#)
-        )
+        chunks
+            .iter()
+            .all(|chunk| !chunk.contains("<break") || chunk.contains(r#"<break time="350ms"/>"#))
     );
     assert_eq!(chunks.join(" "), spoken_for_tts(&text));
     assert!(spoken_chunks_for_tts("", 500).is_empty());

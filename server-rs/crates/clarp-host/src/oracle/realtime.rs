@@ -110,7 +110,8 @@ impl Session {
     /// Bound the driver's next wait or transfer by the oldest obligation.
     /// New traffic cannot renew the budget for an earlier transition.
     pub(super) fn deadline(&self) -> Option<Instant> {
-        let since = if matches!(&self.provider, Provider::OpenAI(session) if session.handshaking()) {
+        let since = if matches!(&self.provider, Provider::OpenAI(session) if session.handshaking())
+        {
             Some(self.opened)
         } else {
             self.awaiting_since()

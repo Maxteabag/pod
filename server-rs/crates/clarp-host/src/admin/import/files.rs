@@ -44,7 +44,12 @@ pub(in crate::admin) struct Wanted {
 ///
 /// Then whatever else its library, its plans and its conversation name. Such a file may be
 /// another agent's, which this agent shows: it comes along, and is not made this agent's.
-pub(in crate::admin) fn wanted(gallery: &[Value], library: &[Value], plans: &[Value], rows: &[Value]) -> Vec<Wanted> {
+pub(in crate::admin) fn wanted(
+    gallery: &[Value],
+    library: &[Value],
+    plans: &[Value],
+    rows: &[Value],
+) -> Vec<Wanted> {
     let text = |value: &Value| value.as_str().unwrap_or("").to_string();
     let plain = |id: &str| {
         let sign = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-';
@@ -379,4 +384,3 @@ pub(super) fn bring_hearing(way: &Way<'_>, agent: &Value) -> String {
         ),
     }
 }
-

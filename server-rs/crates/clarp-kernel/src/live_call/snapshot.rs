@@ -443,4 +443,3 @@ pub fn taking(known: Option<&str>, scan: Scan, strict: bool) -> Taking {
             .collect(),
     }
 }
-

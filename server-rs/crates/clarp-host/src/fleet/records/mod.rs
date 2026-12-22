@@ -632,7 +632,6 @@ pub struct JanitorSeed {
     pub effort: String,
 }
 
-
 mod binding;
 pub use binding::{Left, PushRegistration, Pushed, picture_name, shelf};
 pub(crate) use binding::{Peer, PersonaRemoval, admitted, backend_of, check_binding, non_empty};

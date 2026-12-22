@@ -111,12 +111,14 @@ pub fn asset(root: &Path, id: &str, rel_path: &str) -> Result<PathBuf, Error> {
     if !canon_file.starts_with(&canon_dir) || !canon_file.is_file() {
         return Err(Error::new(ErrorKind::Forbidden, "forbidden asset path"));
     }
-    let meta =
-        std::fs::metadata(&canon_file).map_err(|_| Error::not_found("asset not found"))?;
+    let meta = std::fs::metadata(&canon_file).map_err(|_| Error::not_found("asset not found"))?;
     if meta.len() > crate::MAX_ASSET_BYTES as u64 {
         return Err(Error::new(
             ErrorKind::TooLarge,
-            format!("asset exceeds {} MB limit", crate::MAX_ASSET_BYTES / (1024 * 1024)),
+            format!(
+                "asset exceeds {} MB limit",
+                crate::MAX_ASSET_BYTES / (1024 * 1024)
+            ),
         ));
     }
     Ok(canon_file)

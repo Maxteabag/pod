@@ -41,13 +41,13 @@ pub mod updates;
 pub mod voice_match;
 
 mod book;
-mod validate;
 #[cfg(test)]
 mod tests;
+mod validate;
 
+pub use decisions::{Decision, Delivery};
 pub(crate) use validate::payload_as;
 use validate::{payload, require_payload, shown_as_it_is, text_of};
-pub use decisions::{Decision, Delivery};
 
 /// The kinds of artifact the contract knows.
 const TYPES: [&str; 18] = [
@@ -490,7 +490,6 @@ fn whole(value: &Value) -> Option<i64> {
     }
 }
 
-
 /// What a new artifact is, by what was asked for.
 pub(crate) struct Opening {
     pub(crate) kind: String,
@@ -601,7 +600,8 @@ pub fn list(shelves: &[Shelf<'_>], listing: &Listing, now: i64) -> Vec<Value> {
                 .created_from
                 .is_none_or(|from| artifact.created_at >= from)
             && listing.created_to.is_none_or(|to| artifact.created_at < to)
-            && (listing.library_id.is_empty() || artifact.effective_library_id() == listing.library_id)
+            && (listing.library_id.is_empty()
+                || artifact.effective_library_id() == listing.library_id)
     };
     let mut found: Vec<(&Shelf<'_>, &Artifact)> = shelves
         .iter()
@@ -655,4 +655,3 @@ pub fn list_pinned(shelves: &[Shelf<'_>], limit: i64, now: i64) -> Vec<Value> {
         .map(|(shelf, artifact, _)| artifact.public(shelf.maker.persona, shelf.goals, now))
         .collect()
 }
-

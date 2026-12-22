@@ -647,6 +647,6 @@ pub(crate) async fn bind(
 
 #[path = "roster_helpers.rs"]
 mod helpers;
-pub(crate) use helpers::{lineage, mark_helper};
-pub use helpers::routes;
 use helpers::agents_named;
+pub use helpers::routes;
+pub(crate) use helpers::{lineage, mark_helper};

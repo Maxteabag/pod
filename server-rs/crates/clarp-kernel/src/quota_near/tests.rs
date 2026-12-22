@@ -763,8 +763,7 @@ fn the_host_reads_the_seats_first_where_it_switches_them_and_its_reading_is_old(
 
 #[test]
 fn a_warning_is_told_only_where_no_seat_would_take_the_turn() {
-    let warning =
-        json!({ "type": "provider-limit", "kind": "warning", "provider_id": "codex" });
+    let warning = json!({ "type": "provider-limit", "kind": "warning", "provider_id": "codex" });
     assert!(warning_event(warning.clone(), Failover::Spare).is_none());
     assert!(warning_event(warning.clone(), Failover::Unknown).is_none());
     let told = warning_event(warning, Failover::None).unwrap();
@@ -788,9 +787,10 @@ fn a_tool_with_no_pool_this_host_switches_is_one_account_and_its_whole_pool() {
     // A tool with the owner's selector that the seat tool does not list, while it lists
     // Claude: one account, its whole pool, and nothing to read again for it.
     let mut listed = desk.clone();
-    listed["providers"].as_array_mut().unwrap().push(
-        json!({ "provider": "codex", "read_state": "never", "stale": true, "accounts": [] }),
-    );
+    listed["providers"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "provider": "codex", "read_state": "never", "stale": true, "accounts": [] }));
     assert_eq!(of("codex", true, &listed), Failover::None);
     assert!(!needs_reading(Accounts::Select, "codex", true, &listed));
     // Where nothing is fresh at all, it cannot be known: no near, and the seats are read.

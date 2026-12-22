@@ -261,8 +261,6 @@ impl AgentHandle {
         })
         .await
     }
-
-
 }
 
 /// What an agent that has never run a turn is doing: nothing, and nothing waits.

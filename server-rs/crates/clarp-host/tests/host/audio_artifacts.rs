@@ -167,13 +167,17 @@ fn artifact_audio_chapters_are_normalized_owned_and_projected() {
 
 #[test]
 fn artifact_audio_extracts_embedded_m4b_chapters_when_omitted() {
+    let place = Place::new("audio-artifact-probe");
     for program in ["ffmpeg", "ffprobe"] {
-        if Command::new(program).arg("-version").output().is_err() {
+        if clarp_sealed::command(program, sealed::sealed(&[], &place.root, &[]))
+            .arg("-version")
+            .output()
+            .is_err()
+        {
             eprintln!("Skipping embedded chapter fixture: {program} unavailable");
             return;
         }
     }
-    let place = Place::new("audio-artifact-probe");
     let metadata = place.root.join("chapters.ffmeta");
     std::fs::write(
         &metadata,
@@ -184,7 +188,7 @@ fn artifact_audio_extracts_embedded_m4b_chapters_when_omitted() {
     )
     .unwrap();
     let audio = place.root.join("audiobook.m4b");
-    let encoded = Command::new("ffmpeg")
+    let encoded = clarp_sealed::command("ffmpeg", sealed::sealed(&[], &place.root, &[]))
         .args([
             "-v",
             "error",

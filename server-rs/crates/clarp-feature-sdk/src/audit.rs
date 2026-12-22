@@ -270,7 +270,9 @@ impl FeatureBoundaryAudit {
         let mut offenders = Vec::new();
 
         for src_dir in &src_dirs {
-            let rel_crate = src_dir.strip_prefix(crates_dir).unwrap_or(src_dir.as_path());
+            let rel_crate = src_dir
+                .strip_prefix(crates_dir)
+                .unwrap_or(src_dir.as_path());
             let mut files = Vec::new();
             Self::collect_rs_files(src_dir, &mut files)?;
             files.sort();

@@ -580,6 +580,5 @@ pub fn fence<'a>(
     None
 }
 
-
 mod dispatch;
 pub use dispatch::{Dispatch, Gate, admit, dispatch, header, retire_current};

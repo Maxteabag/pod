@@ -273,8 +273,10 @@ async fn start_for(
     // provider's deployments, which no catalogue lists.
     let bound = before.bound();
     if bound && backend != before.backend {
-        let message =
-            clarp_transit::bound_provider_conflict_message(before.agy_bound(), before.codex_bound());
+        let message = clarp_transit::bound_provider_conflict_message(
+            before.agy_bound(),
+            before.codex_bound(),
+        );
         return Err(told(
             StatusCode::CONFLICT,
             json!({
@@ -499,7 +501,6 @@ async fn retire_legacy_agent(app: &App, member: Arc<crate::fleet::Member>) -> Re
     Ok(())
 }
 
-
 /// Begins a change and waits until it is done or failed: what `clarp-admin agent transit`
 /// prints. Answers the change's last state.
 pub(crate) async fn start_and_wait(app: &App, asked: &Fields) -> Result<Value, Refusal> {
@@ -516,4 +517,3 @@ pub(crate) async fn start_and_wait(app: &App, asked: &Fields) -> Result<Value, R
     }
     Ok(state_of(&id).unwrap_or_else(|| json!({ "transit_id": id })))
 }
-

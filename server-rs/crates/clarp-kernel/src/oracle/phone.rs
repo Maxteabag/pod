@@ -19,7 +19,9 @@ pub const VIDEO_APPEND: &str = "session.input_video.append";
 
 pub(super) fn video(fields: &Value) -> Option<(&str, &str)> {
     let image = fields["image"].as_str()?;
-    let mime = fields.get("mime_type").map_or(Some("image/jpeg"), Value::as_str)?;
+    let mime = fields
+        .get("mime_type")
+        .map_or(Some("image/jpeg"), Value::as_str)?;
     if image.is_empty()
         || image.len() > VIDEO_SIGNS
         || !matches!(mime, "image/jpeg" | "image/png" | "image/webp")
@@ -132,7 +134,11 @@ pub fn webrtc_event(value: &Value) -> Option<Value> {
         }
         "oracle_v2.context.add" | "oracle_v2.context.remove" => {
             let id = value["context_id"].as_str()?;
-            if !(1..=80).contains(&id.len()) || !id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')) {
+            if !(1..=80).contains(&id.len())
+                || !id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+            {
                 return None;
             }
             if kind == "oracle_v2.context.remove" {
@@ -141,8 +147,10 @@ pub fn webrtc_event(value: &Value) -> Option<Value> {
             if !value["image_base64"].is_null() {
                 return None;
             }
-            Some(json!({"type":kind, "context_id":id, "text":webrtc_text(&value["text"])?,
-                "submit":value["submit"].as_bool().unwrap_or(false)}))
+            Some(
+                json!({"type":kind, "context_id":id, "text":webrtc_text(&value["text"])?,
+                "submit":value["submit"].as_bool().unwrap_or(false)}),
+            )
         }
         "session.close" | "oracle_v2.preferences" | "oracle_v2.interrupt" => event_value(value),
         _ => None,

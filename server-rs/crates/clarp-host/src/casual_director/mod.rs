@@ -35,8 +35,8 @@ use self::actions::{
     hard_cancel_ack, parse_director_action,
 };
 use self::progress::WatchState;
-use self::snapshot::{collect_snapshot, format_live_tool};
 pub use self::snapshot::{DirectorEvent, TrajectorySnapshot, TrajectoryTurn, WorkerSnapshot};
+use self::snapshot::{collect_snapshot, format_live_tool};
 pub use self::workspace::{WorkspaceFile, WorkspaceSnapshot};
 
 pub(super) const SYSTEM_PROMPT: &str = include_str!("prompt.md");
@@ -547,14 +547,20 @@ pub(super) fn urgent_kind_name(kind: UrgentKind) -> &'static str {
 }
 
 async fn trace_has_visible_reply(member: &Member, trace: &str) -> bool {
-    let Ok(page) = member.agent.tail(48, Which::All.conversation_view(false)).await else {
+    let Ok(page) = member
+        .agent
+        .tail(48, Which::All.conversation_view(false))
+        .await
+    else {
         return false;
     };
     page.entries.iter().any(|item| match &item.entry {
         Entry::Reply(reply) => {
             reply.trace_id.as_deref() == Some(trace) && !reply.text.trim().is_empty()
         }
-        Entry::Note(note) => note.trace_id.as_deref() == Some(trace) && !note.text.trim().is_empty(),
+        Entry::Note(note) => {
+            note.trace_id.as_deref() == Some(trace) && !note.text.trim().is_empty()
+        }
         _ => false,
     })
 }

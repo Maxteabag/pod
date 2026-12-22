@@ -12,7 +12,6 @@
 //! as it is now, with its parts, and carries the revision of the newest of them: it changed
 //! when that part was written, and a client that asks what is newer is given the row again.
 
-
 use std::collections::{BTreeSet, HashMap};
 
 use clarp_kernel::conversation::{Entry, Reply, ToolCall, TurnEnd};
@@ -35,9 +34,9 @@ pub(crate) use anchors::AnchorCache;
 pub(crate) use imported_anchors::ImportedAnchors;
 pub(crate) use paging::{Span, after, delegation_baseline, older, revision_at, tail};
 pub(crate) use reader::{one, visible_previews};
+use split::joined_read;
 pub use split::mark_of;
 pub(super) use split::{OpenRows, loosen_from, mixed, original_mark, split, split_by_the_user};
-use split::joined_read;
 
 /// The room between the revisions of two neighbouring log items, for what changes without
 /// being stored.

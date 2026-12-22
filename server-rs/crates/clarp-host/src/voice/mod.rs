@@ -23,7 +23,6 @@
 //! `routes/voice_timeline.py`, `clip_records.py`, `message_audio.py`): the same statuses,
 //! words and headers.
 
-
 pub(crate) mod barge_in_arbiter;
 pub mod held;
 mod names;
@@ -67,9 +66,9 @@ use crate::fleet::{Directory, FleetHandle, Member};
 use crate::hub::Hub;
 use crate::owner::{self, OwnerFile};
 
-pub use routes::routes;
 pub(crate) use preview::{Audition, preview_not_modified};
 pub(crate) use profile::speaker;
+pub use routes::routes;
 pub(crate) use serve::{send_open_file, speaker_of};
 
 /// How long a player waits for more of a clip that is being made, and for a clip to be
@@ -162,7 +161,11 @@ pub fn mouth() -> (Speaks, Waiting) {
             tx,
             counts: counts.clone(),
         },
-        Waiting { rx, counts, org: Default::default() },
+        Waiting {
+            rx,
+            counts,
+            org: Default::default(),
+        },
     )
 }
 
@@ -452,7 +455,6 @@ fn google_named_in(voices: &said::Voices) -> bool {
     )
 }
 
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SpeechUse {
     Turn,
@@ -562,7 +564,10 @@ fn sweep(audio: &FilePath, now_ms: i64) {
             Some((made, entry.metadata().ok()?.len(), entry.path()))
         })
         .collect();
-    let meta: Vec<(i64, u64)> = clips.iter().map(|&(made, bytes, _)| (made, bytes)).collect();
+    let meta: Vec<(i64, u64)> = clips
+        .iter()
+        .map(|&(made, bytes, _)| (made, bytes))
+        .collect();
     for idx in clarp_voice::herald::clip_retention_evictions(
         &meta,
         now_ms,

@@ -19,7 +19,8 @@ pub(super) use clarp_artifacts::projection::{
 };
 
 pub(super) fn artifact_is_listed(artifact: &Artifact) -> bool {
-    artifact.deleted_at.is_none() && !clarp_artifacts::model::is_retired_artifact_type(&artifact.kind)
+    artifact.deleted_at.is_none()
+        && !clarp_artifacts::model::is_retired_artifact_type(&artifact.kind)
 }
 
 pub(super) fn sha256_hex(bytes: &[u8]) -> String {
@@ -281,8 +282,11 @@ impl Serialize for WireArtifactSlice<'_> {
                     artifact,
                     persona: &item.member.record.persona,
                     library_name: item.library_name.as_deref().unwrap_or_else(|| {
-                        if artifact.in_custom_library() { &artifact.library_id }
-                        else { &item.member.record.persona }
+                        if artifact.in_custom_library() {
+                            &artifact.library_id
+                        } else {
+                            &item.member.record.persona
+                        }
                     }),
                     goals: &item.view.books.goals,
                     now_ms: self.now_ms,
@@ -313,7 +317,10 @@ pub(super) struct WireInboxEnvelope<'a> {
     pub(super) index_version: u64,
 }
 
-pub(super) fn estimate_selected_json_bytes(items: &[PreparedArtifact], representation: &str) -> usize {
+pub(super) fn estimate_selected_json_bytes(
+    items: &[PreparedArtifact],
+    representation: &str,
+) -> usize {
     let dup = if representation.is_empty() { 2 } else { 1 };
     let mut bytes = items.len().saturating_mul(1024).max(4096);
     for item in items {
@@ -351,9 +358,11 @@ pub(super) fn library_ttl_for_selected(items: &[PreparedArtifact], now_ms: i64) 
             continue;
         };
         if let Some(exp) = artifact.decision.as_ref().and_then(|d| {
-            d.expires_at.into_iter().chain(d.active_snooze(now_ms)).min()
-        })
-            && exp > now_ms
+            d.expires_at
+                .into_iter()
+                .chain(d.active_snooze(now_ms))
+                .min()
+        }) && exp > now_ms
         {
             etag_ms = etag_ms.min(exp.saturating_sub(now_ms));
         }
@@ -376,4 +385,3 @@ pub(super) fn library_ttl_for_selected(items: &[PreparedArtifact], now_ms: i64) 
     };
     LibraryTtl { body_ms, etag_ms }
 }
-

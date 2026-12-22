@@ -1,7 +1,11 @@
 use super::*;
 
 /// The agents a request names under `key` (a list of sessions or ids), each once.
-pub(super) fn agents_named(app: &App, asked: &Fields, key: &str) -> Result<Vec<AgentRecord>, Refusal> {
+pub(super) fn agents_named(
+    app: &App,
+    asked: &Fields,
+    key: &str,
+) -> Result<Vec<AgentRecord>, Refusal> {
     let named = match asked.get(key) {
         None | Some(Value::Null) => return Ok(Vec::new()),
         Some(Value::Array(named)) => named,

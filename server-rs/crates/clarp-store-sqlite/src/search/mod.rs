@@ -22,7 +22,6 @@ use std::path::Path;
 
 use rusqlite::ErrorCode;
 
-
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS hit (
     id INTEGER PRIMARY KEY,
@@ -265,7 +264,6 @@ pub struct Asked<'a> {
     pub whole: Whole,
 }
 
-
 mod index;
 mod reader;
 #[cfg(test)]
@@ -383,4 +381,3 @@ fn parts(snippet: &str) -> Vec<(String, bool)> {
     }
     parts
 }
-

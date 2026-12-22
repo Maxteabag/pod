@@ -461,9 +461,8 @@ fn a_held_tool_is_ended_at_once_and_a_hold_under_way_says_so() {
     let (control, own_too) = (rig.control.clone(), own.clone());
     let holding = std::thread::spawn(move || control.hold(2_000, &own_too));
     let sleeper = rig.sleeper();
-    let stopped = || {
-        state_and_group(Path::new(&format!("/proc/{sleeper}/stat"))).map(|s| s.0) == Some('T')
-    };
+    let stopped =
+        || state_and_group(Path::new(&format!("/proc/{sleeper}/stat"))).map(|s| s.0) == Some('T');
     let deadline = Instant::now() + Duration::from_secs(2);
     while !stopped() {
         assert!(Instant::now() < deadline, "the hold stops the tool");

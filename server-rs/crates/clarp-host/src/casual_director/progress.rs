@@ -119,8 +119,8 @@ impl Desk {
         if clarp_backend::canonical_id(&member.record.backend) == "codex" {
             let warm_app = app.clone();
             let warm_agent = agent_id.clone();
-            let warm_model = (!member.record.model.trim().is_empty())
-                .then(|| member.record.model.clone());
+            let warm_model =
+                (!member.record.model.trim().is_empty()).then(|| member.record.model.clone());
             tokio::spawn(async move {
                 warm_app
                     .casual_director
@@ -312,9 +312,9 @@ pub(super) async fn process_progress_check(
     // Re-check live turn, lingering state, and running-tool liveness right before emitting so we
     // NEVER emit a stale "still running" update after a child process or turn has exited.
     let after_view = member.agent.view();
-    let newer_visible = app
-        .casual_director
-        .has_visible_since(&member.record.agent_id, turn_id, started);
+    let newer_visible =
+        app.casual_director
+            .has_visible_since(&member.record.agent_id, turn_id, started);
     if let Some(reason) = stale_progress_reason(
         &after_view.status,
         turn_id,

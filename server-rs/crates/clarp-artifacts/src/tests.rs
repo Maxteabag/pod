@@ -42,7 +42,9 @@ fn origins_normalizes_deduplicates_and_rejects_unsafe_inputs() {
     assert!(connect_origins(&json!(["https://*.example.com"])).is_err());
     assert!(connect_origins(&json!(["https://192.168.1"])).is_err());
     assert!(connect_origins(&json!(["https://example.com:0"])).is_err());
-    let nine: Vec<String> = (1..=9).map(|i| format!("https://h{i}.example.com")).collect();
+    let nine: Vec<String> = (1..=9)
+        .map(|i| format!("https://h{i}.example.com"))
+        .collect();
     assert!(connect_origins(&json!(nine)).is_err());
 }
 
@@ -66,7 +68,9 @@ fn model_classifiers_representations_and_approval_options_work() {
     assert!(!scalar_value(&json!(SAFE_INTEGER + 1)));
     assert!(!scalar_value(&json!({"nested": 1})));
 
-    assert!(chart_is_typed(&json!({"kind": "bar", "category_column": "x"})));
+    assert!(chart_is_typed(
+        &json!({"kind": "bar", "category_column": "x"})
+    ));
     assert!(!chart_is_typed(&json!({"kind": "pie"})));
 
     assert!(shown_as_it_is("progress", &json!(0.5)));
@@ -90,9 +94,7 @@ fn model_classifiers_representations_and_approval_options_work() {
 
 #[test]
 fn revisions_enforce_immutability_size_limits_and_catalog_access() {
-    assert!(
-        validate_report_revision_update(Some("alpha"), true, Some("1"), "alpha", "2").is_ok()
-    );
+    assert!(validate_report_revision_update(Some("alpha"), true, Some("1"), "alpha", "2").is_ok());
     assert_eq!(
         validate_report_revision_update(Some("beta"), true, Some("1"), "alpha", "2"),
         Err(ReportRevisionError::WrongOwnerOrNotReadOnly)
@@ -110,7 +112,10 @@ fn revisions_enforce_immutability_size_limits_and_catalog_access() {
     assert!(validate_html_content("   ", HTML_MAX_BYTES).is_err());
     assert!(validate_html_content("123456", 5).is_err());
 
-    assert_eq!(report_slug("Q4 Architecture & Perf!"), "q4-architecture-perf");
+    assert_eq!(
+        report_slug("Q4 Architecture & Perf!"),
+        "q4-architecture-perf"
+    );
     assert_eq!(report_slug("!!!"), "report");
 
     let mut payload = Map::new();
@@ -165,7 +170,10 @@ fn projection_truncates_utf8_slims_plans_and_streams_payloads() {
 
     let mut payload = Map::new();
     payload.insert("version".into(), json!("1"));
-    payload.insert("content".into(), json!("x".repeat(LIST_INLINE_CONTENT_LIMIT + 1)));
+    payload.insert(
+        "content".into(),
+        json!("x".repeat(LIST_INLINE_CONTENT_LIMIT + 1)),
+    );
     let slim = serde_json::to_value(SlimPayload {
         payload: &payload,
         page_content: None,
@@ -191,10 +199,15 @@ fn projection_truncates_utf8_slims_plans_and_streams_payloads() {
 
 #[test]
 fn cli_parsing_question_options_and_ask_body_match_tool_contract() {
-    let args: Vec<String> = ["--connect=https://a.example", "--connect", "https://b.example", "s1"]
-        .into_iter()
-        .map(String::from)
-        .collect();
+    let args: Vec<String> = [
+        "--connect=https://a.example",
+        "--connect",
+        "https://b.example",
+        "s1",
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect();
     let (connect, others) = extract_connect_args(&args).unwrap();
     assert_eq!(connect, vec!["https://a.example", "https://b.example"]);
     assert_eq!(others, vec!["s1"]);

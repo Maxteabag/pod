@@ -161,4 +161,3 @@ impl MediaBook {
         self.assets.is_empty()
     }
 }
-

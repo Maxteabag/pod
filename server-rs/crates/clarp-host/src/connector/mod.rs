@@ -34,21 +34,21 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use axum::Router;
 use axum::body::Body;
 use axum::http::{HeaderName, HeaderValue, Method, Request, StatusCode, Uri};
 use axum::response::Response;
 #[cfg(test)]
 use axum::routing::get;
-use axum::Router;
 use clarp_connector::{
     IoFailureKind, Lost, TCP_KEEPALIVE_COUNT, TCP_KEEPALIVE_IDLE_S, TCP_KEEPALIVE_INTERVAL_S,
     WAITING_MOST,
 };
 use clarp_kernel::connector::{self as rules, Limits, Meta, Settings, Step, Table};
 use futures_util::{FutureExt, SinkExt, StreamExt};
-use serde_json::{Value, json};
 #[cfg(test)]
 use serde_json::Map;
+use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
@@ -138,7 +138,8 @@ impl Connector {
         for file in &config.relay_also {
             let mut connector = Self::from_file(config, file);
             if let Some(settings) = &connector.settings
-                && let Err(why) = clarp_connector::validate_unique_host_id(&mut names, &settings.host_id)
+                && let Err(why) =
+                    clarp_connector::validate_unique_host_id(&mut names, &settings.host_id)
             {
                 connector.invalid = Some(why.into());
             }

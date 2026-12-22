@@ -99,9 +99,7 @@ impl MediaPort for App {
         headers: HeaderMap,
     ) -> BoxFuture<'_, Response> {
         let app = self.clone();
-        Box::pin(async move {
-            serve_content(State(app), method, Path(asset_id), headers).await
-        })
+        Box::pin(async move { serve_content(State(app), method, Path(asset_id), headers).await })
     }
 
     fn deleted(&self, raw_query: Option<String>) -> BoxFuture<'_, Result<Value, Denied>> {

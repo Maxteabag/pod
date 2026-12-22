@@ -113,7 +113,11 @@ impl PlansPort for App {
             let Some(member) = owner(self, &plan_id) else {
                 return Err(not_found("goal document not found".to_string()));
             };
-            match member.agent.goal_read_document(plan_id, name, revision).await? {
+            match member
+                .agent
+                .goal_read_document(plan_id, name, revision)
+                .await?
+            {
                 Ok(document) => Ok(document),
                 Err(why) => Err(not_found(why)),
             }
@@ -238,7 +242,11 @@ async fn document<P: PlansPort>(
     )
     .map_err(not_found)?;
     let document = port
-        .read_document(given("plan_id").to_owned(), given("name").to_owned(), revision)
+        .read_document(
+            given("plan_id").to_owned(),
+            given("name").to_owned(),
+            revision,
+        )
         .await?;
     Ok(Json(json!({ "document": document })))
 }
@@ -252,14 +260,14 @@ async fn action<P: PlansPort>(
     body: axum::body::Bytes,
 ) -> Result<Json<Value>, ApiError> {
     let conflict = |why: &str| ApiError::new(StatusCode::CONFLICT, why);
-    let parsed = clarp_goals_domain::validation::parse_plan_action_request(&body).map_err(|err| {
-        match err {
+    let parsed = clarp_goals_domain::validation::parse_plan_action_request(&body).map_err(
+        |err| match err {
             clarp_goals_domain::validation::PlanRequestError::BadRequest(why) => {
                 ApiError::new(StatusCode::BAD_REQUEST, why)
             }
             clarp_goals_domain::validation::PlanRequestError::Conflict(why) => conflict(why),
-        }
-    })?;
+        },
+    )?;
     let turn_header = headers
         .get(TURN_HEADER)
         .map(|value| value.to_str().unwrap_or("").to_owned());
@@ -327,7 +335,10 @@ async fn ledger<P: PlansPort>(
             "after outside signed integer range",
         )
     })?;
-    let limit = integer("limit", clarp_goals_domain::validation::DEFAULT_LEDGER_LIMIT)?;
+    let limit = integer(
+        "limit",
+        clarp_goals_domain::validation::DEFAULT_LEDGER_LIMIT,
+    )?;
     Ok(Json(port.read_ledger(id.to_owned(), after, limit).await?))
 }
 

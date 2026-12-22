@@ -21,7 +21,11 @@ pub(crate) fn payload_as(value: Option<&Value>, page: bool) -> Result<Map<String
     checked_payload(value, page, false)
 }
 
-fn checked_payload(value: Option<&Value>, page: bool, audio: bool) -> Result<Map<String, Value>, Refused> {
+fn checked_payload(
+    value: Option<&Value>,
+    page: bool,
+    audio: bool,
+) -> Result<Map<String, Value>, Refused> {
     let given = match value {
         None | Some(Value::Null) => return Ok(Map::new()),
         Some(Value::Object(_)) => value.map(sanitized),
@@ -218,7 +222,10 @@ fn required_fields(kind: &str) -> &'static [&'static str] {
 }
 
 fn bad_chapters(message: impl Into<String>) -> Refused {
-    Refused { why: Why::BadRequest, message: message.into() }
+    Refused {
+        why: Why::BadRequest,
+        message: message.into(),
+    }
 }
 
 pub(super) fn normalize_audio(
@@ -232,26 +239,44 @@ pub(super) fn normalize_audio(
     let Some(chapters) = payload.get_mut("chapters") else {
         return Ok(());
     };
-    let chapters = chapters.as_array_mut()
+    let chapters = chapters
+        .as_array_mut()
         .filter(|items| items.len() <= MAX_AUDIO_CHAPTERS)
-        .ok_or_else(|| bad_chapters(format!("payload chapters must be an array of at most {MAX_AUDIO_CHAPTERS} items")))?;
+        .ok_or_else(|| {
+            bad_chapters(format!(
+                "payload chapters must be an array of at most {MAX_AUDIO_CHAPTERS} items"
+            ))
+        })?;
     let mut multi_track = false;
     let mut total = Some(0_i64);
     for (index, chapter) in chapters.iter_mut().enumerate() {
-        let invalid = |field: &str| bad_chapters(format!("invalid payload chapters[{index}].{field}"));
-        let chapter = chapter.as_object_mut()
+        let invalid =
+            |field: &str| bad_chapters(format!("invalid payload chapters[{index}].{field}"));
+        let chapter = chapter
+            .as_object_mut()
             .ok_or_else(|| bad_chapters(format!("payload chapters[{index}] must be an object")))?;
-        let string = |field: &str| chapter.get(field)
-            .map(|value| value.as_str().ok_or_else(|| invalid(field)))
-            .transpose();
-        let integer = |field: &str, min: i64| chapter.get(field)
-            .map(|value| value.as_i64()
-                .filter(|number| (min..=SAFE_INTEGER).contains(number))
-                .ok_or_else(|| invalid(field)))
-            .transpose();
-        let title = string("title")?.map(str::trim)
+        let string = |field: &str| {
+            chapter
+                .get(field)
+                .map(|value| value.as_str().ok_or_else(|| invalid(field)))
+                .transpose()
+        };
+        let integer = |field: &str, min: i64| {
+            chapter
+                .get(field)
+                .map(|value| {
+                    value
+                        .as_i64()
+                        .filter(|number| (min..=SAFE_INTEGER).contains(number))
+                        .ok_or_else(|| invalid(field))
+                })
+                .transpose()
+        };
+        let title = string("title")?
+            .map(str::trim)
             .filter(|title| !title.is_empty() && title.chars().count() <= 240)
-            .ok_or_else(|| invalid("title"))?.to_owned();
+            .ok_or_else(|| invalid("title"))?
+            .to_owned();
         let start = integer("start_ms", 0)?.ok_or_else(|| invalid("start_ms"))?;
         let end = integer("end_ms", start)?;
         let duration = integer("duration_ms", 0)?.or_else(|| end.map(|end| end - start));
@@ -264,8 +289,9 @@ pub(super) fn normalize_audio(
             return Err(invalid("file_name"));
         }
         if let Some(url) = string("url")?.filter(|url| !url.is_empty()) {
-            require_published("audio", url, mime, name, published)
-                .map_err(|why| bad_chapters(format!("payload chapters[{index}]: {}", why.message)))?;
+            require_published("audio", url, mime, name, published).map_err(|why| {
+                bad_chapters(format!("payload chapters[{index}]: {}", why.message))
+            })?;
             multi_track = true;
         }
         chapter.insert("index".into(), Value::from(index));
@@ -275,11 +301,14 @@ pub(super) fn normalize_audio(
         }
         total = total.zip(duration).map(|(sum, duration)| sum + duration);
     }
-    if multi_track && !payload.contains_key("duration_ms")
+    if multi_track
+        && !payload.contains_key("duration_ms")
         && let Some(total) = total
     {
         if total > SAFE_INTEGER {
-            return Err(bad_chapters("total chapter duration is outside the supported range"));
+            return Err(bad_chapters(
+                "total chapter duration is outside the supported range",
+            ));
         }
         payload.insert("duration_ms".into(), Value::from(total));
     }
@@ -614,4 +643,3 @@ pub(super) fn shown_as_it_is(key: &str, value: &Value) -> bool {
         _ => value.is_string(),
     }
 }
-

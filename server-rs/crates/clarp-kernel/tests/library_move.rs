@@ -242,8 +242,7 @@ fn what_an_agent_made_and_asked_arrives_as_it_was() {
         session: "omar",
         persona: "Omar",
     };
-    let refused =
-        ArtifactBook::new().taken_over(other, &shown, &[], &|_| false, &MediaBook::new());
+    let refused = ArtifactBook::new().taken_over(other, &shown, &[], &|_| false, &MediaBook::new());
     assert_eq!(
         refused.unwrap_err().message,
         "the artifact is not this agent's"

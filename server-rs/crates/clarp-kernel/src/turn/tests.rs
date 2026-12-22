@@ -578,8 +578,7 @@ fn a_queued_turn_can_be_withdrawn_and_a_failed_start_is_a_failure() {
         Some(Turn::Settled(settled))
     );
 
-    let (queued, _) =
-        super::Queued::accept(TurnId(7), 41, Origin::User, Admission::Queue, 1_000);
+    let (queued, _) = super::Queued::accept(TurnId(7), 41, Origin::User, Admission::Queue, 1_000);
     let (starting, started) = queued.start(1_100);
     let (settled, failed) = starting.settle(
         StartOutcome::Failed {

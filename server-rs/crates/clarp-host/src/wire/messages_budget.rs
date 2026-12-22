@@ -242,4 +242,3 @@ pub fn no_conversation(cwd: &str) -> Value {
         "last_message_preview": null,
     })
 }
-

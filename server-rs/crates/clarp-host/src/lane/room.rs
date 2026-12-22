@@ -10,7 +10,12 @@ use super::{
     Free, Memory, Mode, ROOM_RETIRE_WAIT, RPC_TIMEOUT, Room, Settings, Tool, gate, owners,
 };
 
-pub(super) fn make_room(run: &Path, own: &Endpoint, room: Room, needed: bool) -> Option<gate::Admission> {
+pub(super) fn make_room(
+    run: &Path,
+    own: &Endpoint,
+    room: Room,
+    needed: bool,
+) -> Option<gate::Admission> {
     Start::look(run, own, room).finish(needed)
 }
 
@@ -419,7 +424,10 @@ pub(crate) fn watch_pressure(run: &Path) {
 
 /// Every lane in the run folder but `skip` that answers what it is, with its answer and the
 /// instance that answered. A socket nothing answers on (a lane that has left) is passed over.
-pub(super) fn answering(run: &Path, skip: &Path) -> Vec<(Endpoint, Status, Option<gate::Instance>)> {
+pub(super) fn answering(
+    run: &Path,
+    skip: &Path,
+) -> Vec<(Endpoint, Status, Option<gate::Instance>)> {
     lanes_in(run)
         .into_iter()
         .filter(|lane| lane.socket != skip)
@@ -514,4 +522,3 @@ pub(crate) async fn held(lanes: Vec<Endpoint>, deadline: tokio::time::Instant) -
     }
     holding
 }
-

@@ -199,7 +199,9 @@ fn setup() -> Gemini {
 }
 
 fn received(voice: &mut Gemini, frame: Value) -> Vec<Effect> {
-    voice.personal_message(frame, 1., true, String::new).unwrap()
+    voice
+        .personal_message(frame, 1., true, String::new)
+        .unwrap()
 }
 
 fn request(id: &str) -> Value {
@@ -219,9 +221,11 @@ fn a_personal_replay_cannot_replace_a_live_answer_or_restore_a_cancelled_one() {
         let id = if cancelled { "cancelled" } else { "ordinary" };
         let call = request(id);
         let first = received(&mut voice, call.clone());
-        assert!(matches!(first.as_slice(), [Effect::Event(words), Effect::Event(work)]
+        assert!(
+            matches!(first.as_slice(), [Effect::Event(words), Effect::Event(work)]
             if words["type"] == "session.input_transcript.delta"
-                && work["type"] == "session.delegation.created" && work["delegation"]["id"] == id));
+                && work["type"] == "session.delegation.created" && work["delegation"]["id"] == id)
+        );
         assert!(voice.request_current(id));
         voice.routing(id);
         let part = json!({"type":"session.commentary.append","content":"collected answer"});
@@ -302,8 +306,10 @@ fn same_packet_or_earlier_cancellation_wins_before_any_words_or_work_reach_routi
     let old = request("x")["toolCall"]["functionCalls"][0].clone();
     batch["toolCall"]["functionCalls"] = json!([old, new, new]);
     let allowed = received(&mut voice, batch);
-    assert!(matches!(allowed.as_slice(), [Effect::Event(_), Effect::Event(call)]
-        if call["delegation"]["id"] == "new"));
+    assert!(
+        matches!(allowed.as_slice(), [Effect::Event(_), Effect::Event(call)]
+        if call["delegation"]["id"] == "new")
+    );
 }
 
 #[test]
@@ -328,7 +334,11 @@ fn a_correction_can_withdraw_work_but_an_interrupted_proposal_cannot_route() {
     assert!(received(&mut voice, request("interrupted")).is_empty());
     let mut error = request("failed");
     error["error"] = json!({"code":400});
-    assert!(voice.personal_message(error, 1., true, String::new).is_err());
+    assert!(
+        voice
+            .personal_message(error, 1., true, String::new)
+            .is_err()
+    );
     assert!(!voice.request_current("failed"));
 }
 
@@ -336,9 +346,7 @@ fn a_correction_can_withdraw_work_but_an_interrupted_proposal_cannot_route() {
 fn only_a_confirmed_string_handle_makes_a_personal_connection_resumable() {
     let mut voice = setup();
     received(&mut voice, json!({"setupComplete":{}}));
-    let update = |yes: Value, handle: Value| {
-        json!({"sessionResumptionUpdate":{"resumable":yes,"newHandle":handle}})
-    };
+    let update = |yes: Value, handle: Value| json!({"sessionResumptionUpdate":{"resumable":yes,"newHandle":handle}});
     received(&mut voice, update(json!(true), json!(1)));
     received(&mut voice, update(json!("false"), json!("not-confirmed")));
     assert!(!voice.may_drop_audio());
@@ -419,7 +427,11 @@ fn a_full_identity_set_never_evicts_an_old_id_or_publishes_a_partial_batch() {
         .as_array_mut()
         .unwrap()
         .push(request("overflow")["toolCall"]["functionCalls"][0].clone());
-    assert!(voice.personal_message(batch, 1., true, String::new).is_err());
+    assert!(
+        voice
+            .personal_message(batch, 1., true, String::new)
+            .is_err()
+    );
     assert!(!voice.request_current("last"));
     assert!(received(&mut voice, request("0")).is_empty());
 }

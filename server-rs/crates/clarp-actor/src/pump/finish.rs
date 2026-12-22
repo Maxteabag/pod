@@ -65,13 +65,8 @@ impl Actor {
             self.forget_live();
         }
         if let Some((origin, was_stopping, was_stopped_by_shim, seqs)) = res.cut_short_candidate
-            && let Some(note) = self.maybe_cut_short_note(
-                turn,
-                &origin,
-                was_stopping,
-                was_stopped_by_shim,
-                &seqs,
-            )?
+            && let Some(note) =
+                self.maybe_cut_short_note(turn, &origin, was_stopping, was_stopped_by_shim, &seqs)?
         {
             out.cut_short = Some(note);
         }
@@ -86,7 +81,10 @@ impl Actor {
             pool.stopped(now_ms);
         }
         if let Some(until) = res.stopped_at {
-            let again = res.damaged_offsets.iter().filter(|offset| **offset >= until);
+            let again = res
+                .damaged_offsets
+                .iter()
+                .filter(|offset| **offset >= until);
             out.damaged_lines = out.damaged_lines.saturating_sub(again.count());
             out.passed.push(self.status());
         }

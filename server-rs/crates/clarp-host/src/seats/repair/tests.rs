@@ -231,7 +231,13 @@ fn excludes_active_alias_active_identity_copy_generic_provider_error_and_invalid
     assert!(repair_candidates(&dup).is_empty());
 
     let too_many: Vec<Value> = (0..33)
-        .map(|i| auth_error_row(&format!("acct-{i}"), &format!("a{i}@example.invalid"), ORG_A))
+        .map(|i| {
+            auth_error_row(
+                &format!("acct-{i}"),
+                &format!("a{i}@example.invalid"),
+                ORG_A,
+            )
+        })
         .collect();
     assert!(repair_candidates(&json!({ "accounts": too_many })).is_empty());
 }
@@ -240,16 +246,56 @@ fn excludes_active_alias_active_identity_copy_generic_provider_error_and_invalid
 fn strict_receipt_parser_accepts_valid_pairs_and_rejects_malformed_or_unconfirmed() {
     let valid_cases = [
         ("repaired", "identity_verified", true, RepairCode::Repaired),
-        ("already_ok", "identity_verified", true, RepairCode::AlreadyOk),
-        ("needs_user", "verification_required", true, RepairCode::NeedsUser),
-        ("needs_user", "verification_required", false, RepairCode::NeedsUser),
-        ("identity_mismatch", "invalid_profile", true, RepairCode::IdentityMismatch),
-        ("identity_mismatch", "identity_changed", true, RepairCode::IdentityMismatch),
+        (
+            "already_ok",
+            "identity_verified",
+            true,
+            RepairCode::AlreadyOk,
+        ),
+        (
+            "needs_user",
+            "verification_required",
+            true,
+            RepairCode::NeedsUser,
+        ),
+        (
+            "needs_user",
+            "verification_required",
+            false,
+            RepairCode::NeedsUser,
+        ),
+        (
+            "identity_mismatch",
+            "invalid_profile",
+            true,
+            RepairCode::IdentityMismatch,
+        ),
+        (
+            "identity_mismatch",
+            "identity_changed",
+            true,
+            RepairCode::IdentityMismatch,
+        ),
         ("cooldown", "profile_busy", true, RepairCode::Cooldown),
         ("cooldown", "cleanup_uncertain", false, RepairCode::Cooldown),
-        ("transient_failure", "exchange_failed", true, RepairCode::TransientFailure),
-        ("transient_failure", "publication_unverified", false, RepairCode::TransientFailure),
-        ("transient_failure", "cleanup_uncertain", false, RepairCode::TransientFailure),
+        (
+            "transient_failure",
+            "exchange_failed",
+            true,
+            RepairCode::TransientFailure,
+        ),
+        (
+            "transient_failure",
+            "publication_unverified",
+            false,
+            RepairCode::TransientFailure,
+        ),
+        (
+            "transient_failure",
+            "cleanup_uncertain",
+            false,
+            RepairCode::TransientFailure,
+        ),
     ];
     for (code, detail, cleanup, expected) in valid_cases {
         let raw = json!({
@@ -320,7 +366,15 @@ fn durable_ledger_enforces_backoff_daily_caps_needs_user_and_privacy() {
         .unwrap();
     assert!(
         ledger
-            .finish(&seats, &c1, &controller(), RepairCode::TransientFailure, true, true, day_start)
+            .finish(
+                &seats,
+                &c1,
+                &controller(),
+                RepairCode::TransientFailure,
+                true,
+                true,
+                day_start
+            )
             .unwrap()
     );
     // Serialized ledger never leaks raw email or org_uuid.
@@ -333,13 +387,33 @@ fn durable_ledger_enforces_backoff_daily_caps_needs_user_and_privacy() {
     let other = sample_profile("saved-b");
     assert!(
         reloaded
-            .reserve(&seats, &other, "owner1", 1, "run-1", "n2".into(), controller(), |_| false, day_start)
+            .reserve(
+                &seats,
+                &other,
+                "owner1",
+                1,
+                "run-1",
+                "n2".into(),
+                controller(),
+                |_| false,
+                day_start
+            )
             .unwrap()
             .is_none()
     );
     assert!(
         reloaded
-            .reserve(&seats, &profile, "owner1", 1, "run-2", "n2".into(), controller(), |_| false, day_start + HOUR_MS)
+            .reserve(
+                &seats,
+                &profile,
+                "owner1",
+                1,
+                "run-2",
+                "n2".into(),
+                controller(),
+                |_| false,
+                day_start + HOUR_MS
+            )
             .unwrap()
             .is_none()
     );
@@ -347,19 +421,47 @@ fn durable_ledger_enforces_backoff_daily_caps_needs_user_and_privacy() {
     // After 6h -> 2nd attempt -> 24h backoff.
     let after_6h = day_start + FIRST_BACKOFF_MS + 1;
     let c2 = reloaded
-        .reserve(&seats, &profile, "owner1", 1, "run-3", "n3".into(), controller(), |_| false, after_6h)
+        .reserve(
+            &seats,
+            &profile,
+            "owner1",
+            1,
+            "run-3",
+            "n3".into(),
+            controller(),
+            |_| false,
+            after_6h,
+        )
         .unwrap()
         .unwrap();
     assert!(
         reloaded
-            .finish(&seats, &c2, &controller(), RepairCode::TransientFailure, true, true, after_6h)
+            .finish(
+                &seats,
+                &c2,
+                &controller(),
+                RepairCode::TransientFailure,
+                true,
+                true,
+                after_6h
+            )
             .unwrap()
     );
     // Midnight rollover does NOT bypass active 24h backoff.
     let next_day = ((after_6h / DAY_MS) + 1) * DAY_MS + 1000;
     assert!(
         reloaded
-            .reserve(&seats, &profile, "owner1", 1, "run-4", "n4".into(), controller(), |_| false, next_day)
+            .reserve(
+                &seats,
+                &profile,
+                "owner1",
+                1,
+                "run-4",
+                "n4".into(),
+                controller(),
+                |_| false,
+                next_day
+            )
             .unwrap()
             .is_none()
     );
@@ -384,14 +486,32 @@ fn durable_ledger_enforces_backoff_daily_caps_needs_user_and_privacy() {
             .unwrap();
         assert!(
             cap_ledger
-                .finish(&seats, &c, &controller(), RepairCode::Cooldown, true, true, day_start + i as i64)
+                .finish(
+                    &seats,
+                    &c,
+                    &controller(),
+                    RepairCode::Cooldown,
+                    true,
+                    true,
+                    day_start + i as i64
+                )
                 .unwrap()
         );
     }
     let fourth = sample_profile("cap-fourth");
     assert!(
         cap_ledger
-            .reserve(&seats, &fourth, "owner1", 1, "cap-run-4", "cn-4".into(), controller(), |_| false, day_start + 10)
+            .reserve(
+                &seats,
+                &fourth,
+                "owner1",
+                1,
+                "cap-run-4",
+                "cn-4".into(),
+                controller(),
+                |_| false,
+                day_start + 10
+            )
             .unwrap()
             .is_none()
     );
@@ -399,18 +519,46 @@ fn durable_ledger_enforces_backoff_daily_caps_needs_user_and_privacy() {
     // needs_user blocks further retries even after 48h.
     let mut nu_ledger = RepairLedger::default();
     let c = nu_ledger
-        .reserve(&seats, &profile, "owner1", 1, "nu-1", "nun1".into(), controller(), |_| false, day_start)
+        .reserve(
+            &seats,
+            &profile,
+            "owner1",
+            1,
+            "nu-1",
+            "nun1".into(),
+            controller(),
+            |_| false,
+            day_start,
+        )
         .unwrap()
         .unwrap();
     assert!(
         nu_ledger
-            .finish(&seats, &c, &controller(), RepairCode::NeedsUser, true, true, day_start)
+            .finish(
+                &seats,
+                &c,
+                &controller(),
+                RepairCode::NeedsUser,
+                true,
+                true,
+                day_start
+            )
             .unwrap()
     );
     assert_eq!(nu_ledger.preview(), "Auth repair: needs_user: 1");
     assert!(
         nu_ledger
-            .reserve(&seats, &profile, "owner1", 1, "nu-2", "nun2".into(), controller(), |_| false, day_start + 2 * DAY_MS)
+            .reserve(
+                &seats,
+                &profile,
+                "owner1",
+                1,
+                "nu-2",
+                "nun2".into(),
+                controller(),
+                |_| false,
+                day_start + 2 * DAY_MS
+            )
             .unwrap()
             .is_none()
     );
@@ -425,21 +573,62 @@ fn ledger_fails_closed_on_uncertain_cleanup_crashes_clock_rollback_and_salt_chan
     // Crash in Running stays Uncertain forever (no TTL).
     let mut crashed = RepairLedger::default();
     let c = crashed
-        .reserve(&seats, &profile, "owner1", 1, "crash-1", "n1".into(), controller(), |_| false, NOW)
+        .reserve(
+            &seats,
+            &profile,
+            "owner1",
+            1,
+            "crash-1",
+            "n1".into(),
+            controller(),
+            |_| false,
+            NOW,
+        )
         .unwrap()
         .unwrap();
-    assert!(crashed.advance_phase(&seats, &c, &controller(), RepairPhase::SpawnPending, NOW).unwrap());
-    assert!(crashed.advance_phase(&seats, &c, &controller(), RepairPhase::Running, NOW).unwrap());
     assert!(
         crashed
-            .reserve(&seats, &other, "owner1", 1, "crash-2", "n2".into(), controller(), |_| true, NOW + 1000)
+            .advance_phase(&seats, &c, &controller(), RepairPhase::SpawnPending, NOW)
+            .unwrap()
+    );
+    assert!(
+        crashed
+            .advance_phase(&seats, &c, &controller(), RepairPhase::Running, NOW)
+            .unwrap()
+    );
+    assert!(
+        crashed
+            .reserve(
+                &seats,
+                &other,
+                "owner1",
+                1,
+                "crash-2",
+                "n2".into(),
+                controller(),
+                |_| true,
+                NOW + 1000
+            )
             .unwrap()
             .is_none()
     );
-    assert_eq!(crashed.active.as_ref().unwrap().phase, RepairPhase::Uncertain);
+    assert_eq!(
+        crashed.active.as_ref().unwrap().phase,
+        RepairPhase::Uncertain
+    );
     assert!(
         crashed
-            .reserve(&seats, &other, "owner1", 1, "crash-3", "n3".into(), controller(), |_| true, NOW + 3 * DAY_MS)
+            .reserve(
+                &seats,
+                &other,
+                "owner1",
+                1,
+                "crash-3",
+                "n3".into(),
+                controller(),
+                |_| true,
+                NOW + 3 * DAY_MS
+            )
             .unwrap()
             .is_none()
     );
@@ -447,23 +636,61 @@ fn ledger_fails_closed_on_uncertain_cleanup_crashes_clock_rollback_and_salt_chan
     // Crash in Reserved releases active claim and marks interrupted.
     let mut reserved_crash = RepairLedger::default();
     let _ = reserved_crash
-        .reserve(&seats, &profile, "owner1", 1, "rc-1", "n1".into(), controller(), |_| false, NOW)
+        .reserve(
+            &seats,
+            &profile,
+            "owner1",
+            1,
+            "rc-1",
+            "n1".into(),
+            controller(),
+            |_| false,
+            NOW,
+        )
         .unwrap()
         .unwrap();
     let next = reserved_crash
-        .reserve(&seats, &other, "owner1", 1, "rc-2", "n2".into(), controller(), |_| true, NOW + 1000)
+        .reserve(
+            &seats,
+            &other,
+            "owner1",
+            1,
+            "rc-2",
+            "n2".into(),
+            controller(),
+            |_| true,
+            NOW + 1000,
+        )
         .unwrap();
     assert!(next.is_some());
 
     // cleanup_confirmed=false keeps active Uncertain; late owner loss settles as Interrupted.
     let mut late = RepairLedger::default();
     let c = late
-        .reserve(&seats, &profile, "owner1", 1, "late-1", "n1".into(), controller(), |_| false, NOW)
+        .reserve(
+            &seats,
+            &profile,
+            "owner1",
+            1,
+            "late-1",
+            "n1".into(),
+            controller(),
+            |_| false,
+            NOW,
+        )
         .unwrap()
         .unwrap();
     assert!(
-        late.finish(&seats, &c, &controller(), RepairCode::Repaired, true, false, NOW + 500)
-            .unwrap()
+        late.finish(
+            &seats,
+            &c,
+            &controller(),
+            RepairCode::Repaired,
+            true,
+            false,
+            NOW + 500
+        )
+        .unwrap()
     );
     let row = late.profiles.values().next().unwrap();
     assert_eq!(row.status, RepairStatus::Failed);
@@ -472,12 +699,32 @@ fn ledger_fails_closed_on_uncertain_cleanup_crashes_clock_rollback_and_salt_chan
 
     // Clock rollback & salt change refuse admission.
     assert_eq!(
-        late.reserve(&seats, &other, "owner1", 1, "rb", "n2".into(), controller(), |_| false, NOW),
+        late.reserve(
+            &seats,
+            &other,
+            "owner1",
+            1,
+            "rb",
+            "n2".into(),
+            controller(),
+            |_| false,
+            NOW
+        ),
         Err("clock_rollback")
     );
     let other_seats = Seats::with_salt("fedcba9876543210fedcba9876543210");
     assert_eq!(
-        late.reserve(&other_seats, &other, "owner1", 1, "sc", "n2".into(), controller(), |_| false, NOW + 1000),
+        late.reserve(
+            &other_seats,
+            &other,
+            "owner1",
+            1,
+            "sc",
+            "n2".into(),
+            controller(),
+            |_| false,
+            NOW + 1000
+        ),
         Err("invalid_identity_binding")
     );
 }
@@ -488,12 +735,30 @@ fn quarantine_and_independent_verification_protect_unverified_seats() {
     let profile = sample_profile("saved-a");
     let mut ledger = RepairLedger::default();
     let c = ledger
-        .reserve(&seats, &profile, "owner1", 1, "v-1", "n1".into(), controller(), |_| false, NOW)
+        .reserve(
+            &seats,
+            &profile,
+            "owner1",
+            1,
+            "v-1",
+            "n1".into(),
+            controller(),
+            |_| false,
+            NOW,
+        )
         .unwrap()
         .unwrap();
     assert!(
         ledger
-            .finish(&seats, &c, &controller(), RepairCode::Repaired, true, true, NOW + 100)
+            .finish(
+                &seats,
+                &c,
+                &controller(),
+                RepairCode::Repaired,
+                true,
+                true,
+                NOW + 100
+            )
             .unwrap()
     );
 
@@ -526,7 +791,9 @@ fn quarantine_and_independent_verification_protect_unverified_seats() {
 
     // Read-only quarantine (OFF mode) withholds unverified inactive alias without mutating ledger.
     let mut off_accounts = make_accounts();
-    ledger.quarantine_readonly(&seats, &mut off_accounts, NOW + 200).unwrap();
+    ledger
+        .quarantine_readonly(&seats, &mut off_accounts, NOW + 200)
+        .unwrap();
     assert_eq!(off_accounts[0].remaining, Some(10));
     assert_eq!(off_accounts[1].remaining, None);
 
@@ -538,7 +805,14 @@ fn quarantine_and_independent_verification_protect_unverified_seats() {
     });
     assert!(
         !ledger
-            .verify_and_quarantine(&seats, &mut bad_accounts, &bad_payload, "Fable", NOW + 500, NOW + 600)
+            .verify_and_quarantine(
+                &seats,
+                &mut bad_accounts,
+                &bad_payload,
+                "Fable",
+                NOW + 500,
+                NOW + 600
+            )
             .unwrap()
     );
     assert_eq!(bad_accounts[1].remaining, None);
@@ -548,7 +822,14 @@ fn quarantine_and_independent_verification_protect_unverified_seats() {
     let mut good_accounts = make_accounts();
     assert!(
         ledger
-            .verify_and_quarantine(&seats, &mut good_accounts, &bad_payload, "Fable", NOW + 500, NOW + 600)
+            .verify_and_quarantine(
+                &seats,
+                &mut good_accounts,
+                &bad_payload,
+                "Fable",
+                NOW + 500,
+                NOW + 600
+            )
             .unwrap()
     );
     assert_eq!(good_accounts[1].remaining, Some(80));

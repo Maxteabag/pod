@@ -191,7 +191,10 @@ pub fn carry_out(
                     StoryGuard::blocked(book, &new.reference_id, now)
                 };
                 if let Some(reason) = blocked {
-                    Err(Refused { why: Why::Value, message: reason.to_owned() })
+                    Err(Refused {
+                        why: Why::Value,
+                        message: reason.to_owned(),
+                    })
                 } else {
                     let mut ctx = Ctx {
                         now_ms: now,
@@ -222,11 +225,13 @@ pub fn carry_out(
             Want::Request(ask, _) | Want::GoalQuestion(ask) => {
                 // Close the gap between the observer's last read and this actor command.
                 let stale_source = match want {
-                    Want::Request(_, Some(guard)) => record.conversation_id != guard.conversation
-                        || actor.head_revision() != guard.head
-                        || actor.queue_state().revision != guard.queue_revision
-                        || actor.moved().is_some()
-                        || guard.covered(book, &ask.reference_id, now),
+                    Want::Request(_, Some(guard)) => {
+                        record.conversation_id != guard.conversation
+                            || actor.head_revision() != guard.head
+                            || actor.queue_state().revision != guard.queue_revision
+                            || actor.moved().is_some()
+                            || guard.covered(book, &ask.reference_id, now)
+                    }
                     Want::GoalQuestion(_) => !stale::can_ask(actor, record, ask, now),
                     _ => false,
                 };
@@ -248,20 +253,18 @@ pub fn carry_out(
                     elsewhere: &|_| false,
                     page: &page,
                 };
-                changed(
-                    book.ask(maker, ask, &mut ctx).and_then(|artifact| {
-                        // An ordinary request cannot designate itself as a Host action.
-                        if !matches!(want, Want::GoalQuestion(_))
-                            && artifact.payload.contains_key(stale::KEY)
-                        {
-                            return Err(Refused {
-                                why: Why::Value,
-                                message: "reserved goal decision payload".into(),
-                            });
-                        }
-                        Ok((artifact, true))
-                    }),
-                )
+                changed(book.ask(maker, ask, &mut ctx).and_then(|artifact| {
+                    // An ordinary request cannot designate itself as a Host action.
+                    if !matches!(want, Want::GoalQuestion(_))
+                        && artifact.payload.contains_key(stale::KEY)
+                    {
+                        return Err(Refused {
+                            why: Why::Value,
+                            message: "reserved goal decision payload".into(),
+                        });
+                    }
+                    Ok((artifact, true))
+                }))
             }
             Want::CheckNativeAction {
                 artifact_id,
@@ -291,11 +294,16 @@ pub fn carry_out(
                     taken_back: None,
                 });
             }
-            Want::MoveLibrary { artifact_id, library_id } => {
-                book.any(artifact_id).ok_or_else(|| Refused {
+            Want::MoveLibrary {
+                artifact_id,
+                library_id,
+            } => book
+                .any(artifact_id)
+                .ok_or_else(|| Refused {
                     why: Why::Value,
                     message: "artifact not found".to_owned(),
-                }).map(|current| {
+                })
+                .map(|current| {
                     let mut artifact = current.clone();
                     let changed = artifact.effective_library_id() != *library_id;
                     if changed {
@@ -303,8 +311,7 @@ pub fn carry_out(
                         artifact.updated_at = now.max(current.updated_at.saturating_add(1));
                     }
                     (artifact, changed, None)
-                })
-            }
+                }),
             Want::Update { artifact_id, data } => {
                 let mut ctx = Ctx {
                     now_ms: now,
@@ -461,11 +468,13 @@ pub fn carry_out(
         if matches!(want, Want::Resolve { .. }) && stale::is_card(&artifact) {
             match stale::resolve(actor, record, &mut artifact, now)? {
                 Ok(out) => outs.push(out),
-                Err(why) => return Ok(Carried {
-                    said: Err(why),
-                    outs,
-                    taken_back: None,
-                }),
+                Err(why) => {
+                    return Ok(Carried {
+                        said: Err(why),
+                        outs,
+                        taken_back: None,
+                    });
+                }
             }
         } else {
             outs.push(actor.keep(&kept(std::slice::from_ref(&artifact)), now)?);
@@ -552,4 +561,3 @@ fn reopened(
         taken_back,
     })
 }
-

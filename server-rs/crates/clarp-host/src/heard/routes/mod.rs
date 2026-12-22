@@ -73,7 +73,10 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
     };
     let audio = axum::body::to_bytes(body, length).await.map_err(|_| {
         corrupt(json!({"reasons":["upload_read_error"],"expected":length}));
-        no_clip(refuse(StatusCode::REQUEST_TIMEOUT, "incomplete audio upload"))
+        no_clip(refuse(
+            StatusCode::REQUEST_TIMEOUT,
+            "incomplete audio upload",
+        ))
     })?;
     if audio.len() != length {
         corrupt(json!({"reasons":["incomplete_upload"],"expected":length,"received":audio.len()}));

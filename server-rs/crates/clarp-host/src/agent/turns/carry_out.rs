@@ -33,7 +33,9 @@ impl Worker {
         }
         let action = match action {
             // Native Rust `gateway` turns run directly over HTTP SSE without spawning a CLI shim.
-            Action::Stop { turn, .. } if self.setup.record.backend == clarp_backend::gateway::ID => {
+            Action::Stop { turn, .. }
+                if self.setup.record.backend == clarp_backend::gateway::ID =>
+            {
                 if let Some(cancel) = self.gateway_cancels.remove(&turn) {
                     cancel.store(true, std::sync::atomic::Ordering::Release);
                 }
@@ -214,13 +216,12 @@ impl Worker {
                 // A Muse lane that holds the session leaves before exec runs it, and one starts
                 // beside the turn to take the session after it.
                 let muse = self.muse_beside(&order);
-                let claude_mcp = (self.setup.record.backend == "claude")
-                    .then(|| {
-                        (
-                            self.setup.effective_mcp_mode().is_strict(),
-                            self.setup.record.mcp_servers.clone(),
-                        )
-                    });
+                let claude_mcp = (self.setup.record.backend == "claude").then(|| {
+                    (
+                        self.setup.effective_mcp_mode().is_strict(),
+                        self.setup.record.mcp_servers.clone(),
+                    )
+                });
                 // While the owner runs Claude turns on kept processes, this turn's process takes
                 // its conversation's lock shared, and the agent's lane is started once it is
                 // gone, for the next turn.
@@ -231,16 +232,23 @@ impl Worker {
                     (self.setup.record.backend == "claude").then(|| self.claude_lane());
                 let claude_run = (self.setup.record.backend == "claude")
                     .then(|| self.setup.profile.run_dir.clone());
-                let agy = (self.setup.record.backend == "agy-acp").then(|| crate::lane::agy::Start {
-                    run: self.setup.profile.run_dir.clone(),
-                    agent: self.setup.record.agent_id.clone(),
-                    epoch: self.setup.hub.epoch().to_owned(),
-                    conversation: self.setup.record.conversation_id.clone(),
-                    guidance: clarp_kernel::told::at_head(
-                        &self.setup.record.persona, &self.setup.record.session, None,
-                    ),
-                    login_lock: self.setup.pool().and_then(|pool| pool.login_lock()).map(std::path::Path::to_owned),
-                });
+                let agy =
+                    (self.setup.record.backend == "agy-acp").then(|| crate::lane::agy::Start {
+                        run: self.setup.profile.run_dir.clone(),
+                        agent: self.setup.record.agent_id.clone(),
+                        epoch: self.setup.hub.epoch().to_owned(),
+                        conversation: self.setup.record.conversation_id.clone(),
+                        guidance: clarp_kernel::told::at_head(
+                            &self.setup.record.persona,
+                            &self.setup.record.session,
+                            None,
+                        ),
+                        login_lock: self
+                            .setup
+                            .pool()
+                            .and_then(|pool| pool.login_lock())
+                            .map(std::path::Path::to_owned),
+                    });
                 let claude_agent_id = self.setup.record.agent_id.clone();
                 let binding = self.setup.record.binding();
                 std::thread::Builder::new()
@@ -569,5 +577,4 @@ impl Worker {
             eprintln!("clarp-host: a turn's thread could not be started: {error}");
         }
     }
-
 }

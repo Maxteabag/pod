@@ -416,7 +416,10 @@ mod tests {
         )));
         assert!(signals.iter().any(|s| matches!(
             s,
-            Signal::Usage { tokens_in: 120, tokens_out: 45 }
+            Signal::Usage {
+                tokens_in: 120,
+                tokens_out: 45
+            }
         )));
         assert!(signals.iter().any(|s| matches!(s, Signal::Answered)));
         assert_eq!(signals.last(), Some(&Signal::Ended(RunOutcome::Completed)));

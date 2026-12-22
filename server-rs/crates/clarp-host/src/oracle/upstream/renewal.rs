@@ -21,7 +21,11 @@ impl Upstream {
         if self.is_muse() {
             // A held Muse socket can still have uncommitted samples. A new
             // handshake fences them before the phone's microphone resumes.
-            return self.reconnect_muse(fragments, true).await?.then_some(()).ok_or(());
+            return self
+                .reconnect_muse(fragments, true)
+                .await?
+                .then_some(())
+                .ok_or(());
         }
         let Protocol::Gemini(second) = &mut self.protocol else {
             return Err(());

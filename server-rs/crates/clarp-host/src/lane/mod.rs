@@ -24,15 +24,15 @@
 pub(crate) mod agy;
 pub(crate) mod claude;
 pub(crate) mod codex;
+mod endpoint;
+mod gate;
 pub(crate) mod gateway;
 mod gateway_mcp;
 #[cfg(test)]
 mod gateway_tests;
-mod gate;
 mod holder;
 pub(crate) mod muse;
 pub(crate) mod opencode;
-mod endpoint;
 mod room;
 mod scope;
 
@@ -60,7 +60,13 @@ pub(crate) enum Tool {
 }
 
 impl Tool {
-    pub(crate) const ALL: [Self; 5] = [Self::Codex, Self::Claude, Self::Muse, Self::OpenCode, Self::Agy];
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Codex,
+        Self::Claude,
+        Self::Muse,
+        Self::OpenCode,
+        Self::Agy,
+    ];
 
     /// The tool of an agent's backend, where that tool has a lane.
     pub(crate) fn of(backend: &str) -> Option<Self> {
@@ -663,15 +669,14 @@ impl LoginChanged {
     }
 }
 
-
 pub(crate) use endpoint::{Endpoint, once_more, start_once_more};
 #[cfg(test)]
 use endpoint::{replied, said_it_goes};
 #[cfg(test)]
 pub(crate) use room::Held;
+pub(crate) use room::{HELD_LOOK, Holding, held, lanes_in, watch_pressure};
 #[cfg(test)]
 use room::{Start, make_room, shed};
-pub(crate) use room::{HELD_LOOK, Holding, held, lanes_in, watch_pressure};
 
 #[cfg(test)]
 mod tests;

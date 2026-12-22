@@ -99,7 +99,6 @@ const BOOK_REPLAY_WINDOW: usize = 128;
 /// How many messages of a conversation are read at a time by what looks back through them.
 const MESSAGES_AT_A_TIME: usize = 32;
 
-
 mod books;
 mod commands;
 mod open;
@@ -118,18 +117,19 @@ pub use open::{
 pub(crate) use queries::explain_into;
 pub use types::{
     Action, ActorError, ByHand, Changed, CutShort, GoesFirst, ImportedRow, JobEvent, JoinedRead,
-    Kept, LaunchDefaults, LaunchPreferences, TurnSettings, TurnPreferences, LiveStatus, LiveTool, MADE_WAY, Marks, Noted,
+    Kept, LaunchDefaults, LaunchPreferences, LiveStatus, LiveTool, MADE_WAY, Marks, Noted,
     OpeningOrder, Outputs, Pooled, Profile, QueueItemStatus, QueueState, Sent, ShimOrder, Status,
-    Steered, Steering, Stepped, TRACE_TAKEN, TRANSIT_ROW, TakenOver, TraceTaken, TurnFate, Waiting,
+    Steered, Steering, Stepped, TRACE_TAKEN, TRANSIT_ROW, TakenOver, TraceTaken, TurnFate,
+    TurnPreferences, TurnSettings, Waiting,
 };
 
-use turn_failures::{
-    AfterRefusal, Facts, Failure, NO_TOOL, after_refusal, attempt_of, closed_by_marker,
-    closing, compaction_said, cut_off, ending_notice, failure_marker, follow, handoff_notice, kept,
-    never_run, resets_of, show, signal_name, turn_name, written,
-};
 use open::{after_stop, io_error, record_item, records, write_whole};
 use queries::{message_at, read_message_at};
+use turn_failures::{
+    AfterRefusal, Facts, Failure, NO_TOOL, after_refusal, attempt_of, closed_by_marker, closing,
+    compaction_said, cut_off, ending_notice, failure_marker, follow, handoff_notice, kept,
+    never_run, resets_of, show, signal_name, turn_name, written,
+};
 use types::{
     Reading, TraceOwner, follow_tool, held, notes_of, opening_message, shown_name, told_activity,
     trace_owner_of,
@@ -300,7 +300,6 @@ impl LiveTurn {
     }
 }
 
-
 /// How much longer than the pool lets a turn wait the turn's own wait lasts: the pool takes
 /// a turn up or lets it go, and the wait's own end is only what is left when it does not.
 const POOL_MARGIN_MS: i64 = 300_000;
@@ -438,7 +437,6 @@ struct PrimedSession {
 /// What a turn that waits for an account says of itself to those who watch.
 const ACCOUNT_WAIT: &str = "Waiting for an account with available usage";
 
-
 /// What an agent's row goes on showing whatever became of the turns after.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Remembered {
@@ -475,4 +473,3 @@ impl Remembered {
 /// How many turns back the log is asked what the agent's row keeps, when the agent is
 /// opened. What no turn has said for so many turns in a row, the next turn says.
 const CONTEXT_LOOKBACK: usize = 20;
-

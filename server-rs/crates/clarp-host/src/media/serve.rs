@@ -159,7 +159,9 @@ async fn fetch_and_cache_slab(
             };
             (bytes.len() == want).then(|| Bytes::from(bytes))
         };
-        let head = (head_bytes > 0).then(|| read_exact(0, head_bytes)).flatten();
+        let head = (head_bytes > 0)
+            .then(|| read_exact(0, head_bytes))
+            .flatten();
         let tail_offset = total - tail_bytes as u64;
         let tail = (tail_bytes > 0)
             .then(|| read_exact(tail_offset, tail_bytes).map(|bytes| (tail_offset, bytes)))
@@ -515,8 +517,6 @@ pub(super) fn slice_from_slabs(
     None
 }
 
-
-
 enum KeptRead {
     Missing,
     NotModified,
@@ -707,4 +707,3 @@ fn parts_of(blobs: Arc<dyn Blobs>, name: String, first: u64, length: u64) -> Bod
         short_error: "a published file ended early",
     })
 }
-

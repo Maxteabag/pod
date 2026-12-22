@@ -56,9 +56,11 @@ where
     if provider == "google" || fallback == "google" {
         return true;
     }
-    agent_entries
-        .into_iter()
-        .any(|entry| entry.into_iter().any(|(k, v)| k == "provider" && v == "google"))
+    agent_entries.into_iter().any(|entry| {
+        entry
+            .into_iter()
+            .any(|(k, v)| k == "provider" && v == "google")
+    })
 }
 
 /// Validated `POST /tts/providers` settings payload.

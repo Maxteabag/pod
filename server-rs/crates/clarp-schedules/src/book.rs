@@ -75,7 +75,12 @@ impl Schedules {
     }
 
     /// Creates a new schedule using the first 12 chars of `new_id` as the suffix.
-    pub fn create(&mut self, made: &Made<'_>, new_id: &str, now_ms: i64) -> Result<&Schedule, String> {
+    pub fn create(
+        &mut self,
+        made: &Made<'_>,
+        new_id: &str,
+        now_ms: i64,
+    ) -> Result<&Schedule, String> {
         let Some((agent_id, session)) = made.agent else {
             return Err(format!(
                 "Agent session {} not found",

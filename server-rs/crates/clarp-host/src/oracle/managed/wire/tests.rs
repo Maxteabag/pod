@@ -78,9 +78,7 @@ fn gateway() -> Gemini {
 fn batch(ids: &[&str]) -> Value {
     let calls: Vec<_> = ids
         .iter()
-        .map(|id| {
-            json!({"id":id,"name":"delegate_to_agent","args":{"request":"private request"}})
-        })
+        .map(|id| json!({"id":id,"name":"delegate_to_agent","args":{"request":"private request"}}))
         .collect();
     json!({"toolCall":{"functionCalls":calls}})
 }
@@ -493,8 +491,7 @@ fn a_mixed_callback_between_deltas_cannot_authorize_only_the_suffix() {
 
             link.microphone(&mut talk, ms + 1_200);
             let mut fresh = batch(&["fresh"]);
-            fresh["serverContent"] =
-                json!({"inputTranscription":{"text":"Only check status."}});
+            fresh["serverContent"] = json!({"inputTranscription":{"text":"Only check status."}});
             link.packet(&mut talk, fresh, ms + 1_300);
             link.handoff(&mut talk, "fresh", "Only check status.");
         }

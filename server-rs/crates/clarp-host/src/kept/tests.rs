@@ -90,8 +90,10 @@ fn a_delete_of_a_key_left_out_is_said_as_a_delete_and_a_retire_in_its_own_words(
         "{lines:?}"
     );
     assert!(
-        lines.iter().any(|s| s
-            .ends_with("could not be retired now and are retired at a later start: gone-1")),
+        lines
+            .iter()
+            .any(|s| s
+                .ends_with("could not be retired now and are retired at a later start: gone-1")),
         "{lines:?}"
     );
     assert!(

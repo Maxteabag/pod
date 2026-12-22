@@ -200,8 +200,8 @@ fn upload_staging_prunes_only_stale_hidden_temp_files_and_preserves_attachments(
 
     let attachment = session_dir.join("u-062d60feebd46303711c2ac9-clipboard.jpg");
     write_sized(&attachment, 500, now - Duration::from_secs(86_400 * 60));
-    let record = records_dir
-        .join("03b7d2a3b298efbe75705eebee7091c184c302c06807ca5400064c00fe5dd03c.json");
+    let record =
+        records_dir.join("03b7d2a3b298efbe75705eebee7091c184c302c06807ca5400064c00fe5dd03c.json");
     write_sized(&record, 200, now - Duration::from_secs(86_400 * 60));
 
     let fresh_staging = session_dir.join(".u-abc.0123456789ab");
@@ -254,8 +254,7 @@ async fn shared_db_hygiene_truncates_bloated_wals_across_host_stores() {
         // Pin WAL briefly with a read-only connection so closing kv leaves the bloated WAL on disk.
         let reader = rusqlite::Connection::open_with_flags(
             path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
-                | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
         .unwrap();
         reader.execute_batch("BEGIN DEFERRED;").unwrap();
@@ -319,8 +318,7 @@ async fn shared_db_hygiene_truncates_bloated_wals_across_host_stores() {
         let mut store = clarp_store_sqlite::client_events::Store::open(&ce_path).unwrap();
         let reader = rusqlite::Connection::open_with_flags(
             &ce_path,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
-                | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
         .unwrap();
         reader.execute_batch("BEGIN DEFERRED;").unwrap();
@@ -752,8 +750,7 @@ fn dormant_legacy_log_hygiene_shrinks_dormant_skips_active_and_preserves_replay(
     // 2. Active/running agent with identical bloat — MUST be strictly skipped.
     let active = seed_legacy_bloated_log(root, "active-a2", 215, 100, old);
     // 3. Recently touched untracked directory (within ACTIVE_GRACE) — MUST be skipped.
-    let fresh =
-        seed_legacy_bloated_log(root, "fresh-a3", 40, 30, now - Duration::from_secs(30));
+    let fresh = seed_legacy_bloated_log(root, "fresh-a3", 40, 30, now - Duration::from_secs(30));
 
     for id in ["dormant-a1", "active-a2", "fresh-a3"] {
         let conn = rusqlite::Connection::open(agents_dir.join(id).join("log.db")).unwrap();

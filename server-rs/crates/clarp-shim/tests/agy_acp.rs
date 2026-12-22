@@ -323,7 +323,10 @@ fn a_tool_call_and_its_permission_are_answered_and_recorded() {
 fn oversized_media_travels_as_a_file_link() {
     let place = Place::new("attach-large", "turn");
     let path = place.dir.join("large.png");
-    std::fs::File::create(&path).unwrap().set_len(65 * 1024 * 1024).unwrap();
+    std::fs::File::create(&path)
+        .unwrap()
+        .set_len(65 * 1024 * 1024)
+        .unwrap();
     let mut order = place.order("");
     order.attachments = vec![path.display().to_string()];
     let (printed, status) = place.run(&order);

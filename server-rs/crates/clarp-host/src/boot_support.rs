@@ -237,7 +237,6 @@ pub(crate) fn still_opening(app: &App) -> usize {
         .count()
 }
 
-
 pub(crate) async fn finish_startup(
     app: &App,
     config: &clarp_host::config::Config,

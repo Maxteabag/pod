@@ -263,5 +263,3 @@ pub(crate) fn write_whole(path: &Path, bytes: &[u8]) -> Result<(), ActorError> {
     drop(file);
     std::fs::rename(&partial, path).map_err(|error| io_error(path, error))
 }
-
-

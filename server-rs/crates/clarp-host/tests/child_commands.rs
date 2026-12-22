@@ -143,6 +143,10 @@ const EXEMPT: &[(&str, &str)] = &[
         "crates/clarp-shim/src/agy_acp.rs",
         "Only the shim binary's main declares this module and runs the Antigravity ACP driver; it is absent from the linked protocol library. The Host already prepared the turn's environment, including the agent session and turn token the shared constructor would clear.",
     ),
+    (
+        "crates/pod-provider/src/docker.rs",
+        "Standalone managed-pod provider crate; invokes docker with env_clear() and an explicit minimal allowlist (HOME, PATH, XDG_RUNTIME_DIR).",
+    ),
 ];
 
 fn inspect(
@@ -206,10 +210,7 @@ fn production_commands_start_at_the_child_constructor() {
     // These shared crates live outside the Host workspace. Inspect their
     // production targets and dependency edges just like the Host crates.
     let repo = workspace.parent().unwrap();
-    for (path, name) in [
-        ("org-rs", "pod-oauth"),
-        ("contract/pod-ui-v1", "pod-ui-v1"),
-    ] {
+    for (path, name) in [("org-rs", "pod-oauth"), ("contract/pod-ui-v1", "pod-ui-v1")] {
         let shared = workspace_metadata(&repo.join(path));
         packages.push(
             shared["packages"]

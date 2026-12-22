@@ -9,9 +9,9 @@
 
 mod reconcile;
 
-pub use reconcile::{at_start, keeps, routes};
-pub(crate) use reconcile::repair_links;
 use reconcile::Steps;
+pub(crate) use reconcile::repair_links;
+pub use reconcile::{at_start, keeps, routes};
 
 use std::collections::BTreeSet;
 use std::io::{self, Write};
@@ -600,10 +600,7 @@ pub(crate) async fn status(app: &App) -> Result<Vec<Value>, ApiError> {
     .await?
 }
 
-fn module_managed_enabled(
-    skill: &str,
-    modules: &crate::modules::ModulesConfig,
-) -> Option<bool> {
+fn module_managed_enabled(skill: &str, modules: &crate::modules::ModulesConfig) -> Option<bool> {
     crate::features::CATALOG_DESCRIPTORS
         .iter()
         .find(|descriptor| descriptor.package.instructions.contains(&skill))
@@ -641,10 +638,14 @@ pub(crate) fn routes_for<P: ManagedSkillsPort>() -> Router<P> {
 }
 
 async fn changed(app: &App, shelf: Shelf, skill: String, enabled: bool) -> Result<Value, ApiError> {
-    if crate::features::CATALOG_DESCRIPTORS.iter()
+    if crate::features::CATALOG_DESCRIPTORS
+        .iter()
         .any(|d| d.package.instructions.contains(&skill.as_str()))
     {
-        return Err(ApiError::new(StatusCode::CONFLICT, "Change this skill through its module"));
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "Change this skill through its module",
+        ));
     }
     let _one = app.skill_links.lock().await;
     let path = app.config.data_dir.join("install.json");
@@ -727,4 +728,3 @@ async fn changed(app: &App, shelf: Shelf, skill: String, enabled: bool) -> Resul
     })
     .await?
 }
-

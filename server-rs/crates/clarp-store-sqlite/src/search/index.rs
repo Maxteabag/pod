@@ -363,4 +363,3 @@ impl SearchIndex {
         Ok(removed_hits)
     }
 }
-

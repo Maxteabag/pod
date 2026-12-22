@@ -621,4 +621,3 @@ async fn session(app: &App, line: &mut Line, joined: Joined) {
     desk.ended(&call_id).await;
     let _ = is_over.send(true);
 }
-

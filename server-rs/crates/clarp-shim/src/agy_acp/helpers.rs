@@ -171,7 +171,6 @@ pub(super) fn failed_for(stage: &str, error: &Value, uuid: &str) -> io::Result<O
     Ok(Outcome::Failed(text))
 }
 
-
 /// The read of a message: the one place it is printed. When it is printed is the prompts'
 /// rule ([`prompts`]): once Antigravity has taken the message, before anything it says of it.
 pub(super) fn read_out(uuid: &str) -> io::Result<()> {

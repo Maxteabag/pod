@@ -70,7 +70,11 @@ fn setup_frame_places_custom_vocabulary_inside_input_audio_transcription() {
         auto["setup"]["generationConfig"],
         json!({ "responseModalities": ["TEXT"] })
     );
-    assert!(auto["setup"]["generationConfig"].get("customVocabulary").is_none());
+    assert!(
+        auto["setup"]["generationConfig"]
+            .get("customVocabulary")
+            .is_none()
+    );
     assert_eq!(
         auto["setup"]["inputAudioTranscription"]["customVocabulary"],
         json!(["Maximus", "Pod"])
@@ -111,9 +115,11 @@ async fn live_stream_handles_interim_multi_turn_accumulation_and_audio_stream_en
             let first = ws.next().await.unwrap().unwrap();
             let setup: Value = serde_json::from_str(first.to_text().unwrap()).unwrap();
             *setup_capture.lock().await = Some(setup);
-            ws.send(WsMessage::Binary(br#"{"setupComplete":{}}"#.to_vec().into()))
-                .await
-                .unwrap();
+            ws.send(WsMessage::Binary(
+                br#"{"setupComplete":{}}"#.to_vec().into(),
+            ))
+            .await
+            .unwrap();
 
             // 2. Receive first audio chunk, send interim + turn 1 segment + turnComplete (mid-clip pause).
             let chunk1 = ws.next().await.unwrap().unwrap();
@@ -217,13 +223,13 @@ async fn live_stream_handles_interim_multi_turn_accumulation_and_audio_stream_en
     assert!(!trace_id.is_empty());
 
     // Send first binary PCM16 chunk.
-    carrier
-        .heard
-        .said(Heard::Bytes(vec![1, 2, 3, 4]))
-        .unwrap();
+    carrier.heard.said(Heard::Bytes(vec![1, 2, 3, 4])).unwrap();
 
     let interim1 = next_json(&mut carrier.told).await;
-    assert_eq!(interim1, json!({"type": "interim", "text": "Hello", "delta": "Hello"}));
+    assert_eq!(
+        interim1,
+        json!({"type": "interim", "text": "Hello", "delta": "Hello"})
+    );
 
     let seg1 = next_json(&mut carrier.told).await;
     assert_eq!(
@@ -237,10 +243,7 @@ async fn live_stream_handles_interim_multi_turn_accumulation_and_audio_stream_en
     );
 
     // Send second binary PCM16 chunk after mid-clip pause.
-    carrier
-        .heard
-        .said(Heard::Bytes(vec![5, 6, 7, 8]))
-        .unwrap();
+    carrier.heard.said(Heard::Bytes(vec![5, 6, 7, 8])).unwrap();
 
     let interim2 = next_json(&mut carrier.told).await;
     assert_eq!(
@@ -287,13 +290,20 @@ async fn live_stream_handles_interim_multi_turn_accumulation_and_audio_stream_en
     task.await.unwrap();
 
     // Verify upstream saw exact API key header, setup structure, audio frames, and audioStreamEnd.
-    assert_eq!(*headers_seen.lock().await, vec!["secret-live-key".to_string()]);
+    assert_eq!(
+        *headers_seen.lock().await,
+        vec!["secret-live-key".to_string()]
+    );
     let setup = seen_setup.lock().await.clone().unwrap();
     assert_eq!(
         setup["setup"]["inputAudioTranscription"]["customVocabulary"],
         json!(["Maximus", "Clarp"])
     );
-    assert!(setup["setup"]["generationConfig"].get("customVocabulary").is_none());
+    assert!(
+        setup["setup"]["generationConfig"]
+            .get("customVocabulary")
+            .is_none()
+    );
     assert_eq!(seen_audio.lock().await.len(), 2);
     assert_eq!(
         seen_audio.lock().await[0]["realtimeInput"]["audio"]["mimeType"],

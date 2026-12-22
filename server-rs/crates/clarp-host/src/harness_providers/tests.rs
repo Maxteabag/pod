@@ -3,8 +3,7 @@ use super::*;
 #[test]
 fn the_store_is_replaced_whole_0600_in_a_new_0700_folder() {
     use std::os::unix::fs::PermissionsExt as _;
-    let root =
-        std::env::temp_dir().join(format!("clarp-provider-store-{}", crate::ids::hex(6)));
+    let root = std::env::temp_dir().join(format!("clarp-provider-store-{}", crate::ids::hex(6)));
     let path = root.join("data").join("opencode").join("auth.json");
     write_store(&path, "{}\n").unwrap();
     write_store(&path, "{\n  \"x\": 1\n}\n").unwrap();

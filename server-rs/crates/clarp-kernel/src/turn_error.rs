@@ -582,9 +582,6 @@ pub fn explained_in(failure: &Failure<'_>, zone: &jiff::tz::TimeZone) -> Value {
     error
 }
 
-
-
-
 #[cfg(test)]
 #[path = "turn_error_tests.rs"]
 mod tests;

@@ -102,7 +102,11 @@ impl Work {
         self.start_next_with(now_ms, None);
     }
 
-    pub(super) fn start_next_with(&mut self, now_ms: i64, takeover: Option<crate::takeover::Start>) {
+    pub(super) fn start_next_with(
+        &mut self,
+        now_ms: i64,
+        takeover: Option<crate::takeover::Start>,
+    ) {
         // Keep the replay's ordering check compatible with historical turns that started under
         // an import pause. New decisions must never start one before the handoff.
         if self.agent.live.is_some() || self.agent.import_held || self.transit_held {

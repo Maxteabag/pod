@@ -310,12 +310,8 @@ async fn next_wait(app: &App, every: Duration) -> Duration {
             (now_ms, has_in_flight, deadlines, has_audio_bookkeeper)
         })
         .await;
-    let Ok((
-        now_ms,
-        has_in_flight_scheduled_run,
-        scheduled_deadlines_ms,
-        has_audio_bookkeeper,
-    )) = book_snapshot
+    let Ok((now_ms, has_in_flight_scheduled_run, scheduled_deadlines_ms, has_audio_bookkeeper)) =
+        book_snapshot
     else {
         return Duration::from_millis(
             clarp_janitors::IDLE_CAP_MS.max(clarp_janitors::MIN_SLEEP_MS),

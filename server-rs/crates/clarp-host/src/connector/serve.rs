@@ -505,4 +505,3 @@ pub(super) async fn conversation(
     }
     let _ = say.send(Said::Done { sid, serial }).await;
 }
-

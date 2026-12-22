@@ -20,7 +20,7 @@ on:
         type: boolean
         default: false
       use_hosted_runners:
-        description: Fall back to GitHub-hosted runners instead of self-hosted ai-swarm/MacBook
+        description: Fall back to GitHub-hosted runners instead of self-hosted build runners
         type: boolean
         default: false
 

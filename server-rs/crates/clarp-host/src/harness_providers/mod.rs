@@ -21,8 +21,8 @@
 //! turn. What waits on OpenCode (starting its server, its answers, ending it) runs on
 //! threads of its own, which tell the desk when they are done.
 
-mod serve;
 mod routes;
+mod serve;
 
 pub use routes::routes;
 

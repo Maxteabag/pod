@@ -249,8 +249,7 @@ async fn desk_maintain_compacts_fragmented_fts5_and_bounds_regrowth() {
             role: "assistant".to_string(),
             ts_ms: i64::try_from(n).unwrap() + 10_000,
             revision: n,
-            text: format!("trondheim harbour entry {n} tok{} tok{} ", n % 251, n % 397)
-                .repeat(4),
+            text: format!("trondheim harbour entry {n} tok{} tok{} ", n % 251, n % 397).repeat(4),
         })
         .collect();
     desk.apply(

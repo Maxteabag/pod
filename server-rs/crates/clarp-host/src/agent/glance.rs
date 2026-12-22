@@ -138,4 +138,3 @@ pub const CLOSE_WITHIN: Duration = Duration::from_secs(3);
 pub(crate) const REMOVING: &str =
     "This agent is being removed. Ask to remove it again to finish removal.";
 pub(crate) const REMOVING_CODE: &str = "agent_removing";
-

@@ -283,7 +283,6 @@ impl Worker {
         }))
     }
 
-
     pub(in crate::agent) fn tell_transcript(&mut self) {
         if self.setup.record.is_oracle_internal {
             return;
@@ -326,7 +325,6 @@ impl Worker {
             .availability_moved(&self.setup.record.agent_id);
     }
 }
-
 
 /// What a client is shown as an agent's state: which turn runs and what it does, or which
 /// turn ended last, and a repair's note while it stands. A change in any of it is told.
@@ -392,7 +390,10 @@ pub(in crate::agent) fn working_for_badge(live: &clarp_actor::LiveStatus) -> boo
 }
 
 /// Helpers belong to their root chat, so an archived ancestor rules out the helper too.
-pub(in crate::agent) fn badge_chat(record: &AgentRecord, directory: &crate::fleet::Directory) -> bool {
+pub(in crate::agent) fn badge_chat(
+    record: &AgentRecord,
+    directory: &crate::fleet::Directory,
+) -> bool {
     let mut current = record;
     for _ in 0..=directory.members.len() {
         if current.is_janitor || current.archived_at_ms.is_some() {

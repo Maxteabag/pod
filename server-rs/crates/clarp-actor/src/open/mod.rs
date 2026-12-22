@@ -32,9 +32,9 @@ impl BooksSnapshot {
 
 /// Lightweight conversation metadata persisted alongside an idle agent's boot view so
 mod dormant;
+use dormant::BookKindCursor;
 pub use dormant::{DormantLogMeta, dormant_after, dormant_before, dormant_delivery, dormant_tail};
 pub(crate) use dormant::{after_stop, io_error, record_item, records, write_whole};
-use dormant::BookKindCursor;
 
 impl Actor {
     /// Opens an agent from its log. A turn that was live is rejoined, or started if no shim ever

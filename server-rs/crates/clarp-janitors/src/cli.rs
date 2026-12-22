@@ -216,13 +216,14 @@ pub fn build_create_body(input: &CreateBodyInput<'_>) -> Result<CreateBodyPlan, 
     if !body.contains_key("template_id") {
         body.insert("template_id".to_string(), json!("task-labels"));
     }
-    let supplied = input
-        .explicit_request_id
-        .map(str::to_string)
-        .or_else(|| {
-            let carried = body.get("request_id").filter(|id| !id.is_null())?;
-            Some(carried.as_str().map_or_else(|| carried.to_string(), str::to_string))
-        });
+    let supplied = input.explicit_request_id.map(str::to_string).or_else(|| {
+        let carried = body.get("request_id").filter(|id| !id.is_null())?;
+        Some(
+            carried
+                .as_str()
+                .map_or_else(|| carried.to_string(), str::to_string),
+        )
+    });
 
     let mut announced_request_id = None;
     if value_truthy(&body, "session") {
@@ -259,7 +260,10 @@ pub fn validate_review_label(
         return Err("changed requires --label");
     }
     if let Some(label) = label {
-        let words = label.split(is_blank).filter(|word| !word.is_empty()).count();
+        let words = label
+            .split(is_blank)
+            .filter(|word| !word.is_empty())
+            .count();
         if label.chars().count() > 20 || !(2..=3).contains(&words) {
             return Err("a label must have 2\u{2013}3 words and at most 20 characters");
         }

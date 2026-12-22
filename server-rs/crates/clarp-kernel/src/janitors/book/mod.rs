@@ -632,7 +632,6 @@ impl Book {
         }
         Ok(())
     }
-
 }
 
 mod view;

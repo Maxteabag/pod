@@ -1,8 +1,8 @@
 use clarp_acp::schema;
 use serde_json::{Value, json};
 
-use crate::agy;
 use super::{shorten, text_of};
+use crate::agy;
 
 const WHOLE: [&str; 3] = ["Content", "CodeContent", "content"];
 
@@ -138,4 +138,3 @@ pub(super) fn tool_output(update: &schema::ToolCall) -> (String, Option<i64>) {
     }
     agy::came_back(&parts.join("\n"))
 }
-

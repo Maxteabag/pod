@@ -164,8 +164,12 @@ impl ModulesConfig {
         };
 
         let mut resolved = Self::from_preset(preset);
-        if preset == Preset::Full && (cli_preset.is_some() || env_preset.is_some()
-            || table.is_some_and(|t| t.get("preset").and_then(toml_edit::Item::as_str) == Some("full")))
+        if preset == Preset::Full
+            && (cli_preset.is_some()
+                || env_preset.is_some()
+                || table.is_some_and(|t| {
+                    t.get("preset").and_then(toml_edit::Item::as_str) == Some("full")
+                }))
         {
             resolved.explicitly_enabled.insert(Module::Intentions);
         }

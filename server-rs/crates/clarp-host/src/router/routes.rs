@@ -8,9 +8,9 @@ use axum::routing::get;
 use axum::{Json, Router};
 use serde_json::{Value, json};
 
+use super::*;
 use crate::agent::Unavailable;
 use crate::edge::{ApiError, App};
-use super::*;
 
 // ---- the routes an app sets the router by ------------------------------------------------------
 

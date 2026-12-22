@@ -28,7 +28,11 @@ fn judgments_settings_and_openai_decision_model_dispatch() {
     );
     let models = initial["recommended_models"].as_array().unwrap();
     assert!(models.iter().any(|m| m["id"] == "gpt-4.1-nano"));
-    assert!(models.iter().any(|m| m["id"] == "claude-haiku-4-5" && m["recommended"] == true));
+    assert!(
+        models
+            .iter()
+            .any(|m| m["id"] == "claude-haiku-4-5" && m["recommended"] == true)
+    );
     assert!(models.iter().any(|m| {
         m["provider"] == "anthropic"
             && m["id"] == "claude-opus-5-6"

@@ -352,13 +352,17 @@ pub(crate) fn live_activity_typed(
     };
     let tools: &[LiveTool] = live.map_or(&[], |live| live.tools.as_slice());
     let line = |name: &str, category: &str, label: &str| {
-        Some(Cow::Owned(clarp_kernel::tools::headline(name, category, label)))
+        Some(Cow::Owned(clarp_kernel::tools::headline(
+            name, category, label,
+        )))
     };
     let waiting = live.and_then(|live| waiting_for(live, backend));
     let (state, headline): (&'static str, Option<Cow<'static, str>>) =
         match (live.map(|live| &live.activity), tools.last(), completed) {
             (Some(_), ..) if waiting.is_some() => ("limited", waiting.map(Cow::Owned)),
-            (Some(Activity::Retrying(retry)), ..) => ("thinking", Some(Cow::Owned(retry.headline()))),
+            (Some(Activity::Retrying(retry)), ..) => {
+                ("thinking", Some(Cow::Owned(retry.headline())))
+            }
             (Some(_), Some(tool), _) => ("tool", line(&tool.name, tool.category, &tool.label)),
             (Some(Activity::Tool { name }), None, _) => {
                 let described = clarp_kernel::tools::describe(name, &Value::Null);
@@ -727,21 +731,5 @@ fn parse_codex_config_window(raw: &str) -> Option<u64> {
 }
 
 #[cfg(test)]
-mod context_window_tests {
-    use super::parse_codex_config_window;
-
-    #[test]
-    fn parses_top_level_and_profile_codex_context_window() {
-        assert_eq!(
-            parse_codex_config_window("model = \"gpt-6-luna\"\nmodel_context_window = 1000000\n"),
-            Some(1_000_000)
-        );
-        assert_eq!(
-            parse_codex_config_window(
-                "profile = \"big\"\nmodel_context_window = 272000\n[profiles.big]\nmodel_context_window = 1000000\n"
-            ),
-            Some(1_000_000)
-        );
-        assert_eq!(parse_codex_config_window("model = \"gpt-6.3-astra\"\n"), None);
-    }
-}
+#[path = "snapshot_tests.rs"]
+mod context_window_tests;

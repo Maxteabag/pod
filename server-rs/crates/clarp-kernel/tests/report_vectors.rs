@@ -88,7 +88,11 @@ fn warm_report_wrappers_keep_origin_grants_and_page_content_separate() {
     let body = "<p>private contents</p>".repeat(100_000);
     for permitted in [false, true, false, true] {
         let payload = if permitted { &granted } else { &offline };
-        let content = if permitted { body.as_str() } else { "<p>offline</p>" };
+        let content = if permitted {
+            body.as_str()
+        } else {
+            "<p>offline</p>"
+        };
         let (page, policy) = rendered(payload.as_object().unwrap(), content);
         assert_eq!(page.matches(content).count(), 1);
         assert_eq!(page.contains("private contents"), permitted);

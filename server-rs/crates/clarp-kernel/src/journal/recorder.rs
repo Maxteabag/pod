@@ -331,7 +331,10 @@ impl Recorder {
         self.count_waiting(self.unshown_waiting())
     }
 
-    pub(super) fn count_waiting<'a>(&self, waiting: impl Iterator<Item = &'a Queued>) -> (usize, usize) {
+    pub(super) fn count_waiting<'a>(
+        &self,
+        waiting: impl Iterator<Item = &'a Queued>,
+    ) -> (usize, usize) {
         waiting.fold((0, 0), |(total, listed), queued| {
             let visible = !self.waiting_answers.contains(&queued.id);
             (total + 1, listed + usize::from(visible))

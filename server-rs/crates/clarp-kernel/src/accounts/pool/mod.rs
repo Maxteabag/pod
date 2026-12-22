@@ -605,5 +605,4 @@ impl Pool {
         self.next_check_ms = now;
         self.fired(Timer::Recovery, now)
     }
-
 }

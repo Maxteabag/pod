@@ -219,4 +219,3 @@ pub fn agy_sessions(base: &Path, cwd: &str, limit: usize) -> Vec<Value> {
     }
     agy_last(base, &wanted, limit)
 }
-

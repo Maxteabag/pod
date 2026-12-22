@@ -533,4 +533,3 @@ pub fn run(app: &App) {
         Indexer::new(app).keep(events).await;
     });
 }
-

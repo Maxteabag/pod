@@ -123,8 +123,7 @@ impl LogEngine for SqliteEngine {
         let log_path = agent_dir.join(LOG_FILE);
         perms::ensure_private_db_file(&log_path)
             .map_err(|e| LogError::Storage(format!("{}: {e}", log_path.display())))?;
-        let conn = Connection::open_with_flags(&log_path, writer_flags())
-            .map_err(storage)?;
+        let conn = Connection::open_with_flags(&log_path, writer_flags()).map_err(storage)?;
         vacuum::apply_wal_writer_pragmas(&conn, vacuum::LOG_CACHE_SIZE_KIB).map_err(storage)?;
         let _ = vacuum::ensure_incremental_auto_vacuum(&conn);
         ensure_wal_mode(&conn).map_err(storage)?;

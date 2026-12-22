@@ -82,12 +82,7 @@ fn decided(status: &Status, quota: &Value, alive: Option<i64>) -> Availability {
 }
 
 /// As [`decided`], with what keeps a message of the owner's waiting.
-fn waiting(
-    status: &Status,
-    quota: &Value,
-    alive: Option<i64>,
-    owner_waits: Waits,
-) -> Availability {
+fn waiting(status: &Status, quota: &Value, alive: Option<i64>, owner_waits: Waits) -> Availability {
     decide(&Facts {
         owner_waits,
         status,

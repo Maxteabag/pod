@@ -24,7 +24,6 @@
 //! named in [`Written`], so that whoever asked can take it back ([`Written::undo`]) when the
 //! change it was for does not happen. A writer that fails takes back what it wrote itself.
 
-
 mod budget;
 mod claude;
 mod codex;

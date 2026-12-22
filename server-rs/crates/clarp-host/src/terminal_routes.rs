@@ -55,7 +55,10 @@ async fn of_the_host(
 /// What an agent's tool is started as in a terminal: its program on this machine, and
 /// what the Python Host starts that tool with. `Err`: the tool has no terminal (501), in
 /// that Host's words, or is not on this machine (500).
-pub(super) fn command_of(tool: &str, tool_session: &str) -> Result<Vec<String>, (StatusCode, String)> {
+pub(super) fn command_of(
+    tool: &str,
+    tool_session: &str,
+) -> Result<Vec<String>, (StatusCode, String)> {
     let started_with = clarp_kernel::socket::terminal_of(tool, tool_session)
         .map_err(|none| (StatusCode::NOT_IMPLEMENTED, none))?;
     // A tool this Host does not run has no terminal here, whatever it has elsewhere.
@@ -209,4 +212,3 @@ pub fn routes() -> Router<App> {
         .route("/server-terminal", get(of_the_host))
         .route("/terminal/{*named}", get(of_an_agent))
 }
-

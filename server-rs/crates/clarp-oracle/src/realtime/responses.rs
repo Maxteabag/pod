@@ -277,7 +277,13 @@ impl Session {
         self.completed(output, event, ms, effects);
     }
 
-    pub(super) fn completed(&mut self, output: Output, event: &Value, ms: i64, effects: &mut Vec<Effect>) {
+    pub(super) fn completed(
+        &mut self,
+        output: Output,
+        event: &Value,
+        ms: i64,
+        effects: &mut Vec<Effect>,
+    ) {
         let response = &event["response"];
         let emitted_audio = self.last_audio.as_ref() == Some(&output.id);
         if emitted_audio {
@@ -322,7 +328,12 @@ impl Session {
         }
     }
 
-    pub(super) fn functions(&mut self, response: &Value, source: Option<&Source>, effects: &mut Vec<Effect>) {
+    pub(super) fn functions(
+        &mut self,
+        response: &Value,
+        source: Option<&Source>,
+        effects: &mut Vec<Effect>,
+    ) {
         let mut authorized = !self.direct
             && matches!((source, &self.speech),
             (Some(Source::Answer(item)), Speech::Committed(turn))

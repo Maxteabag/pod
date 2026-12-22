@@ -7,8 +7,8 @@ use serde_json::Value;
 use super::schema::{ArtifactFieldDef, ArtifactFieldKind, ArtifactTypeSpec};
 use super::validate::{ValidationError, ValidationErrors, is_valid_currency_code};
 use super::{
-    MAX_CHECKLIST_ITEMS, MAX_CHECKLIST_LABEL_LEN, MAX_MARKDOWN_VALUE_LEN, MAX_REF_LEN,
-    MAX_TAG_LEN, MAX_TAGS, MAX_TEXT_VALUE_LEN, MAX_URL_VALUE_LEN,
+    MAX_CHECKLIST_ITEMS, MAX_CHECKLIST_LABEL_LEN, MAX_MARKDOWN_VALUE_LEN, MAX_REF_LEN, MAX_TAG_LEN,
+    MAX_TAGS, MAX_TEXT_VALUE_LEN, MAX_URL_VALUE_LEN,
 };
 use crate::model::SAFE_INTEGER;
 
@@ -362,7 +362,9 @@ fn validate_file_ref_value(value: &Value, path: &str, errors: &mut Vec<Validatio
     for opt_key in ["file_name", "mime_type"] {
         if let Some(v) = obj.get(opt_key)
             && !v.is_null()
-            && !v.as_str().is_some_and(|s| !s.trim().is_empty() && s.len() <= MAX_REF_LEN)
+            && !v
+                .as_str()
+                .is_some_and(|s| !s.trim().is_empty() && s.len() <= MAX_REF_LEN)
         {
             errors.push(ValidationError::new(
                 "invalid_file_ref",
@@ -431,7 +433,9 @@ fn validate_checklist_value(value: &Value, path: &str, errors: &mut Vec<Validati
 fn is_safe_ref_token(raw: &str) -> bool {
     !raw.is_empty()
         && raw.len() <= MAX_REF_LEN
-        && !raw.bytes().any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
+        && !raw
+            .bytes()
+            .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
 }
 
 fn is_safe_file_ref(raw: &str) -> bool {
@@ -442,7 +446,10 @@ fn is_valid_http_url(raw: &str) -> bool {
     if raw.is_empty() || raw.len() > MAX_URL_VALUE_LEN {
         return false;
     }
-    if raw.bytes().any(|b| b.is_ascii_control() || b.is_ascii_whitespace()) {
+    if raw
+        .bytes()
+        .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
+    {
         return false;
     }
     let rest = raw
@@ -534,10 +541,7 @@ pub(crate) fn is_valid_iso_datetime(raw: &str) -> bool {
 
     let mut rest = &time_and_tz[8..];
     if let Some(after_dot) = rest.strip_prefix('.') {
-        let frac_len = after_dot
-            .bytes()
-            .take_while(|b| b.is_ascii_digit())
-            .count();
+        let frac_len = after_dot.bytes().take_while(|b| b.is_ascii_digit()).count();
         if frac_len == 0 || frac_len > 9 {
             return false;
         }

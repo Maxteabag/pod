@@ -321,7 +321,8 @@ async fn connect<P: OracleHandoffsPort>(
     let said = object(&body)?;
     let field = |name: &str| said.get(name).cloned().unwrap_or(Value::Null);
     Ok(answer(
-        port.connect(who, field("agent"), field("principal")).await?,
+        port.connect(who, field("agent"), field("principal"))
+            .await?,
     ))
 }
 

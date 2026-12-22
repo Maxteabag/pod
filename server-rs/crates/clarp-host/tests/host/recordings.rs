@@ -351,7 +351,7 @@ fn recordings_upgrade_reindexes_legacy_rows_without_resuming_jobs() {
 
 fn make_tiny_m4a(dir: &std::path::Path, name: &str, freq_hz: u32) -> Vec<u8> {
     let out = dir.join(name);
-    let status = std::process::Command::new("ffmpeg")
+    let status = clarp_sealed::command("ffmpeg", sealed::sealed(&[], dir, &[]))
         .args([
             "-hide_banner",
             "-loglevel",
@@ -525,7 +525,7 @@ fn recordings_chunked_sessions_upload_stitch_and_recover() {
     assert_eq!(audio_resp.status, 200);
     assert!(audio_resp.body.len() > seg0.len());
     let stitched_path = rec["file_path"].as_str().unwrap();
-    let decode_status = std::process::Command::new("ffmpeg")
+    let decode_status = clarp_sealed::command("ffmpeg", sealed::sealed(&[], &place.root, &[]))
         .args([
             "-hide_banner",
             "-loglevel",

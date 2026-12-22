@@ -9,9 +9,9 @@ use clarp_kernel::turn::{Activity, RunOutcome};
 use clarp_spool::{Entry, Record, ShimEvent};
 use serde_json::{Value, json};
 
+use super::MAX_TOOL_OUTPUT;
 use crate::own_provider::OwnProvider;
 use crate::{ErrorTail, Interpreter, LiveReply, Signal, shorten};
-use super::MAX_TOOL_OUTPUT;
 
 fn text_of(value: &Value) -> &str {
     value.as_str().unwrap_or("")

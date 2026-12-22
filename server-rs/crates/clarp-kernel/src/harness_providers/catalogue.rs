@@ -321,4 +321,3 @@ impl<'de> DeserializeSeed<'de> for VariantsSeed {
         deserializer.deserialize_any(VariantsVisitor)
     }
 }
-

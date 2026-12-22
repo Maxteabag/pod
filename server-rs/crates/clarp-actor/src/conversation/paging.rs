@@ -6,11 +6,11 @@ use clarp_kernel::conversation::Entry;
 use clarp_kernel::journal::kind;
 use clarp_ports::log::{AgentLog, Item, Seq};
 
-use crate::ActorError;
 use super::anchors::AnchorCache;
 use super::imported_anchors::ImportedAnchors;
 use super::reader::{Reader, rows, rows_with};
 use super::{CHUNK, Draft, HiddenRun, Page, Place, REVISION_STEP, Versioned, Which, corrupt};
+use crate::ActorError;
 
 /// Where a conversation begins and how far it has got: what was written up to `floor` is
 /// of a conversation that ended when the agent was started again, and is no part of what a

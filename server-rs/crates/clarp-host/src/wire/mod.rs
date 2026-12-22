@@ -5,7 +5,6 @@
 //! does this Host: an app's decoder may count on the field being there. A field this Host has
 //! nothing to say about is sent as the Python Host sends it when it has nothing to say.
 
-
 mod events;
 mod media_jobs;
 mod messages;
@@ -21,36 +20,36 @@ use serde_json::{Value, json};
 
 use crate::fleet::AgentRecord;
 
-pub(crate) use events::{mark_stall, queue_sender_name, waits_for};
 pub use events::{
     QueueIdentity, QueueUpdate, RESPONDING, WorkingWith, activity, delivery_updated, dispatched,
-    focus, is_goal_wake, queue_item, queue_joined, queue_updated, removed, roster,
+    focus, is_goal_wake, mirrored_helper, queue_item, queue_joined, queue_updated, removed, roster,
     roster_archived, roster_contact_assigned, roster_created, roster_forked,
-    roster_persona_updated, roster_personas, roster_renamed, roster_snoozed,
-    roster_started_again, server_version, state, transcript_updated, mirrored_helper,
+    roster_persona_updated, roster_personas, roster_renamed, roster_snoozed, roster_started_again,
+    server_version, state, transcript_updated,
 };
+pub(crate) use events::{mark_stall, queue_sender_name, waits_for};
 pub use media_jobs::{
     announcement, artifact_updated, attention_updated, audio, audio_across, audio_kept, audio_of,
     computer_job, herald, job, job_timeline, job_updated, tts_error,
 };
-pub(crate) use messages::{automated_prompt, automated_reply, previewed_entry};
 pub use messages::{
     LOG_PAGE_BUDGET_BYTES, LOG_ROW_PREVIEW_FIELD_LIMIT_BYTES, LOG_ROW_PREVIEW_THRESHOLD_BYTES,
     apply_log_budget, log_response, no_conversation, previewed, roster_names, row, turn_error_of,
     without_tool_details,
 };
+pub(crate) use messages::{automated_prompt, automated_reply, previewed_entry};
 pub use notifications::{
     Asked, FailedTurn, failed_notification, finished, job_notification, note_notification,
     notification_preview, user_notification, visible_part, visible_preview,
 };
 #[cfg(test)]
 pub(crate) use snapshot::preview_parts;
+pub use snapshot::summary;
 pub(crate) use snapshot::{
     WireAgentRow, WireBackgroundJobs, WireInteractionCapabilities, WireWorkingWith, activity_typed,
     context_meter, live_activity_typed, preview, preview_and_parts, veil_activity_typed,
     veil_live_typed,
 };
-pub use snapshot::summary;
 
 /// A time as the contract writes it: `2026-09-02T05:41:00.123Z`.
 pub fn iso(ms: i64) -> String {

@@ -27,16 +27,19 @@
 //! stopped. Every permission Antigravity asks for is answered at once by Clarp's policy
 //! ([`clarp_acp::schema::chosen`]): nobody is waited for.
 
+mod helpers;
 pub(crate) mod lane;
 mod prompts;
-mod helpers;
-mod stream;
 mod session;
+mod stream;
 
 use stream::{Written, may_outlive_prompt, with_words, works};
 
+use helpers::{
+    bound, early, early_for, failed, failed_for, gone, mark_poisoned, prompt_blocks, read_out,
+    verify_bound,
+};
 use session::reap;
-use helpers::{bound, early, early_for, failed, failed_for, gone, mark_poisoned, prompt_blocks, read_out, verify_bound};
 use std::collections::BTreeSet;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -88,7 +91,10 @@ fn said(what: &str, more: Value) -> Value {
 }
 
 fn phase(stage: &str, launched: Instant) -> io::Result<()> {
-    emit(&said("phase", json!({"stage": stage, "elapsed_ms": ms(launched)})))
+    emit(&said(
+        "phase",
+        json!({"stage": stage, "elapsed_ms": ms(launched)}),
+    ))
 }
 
 fn ms(since: Instant) -> u64 {
@@ -197,12 +203,10 @@ enum Outcome {
     ForcedStop,
 }
 
-
 /// agy, ended when the driver is done with it.
 struct Agent {
     child: Child,
 }
-
 
 /// SIGUSR1, the shim's way to ask for a Stop, becomes an interrupt of the client's wait.
 fn stop_watch(inbound: Sender<Inbound>) -> Result<()> {
@@ -257,7 +261,6 @@ fn command(
     }
     command
 }
-
 
 fn notice(text: String) -> io::Result<()> {
     emit(&said("notice", json!({"code": "agy-model", "text": text})))
@@ -354,7 +357,6 @@ fn configure(
     }
     Ok(Ok(()))
 }
-
 
 /// Opens the conversation: the one the order names, else a new one. Its id and what the
 /// agent answered of it (its options); or how the turn ended instead.
@@ -507,8 +509,11 @@ fn run_turn(turn: &mut Turn, order: &Order, cwd: &str) -> Result<Outcome> {
             "resume_ms": turn.record.resume_ms,
         }),
     ))?;
-    if matches!(outcome, Outcome::Answered) && turn.stopping.is_none()
-        && turn.record.open_tools.is_empty() && !turn.record.outliving_tool {
+    if matches!(outcome, Outcome::Answered)
+        && turn.stopping.is_none()
+        && turn.record.open_tools.is_empty()
+        && !turn.record.outliving_tool
+    {
         turn.reusable = Some((session, initialized));
     }
     Ok(outcome)
@@ -579,7 +584,9 @@ pub fn run(program: &str, read_only: bool) -> Result<u8> {
     });
     let mut turn = Turn {
         client: Client::new(input, received),
-        initialized: lease.as_mut().and_then(|connection| connection.initialized.take()),
+        initialized: lease
+            .as_mut()
+            .and_then(|connection| connection.initialized.take()),
         reusable: None,
         record: Record {
             read_only,

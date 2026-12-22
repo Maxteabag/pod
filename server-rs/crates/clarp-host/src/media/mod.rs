@@ -20,9 +20,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use axum::Router;
 use axum::body::Bytes;
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
-use axum::Router;
 use clarp_kernel::gallery::Image;
 use clarp_kernel::media::{self, Asset};
 use serde_json::{Value, json};
@@ -57,7 +57,6 @@ const ISO_MAX_BOXES: usize = 64;
 /// Initial bytes read from the start of a `moov` box when searching for `mvhd`.
 const MOOV_HEAD_READ: usize = 64 * 1024;
 
-
 mod cache;
 mod faststart;
 mod port;
@@ -70,7 +69,9 @@ mod tests;
 pub(crate) use cache::on_media_deleted;
 use cache::{hex_lower, warm_published_slabs};
 pub use port::{MediaPort, PublishRequest, routes_for};
-pub(crate) use probe::{probe_mp4_bytes_duration_ms, probe_chapters, probe_duration_ms, probe_local_video_duration_ms};
+pub(crate) use probe::{
+    probe_chapters, probe_duration_ms, probe_local_video_duration_ms, probe_mp4_bytes_duration_ms,
+};
 pub(crate) use serve::{if_none_match, send_kept_async};
 
 pub fn routes() -> Router<App> {
@@ -129,15 +130,7 @@ pub(crate) async fn store_bytes(
 ) -> Result<Image, Denied> {
     let reading = read_upload(&blob, name, content_type)?;
     store_asset(
-        app,
-        member,
-        blob,
-        reading,
-        caption,
-        created_by,
-        "",
-        "",
-        false,
+        app, member, blob, reading, caption, created_by, "", "", false,
     )
     .await
 }
@@ -268,4 +261,3 @@ pub(crate) fn kept_under(app: &App, asset_id: &str) -> Vec<Asset> {
     let of = |member: &Arc<Member>| member.agent.view().books.media.get(asset_id).cloned();
     directory.members.iter().filter_map(of).collect()
 }
-

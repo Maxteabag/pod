@@ -104,10 +104,8 @@ pub(crate) fn loaded_personal_metadata(home: &Path) -> Vec<PersonalMcpMeta> {
             _ => "stdio".to_string(),
         };
         let headers_obj = obj.get("headers").and_then(Value::as_object);
-        let has_bearer = headers_obj.is_some_and(|h| {
-            h.keys()
-                .any(|k| k.eq_ignore_ascii_case("authorization"))
-        });
+        let has_bearer =
+            headers_obj.is_some_and(|h| h.keys().any(|k| k.eq_ignore_ascii_case("authorization")));
         let has_headers = headers_obj.is_some_and(|h| !h.is_empty());
         let has_env = obj
             .get("env")
@@ -385,7 +383,10 @@ mod tests {
         );
 
         // Janitors ALWAYS remain strict even when Host opts in.
-        assert_eq!(effective_mode(false, Some(true), false, true), McpMode::Strict);
+        assert_eq!(
+            effective_mode(false, Some(true), false, true),
+            McpMode::Strict
+        );
         assert_eq!(effective_mode(false, None, false, true), McpMode::Strict);
     }
 

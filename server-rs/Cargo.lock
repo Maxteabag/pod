@@ -497,7 +497,6 @@ dependencies = [
 name = "clarp-janitors"
 version = "0.0.1"
 dependencies = [
- "serde",
  "serde_json",
 ]
 
@@ -642,7 +641,6 @@ name = "clarp-skills"
 version = "0.0.1"
 dependencies = [
  "regex",
- "serde",
  "serde_json",
 ]
 
@@ -726,7 +724,6 @@ dependencies = [
 name = "clarp-voice"
 version = "0.0.1"
 dependencies = [
- "serde",
  "serde_json",
 ]
 

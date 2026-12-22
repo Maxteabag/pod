@@ -94,11 +94,8 @@ struct StartFrame {
 /// `GET /transcribe/live`: WebSocket endpoint for Gemini Transcribe Live 1 streaming STT.
 pub(super) async fn transcribe_live(State(app): State<App>, socket: Socket) -> Response {
     if !socket.asked() {
-        return ApiError::new(
-            StatusCode::UPGRADE_REQUIRED,
-            "upgrade required (websocket)",
-        )
-        .into_response();
+        return ApiError::new(StatusCode::UPGRADE_REQUIRED, "upgrade required (websocket)")
+            .into_response();
     }
     let hooks = LiveHooks::from_app(app);
     socket.open(move |line| serve_live(line, hooks))
@@ -122,8 +119,8 @@ async fn send_error_and_close(line: &Line, code: &str, message: &str) {
 }
 
 fn parse_start_frame(raw: &str) -> Result<Option<StartFrame>, (&'static str, &'static str)> {
-    let msg: Value = serde_json::from_str(raw)
-        .map_err(|_| ("invalid_start", "Invalid JSON in start frame"))?;
+    let msg: Value =
+        serde_json::from_str(raw).map_err(|_| ("invalid_start", "Invalid JSON in start frame"))?;
     match msg.get("type").and_then(Value::as_str) {
         Some("cancel") => Ok(None),
         Some("start") => {
@@ -279,12 +276,7 @@ pub(crate) async fn serve_live(mut line: Line, hooks: LiveHooks) {
     }
 
     let Some(api_key) = (hooks.api_key)().filter(|k| !k.trim().is_empty()) else {
-        send_error_and_close(
-            &line,
-            "missing_api_key",
-            "Gemini API key is not configured",
-        )
-        .await;
+        send_error_and_close(&line, "missing_api_key", "Gemini API key is not configured").await;
         return;
     };
 
@@ -530,9 +522,8 @@ pub(crate) async fn serve_live(mut line: Line, hooks: LiveHooks) {
 
 async fn await_setup_complete<S>(line: &mut Line, down: &mut S, timeout: Duration) -> bool
 where
-    S: futures_util::Stream<
-            Item = Result<WsMessage, tokio_tungstenite::tungstenite::Error>,
-        > + Unpin,
+    S: futures_util::Stream<Item = Result<WsMessage, tokio_tungstenite::tungstenite::Error>>
+        + Unpin,
 {
     let deadline = Instant::now() + timeout;
     loop {

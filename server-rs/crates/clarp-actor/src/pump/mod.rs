@@ -2,8 +2,8 @@
 
 use super::*;
 
-mod settle;
 mod finish;
+mod settle;
 
 impl Actor {
     /// Reads on in the spools of the agent's turn and of its fork's, the fork's first: a
@@ -681,7 +681,8 @@ impl Actor {
                         &mut revealed_at,
                     )?;
                 }
-                if settle::try_end_turn_early(self.turn_notes, live, turn, stop_end, &mut batch, t)? {
+                if settle::try_end_turn_early(self.turn_notes, live, turn, stop_end, &mut batch, t)?
+                {
                     ended_until = Some(read.ends.get(place).copied().unwrap_or(read.next_offset));
                     break;
                 }

@@ -6,8 +6,8 @@ use clarp_kernel::turn::{Activity, RunOutcome};
 use clarp_spool::{Entry, Record, ShimEvent};
 use serde_json::Value;
 
-use crate::{ErrorTail, Interpreter, LiveReply, Signal, shorten};
 use super::*;
+use crate::{ErrorTail, Interpreter, LiveReply, Signal, shorten};
 
 /// The figure that says only how much in all: no usage of a step's own.
 const TOTAL: &str = "total_tokens";

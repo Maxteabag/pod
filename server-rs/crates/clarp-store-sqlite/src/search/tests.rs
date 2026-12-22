@@ -1278,11 +1278,7 @@ fn parts_and_json_list_preserve_utf8_and_control_escaping() {
 fn forget_many_purges_multiple_agents_atomically_and_preserves_others() {
     let (mut index, _scratch) = index();
     index
-        .apply(
-            "keep",
-            &[row("k1", 1000, 1, "beacon signal")],
-            &mark(1),
-        )
+        .apply("keep", &[row("k1", 1000, 1, "beacon signal")], &mark(1))
         .unwrap();
     for name in ["gone-1", "gone-2", "gone-3"] {
         index
@@ -1304,5 +1300,8 @@ fn forget_many_purges_multiple_agents_atomically_and_preserves_others() {
     assert!(!marks.contains_key("gone-1"));
     assert!(!marks.contains_key("gone-2"));
     assert!(!marks.contains_key("gone-3"));
-    assert_eq!(ids(&mut index, "beacon", &["keep", "gone-1", "gone-2"]), ["k1"]);
+    assert_eq!(
+        ids(&mut index, "beacon", &["keep", "gone-1", "gone-2"]),
+        ["k1"]
+    );
 }

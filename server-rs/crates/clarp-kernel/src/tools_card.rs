@@ -205,4 +205,3 @@ pub fn returned(card: &mut Value, content: &Value, failed: bool) {
         card["result"] = Value::from(text);
     }
 }
-

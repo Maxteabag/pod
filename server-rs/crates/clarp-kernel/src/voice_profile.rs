@@ -20,9 +20,9 @@ use std::collections::BTreeMap;
 use serde_json::{Map, Value, json};
 
 mod hearing;
-pub use hearing::{engine_label, hearing, local_input};
 use crate::said::{self, CARTESIA, ELEVENLABS, GEMINI, Route, Voices, Who};
 use crate::voices;
+pub use hearing::{engine_label, hearing, local_input};
 
 pub const CENTRAL: &str = "audio-central";
 pub const GOOGLE: &str = "google";
@@ -303,7 +303,11 @@ pub fn attempt(view: &HostView, agent: Agent<'_>, route: &Route, provider: &str)
 
 /// Speech is off for this agent: the Host's provider is none, or its entry turns it off.
 fn off(view: &HostView, agent: Agent<'_>, route: &Route) -> bool {
-    if view.organization.as_ref().is_some_and(|org| !org.allows(agent.who)) {
+    if view
+        .organization
+        .as_ref()
+        .is_some_and(|org| !org.allows(agent.who))
+    {
         return true;
     }
     view.voices.provider == "none" || route.provider == "none"

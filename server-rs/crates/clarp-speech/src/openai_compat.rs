@@ -246,7 +246,9 @@ impl Listener for OpenAiCompatibleListener {
 
         let mut response = observed
             .send_http(|| request.send(&body[..]))
-            .map_err(|error| Deaf::Failed(format!("{} request failed: {error}", self.provider_name)))?;
+            .map_err(|error| {
+                Deaf::Failed(format!("{} request failed: {error}", self.provider_name))
+            })?;
 
         let status = response.status().as_u16();
         let said = response.body_mut().read_to_string().unwrap_or_default();
@@ -254,7 +256,10 @@ impl Listener for OpenAiCompatibleListener {
             return Err(Deaf::Failed(refused(&self.provider_name, status, &said)));
         }
         let answer: Value = serde_json::from_str(&said).map_err(|error| {
-            Deaf::Failed(format!("{} response was not valid JSON: {error}", self.provider_name))
+            Deaf::Failed(format!(
+                "{} response was not valid JSON: {error}",
+                self.provider_name
+            ))
         })?;
         parse_response(&self.provider_name, &answer)
     }
@@ -322,13 +327,7 @@ pub(crate) fn parse_response(provider_name: &str, answer: &Value) -> Result<Hear
     let duration = answer["duration"]
         .as_f64()
         .or_else(|| answer["duration"].as_str()?.trim().parse().ok())
-        .or_else(|| {
-            answer["segments"]
-                .as_array()?
-                .last()?
-                .get("end")?
-                .as_f64()
-        })
+        .or_else(|| answer["segments"].as_array()?.last()?.get("end")?.as_f64())
         .unwrap_or(0.0);
 
     if let Some(raw_segments) = answer["segments"].as_array() {

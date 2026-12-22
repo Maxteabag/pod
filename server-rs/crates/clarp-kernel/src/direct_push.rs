@@ -79,7 +79,10 @@ pub fn request(provider_token: &str, bundle_id: &str, device_token: &str, push: 
         ("apns-topic", topic),
         ("apns-push-type", push.push_type.to_string()),
         ("apns-priority", push.priority.to_string()),
-        ("apns-collapse-id", crate::push::collapse_id_on_the_wire(&collapse_id).to_owned()),
+        (
+            "apns-collapse-id",
+            crate::push::collapse_id_on_the_wire(&collapse_id).to_owned(),
+        ),
     ];
     if let Some(until) = push.expiration {
         headers.push(("apns-expiration", until.to_string()));
@@ -239,7 +242,10 @@ mod size_tests {
         };
         let sent = request("synthetic", "test", "fixture", &push);
         assert!(sent.body.len() <= 4096);
-        assert_eq!(serde_json::from_str::<Value>(&sent.body).ok(), Some(payload));
+        assert_eq!(
+            serde_json::from_str::<Value>(&sent.body).ok(),
+            Some(payload)
+        );
         assert!(sent.headers.iter().any(|(name, value)| {
             *name == "apns-collapse-id" && value.len() == 64 && id.starts_with(value)
         }));

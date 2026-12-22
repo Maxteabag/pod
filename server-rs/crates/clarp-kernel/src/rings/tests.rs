@@ -194,41 +194,37 @@ fn only_the_original_paired_voip_device_can_answer_during_the_grace() {
     let mut expired = rings.clone();
     assert!(rings.timer(at + RING_MS + 1, &mut out).is_empty());
     let mut calls = Calls::default();
-    let ask = |rings: &mut Rings,
-               calls: &mut Calls,
-               principal,
-               request,
-               now_ms,
-               phones: &World<'_>| {
-        rings.answer(
-            calls,
-            &Answer {
-                principal,
-                ring_id: &ring.ring_id,
-                conversation_mode: &Value::Null,
-                opening_mode: None,
-                request_id: &json!(request),
-                client_nonce: &json!("fixture-nonce"),
-                client: None,
-            },
-            Given {
-                roster: &roster,
-                new_id: "answer-fixture",
-                minted: Minted {
-                    call: "call",
-                    attempt: "attempt",
-                    nonce: "nonce",
-                    ticket: "ticket",
+    let ask =
+        |rings: &mut Rings, calls: &mut Calls, principal, request, now_ms, phones: &World<'_>| {
+            rings.answer(
+                calls,
+                &Answer {
+                    principal,
+                    ring_id: &ring.ring_id,
+                    conversation_mode: &Value::Null,
+                    opening_mode: None,
+                    request_id: &json!(request),
+                    client_nonce: &json!("fixture-nonce"),
+                    client: None,
                 },
-            },
-            phones,
-            calls::At {
-                now_ms,
-                host_id: "host-1",
-            },
-            (&mut Effects::default(), &mut calls::Effects::default()),
-        )
-    };
+                Given {
+                    roster: &roster,
+                    new_id: "answer-fixture",
+                    minted: Minted {
+                        call: "call",
+                        attempt: "attempt",
+                        nonce: "nonce",
+                        ticket: "ticket",
+                    },
+                },
+                phones,
+                calls::At {
+                    now_ms,
+                    host_id: "host-1",
+                },
+                (&mut Effects::default(), &mut calls::Effects::default()),
+            )
+        };
     let denied = ask(
         &mut rings,
         &mut calls,
