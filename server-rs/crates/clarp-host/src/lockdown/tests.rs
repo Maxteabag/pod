@@ -546,3 +546,69 @@ fn device_only_scope_binds_single_device_and_cannot_be_weakened() {
 
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
+
+#[test]
+fn preset_default_duration_allows_up_to_seven_days_and_clamps_bounds() {
+    let path = temp_db("preset-duration-7d");
+    let now = 1_700_000_000_000_i64;
+    let desk = Desk::open(path.clone()).unwrap();
+
+    // 48h (2880 min) and 7d (10080 min) persist without being clamped down to 24h (1440 min).
+    let two_days = desk
+        .create_preset(now, "Weekend Deep Work".into(), String::new(), &[], 48 * 60)
+        .unwrap();
+    assert_eq!(two_days.default_duration_mins, 2880);
+
+    let seven_days = desk
+        .create_preset(
+            now,
+            "Week-Long Sprint".into(),
+            String::new(),
+            &[],
+            7 * 24 * 60,
+        )
+        .unwrap();
+    assert_eq!(seven_days.default_duration_mins, 10_080);
+
+    // Above 7 days clamps cleanly to 10080; below 5 minutes clamps cleanly to 5.
+    let over_cap = desk
+        .create_preset(now, "Over Cap".into(), String::new(), &[], 20_000)
+        .unwrap();
+    assert_eq!(over_cap.default_duration_mins, 10_080);
+
+    let under_min = desk
+        .create_preset(now, "Under Min".into(), String::new(), &[], 1)
+        .unwrap();
+    assert_eq!(under_min.default_duration_mins, 5);
+
+    // Updating a preset applies the same 5..=10080 clamp and persists to SQLite.
+    let updated_48h = desk
+        .update_preset(now + 1000, &under_min.id, None, None, None, Some(2880))
+        .unwrap();
+    assert_eq!(updated_48h.default_duration_mins, 2880);
+
+    let updated_7d = desk
+        .update_preset(now + 2000, &under_min.id, None, None, None, Some(10_080))
+        .unwrap();
+    assert_eq!(updated_7d.default_duration_mins, 10_080);
+
+    let updated_over = desk
+        .update_preset(now + 3000, &under_min.id, None, None, None, Some(15_000))
+        .unwrap();
+    assert_eq!(updated_over.default_duration_mins, 10_080);
+
+    let reloaded = desk.list_presets().unwrap();
+    let find = |id: &str| {
+        reloaded
+            .iter()
+            .find(|p| p.id == id)
+            .expect("preset should persist")
+            .default_duration_mins
+    };
+    assert_eq!(find(&two_days.id), 2880);
+    assert_eq!(find(&seven_days.id), 10_080);
+    assert_eq!(find(&over_cap.id), 10_080);
+    assert_eq!(find(&under_min.id), 10_080);
+
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
