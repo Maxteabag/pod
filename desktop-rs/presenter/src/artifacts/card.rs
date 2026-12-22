@@ -483,7 +483,7 @@ fn fill_native_preview(item: &mut ArtifactCardVm, row: &Value) {
     fn sample(item: &mut ArtifactCardVm, blocks: &[Block]) -> bool {
         for block in blocks {
             match block {
-                Block::Group { kind, group, expanded, items } => {
+                Block::Group { kind, group, expanded, items, .. } => {
                     if kind == "collapsible" && !expanded { continue; }
                     if sample(item, &group.blocks) { return true; }
                     for child in items {
@@ -491,6 +491,28 @@ fn fill_native_preview(item: &mut ArtifactCardVm, row: &Value) {
                         if kind == "tabs" { break; }
                     }
                     continue;
+                }
+                Block::Grid { blocks, .. } => {
+                    if sample(item, blocks) { return true; }
+                    continue;
+                }
+                Block::Disclosure { expanded, blocks, .. } => {
+                    if *expanded && sample(item, blocks) { return true; }
+                    continue;
+                }
+                Block::Hero { title, subtitle, .. } => {
+                    item.preview = if subtitle.is_empty() {
+                        title.chars().take(240).collect()
+                    } else {
+                        format!("{title} — {subtitle}").chars().take(240).collect()
+                    };
+                }
+                Block::Code { code, .. } => {
+                    item.preview = code.chars().take(240).collect();
+                }
+                Block::Kv { items, .. } => {
+                    item.preview = items.iter().take(3).map(|r|
+                        format!("{}  {}", r.title, r.value)).collect::<Vec<_>>().join("\n");
                 }
                 Block::Metrics { items, .. } => {
                     item.native_metrics = items.iter().take(3).map(|m| DashMetricTileVm {
