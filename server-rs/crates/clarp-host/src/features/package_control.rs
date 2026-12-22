@@ -97,7 +97,12 @@ pub struct JanitorDefaults {
 
 /// Read the persisted Host-level janitor defaults from `modules.db`.
 pub(crate) fn read_janitor_defaults(app: &App) -> JanitorDefaults {
-    let Ok(db) = db(&app.config.data_dir) else {
+    read_janitor_defaults_from(&app.config.data_dir)
+}
+
+/// Read the persisted Host-level janitor defaults directly from `data_dir/modules.db`.
+pub(crate) fn read_janitor_defaults_from(data_dir: &Path) -> JanitorDefaults {
+    let Ok(db) = db(data_dir) else {
         return JanitorDefaults::default();
     };
     db.query_row(

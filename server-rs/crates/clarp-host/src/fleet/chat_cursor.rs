@@ -109,6 +109,12 @@ impl Stored {
         self.message_id.as_ref().and(self.message_revision)
     }
 
+    /// Wall-clock timestamp (ms) of the last observed chat read, if any.
+    pub(crate) fn last_read_at_ms(&self) -> Option<i64> {
+        self.read_at_ms
+            .or_else(|| self.receipt.as_ref().map(|stamp| stamp.order.at_ms))
+    }
+
     pub(crate) fn opened_since(&self, order: pusher::Order) -> bool {
         self.receipt
             .as_ref()
