@@ -1,8 +1,8 @@
 //! Synthetic shared agents and local drafts. Never submit or share anything.
 use super::*;
 use crate::{AppWindow, OrgBridge};
-use clarp_core::{org_client::{self, OrgAgentTurnResult, OrgSharedAgent}, tr};
-use i_slint_core::items::Flickable;
+use clarp_core::{org_client::{OrgAgentTurnResult, OrgSharedAgent}, tr};
+use i_slint_core::items::{Clip, Flickable};
 
 fn ready(w: &AppWindow) -> bool {
     w.get_surface() == "organization" && w.global::<OrgBridge>().get_active_tab() == "agents"
@@ -38,19 +38,93 @@ fn show(w: &AppWindow, selected: &str, turns: Vec<OrgAgentTurnResult>) {
     crate::org_view::check::gallery_agents(w, agents, selected, turns);
 }
 
+fn caption(w: &AppWindow, scene: &str, id: &str, value: &str) {
+    let Some(card) = crate::org_view::check::item(w, id) else {
+        return check(false, &format!("missing agent panel {id}"));
+    };
+    let label = errorbar::label_bounds(&card, value);
+    let viewport = chrome_layout_checks::ancestors(card)
+        .find(|it| it.downcast::<Flickable>().is_some())
+        .map(|it| row_overlap_checks::rect(&it));
+    println!("agents label {scene} {id} {value:?} {label:?} panel {viewport:?}");
+    check(in_window(w, label) && label.zip(viewport).is_some_and(|(r, v)| within(&r, &v)),
+        &format!("{scene} {id} complete caption"));
+}
+
 fn placement(w: &AppWindow, scene: &str, ids: &[&str]) {
     let b = w.global::<OrgBridge>();
     println!("agents state {scene} rows={} selected={:?} meta={:?} turns={} mode={:?} report={:?}",
         b.get_shared_agents().row_count(), b.get_selected_agent_id(), b.get_selected_agent_meta(),
         b.get_agent_turns().row_count(), b.get_grad_mode(), b.get_dlp_report());
-    for id in ids {
+    if matches!(scene, "empty" | "filtered") {
+        let message = if scene == "empty" {
+            tr!("No shared agents visible for your groups yet.")
+        } else {
+            tr!("Check the group and refresh to see shared agents.")
+        };
+        caption(w, scene, "shared-catalog", &message);
+    }
+    if scene == "list" {
+        let row = b.get_shared_agents().row_data(0).unwrap();
+        for value in [&row.name, &row.group_slug, &row.redactions_label, &row.skills_label] {
+            caption(w, scene, "shared-row:stations", value);
+        }
+        check(row.redactions_label.as_str() == tr!("Redactions: {}", 4), "four redactions");
+    }
+    if matches!(scene, "history" | "clean" | "default") {
+        let meta = b.get_selected_agent_meta();
+        let mode = if scene == "history" { tr!("With history") } else { tr!("Without history") };
+        check(meta.contains(mode.as_str())
+            && (scene != "default" || meta.contains(tr!("No group").as_str())),
+            &format!("{scene} localized handoff"));
+        caption(w, scene, "shared-conversation", &b.get_selected_agent_name());
+        caption(w, scene, "shared-conversation", &meta);
+    }
+    if scene == "form" {
+        for label in [tr!("Agent name"), tr!("Group slug"), tr!("Skills (comma-separated)"), tr!("Summary")] {
+            caption(w, scene, "shared-form", &label);
+        }
+    }
+    if matches!(scene, "zero" | "one" | "many") {
+        let report = b.get_dlp_report();
+        check(b.get_dlp_redacted() == (scene != "zero") && match scene {
+            "zero" => report.as_str() == tr!("No redactions reported."),
+            "one" => report.contains(tr!("Redactions: {}", 1).as_str())
+                && report.contains(tr!("Summary").as_str()),
+            _ => report.contains(tr!("Redactions: {}", 4).as_str())
+                && report.contains(tr!("Message {}", 1).as_str()),
+        }, &format!("{scene} redaction feedback"));
+        caption(w, scene, "shared-report", &report);
+    }
+    for &id in ids {
         let item = crate::org_view::check::item(w, id);
         let bounds = item.as_ref().map(row_overlap_checks::rect);
-        let panel = item.and_then(|it| chrome_layout_checks::ancestors(it)
+        let panel = item.as_ref().and_then(|it| chrome_layout_checks::ancestors(it.clone())
             .find(|a| a.downcast::<Flickable>().is_some())
             .map(|a| row_overlap_checks::rect(&a)));
         let visible = in_window(w, bounds) && bounds.zip(panel).is_some_and(|(r, v)| within(&r, &v));
         println!("agents control {scene} {id} {bounds:?} panel {panel:?} fits {visible}");
+        check(visible, &format!("{scene} {id} in viewport"));
+        match id {
+            "shared-send" => caption(w, scene, id, &tr!("Send")),
+            "shared-refresh" => caption(w, scene, id, &tr!("Refresh")),
+            "shared-publish" => caption(w, scene, id, &tr!("Share Agent")),
+            "shared-report" => (),
+            _ => {
+                let clip = item.and_then(|it| chrome_layout_checks::ancestors(it)
+                    .find(|a| a.downcast::<Clip>().is_some_and(|c| c.as_pin_ref().clip()))
+                    .map(|a| row_overlap_checks::rect(&a)));
+                check(bounds.zip(clip).is_some_and(|(r, v)| r.0 >= v.0 - 1.
+                    && r.0 + r.2 <= v.0 + v.2 + 1.), &format!("{scene} {id} input width"));
+            }
+        }
+    }
+    if matches!(scene, "list" | "history" | "clean" | "default") {
+        let area = |id| crate::org_view::check::item(w, id).as_ref().map(row_overlap_checks::rect);
+        let send = area("shared-send");
+        let card = area("shared-conversation");
+        check(send.zip(card).is_some_and(|(r, v)| within(&r, &v)),
+            &format!("{scene} send inside conversation"));
     }
 }
 
@@ -144,18 +218,17 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         b.set_grad_name("".into());
         b.set_grad_summary("".into());
         b.set_grad_transcript("".into());
-        b.set_dlp_report(org_client::format_dlp_redaction_summary(0, &[]).into());
+        crate::org_view::check::gallery_redactions(w, 0, &[]);
     }));
     stages.push(reveal("shared-report"));
     stages.push(feeds::capture(out, "agents-11-zero", ready, |w| {
         placement(w, "zero", &["shared-publish", "shared-report"]);
-        w.global::<OrgBridge>().set_dlp_report(org_client::format_dlp_redaction_summary(1, &["summary".into()]).into());
+        crate::org_view::check::gallery_redactions(w, 1, &["summary".into()]);
     }));
     stages.push(reveal("shared-report"));
     stages.push(feeds::capture(out, "agents-12-one", ready, |w| {
         placement(w, "one", &["shared-publish", "shared-report"]);
-        w.global::<OrgBridge>().set_dlp_report(org_client::format_dlp_redaction_summary(
-            4, &["summary".into(), "transcript[0].text".into()]).into());
+        crate::org_view::check::gallery_redactions(w, 4, &["summary".into(), "transcript[0].text".into()]);
     }));
     stages.push(reveal("shared-report"));
     stages.push(feeds::capture(out, "agents-13-many", ready, |w| {

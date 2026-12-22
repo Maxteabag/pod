@@ -328,172 +328,273 @@ export component OrgRoomsTab inherits HorizontalLayout {
 
 export component OrgAgentsTab inherits VerticalLayout {
     min-width: 0px;
+    min-height: 0px;
+    property <bool> narrow: root.width < 56 * ChromeText.label;
     ScrollView {
-    vertical-stretch: 1;
-    min-width: 0px;
-    VerticalLayout {
-        spacing: Space.gutter;
-        padding-right: Space.normal;
-        padding-bottom: Space.section;
-
-        HorizontalLayout {
+        vertical-stretch: 1;
+        min-height: 0px;
+        min-width: 0px;
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width;
+        content-height: column.preferred-height;
+        column := VerticalLayout {
+            width: parent.width;
+            height: self.preferred-height;
             spacing: Space.gutter;
-            // Left: Shared Agents catalog
-            OrgCard {
-                horizontal-stretch: 1;
-                min-width: 0px;
-                // i18n: Organization shared agents, heading above the list of agents available to the member
-                title: @tr("Shared Agents");
-                // i18n: Organization shared agents, explanation of how group membership affects visibility
-                subtitle: @tr("Agents shared with your groups.");
-                HorizontalLayout {
-                    spacing: Space.normal;
-                    // i18n: Organization shared agents, search hint for filtering agents by a group's short identifier
-                    Field { input-id: "shared-filter"; text <=> OrgBridge.agents-group-filter; placeholder-text: @tr("Filter by group slug (optional)"); accepted => { OrgBridge.refresh-agents(); } }
-                    // i18n: Organization shared agents, button reloading the list of accessible agents
-                    TextButton { accessible-id: "shared-refresh"; text: @tr("Refresh"); clicked => { OrgBridge.refresh-agents(); } }
-                }
-                if OrgBridge.shared-agents.length == 0: Text {
-                    // i18n: Organization shared agents, empty state when the member's groups have no shared agents
-                    text: @tr("No shared agents visible for your groups yet.");
-                    color: Palette.muted;
-                    font-size: ChromeText.detail;
-                }
-                for ag in OrgBridge.shared-agents: Rectangle {
-                    border-radius: Look.r-control;
-                    background: ag.selected ? Palette.accent.with-alpha(0.18) : ag-touch.has-hover ? Palette.hover : Palette.sunken;
-                    border-width: Grid.pixel;
-                    border-color: ag.selected ? Palette.accent : Palette.rule;
-                    ag-touch := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { OrgBridge.select-agent(ag.agent-id); }
-                    }
-                    VerticalLayout {
-                        padding: Space.room;
-                        spacing: Space.tight;
-                        HorizontalLayout {
-                            spacing: Space.small;
-                            Text { text: ag.name; color: Palette.text; font-size: ChromeText.label; font-family: Palette.chrome-family; font-weight: 600; horizontal-stretch: 1; overflow: elide; }
-                            if ag.group-slug != "": Badge { label: ag.group-slug; tone: "neutral"; }
-                            if ag.redactions-count > 0: Badge { label: ag.redactions-count + " redacted"; tone: "warn"; }
+            padding-right: Space.normal;
+            padding-bottom: Space.section;
+
+            HorizontalLayout {
+                spacing: Space.gutter;
+                cross-axis-alignment: start;
+                // Keep both columns stable as selection, translations and history change.
+                OrgCard {
+                    accessible-role: groupbox;
+                    accessible-id: "shared-catalog";
+                    width: (column.width - Space.normal - Space.gutter) / 2;
+                    HorizontalLayout {
+                        spacing: Space.small;
+                        cross-axis-alignment: center;
+                        Text {
+                            // i18n: Organization, heading above shared agents
+                            text: @tr("Shared Agents");
+                            color: Palette.text;
+                            font-size: ChromeText.copy;
+                            font-weight: 600;
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            wrap: word-wrap;
                         }
-                        if ag.summary != "": Text { text: ag.summary; color: Palette.muted; font-size: ChromeText.detail; wrap: word-wrap; }
-                        if ag.skills-label != "": Text { text: ag.skills-label; color: Palette.faint; font-size: ChromeText.note; overflow: elide; }
+                        TextButton {
+                            accessible-id: "shared-refresh";
+                            // i18n: Shared agents, button reloading the list for the entered group
+                            text: @tr("Refresh");
+                            clicked => { OrgBridge.refresh-agents(); }
+                        }
+                    }
+                    Field {
+                        input-id: "shared-filter";
+                        text <=> OrgBridge.agents-group-filter;
+                        // i18n: Shared agents, optional group filter
+                        placeholder-text: @tr("Filter by group");
+                        accessible-label: self.placeholder-text;
+                        follow-caret: true;
+                        accepted => { OrgBridge.refresh-agents(); }
+                    }
+                    if OrgBridge.shared-agents.length == 0: Text {
+                        // i18n: Shared agents, empty catalog or no match for the entered group
+                        text: OrgBridge.agents-group-filter == "" ? @tr("No shared agents visible for your groups yet.") : @tr("Check the group and refresh to see shared agents.");
+                        color: Palette.muted;
+                        font-size: ChromeText.detail;
+                        min-width: 0px;
+                        wrap: word-wrap;
+                    }
+                    for ag in OrgBridge.shared-agents: Rectangle {
+                        accessible-role: groupbox;
+                        accessible-id: "shared-row:" + ag.agent-id;
+                        border-radius: Look.r-control;
+                        background: ag.selected ? Palette.accent.with-alpha(0.18) : ag-touch.has-hover ? Palette.hover : Palette.sunken;
+                        border-width: Grid.pixel;
+                        border-color: ag.selected ? Palette.accent : Palette.rule;
+                        ag-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { OrgBridge.select-agent(ag.agent-id); }
+                        }
+                        VerticalLayout {
+                            padding: Space.room;
+                            spacing: Space.tight;
+                            Text {
+                                text: ag.name != "" ? ag.name : ag.agent-id;
+                                color: Palette.text;
+                                font-size: ChromeText.label;
+                                font-family: Palette.chrome-family;
+                                font-weight: 600;
+                                min-width: 0px;
+                                wrap: word-wrap;
+                            }
+                            if ag.group-slug != "": Text {
+                                text: ag.group-slug;
+                                color: Palette.muted;
+                                font-size: ChromeText.note;
+                                min-width: 0px;
+                                wrap: word-wrap;
+                            }
+                            if ag.redactions-label != "": Text {
+                                text: ag.redactions-label;
+                                color: Palette.warning;
+                                font-weight: 600;
+                                font-size: ChromeText.detail;
+                                wrap: word-wrap;
+                            }
+                            if ag.summary != "": Text { text: ag.summary; color: Palette.muted; font-size: ChromeText.detail; wrap: word-wrap; }
+                            if ag.skills-label != "": Text { text: ag.skills-label; color: Palette.muted; font-size: ChromeText.note; min-width: 0px; wrap: word-wrap; }
+                        }
+                    }
+                }
+
+                OrgCard {
+                    accessible-role: groupbox;
+                    accessible-id: "shared-conversation";
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    // i18n: Organization shared agents, fallback heading for the selected agent chat
+                    title: OrgBridge.selected-agent-id == "" ? @tr("Conversation")
+                        : OrgBridge.selected-agent-name != "" ? OrgBridge.selected-agent-name : OrgBridge.selected-agent-id;
+                    // i18n: Organization shared agents, instructions shown before the member selects an agent
+                    subtitle: OrgBridge.selected-agent-meta != "" ? OrgBridge.selected-agent-meta : @tr("Select a shared agent to chat.");
+                    if OrgBridge.selected-agent-summary != "": Text {
+                        text: OrgBridge.selected-agent-summary;
+                        color: Palette.text;
+                        font-size: ChromeText.hint;
+                        wrap: word-wrap;
+                    }
+                    for turn in OrgBridge.agent-turns: Rectangle {
+                        border-radius: Look.r-control;
+                        background: Palette.sunken;
+                        border-width: Grid.pixel;
+                        border-color: Palette.rule;
+                        VerticalLayout {
+                            padding: Space.room;
+                            spacing: Space.tight;
+                            Text { text: turn.attributed-prompt; color: Palette.text; font-size: ChromeText.hint; wrap: word-wrap; }
+                            if turn.time-label != "": Text { text: turn.time-label; color: Palette.muted; font-size: ChromeText.caption; wrap: word-wrap; }
+                        }
+                    }
+                    Rectangle {
+                        height: Grid.u18 + (root.narrow ? Space.tight + send.height : 0px);
+                        Field {
+                            x: 0px;
+                            y: 0px;
+                            height: Grid.u18;
+                            width: root.narrow ? parent.width : parent.width - send.width - Space.normal;
+                            input-id: "shared-turn";
+                            text <=> OrgBridge.agent-turn-body;
+                            follow-caret: true;
+                            accessible-label: self.placeholder-text;
+                            enabled: OrgBridge.selected-agent-id != "";
+                            // i18n: Organization shared agents, message field hint in the shared agent chat
+                            placeholder-text: @tr("Message");
+                            accepted => { OrgBridge.send-agent-turn(); }
+                        }
+                        send := TextButton {
+                            accessible-id: "shared-send";
+                            width: self.min-width;
+                            x: parent.width - self.width;
+                            y: root.narrow ? parent.height - self.height : (parent.height - self.height) / 2;
+                            // i18n: Organization shared agents, button sending the prompt to the shared agent
+                            text: @tr("Send");
+                            primary: true;
+                            enabled: OrgBridge.selected-agent-id != "";
+                            clicked => { OrgBridge.send-agent-turn(); }
+                        }
                     }
                 }
             }
 
-            // Right: Interactive attributed turn composer
             OrgCard {
-                horizontal-stretch: 1;
-                min-width: 0px;
-                // i18n: Organization shared agents, fallback heading for the selected agent chat
-                title: OrgBridge.selected-agent-name != "" ? OrgBridge.selected-agent-name : @tr("Conversation");
-                // i18n: Organization shared agents, instructions shown before the member selects an agent
-                subtitle: OrgBridge.selected-agent-meta != "" ? OrgBridge.selected-agent-meta : @tr("Select a shared agent to chat.");
-                if OrgBridge.selected-agent-summary != "": Text {
-                    text: OrgBridge.selected-agent-summary;
-                    color: Palette.chrome-text;
+                accessible-role: groupbox;
+                accessible-id: "shared-form";
+                // i18n: Organization shared agents, heading for giving teammates access to a local agent
+                title: @tr("Share Local Agent");
+                // i18n: Shared agents, remind members to review the information before sharing
+                subtitle: @tr("Review the details before sharing them with your group.");
+                HorizontalLayout {
+                    spacing: Space.normal;
+                    VerticalLayout {
+                        spacing: Space.tight;
+                        // i18n: Shared agents, name visible to the group
+                        FormLabel { text: @tr("Agent name"); wrap: word-wrap; }
+                        Field {
+                            input-id: "shared-name";
+                            // i18n: Shared agents, name visible to the group
+                            accessible-label: @tr("Agent name");
+                            text <=> OrgBridge.grad-name;
+                            follow-caret: true;
+                        }
+                    }
+                    VerticalLayout {
+                        spacing: Space.tight;
+                        // i18n: Shared agents, short identifier for the group receiving the agent
+                        FormLabel { text: @tr("Group slug"); wrap: word-wrap; }
+                        Field {
+                            input-id: "shared-group";
+                            // i18n: Shared agents, receiving group identifier
+                            accessible-label: @tr("Group slug");
+                            text <=> OrgBridge.grad-group;
+                            follow-caret: true;
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: Space.normal;
+                    alignment: start;
+                    // i18n: Organization shared agents, option to share an agent without previous messages
+                    Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: @tr("Without history"); active: OrgBridge.grad-mode == "clean_handoff"; clicked => { OrgBridge.grad-mode = "clean_handoff"; } }
+                    // i18n: Organization shared agents, option to include earlier conversation context
+                    Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: @tr("With history"); active: OrgBridge.grad-mode == "scrubbed_history"; clicked => { OrgBridge.grad-mode = "scrubbed_history"; } }
+                }
+                VerticalLayout {
+                    spacing: Space.tight;
+                    // i18n: Shared agents, label for the list of skills
+                    FormLabel { text: @tr("Skills (comma-separated)"); wrap: word-wrap; }
+                    Field {
+                        input-id: "shared-skills";
+                        // i18n: Shared agents, accessible name for the skills field
+                        accessible-label: @tr("Skills (comma-separated)");
+                        text <=> OrgBridge.grad-skills;
+                        follow-caret: true;
+                    }
+                }
+                VerticalLayout {
+                    spacing: Space.tight;
+                    // i18n: Shared agents, description of work to pass on
+                    FormLabel { text: @tr("Summary"); wrap: word-wrap; }
+                    Field {
+                        input-id: "shared-summary";
+                        // i18n: Shared agents, accessible name for the description field
+                        accessible-label: @tr("Summary");
+                        text <=> OrgBridge.grad-summary;
+                        follow-caret: true;
+                    }
+                }
+                // i18n: Shared agents, optional earlier messages
+                FormLabel { text: @tr("Conversation history (optional, one message per line)"); wrap: word-wrap; }
+                Editor {
+                    text <=> OrgBridge.grad-transcript;
+                    height: Grid.u42;
                     font-size: ChromeText.hint;
                     wrap: word-wrap;
                 }
-                for turn in OrgBridge.agent-turns: Rectangle {
+                HorizontalLayout {
+                    alignment: end;
+                    TextButton { accessible-id: "shared-publish";
+                        // i18n: Organization shared agents, button publishing the agent to the selected group
+                        text: @tr("Share Agent");
+                        primary: true;
+                        enabled: OrgBridge.signed-in;
+                        clicked => { OrgBridge.graduate-agent(); }
+                    }
+                }
+                if OrgBridge.dlp-report != "": Rectangle {
+                    accessible-role: groupbox;
+                    accessible-id: "shared-report";
                     border-radius: Look.r-control;
-                    background: Palette.sunken;
+                    background: OrgBridge.dlp-redacted ? Palette.warning.with-alpha(0.14) : Palette.sunken;
                     border-width: Grid.pixel;
-                    border-color: Palette.rule;
+                    border-color: OrgBridge.dlp-redacted ? Palette.warning.with-alpha(0.45) : Palette.rule;
                     VerticalLayout {
                         padding: Space.room;
-                        spacing: Space.tight;
-                        Text { text: turn.attributed-prompt; color: Palette.text; font-size: ChromeText.hint; wrap: word-wrap; }
-                        Text { text: turn.time-label; color: Palette.faint; font-size: ChromeText.caption; }
-                    }
-                }
-                HorizontalLayout {
-                    spacing: Space.normal;
-                    Field {
-                        input-id: "shared-turn"; text <=> OrgBridge.agent-turn-body;
-                        enabled: OrgBridge.selected-agent-id != "";
-                        // i18n: Organization shared agents, message field hint in the shared agent chat
-                        placeholder-text: @tr("Message");
-                        accepted => { OrgBridge.send-agent-turn(); }
-                    }
-                    TextButton { accessible-id: "shared-send";
-                        // i18n: Organization shared agents, button sending the prompt to the shared agent
-                        text: @tr("Send");
-                        primary: true;
-                        enabled: OrgBridge.selected-agent-id != "";
-                        clicked => { OrgBridge.send-agent-turn(); }
+                        Text {
+                            text: OrgBridge.dlp-report;
+                            color: OrgBridge.dlp-redacted ? Palette.warning : Palette.muted;
+                            font-size: ChromeText.hint;
+                            font-weight: 600;
+                            wrap: word-wrap;
+                        }
                     }
                 }
             }
         }
-
-        // Graduate Local Agent -> Shared Org Agent + Server DLP Report
-        OrgCard {
-            // i18n: Organization shared agents, heading for giving teammates access to an agent from this computer
-            title: @tr("Share Local Agent");
-            // i18n: Organization shared agents, description of how sharing handles private data
-            subtitle: @tr("Share a local agent with your group. Sensitive secrets and paths are redacted automatically.");
-            HorizontalLayout {
-                spacing: Space.normal;
-                // i18n: Organization shared agents, hint and example for the name teammates will see
-                Field { input-id: "shared-name"; text <=> OrgBridge.grad-name; placeholder-text: @tr("Shared Agent Name (e.g. Sales RFP Helper)"); }
-                // i18n: Organization shared agents, hint and example for the receiving group's short identifier
-                Field { input-id: "shared-group"; text <=> OrgBridge.grad-group; placeholder-text: @tr("Target Group Slug (e.g. sales)"); }
-            }
-            HorizontalLayout {
-                spacing: Space.normal;
-                // i18n: Organization shared agents, option to share an agent without previous messages
-                Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: @tr("Clean handoff"); active: OrgBridge.grad-mode == "clean_handoff"; clicked => { OrgBridge.grad-mode = "clean_handoff"; } }
-                // i18n: Organization shared agents, option to include earlier conversation context
-                Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room; label: @tr("With history"); active: OrgBridge.grad-mode == "scrubbed_history"; clicked => { OrgBridge.grad-mode = "scrubbed_history"; } }
-                // i18n: Organization shared agents, list of skills to share, keep the comma delimiter
-                Field { input-id: "shared-skills"; text <=> OrgBridge.grad-skills; placeholder-text: @tr("Skills (comma-separated)"); }
-            }
-            // i18n: Organization shared agents, label for a short introduction to the shared work
-            FormLabel { text: @tr("Summary"); }
-            // i18n: Organization shared agents, field hint for describing the task to the next person
-            Field { input-id: "shared-summary"; text <=> OrgBridge.grad-summary; placeholder-text: @tr("Brief handoff summary for teammates"); }
-            // i18n: Organization shared agents, label for optional lines from the earlier conversation
-            FormLabel { text: @tr("Optional Transcript Lines (one per line)"); }
-            Editor {
-                text <=> OrgBridge.grad-transcript;
-                min-height: Grid.u37;
-                preferred-height: Grid.u42;
-                font-size: ChromeText.hint;
-                wrap: word-wrap;
-            }
-            HorizontalLayout {
-                alignment: end;
-                TextButton { accessible-id: "shared-publish";
-                    // i18n: Organization shared agents, button publishing the agent to the selected group
-                    text: @tr("Share Agent");
-                    primary: true;
-                    enabled: OrgBridge.signed-in;
-                    clicked => { OrgBridge.graduate-agent(); }
-                }
-            }
-            if OrgBridge.dlp-report != "": Rectangle {
-                accessible-role: groupbox;
-                accessible-id: "shared-report";
-                border-radius: Look.r-control;
-                background: Palette.warning.with-alpha(0.14);
-                border-width: Grid.pixel;
-                border-color: Palette.warning.with-alpha(0.45);
-                VerticalLayout {
-                    padding: Space.room;
-                    Text {
-                        text: OrgBridge.dlp-report;
-                        color: Palette.warning;
-                        font-size: ChromeText.hint;
-                        font-weight: 600;
-                        wrap: word-wrap;
-                    }
-                }
-            }
-        }
-    }
     }
 }
 

@@ -257,23 +257,37 @@ pub fn parse_org_join_link(input: &str) -> OrgJoinLink {
     }
 }
 
-/// Formats a human-readable DLP scrubber summary after graduating a local agent.
+/// Describe the server's redaction result. The count does not identify the sharing mode.
 pub fn format_dlp_redaction_summary(redactions_count: usize, redacted_fields: &[String]) -> String {
     if redactions_count == 0 {
-        return "DLP scrubber: 0 secrets or local paths detected (clean handoff).".to_owned();
+        // i18n: Shared agents, status after sharing when the server reported no redactions
+        return crate::tr!("No redactions reported.");
     }
-    let noun = if redactions_count == 1 {
-        "item"
+    // i18n: Shared agents, number of redactions reported after sharing
+    let count = crate::tr!("Redactions: {}", redactions_count);
+    let fields: Vec<_> = redacted_fields.iter().filter(|f| !f.trim().is_empty()).map(|field| {
+        match field.as_str() {
+            // i18n: Shared agents, field containing a redacted summary
+            "summary" => crate::tr!("Summary"),
+            // i18n: Shared agents, field containing a redacted name
+            "name" => crate::tr!("Agent name"),
+            other => {
+                let line = other.strip_prefix("transcript[")
+                    .and_then(|s| s.strip_suffix("].text"))
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .and_then(|i| i.checked_add(1));
+                match line {
+                    // i18n: Shared agents, one-based position in the submitted conversation
+                    Some(n) => crate::tr!("Message {}", n),
+                    None => other.to_owned(),
+                }
+            }
+        }
+    }).collect();
+    if fields.is_empty() {
+        count
     } else {
-        "items"
-    };
-    if redacted_fields.is_empty() {
-        format!("DLP scrubber redacted {redactions_count} sensitive {noun}.")
-    } else {
-        format!(
-            "DLP scrubber redacted {redactions_count} sensitive {noun} in: {}.",
-            redacted_fields.join(", ")
-        )
+        format!("{count} · {}", fields.join(", "))
     }
 }
 

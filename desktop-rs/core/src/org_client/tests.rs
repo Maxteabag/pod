@@ -98,20 +98,25 @@ fn pod_org_join_deep_link_and_raw_code_parser() {
 
 #[test]
 fn dlp_redaction_summary_formatting() {
+    assert_eq!(format_dlp_redaction_summary(2, &[]), "Redactions: 2");
+    assert_eq!(
+        format_dlp_redaction_summary(3, &["name".into(), " ".into(), "other".into()]),
+        "Redactions: 3 · Agent name, other"
+    );
     assert_eq!(
         format_dlp_redaction_summary(0, &[]),
-        "DLP scrubber: 0 secrets or local paths detected (clean handoff)."
+        "No redactions reported."
     );
     assert_eq!(
         format_dlp_redaction_summary(1, &["summary".into()]),
-        "DLP scrubber redacted 1 sensitive item in: summary."
+        "Redactions: 1 · Summary"
     );
     assert_eq!(
         format_dlp_redaction_summary(
             4,
             &["summary".into(), "transcript[0].text".into()]
         ),
-        "DLP scrubber redacted 4 sensitive items in: summary, transcript[0].text."
+        "Redactions: 4 · Summary, Message 1"
     );
 }
 
