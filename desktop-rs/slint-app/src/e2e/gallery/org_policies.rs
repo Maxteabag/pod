@@ -88,7 +88,12 @@ fn reveal(id: &'static str) -> Stage {
         if let Some((left, top, _, height)) = viewport {
             let distance = top + height - 16. - y - h;
             println!("policy scroll {id} {x} {y} by {distance}");
-            if distance < 0. || y < top {
+            // The group identifier precedes the speech toggle. If we arrive
+            // from Save, the toggle can already be visible right at the top.
+            // Align its lower edge so both controls fit in the same frame.
+            if distance < 0. || y < top
+                || (id == "policy-speech" && w.global::<OrgBridge>().get_policy_target() == "group")
+            {
                 headless::wheel(left + 4., top + height * 0.6, distance);
             }
         } else {
@@ -174,7 +179,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         org.set_new_group_classification("confidential_local".into());
         org.set_member_group_slug("regional-timetable-planning".into());
         org.set_member_user_id("station-accessibility-coordinator".into());
-        org.set_member_is_admin(true);
+        org.set_member_is_admin(false);
     }));
     stages.push(feeds::capture(out, "policies-06-draft", ready, |w| {
         action(w, "draft", "group-create");
@@ -184,7 +189,16 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         check(org.get_new_group_classification() == "confidential_local", "group draft classification");
     }));
     stages.push(reveal("group-add"));
+    stages.push(feeds::capture(out, "policies-06-standard", ready, |w| {
+        check(!w.global::<OrgBridge>().get_member_is_admin(), "ordinary membership draft");
+        // i18n: Membership editor when the draft has no administrative rights.
+        label(w, "policy-admin", &tr!("Group administrator · No"));
+        // Only toggle the local draft. Do not submit the membership.
+        crate::org_view::check::click(w, "policy-admin");
+    }));
     stages.push(feeds::capture(out, "policies-07-member", ready, |w| {
+        // i18n: Membership editor when the draft has administrative rights.
+        label(w, "policy-admin", &tr!("Group administrator · Yes"));
         action(w, "member", "group-add");
         visible_field(w, "member-slug");
         visible_field(w, "member-user");
@@ -238,6 +252,8 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push(reveal("skill-publish"));
     stages.push(feeds::capture(out, "policies-11-publish", ready, |w| {
         action(w, "publish", "skill-publish");
+        // i18n: Instructions field label in the publishing form.
+        label(w, "policy-publish-card", &tr!("Skill instructions"));
         let org = w.global::<OrgBridge>();
         org.set_skills(slint::ModelRc::new(slint::VecModel::from(vec![gallery_shared_skill(clarp_presenter::org::OrgSkillVm {
             name: "Passenger information and platform announcements".into(),

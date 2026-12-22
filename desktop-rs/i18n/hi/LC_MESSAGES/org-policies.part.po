@@ -29,10 +29,6 @@ msgstr "समूह में सदस्य जोड़ें"
 msgid "User ID"
 msgstr "उपयोगकर्ता आईडी"
 
-#. Toggle whether the new member administers the group.
-msgid "Group administrator"
-msgstr "समूह व्यवस्थापक"
-
 #. Confirm adding the selected member.
 msgid "Add Member"
 msgstr "सदस्य जोड़ें"
@@ -212,3 +208,15 @@ msgstr "प्रतिबंधित डोमेन · {}"
 #. Published skill name and version when no hash was returned.
 msgid "Published {}"
 msgstr "प्रकाशित कौशल · {}"
+
+#. Organization policies, membership role or skill editor label.
+msgid "Group administrator · Yes"
+msgstr "समूह व्यवस्थापक · हाँ"
+
+#. Organization policies, membership role or skill editor label.
+msgid "Group administrator · No"
+msgstr "समूह व्यवस्थापक · नहीं"
+
+#. Organization policies, membership role or skill editor label.
+msgid "Skill instructions"
+msgstr "कौशल के निर्देश"

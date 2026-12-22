@@ -114,8 +114,9 @@ component MembershipDraft inherits OrgCard {
         alignment: space-between;
         cross-axis-alignment: center;
         PolicyChoice {
+            accessible-id: "policy-admin";
             // i18n: Toggle whether the new member administers the group.
-            label: @tr("Group administrator");
+            label: OrgBridge.member-is-admin ? @tr("Group administrator · Yes") : @tr("Group administrator · No");
             active: OrgBridge.member-is-admin;
             clicked => { OrgBridge.member-is-admin = !OrgBridge.member-is-admin; }
         }
@@ -391,6 +392,8 @@ export component OrgPoliciesTab inherits VerticalLayout {
 
             // Shared Skills
             OrgCard {
+                accessible-id: "policy-publish-card";
+                accessible-role: groupbox;
                 // i18n: Organization skills, heading for reusable instructions available to members
                 title: @tr("Shared Skills");
                 // i18n: Organization skills, help describing who can use a published skill
@@ -427,7 +430,13 @@ export component OrgPoliciesTab inherits VerticalLayout {
                     // i18n: Scope identifier for the shared skill.
                     placeholder-text: @tr("Scope");
                 }
+                content-label := FormLabel {
+                    // i18n: Organization, label for the instructions in a shared skill.
+                    text: @tr("Skill instructions");
+                    wrap: word-wrap;
+                }
                 Editor {
+                    accessible-label: content-label.text;
                     text <=> OrgBridge.skill-content;
                     min-height: Grid.u35;
                     preferred-height: Grid.u40;

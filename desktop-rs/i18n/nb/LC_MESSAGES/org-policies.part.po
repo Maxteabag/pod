@@ -29,10 +29,6 @@ msgstr "Legg til gruppemedlem"
 msgid "User ID"
 msgstr "Bruker-ID"
 
-#. Toggle whether the new member administers the group.
-msgid "Group administrator"
-msgstr "Gruppeadministrator"
-
 #. Confirm adding the selected member.
 msgid "Add Member"
 msgstr "Legg til medlem"
@@ -212,3 +208,15 @@ msgstr "Blokkerte domener · {}"
 #. Published skill name and version when no hash was returned.
 msgid "Published {}"
 msgstr "Publiserte {}"
+
+#. Organization policies, membership role or skill editor label.
+msgid "Group administrator · Yes"
+msgstr "Gruppeadministrator · Ja"
+
+#. Organization policies, membership role or skill editor label.
+msgid "Group administrator · No"
+msgstr "Gruppeadministrator · Nei"
+
+#. Organization policies, membership role or skill editor label.
+msgid "Skill instructions"
+msgstr "Instruksjoner for ferdigheten"
