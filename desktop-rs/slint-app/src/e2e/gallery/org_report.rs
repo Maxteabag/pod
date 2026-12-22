@@ -3,8 +3,8 @@ use super::*;
 use crate::org_view::check::{gallery_members, gallery_report, item};
 use crate::{AppWindow, OrgBridge, OrgCompliance, OrgConsole};
 use clarp_core::org_client::compliance::{FRAMEWORKS, Posture};
-use i_slint_core::{accessibility::AccessibleStringProperty, items::Flickable};
 use clarp_net::org_console::ChangeResult;
+use i_slint_core::{accessibility::AccessibleStringProperty, items::Flickable};
 use serde_json::json;
 
 fn report_data(all_passing: bool, empty: bool) -> Posture {
@@ -23,7 +23,9 @@ fn report_data(all_passing: bool, empty: bool) -> Posture {
                 "setting_key":key,
                 "control_type":if review { "organizational" } else { "technical" },
                 "status":if passing { "compliant" } else { status },
-                "framework_ids":groups, "clauses":[], "violated_frameworks":[],
+                "framework_ids":groups,
+                "clauses":if all_passing && retention { json!(["A.8.15", "CC7.2"]) } else { json!([]) },
+                "violated_frameworks":[],
                 "severity":"medium",
                 "current_value":if retention { json!(30) } else { json!(passing) },
                 "required_value":if retention { json!(30) } else { json!(true) }
@@ -45,12 +47,33 @@ fn inspect(w: &AppWindow, scene: &str) {
         ui.get_settings().row_count(), ui.get_attestations().row_count());
     let retry = item(w, "org-retry");
     let failed = matches!(scene, "report-14-conflict" | "report-15-unconfirmed" | "report-16-unavailable");
+    let loaded = !matches!(scene, "report-01-loading" | "report-16-unavailable");
+    check(ui.get_has_controls() == (loaded && scene != "report-02-empty"),
+        &format!("{scene} applicable controls"));
+    check(item(w, "report-no-match").is_some() == (scene == "report-08-filtered"),
+        &format!("{scene} filtered result"));
+    check(item(w, "report-refresh").is_some() == (loaded && !failed),
+        &format!("{scene} refresh or discard"));
     check(retry.is_some() == failed, &format!("{scene} retry presence"));
     if let Some(button) = retry {
         let rect = row_overlap_checks::rect(&button);
         let label = button.accessible_string_property(AccessibleStringProperty::Label).unwrap_or_default();
         let caption = errorbar::label_bounds(&button, label.as_str());
+        check(caption.is_some(), &format!("{scene} retry caption"));
         println!("report retry {scene} {rect:?} caption {caption:?}");
+    }
+    for row in ui.get_settings().iter().chain(ui.get_attestations().iter()) {
+        let id = format!("control-key:{}", row.key);
+        let caption = item(w, &id).and_then(|node| {
+            node.accessible_string_property(AccessibleStringProperty::Label)
+        });
+        let expected = if scene == "report-10-clear" && row.key == "infrastructure.log_retention_days" {
+            format!("{} · A.8.15 · CC7.2", row.frameworks)
+        } else {
+            row.frameworks.to_string()
+        };
+        check(!expected.is_empty() && caption.as_deref() == Some(expected.as_str()),
+            &format!("{scene} {id} framework context"));
     }
     let inspect_item = |id: &str, expected: bool| {
         let node = item(w, id);
@@ -79,7 +102,7 @@ fn inspect(w: &AppWindow, scene: &str) {
         }
     };
     for id in ["status-action", "status-all", "status-passing", "filter-all", "filter-custom"] {
-        inspect_item(id, true);
+        inspect_item(id, loaded);
     }
     inspect_item("save-frameworks", ui.get_dirty());
     for &(key, _) in FRAMEWORKS {
@@ -153,6 +176,9 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         stages.push(("reveal local report", Box::new(move |_, w, elapsed| {
             if elapsed < Duration::from_millis(250) {
                 return false;
+            }
+            if matches!(name, "report-01-loading" | "report-16-unavailable") {
+                return true;
             }
             let view = item(w, "status-all").and_then(|node| {
                 chrome_layout_checks::ancestors(node).find(|it| it.downcast::<Flickable>().is_some())

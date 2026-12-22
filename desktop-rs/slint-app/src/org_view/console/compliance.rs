@@ -110,6 +110,7 @@ pub(super) fn clear(w: &AppWindow) {
     ui.set_checked("".into());
     ui.set_pack("".into());
     ui.set_status_filter("".into());
+    ui.set_has_controls(false);
     ui.set_progress(0.);
     ui.set_custom_counts("".into());
     ui.set_frameworks(Default::default());
@@ -193,6 +194,9 @@ fn render(ui: &OrgCompliance<'_>, posture: &Posture) {
     }
     ui.set_settings(model(settings));
     ui.set_attestations(model(attestations));
+    // Count the selected framework before applying the status filter. A
+    // report with only flagged controls also has zero progress.
+    ui.set_has_controls(total > 0);
     ui.set_progress(if total == 0 {
         0.
     } else {
