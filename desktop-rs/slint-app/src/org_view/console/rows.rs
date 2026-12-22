@@ -101,6 +101,25 @@ fn invitation(i: &Invitation) -> MemberRow {
     r
 }
 
+// Project sample rows without a session or any directory requests.
+#[cfg(feature = "e2e")]
+pub(crate) fn gallery_members(w: &AppWindow, members: Vec<Member>, invites: Vec<Invitation>) {
+    let c = w.global::<OrgConsole>();
+    let labels: Vec<slint::SharedString> = ROLES.iter().map(|r| role(r).into()).collect();
+    c.set_invite_roles(model(labels[..4].to_vec()));
+    c.set_roles(model(labels));
+    c.set_role_label(role("org_owner").into());
+    let mut rows = Vec::new();
+    for member in members {
+        let mut row = account(&member, &OrgConfig::default());
+        // Include both editable and read-only examples in the isolated gallery.
+        row.manageable = member.person.role == "org_admin";
+        rows.push(row);
+    }
+    rows.extend(invites.iter().map(invitation));
+    c.set_people(model(rows));
+}
+
 pub(super) fn people(w: &AppWindow) {
     let c = w.global::<OrgConsole>();
     let query = c.get_query().trim().to_lowercase();
