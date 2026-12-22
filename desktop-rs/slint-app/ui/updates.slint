@@ -261,6 +261,17 @@ export component Updates inherits GlassPage {
     public function take-focus() { keys.focus(); }
     out property <bool> focused: keys.has-focus;
     in-out property <int> selected-artifact: -1;
+    function ensure-publication(top: length, height: length) {
+        let bottom = top + height;
+        let view-top = -updates-scroll.content-y;
+        let view-bottom = view-top + updates-scroll.visible-height;
+        let end = Math.min(0px, updates-scroll.visible-height - updates-scroll.content-height);
+        if (top < view-top) {
+            updates-scroll.content-y = Math.clamp(-top, end, 0px);
+        } else if (bottom > view-bottom) {
+            updates-scroll.content-y = Math.clamp(updates-scroll.visible-height - bottom, end, 0px);
+        }
+    }
     keys := FocusScope {
         key-pressed(event) => {
             if (event.text == Key.DownArrow) {
@@ -673,6 +684,9 @@ export component Updates inherits GlassPage {
                                 accessible-id: "updates-publication:" + self.index;
                                 accessible-label: self.artifact.title;
                                 selected: self.index == root.selected-artifact;
+                                changed selected => {
+                                    if (self.selected) { root.ensure-publication(self.y, self.height); }
+                                }
                                 open(id) => {
                                     root.selected-artifact = publication.index;
                                     root.open-report(id, publication.artifact.session);
