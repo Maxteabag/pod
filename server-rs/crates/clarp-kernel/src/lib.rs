@@ -41,6 +41,7 @@ pub mod experience;
 pub mod failures;
 pub mod fcm;
 pub mod fork;
+pub mod front_desk;
 pub mod gallery;
 pub mod goals;
 pub mod grok_muse;

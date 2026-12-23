@@ -34,7 +34,7 @@ pub(crate) use anchors::AnchorCache;
 pub(crate) use imported_anchors::ImportedAnchors;
 pub(crate) use paging::{Span, after, delegation_baseline, older, revision_at, tail};
 pub(crate) use reader::{one, visible_previews};
-use split::joined_read;
+pub(crate) use split::joined_read;
 pub use split::mark_of;
 pub(super) use split::{OpenRows, loosen_from, mixed, original_mark, split, split_by_the_user};
 

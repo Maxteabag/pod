@@ -47,6 +47,20 @@ impl Worker {
                 read(actor.fate_of(&message_id), answer)?;
                 return Ok(None);
             }
+            Ask::Became {
+                message_ids,
+                answer,
+            } => {
+                let became = message_ids
+                    .into_iter()
+                    .filter_map(|id| match actor.became_of(&id) {
+                        Ok(became) => became.map(|became| Ok((id, became))),
+                        Err(error) => Some(Err(error)),
+                    })
+                    .collect();
+                read(became, answer)?;
+                return Ok(None);
+            }
             Ask::UnrunRequest {
                 message_id,
                 requester,

@@ -3,6 +3,7 @@ use clarp_kernel::conversation::Message;
 use clarp_kernel::takeover;
 use clarp_kernel::turn::{Origin, TurnId};
 
+use super::super::front_desk::Told;
 use super::super::{Action, Actor, ActorError, Outputs, Steering, message_at};
 use super::*;
 
@@ -246,7 +247,6 @@ impl Actor {
             }
             _ => None,
         };
-        let prompt = text.to_owned();
         // A message that asks for its answer to be spoken, read into a turn whose tool was not
         // told how to speak: it is told now, as it would have been at the turn's launch, so
         // that the answer is written for the ear.
@@ -259,6 +259,13 @@ impl Actor {
         let steered = match seq {
             Some(seq) => Some(message_at(self.recorder.log(), seq)?),
             None => None,
+        };
+        // What the front desk said since this turn began is told before the user's words.
+        let prompt = match &steered {
+            Some(message) => {
+                self.with_the_thread(text.to_owned(), &[message], Told::MidTurn, now_ms)?
+            }
+            None => text.to_owned(),
         };
         let asks = steered.as_ref().is_some_and(|message| message.speak);
         let tell = (asks && !live.told_speech)

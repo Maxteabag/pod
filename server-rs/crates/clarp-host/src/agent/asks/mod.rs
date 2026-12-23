@@ -140,6 +140,7 @@ impl Worker {
             | Ask::Experience { .. }
             | Ask::OpeningRow { .. }
             | Ask::Fate { .. }
+            | Ask::Became { .. }
             | Ask::UnrunRequest { .. }
             | Ask::Standing { .. }
             | Ask::RunningTrace { .. }

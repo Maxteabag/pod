@@ -16,13 +16,15 @@ import traceback
 
 from core import CORE
 from lab import Lab
-from scenarios import SCENARIOS as LIVE
+from scenarios import SCENARIOS
+from thread import THREAD
 
-SCENARIOS = {**LIVE, **CORE}
+LIVE = {**SCENARIOS, **THREAD}
+ALL = {**LIVE, **CORE}
 
 
 def trial(args, name, number):
-    play, options = SCENARIOS[name]
+    play, options = ALL[name]
     began, lab, checks, failure = time.time(), None, {}, None
     try:
         lab = Lab(args.binaries, vars(args), **options)

@@ -547,7 +547,7 @@ for line in sys.stdin:
         tid = msg["params"]["threadId"]
         asked = msg["params"]["input"][0]["text"]
         print(json.dumps({{"jsonrpc":"2.0","id":req_id,"result":{{"turn":{{"id":"turn-1"}}}}}}), flush=True)
-        reply = json.dumps({{"action":"reply_now","text":f"echo:{{tid}}:{{asked}}","reason":None,"mode":None,"updated_brief":None,"user_ack":None,"kind":None}})
+        reply = json.dumps({{"action":"reply_now","text":f"echo:{{tid}}:{{asked}}","reason":None,"mode":None,"user_ack":None,"kind":None}})
         print(json.dumps({{"jsonrpc":"2.0","method":"item/completed","params":{{"threadId":tid,"item":{{"id":"item_0","type":"agentMessage","text":reply}}}}}}), flush=True)
         print(json.dumps({{"jsonrpc":"2.0","method":"turn/completed","params":{{"threadId":tid,"turn":{{"id":"turn-1","status":"completed"}}}}}}), flush=True)
 "#,

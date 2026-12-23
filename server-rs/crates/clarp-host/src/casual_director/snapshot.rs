@@ -4,7 +4,8 @@
 use std::path::Path;
 
 use clarp_actor::conversation::Which;
-use clarp_kernel::conversation::{Entry, ToolCall};
+use clarp_kernel::conversation::{Entry, ToolCall, ToolStatus};
+use clarp_kernel::front_desk::{self, Became};
 use clarp_kernel::turn::Origin;
 use serde::Serialize;
 
@@ -50,6 +51,16 @@ pub struct TrajectoryTurn {
     pub role: String,
     pub text: String,
     pub ts_ms: i64,
+    /// What became of a message of the user's that the worker was given and has not finished.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub became: Option<Became>,
+}
+
+/// A request of the user's that waits its turn, by the id its message has.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct QueuedRequest {
+    pub id: String,
+    pub text: String,
 }
 
 /// Snapshot of the single-writer worker's live state.
@@ -73,7 +84,7 @@ pub struct WorkerSnapshot {
     pub in_flight_worker_commentary: Vec<String>,
     /// What the user asked for that waits its turn, in the order it will run.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub queued_requests: Vec<String>,
+    pub queued_requests: Vec<QueuedRequest>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub edited_files: Vec<String>,
     pub git_status_short: String,
@@ -132,6 +143,13 @@ async fn published_chat_turns(member: &Member) -> Vec<TrajectoryTurn> {
     let Ok(page) = member.agent.tail(PUBLISHED_TURNS, published(member)).await else {
         return Vec::new();
     };
+    let asked: Vec<String> = page
+        .entries
+        .iter()
+        .filter(|item| matches!(item.entry, Entry::Message(_)))
+        .map(|item| item.entry.id().to_owned())
+        .collect();
+    let became = member.agent.became(asked).await.unwrap_or_default();
     page.entries
         .iter()
         .filter_map(|item| {
@@ -140,21 +158,27 @@ async fn published_chat_turns(member: &Member) -> Vec<TrajectoryTurn> {
                 role: role.to_owned(),
                 text: text.to_owned(),
                 ts_ms: item.ts_ms,
+                became: became
+                    .get(item.entry.id())
+                    .copied()
+                    .filter(|became| *became != Became::Finished),
             })
         })
         .collect()
 }
 
-/// What the running turn did and wrote so far: its newest tools, and its newest words.
+/// What the running turn did and wrote so far: its newest tools, and its newest words. What a
+/// failed tool printed is given only where it may help to answer the user (`errors`).
 fn turn_so_far<'a>(
     rows: impl DoubleEndedIterator<Item = &'a Entry>,
     turn_id: u64,
+    errors: bool,
 ) -> (Vec<String>, Vec<String>) {
     let (mut tools, mut words) = (Vec::new(), Vec::new());
     for entry in rows.rev() {
         match entry {
             Entry::Tool(tool) if tool.turn == turn_id && tools.len() < RECENT_TOOLS_LIMIT => {
-                tools.push(format_tool_entry(tool));
+                tools.push(format_tool_entry(tool, errors));
             }
             Entry::Reply(reply)
                 if reply.turn == turn_id
@@ -176,10 +200,12 @@ fn turn_so_far<'a>(
     (tools, words)
 }
 
+/// Everything the front desk is given: to answer the user (`for_an_answer`), or to say by itself
+/// how the work goes, for which the files and what failed tools printed are left out.
 pub(super) async fn collect_snapshot(
     member: &Member,
     live: &clarp_actor::LiveStatus,
-    include_workspace: bool,
+    for_an_answer: bool,
 ) -> TrajectorySnapshot {
     let turn_id = live.turn.0;
     let for_the_chat = for_the_chat(member, live);
@@ -190,12 +216,18 @@ pub(super) async fn collect_snapshot(
         ..WorkerSnapshot::default()
     };
     if let Ok((waiting, state)) = member.agent.queue().await {
-        worker.worker_steerable = state.steerable;
         worker.queued_requests = waiting
             .into_iter()
             .filter(|item| item.origin.is_user_send())
-            .map(|item| item.text)
+            .map(|item| QueuedRequest {
+                id: front_desk::handed_over(&item.message_id)
+                    .unwrap_or(&item.message_id)
+                    .to_owned(),
+                text: item.text,
+            })
             .collect();
+        // The running turn reads nothing ahead of what the user asked for before.
+        worker.worker_steerable = state.steerable && worker.queued_requests.is_empty();
     }
     if for_the_chat {
         worker.tool_count = u64::from(live.tool_count);
@@ -207,8 +239,11 @@ pub(super) async fn collect_snapshot(
             worker.active_brief = Some(message.text);
         }
         if let Ok(page) = member.agent.tail(WORKER_ROWS, Which::All).await {
-            (worker.recent_tools, worker.in_flight_worker_commentary) =
-                turn_so_far(page.entries.iter().map(|item| &item.entry), turn_id);
+            (worker.recent_tools, worker.in_flight_worker_commentary) = turn_so_far(
+                page.entries.iter().map(|item| &item.entry),
+                turn_id,
+                for_an_answer,
+            );
         }
     }
     let published_chat_turns = published_chat_turns(member).await;
@@ -216,7 +251,7 @@ pub(super) async fn collect_snapshot(
     let (git_status_short, workspace) = tokio::task::spawn_blocking(move || {
         let root = Path::new(&cwd);
         let status = progress::capture_git_status(root);
-        let ws = include_workspace.then(|| workspace::capture_workspace(root));
+        let ws = for_an_answer.then(|| workspace::capture_workspace(root));
         (status, ws)
     })
     .await
@@ -248,7 +283,7 @@ pub(super) fn format_live_tool(tool: &clarp_actor::LiveTool) -> String {
     }
 }
 
-fn format_tool_entry(tool: &ToolCall) -> String {
+fn format_tool_entry(tool: &ToolCall, errors: bool) -> String {
     let summed = clarp_kernel::tools::summarize(&tool.name, &tool.input);
     let target = if !summed.summary.trim().is_empty() {
         summed.summary.trim()
@@ -271,7 +306,7 @@ fn format_tool_entry(tool: &ToolCall) -> String {
         .output
         .as_deref()
         .map(str::trim)
-        .filter(|s| !s.is_empty())
+        .filter(|s| !s.is_empty() && (errors || tool.status != ToolStatus::Error))
     {
         Some(out) => format!(
             "{head} -> {}",
@@ -302,7 +337,6 @@ pub(super) fn parse_edited_files(git_status_short: &str) -> Vec<String> {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
-    use clarp_kernel::conversation::ToolStatus;
     use serde_json::json;
 
     #[test]
@@ -340,7 +374,7 @@ mod tests {
         rows.extend((0..12).map(|n| tool(7, &format!("T{n}"))));
         rows.push(reply(0, "the front desk's own reply"));
         rows.extend((0..6).map(|n| reply(7, &format!("word {n}"))));
-        let (tools, words) = turn_so_far(rows.iter(), 7);
+        let (tools, words) = turn_so_far(rows.iter(), 7, true);
         assert_eq!(tools.len(), RECENT_TOOLS_LIMIT);
         assert!(tools[0].starts_with("T4") && tools[7].starts_with("T11"));
         assert_eq!(words, ["word 2", "word 3", "word 4", "word 5"]);
@@ -357,9 +391,18 @@ mod tests {
             output: Some("Batch 8 ok\n4 failed, 1 passed".into()),
             ..ToolCall::default()
         };
-        let formatted = format_tool_entry(&tool);
+        let formatted = format_tool_entry(&tool, false);
         assert!(formatted.contains("Bash"), "{formatted}");
         assert!(formatted.contains("python3 replay.py"), "{formatted}");
         assert!(formatted.contains("4 failed, 1 passed"), "{formatted}");
+
+        let failed = ToolCall {
+            status: ToolStatus::Error,
+            ..tool
+        };
+        assert!(format_tool_entry(&failed, true).contains("4 failed, 1 passed"));
+        let withheld = format_tool_entry(&failed, false);
+        assert!(!withheld.contains("4 failed"), "{withheld}");
+        assert!(withheld.contains("(Error)"), "{withheld}");
     }
 }
