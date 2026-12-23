@@ -259,14 +259,14 @@ export component PaneHeader inherits Rectangle {
       y: (parent.height - self.height) / 2;
       limit: root.show-skills-pill ? root.pill-limit : 0px;
       compact: root.compact-artifacts;
-      icon: @image-url("../icons/work.svg");
-      // i18n: chat header, compact label for the Loaded Skills & Tools button (noun)
+      icon: @image-url("../icons/puzzle.svg");
+      // i18n: chat header, compact label for the Skills & tools button (noun)
       caption: @tr("Skills");
       count: root.pane.skills-count;
       shortcut-action: root.pane.active ? "loaded-skills" : "";
       accessible-id: "pane-skills:" + root.pane.id;
-      // i18n: chat header, button that opens the Loaded Skills & Tools inspector
-      accessible-label: @tr("Loaded skills & tools");
+      // i18n: chat header, button that opens the Skills & tools inspector
+      accessible-label: @tr("Skills & tools");
       activated => { SkillsInspectorBridge.open-for-session(root.pane.session); }
     }
     header-artifacts := HeaderAction {

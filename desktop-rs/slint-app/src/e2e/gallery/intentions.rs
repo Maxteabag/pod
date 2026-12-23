@@ -205,7 +205,7 @@ fn native(stages: &mut Vec<Stage>, out: &str) {
         Box::new(|_, w, _| {
             w.invoke_run_command("nav/settings/activity".into());
             let nav = w.global::<crate::NavBridge>();
-            for id in ["questions", "decisions", "jobs"] {
+            for id in ["oracle", "new", "questions", "decisions", "jobs"] {
                 nav.invoke_edit_activity("pin".into(), id.into());
                 let index = nav.get_pinned().iter().position(|t| t.id == id);
                 check(index.is_some(), &format!("pinned {id}"));

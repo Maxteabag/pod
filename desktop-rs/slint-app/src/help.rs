@@ -177,7 +177,7 @@ pub fn help(state: &str, on_card: bool, overrides: &Overrides) -> Help {
             // i18n: Keys help (?), in the explorer: what a key does, beside the keys of `agent-processes`
             b.action("agent-processes", &tr!("Jobs and helpers"));
             // i18n: Keys help (?), in the explorer: what a key does, beside the keys of `new`
-            b.action("new", &tr!("New agent"));
+            b.action("new", &tr!("New chat"));
             // i18n: Keys help (?), in the explorer: a group heading: keys that move the keyboard somewhere else (verb, as in "go to")
             b.group(tr!("help group" => "Go"));
             // i18n: Keys help (?), in the explorer: what a key does (noun), beside the keys of `focus-pane`

@@ -167,8 +167,8 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("quick-new-agent", &["Ctrl+Shift+N"], tr!("New contact & chat"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It changes the open contact's name.
             b("rename-agent", &["F2"], tr!("Rename contact"), false, Always, false),
-            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the hub to start a new agent.
-            b("new", &["Ctrl+N"], tr!("New agent"), false, Always, false),
+            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It starts a new chat.
+            b("new", &["Ctrl+N"], tr!("New chat"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It starts one of your idle contacts in a new session.
             b("new-contact", &["Ctrl+Alt+N"], tr!("Start contact"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the settings page.
@@ -267,7 +267,7 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("zoom", &["Ctrl+Alt+Z"], tr!("Zoom pane"), false, Always, false),
             // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It makes every pane the same size.
             b("balance", &["Ctrl+Alt+="], tr!("Balance panes"), false, Always, false),
-            b("loaded-skills", &["Ctrl+Alt+I"], tr!("Loaded skills & tools"), false, Agent, false),
+            b("loaded-skills", &["Ctrl+Alt+I"], tr!("Skills & tools"), false, Agent, false),
             b("chat-artifacts", &["Ctrl+Alt+A"], tr!("Chat artifacts"), false, Agent, false),
             b("chat-menu", &["Ctrl+Shift+I"], tr!("Chat menu"), false, Agent, false),
             // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the agent's CLI, run by its Host, in a terminal.
@@ -407,8 +407,8 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             // i18n: Keys (key context “Explorer”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It unfolds a chat's sub-agents in the explorer
             b("unfold", &["L", "Right"], tr!("verb" => "Unfold"), true, Folds, false),
             // The explorer's header buttons, shown while it has the keyboard.
-            // i18n: Keys (key context “Explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the hub to start a new agent.
-            b("new", &["Ctrl+N"], tr!("New agent"), true, Always, false),
+            // i18n: Keys (key context “Explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It starts a new chat.
+            b("new", &["Ctrl+N"], tr!("New chat"), true, Always, false),
             // i18n: Keys (key context “Explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows or hides the explorer (sidebar)
             b("sidebar", &["Ctrl+B"], tr!("Hide sidebar"), true, Always, false),
         ],
@@ -512,24 +512,24 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("help-keys", &["?"], tr!("Keys"), true, Always, false),
         ],
         "launch" => vec![
-            // i18n: Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the command palette
+            // i18n: Keys (key context “New chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the command palette
             b("switcher", &["Ctrl+K"], tr!("Commands"), true, Always, false),
             // The hub's own keys (it handles them; listed here for the bar).
-            // i18n: Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: picks the backend (Claude, Codex, ...)
+            // i18n: Keys (key context “New chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It picks the backend (Claude, Codex, ...)
             b("launch-provider", &["Ctrl+Left"], tr!("Provider"), true, Always, true),
-            // i18n: Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: picks the model
+            // i18n: Keys (key context “New chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It picks the model
             b("launch-model", &["Ctrl+M"], tr!("Model"), true, Always, true),
-            // i18n: Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: picks the reasoning effort
+            // i18n: Keys (key context “New chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It picks the reasoning effort
             b("launch-effort", &["Ctrl+E"], tr!("Effort"), true, Always, true),
-            // i18n: Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: picks the folder the agent works in
+            // i18n: Keys (key context “New chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It picks the folder the agent works in
             b("launch-directory", &["Ctrl+D"], tr!("Directory"), true, Always, true),
-            // i18n: Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: creates a new contact
+            // i18n: Keys (key context “New chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It creates a new contact
             b("launch-new-contact", &["Ctrl+N"], tr!("New contact"), true, Always, true),
-            // i18n: Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: shows every option
+            // i18n: Keys (key context “New chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows every option
             b("launch-show-all", &["Ctrl+T"], tr!("Show all"), true, Always, true),
-            // i18n: Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It starts a new chat in another folder.
+            // i18n: Keys (key context “New chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It starts a new chat in another folder.
             b("change-directory", &["Ctrl+Alt+D"], tr!("Change directory"), false, Always, false),
-            // i18n: Keys (key context “New agent hub”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It leaves where the keyboard is, back to the place this label names
+            // i18n: Keys (key context “New chat”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It leaves where the keyboard is, back to the place this label names
             b("escape", &["Escape"], tr!("verb" => "Back"), true, Always, false),
         ],
         // i18n: Keys (key context “Dialogs”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It leaves where the keyboard is, back to the place this label names
@@ -681,8 +681,8 @@ pub const CONTEXTS: &[(&str, &str)] = &[
     ("dashboards", crate::en::tr!("Dashboards")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): self-hosted organization workspace
     ("organization", crate::en::tr!("Organization")),
-    // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): the hub that starts a new agent
-    ("launch", crate::en::tr!("New agent hub")),
+    // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): the New chat page
+    ("launch", crate::en::tr!("New chat")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): an agent's profile
     ("profile", crate::en::tr!("Agent profile")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): the agent profile's backend picker

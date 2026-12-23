@@ -96,8 +96,8 @@ export component ChatMenuPopup inherits GlassPopup {
       }
       if ChatMenu.submenu == "": ChatMenuItem {
           id: "chat-menu-skills";
-          // i18n: chat's ⋯ menu, item that opens the Loaded Skills & Tools inspector for this chat
-          text: @tr("Loaded skills & tools");
+          // i18n: chat's ⋯ menu, item that opens the Skills & tools inspector for this chat
+          text: @tr("Skills & tools");
           value: ChatMenu.skills-count > 0 ? "" + ChatMenu.skills-count : "";
           clicked => { ChatMenu.loaded-skills(); }
       }

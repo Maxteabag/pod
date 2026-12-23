@@ -84,11 +84,11 @@ pub const ENTRIES: &[Entry] = &[
     ),
     e(
         "new",
-        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens the hub to start a new agent.
+        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: starts a new chat.
         en::tr!("New chat"),
         "agent",
-        // i18n: Ctrl+K command palette, the line under the command “New session” saying what it does
-        en::tr!("Opens the hub to start a new agent."),
+        // i18n: Ctrl+K command palette, the line under the command “New chat” saying what it does
+        en::tr!("Starts a new chat."),
         &["new agent", "start", "chat", "provider", "contact", "hub", "create"],
     ),
     e(
