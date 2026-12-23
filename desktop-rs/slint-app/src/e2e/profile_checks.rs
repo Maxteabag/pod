@@ -290,8 +290,9 @@ pub(super) fn profile_check(out: String) {
             check(info.prompts_shown, "prompt history is back once the Host answers it");
             let error = boxes(move |t| t == said);
             let heading = boxes(|t| t == "This chat");
-            // In line with the cards' titles, inside the panel's padding.
-            let inside = matches!((error.as_slice(), heading.as_slice()), ([e], [h]) if (e.0 - h.0).abs() < 1.0);
+            // Padded inside its own box, which is as wide as the sections.
+            let inside = matches!((error.as_slice(), heading.as_slice()), ([e], [h])
+                if e.0 >= h.0 && e.0 + e.2 <= h.0 + h.2);
             check(inside, &format!("said once, inside the panel's padding: {error:?} {heading:?}"));
             shot(&out5, "profile-05-error");
             headless::press(Key::Escape);

@@ -56,7 +56,7 @@ fn assert_row(w: &AppWindow) {
             && work
                 .and_then(|e| e.accessible_description())
                 .is_some_and(|s| {
-                    s.contains("3 sub-agents running") && s.contains("1 background job running")
+                    s.contains("3 helpers running") && s.contains("1 background job running")
                 }),
         "one work count combines three helpers and one process",
     );

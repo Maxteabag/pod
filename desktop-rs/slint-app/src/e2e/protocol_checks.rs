@@ -74,7 +74,7 @@ pub(super) fn run() {
             "unconfigured SSO",
             Box::new(|_, window, _| {
                 let bridge = window.global::<OrgBridge>();
-                if !bridge.get_error_message().contains("HTTPS") {
+                if !bridge.get_error_message().contains("https://") {
                     return false;
                 }
                 check(
