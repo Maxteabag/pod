@@ -27,7 +27,7 @@ pub(crate) fn open_theme(app: &Rc<App>, window: &AppWindow, id: &str) {
     let mut spec = reading_theme::effective(id).into_owned();
     spec.insert("id".into(), CUSTOM_ID.into());
     if id != CUSTOM_ID {
-        let name = format!("{} · Custom", spec["label"].as_str().unwrap_or_default());
+        let name = format!("{} (Custom)", spec["label"].as_str().unwrap_or_default());
         spec.insert("label".into(), name.into());
     }
     let studio = window.global::<Studio>();
@@ -135,7 +135,7 @@ fn read_theme(path: &std::path::Path) -> Result<beauty_compiler::Verified, Strin
         .is_some_and(|s| s.eq_ignore_ascii_case("json"))
     {
         let object = serde_json::from_reader(std::io::BufReader::new(file))
-            .map_err(|e| format!("JSON · {e}"))?;
+            .map_err(|e| format!("JSON: {e}"))?;
         beauty_compiler::validate(object)
     } else {
         beauty_compiler::parse(&std::io::read_to_string(file).map_err(|e| e.to_string())?)
@@ -198,7 +198,7 @@ fn load(window: &AppWindow) {
                             studio.set_source(source.into());
                             show_result(window, Ok(verified));
                         }
-                        Err(e) => load_error(window, format!("{} · {e}", path.display())),
+                        Err(e) => load_error(window, format!("{}: {e}", path.display())),
                     }
                 });
             });

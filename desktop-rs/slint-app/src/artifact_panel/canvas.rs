@@ -268,7 +268,7 @@ fn sync_version_bridge(
         let stats = if add == 0 && del == 0 {
             String::new()
         } else {
-            format!("{} › Unsaved · +{add} −{del}", base.label)
+            format!("{} › Unsaved, +{add} −{del}", base.label)
         };
         (lines, stats)
     } else if idx > 0 {
@@ -276,9 +276,9 @@ fn sync_version_bridge(
         let cur = &history[idx];
         let (lines, add, del) = compute_unified_diff(&prev.text, &cur.text);
         let stats = if add == 0 && del == 0 {
-            format!("{} › {} · no changes", prev.label, cur.label)
+            format!("{} › {}, no changes", prev.label, cur.label)
         } else {
-            format!("{} › {} · +{add} −{del}", prev.label, cur.label)
+            format!("{} › {}, +{add} −{del}", prev.label, cur.label)
         };
         (lines, stats)
     } else {
@@ -477,7 +477,7 @@ fn request(app: &Rc<App>, window: &AppWindow, action: Request, prompt: String) {
                     } else {
                         engine.server_id()
                     };
-                    format!("{session} · {host}")
+                    format!("{session} ({host})")
                 }
             };
             let (title, verb) = match action {
@@ -486,7 +486,7 @@ fn request(app: &Rc<App>, window: &AppWindow, action: Request, prompt: String) {
                 // i18n: Canvas confirmation title and button to send a revision request.
                 Request::Revise => (clarp_core::tr!("Send revision request?"), clarp_core::tr!("Send")),
                 // i18n: Canvas confirmation title and button to request an audio overview.
-                Request::Audio => (clarp_core::tr!("Request Audio Overview?"), clarp_core::tr!("Send")),
+                Request::Audio => (clarp_core::tr!("Request audio overview?"), clarp_core::tr!("Send")),
             };
             crate::look::confirm_callback(
                 app, window, title, destination, verb, true, move |app, window| {
@@ -530,7 +530,7 @@ fn dispatch(app: &Rc<App>, window: &AppWindow, session: &str, action: Request, p
             app.engine.borrow_mut().send_to(session, prompt, true);
             if matches!(action, Request::Audio) {
                 // i18n: Canvas actions, confirmation that an audio summary was requested
-                clarp_core::tr!("Requested Audio Overview")
+                clarp_core::tr!("Requested audio overview")
             } else {
                 // i18n: Canvas actions, confirmation that the agent received a request to revise the content
                 clarp_core::tr!("Sent revision request")

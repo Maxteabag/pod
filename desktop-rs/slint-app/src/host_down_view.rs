@@ -53,7 +53,7 @@ fn now_ms() -> i64 {
 fn ago(at_ms: i64) -> String {
     let seconds = (now_ms() - at_ms) / 1000;
     if seconds < 45 {
-        // i18n: Host-down panel and chat-list row, {when} in "Last answered {when}" / "{host} isn't answering · {when}" for under a minute ago (adverb phrase, lower case: it sits mid-sentence)
+        // i18n: Host-down panel and chat-list row, {when} in "Last answered {when}" / "{host} isn't answering, {when}" for under a minute ago (adverb phrase, lower case: it sits mid-sentence)
         return clarp_core::tr!("host_down.when.now" => "just now");
     }
     format::relative(i18n::current(), -seconds)

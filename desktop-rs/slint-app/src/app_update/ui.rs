@@ -237,7 +237,7 @@ pub(crate) fn row(auto_download: bool) -> Option<SettingRow> {
             Status::Restarting => String::new(),
             _ if ready => {
                 // i18n: Settings > About, an update is verified and can be installed by restarting.
-                tr!("Update ready — Restart Pod")
+                tr!("Update ready, restart Pod")
             }
             Status::Available(sha) => {
                 // i18n: Settings > About, status for an available desktop build; {} is a short commit SHA.
@@ -249,12 +249,12 @@ pub(crate) fn row(auto_download: bool) -> Option<SettingRow> {
             }
             Status::Idle => String::new(),
         };
-        let current = format!("{} · {}", env!("CARGO_PKG_VERSION"), short_sha(BUILD_SHA));
+        let current = format!("{}, {}", env!("CARGO_PKG_VERSION"), short_sha(BUILD_SHA));
         Some(SettingRow {
             id: CHECK.into(),
             kind: CHECK.into(),
             // i18n: Settings > About, title of the desktop app's software update card.
-            label: tr!("Desktop Update").into(),
+            label: tr!("Desktop update").into(),
             scope: SettingScope::Client.wire().into(),
             scope_label: SettingScope::Client.badge_label().into(),
             software_update: SoftwareUpdateCardData {

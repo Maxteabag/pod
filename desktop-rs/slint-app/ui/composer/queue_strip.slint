@@ -3,7 +3,6 @@ import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
 import { Palette, Look, Motion } from "../theme.slint";
-import { WaitingTurn } from "models.slint";
 
 // The waiting line's action: a filled pill with an icon and its word
 // ("Steer now").
@@ -59,7 +58,6 @@ component ChipAction inherits Rectangle {
 // action runs the pill spins and takes no second press. The idle line and
 // older Hosts still offer their queue controls. Show queue hides the line.
 export component QueueStrip inherits Rectangle {
-    in property <[WaitingTurn]> items;
     in property <int> count;
     in property <bool> busy;
     in property <bool> paused;
@@ -122,7 +120,7 @@ export component QueueStrip inherits Rectangle {
                 accessible-id: "steer-chip:" + root.pane-id;
                 // i18n: chat, accessibility label of the waiting-messages capsule above the composer; {n} is how many of the user's messages wait behind the running turn
                 accessible-label: @tr("{n} message waiting" | "{n} messages waiting" % root.count);
-                accessible-description: root.chip-label + (root.reason != "" ? " · " + root.reason : "");
+                accessible-description: root.chip-label + (root.reason != "" ? ", " + root.reason : "");
                 // Keep the count and reason above the action when stacked.
                 // The group exposes both in full even on the narrowest split.
                 summary := HorizontalLayout {

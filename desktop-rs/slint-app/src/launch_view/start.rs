@@ -353,7 +353,7 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
             let label = if s.backend.is_empty() {
                 status
             } else {
-                format!("{} · {status}", backend_name(&s.backend))
+                format!("{}, {status}", backend_name(&s.backend))
             };
             globals.set_backend_preview(label.into());
             globals.set_model_preview(if s.model.is_empty() {

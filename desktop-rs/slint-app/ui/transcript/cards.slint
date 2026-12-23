@@ -1,3 +1,4 @@
+import { BackendIcons } from "../brand.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { Palette, Focus, ChatLook, Look, ChatText, Motion } from "../theme.slint";
@@ -88,12 +89,17 @@ export component DecisionReceipt inherits Rectangle {
     // A copy measured off screen: it reports nothing.
     in property <bool> measuring;
     property <bool> selected: ArtifactBridge.cursor == root.receipt.key;
+    // Green and red say approved and declined; every other outcome is text.
     property <color> tone: root.receipt.tone == "success" ? Palette.success
         : root.receipt.tone == "danger" ? Palette.danger
-        : root.receipt.tone == "answer" ? Palette.accent : Palette.muted;
-    background: touch.has-hover && root.receipt.linked ? Palette.bubble.mix(root.tone, 0.9) : Palette.bubble;
-    border-width: root.selected ? Grid.u1 : Grid.pixel;
-    border-color: root.selected ? Palette.accent : root.tone.with-alpha(0.35);
+        : root.receipt.tone == "answer" ? Palette.text : Palette.muted;
+    property <length> inset: Space.gutter * ChatText.scale;
+    // The outcome goes under the question where both do not fit on one line.
+    property <bool> stacked: question.preferred-width + outcome.preferred-width + ChatText.detail
+        + Space.small * ChatText.scale + Space.large + 2 * root.inset > root.width;
+    background: touch.has-hover && root.receipt.linked ? Palette.bubble.mix(Palette.text, 0.94) : Palette.bubble;
+    border-width: root.selected ? Grid.u1 : 0px;
+    border-color: Palette.accent;
     border-radius: Design.control;
     accessible-role: groupbox;
     accessible-id: root.measuring ? "" : "receipt";
@@ -109,93 +115,59 @@ export component DecisionReceipt inherits Rectangle {
         mouse-cursor: self.enabled ? pointer : default;
         clicked => { ArtifactBridge.open(root.receipt.key); }
     }
-    Rectangle {
-        x: 0;
-        width: Grid.optical3;
-        height: parent.height;
-        border-top-left-radius: Design.control;
-        border-bottom-left-radius: Design.control;
-        background: root.tone;
-    }
-    VerticalLayout {
-        padding-left: Space.gutter * ChatText.scale;
-        padding-right: Space.gutter * ChatText.scale;
+    height: Math.max(Grid.u24 * ChatText.scale, lines.preferred-height);
+    lines := GridLayout {
+        // Placed by hand: the line break depends on the receipt's width, so
+        // the receipt cannot take its width from these lines.
+        x: 0px;
+        y: (parent.height - self.height) / 2;
+        width: parent.width;
+        height: self.preferred-height;
+        padding-left: root.inset;
+        padding-right: root.inset;
         padding-top: Space.room * ChatText.scale;
         padding-bottom: Space.room * ChatText.scale;
-        spacing: Space.normal * ChatText.scale;
-        HorizontalLayout {
-            spacing: Space.small * ChatText.scale;
-            Text {
-                text: "?";
-                color: Palette.warning;
-                font-size: ChatText.note;
-                font-weight: 700;
-                vertical-alignment: center;
-            }
-            Text {
-                text: root.receipt.agent != "" ? root.receipt.kind + " · " + root.receipt.agent : root.receipt.kind;
-                color: Palette.faint;
-                font-size: ChatText.caption;
-                font-weight: 600;
-                letter-spacing: Grid.optical0_8 * ChatText.scale;
-                overflow: elide;
-                horizontal-stretch: 1;
-                vertical-alignment: center;
-            }
-            if root.selected && Focus.mode == "pane" && root.receipt.linked: KeyHint {
-                chat: true;
-                key: "O";
-                // i18n: chat, answered decision, keyboard hint beside the key O (an action): opens the decision card this answer belongs to
-                label: @tr("Show decision");
-                emphasised: true;
-                clicked => { ArtifactBridge.open(root.receipt.key); }
-            }
-        }
-        Text {
+        spacing-horizontal: Space.large;
+        spacing-vertical: Space.small * ChatText.scale;
+        question := Text {
+            row: 0;
+            col: 0;
             text: root.receipt.question;
             color: Palette.text;
             font-size: ChatText.lead;
-            font-weight: 600;
+            font-weight: 500;
             wrap: word-wrap;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
         }
         HorizontalLayout {
+            row: root.stacked ? 1 : 0;
+            col: root.stacked ? 0 : 1;
+            horizontal-stretch: 0;
             alignment: start;
-            Rectangle {
-                min-height: Grid.u11 * ChatText.scale;
-                border-radius: Design.card * ChatText.scale;
-                background: root.tone.with-alpha(0.16);
-                border-width: Grid.pixel;
-                border-color: root.tone.with-alpha(0.4);
+            spacing: Space.small * ChatText.scale;
+            Image {
+                y: (parent.height - self.height) / 2;
+                source: root.receipt.mark == "check" ? @image-url("../icons/check.svg")
+                    : root.receipt.mark == "close" ? @image-url("../icons/close.svg")
+                    : root.receipt.mark == "discard" ? @image-url("../icons/trash.svg")
+                    : root.receipt.mark == "clock" ? @image-url("../icons/clock.svg")
+                    : @image-url("../icons/circle-filled.svg");
+                width: ChatText.detail;
+                height: ChatText.detail;
+                colorize: root.tone;
+                accessible-role: none;
+            }
+            outcome := Text {
+                text: root.receipt.outcome;
+                color: root.tone;
+                font-size: ChatText.detail;
+                font-weight: 600;
+                wrap: word-wrap;
+                vertical-alignment: center;
                 accessible-role: text;
                 accessible-id: root.measuring ? "" : "receipt-outcome";
-                accessible-label: root.receipt.outcome;
-                HorizontalLayout {
-                    padding-left: Space.room * ChatText.scale;
-                    padding-right: Space.room * ChatText.scale;
-                    padding-top: Space.pin * ChatText.scale;
-                    padding-bottom: Space.pin * ChatText.scale;
-                    spacing: Space.small * ChatText.scale;
-                    Image {
-                        source: root.receipt.mark == "check" ? @image-url("../icons/check.svg")
-                            : root.receipt.mark == "close" ? @image-url("../icons/close.svg")
-                            : root.receipt.mark == "send" ? @image-url("../icons/send.svg")
-                            : root.receipt.mark == "discard" ? @image-url("../icons/rail-muted.svg")
-                            : root.receipt.mark == "clock" ? @image-url("../icons/clock.svg")
-                            : @image-url("../icons/circle-filled.svg");
-                        width: ChatText.detail;
-                        height: ChatText.detail;
-                        colorize: root.tone;
-                        accessible-role: none;
-                    }
-                    Text {
-                        text: root.receipt.outcome;
-                        color: root.tone;
-                        font-size: ChatText.detail;
-                        font-weight: 600;
-                        wrap: word-wrap;
-                        vertical-alignment: center;
-                    }
-                }
+                accessible-label: self.text;
             }
         }
     }
@@ -289,14 +261,14 @@ export component PlanPreflightControls inherits VerticalLayout {
             accessible-role: button;
             accessible-id: root.measuring ? "" : "plan-approve:" + root.plan-id;
             // i18n: pre-flight plan card primary button to approve and run
-            accessible-label: @tr("Approve & Run");
+            accessible-label: @tr("Approve and run");
             accessible-action-default => {
                 BlockBridge.plan-approve(root.pane-id, root.plan-id, root.draft);
                 root.editing = false;
             }
             approve-lbl := Text {
                 // i18n: Chat plan card, button approving the plan and starting execution
-                text: @tr("Approve & Run");
+                text: @tr("Approve and run");
                 color: Palette.window;
                 font-size: ChatText.note;
                 font-weight: 600;
@@ -323,14 +295,14 @@ export component PlanPreflightControls inherits VerticalLayout {
             accessible-role: button;
             accessible-id: root.measuring ? "" : "plan-revise:" + root.plan-id;
             // i18n: pre-flight plan card secondary button to request changes
-            accessible-label: @tr("Request Changes");
+            accessible-label: @tr("Request changes");
             accessible-action-default => {
                 BlockBridge.plan-request-changes(root.pane-id, root.plan-id, root.draft);
                 root.editing = false;
             }
             revise-lbl := Text {
                 // i18n: Chat plan card, button asking the agent to revise its plan
-                text: @tr("Request Changes");
+                text: @tr("Request changes");
                 color: Palette.muted;
                 font-size: ChatText.note;
                 font-weight: 500;
@@ -345,18 +317,6 @@ export component PlanPreflightControls inherits VerticalLayout {
                 }
             }
         }
-    }
-}
-
-// Use the running backend’s icon on the Working and Thought pills.
-export global BackendIcons {
-    public pure function icon(backend: string) -> image {
-        if (backend == "claude") { return @image-url("../icons/backend-claude.svg"); }
-        if (backend == "codex" || backend == "openai") { return @image-url("../icons/backend-codex.svg"); }
-        if (backend == "grok") { return @image-url("../icons/backend-grok.svg"); }
-        if (backend == "gemini" || backend == "agy" || backend == "agy-acp" || backend == "antigravity") { return @image-url("../icons/sparkle.svg"); }
-        if (backend == "opencode") { return @image-url("../icons/backend-opencode.svg"); }
-        return @image-url("../icons/agent.svg");
     }
 }
 
@@ -695,7 +655,7 @@ export component PromptLine inherits Rectangle {
         // i18n: chat, row for a prompt another agent sent into this chat, accessibility label; {} is the sending agent's name (stays as it is)
         ? @tr("{} prompted", root.prompt.sender)
         // i18n: chat, folded row for a prompt another agent sent into this chat, accessibility label; {0} is the sending agent's name (stays as it is), {1} the prompt's first line
-        : @tr("{0} prompted · {1}", root.prompt.sender, root.prompt.line);
+        : @tr("{0} prompted: {1}", root.prompt.sender, root.prompt.line);
     accessible-action-default => { ArtifactBridge.open(root.prompt.key); }
     Timer {
         interval: 150ms;
@@ -722,8 +682,8 @@ export component PromptLine inherits Rectangle {
             text: root.prompt.expanded || root.prompt.line == ""
                 // i18n: chat, row for a prompt another agent sent into this chat; {} is the sending agent's name (stays as it is) (verb, past: "Arnold prompted")
                 ? @tr("{} prompted", root.prompt.sender)
-                // i18n: chat, folded row for a prompt another agent sent into this chat, before the prompt's first line; {} is the sending agent's name (verb, past: "Arnold prompted · …")
-                : @tr("{} prompted ·", root.prompt.sender);
+                // i18n: chat, folded row for a prompt another agent sent into this chat, before the prompt's first line; {} is the sending agent's name (verb, past: "Arnold prompted: …")
+                : @tr("{} prompted:", root.prompt.sender);
             color: Palette.accent;
             font-size: ChatText.detail;
             font-weight: 600;

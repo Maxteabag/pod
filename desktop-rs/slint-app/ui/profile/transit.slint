@@ -2,70 +2,38 @@ import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Palette, Look } from "../theme.slint";
 import { ScrollView } from "std-widgets.slint";
-import { Modal } from "../dialogs.slint";
+import { BackendIcons } from "../brand.slint";
 import { Busy } from "../agent_controls.slint";
 import { IconButton, TextButton } from "../kit/buttons.slint";
 import { ProfileBridge } from "models.slint";
 
-// i18n-screen: agent profile
-// A yes/cancel question over the profile (its compact and release dialogs).
-export component Confirm inherits Modal {
-    in property <string> title;
-    in property <string> message;
-    in property <string> yes-tip;
-    in property <bool> danger;
-    callback accepted();
-    card-width: Grid.u210;
-    card-height: Grid.u82;
-    dismissed => { ProfileBridge.confirm = ""; }
-    VerticalLayout {
-        padding: Space.section;
-        spacing: Space.room;
-        Text { font-family: Palette.chrome-family; text: root.title; color: Palette.text; font-size: ChromeText.heading; font-weight: 600; }
-        Text { text: root.message; color: Palette.muted; font-size: ChromeText.hint; wrap: word-wrap; }
-        Rectangle { vertical-stretch: 1; }
-        HorizontalLayout {
-            spacing: Space.normal;
-            alignment: end;
-            // i18n: agent profile, confirmation dialog (compact or release), tooltip of the button that closes the question without doing it (verb)
-            TextButton { text: @tr("Cancel"); clicked => { ProfileBridge.confirm = ""; } }
-            TextButton { text: root.yes-tip; primary: !root.danger; danger: root.danger; clicked => { root.accepted(); } }
-        }
-    }
-    // Enter answers yes from the keyboard (profile_view::key).
-}
-
-
 // i18n-screen: backend picker
-// The Backend picker (clarp-ios#140's sheet): the backends, dimmed with
+// The provider step inside the profile: the providers, dimmed with
 // their reason when they cannot be chosen; then the chosen one's models,
 // the default marked and the current one ticked; then Move or Cancel.
 // Escape steps back one level; Up/Down move between the choices that can
 // be chosen and Enter picks one, or moves on the last step (the keymap's
 // "transit" context, so focus never moves).
-export component TransitPicker inherits Modal {
-    card-width: Grid.u230;
-    // A short model list should not leave a full blank page below it.
-    card-height: ProfileBridge.transit-step == "confirm" ? Math.max(Grid.u80, 10 * ChromeText.detail)
-        : Math.min(Grid.u210, Grid.u40 + Math.max(1, ProfileBridge.transit-choices.length)
-            * (3 * ChromeText.label + 2 * Space.room));
-    dismissed => { ProfileBridge.transit-back(); }
+export component TransitStep inherits Rectangle {
     VerticalLayout {
-        padding: Space.inset;
+        padding-left: Space.section;
+        padding-right: Space.section;
+        padding-top: Space.gutter;
+        padding-bottom: Space.inset;
         spacing: Space.room;
         HorizontalLayout {
             spacing: Space.small;
-            Text { vertical-alignment: center; text: ProfileBridge.transit-title; color: Palette.text; font-size: ChromeText.body; font-weight: 600; wrap: word-wrap; horizontal-stretch: 1; }
-            IconButton {
-                icon: @image-url("../icons/close.svg");
-                shortcut-action: "escape";
-                tip: ProfileBridge.transit-step == "backends"
-                    // i18n: backend picker, tooltip of the close icon on the first step (the list of backends): closes the picker without moving (verb)
-                    ? @tr("Cancel")
-                    // i18n: backend picker, tooltip of the close icon on a later step: goes back one step (verb)
-                    : @tr("Back");
-                clicked => { ProfileBridge.transit-back(); }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: @image-url("../icons/chevron-left.svg");
+                    shortcut-action: "escape";
+                    // i18n: provider step in the agent profile, tooltip of the arrow that goes back one step (verb)
+                    label: @tr("Back");
+                    clicked => { ProfileBridge.transit-back(); }
+                }
             }
+            Text { vertical-alignment: center; text: ProfileBridge.transit-title; color: Palette.text; font-size: ChromeText.label; font-weight: 600; wrap: word-wrap; horizontal-stretch: 1; }
         }
         if ProfileBridge.transit-step == "confirm": Text {
             text: ProfileBridge.transit-body;
@@ -73,7 +41,6 @@ export component TransitPicker inherits Modal {
             font-size: ChromeText.detail;
             wrap: word-wrap;
         }
-        if ProfileBridge.transit-step == "confirm": Rectangle { vertical-stretch: 1; }
         if ProfileBridge.transit-step == "confirm": HorizontalLayout {
             spacing: Space.normal;
             alignment: end;
@@ -106,7 +73,7 @@ export component TransitPicker inherits Modal {
                 padding-right: Space.normal;
                 spacing: Space.pin;
                 for choice[index] in ProfileBridge.transit-choices: Rectangle {
-                    border-radius: Look.inner-radius(Look.r-panel, root.card-width, Space.inset);
+                    border-radius: Look.r-control;
                     background: (touch.has-hover && choice.enabled) || index == ProfileBridge.transit-cursor ? Palette.hover : transparent;
                     accessible-role: button;
                     accessible-label: choice.detail != "" ? choice.label + ", " + choice.detail : choice.label;
@@ -115,6 +82,14 @@ export component TransitPicker inherits Modal {
                     HorizontalLayout {
                         padding: Space.room;
                         spacing: Space.normal;
+                        if ProfileBridge.transit-step == "backends": Image {
+                            y: (parent.height - self.height) / 2;
+                            source: BackendIcons.icon(choice.id);
+                            width: Grid.u8;
+                            height: Grid.u8;
+                            colorize: choice.enabled ? Palette.text : Palette.faint;
+                            accessible-role: none;
+                        }
                         VerticalLayout {
                             horizontal-stretch: 1;
                             spacing: Space.pin;
@@ -137,5 +112,6 @@ export component TransitPicker inherits Modal {
                 }
             }
         }
+        if ProfileBridge.transit-step == "confirm": Rectangle { vertical-stretch: 1; }
     }
 }

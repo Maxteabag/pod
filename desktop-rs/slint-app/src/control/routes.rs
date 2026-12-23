@@ -89,18 +89,14 @@ pub(crate) fn open(app: &Rc<App>, w: &AppWindow, route: &str) -> Result<(), Stri
         return Err("surface unavailable".into());
     }
     if let Some(category) = route.strip_prefix("settings/") {
-        settings_view::category_chosen(app, w, category)
+        settings_view::open_category(app, w, category);
     }
     if surface(route) == "artifacts" {
         let b = w.global::<ArtifactsLibraryBridge>();
-        b.invoke_set_filter(
-            if route == "decisions" {
-                "decisions"
-            } else {
-                "all"
-            }
-            .into(),
-        );
+        // A plain "artifacts" link keeps the kind chosen last.
+        if route == "decisions" {
+            b.invoke_set_filter("decisions".into());
+        }
         b.invoke_set_query("".into());
     }
     Ok(())

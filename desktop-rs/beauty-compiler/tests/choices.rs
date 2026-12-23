@@ -476,26 +476,10 @@ fn the_header_spans_the_column_with_one_bottom_divider() {
 
 #[test]
 fn painted_edges_are_separate_from_the_outer_container() {
-    let sidebar = include_str!("../../slint-app/ui/sidebar.slint");
     let list = include_str!("../../slint-app/ui/skills_inspector.slint");
-    for (source, start, old, reason) in [
-        (
-            sidebar,
-            "primary: false;",
-            "primary: true;",
-            "notification preference",
-        ),
-        (
-            list,
-            "padding-right: Space.large;",
-            "padding-right: Space.room;",
-            "scrollbar gutter",
-        ),
-    ] {
-        inspect(source).unwrap();
-        let broken = source.replace(start, old);
-        assert!(inspect(&broken).unwrap_err().contains(reason), "{reason}");
-    }
+    inspect(list).unwrap();
+    let broken = list.replace("padding-right: Space.large;", "padding-right: Space.room;");
+    assert!(inspect(&broken).unwrap_err().contains("scrollbar gutter"));
 }
 
 #[test]
@@ -519,33 +503,11 @@ fn a_minimum_split_cannot_pay_for_gutters_with_action_width() {
 }
 
 #[test]
-fn cost_badges_and_modules_have_room_inside_the_scroll_view() {
+fn modules_have_room_inside_the_scroll_view() {
     let panel = include_str!("../../slint-app/ui/modules_panel.slint");
     inspect(panel).unwrap();
-    for (from, to, rule) in [
-        (
-            "padding-right: Space.large;",
-            "padding-right: Space.tight;",
-            "scrollbar gutter",
-        ),
-        (
-            "padding-right: Space.medium;",
-            "padding-right: Space.pin;",
-            "module badge corner",
-        ),
-        (
-            "Look.inner-radius(root.border-radius, root.height, Space.medium)",
-            "Look.r-chip",
-            "module badge corner",
-        ),
-    ] {
-        assert!(
-            inspect(&panel.replace(from, to))
-                .unwrap_err()
-                .contains(rule),
-            "{from}"
-        );
-    }
+    let broken = panel.replace("padding-right: Space.large;", "padding-right: Space.tight;");
+    assert!(inspect(&broken).unwrap_err().contains("scrollbar gutter"));
 }
 
 #[test]
@@ -748,39 +710,16 @@ fn inactive_janitor_fields_must_leave_the_layout() {
 }
 
 #[test]
-fn policy_and_cost_yield_before_module_names_break() {
+fn module_forms_keep_their_field_labels_apart() {
     let panel = include_str!("../../slint-app/ui/modules_panel.slint");
     inspect(panel).unwrap();
-    for from in ["title", "status", "policy-size", "cost-size"] {
-        let bad = panel.replace(&format!("{from}.preferred-width"), "Grid.pixel");
-        assert!(
-            inspect(&bad)
-                .unwrap_err()
-                .contains("measure the module title"),
-            "{from}"
-        );
-    }
-    for (from, to, rule) in [
-        (
-            "root.inline-width > root.width",
-            "false",
-            "measure the module title",
-        ),
-        (
-            "if !root.stacked: Badge",
-            "if true: Badge",
-            "move the module badges",
-        ),
-        ("spacing: Space.tight;", "spacing: 0px;", "field label"),
-    ] {
-        assert!(panel.contains(from), "missing fixture: {from}");
-        assert!(
-            inspect(&panel.replace(from, to))
-                .unwrap_err()
-                .contains(rule),
-            "{from}"
-        );
-    }
+    let from = "spacing: Space.tight;";
+    assert!(panel.contains(from));
+    assert!(
+        inspect(&panel.replace(from, "spacing: 0px;"))
+            .unwrap_err()
+            .contains("field label")
+    );
 }
 
 #[test]

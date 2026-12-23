@@ -82,7 +82,7 @@ fn open_chat(app: &App, window: &AppWindow, session: &str, id: Option<&str>) {
     let selected = id.and_then(|id| spans.iter().find(|(m, ..)| m == id)).map_or((body.len(), body.len()), |(_, from, to)| (*from, *to));
     let name = app.engine.borrow().chat_name(session);
     // i18n: select-text page title; {} is the chat's name
-    open(app, window, clarp_core::tr!("Select text · {}", name), body, selected);
+    open(app, window, clarp_core::tr!("Select text: {}", name), body, selected);
 }
 
 /// The chat with one message selected after using its selection action: the selection starts there and reaches any other message.

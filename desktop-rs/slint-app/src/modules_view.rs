@@ -2,7 +2,7 @@
 
 use crate::control::bindings::*;
 use clarp_core::tr;
-use clarp_engine::modules::{ExecutionMode, Hook, Janitor, ModuleManifest};
+use clarp_engine::modules::{ExecutionMode, Janitor, ModuleManifest};
 use clarp_presenter::modules as present;
 use slint::{ComponentHandle, ModelRc, VecModel};
 
@@ -23,87 +23,23 @@ pub fn visible(window: &AppWindow) -> bool {
 }
 
 fn summary(module: &ModuleManifest, org: Option<&str>) -> ModuleSummary {
-    let janitors = module.janitors.len();
-    let count = tr!("{} janitor" | "{} janitors" % janitors, janitors);
     ModuleSummary {
         id: module.id.as_str().into(),
         title: present::name(module).into(),
         status: present::status(module).into(),
         policy: present::policy_badge(module, org).into(),
-        cost: format!("{} · {count}", present::prompt_cost(module)).into(),
     }
 }
 
-// Keep the final count and its unit together. Slashes allow a line
-// break even between words without spaces, as in "agent/day".
-// Translations without a group separator retain their own break points.
-fn group_last_metric(value: &str) -> slint::SharedString {
-    let Some((earlier, recent)) = value.rsplit_once(" · ") else {
-        return value.into();
-    };
-    let group = recent.replace(' ', "\u{a0}").replace('/', "/\u{2060}");
-    format!("{earlier} ·\u{a0}{group}").into()
-}
-
 fn janitor_row(janitor: &Janitor) -> ModuleJanitor {
-    let hook = &janitor.hook;
-    let scope = match hook.scope.as_str() {
-        "chat" => tr!("per chat"),
-        "chat_and_helpers" => tr!("chat and helpers"),
-        other => other.replace('_', " "),
-    };
-    let timing = match hook.kind {
-        Hook::IdleCheck => tr!(
-            "Every {} s after {} s idle",
-            hook.interval_seconds,
-            janitor.current_config.idle_threshold_seconds
-        ),
-        Hook::Interval => tr!("Every {} s", hook.interval_seconds),
-        Hook::Manual => String::new(),
-        _ => tr!("{} s debounce", hook.debounce_seconds),
-    };
-    let trigger = if timing.is_empty() {
-        format!("{} · {scope}", hook.description)
-    } else {
-        format!("{} · {scope} · {timing}", hook.description)
-    };
-    let budget = &janitor.token_budget;
-    let observed = match budget.observed_avg_tokens {
-        // i18n: Module details, measured token use and skipped runs
-        Some(average) => tr!(
-            "Observed · {} avg tokens · {} runs · {} zero-token skips · {} tokens in 24 h",
-            format!("{average:.1}"),
-            budget.observed_runs,
-            budget.observed_skipped_zero_token,
-            budget.observed_tokens_24h
-        ),
-        // i18n: Module details, the Host has not reported an average
-        None => tr!(
-            "Observed · {} runs · {} zero-token skips · {} tokens in 24 h",
-            budget.observed_runs,
-            budget.observed_skipped_zero_token,
-            budget.observed_tokens_24h
-        ),
-    };
-    let estimate = tr!(
-        "Estimated · {} tokens/call · {} tokens/active agent/day",
-        budget.estimated_tokens_per_call,
-        budget.estimated_tokens_per_active_agent_day
-    );
     ModuleJanitor {
         id: janitor.id.as_str().into(),
         title: janitor.name.as_str().into(),
         description: janitor.description.as_str().into(),
-        hook: if timing.is_empty() {
-            trigger.as_str().into()
-        } else {
-            group_last_metric(&trigger)
-        },
-        hook_label: trigger.into(),
+        hook: present::runs_when(janitor).into(),
         routing: present::routing(janitor).into(),
-        estimate: group_last_metric(&estimate),
-        estimate_label: estimate.into(),
-        observed: group_last_metric(&observed),
+        region: present::region(janitor).into(),
+        usage: present::usage(janitor).into(),
         customized: janitor.customized,
         active: janitor.current_config.enabled,
         runs: model(
@@ -120,7 +56,7 @@ fn detail(module: &ModuleManifest, org: Option<&str>) -> ModuleDetail {
     let installation_locked = present::installation_locked(module);
     let policy_note = module.org_policy.reason.as_deref().unwrap_or_default();
     let lock_note = if installation_locked && !policy_note.is_empty() {
-        format!("{} · {policy_note}", summary.policy)
+        format!("{}. {policy_note}", summary.policy)
     } else if installation_locked {
         summary.policy.to_string()
     } else {
@@ -134,14 +70,13 @@ fn detail(module: &ModuleManifest, org: Option<&str>) -> ModuleDetail {
         tr!("Install")
     };
     let instructions = &module.instructions;
-    let loaded = present::tokens(instructions.tokens_per_turn_when_loaded);
-    let count = if instructions.files.is_empty() {
-        tr!("{} tokens/turn", instructions.tokens_per_turn)
+    let count = if instructions.tokens_per_turn == 0 {
+        String::new()
     } else {
+        // i18n: Module details, tokens a module's instructions add to each turn; {} is the number
         tr!(
-            "{} tokens/turn · {} when loaded",
-            instructions.tokens_per_turn,
-            loaded
+            "Adds about {} tokens to each turn",
+            present::whole(instructions.tokens_per_turn)
         )
     };
     let description = module
@@ -166,7 +101,7 @@ fn detail(module: &ModuleManifest, org: Option<&str>) -> ModuleDetail {
         installation_locked,
         janitors_locked: present::janitors_locked(module),
         surfaces: model(module.ui_surfaces.iter().map(|surface| ModuleLine {
-            title: format!("{} / {}", surface.title, surface.location.replace('_', " ")).into(),
+            title: surface.title.as_str().into(),
             detail: surface.description.as_str().into(),
         })),
         janitors: model(module.janitors.iter().map(janitor_row)),
@@ -174,11 +109,9 @@ fn detail(module: &ModuleManifest, org: Option<&str>) -> ModuleDetail {
         instructions: model(instructions.files.iter().map(|file| {
             ModuleLine {
                 title: file.path.as_str().into(),
-                detail: tr!(
-                    "{} tokens when loaded · {}",
-                    present::tokens(file.tokens),
-                    instructions.tokenizer
-                )
+                // i18n: Module details, size of an instruction file; {} is the number of tokens
+                detail: tr!("{} tokens",
+                    present::tokens(file.tokens))
                 .into(),
             }
         })),
@@ -298,19 +231,21 @@ fn editor(module: &ModuleManifest, janitor: &Janitor) -> ModuleJanitorEdit {
             prompt: config.prompt.as_str().into(),
             active: config.enabled,
         },
-        hooks: model(hooks.into_iter().map(|hook| present::hook_label(hook).into())),
-        tiers: model(tiers.into_iter().map(|tier| present::tier_label(tier).into())),
+        hooks: model(hooks.into_iter().map(|hook| present::hook_label(hook).into()),),
+        tiers: model(tiers.into_iter().map(|tier| present::tier_label(tier).into()),),
         managed,
         uses_model,
         show_model_interval: uses_model && janitor.editable_fields.is_some()
             && janitor.edits("interval_seconds"),
         show_prompt: janitor.edits("prompt"),
         automatic_routing: if let Some(backend) = janitor.backend.as_deref() {
-            tr!("Uses the configured {} backend.", backend)
+            tr!("Uses the configured {} provider.", backend)
         } else if managed {
-            tr!("Routing is clamped to the chat and organization ceilings · Local < EU < Global")
+            // i18n: Module settings, the organization decides the model of this janitor
+            tr!("Your organization chooses the model and the data region.")
         } else {
-            tr!("The Host uses its configured local provider, API provider, or personal subscription.")
+            // i18n: Module settings, what an empty model field means
+            tr!("Leave the model empty to use the Host default.")
         }.into(),
         lock_hook: lock("hook"),
         fixed_hook: !janitor.edits("hook"),
@@ -437,35 +372,4 @@ fn save(app: &App, window: &AppWindow, id: &str, draft: &ModuleJanitorDraft) {
     }
     drop(engine);
     show(app, window);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::group_last_metric;
-
-    #[test]
-    fn groups_only_the_last_metric_including_breaks_after_slashes() {
-        assert_eq!(
-            group_last_metric("Estimated · 2 tokens/call · 20 tokens/active agent/day").as_str(),
-            "Estimated · 2 tokens/call ·\u{a0}20\u{a0}tokens/\u{2060}active\u{a0}agent/\u{2060}day"
-        );
-        assert_eq!(
-            group_last_metric("Observed · 3 runs · 19 tokens in 24 h").as_str(),
-            "Observed · 3 runs ·\u{a0}19\u{a0}tokens\u{a0}in\u{a0}24\u{a0}h"
-        );
-    }
-
-    #[test]
-    fn keeps_the_delay_with_its_unit_and_leaves_the_hook_description_wrappable() {
-        assert_eq!(
-            group_last_metric("New message · per chat · 4 s debounce").as_str(),
-            "New message · per chat ·\u{a0}4\u{a0}s\u{a0}debounce"
-        );
-    }
-
-    #[test]
-    fn leaves_translations_without_group_separators_unchanged() {
-        let text = "20 jetons par agent/jour";
-        assert_eq!(group_last_metric(text).as_str(), text);
-    }
 }

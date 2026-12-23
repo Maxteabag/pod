@@ -121,11 +121,11 @@ export component CenterStage inherits Pane {
         padding: Grid.u9;
         spacing: Grid.u5;
         Label {
-            text: root.here ? StageBridge.elapsed : root.oracle ? @tr("HANDS FREE") : @tr("VOICE");
+            // i18n: Call page, choice: talk without holding a key (adjective)
+            text: root.here ? StageBridge.elapsed : root.oracle ? @tr("Hands free") : @tr("Voice");
             horizontal-alignment: center;
             color: Palette.muted;
             font-size: ChromeText.small;
-            letter-spacing: Grid.u1;
         }
         Orb { oracle: root.oracle; level: root.here ? StageBridge.level : 0; vertical-stretch: 1; }
         Label {

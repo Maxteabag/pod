@@ -407,7 +407,7 @@ export component QueueDialog inherits Modal {
                 Text {
                     text: AgentDialogs.queue-paused
                         // i18n: Queued messages dialog, subtitle under the title when the queue is paused; {} is the chat's name
-                        ? @tr("{} · paused", AgentDialogs.queue-title)
+                        ? @tr("{}, paused", AgentDialogs.queue-title)
                         : AgentDialogs.queue-title;
                     color: AgentDialogs.queue-paused ? Palette.warning : Palette.muted;
                     font-size: ChromeText.micro;
@@ -421,7 +421,7 @@ export component QueueDialog inherits Modal {
                 clicked => { AgentDialogs.queue-refresh(); }
             }
             IconButton {
-                icon: @image-url("icons/rail-close.svg");
+                icon: @image-url("icons/close.svg");
                 // i18n: Queued messages dialog, icon button that closes the dialog (verb)
                 label: @tr("Close");
                 shortcut-action: "escape";

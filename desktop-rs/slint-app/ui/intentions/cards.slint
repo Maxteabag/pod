@@ -1,5 +1,5 @@
 import { LiquidPrism } from "../liquid_backdrop.slint";
-import { Glass, GlassSegment } from "../glass.slint";
+import { Glass } from "../glass.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { Palette, Look, ChromeText } from "../theme.slint";
@@ -32,49 +32,6 @@ export component TonePill inherits Rectangle {
         font-weight: 600;
         horizontal-alignment: center;
         vertical-alignment: center;
-    }
-}
-
-export component FilterChip inherits GlassSegment {
-    highlighted: root.selected;
-    in property <string> label;
-    in property <int> count;
-    in property <bool> selected;
-    callback clicked();
-    height: Grid.u15;
-    width: chip-row.preferred-width;
-    border-radius: Look.r-control;
-    background: Glass.shared-pill && root.selected ? transparent : root.selected ? Palette.accent
-        : touch.has-hover ? Palette.hover
-        : Glass.control;
-    border-width: Grid.pixel;
-    border-color: Glass.shared-pill && root.selected ? transparent : root.selected ? Palette.accent : Palette.border;
-    accessible-role: button;
-    accessible-label: root.label + " (" + root.count + ")";
-    accessible-action-default => { root.clicked(); }
-    chip-row := HorizontalLayout {
-        padding-left: Space.medium;
-        padding-right: Space.medium;
-        spacing: Space.small;
-        alignment: center;
-        Text {
-            text: root.label;
-            color: root.selected && !Glass.shared-pill ? Palette.accent-text : Palette.text;
-            font-size: ChromeText.detail;
-            font-weight: 600;
-            vertical-alignment: center;
-        }
-        Text {
-            text: root.count;
-            color: Glass.shared-pill && root.selected ? Palette.text : root.selected ? Palette.accent-text.with-alpha(0.8) : Palette.muted;
-            font-size: ChromeText.note;
-            font-weight: 600;
-            vertical-alignment: center;
-        }
-    }
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
     }
 }
 
@@ -147,10 +104,13 @@ export component IntentionCard inherits Rectangle {
         HorizontalLayout {
             spacing: Space.normal;
             cross-axis-alignment: center;
-            TonePill { label: root.item.question ? @tr("Q&A") : @tr("Task"); tone: "accent"; }
-            TonePill { label: root.item.question && root.item.status == "done" ? @tr("Answered") : root.item.status-label; tone: root.item.tone; }
-            // i18n: Intention cards, badge for a suggested item that is not being tracked yet
-            if !root.item.tracked: TonePill { label: @tr("Projected"); tone: "warning"; }
+            TonePill {
+                // i18n: Intention cards, status of a suggested item that is not being tracked yet
+                label: !root.item.tracked ? @tr("Suggested")
+                    // i18n: Intention cards, status of a question the agent has answered
+                    : root.item.question && root.item.status == "done" ? @tr("Answered") : root.item.status-label;
+                tone: root.item.tracked ? root.item.tone : "muted";
+            }
             if root.item.live-working: Rectangle {
                 width: Grid.u4;
                 height: Grid.u4;
@@ -198,20 +158,23 @@ export component IntentionCard inherits Rectangle {
         if root.item.unrouted || root.item.active-workers > 0 || root.item.active-jobs > 0: HorizontalLayout {
             spacing: Space.normal;
             alignment: start;
-            if root.item.unrouted: TonePill {
-                // i18n: Quick-Chat did not find an agent
-                label: @tr("Unrouted Quick-Chat");
-                tone: "warning";
+            if root.item.unrouted: Text {
+                // i18n: Intention cards, a quick chat message no agent was chosen for
+                text: @tr("Unrouted quick chat");
+                color: Palette.warning;
+                font-size: ChromeText.note;
             }
-            if root.item.active-workers > 0: TonePill {
+            if root.item.active-workers > 0: Text {
                 // i18n: Helpers currently working for this agent
-                label: @tr("{n} helper" | "{n} helpers" % root.item.active-workers);
-                tone: "accent";
+                text: @tr("{n} helper" | "{n} helpers" % root.item.active-workers);
+                color: Palette.chrome-text;
+                font-size: ChromeText.note;
             }
-            if root.item.active-jobs > 0: TonePill {
+            if root.item.active-jobs > 0: Text {
                 // i18n: Background jobs for the agent and helpers
-                label: @tr("{n} job" | "{n} jobs" % root.item.active-jobs);
-                tone: "accent";
+                text: @tr("{n} job" | "{n} jobs" % root.item.active-jobs);
+                color: Palette.chrome-text;
+                font-size: ChromeText.note;
             }
         }
         if root.item.live-summary != "" || root.item.checkpoint != "": Text {
@@ -268,7 +231,6 @@ export component IntentionCard inherits Rectangle {
             Rectangle { horizontal-stretch: 1; }
             if !root.item.tracked: TextButton {
                 height: Grid.u13;
-                primary: true;
                 // i18n: Intention cards, button adding a suggested item to the tracked list
                 text: @tr("Track");
                 clicked => { root.promote(root.item.id, root.item.linked-plan-id); }
@@ -299,7 +261,6 @@ export component IntentionCard inherits Rectangle {
             cross-axis-alignment: center;
             spacing: Space.normal;
             TextButton {
-                primary: true;
                 // i18n: Send a follow-up to the selected agent
                 text: root.item.question ? @tr("Re-ask") : @tr("Resume");
                 enabled: !IntentionsBridge.mutating && (root.item.owner-session != "" || root.target-valid);

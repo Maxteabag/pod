@@ -55,7 +55,7 @@ pub fn open_switcher(app: &App, window: &AppWindow) {
     window.set_switcher_empty(tr!("No matching command, setting or Host").into());
     window.set_switcher_hint(
         // i18n: Ctrl+K command palette, the key hint line at the bottom; key names stay, the words say what each key does
-        tr!("Up/Down move · Enter runs a command, switches a setting or lists its choices · Esc close").into(),
+        tr!("Up/Down move, Enter runs a command, switches a setting or lists its choices, Esc close").into(),
     );
     window.set_switcher_open(true);
     window.invoke_show_switcher();
@@ -85,10 +85,10 @@ pub fn open_picker(app: &App, window: &AppWindow, id: &str) {
     window.set_switcher_empty(tr!("No matching choice").into());
     window.set_switcher_hint(if has_preset_picker(id) && window.get_surface() == "settings" {
         // i18n: Settings theme picker, the keys below the list
-        tr!("Up/Down move · Enter chooses · Esc close").into()
+        tr!("Up/Down move, Enter chooses, Esc close").into()
     } else {
         // i18n: Ctrl+K, the key hint line while a setting's options are listed
-        tr!("Up/Down move · Enter chooses · Esc back to everything").into()
+        tr!("Up/Down move, Enter chooses, Esc back to everything").into()
     });
     window.set_switcher_open(true);
     window.invoke_show_switcher();
@@ -118,7 +118,7 @@ pub(super) fn close_picker(app: &App, window: &AppWindow) {
     app.switcher.borrow_mut().query.clear();
     window.set_switcher_hint(
         // i18n: Ctrl+K command palette, the key hint line at the bottom; key names stay, the words say what each key does
-        tr!("Up/Down move · Enter runs a command, switches a setting or lists its choices · Esc close").into(),
+        tr!("Up/Down move, Enter runs a command, switches a setting or lists its choices, Esc close").into(),
     );
     window.invoke_show_switcher();
     refresh_switcher(app, window);

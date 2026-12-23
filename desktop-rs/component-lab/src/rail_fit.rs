@@ -253,7 +253,6 @@ fn wide_counts_keep_the_icon_centered_and_digits_legible() {
     // Use the same glyph on a passive feed to exercise displayed totals.
     let counts = [0, 12, 99, 100, 314, 100_000];
     let library_total = 100_000;
-    window.set_rail_artifacts(library_total);
     let icons = counts.map(|badge| RailItem {
         icon_key: "artifacts".into(),
         accessible_id: format!("rail-count-{badge}").into(),
@@ -308,9 +307,9 @@ fn wide_counts_keep_the_icon_centered_and_digits_legible() {
     for (n, expected) in [
         (0, "Artifacts"),
         (99, "Items"),
-        (100, "Items · 100"),
-        (314, "Items · 314"),
-        (100_000, "Items · 100000"),
+        (100, "Items, 100"),
+        (314, "Items, 314"),
+        (100_000, "Items, 100000"),
     ] {
         let rect = boxes[&format!("count-{n}")];
         sw.dispatch_event(WindowEvent::PointerMoved {

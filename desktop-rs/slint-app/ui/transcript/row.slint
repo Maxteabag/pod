@@ -8,7 +8,8 @@ import { TooltipArea } from "../tooltip.slint";
 import { MessageRow } from "models.slint";
 import { Block, BlockBridge } from "blocks.slint";
 import { MessageByline, MessageTime } from "byline.slint";
-import { BackendIcons, WorkGuide, ToolCard, DecisionReceipt, PlanPreflightControls, LiveItem, PromptLine, TurnErrorCard } from "cards.slint";
+import { BackendIcons } from "../brand.slint";
+import { WorkGuide, ToolCard, DecisionReceipt, PlanPreflightControls, LiveItem, PromptLine, TurnErrorCard } from "cards.slint";
 
 // i18n-screen: chat
 
@@ -785,7 +786,7 @@ export component TranscriptRow inherits TranscriptLane {
             if root.message.activity-label != "": activity := Chip {
                 property <bool> compact: root.content-width < Grid.u60 * ChatText.scale;
                 // i18n: Chat transcript, expandable heading for reasoning, the value describes the activity
-                property <string> title: @tr("Thought · {}", root.message.activity-label);
+                property <string> title: @tr("Thought: {}", root.message.activity-label);
                 accessible-role: button;
                 accessible-id: root.measuring ? "" : "activity-summary:" + root.message.id;
                 accessible-label: self.title;
@@ -869,13 +870,13 @@ export component TranscriptRow inherits TranscriptLane {
                         // i18n: chat, status under the user's own message: it was not sent because the user stopped it
                         ? @tr("Not sent (stopped)")
                         // i18n: Chat, the organization stored the message before Host delivery
-                        : root.message.edge-status == "buffered_at_edge" ? @tr("Queued at edge")
+                        : root.message.edge-status == "buffered_at_edge" ? @tr("Sending…")
                         // i18n: Chat, status while the managed workspace starts
-                        : root.message.edge-status == "waking" ? @tr("Waking workspace…")
+                        : root.message.edge-status == "waking" ? @tr("Starting the agent…")
                         // i18n: Chat, status after forwarding and before the workspace replies
-                        : root.message.edge-status == "dispatched" ? @tr("Waiting for workspace confirmation…")
+                        : root.message.edge-status == "dispatched" ? @tr("Sending…")
                         // i18n: Chat, status after the workspace puts a turn in its own queue
-                        : root.message.edge-status == "host_queued" ? @tr("Queued on workspace")
+                        : root.message.edge-status == "host_queued" ? @tr("Waiting for its turn")
                         // i18n: Chat, status after the agent’s workspace accepts a turn
                         : root.message.edge-status == "edge_delivered" ? @tr("Delivered to agent")
                         // i18n: Chat, status while sending directly to the Host

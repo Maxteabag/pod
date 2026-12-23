@@ -14,7 +14,10 @@ use clarp_presenter::artifacts_library::{self as presenter, ArtifactFilter};
 use serde_json::Value;
 use slint::{ComponentHandle, Model};
 
-use crate::{App, AppWindow, ArtifactLibraryChoice, ArtifactLibraryItem, ArtifactsLibraryBridge, model_sync, pump_now};
+use crate::{
+    App, AppWindow, ArtifactLibraryChoice, ArtifactLibraryItem, ArtifactsLibraryBridge, model_sync,
+    pump_now,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ArtifactList {
@@ -44,7 +47,9 @@ impl DeleteTarget {
         let row = match list {
             ArtifactList::Updates => engine.library_artifact(id, session)?,
             ArtifactList::Publications => {
-                engine.publications(session).iter()
+                engine
+                    .publications(session)
+                    .iter()
                     .find(|item| item.artifact_id == id && item.kind != Kind::Decision)?;
                 engine.publication_row(session, id)?
             }
@@ -66,16 +71,27 @@ impl DeleteTarget {
         })
     }
 
-    pub(crate) fn armed_row<'a>(armed: &'a mut Option<Self>, engine: &Engine) -> Option<(&'a str, &'a str)> {
+    pub(crate) fn armed_row<'a>(
+        armed: &'a mut Option<Self>,
+        engine: &Engine,
+    ) -> Option<(&'a str, &'a str)> {
         if armed.as_ref().is_some_and(|target| {
             Self::read(engine, target.list, &target.id, &target.session).as_ref() != Some(target)
         }) {
             *armed = None;
         }
-        armed.as_ref().map(|target| (target.id.as_str(), target.session.as_str()))
+        armed
+            .as_ref()
+            .map(|target| (target.id.as_str(), target.session.as_str()))
     }
 
-    pub(crate) fn press(armed: &mut Option<Self>, engine: &mut Engine, list: ArtifactList, id: &str, session: &str) {
+    pub(crate) fn press(
+        armed: &mut Option<Self>,
+        engine: &mut Engine,
+        list: ArtifactList,
+        id: &str,
+        session: &str,
+    ) {
         let target = Self::read(engine, list, id, session);
         if let Some(previous) = armed.take()
             && target.as_ref() == Some(&previous)
@@ -95,6 +111,9 @@ struct MoveTarget {
     detail: bool,
 }
 
+/// The kind last chosen, kept across visits and restarts.
+const FILTER_SETTING: &str = "artifacts/filter";
+
 thread_local! {
     static CREATE_SENT: Cell<bool> = const { Cell::new(false) };
     static MOVE_TARGET: RefCell<Option<MoveTarget>> = const { RefCell::new(None) };
@@ -109,15 +128,21 @@ pub fn wire(window: &AppWindow) {
     let bridge = window.global::<ArtifactsLibraryBridge>();
     bridge.bind_select_library(|key| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
-            app.engine.borrow_mut().select_artifact_library(key.as_str().split_once('/'));
-            window.global::<ArtifactsLibraryBridge>().set_selected_library(key);
+            app.engine
+                .borrow_mut()
+                .select_artifact_library(key.as_str().split_once('/'));
+            window
+                .global::<ArtifactsLibraryBridge>()
+                .set_selected_library(key);
             ARMED_DELETE.with_borrow_mut(|armed| *armed = None);
             show(&app, &window);
             pump_now(&app);
         }
     });
     bridge.bind_create_library(|name| {
-        let (Some(app), Some(window)) = (crate::app(), crate::window()) else { return; };
+        let (Some(app), Some(window)) = (crate::app(), crate::window()) else {
+            return;
+        };
         if !app.engine.borrow_mut().create_artifact_library(&name) {
             return;
         }
@@ -133,9 +158,14 @@ pub fn wire(window: &AppWindow) {
     bridge.bind_move_to_library(|library| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             let sent = MOVE_TARGET.with_borrow_mut(|target| {
-                let Some(target) = target else { return false; };
+                let Some(target) = target else {
+                    return false;
+                };
                 target.sent = app.engine.borrow_mut().move_artifact_to_library(
-                    &target.session, &target.id, &library, &target.scope,
+                    &target.session,
+                    &target.id,
+                    &library,
+                    &target.scope,
                 );
                 target.sent
             });
@@ -156,7 +186,14 @@ pub fn wire(window: &AppWindow) {
         }
     });
     bridge.bind_set_filter(|raw| {
-        FILTER.with(|f| f.set(ArtifactFilter::parse(&raw)));
+        let filter = ArtifactFilter::parse(&raw);
+        FILTER.with(|f| f.set(filter));
+        if let Some(app) = crate::app() {
+            app.engine
+                .borrow_mut()
+                .settings_mut()
+                .set(FILTER_SETTING, filter.as_str());
+        }
         ARMED_DELETE.with_borrow_mut(|armed| *armed = None);
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             show(&app, &window);
@@ -192,13 +229,23 @@ pub fn wire(window: &AppWindow) {
     });
 }
 
-pub(crate) fn choose_move(app: &Rc<App>, window: &AppWindow, id: &str, session: &str, detail: bool) {
+pub(crate) fn choose_move(
+    app: &Rc<App>,
+    window: &AppWindow,
+    id: &str,
+    session: &str,
+    detail: bool,
+) {
     let scope = {
         let engine = app.engine.borrow();
-        if !engine.can_move_artifact_to_library(session) || engine.library_action_row(session, id).is_none() {
+        if !engine.can_move_artifact_to_library(session)
+            || engine.library_action_row(session, id).is_none()
+        {
             return;
         }
-        let Some(scope) = engine.artifact_host_scope(session) else { return; };
+        let Some(scope) = engine.artifact_host_scope(session) else {
+            return;
+        };
         scope
     };
     let bridge = window.global::<ArtifactsLibraryBridge>();
@@ -206,9 +253,15 @@ pub(crate) fn choose_move(app: &Rc<App>, window: &AppWindow, id: &str, session: 
         return;
     }
     close_editor(&bridge);
-    MOVE_TARGET.with_borrow_mut(|target| *target = Some(MoveTarget {
-        id: id.to_owned(), session: session.to_owned(), scope, sent: false, detail,
-    }));
+    MOVE_TARGET.with_borrow_mut(|target| {
+        *target = Some(MoveTarget {
+            id: id.to_owned(),
+            session: session.to_owned(),
+            scope,
+            sent: false,
+            detail,
+        })
+    });
     app.engine.borrow_mut().refresh_library_options(session);
     show(app, window);
     pump_now(app);
@@ -223,7 +276,9 @@ fn close_editor(bridge: &ArtifactsLibraryBridge) {
     bridge.set_moving_in_detail(false);
     bridge.set_library_error("".into());
     bridge.set_library_pending(false);
-    model_sync::clear_model_rc(&bridge.get_move_libraries(), |m| bridge.set_move_libraries(m));
+    model_sync::clear_model_rc(&bridge.get_move_libraries(), |m| {
+        bridge.set_move_libraries(m)
+    });
 }
 
 fn show_libraries(engine: &Engine, bridge: &ArtifactsLibraryBridge, detail: Option<(&str, &str)>) {
@@ -233,20 +288,49 @@ fn show_libraries(engine: &Engine, bridge: &ArtifactsLibraryBridge, detail: Opti
             choice.row.name.clone()
         } else {
             let hosts = engine.peer_hosts();
-            let host = hosts.iter().find(|(id, _)| id == &choice.host)
+            let host = hosts
+                .iter()
+                .find(|(id, _)| id == &choice.host)
                 .map_or(choice.host.as_str(), |(_, label)| label.as_str());
-            tr!("{0} · {1}", choice.row.name, host)
+            // i18n: Artifacts Library, menu choice: {0} is a kind of artifact or a library, {1} how many it holds
+            tr!("{0} ({1})", choice.row.name, host)
         };
         ArtifactLibraryChoice {
-            key: format!("{}/{}", choice.host, choice.row.library_id).into(),
             id: choice.row.library_id.as_str().into(),
             name: label.into(),
-            count: i32::try_from(choice.row.artifact_count).unwrap_or(i32::MAX),
         }
     };
-    let (custom, agents): (Vec<_>, Vec<_>) = choices.iter().partition(|c| c.row.kind == LibraryKind::Custom);
-    model_sync::sync_model_rc(&bridge.get_custom_libraries(), custom.iter().map(|c| row(c)).collect(), |m| bridge.set_custom_libraries(m));
-    model_sync::sync_model_rc(&bridge.get_agent_libraries(), agents.iter().map(|c| row(c)).collect(), |m| bridge.set_agent_libraries(m));
+    let (custom, agents): (Vec<_>, Vec<_>) = choices
+        .iter()
+        .partition(|c| c.row.kind == LibraryKind::Custom);
+    // i18n: Artifacts Library, first choice of the menu of agents and custom libraries: no filter
+    let everyone = if custom.is_empty() {
+        tr!("All agents")
+    } else {
+        // i18n: Artifacts Library, menu choice: show every library
+        tr!("All libraries")
+    };
+    let listed = custom.iter().chain(&agents);
+    let keys: Vec<String> = std::iter::once(String::new())
+        .chain(
+            listed
+                .clone()
+                .map(|c| format!("{}/{}", c.host, c.row.library_id)),
+        )
+        .collect();
+    let labels = std::iter::once(everyone).chain(listed.map(|c| row(c).name.to_string()));
+    let selected = bridge.get_selected_library();
+    let index = keys
+        .iter()
+        .position(|key| *key == selected.as_str())
+        .map_or(-1, |i| i as i32);
+    model_sync::sync_strings(&bridge.get_library_labels(), labels, |m| {
+        bridge.set_library_labels(m)
+    });
+    model_sync::sync_strings(&bridge.get_library_keys(), keys, |m| {
+        bridge.set_library_keys(m)
+    });
+    bridge.set_library_index(index);
     bridge.set_can_create(engine.can_create_artifact_library());
 
     let mut close = false;
@@ -266,23 +350,43 @@ fn show_libraries(engine: &Engine, bridge: &ArtifactsLibraryBridge, detail: Opti
                 close = true;
                 return;
             }
-            let Some(artifact) = artifact else { close = true; return; };
-            let title = artifact["title"].as_str().filter(|s| !s.is_empty()).map_or_else(|| tr!("Artifact"), str::to_owned);
+            let Some(artifact) = artifact else {
+                close = true;
+                return;
+            };
+            let title = artifact["title"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map_or_else(|| tr!("Artifact"), str::to_owned);
             bridge.set_moving_title(title.into());
             bridge.set_moving_in_detail(target.detail);
             bridge.set_library_pending(pending);
             bridge.set_library_error(if target.sent { error } else { "" }.into());
             let current = artifact["library_id"].as_str().unwrap_or_default();
             let owner = artifact["agent_id"].as_str().unwrap_or_default();
-            let host = clarp_core::all_hosts::split(&target.session).map_or(engine.server_id(), |(host, _)| host);
+            let host = clarp_core::all_hosts::split(&target.session)
+                .map_or(engine.server_id(), |(host, _)| host);
             let mut destinations = Vec::new();
             if !current.is_empty() && current != format!("agent:{owner}") {
                 let name = artifact["agent_name"].as_str().filter(|s| !s.is_empty());
-                let label = name.map_or_else(|| tr!("Owning agent’s library"), |name| tr!("{}’s library", name));
-                destinations.push(ArtifactLibraryChoice { name: label.into(), ..Default::default() });
+                let label = name.map_or_else(
+                    || tr!("Owning agent’s library"),
+                    |name| tr!("{}’s library", name),
+                );
+                destinations.push(ArtifactLibraryChoice {
+                    name: label.into(),
+                    ..Default::default()
+                });
             }
-            destinations.extend(custom.iter().filter(|c| c.host == host && c.row.library_id != current).map(|c| row(c)));
-            model_sync::sync_model_rc(&bridge.get_move_libraries(), destinations, |m| bridge.set_move_libraries(m));
+            destinations.extend(
+                custom
+                    .iter()
+                    .filter(|c| c.host == host && c.row.library_id != current)
+                    .map(|c| row(c)),
+            );
+            model_sync::sync_model_rc(&bridge.get_move_libraries(), destinations, |m| {
+                bridge.set_move_libraries(m)
+            });
         } else if bridge.get_creating() {
             let (pending, error) = engine.artifact_library_status(None);
             bridge.set_library_pending(pending);
@@ -293,6 +397,37 @@ fn show_libraries(engine: &Engine, bridge: &ArtifactsLibraryBridge, detail: Opti
     if close {
         close_editor(bridge);
     }
+}
+
+/// The menu of kinds: every kind, then the ones that have artifacts. The
+/// chosen one stays listed when a search leaves it empty.
+fn kind_choices(
+    counts: &[(ArtifactFilter, i32)],
+    chosen: ArtifactFilter,
+) -> Vec<(ArtifactFilter, String)> {
+    let label = |kind| match kind {
+        // i18n: Artifacts Library, menu of kinds: no filter
+        ArtifactFilter::All => tr!("All kinds"),
+        // i18n: Artifacts Library, menu of kinds: reports, documents, and research
+        ArtifactFilter::Reports => tr!("Reports"),
+        // i18n: Artifacts Library, menu of kinds: plans and interactive forms
+        ArtifactFilter::Plans => tr!("Plans and forms"),
+        // i18n: Artifacts Library, menu of kinds: decisions and questions
+        ArtifactFilter::Decisions => tr!("Decisions"),
+        // i18n: Artifacts Library, menu of kinds: images, videos, audio, and stories
+        ArtifactFilter::Media => tr!("Media"),
+        // i18n: Artifacts Library, menu of kinds: PDFs, downloadable files, and folders
+        ArtifactFilter::Files => tr!("Files"),
+    };
+    std::iter::once(ArtifactFilter::All)
+        .chain(
+            counts
+                .iter()
+                .filter(|(kind, count)| *count > 0 || *kind == chosen)
+                .map(|(kind, _)| *kind),
+        )
+        .map(|kind| (kind, label(kind)))
+        .collect()
 }
 
 /// Drops off-surface models and stops background polling when hidden.
@@ -306,21 +441,32 @@ pub fn clear_if_hidden(window: &AppWindow) {
     ARMED_DELETE.with_borrow_mut(|armed| *armed = None);
     let bridge = window.global::<ArtifactsLibraryBridge>();
     model_sync::clear_model_rc(&bridge.get_items(), |m| bridge.set_items(m));
-    if !bridge.get_moving_in_detail() && (bridge.get_creating() || !bridge.get_moving_title().is_empty()) { close_editor(&bridge); }
+    if !bridge.get_moving_in_detail()
+        && (bridge.get_creating() || !bridge.get_moving_title().is_empty())
+    {
+        close_editor(&bridge);
+    }
 }
 
 pub fn show(app: &App, window: &AppWindow) {
     let bridge = window.global::<ArtifactsLibraryBridge>();
     let detail = crate::artifact_panel::library_target(app, window);
-    window.global::<crate::ArtifactPanelBridge>().set_can_move_library(detail.is_some());
-    let detail_ref = detail.as_ref().map(|(id, session)| (id.as_str(), session.as_str()));
+    window
+        .global::<crate::ArtifactPanelBridge>()
+        .set_can_move_library(detail.is_some());
+    let detail_ref = detail
+        .as_ref()
+        .map(|(id, session)| (id.as_str(), session.as_str()));
     if window.get_surface() != "artifacts" {
         if MOVE_TARGET.with_borrow(|target| target.as_ref().is_some_and(|target| target.detail)) {
             show_libraries(&app.engine.borrow(), &bridge, detail_ref);
         }
         // Keep the rail current even before the library first opens. Do not
         // sort, clone or build a hidden model for a feed update.
-        let badges = clarp_presenter::badges::project_nav_badges(&app.features.borrow(), &*app.engine.borrow());
+        let badges = clarp_presenter::badges::project_nav_badges(
+            &app.features.borrow(),
+            &*app.engine.borrow(),
+        );
         if bridge.get_total_count() != badges.artifacts {
             bridge.set_total_count(badges.artifacts);
         }
@@ -332,7 +478,8 @@ pub fn show(app: &App, window: &AppWindow) {
     let filter = FILTER.with(Cell::get);
     let query = QUERY.with(|q| q.borrow().clone());
     let armed = ARMED_DELETE.with_borrow_mut(|slot| {
-        DeleteTarget::armed_row(slot, &app.engine.borrow()).map(|(id, session)| (id.to_owned(), session.to_owned()))
+        DeleteTarget::armed_row(slot, &app.engine.borrow())
+            .map(|(id, session)| (id.to_owned(), session.to_owned()))
     });
     let vm = {
         let engine = app.engine.borrow();
@@ -345,26 +492,39 @@ pub fn show(app: &App, window: &AppWindow) {
             selected.as_str().split_once('/'),
         )
     };
+    let vm_counts = [
+        (ArtifactFilter::Reports, vm.count_reports),
+        (ArtifactFilter::Plans, vm.count_plans),
+        (ArtifactFilter::Decisions, vm.count_decisions),
+        (ArtifactFilter::Media, vm.count_media),
+        (ArtifactFilter::Files, vm.count_files),
+    ];
     let rows: Vec<ArtifactLibraryItem> = vm
         .items
         .into_iter()
         .map(|a| {
             let audio = a.raw_kind == "audio";
             let key = if audio {
-                crate::artifacts_view::current_media(&app.engine.borrow(), &a.id).filter(|r| r.session == a.session).map(|r| r.key)
+                crate::artifacts_view::current_media(&app.engine.borrow(), &a.id)
+                    .filter(|r| r.session == a.session)
+                    .map(|r| r.key)
             } else {
                 None
             };
             ArtifactLibraryItem {
                 can_open: a.can_open && (!audio || key.is_some()),
                 player_key: key.unwrap_or_default().into(),
-                confirm_delete: a.confirm_delete && armed.as_ref().is_some_and(|(_, session)| *session == a.session),
-                deleting: app.engine.borrow().library_discard_pending(&a.session, &a.id),
+                confirm_delete: a.confirm_delete
+                    && armed
+                        .as_ref()
+                        .is_some_and(|(_, session)| *session == a.session),
+                deleting: app
+                    .engine
+                    .borrow()
+                    .library_discard_pending(&a.session, &a.id),
                 id: a.id.into(),
                 kind: a.kind.into(),
                 raw_kind: a.raw_kind.into(),
-                category: a.category.into(),
-                tone: a.tone.into(),
                 title: a.title.into(),
                 summary: a.summary.into(),
                 agent_name: a.agent_name.into(),
@@ -383,7 +543,10 @@ pub fn show(app: &App, window: &AppWindow) {
     if rows.iter().any(|r| r.can_open && r.raw_kind == "html_form") {
         crate::panel_webview::prepare_when(|_, window| {
             window.get_surface() == "artifacts"
-                && window.global::<ArtifactsLibraryBridge>().get_items().iter()
+                && window
+                    .global::<ArtifactsLibraryBridge>()
+                    .get_items()
+                    .iter()
                     .any(|r| r.can_open && r.raw_kind == "html_form")
         });
     }
@@ -397,24 +560,22 @@ pub fn show(app: &App, window: &AppWindow) {
     if bridge.get_total_count() != vm.total_count {
         bridge.set_total_count(vm.total_count);
     }
-    if bridge.get_count_all() != vm.count_all {
-        bridge.set_count_all(vm.count_all);
-    }
-    if bridge.get_count_reports() != vm.count_reports {
-        bridge.set_count_reports(vm.count_reports);
-    }
-    if bridge.get_count_plans() != vm.count_plans {
-        bridge.set_count_plans(vm.count_plans);
-    }
-    if bridge.get_count_decisions() != vm.count_decisions {
-        bridge.set_count_decisions(vm.count_decisions);
-    }
-    if bridge.get_count_media() != vm.count_media {
-        bridge.set_count_media(vm.count_media);
-    }
-    if bridge.get_count_files() != vm.count_files {
-        bridge.set_count_files(vm.count_files);
-    }
+    let kinds = kind_choices(&vm_counts, filter);
+    let index = kinds
+        .iter()
+        .position(|(kind, _)| *kind == filter)
+        .map_or(0, |i| i as i32);
+    model_sync::sync_strings(
+        &bridge.get_kind_labels(),
+        kinds.iter().map(|(_, label)| label.clone()),
+        |m| bridge.set_kind_labels(m),
+    );
+    model_sync::sync_strings(
+        &bridge.get_kind_ids(),
+        kinds.iter().map(|(kind, _)| kind.as_str()),
+        |m| bridge.set_kind_ids(m),
+    );
+    bridge.set_kind_index(index);
     if bridge.get_loading() != vm.loading {
         bridge.set_loading(vm.loading);
     }
@@ -434,6 +595,9 @@ pub fn open(app: &App, window: &AppWindow) {
     crate::intentions_view::clear_if_hidden(window);
     crate::dashboards_view::clear_if_hidden(window);
     crate::org_view::clear_if_hidden(window);
+    FILTER.set(ArtifactFilter::parse(
+        &app.engine.borrow().settings().string(FILTER_SETTING, "all"),
+    ));
     app.engine.borrow_mut().load_artifacts_library();
     show(app, window);
     crate::motion::sync(app, window);
@@ -454,10 +618,12 @@ pub fn open(app: &App, window: &AppWindow) {
 }
 
 pub fn refresh(app: &App, window: &AppWindow, changes: &[Change]) {
-    if changes
-        .iter()
-        .any(|c| matches!(c, Change::Updates | Change::Roster | Change::Connection | Change::ServerInfo))
-    {
+    if changes.iter().any(|c| {
+        matches!(
+            c,
+            Change::Updates | Change::Roster | Change::Connection | Change::ServerInfo
+        )
+    }) {
         show(app, window);
     }
 }
@@ -476,7 +642,9 @@ fn open_artifact(app: &App, window: &AppWindow, artifact_id: &str, session: &str
     };
     if row["type"] == "audio" || !expected.is_empty() {
         let current = crate::artifacts_view::current_media(&app.engine.borrow(), artifact_id);
-        if !current.is_some_and(|r| r.session == session && r.kind == crate::playback::Kind::Audio && r.key == expected) {
+        if !current.is_some_and(|r| {
+            r.session == session && r.kind == crate::playback::Kind::Audio && r.key == expected
+        }) {
             crate::artifacts_view::unavailable(app);
             return;
         }
@@ -491,10 +659,48 @@ fn open_artifact(app: &App, window: &AppWindow, artifact_id: &str, session: &str
 
 fn delete_artifact(app: &Rc<App>, window: &AppWindow, artifact_id: &str, session: &str) {
     ARMED_DELETE.with_borrow_mut(|armed| {
-        DeleteTarget::press(armed, &mut app.engine.borrow_mut(), ArtifactList::Updates, artifact_id, session);
+        DeleteTarget::press(
+            armed,
+            &mut app.engine.borrow_mut(),
+            ArtifactList::Updates,
+            artifact_id,
+            session,
+        );
     });
     show(app, window);
     if ARMED_DELETE.with_borrow(Option::is_none) {
         pump_now(app);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_kind_menu_lists_only_kinds_that_exist() {
+        let counts = [
+            (ArtifactFilter::Reports, 7),
+            (ArtifactFilter::Decisions, 0),
+            (ArtifactFilter::Media, 0),
+        ];
+        let kinds = |chosen| {
+            kind_choices(&counts, chosen)
+                .into_iter()
+                .map(|(kind, _)| kind)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            kinds(ArtifactFilter::All),
+            [ArtifactFilter::All, ArtifactFilter::Reports]
+        );
+        assert_eq!(
+            kinds(ArtifactFilter::Media),
+            [
+                ArtifactFilter::All,
+                ArtifactFilter::Reports,
+                ArtifactFilter::Media
+            ]
+        );
     }
 }

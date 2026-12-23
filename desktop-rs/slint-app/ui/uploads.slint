@@ -3,14 +3,15 @@ import { ListView } from "std-widgets.slint";
 import { Palette, Look, ChromeText } from "theme.slint";
 import { Field } from "fields.slint";
 import { SelectBox } from "agent_controls.slint";
-import { TextButton } from "kit/buttons.slint";
-import { LiquidPrism } from "liquid_backdrop.slint";
+import { IconButton, TextButton } from "kit/buttons.slint";
+import { Divider } from "kit/cards.slint";
+import { RowMenu } from "kit/row_menu.slint";
+import { ShowMore } from "kit/show_more.slint";
 
-export struct UploadRow { key: string, filename: string, detail: string, badge: string }
+export struct UploadRow { key: string, filename: string, agent: string, size: string, kind: string, badge: string }
 export global UploadsBridge {
     in property <[UploadRow]> files;
     in property <[string]> agents;
-    in property <string> totals;
     in property <string> status;
     in property <string> confirming;
     in property <bool> busy;
@@ -21,137 +22,224 @@ export global UploadsBridge {
     callback open-upload(string, string);
 }
 
-component TypeChip inherits TextButton {
-    in property <int> index;
-    primary: UploadsBridge.kind == root.index;
-    clicked => {
-        UploadsBridge.kind = root.index;
-        UploadsBridge.upload-action("filter", "");
-    }
+// One column plan for the headings and every row under them.
+global UploadColumns {
+    out property <length> icon: Grid.u8;
+    out property <length> agent: Grid.u90;
+    out property <length> size: Grid.u40;
+    out property <length> menu: Grid.u15;
 }
 
-component UploadCard inherits Rectangle {
+component Heading inherits Text {
+    font-family: Palette.chrome-family;
+    color: Palette.muted;
+    font-size: ChromeText.small;
+    vertical-alignment: center;
+    overflow: elide;
+    min-width: 0px;
+}
+
+component UploadLine inherits Rectangle {
     in property <UploadRow> file;
-    background: LiquidPrism.gpu ? Palette.control.with-alpha(0.48) : Palette.control;
-    border-color: Palette.border;
-    border-width: Grid.pixel;
+    in property <bool> narrow;
+    property <bool> confirming: UploadsBridge.confirming == root.file.key;
+    height: Math.max(Grid.u24, body.preferred-height);
+    background: open-touch.has-hover && !root.confirming ? Palette.hover : transparent;
     border-radius: Look.r-control;
-    height: body.preferred-height;
-    body := VerticalLayout {
-        padding: Space.room;
-        spacing: Space.small;
-        HorizontalLayout {
-            spacing: Space.room;
-            Text { text: root.file.badge; color: Palette.accent; font-size: ChromeText.small; vertical-alignment: center; }
+    accessible-role: button;
+    // i18n: Uploads, accessibility label for a row; {0} is the file name
+    accessible-label: @tr("Open {0}", root.file.filename);
+    accessible-action-default => { UploadsBridge.upload-action("open", root.file.key); }
+
+    open-touch := TouchArea {
+        enabled: !root.confirming;
+        mouse-cursor: self.enabled ? pointer : default;
+        clicked => { UploadsBridge.upload-action("open", root.file.key); }
+    }
+    body := HorizontalLayout {
+        padding-left: Space.room;
+        padding-right: Space.room;
+        spacing: Space.large;
+        Image {
+            y: (parent.height - self.height) / 2;
+            width: UploadColumns.icon;
+            height: UploadColumns.icon;
+            source: root.file.kind == "audio" ? @image-url("icons/rail-sound.svg")
+                : root.file.kind == "video" ? @image-url("icons/play.svg")
+                : root.file.kind == "image" ? @image-url("icons/artifacts.svg")
+                : @image-url("icons/document.svg");
+            colorize: Palette.text;
+            accessible-role: image;
+            accessible-label: root.file.badge;
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
             Text {
                 text: root.file.filename;
                 min-width: 0px;
                 color: Palette.text;
                 font-size: ChromeText.body;
-                font-weight: 600;
+                font-weight: 500;
                 overflow: elide;
-                horizontal-stretch: 1;
+            }
+            if root.narrow && !root.confirming: Text {
+                text: root.file.agent;
+                min-width: 0px;
+                color: Palette.muted;
+                font-size: ChromeText.small;
+                overflow: elide;
             }
         }
-        Text { text: root.file.detail; color: Palette.muted; font-size: ChromeText.small; overflow: elide; min-width: 0px; }
-        if UploadsBridge.confirming != root.file.key: HorizontalLayout {
-            spacing: Space.small;
+        if !root.confirming && !root.narrow: Text {
+            width: UploadColumns.agent;
+            text: root.file.agent;
+            color: Palette.text;
+            font-size: ChromeText.detail;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if !root.confirming: Text {
+            width: UploadColumns.size;
+            text: root.file.size;
+            color: Palette.text;
+            font-size: ChromeText.detail;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if !root.confirming && !root.narrow: VerticalLayout {
+            alignment: center;
             TextButton {
-                text: @tr("Open");
-                primary: true;
-                clicked => { UploadsBridge.upload-action("open", root.file.key); }
-            }
-            TextButton {
-                text: @tr("Send to Agent");
-                width-limit: root.width * 0.42;
+                text: @tr("Send to agent");
                 clicked => { UploadsBridge.upload-action("send", root.file.key); }
             }
-            Rectangle { horizontal-stretch: 1; }
-            TextButton {
-                text: @tr("Delete");
-                danger: true;
+        }
+        if !root.confirming: VerticalLayout {
+            alignment: center;
+            RowMenu {
+                // i18n: Uploads, the "…" button at the end of a row; {0} is the file name
+                label: @tr("More actions for {0}", root.file.filename);
                 enabled: !UploadsBridge.busy;
-                clicked => { UploadsBridge.upload-action("delete", root.file.key); }
+                actions: root.narrow
+                    ? [{ id: "send", label: @tr("Send to agent"), danger: false }, { id: "delete", label: @tr("Delete"), danger: true }]
+                    : [{ id: "delete", label: @tr("Delete"), danger: true }];
+                chosen(op) => { UploadsBridge.upload-action(op, root.file.key); }
             }
         }
-        if UploadsBridge.confirming == root.file.key: HorizontalLayout {
-            spacing: Space.room;
+        if root.confirming: VerticalLayout {
+            alignment: center;
             TextButton {
                 text: @tr("Permanently delete file");
                 danger: true;
-                width-limit: root.width * 0.6;
+                width-limit: root.width * 0.5;
                 clicked => { UploadsBridge.upload-action("confirm", root.file.key); }
             }
+        }
+        if root.confirming: VerticalLayout {
+            alignment: center;
             TextButton { text: @tr("Cancel"); clicked => { UploadsBridge.upload-action("cancel", ""); } }
         }
     }
 }
 
+component AgentFilter inherits SelectBox {
+    model: UploadsBridge.agents;
+    current-index <=> UploadsBridge.agent;
+    accessible-label: @tr("Filter by agent");
+    selected(value) => { UploadsBridge.upload-action("filter", ""); }
+}
+
+component TypeFilter inherits SelectBox {
+    model: [
+        // i18n: Uploads, type filter that shows every file
+        @tr("All types"),
+        @tr("Audio"),
+        @tr("Images"),
+        @tr("Documents"),
+        @tr("Video"),
+        @tr("filter" => "Other"),
+    ];
+    current-index <=> UploadsBridge.kind;
+    // i18n: Uploads, accessibility label for the menu that shows one type of file
+    accessible-label: @tr("Filter by type");
+    selected(value) => { UploadsBridge.upload-action("filter", ""); }
+}
+
 export component Uploads inherits Rectangle {
     callback refresh();
+    property <bool> narrow: root.width < Grid.u360;
     background: Palette.screen;
+    // The headings leave the button column its width, so the columns line up.
+    measure := TextButton { visible: false; text: @tr("Send to agent"); }
     VerticalLayout {
         width: Math.min(parent.width, Grid.u620);
         x: (parent.width - self.width) / 2;
         height: parent.height;
         spacing: Space.room;
-        padding: Space.room;
+        padding: Space.large;
         HorizontalLayout {
             spacing: Space.room;
             Text { font-family: Palette.chrome-family; text: @tr("Uploads"); font-size: ChromeText.body; font-weight: 600; color: Palette.text; vertical-alignment: center; }
-            Text {
-                text: UploadsBridge.totals;
-                min-width: 0px;
-                overflow: elide;
-                color: Palette.muted;
-                vertical-alignment: center;
+            Field {
                 horizontal-stretch: 1;
+                text <=> UploadsBridge.query;
+                placeholder-text: @tr("Search uploads");
+                accessible-label: @tr("Search uploads");
+                search-icon: true;
+                clearable: true;
+                edited(q) => { UploadsBridge.upload-action("filter", ""); }
             }
-            TextButton { text: @tr("Refresh"); enabled: !UploadsBridge.busy; clicked => { root.refresh(); } }
+            if !root.narrow: AgentFilter { width: Grid.u90; }
+            if !root.narrow: TypeFilter { width: Grid.u80; }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: @image-url("icons/refresh.svg");
+                    label: @tr("Refresh");
+                    align-tip-end: true;
+                    enabled: !UploadsBridge.busy;
+                    clicked => { root.refresh(); }
+                }
+            }
         }
-        Field {
-            text <=> UploadsBridge.query;
-            placeholder-text: @tr("Search uploads");
-            accessible-label: @tr("Search uploads");
-            search-icon: true;
-            clearable: true;
-            edited(q) => { UploadsBridge.upload-action("filter", ""); }
-        }
-        SelectBox {
-            model: UploadsBridge.agents;
-            current-index <=> UploadsBridge.agent;
-            accessible-label: @tr("Filter by agent");
-            selected(value) => { UploadsBridge.upload-action("filter", ""); }
-        }
-        HorizontalLayout {
-            spacing: Space.small;
-            TypeChip { text: @tr("All"); index: 0; }
-            TypeChip { text: @tr("Audio"); index: 1; }
-            TypeChip { text: @tr("Images"); index: 2; }
-            if root.width >= Grid.u300: TypeChip { text: @tr("Documents"); index: 3; }
-            if root.width >= Grid.u300: TypeChip { text: @tr("Video"); index: 4; }
-            if root.width >= Grid.u300: TypeChip { text: @tr("filter" => "Other"); index: 5; }
-            Rectangle { horizontal-stretch: 1; }
-        }
-        if root.width < Grid.u300: HorizontalLayout {
-            spacing: Space.small;
-            TypeChip { text: @tr("Documents"); index: 3; }
-            TypeChip { text: @tr("Video"); index: 4; }
-            TypeChip { text: @tr("filter" => "Other"); index: 5; }
-            Rectangle { horizontal-stretch: 1; }
+        if root.narrow: HorizontalLayout {
+            spacing: Space.room;
+            AgentFilter { }
+            TypeFilter { }
         }
         if UploadsBridge.status != "": Text {
             text: UploadsBridge.status;
             wrap: word-wrap;
             color: Palette.muted;
+            font-size: ChromeText.detail;
+        }
+        if UploadsBridge.files.length > 0 && !root.narrow: VerticalLayout {
+            vertical-stretch: 0;
+            spacing: Space.normal;
+            HorizontalLayout {
+                padding-left: Space.room;
+                padding-right: Space.room;
+                spacing: Space.large;
+                Rectangle { width: UploadColumns.icon; }
+                // i18n: Uploads, column heading over the file names
+                Heading { text: @tr("column" => "Name"); horizontal-stretch: 1; }
+                // i18n: Uploads, column heading over the agent each file was sent to
+                Heading { text: @tr("column" => "Agent"); width: UploadColumns.agent; }
+                // i18n: Uploads, column heading over the file sizes
+                Heading { text: @tr("column" => "Size"); width: UploadColumns.size; }
+                Rectangle { width: measure.min-width; }
+                Rectangle { width: UploadColumns.menu; }
+            }
+            Divider { }
         }
         ListView {
             vertical-stretch: 1;
-            for file in UploadsBridge.files: Rectangle {
+            for i in Math.min(UploadsBridge.files.length, more.shown): UploadLine {
+                file: UploadsBridge.files[i];
+                narrow: root.narrow;
                 width: parent.width;
-                height: card.height + Space.room;
-                card := UploadCard { file: file; width: parent.width; }
             }
         }
+        more := ShowMore { total: UploadsBridge.files.length; }
     }
 }

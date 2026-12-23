@@ -116,7 +116,7 @@ fn html_forms_are_reports_exactly_when_the_host_says_read_only() {
         for row in fixture(list)["artifacts"].as_array().unwrap().iter().filter(|r| r["type"] == "html_form") {
             let host = row.get("read_only").or_else(|| row["payload"].get("read_only")) == Some(&Value::Bool(true));
             assert_eq!(is_report(row), host, "{list}: {}", row["title"]);
-            assert_eq!(artifact_item(row).label, if host { "REPORT" } else { "FORM" }, "{list}: {}", row["title"]);
+            assert_eq!(artifact_item(row).label, if host { "Report" } else { "Form" }, "{list}: {}", row["title"]);
             seen += 1;
         }
     }

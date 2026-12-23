@@ -118,7 +118,6 @@ export component ArtifactCard inherits Rectangle {
                 if root.inline-file-info: Text {
                     text: root.artifact.file-info;
                     color: Palette.muted;
-                    font-family: Palette.code-family;
                     font-size: ChatText.note;
                     overflow: elide;
                 }
@@ -215,7 +214,7 @@ export component ArtifactCard inherits Rectangle {
             }
             if root.artifact.first-row.length > 0: HorizontalLayout {
                 spacing: Space.small;
-                for cell in root.artifact.first-row: Text { text: cell; color: Palette.text; font-family: Palette.code-family; font-size: ChatText.note; overflow: elide; horizontal-stretch: 1; min-width: 0; preferred-width: 0; }
+                for cell in root.artifact.first-row: Text { text: cell; color: Palette.text; font-size: ChatText.note; overflow: elide; horizontal-stretch: 1; min-width: 0; preferred-width: 0; }
             }
             Text { text: root.artifact.rows-count; color: Palette.faint; font-size: ChatText.note; }
         }
@@ -225,15 +224,15 @@ export component ArtifactCard inherits Rectangle {
         if root.artifact.files != "" || root.artifact.additions != "" || root.artifact.deletions != "": HorizontalLayout {
             alignment: start;
             spacing: Space.room;
-            if root.artifact.files != "": Text { text: root.artifact.files; color: Palette.muted; font-family: Palette.code-family; font-size: ChatText.detail; }
-            if root.artifact.additions != "": Text { text: root.artifact.additions; color: Palette.success; font-family: Palette.code-family; font-size: ChatText.detail; }
-            if root.artifact.deletions != "": Text { text: root.artifact.deletions; color: Palette.danger; font-family: Palette.code-family; font-size: ChatText.detail; }
+            if root.artifact.files != "": Text { text: root.artifact.files; color: Palette.muted; font-size: ChatText.detail; }
+            if root.artifact.additions != "": Text { text: root.artifact.additions; color: Palette.success; font-size: ChatText.detail; }
+            if root.artifact.deletions != "": Text { text: root.artifact.deletions; color: Palette.danger; font-size: ChatText.detail; }
         }
         // Keep the state visible even before a release has a revision.
         if root.artifact.kind == "release": HorizontalLayout {
             cross-axis-alignment: center;
             spacing: Space.normal;
-            Text { text: root.artifact.revision; color: Palette.text; font-family: Palette.code-family; font-size: ChatText.body; font-weight: 600; overflow: elide; horizontal-stretch: 1; }
+            Text { text: root.artifact.revision; color: Palette.text; font-size: ChatText.body; font-weight: 600; overflow: elide; horizontal-stretch: 1; }
             Image {
                 source: root.artifact.release-state == "ready" ? @image-url("icons/check.svg")
                     : root.artifact.release-state == "failed" ? @image-url("icons/close.svg")
@@ -263,8 +262,7 @@ export component ArtifactCard inherits Rectangle {
         }
         if root.artifact.file-info != "" && !root.inline-file-info: Text {
             text: root.artifact.file-info;
-            color: Palette.warning;
-            font-family: Palette.code-family;
+            color: Palette.muted;
             font-size: ChatText.note;
             overflow: elide;
         }

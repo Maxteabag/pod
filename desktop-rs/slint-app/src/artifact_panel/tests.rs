@@ -21,7 +21,7 @@ fn detects_pdf_and_image_file_artifacts() {
     assert!(!is_image_file_artifact(&svg));
     assert!(!is_image_file_artifact(&pdf_mime));
     assert_eq!(kind_badge(&pdf_mime), "PDF");
-    assert_eq!(kind_badge(&png), "IMAGE");
+    assert_eq!(kind_badge(&png), "Image");
 }
 
 #[test]
@@ -170,15 +170,15 @@ fn external_extension_mapping_covers_formats_and_disarms_executables() {
     use super::external::{build_external_filename, extension_for_artifact};
 
     assert_eq!(extension_for_artifact("report", "HTML", "", None, None, true, "<html>hi</html>"), "html");
-    assert_eq!(extension_for_artifact("report", "REPORT", "", None, None, false, "<svg></svg>"), "svg");
-    assert_eq!(extension_for_artifact("report", "REPORT", "", None, None, false, "# Notes"), "md");
+    assert_eq!(extension_for_artifact("report", "Report", "", None, None, false, "<svg></svg>"), "svg");
+    assert_eq!(extension_for_artifact("report", "Report", "", None, None, false, "# Notes"), "md");
     assert_eq!(extension_for_artifact("pdf", "PDF", "", Some("brief.pdf"), Some("application/pdf"), false, ""), "pdf");
-    assert_eq!(extension_for_artifact("image", "IMAGE", "", Some("chart.png"), Some("image/png"), false, ""), "png");
-    assert_eq!(extension_for_artifact("image", "IMAGE", "", None, Some("image/jpeg"), false, ""), "jpg");
+    assert_eq!(extension_for_artifact("image", "Image", "", Some("chart.png"), Some("image/png"), false, ""), "png");
+    assert_eq!(extension_for_artifact("image", "Image", "", None, Some("image/jpeg"), false, ""), "jpg");
     assert_eq!(extension_for_artifact("code", "JSON", "json", None, None, false, "{\"a\":1}"), "json");
     assert_eq!(extension_for_artifact("code", "CSV", "csv", None, None, false, "a,b\n1,2"), "csv");
     assert_eq!(extension_for_artifact("code", "YAML", "yaml", None, None, false, "k: v"), "yaml");
-    assert_eq!(extension_for_artifact("table", "TABLE", "", None, None, false, "| a |\n|---|\n| 1 |"), "md");
+    assert_eq!(extension_for_artifact("table", "Table", "", None, None, false, "| a |\n|---|\n| 1 |"), "md");
     // Script/code languages must fall back to non-executable `.txt` for safe OS viewer opening.
     assert_eq!(extension_for_artifact("code", "SH", "sh", Some("deploy.sh"), None, false, "#!/bin/sh"), "txt");
     assert_eq!(extension_for_artifact("code", "RUST", "rust", None, None, false, "fn main() {}"), "txt");
@@ -270,7 +270,7 @@ fn resolve_external_open_action_dispatches_html_preview_host_and_inline() {
     // 4. Inline Markdown document -> materializes .md
     let md = DisplayedCopy {
         mode: "report".into(),
-        kind: "REPORT".into(),
+        kind: "Report".into(),
         title: "Design Doc".into(),
         content: "# Design\nHello".into(),
         ..Default::default()

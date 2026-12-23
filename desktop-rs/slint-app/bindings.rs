@@ -42,7 +42,7 @@ pub fn generate() {
             .collect::<String>();
         let cat = owner.trim_end_matches("Bridge").to_ascii_lowercase();
         let id = format!("ui.{cat}.{name}");
-        let description = format!("{owner} · {}", name.replace('_', " "));
+        let description = format!("{owner}, {}", name.replace('_', " "));
         writeln!(output, "({id:?},{description:?},{params:?}),").unwrap();
         let (signatures, methods) = traits.entry(owner).or_default();
         let result = if ret == "()" {

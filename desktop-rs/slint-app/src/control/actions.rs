@@ -268,7 +268,7 @@ pub(super) fn apply(
         ),
         Reload => run("refresh")?,
         Copy => crate::platform::clipboard::copy(&format!(
-            "Pod {} · {} · {}",
+            "Pod {}, {}, {}",
             env!("CARGO_PKG_VERSION"),
             app_update::BUILD_SHA,
             w.get_surface()

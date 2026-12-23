@@ -1,18 +1,63 @@
 import { LiquidPrism, LiquidBackdrop } from "liquid_backdrop.slint";
-import { NavBridge } from "features/nav_bridge.slint";
 import { IntentionDetail } from "intentions/detail.slint";
-import { Glass, GlassArrival, GlassPage, GlassPill } from "glass.slint";
+import { Glass, GlassArrival, GlassPage } from "glass.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ScrollView, Spinner } from "std-widgets.slint";
 import { Palette, Look, ChromeText } from "theme.slint";
 import { Field } from "fields.slint";
 import { IconButton, TextButton } from "kit/buttons.slint";
+import { ShowMore } from "kit/show_more.slint";
+import { FollowSelect } from "agent_controls.slint";
 
 import { IntentionRow, IntentionPromptView, IntentionEvidenceView, IntentionHistoryView, IntentionsBridge } from "intentions/models.slint";
-import { FilterChip, IntentionCard } from "intentions/cards.slint";
+import { IntentionCard } from "intentions/cards.slint";
 
 export { IntentionRow, IntentionPromptView, IntentionEvidenceView, IntentionHistoryView, IntentionsBridge }
+
+component KindMenu inherits FollowSelect {
+    property <[string]> ids: ["all", "task", "question"];
+    height: Grid.u15;
+    horizontal-stretch: 0;
+    // i18n: Intentions page, accessibility label of the menu that shows tasks, questions or both
+    accessible-label: @tr("Filter by type");
+    model: [
+        // i18n: Intentions filter including tasks and questions
+        @tr("All requests"),
+        // i18n: Intentions filter for action requests
+        @tr("Tasks"),
+        // i18n: Intentions filter for questions and answers
+        @tr("Questions"),
+    ];
+    option-ids: self.ids;
+    index: IntentionsBridge.kind == "task" ? 1 : IntentionsBridge.kind == "question" ? 2 : 0;
+    selected => { IntentionsBridge.choose-kind(self.ids[self.current-index]); }
+}
+
+component StatusMenu inherits FollowSelect {
+    // Questions wait for an answer where tasks wait for a check.
+    property <bool> questions: IntentionsBridge.kind == "question";
+    property <[string]> ids: ["active", self.questions ? "unanswered" : "attention", "blocked", "done", "all"];
+    height: Grid.u15;
+    horizontal-stretch: 0;
+    // i18n: Intentions page, accessibility label of the menu that shows requests in one state
+    accessible-label: @tr("Filter by status");
+    model: [
+        // i18n: Intentions list, filter showing all unfinished requests
+        @tr("Open"),
+        // i18n: Intentions list, filter showing requests that require review
+        self.questions ? @tr("Unanswered") : @tr("Needs check"),
+        @tr("Blocked"),
+        // i18n: Intentions list, filter showing completed requests
+        @tr("Done"),
+        // i18n: Intentions list, filter showing every status
+        @tr("All"),
+    ];
+    option-ids: self.ids;
+    index: IntentionsBridge.filter == self.ids[1] ? 1 : IntentionsBridge.filter == "blocked" ? 2
+        : IntentionsBridge.filter == "done" ? 3 : IntentionsBridge.filter == "all" ? 4 : 0;
+    selected => { IntentionsBridge.set-filter(self.ids[self.current-index]); }
+}
 
 export component Intentions inherits GlassPage {
     callback close();
@@ -24,7 +69,8 @@ export component Intentions inherits GlassPage {
     property <length> content-width: Math.min(root.width, root.max-content-width);
     property <length> content-x: (root.width - root.content-width) / 2;
     // Keep the list mounted so closing a narrow detail restores its scroll position.
-    property <bool> detail-only: IntentionsBridge.has-selected && root.content-width < Grid.u410;
+    property <bool> detail-only: IntentionsBridge.has-selected && root.narrow;
+    property <bool> narrow: root.content-width < Grid.u410;
     keys := FocusScope { }
     if root.width > root.max-content-width: Rectangle {
         x: root.content-x - Grid.pixel;
@@ -58,20 +104,12 @@ export component Intentions inherits GlassPage {
                 spacing: Space.room;
                 Text {
                     font-family: Palette.chrome-family;
-                    // i18n: Intentions list, page heading for tracked requests, uppercase and regular styles
+                    // i18n: Intentions list, page heading for tracked requests
                     text: @tr("Intentions");
                     color: Palette.text;
                     font-size: ChromeText.heading;
                     font-weight: 600;
                     letter-spacing: 0px;
-                    vertical-alignment: center;
-                }
-                if root.width > Grid.u320: Text {
-                    font-family: Palette.chrome-family;
-                    // i18n: Intentions list, total number of requests being tracked
-                    text: @tr("{n} tracked" | "{n} tracked" % IntentionsBridge.count-all);
-                    color: Palette.chrome-text;
-                    font-size: ChromeText.small;
                     vertical-alignment: center;
                 }
                 Rectangle { horizontal-stretch: 1; }
@@ -89,6 +127,8 @@ export component Intentions inherits GlassPage {
                     accessible-label: @tr("Search intentions");
                     edited(q) => { IntentionsBridge.set-query(q); }
                 }
+                if !root.narrow: KindMenu { y: (parent.height - self.height) / 2; width: Grid.u80; }
+                if !root.narrow: StatusMenu { y: (parent.height - self.height) / 2; width: Grid.u80; }
                 if root.visible && (IntentionsBridge.loading || IntentionsBridge.mutating): Spinner {
                     width: Grid.u8;
                     height: Grid.u8;
@@ -122,119 +162,15 @@ export component Intentions inherits GlassPage {
             }
         }
 
-        Rectangle {
-            height: Grid.u23;
-            kinds := GlassPill { }
-            HorizontalLayout {
-                padding-left: Space.large;
-                spacing: Space.normal;
-                alignment: start;
-                FilterChip {
-                    target-bounds <=> kinds.target-bounds;
-                    y: Grid.u4;
-                    // i18n: Intentions filter including tasks and questions
-                    label: @tr("All requests");
-                    count: IntentionsBridge.count-tasks + IntentionsBridge.count-questions;
-                    selected: IntentionsBridge.kind == "all";
-                    clicked => { IntentionsBridge.choose-kind("all"); }
-                }
-                FilterChip {
-                    target-bounds <=> kinds.target-bounds;
-                    y: Grid.u4;
-                    // i18n: Intentions filter for action requests
-                    label: @tr("Tasks");
-                    count: IntentionsBridge.count-tasks;
-                    selected: IntentionsBridge.kind == "task";
-                    clicked => { IntentionsBridge.choose-kind("task"); }
-                }
-                FilterChip {
-                    target-bounds <=> kinds.target-bounds;
-                    y: Grid.u4;
-                    // i18n: Intentions filter for questions and answers
-                    label: @tr("Q&A");
-                    count: IntentionsBridge.count-questions;
-                    selected: IntentionsBridge.kind == "question";
-                    clicked => { IntentionsBridge.choose-kind("question"); }
-                }
-            }
+        if root.narrow: HorizontalLayout {
+            vertical-stretch: 0;
+            padding: Space.normal;
+            padding-left: Space.large;
+            padding-right: Space.large;
+            spacing: Space.room;
+            KindMenu { }
+            StatusMenu { }
         }
-
-        // Filter bar
-        Rectangle {
-            height: Grid.u23;
-            background: Palette.sunken.with-alpha(0.55);
-            Flickable {
-                content-width: Math.max(self.width, statuses.preferred-width);
-                content-height: self.height;
-                statuses := HorizontalLayout {
-                    x: 0px;
-                    height: Grid.u23;
-                    width: self.preferred-width;
-                    padding-left: Space.large;
-                    padding-right: Space.large;
-                    spacing: Space.normal;
-                    alignment: start;
-                    FilterChip {
-                        y: Grid.u4;
-                        // i18n: Intentions list, filter showing all unfinished requests
-                        label: @tr("Open");
-                        count: IntentionsBridge.count-active;
-                        selected: IntentionsBridge.filter == "active";
-                        clicked => { IntentionsBridge.set-filter("active"); }
-                    }
-                    if IntentionsBridge.kind == "question": FilterChip {
-                        y: Grid.u4;
-                        label: @tr("Unanswered");
-                        count: NavBridge.unanswered;
-                        selected: IntentionsBridge.filter == "unanswered";
-                        clicked => { IntentionsBridge.set-filter("unanswered"); }
-                    }
-                    if IntentionsBridge.kind != "question": FilterChip {
-                        y: Grid.u4;
-                        // i18n: Intentions list, filter showing requests that require review
-                        label: @tr("Needs check");
-                        count: IntentionsBridge.count-attention;
-                        selected: IntentionsBridge.filter == "attention";
-                        clicked => { IntentionsBridge.set-filter("attention"); }
-                    }
-                    FilterChip {
-                        y: Grid.u4;
-                        label: @tr("Blocked");
-                        count: IntentionsBridge.count-blocked;
-                        selected: IntentionsBridge.filter == "blocked";
-                        clicked => { IntentionsBridge.set-filter("blocked"); }
-                    }
-                    FilterChip {
-                        y: Grid.u4;
-                        // i18n: Intentions list, filter showing completed requests
-                        label: @tr("Done");
-                        count: IntentionsBridge.count-done;
-                        selected: IntentionsBridge.filter == "done";
-                        clicked => { IntentionsBridge.set-filter("done"); }
-                    }
-                    FilterChip {
-                        y: Grid.u4;
-                        // i18n: Intentions list, filter showing every status
-                        label: @tr("All");
-                        count: IntentionsBridge.count-all;
-                        selected: IntentionsBridge.filter == "all";
-                        clicked => { IntentionsBridge.set-filter("all"); }
-                    }
-                    Rectangle { horizontal-stretch: 1; }
-                    if IntentionsBridge.count-uncaptured > 0: TextButton {
-                        y: Grid.optical7;
-                        height: Grid.u15;
-                        text: IntentionsBridge.show-uncaptured
-                            // i18n: Intentions list, button hiding activity without a linked intention, the value is the item count
-                            ? @tr("Hide unlinked ({})", IntentionsBridge.count-uncaptured)
-                            // i18n: Intentions list, button showing activity without a linked intention, the value is the item count
-                            : @tr("Unlinked activity ({})", IntentionsBridge.count-uncaptured);
-                        clicked => { IntentionsBridge.toggle-uncaptured(); }
-                    }
-                }
-            }
-        }
-        Rectangle { height: Grid.pixel; background: Palette.rule; }
 
         // Error / notice / evidence-gate banners
         if IntentionsBridge.error != "": Rectangle {
@@ -272,7 +208,7 @@ export component Intentions inherits GlassPage {
                 IconButton {
                     y: Grid.u2;
                     size: Grid.u13;
-                    icon: @image-url("icons/rail-close.svg");
+                    icon: @image-url("icons/close.svg");
                     // i18n: Intentions list, accessible name for hiding a notice
                     label: @tr("Dismiss notice");
                     clicked => { IntentionsBridge.clear-notice(); }
@@ -300,7 +236,7 @@ export component Intentions inherits GlassPage {
                     height: Grid.u14;
                     primary: true;
                     // i18n: Intentions list, button confirming completion despite the warning
-                    text: @tr("Mark Done Anyway");
+                    text: @tr("Mark done anyway");
                     clicked => { IntentionsBridge.force-complete(IntentionsBridge.evidence-gate-id); }
                 }
                 TextButton {
@@ -367,17 +303,6 @@ export component Intentions inherits GlassPage {
                                     font-weight: 600;
                                     horizontal-alignment: center;
                                 }
-                                Text {
-                                    text: IntentionsBridge.count-all == 0
-                                        // i18n: Intentions list, empty state describing how actionable prompts are recorded
-                                        ? @tr("Actionable requests sent to your agents are captured here automatically with source prompts, checkpoints, and completion evidence.")
-                                        // i18n: Intentions list, empty state suggesting changes to filters or search
-                                        : @tr("Try switching filter tabs or clearing your search text.");
-                                    color: Palette.chrome-text;
-                                    font-size: ChromeText.hint;
-                                    wrap: word-wrap;
-                                    horizontal-alignment: center;
-                                }
                                 if IntentionsBridge.count-all > 0 && IntentionsBridge.filter != "all": HorizontalLayout {
                                     alignment: center;
                                     TextButton {
@@ -392,32 +317,46 @@ export component Intentions inherits GlassPage {
                             }
                         }
 
-                        for item in IntentionsBridge.items: IntentionCard {
-                            item: item;
+                        for i in Math.min(IntentionsBridge.items.length, more.shown): IntentionCard {
+                            item: IntentionsBridge.items[i];
                             select(id) => { IntentionsBridge.select(id); }
                             open-chat(target) => { IntentionsBridge.open-owner-chat(target); }
                             dismiss(id) => { IntentionsBridge.dismiss-item(id); }
                             promote(pid, plan) => { IntentionsBridge.promote-item(pid, plan); }
                         }
 
+                        more := ShowMore { total: IntentionsBridge.items.length; }
+
+                        if IntentionsBridge.count-uncaptured > 0: HorizontalLayout {
+                            alignment: start;
+                            TextButton {
+                                text: IntentionsBridge.show-uncaptured
+                                    // i18n: Intentions list, button hiding activity without a linked intention, the value is the item count
+                                    ? @tr("Hide unlinked ({})", IntentionsBridge.count-uncaptured)
+                                    // i18n: Intentions list, button showing activity without a linked intention, the value is the item count
+                                    : @tr("Unlinked activity ({})", IntentionsBridge.count-uncaptured);
+                                clicked => { IntentionsBridge.toggle-uncaptured(); }
+                            }
+                        }
+
                         if IntentionsBridge.show-uncaptured && IntentionsBridge.uncaptured.length > 0: VerticalLayout {
                             padding-top: Space.normal;
                             spacing: Space.normal;
                             Text {
-                                // i18n: Intentions list, uppercase heading for recent activity without a linked intention
-                                text: @tr("UNLINKED LIVE ACTIVITY");
+                                // i18n: Intentions list, heading for recent activity without a linked intention
+                                text: @tr("Unlinked live activity");
                                 color: Palette.chrome-text;
                                 font-size: ChromeText.note;
                                 font-weight: 600;
-                                letter-spacing: Grid.pixel;
                             }
-                            for item in IntentionsBridge.uncaptured: IntentionCard {
-                                item: item;
+                            for i in Math.min(IntentionsBridge.uncaptured.length, more-unlinked.shown): IntentionCard {
+                                item: IntentionsBridge.uncaptured[i];
                                 select(id) => { IntentionsBridge.select(id); }
                                 open-chat(target) => { IntentionsBridge.open-owner-chat(target); }
                                 dismiss(id) => { IntentionsBridge.dismiss-item(id); }
                                 promote(pid, plan) => { IntentionsBridge.promote-item(pid, plan); }
                             }
+                            more-unlinked := ShowMore { total: IntentionsBridge.uncaptured.length; }
                         }
                     }
                 }

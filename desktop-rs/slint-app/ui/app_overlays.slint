@@ -10,7 +10,7 @@ import { ArtifactSidePanel, ArtifactPanelBridge } from "artifact_panel.slint";
 import { ProcessPopover } from "processes.slint";
 import { NewSessionHub, StartAgentDialog } from "launch.slint";
 import { RenameAgentDialog, AssignAgentDialog, QueueDialog } from "agent_dialogs.slint";
-import { AgentProfile, ProfileLayers } from "profile.slint";
+import { AgentProfile } from "profile.slint";
 import { PublicationsPanel } from "publications.slint";
 import { VoiceDialog } from "voice.slint";
 import { OrchestratorDialog } from "orchestrator.slint";
@@ -122,7 +122,6 @@ export component AppOverlays inherits Rectangle {
         rows: KeymapBridge.rows;
         current: KeymapBridge.current;
         context: KeymapBridge.context;
-        count: KeymapBridge.count;
         filter: KeymapBridge.filter;
         filtering: KeymapBridge.filtering;
         status: KeymapBridge.status;
@@ -199,7 +198,6 @@ export component AppOverlays inherits Rectangle {
         mode: ProcessesBridge.mode;
         cursor: ProcessesBridge.cursor;
         confirm: ProcessesBridge.confirm;
-        hint: ProcessesBridge.hint;
         output-title: ProcessesBridge.output-title;
         output-status: ProcessesBridge.output-status;
         output-progress: ProcessesBridge.output-progress;
@@ -209,7 +207,6 @@ export component AppOverlays inherits Rectangle {
         output-events: ProcessesBridge.output-events;
         output-note: ProcessesBridge.output-note;
         output-outcome: ProcessesBridge.output-outcome;
-        output-stoppable: ProcessesBridge.output-stoppable;
         helper-opened(session) => { ProcessesBridge.helper-opened(session); }
         job-opened(id) => { ProcessesBridge.job-opened(id); }
         stop-asked(kind, id) => { ProcessesBridge.stop-asked(kind, id); }
@@ -270,10 +267,6 @@ export component AppOverlays inherits Rectangle {
         done => { root.overlay-closed(); }
     }
     if root.overlay == "profile": AgentProfile {
-        width: parent.width;
-        height: parent.height;
-    }
-    if root.overlay == "profile": ProfileLayers {
         width: parent.width;
         height: parent.height;
     }

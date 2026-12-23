@@ -142,12 +142,12 @@ mod navigation {
         health.insert("tts_queue".into(), json!({"pending":0,"in_flight":0}));
         assert_eq!(
             speech_queue_label(&health).as_deref(),
-            Some("0 pending · 0 in flight")
+            Some("0 pending, 0 in flight")
         );
         health.insert("tts_queue".into(), json!({"in_flight":2}));
         assert_eq!(
             speech_queue_label(&health).as_deref(),
-            Some("— pending · 2 in flight")
+            Some("— pending, 2 in flight")
         );
     }
 

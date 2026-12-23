@@ -34,7 +34,7 @@ component Entry inherits Glass {
             if root.entry.status != "": Pill { value: root.entry.status; tone: root.entry.tone; }
         }
         Caption {
-            text: Hub.page == "explorer" ? root.entry.subtitle + "   ·   " + root.entry.meta : root.entry.subtitle;
+            text: Hub.page == "explorer" ? root.entry.subtitle + ", " + root.entry.meta : root.entry.subtitle;
         }
         if Hub.page == "goals": Meter { fraction: root.entry.progress; }
         if Hub.page != "explorer" && root.entry.meta != "": Caption { text: root.entry.meta; }
@@ -49,7 +49,8 @@ export component HubSurface inherits Rectangle {
     property <bool> narrow: self.width < Grid.u310;
     property <bool> files: Hub.page == "explorer";
     property <string> heading: Hub.page == "goals" ? @tr("Goals") : Hub.page == "janitors" ? @tr("Janitors")
-        : root.files ? @tr("Explorer") : root.shell ? @tr("Server Terminal") : @tr("Processes");
+        // i18n: Workspaces, name of the page with a shell on the Host (noun)
+        : root.files ? @tr("Explorer") : root.shell ? @tr("Server terminal") : @tr("Processes");
     if LiquidPrism.enabled && !LiquidPrism.gpu: LiquidBackdrop { opacity: 0.45; }
     if LiquidPrism.gpu: Rectangle { background: Palette.window.with-alpha(0.42); }
     VerticalLayout {
@@ -66,8 +67,8 @@ export component HubSurface inherits Rectangle {
         if !root.shell: HorizontalLayout {
             spacing: Grid.u4;
             for choice in Hub.choices: Action {
-                label: choice; verb: root.files ? "jump" : "filter";
-                argument: choice; chosen: choice == Hub.filter;
+                label: choice.label; verb: root.files ? "jump" : "filter";
+                argument: choice.note; chosen: choice.note == Hub.filter;
             }
             if !root.narrow: Field {
                 init => { self.focus(); }

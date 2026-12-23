@@ -60,7 +60,7 @@ export component Chip inherits Rectangle {
                 : root.active ? Palette.text
                 : Palette.chrome-text;
             font-size: root.label-size;
-            font-weight: root.active ? 600 : 400;
+            font-weight: 400;
             vertical-alignment: center;
         }
     }
@@ -163,7 +163,7 @@ export component KeyHint inherits Rectangle {
             color: root.on-media ? Defaults.media-white
                 : root.emphasised || root.chosen ? Palette.text : Palette.muted;
             font-size: root.chat ? ChatText.note : ChromeText.note;
-            font-weight: root.chosen ? 600 : 400;
+            font-weight: 400;
             vertical-alignment: center;
             overflow: elide;
             min-width: 0px;

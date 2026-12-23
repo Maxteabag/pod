@@ -80,8 +80,6 @@ export component Composer inherits FocusScope {
     in property <string> stop-notice;
     in property <string> starting;
     in property <int> transcribing;
-    // Speech is playing (or paused): the Silence button shows.
-    in property <bool> playing;
     // This chat's dictation is recording.
     in property <bool> recording;
     in property <bool> voice-input: true;
@@ -160,7 +158,6 @@ export component Composer inherits FocusScope {
         width: Math.max(Grid.u128, 21 * ChromeText.hint);
         close-policy: close-on-click-outside;
         ComposerPlusMenuBody {
-            pane-id: root.pane-id;
             attach-file => { plus-menu.close(); root.attach(); }
             attach-folder => { plus-menu.close(); MentionBridge.attach-folder(root.pane-id); }
             capture-or-paste => { plus-menu.close(); MentionBridge.capture-or-paste(root.pane-id); }

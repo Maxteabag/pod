@@ -192,7 +192,7 @@ export component Workspace inherits Rectangle {
             tab-label := ChromeLabel {
                 width: Math.max(0px, parent.width - Design.gap);
                 horizontal-alignment: center;
-                font-weight: tab.active ? Design.weight : 400;
+                font-weight: 400;
                 text: tab.name;
                 color: tab.active ? Palette.text : Palette.muted;
                 font-size: ChromeText.detail;

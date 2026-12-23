@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use clarp_core::tr;
 use clarp_presenter::settings_layout::{
-    self, SCOPE_CLIENT, SettingPlacement, SettingScope, disclosure_copy, disclosure_detail,
+    self, SettingPlacement, SettingScope, disclosure_copy,
     disclosures_for_section, placement_for, scope_for, section_in_scope_category,
     sections_for_scope,
 };
@@ -48,9 +48,8 @@ pub fn collapse_all_disclosures() {
 
 fn disclosure_row(
     disclosure_id: &str,
-    count: usize,
     expanded: bool,
-    scope: SettingScope,
+    scope: SettingScope
 ) -> SettingRow {
     let (label, description) = disclosure_copy(disclosure_id);
     SettingRow {
@@ -58,7 +57,6 @@ fn disclosure_row(
         id: disclosure_id.into(),
         label: label.into(),
         description: description.into(),
-        detail: disclosure_detail(disclosure_id, count, expanded).into(),
         on: expanded,
         scope: scope.wire().into(),
         scope_label: scope.badge_label().into(),
@@ -95,6 +93,7 @@ fn row(app: &App, setting: &crate::catalogue::Setting, scope: SettingScope) -> S
         },
         label: setting.label(app).into(),
         description: setting.description(app).into(),
+        essential: settings_layout::essential_description(setting.id()),
         detail: if kind == "toggle" { String::new() } else { setting.value(app) }.into(),
         on: setting.on(app),
         scope: scope.wire().into(),
@@ -127,7 +126,7 @@ fn with_pref(app: &App, row: SettingRow, spec: &clarp_core::prefs::Spec) -> Sett
     };
     SettingRow {
         kind: kind.into(),
-        key: format!("{} · {file_key}", spec.name).into(),
+        key: format!("{}, {file_key}", spec.name).into(),
         changed,
         swatch: value.as_str().and_then(crate::view::color).unwrap_or_default(),
         warning: warning.into(),
@@ -137,8 +136,12 @@ fn with_pref(app: &App, row: SettingRow, spec: &clarp_core::prefs::Spec) -> Sett
 
 mod actions;
 mod changelog;
+mod pages;
 pub(crate) use actions::has_preset_picker;
 pub use actions::{change, pick, reset};
+pub(crate) use pages::open_desktop_update;
+use pages::sync_categories;
+pub use pages::{category_chosen, open, open_category, open_searched, remember_page, scope_chosen};
 
 const HOST_UPDATE: &str = "host-software-update";
 
@@ -152,7 +155,8 @@ fn host_update_row(app: &App) -> Option<SettingRow> {
     Some(SettingRow {
         kind: HOST_UPDATE.into(),
         id: HOST_UPDATE.into(),
-        label: tr!("Software Update").into(),
+        // i18n: Settings, category name (noun)
+        label: tr!("Software update").into(),
         scope: SettingScope::Host.wire().into(),
         scope_label: SettingScope::Host.badge_label().into(),
         software_update: crate::SoftwareUpdateCardData {
@@ -208,7 +212,7 @@ fn speech_queue_label(health: &clarp_core::json::Object) -> Option<String> {
     }
     let shown = |n: Option<u64>| n.map_or_else(|| "—".to_owned(), |n| n.to_string());
     // i18n: Settings > Host status, jobs waiting and jobs being spoken
-    Some(tr!("{0} pending · {1} in flight", shown(pending), shown(active)))
+    Some(tr!("{0} pending, {1} in flight", shown(pending), shown(active)))
 }
 
 /// What a section shows below its settings: the Host's status, the keys, versions.
@@ -252,9 +256,9 @@ fn information(app: &App, section: &str, scope: SettingScope) -> Vec<SettingRow>
                         tags.push(tr!("Local"));
                     }
                     let detail = match (p.description.is_empty(), tags.is_empty()) {
-                        (false, false) => format!("{} · {}", p.description, tags.join(" · ")),
+                        (false, false) => format!("{}, {}", p.description, tags.join(clarp_core::text::list_comma())),
                         (false, true) => p.description.clone(),
-                        (true, false) => tags.join(" · "),
+                        (true, false) => tags.join(clarp_core::text::list_comma()),
                         (true, true) => p.id.clone(),
                     };
                     rows.push(info(&p.label, &detail, SettingScope::Host));
@@ -321,7 +325,7 @@ fn information(app: &App, section: &str, scope: SettingScope) -> Vec<SettingRow>
                     // i18n: Settings > Keyboard, information row label (an action): the keys that move around the settings page
                     &tr!("Navigate settings"),
                     // i18n: Settings > Keyboard, the keys that move around the settings page; key names stay as they are, "search" and "default" say what / and Delete do
-                    &tr!("Up/Down / Tab · Home / End · / search · Delete default"),
+                    &tr!("Up/Down / Tab, Home / End, / search, Delete default"),
                     SettingScope::Client,
                 ),
                 // i18n: Settings > Keyboard, information row label (an action); the value is the key that opens the agent's CLI in a terminal
@@ -354,7 +358,7 @@ fn information(app: &App, section: &str, scope: SettingScope) -> Vec<SettingRow>
             // i18n: Settings > About, the desktop app's version; {} is the version number.
             let mut detail = tr!("Pod Desktop {}", version);
             if !build.is_empty() {
-                detail.push_str(&format!(" · {build}"));
+                detail.push_str(&format!(", {build}"));
             }
             if let Some(update) = crate::app_update::row(engine.settings().boolean(crate::app_update::AUTO_SETTING, true)) {
                 vec![update, changelog::row()]
@@ -532,12 +536,12 @@ fn rows_for_scope(
             if children.is_empty() {
                 continue;
             }
-            if expand_all {
+            // A group of one would only hide its setting behind another click.
+            if expand_all || children.len() == 1 {
                 part.extend(children);
             } else {
                 let expanded = is_disclosure_expanded(disclosure_id);
-                let actionable_count = children.iter().filter(|r| actionable(r)).count().max(children.len());
-                part.push(disclosure_row(disclosure_id, actionable_count, expanded, scope));
+                part.push(disclosure_row(disclosure_id, expanded, scope));
                 if expanded {
                     part.extend(children);
                 }
@@ -639,11 +643,8 @@ pub fn show(app: &App, window: &AppWindow) {
     if window.get_surface() != "settings" {
         return;
     }
-    {
-        let engine = app.engine.borrow();
-        window.set_settings_host_label(engine.server_name().into());
-    }
     crate::connectors::sync_host(app, false);
+    sync_categories(window);
     let before = window.get_setting_rows().row_data(window.get_setting_current().max(0) as usize).map(|r| r.id.to_string()).unwrap_or_default();
     let query = window.get_settings_query();
     let searching = !query.trim().is_empty();
@@ -666,49 +667,6 @@ pub fn show(app: &App, window: &AppWindow) {
         .map_or(-1, |i| i as i32);
     crate::model_sync::sync_model_rc(&window.get_setting_rows(), rows, |m| window.set_setting_rows(m));
     window.set_setting_current(current);
-}
-
-/// Opens the surface on its first actionable row (This Computer scope) and asks the Host how it is.
-pub fn open(app: &App, window: &AppWindow) {
-    collapse_all_disclosures();
-    window.set_surface("settings".into());
-    crate::updates_view::clear_if_hidden(window);
-    crate::artifacts_library_view::clear_if_hidden(window);
-    crate::org_view::clear_if_hidden(window);
-    window.set_settings_scope(SCOPE_CLIENT.into());
-    window.set_settings_query("".into());
-    window.set_settings_category("all".into());
-    crate::connectors::sync_host(app, true);
-    app.engine.borrow_mut().load_host_status();
-    app.engine.borrow_mut().load_lane_settings();
-    show(app, window);
-    crate::motion::sync(app, window);
-    window.invoke_focus_settings();
-    watch_pressure();
-}
-
-pub(crate) fn open_desktop_update(app: &App, window: &AppWindow) {
-    open(app, window);
-    category_chosen(app, window, "client");
-    let rows = window.get_setting_rows();
-    if let Some(index) = rows.iter().position(|row| row.id == crate::app_update::CHECK) {
-        window.set_setting_current(index as i32);
-    }
-}
-
-/// Opens the surface searched for `query`, at the first of `ids` it lists
-/// (a popup's Settings: "notifications"). The search brings far rows to the
-/// top, where a long page would not scroll a row it has not drawn yet;
-/// Escape in the list shows the whole page again.
-pub fn open_searched(app: &App, window: &AppWindow, query: &str, ids: &[&str]) {
-    open(app, window);
-    window.set_settings_query(query.into());
-    window.set_setting_current(-1);
-    show(app, window);
-    let rows = window.get_setting_rows();
-    if let Some(at) = ids.iter().find_map(|id| rows.iter().position(|r| r.id == *id)) {
-        window.set_setting_current(at as i32);
-    }
 }
 
 thread_local! {
@@ -740,32 +698,6 @@ fn watch_pressure() {
     PRESSURE_READ.with(|t| *t.borrow_mut() = Some(timer));
 }
 
-/// Top-level scope tab chosen ("client" = This Computer, "host" = Connected Host).
-pub fn scope_chosen(app: &App, window: &AppWindow, scope: &str) {
-    let normalized = SettingScope::from_wire(scope).wire();
-    window.set_settings_scope(normalized.into());
-    if !window.get_settings_query().is_empty() {
-        window.set_settings_query("".into());
-    }
-    window.set_settings_category("all".into());
-    window.set_setting_current(-1);
-    show(app, window);
-}
-
-/// Category pill clicked in Standard mode.
-pub fn category_chosen(app: &App, window: &AppWindow, category: &str) {
-    window.set_settings_category(category.into());
-    if crate::modules_view::visible(window) {
-        crate::modules_view::enter(app, window);
-    } else if crate::pulse_lab_view::visible(window) {
-        crate::pulse_lab_view::enter(app, window);
-    } else if crate::provider_view::visible(window) {
-        crate::provider_view::enter(app, window);
-    }
-    window.set_setting_current(-1);
-    show(app, window);
-}
-
 /// The search typed (`/` from the list).
 pub fn searched(app: &App, window: &AppWindow, query: &str) {
     window.set_settings_query(query.into());
@@ -780,10 +712,9 @@ pub fn to_results(app: &App, window: &AppWindow) {
     window.invoke_focus_settings();
 }
 
-/// Escape in the search: it empties and the whole page comes back.
+/// Escape in the search: it empties and the page from before comes back.
 pub fn cancel_search(app: &App, window: &AppWindow) {
     window.set_settings_query("".into());
-    window.set_settings_category("all".into());
     show(app, window);
     window.invoke_focus_settings();
 }

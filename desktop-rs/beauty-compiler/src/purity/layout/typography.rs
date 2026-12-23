@@ -14,7 +14,6 @@ fn chrome(component: &str) -> bool {
             "RailButton"
                 | "RailIcon"
                 | "Sidebar"
-                | "TabButton"
                 | "HeaderAction"
                 | "ShortcutBar"
                 | "SidebarFooterStrip"

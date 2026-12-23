@@ -140,11 +140,11 @@ fn chrome_requires_bounded_weights_and_an_explicit_family() {
         "font-weight <= 600",
     );
     for role in [
-        "PaneHeader",
+        "SheetHeader",
         "Sidebar",
         "NavRail",
         "TabBar",
-        "ActionPill",
+        "TonePill",
         "Toolbar",
     ] {
         let source = format!(

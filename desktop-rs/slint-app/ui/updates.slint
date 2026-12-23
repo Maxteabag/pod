@@ -247,7 +247,6 @@ export component Updates inherits GlassPage {
     callback delete-artifact(string, string);
     callback cancel-delete-artifact();
     callback close();
-    in property <int> active-jobs;
     property <UpdateFilter> filter: UpdateFilter.all;
     property <bool> show-attention: self.filter == UpdateFilter.all || self.filter == UpdateFilter.attention;
     property <bool> show-jobs: self.filter == UpdateFilter.all || self.filter == UpdateFilter.jobs;
@@ -363,15 +362,6 @@ export component Updates inherits GlassPage {
                         font-family: Palette.chrome-family;
                         font-weight: 600;
                     }
-                    if root.attention.length > 0: StatusPill {
-                        // i18n: Updates page, line beside the title; {n} is how many items wait for the user to answer or act
-                        label: @tr("{n} needs attention" | "{n} need attention" % root.attention.length);
-                    }
-                    if root.active-jobs > 0: StatusPill {
-                        // i18n: Updates, count of running and queued jobs.
-                        label: @tr("{n} active" | "{n} active" % root.active-jobs);
-                        tint: Palette.success;
-                    }
                     Rectangle { horizontal-stretch: 1; }
                     if root.visible && root.loading: Spinner { width: Grid.u8; height: Grid.u8; indeterminate: true; }
                     IconButton {
@@ -469,7 +459,7 @@ export component Updates inherits GlassPage {
                                         cross-axis-alignment: center;
                                         padding-left: Space.normal;
                                         // i18n: Updates page, section heading over agents with recent Stories (noun, plural)
-                                        SectionTitle { color: Palette.chrome-text; text: @tr("STORIES"); }
+                                        SectionTitle { color: Palette.chrome-text; text: @tr("Stories"); }
                                         for bubble in root.stories: Rectangle {
                                             height: Grid.u29;
                                             border-radius: Design.card;
@@ -509,7 +499,6 @@ export component Updates inherits GlassPage {
                                                     color: bubble.unseen ? Palette.text : Palette.chrome-text;
                                                     font-size: ChromeText.label;
                                                     font-weight: bubble.unseen ? 600 : 400;
-                                                    max-width: Grid.u75;
                                                     overflow: elide;
                                                 }
                                             }
@@ -522,8 +511,8 @@ export component Updates inherits GlassPage {
                                 }
                             }
                         }
-                        // i18n: Updates page, section heading over the items waiting for the user (written in capitals where the script has them)
-                        if root.show-attention && root.attention.length > 0: SectionTitle { color: Palette.chrome-text; text: @tr("NEEDS ATTENTION"); }
+                        // i18n: Updates page, section heading over the items waiting for the user
+                        if root.show-attention && root.attention.length > 0: SectionTitle { color: Palette.chrome-text; text: @tr("Needs attention"); }
                         for line in (root.show-attention ? Math.ceil(root.attention.length / root.columns) : 0): HorizontalLayout {
                             alignment: start;
                             spacing: Space.gutter;
@@ -531,17 +520,8 @@ export component Updates inherits GlassPage {
                                 property <AttentionView> item: root.attention[line * root.columns + column];
                                 width: root.attention.length == 1 ? feed.width - Space.medium : root.column-width;
                                 priority: true;
-                                Rectangle {
-                                    x: Space.normal;
-                                    y: Space.gutter;
-                                    width: Grid.optical3;
-                                    height: ChromeText.title;
-                                    border-radius: Grid.u1;
-                                    background: Palette.accent;
-                                }
                                 VerticalLayout {
                                     padding: Space.gutter;
-                                    padding-left: Space.panel;
                                     spacing: Space.normal;
                                     HorizontalLayout {
                                         spacing: Space.normal;
@@ -550,7 +530,6 @@ export component Updates inherits GlassPage {
                                             text: decision.item.meta;
                                             color: Palette.chrome-text;
                                             font-size: ChromeText.hint;
-                                            max-width: decision.width * 0.35;
                                             overflow: elide;
                                             vertical-alignment: center;
                                         }
@@ -580,16 +559,17 @@ export component Updates inherits GlassPage {
                                         alignment: end;
                                         spacing: Space.normal;
                                         TextButton {
-                                            width-limit: (decision.width - 2 * Space.panel - Space.normal) / 2;
+                                            width-limit: (decision.width - 2 * Space.gutter - Space.normal) / 2;
                                             text: decision.item.no-label;
                                             enabled: !decision.item.pending;
                                             clicked => { root.resolve(decision.item.id, "no", decision.item.revision); }
                                         }
                                         TextButton {
-                                            width-limit: (decision.width - 2 * Space.panel - Space.normal) / 2;
+                                            width-limit: (decision.width - 2 * Space.gutter - Space.normal) / 2;
                                             // i18n: Updates page, decision item, the yes button while the answer is being sent (a state: the decision is being resolved)
                                             text: decision.item.pending ? @tr("Resolving…") : decision.item.yes-label;
-                                            primary: true;
+                                            // One answer stands out: the decision waiting first.
+                                            primary: line == 0 && column == 0;
                                             enabled: !decision.item.pending;
                                             clicked => { root.resolve(decision.item.id, "yes", decision.item.revision); }
                                         }
@@ -626,8 +606,8 @@ export component Updates inherits GlassPage {
                                 }
                             }
                         }
-                        // i18n: Updates page, section heading over long-running jobs agents started (noun, written in capitals where the script has them)
-                        if root.show-jobs && root.jobs.length > 0: SectionTitle { color: Palette.chrome-text; text: @tr("BACKGROUND JOBS"); }
+                        // i18n: Updates page, section heading over long-running jobs agents started (noun
+                        if root.show-jobs && root.jobs.length > 0: SectionTitle { color: Palette.chrome-text; text: @tr("Background jobs"); }
                         for job in (root.show-jobs ? root.jobs : []): UpdateCard {
                             danger: job.failed;
                             VerticalLayout {
@@ -655,7 +635,7 @@ export component Updates inherits GlassPage {
                                         clicked => { root.job-output(job.id); }
                                     }
                                     if job.active && job.can-cancel: IconTextButton {
-                                        icon: @image-url("icons/rail-close.svg");
+                                        icon: @image-url("icons/close.svg");
                                         text: @tr("Cancel");
                                         // i18n: Updates page, background job row, button (verb phrase): stop the job
                                         tip: @tr("Cancel background job");
@@ -683,8 +663,8 @@ export component Updates inherits GlassPage {
                                 }
                             }
                         }
-                        // i18n: Updates page, section heading over things agents published lately (reports, files, media; noun, written in capitals where the script has them)
-                        if root.show-artifacts && root.artifacts.length > 0: SectionTitle { color: Palette.chrome-text; text: @tr("RECENT ARTIFACTS"); }
+                        // i18n: Updates page, section heading over things agents published lately (reports, files, media; noun
+                        if root.show-artifacts && root.artifacts.length > 0: SectionTitle { color: Palette.chrome-text; text: @tr("Recent artifacts"); }
                         for line in (root.show-artifacts ? Math.ceil(root.artifacts.length / root.columns) : 0): row := HorizontalLayout {
                             alignment: start;
                             spacing: Space.gutter;
@@ -718,7 +698,7 @@ export component Updates inherits GlassPage {
                                 Image { source: @image-url("icons/check.svg"); width: ChromeText.subhead; height: ChromeText.subhead; colorize: Palette.chrome-text; accessible-role: none; }
                             }
                             // i18n: Updates page, empty state when nothing needs the user and nothing new was published
-                            Text { text: root.filter == UpdateFilter.attention ? @tr("You’re all caught up")
+                            Text { text: root.filter == UpdateFilter.attention ? @tr("Nothing needs your attention")
                                 : root.filter == UpdateFilter.jobs ? @tr("No background jobs")
                                 : root.filter == UpdateFilter.artifacts ? @tr("No recent artifacts") : @tr("No updates"); color: Palette.text; font-size: ChromeText.control; horizontal-alignment: center; }
                         }

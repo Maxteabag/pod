@@ -51,7 +51,7 @@ export component IntentionDetail inherits Rectangle {
                 HorizontalLayout {
                     spacing: Space.normal;
                     cross-axis-alignment: center;
-                    TonePill { label: IntentionsBridge.sel-question ? @tr("Q&A") : @tr("Task"); tone: "accent"; }
+                    TonePill { label: IntentionsBridge.sel-question ? @tr("Question") : @tr("Task"); tone: "accent"; }
                     TonePill { label: IntentionsBridge.sel-question && IntentionsBridge.sel-status == "done" ? @tr("Answered") : IntentionsBridge.sel-status-label; tone: IntentionsBridge.sel-tone; }
                     Text {
                         text: IntentionsBridge.sel-updated-label;
@@ -62,7 +62,7 @@ export component IntentionDetail inherits Rectangle {
                         overflow: elide;
                     }
                     IconButton {
-                        icon: @image-url("../icons/rail-close.svg");
+                        icon: @image-url("../icons/close.svg");
                         label: @tr("Close details");
                         clicked => { IntentionsBridge.close-detail(); }
                     }
@@ -107,7 +107,8 @@ export component IntentionDetail inherits Rectangle {
                     }
                     if !IntentionsBridge.sel-tracked: TextButton {
                         primary: true;
-                        text: @tr("Track as Intention");
+                        // i18n: Intention details, button (verb phrase): start tracking this live activity
+                        text: @tr("Track as intention");
                         enabled: !IntentionsBridge.mutating;
                         clicked => { IntentionsBridge.promote-item(root.selected, IntentionsBridge.sel-linked-plan-id); }
                     }
@@ -117,7 +118,7 @@ export component IntentionDetail inherits Rectangle {
                     IconTextButton {
                         accessible-id: "intention-detail-chat";
                         icon: @image-url("../icons/rail-chats.svg");
-                        text: @tr("Open agent chat");
+                        text: @tr("Open chat");
                         clicked => { IntentionsBridge.open-owner-chat(IntentionsBridge.sel-chat-target); }
                     }
                 }
@@ -136,8 +137,6 @@ export component IntentionDetail inherits Rectangle {
                 }
                 for prompt in IntentionsBridge.sel-prompts: Rectangle {
                     background: transparent;
-                    border-width: Grid.pixel;
-                    border-color: transparent;
                     border-radius: Look.r-control;
                     VerticalLayout {
                         padding: Space.pin;
@@ -218,8 +217,6 @@ export component IntentionDetail inherits Rectangle {
                 }
                 for ev in IntentionsBridge.sel-evidence: Rectangle {
                     background: ev-touch.has-hover && ev.clickable ? Palette.hover : transparent;
-                    border-width: Grid.pixel;
-                    border-color: transparent;
                     border-radius: Look.r-control;
                     ev-touch := TouchArea {
                         enabled: ev.clickable;
@@ -256,8 +253,6 @@ export component IntentionDetail inherits Rectangle {
                 heading: @tr("Timeline");
                 for h in IntentionsBridge.sel-history: Rectangle {
                     background: transparent;
-                    border-width: Grid.pixel;
-                    border-color: transparent;
                     border-radius: Look.r-control;
                     VerticalLayout {
                         padding: Space.pin;
@@ -308,7 +303,7 @@ export component IntentionDetail inherits Rectangle {
                 }
                 HorizontalLayout {
                     cross-axis-alignment: center;
-                    Text { text: root.selected; color: Palette.chrome-text; font-size: ChromeText.note; horizontal-stretch: 1; overflow: elide; }
+                    Rectangle { horizontal-stretch: 1; }
                     TextButton {
                         text: @tr("Delete");
                         danger: true;

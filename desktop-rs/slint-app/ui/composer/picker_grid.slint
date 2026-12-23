@@ -1,8 +1,10 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText, Palette, Look } from "../theme.slint";
+import { BackendIcons } from "../brand.slint";
 
 component PickerOption inherits Rectangle {
     in property <string> label;
+    in property <string> backend;
     in property <bool> current;
     in property <bool> highlighted;
     callback choose();
@@ -17,18 +19,33 @@ component PickerOption inherits Rectangle {
     accessible-role: button;
     accessible-label: root.label;
     accessible-action-default => { root.choose(); }
-    Text {
-        x: Space.normal;
-        width: Math.max(0px, parent.width - 2 * self.x);
+    property <length> mark: root.backend == "" ? 0px : ChromeText.heading + Space.small;
+    if root.backend != "": Image {
+        x: name.x + (name.width - Math.min(name.width, name.preferred-width)) / 2;
+        y: (parent.height - self.height) / 2;
+        width: ChromeText.heading;
+        height: self.width;
+        source: BackendIcons.icon(root.backend);
+        colorize: root.current ? Palette.text : Palette.muted;
+        accessible-role: none;
+    }
+    Rectangle {
+        x: root.mark;
+        width: parent.width - self.x;
         height: parent.height;
-        text: root.label;
-        color: root.current ? Palette.text : Palette.muted;
-        font-family: Palette.chrome-family;
-        font-size: ChromeText.note;
-        font-weight: root.current ? 600 : 500;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        overflow: elide;
+        name := Text {
+            x: Space.normal;
+            width: Math.max(0px, parent.width - 2 * self.x);
+            height: parent.height;
+            text: root.label;
+            color: root.current ? Palette.text : Palette.muted;
+            font-family: Palette.chrome-family;
+            font-size: ChromeText.note;
+            font-weight: 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
     }
     option-touch := TouchArea { mouse-cursor: pointer; clicked => { root.choose(); } }
 }
@@ -40,6 +57,8 @@ export component PickerGrid inherits Rectangle {
     in property <string> caption;
     in property <string> id-prefix;
     in property <[string]> labels;
+    // Provider ids, when each choice shows its logo.
+    in property <[string]> backends;
     in property <int> current;
     in property <int> highlighted: -1;
     in property <length> row-height;
@@ -53,7 +72,8 @@ export component PickerGrid inherits Rectangle {
     property <length> gap: Space.small;
     property <length> start: title.preferred-height + Space.tight;
     property <length> pitch: root.row-height + root.gap;
-    property <length> minimum: Math.max(Grid.u26, measure.preferred-width + 2 * Space.room);
+    property <length> minimum: Math.max(Grid.u26, root.mark + measure.preferred-width + 2 * Space.room);
+    property <length> mark: root.backends.length > 0 ? ChromeText.heading + Space.small : 0px;
     property <int> capacity: Math.clamp(Math.floor((root.budget + root.gap) / (root.minimum + root.gap)), 1, 4);
     property <int> rows: Math.ceil(root.labels.length / root.capacity);
     out property <int> columns: Math.max(1, Math.ceil(root.labels.length / Math.max(1, root.rows)));
@@ -83,7 +103,6 @@ export component PickerGrid inherits Rectangle {
         font-size: ChromeText.micro;
         font-family: Palette.chrome-family;
         font-weight: 600;
-        letter-spacing: Grid.optical0_7;
         overflow: elide;
     }
     for value[i] in root.labels: PickerOption {
@@ -92,6 +111,7 @@ export component PickerGrid inherits Rectangle {
         width: root.cell;
         height: root.row-height;
         label: value;
+        backend: i < root.backends.length ? root.backends[i] : "";
         current: i == root.current;
         highlighted: i == root.highlighted;
         accessible-id: root.id-prefix + i;

@@ -1,4 +1,5 @@
-import { Glass, GlassPage, GlassPill } from "glass.slint";
+import { FollowSelect } from "agent_controls.slint";
+import { Glass, GlassPage } from "glass.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ComplianceTab, OrgCompliance } from "org/compliance.slint";
 import { OrgConsole, ConsoleText } from "org/console.slint";
@@ -8,14 +9,16 @@ import { Palette, Look, ChromeText } from "theme.slint";
 import { TextButton, IconButton } from "kit/buttons.slint";
 import { Badge } from "kit/chips.slint";
 import {
-    OrgScimUserItem, OrgDirectoryUserItem, OrgRoomItem, OrgRoomMessageItem,
-    OrgSharedAgentItem, OrgAgentTurnItem, OrgArtifactItem, OrgSkillItem,
-    OrgApprovalItem, OrgAuditRow, OrgBridge, TabButton,
+    OrgScimUserItem, OrgDirectoryUserItem, OrgGroupItem, OrgRoomItem, OrgRoomMessageItem,
+    OrgSharedAgentItem, OrgAgentTurnItem, OrgArtifactItem,
+    OrgApprovalItem, OrgAuditRow, OrgBridge,
 } from "org/models.slint";
 import {
     OrgGovSkillItem, OrgGovMcpItem, OrgRoutingProfileItem, OrgManagedHostItem, OrgGovBridge,
 } from "org/enterprise_models.slint";
-import { OrgConnectTab } from "org/connect_tab.slint";
+import { OrgOverviewTab, OrgSetupTab } from "org/connect_tab.slint";
+
+import { NavEntry, SideNav } from "kit/side_nav.slint";
 import { OrgRoomsTab, OrgAgentsTab, OrgArtifactsTab } from "org/workspace_tabs.slint";
 import { OrgPoliciesTab, OrgAuditTab } from "org/governance_tabs.slint";
 import { ConnectorsTab } from "org/connectors.slint";
@@ -25,8 +28,8 @@ import { OrgRoutingTab } from "org/routing_tab.slint";
 import { OrgManagedHostsTab } from "org/managed_hosts_tab.slint";
 
 export {
-    OrgScimUserItem, OrgDirectoryUserItem, OrgRoomItem, OrgRoomMessageItem,
-    OrgSharedAgentItem, OrgAgentTurnItem, OrgArtifactItem, OrgSkillItem,
+    OrgScimUserItem, OrgDirectoryUserItem, OrgGroupItem, OrgRoomItem, OrgRoomMessageItem,
+    OrgSharedAgentItem, OrgAgentTurnItem, OrgArtifactItem,
     OrgApprovalItem, OrgAuditRow, OrgBridge,
     OrgGovSkillItem, OrgGovMcpItem, OrgRoutingProfileItem, OrgManagedHostItem, OrgGovBridge,
 }
@@ -37,6 +40,50 @@ export component OrgView inherits GlassPage {
     public function take-focus() { focus-host.focus(); }
 
     clip: true;
+
+    property <bool> wide: root.width >= Grid.u320;
+    // Every page, grouped by what it is for. A page the member's role cannot
+    // open stays in the list as hidden, so the order never depends on the role.
+    property <[NavEntry]> pages: [
+        // i18n: Organization, heading above the pages members work in (noun)
+        { id: "heading-work", label: @tr("org.navigation" => "Work"), heading: true, hidden: false },
+        // i18n: Organization navigation, page with the member's profile and sign-in
+        { id: "connect", label: @tr("org.navigation" => "Overview"), heading: false, hidden: false },
+        // i18n: Organization navigation, page with shared conversations
+        { id: "rooms", label: @tr("Rooms"), heading: false, hidden: false },
+        // i18n: Organization navigation, page with agents shared with the member's groups
+        { id: "agents", label: @tr("Agents"), heading: false, hidden: false },
+        // i18n: Organization navigation, page with shared files and publications
+        { id: "artifacts", label: @tr("Artifacts"), heading: false, hidden: false },
+        // i18n: Organization navigation, page with browser-authorized MCP connections
+        { id: "connectors", label: @tr("Connectors"), heading: false, hidden: !OrgBridge.signed-in },
+        // i18n: Organization, heading above the pages about members and spending (noun)
+        { id: "heading-people", label: @tr("org.navigation" => "People"), heading: true, hidden: !OrgConsole.allowed },
+        // i18n: Organization navigation, page with members and invitations
+        { id: "members", label: @tr("Members"), heading: false, hidden: !OrgConsole.allowed },
+        // i18n: Organization navigation, page with service usage and monthly spending caps
+        { id: "budgets", label: @tr("Budgets"), heading: false, hidden: !OrgConsole.allowed },
+        // i18n: Organization, heading above the pages that set rules for members (noun)
+        { id: "heading-rules", label: @tr("org.navigation" => "Rules"), heading: true, hidden: false },
+        // i18n: Organization navigation, page with organization and group rules
+        { id: "policies", label: @tr("Policies"), heading: false, hidden: false },
+        // i18n: Organization navigation, page with shared skills (noun)
+        { id: "skills", label: @tr("Skills"), heading: false, hidden: !OrgGovBridge.is-governance-admin },
+        // i18n: Organization navigation, page with shared MCP servers (noun phrase)
+        { id: "mcp", label: @tr("MCP servers"), heading: false, hidden: !OrgGovBridge.is-governance-admin },
+        // i18n: Organization navigation, page that decides which models requests use (noun phrase)
+        { id: "routing", label: @tr("Model routing"), heading: false, hidden: !OrgGovBridge.is-governance-admin },
+        // i18n: Organization navigation, page with compliance settings and checks
+        { id: "compliance", label: @tr("Compliance"), heading: false, hidden: !OrgConsole.allowed || OrgBridge.org-id == "" },
+        // i18n: Organization, heading above the pages about servers and sign-in (noun)
+        { id: "heading-setup", label: @tr("org.navigation" => "Setup"), heading: true, hidden: false },
+        // i18n: Organization navigation, page with the server address and ways to sign in (noun)
+        { id: "setup", label: @tr("org.navigation" => "Connection"), heading: false, hidden: false },
+        // i18n: Organization navigation, page with the Hosts the organization runs for members (noun phrase)
+        { id: "managed-hosts", label: @tr("Managed hosts"), heading: false, hidden: !OrgGovBridge.is-org-admin },
+        // i18n: Organization navigation, page with the audit log
+        { id: "audit", label: @tr("Activity"), heading: false, hidden: false },
+    ];
 
     focus-host := FocusScope {
         width: parent.width;
@@ -55,11 +102,11 @@ export component OrgView inherits GlassPage {
             backdrop-blur: Glass.blur;
             vertical-stretch: 0;
             HorizontalLayout {
-                x: (parent.width - self.width) / 2;
-                width: Math.min(parent.width, Grid.u620);
+                x: 0px;
+                width: parent.width;
                 height: parent.height;
-                padding-left: Space.section;
-                padding-right: Space.section;
+                padding-left: Space.panel;
+                padding-right: Space.medium;
                 spacing: Space.room;
                 alignment: space-between;
                 HorizontalLayout {
@@ -76,14 +123,11 @@ export component OrgView inherits GlassPage {
                         font-weight: 600;
                         vertical-alignment: center;
                     }
-                    Badge {
+                    if !OrgBridge.connected: Badge {
                         y: (parent.height - self.height) / 2;
-                        label: OrgBridge.connected
-                            // i18n: Organization, signed-in status badge when the member role has not loaded yet.
-                            ? (OrgConsole.role-label != "" ? OrgConsole.role-label : @tr("Connected"))
-                            // i18n: Organization header, badge for the most recent server connection check
-                            : OrgBridge.server-healthy ? @tr("Reachable") : @tr("Not connected");
-                        tone: OrgBridge.connected ? "good" : OrgBridge.server-healthy ? "accent" : "muted";
+                        // i18n: Organization header, badge while there is no connection to the organization
+                        label: @tr("Not connected");
+                        tone: "warn";
                     }
                     if OrgBridge.busy: Badge {
                         y: (parent.height - self.height) / 2;
@@ -120,20 +164,40 @@ export component OrgView inherits GlassPage {
             }
         }
 
-        // Centered column <= 1240px inside full-bleed Palette.window background
-        Rectangle {
+        HorizontalLayout {
             vertical-stretch: 1;
+            if root.wide: SideNav {
+                accessible-id: "org-pages";
+                item-prefix: "org-";
+                entries: root.pages;
+                active: OrgBridge.active-tab;
+                chosen(id) => { OrgBridge.select-tab(id); }
+            }
+            Rectangle {
+            horizontal-stretch: 1;
+            min-width: 0px;
             clip: true;
 
             VerticalLayout {
-                x: (parent.width - self.width) / 2;
-                width: Math.min(parent.width, Grid.u620);
+                x: 0px;
+                width: Math.min(parent.width, Grid.u520);
                 height: parent.height;
-                padding-left: Space.section;
-                padding-right: Space.section;
+                padding-left: root.wide ? Space.panel : Space.medium;
+                padding-right: self.padding-left;
                 padding-top: Space.gutter;
                 padding-bottom: Space.gutter;
                 spacing: Space.medium;
+
+            if !root.wide: FollowSelect {
+                accessible-id: "org-page-menu";
+                vertical-stretch: 0;
+                // i18n: Organization, accessibility label of the menu that picks a page (noun)
+                accessible-label: @tr("Page");
+                model: OrgBridge.page-labels(root.pages);
+                option-ids: OrgBridge.page-ids(root.pages);
+                index: OrgBridge.index-of(self.option-ids, OrgBridge.active-tab);
+                selected => { OrgBridge.select-tab(self.option-ids[self.current-index]); }
+            }
 
             // ---- Status / Error banner
             if OrgBridge.error-message != "": Rectangle {
@@ -151,6 +215,15 @@ export component OrgView inherits GlassPage {
                         wrap: word-wrap;
                         horizontal-stretch: 1;
                         vertical-alignment: center;
+                    }
+                    TextButton {
+                        accessible-id: "org-reload";
+                        // i18n: Organization, button in the error banner that loads the current page again (verb)
+                        text: @tr("Reload");
+                        clicked => {
+                            OrgBridge.dismiss-banner();
+                            OrgBridge.select-tab(OrgBridge.active-tab);
+                        }
                     }
                     TextButton {
                         // i18n: Organization header, button hiding the error banner
@@ -183,209 +256,8 @@ export component OrgView inherits GlassPage {
                 }
             }
 
-            // Keep manual scrolling independent of selection. Only a new
-            // destination, a resize or a changed tab layout reveals it again.
-            strip := Rectangle {
-                height: Grid.u21;
-                border-radius: Look.r-card;
-                background: Glass.inset;
-                border-width: Grid.pixel;
-                border-color: Palette.rule;
-                property <bool> overflowed: tabs-row.preferred-width > self.width - Grid.u4;
-                property <length> edge: self.overflowed ? Grid.u19 : Grid.u2;
-                property <{left: length, right: length}> view: {
-                    left: -track.content-x, right: track.width - track.content-x,
-                };
-                property <{left: length, span: length}> selected-range;
-                changed selected-range => { self.reveal(); }
-                function reveal() {
-                    let span = self.selected-range.span;
-                    if (span <= 0px || track.width <= 0px) { return; }
-                    let air = Math.clamp((track.width - span) / 2, 0px, Space.tight);
-                    track.content-x = Look.reveal(track.content-x, self.selected-range.left - air,
-                        Math.min(track.width, span + 2 * air), track.width, track.content-width);
-                }
-                function scroll-by(delta: length) {
-                    track.content-x = Math.clamp(track.content-x + delta, track.width - track.content-width, 0px);
-                }
-                if strip.overflowed: IconButton {
-                    accessible-id: "org-tabs-left";
-                    x: Grid.u2;
-                    y: (parent.height - self.height) / 2;
-                    icon: @image-url("icons/chevron-left.svg");
-                    // i18n: Organization navigation, reveal tabs hidden beyond the left edge
-                    tip: @tr("Scroll tabs left");
-                    enabled: track.content-x < 0px;
-                    clicked => { strip.scroll-by(track.width / 2); }
-                }
-                if strip.overflowed: IconButton {
-                    accessible-id: "org-tabs-right";
-                    x: parent.width - self.width - Grid.u2;
-                    y: (parent.height - self.height) / 2;
-                    icon: @image-url("icons/chevron-right.svg");
-                    // i18n: Organization navigation, reveal tabs hidden beyond the right edge
-                    tip: @tr("Scroll tabs right");
-                    enabled: track.content-x + track.content-width > track.width;
-                    clicked => { strip.scroll-by(-track.width / 2); }
-                }
-                track := Flickable {
-                    x: strip.edge;
-                    y: Grid.u2;
-                    width: Math.max(0px, parent.width - 2 * strip.edge);
-                    height: parent.height - Grid.u4;
-                    content-width: Math.max(self.width, tabs-row.preferred-width);
-                    content-height: self.height;
-                    interactive: strip.overflowed;
-                    changed width => { strip.reveal(); }
-                    changed content-width => { strip.reveal(); }
-                    TouchArea {
-                        enabled: track.interactive;
-                        width: track.content-width;
-                        height: track.height;
-                        scroll-event(event) => {
-                            if (event.delta-x != 0px) { return reject; }
-                            strip.scroll-by(event.delta-y);
-                            accept
-                        }
-                    }
-                    selection := GlassPill { }
-                    tabs-row := HorizontalLayout {
-                        width: track.content-width;
-                        height: track.height;
-                        spacing: Space.tight;
-                        cross-axis-alignment: center;
-                        TabButton {
-                            target-bounds <=> selection.target-bounds;
-                            // i18n: Organization navigation, tab for the member's profile and current policies
-                            label: @tr("org.navigation" => "Overview");
-                            tab-id: "connect";
-                            strip-view: strip.view;
-                            selected-range <=> strip.selected-range;
-                            picked(t) => { OrgBridge.select-tab(t); }
-                        }
-                        if OrgConsole.allowed: TabButton {
-                            target-bounds <=> selection.target-bounds;
-                            // i18n: Organization, tab for member and invitation management
-                            label: @tr("Members");
-                            tab-id: "members";
-                            strip-view: strip.view;
-                            selected-range <=> strip.selected-range;
-                            picked(t) => { OrgBridge.select-tab(t); }
-                        }
-                        if OrgConsole.allowed: TabButton {
-                            target-bounds <=> selection.target-bounds;
-                            // i18n: Organization, tab for service usage and monthly spending caps
-                            label: @tr("Usage & Budgets");
-                            tab-id: "budgets";
-                            strip-view: strip.view;
-                            selected-range <=> strip.selected-range;
-                            picked(t) => { OrgBridge.select-tab(t); }
-                        }
-                        if OrgConsole.allowed && OrgBridge.org-id != "": TabButton {
-                            target-bounds <=> selection.target-bounds;
-                            // i18n: Organization, admin settings and compliance profile
-                            label: @tr("Org Settings");
-                            tab-id: "compliance";
-                            strip-view: strip.view;
-                            selected-range <=> strip.selected-range;
-                            picked(t) => { OrgBridge.select-tab(t); }
-                        }
-                        if OrgBridge.signed-in: TabButton {
-                            target-bounds <=> selection.target-bounds;
-                            // i18n: Organization navigation, tab for browser-authorized MCP connections.
-                            label: @tr("Connectors");
-                            tab-id: "connectors";
-                            strip-view: strip.view;
-                            selected-range <=> strip.selected-range;
-                            picked(t) => { OrgBridge.select-tab(t); }
-                        }
-                        TabButton {
-                            target-bounds <=> selection.target-bounds;
-                            // i18n: Organization navigation, tab for shared conversations
-                            label: @tr("Rooms");
-                            tab-id: "rooms";
-                            strip-view: strip.view;
-                            selected-range <=> strip.selected-range;
-                            picked(t) => { OrgBridge.select-tab(t); }
-                        }
-                        TabButton {
-                            target-bounds <=> selection.target-bounds;
-                            // i18n: Organization navigation, tab for agents shared with the member's groups
-                            label: @tr("Agents");
-                            tab-id: "agents";
-                            strip-view: strip.view;
-                            selected-range <=> strip.selected-range;
-                            picked(t) => { OrgBridge.select-tab(t); }
-                        }
-                        TabButton {
-                            target-bounds <=> selection.target-bounds;
-                            // i18n: Organization navigation, tab for shared files and publications
-                            label: @tr("Artifacts");
-                            tab-id: "artifacts";
-                            strip-view: strip.view;
-                            selected-range <=> strip.selected-range;
-                            picked(t) => { OrgBridge.select-tab(t); }
-                        }
-                        TabButton {
-                            target-bounds <=> selection.target-bounds;
-                            // i18n: Organization navigation, tab for administration of organization and group rules
-                            label: @tr("Policies");
-                            tab-id: "policies";
-                            strip-view: strip.view;
-                            selected-range <=> strip.selected-range;
-                            picked(t) => { OrgBridge.select-tab(t); }
-                        }
-                        if OrgGovBridge.is-governance-admin: TabButton {
-                            target-bounds <=> selection.target-bounds;
-                            // i18n: Organization navigation tab for Org & Group Skills governance (noun)
-                            label: @tr("Skills");
-                            tab-id: "skills";
-                            strip-view: strip.view;
-                            selected-range <=> strip.selected-range;
-                            picked(t) => { OrgBridge.select-tab(t); }
-                        }
-                        if OrgGovBridge.is-governance-admin: TabButton {
-                            target-bounds <=> selection.target-bounds;
-                            // i18n: Organization navigation tab for Org & Group MCP Servers governance (noun phrase)
-                            label: @tr("MCP Servers");
-                            tab-id: "mcp";
-                            strip-view: strip.view;
-                            selected-range <=> strip.selected-range;
-                            picked(t) => { OrgBridge.select-tab(t); }
-                        }
-                        if OrgGovBridge.is-governance-admin: TabButton {
-                            target-bounds <=> selection.target-bounds;
-                            // i18n: Organization navigation tab for Org & Group Model Routing governance (noun phrase)
-                            label: @tr("Model Routing");
-                            tab-id: "routing";
-                            strip-view: strip.view;
-                            selected-range <=> strip.selected-range;
-                            picked(t) => { OrgBridge.select-tab(t); }
-                        }
-                        if OrgGovBridge.is-org-admin: TabButton {
-                            target-bounds <=> selection.target-bounds;
-                            // i18n: Organization navigation tab for Managed Hosts registry (noun phrase)
-                            label: @tr("Managed Hosts");
-                            tab-id: "managed-hosts";
-                            strip-view: strip.view;
-                            selected-range <=> strip.selected-range;
-                            picked(t) => { OrgBridge.select-tab(t); }
-                        }
-                        TabButton {
-                            target-bounds <=> selection.target-bounds;
-                            // i18n: Organization navigation, tab for reviewing the audit log
-                            label: @tr("Activity");
-                            tab-id: "audit";
-                            strip-view: strip.view;
-                            selected-range <=> strip.selected-range;
-                            picked(t) => { OrgBridge.select-tab(t); }
-                        }
-                    }
-                }
-            }
-
-            // =================================================================
-            if OrgBridge.active-tab == "connect": OrgConnectTab { vertical-stretch: 1; }
+            if OrgBridge.active-tab == "connect": OrgOverviewTab { vertical-stretch: 1; }
+            if OrgBridge.active-tab == "setup": OrgSetupTab { vertical-stretch: 1; }
             if OrgConsole.allowed && OrgBridge.active-tab == "members": MembersTab { vertical-stretch: 1; }
             if OrgConsole.allowed && OrgBridge.active-tab == "budgets": BudgetsTab { vertical-stretch: 1; }
             if OrgConsole.allowed && OrgBridge.org-id != "" && OrgBridge.active-tab == "compliance": ComplianceTab { active: root.visible; vertical-stretch: 1; }
@@ -396,13 +268,14 @@ export component OrgView inherits GlassPage {
             if OrgBridge.active-tab == "policies": OrgPoliciesTab { vertical-stretch: 1; }
             if OrgCompliance.protected-tab != "" && OrgCompliance.protected-tab == OrgBridge.active-tab: ConsoleText {
                 // i18n: Organization settings, the last fix has not been verified yet
-                text: @tr("Refresh Org Settings to verify the change before saving here.");
+                text: @tr("Refresh Compliance to verify the change before saving here.");
             }
             if OrgGovBridge.is-governance-admin && OrgBridge.active-tab == "skills": OrgSkillsTab { vertical-stretch: 1; }
             if OrgGovBridge.is-governance-admin && OrgBridge.active-tab == "mcp": OrgMcpGovTab { vertical-stretch: 1; }
             if OrgGovBridge.is-governance-admin && OrgBridge.active-tab == "routing": OrgRoutingTab { vertical-stretch: 1; }
             if OrgGovBridge.is-org-admin && OrgBridge.active-tab == "managed-hosts": OrgManagedHostsTab { vertical-stretch: 1; }
             if OrgBridge.active-tab == "audit": OrgAuditTab { vertical-stretch: 1; }
+            }
             }
         }
     }

@@ -518,11 +518,11 @@ pub(crate) fn show_sourced_report(
     let is_message = message.is_some();
     CURRENT_MESSAGE.with(|m| *m.borrow_mut() = message);
     let badge = if !kind.is_empty() {
-        kind.to_ascii_uppercase()
+        kind.to_owned()
     } else if html {
         "HTML".into()
     } else {
-        "REPORT".into()
+        clarp_presenter::artifacts::card_label("report")
     };
     let bridge = window.global::<ArtifactPanelBridge>();
     super::reader::reset(&bridge);
@@ -621,7 +621,8 @@ pub fn show_block(
         let source = block.source.clone();
         bridge.set_mode("table".into());
         bridge.set_tab("preview".into());
-        bridge.set_kind("TABLE".into());
+        // i18n: artifact side panel, badge of an expanded Markdown table
+        bridge.set_kind(clarp_core::tr!("Table").into());
         // i18n: artifact side panel title for an expanded Markdown table
         bridge.set_title(clarp_core::tr!("Table").into());
         bridge.set_subtitle(SharedString::new());

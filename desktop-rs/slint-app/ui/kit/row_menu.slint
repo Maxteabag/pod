@@ -1,0 +1,110 @@
+import { ScrollView } from "std-widgets.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Palette, Look, ChromeText } from "../theme.slint";
+import { GlassPopup } from "../glass.slint";
+import { IconButton } from "buttons.slint";
+
+export struct RowAction { id: string, label: string, danger: bool, disabled: bool }
+
+// The "…" button at the end of a list row, with the row's rarer actions.
+// Pure props: the caller names the actions and handles the chosen one.
+export component RowMenu inherits Rectangle {
+    in property <[RowAction]> actions;
+    in property <bool> enabled: true;
+    in property <string> label;
+    callback chosen(string);
+
+    width: Grid.u15;
+    height: Grid.u15;
+    accessible-role: none;
+
+    IconButton {
+        icon: @image-url("../icons/more.svg");
+        label: root.label;
+        enabled: root.enabled && root.actions.length > 0;
+        tint: Palette.muted;
+        align-tip-end: true;
+        clicked => { popup.show(); }
+    }
+
+    popup := PopupWindow {
+        x: root.width - self.width;
+        y: root.height + Grid.u2;
+        width: Math.max(Grid.u100, 16 * ChromeText.hint);
+        height: Math.min(root.actions.length * Grid.u16 + Space.room, Grid.u150);
+        close-policy: close-on-click-outside;
+        GlassPopup {
+            width: parent.width;
+            height: parent.height;
+            border-radius: Look.r-menu;
+            drop-shadow-blur: Grid.u10;
+            drop-shadow-offset-y: Grid.u3;
+            drop-shadow-color: Palette.shadow.with-alpha(0.220);
+            clip: true;
+            menu-keys := FocusScope {
+                property <int> selection: -1;
+                init => { self.focus(); }
+                function choose(index: int) {
+                    if (root.enabled && index >= 0 && index < root.actions.length && !root.actions[index].disabled) {
+                        let id = root.actions[index].id;
+                        popup.close();
+                        root.chosen(id);
+                    }
+                }
+                capture-key-pressed(event) => {
+                    if (event.text == Key.Escape) { popup.close(); return accept; }
+                    if (event.text == Key.Return || event.text == " ") {
+                        if (!event.repeat) { self.choose(self.selection); }
+                        return accept;
+                    }
+                    if (event.text == Key.DownArrow) {
+                        self.selection = Math.min(self.selection + 1, root.actions.length - 1);
+                        return accept;
+                    }
+                    if (event.text == Key.UpArrow) {
+                        self.selection = Math.max(self.selection - 1, 0);
+                        return accept;
+                    }
+                    reject
+                }
+            }
+            list := ScrollView {
+                width: parent.width;
+                height: Math.min(parent.height, Grid.u150);
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width;
+                content-height: choices.preferred-height;
+                choices := VerticalLayout {
+                    width: list.visible-width;
+                    height: self.preferred-height;
+                    padding: Space.small;
+                    spacing: Space.pin;
+                    for action[idx] in root.actions: Rectangle {
+                        height: Grid.u15;
+                        border-radius: Look.r-option;
+                        background: (item-touch.has-hover && !action.disabled) || menu-keys.selection == idx ? Palette.hover : transparent;
+                        accessible-role: button;
+                        accessible-label: action.label;
+                        accessible-enabled: !action.disabled;
+                        accessible-action-default => { menu-keys.choose(idx); }
+                        HorizontalLayout {
+                            padding-left: Space.room;
+                            padding-right: Space.room;
+                            Text {
+                                text: action.label;
+                                color: action.disabled ? Palette.faint : action.danger ? Palette.danger : Palette.text;
+                                font-size: ChromeText.hint;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                        item-touch := TouchArea {
+                            mouse-cursor: action.disabled ? default : pointer;
+                            clicked => { menu-keys.choose(idx); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

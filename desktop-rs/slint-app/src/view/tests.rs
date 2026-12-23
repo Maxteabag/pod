@@ -143,7 +143,7 @@ fn the_availability_line_is_the_row_status() {
         ..Default::default()
     };
     let clock = clarp_core::availability::Clock::default();
-    assert_eq!(super::row_activity(&row, clock), "Busy · 25 messages ahead of you");
+    assert_eq!(super::row_activity(&row, clock), "Busy, 25 messages ahead of you");
     // A state this desktop does not know, without a reason, says nothing.
     row.availability = clarp_core::availability::parse(&serde_json::json!({"state": "napping"}));
     assert_eq!(super::row_activity(&row, clock), clarp_core::stall::ROW_STATUS);
@@ -329,7 +329,7 @@ fn a_resolved_decision_shows_as_its_receipt_not_the_prompt() {
     assert_eq!(row.receipt.question, "Deploy to production?");
     assert_eq!((row.receipt.outcome.as_str(), row.receipt.tone.as_str(), row.receipt.mark.as_str()), ("Declined", "danger", "close"));
     assert_eq!(row.receipt.artifact_id, "art-42");
-    assert_eq!(row.receipt.kind, "DECISION");
+    assert_eq!(row.receipt.kind, "Decision");
     let plain = [Message::from_json(serde_json::json!({"id": "m2", "role": "user", "text": "The user chose: accepted."}).as_object().unwrap())];
     let rows = clarp_core::presentation::present(&plain, &mut clarp_core::presentation::Settings::default(), None).rows;
     assert_eq!(super::message_row(&rows[0], false, &Default::default(), "", None).receipt.key, "", "the user's own words stay a message");

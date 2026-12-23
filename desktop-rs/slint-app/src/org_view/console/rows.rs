@@ -70,7 +70,7 @@ fn account(m: &Member, cfg: &OrgConfig) -> MemberRow {
         // i18n: Members, this member has no managed Host
         None => tr!("No Host assigned"),
     };
-    r.detail = format!("{} · {host}", r.detail).into();
+    r.detail = format!("{}, {host}", r.detail).into();
     r
 }
 
@@ -96,7 +96,7 @@ fn invitation(i: &Invitation) -> MemberRow {
         let day = at.with_timezone(&chrono::Local).date_naive();
         // i18n: Members, expiry date of a pending invitation
         let expiry = tr!("Expires {}", format::date(current(), day));
-        r.detail = format!("{} · {expiry}", r.detail).into();
+        r.detail = format!("{}, {expiry}", r.detail).into();
     }
     r
 }
@@ -171,7 +171,7 @@ fn amount(n: f64) -> String {
 }
 
 fn cost(usd: f64, nok: f64) -> slint::SharedString {
-    format!("{} USD · {} NOK", amount(usd), amount(nok)).into()
+    format!("{} USD, {} NOK", amount(usd), amount(nok)).into()
 }
 
 fn target(t: &Target, names: &BTreeMap<&str, String>) -> String {
@@ -200,7 +200,7 @@ fn usage_row(u: &Usage, names: &BTreeMap<&str, String>) -> UsageRow {
         service: service(&u.service).into(),
         // i18n: Usage, unit counts for input, output and cached input for one service
         units: tr!(
-            "Input {0} · Output {1} · Cached {2}",
+            "Input {0}, output {1}, cached {2}",
             format::number(tag, u.input),
             format::number(tag, u.output),
             format::number(tag, u.cached)
@@ -219,10 +219,7 @@ pub(super) fn spending(w: &AppWindow) {
             .iter()
             .map(|m| {
                 let p = &m.person;
-                (
-                    p.id.as_str(),
-                    format!("{} · {} · {}", p.name, p.email, p.id),
-                )
+                (p.id.as_str(), format!("{}, {}, {}", p.name, p.email, p.id))
             })
             .collect();
         let mut targets = BTreeSet::new();

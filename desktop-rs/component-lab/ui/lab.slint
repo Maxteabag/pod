@@ -41,7 +41,6 @@ export component LabWindow inherits Window {
     in property <string> button-text: "Save Changes";
     in property <bool> button-primary: true;
     in property <string> rail-surface: "chats";
-    in property <int> rail-artifacts: 2;
     in property <[RailItem]> rail-primary;
     in property <[RailItem]> rail-footer;
     in property <DashMetricTile> metric-tile;
@@ -188,7 +187,6 @@ export component LabWindow inherits Window {
             surface: root.rail-surface;
             attention: 3;
             intentions-attention: 4;
-            artifacts-count: root.rail-artifacts;
             server-initial: "P";
             live: true;
             primary-items: root.rail-primary;

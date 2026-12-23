@@ -15,12 +15,10 @@ fn signals(row: &Node, report: &mut impl FnMut(&str)) {
         .descendants()
         .filter(|n| n.kind() == K::Element)
         .collect();
-    if parts.iter().any(|n| {
-        matches!(
-            kind(n).as_str(),
-            "CompactWork" | "ProcessIndicator" | "ProcessSpinner"
-        )
-    }) {
+    if parts
+        .iter()
+        .any(|n| matches!(kind(n).as_str(), "CompactWork" | "ProcessSpinner"))
+    {
         report("C: keep spinners out of the chat row");
     }
     let name = parts.iter().find(|n| named(n, "name-frame"));
@@ -105,27 +103,6 @@ fn signals(row: &Node, report: &mut impl FnMut(&str)) {
     }) {
         report("C: keep unread status visible during work, with a count badge or a legacy dot");
     }
-}
-
-fn scope(track: &Node) -> bool {
-    let Some(frame) = elements(track).next() else {
-        return false;
-    };
-    if !named(&frame, "scope-frame") || kind(track) != "HorizontalLayout" {
-        return false;
-    }
-    let Some(pad) = binding(track, "padding") else {
-        return false;
-    };
-    super::length(&pad).is_some_and(|p| p >= 2.)
-        && ["client-tab", "host-tab"].iter().all(|name| {
-            children(track).find(|tab| named(tab, name)).is_some_and(|tab| {
-                matches(&tab, &[
-                    ("height", &format!("scope-frame.height-2*{pad}")),
-                    ("border-radius", &format!("Look.inner-radius(scope-frame.border-radius,scope-frame.height,{pad})"))
-                ])
-            })
-        })
 }
 
 fn work_band(band: &Node) -> bool {
@@ -508,9 +485,6 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
                         .is_some_and(|h| super::length(&h).is_some())) =>
         {
             report("let the attribution panel fit its logo, version and link");
-        }
-        "Settings" if named(node, "scope-track") && !scope(node) => {
-            report("scope tabs must subtract the track inset from the painted outer radius");
         }
         "ReplyActions" if named(node, "floating-actions") && !reply_pill(node) => {
             report("reply actions must share the clipped, padded floating pill");

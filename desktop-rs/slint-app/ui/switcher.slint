@@ -93,7 +93,7 @@ export component Switcher inherits Rectangle {
     in property <string> empty-text: @tr("No matching command, setting or Host");
     // What the keys do, under the list.
     // i18n: quick switcher, key help under the list; ↑↓, Enter and Esc are key names left as is; move/run/switch/close are verbs
-    in property <string> hint: @tr("Up/Down move · Enter run or switch · Esc close");
+    in property <string> hint: @tr("Up/Down move, Enter run or switch, Esc close");
     // A value pill is highlighted when it says the setting is on or the row
     // is the current choice; the value comes from Rust in either language.
     // i18n: quick switcher, value pill on a setting row: the setting is switched on (adjective)
@@ -288,7 +288,7 @@ export component Switcher inherits Rectangle {
                                 text: parent.label;
                                 color: index == root.tab ? Palette.text : Palette.muted;
                                 font-size: ChromeText.detail;
-                                font-weight: index == root.tab ? 600 : 400;
+                                font-weight: 400;
                                 vertical-alignment: center;
                             }
                             Rectangle {
@@ -358,13 +358,14 @@ export component Switcher inherits Rectangle {
                             // The wrapped value needs the full lane. Its leading
                             // chevron is decorative, the step hints stay visible.
                             if !row.sample.present && row.kind != "agent" && row.kind != "host"
-                                && !(result.below && root.wrap-settings): Text {
-                                font-size: ChromeText.body;
-                                text: row.kind == "contact" ? "+" : row.kind == "message" ? "“" : "›";
-                                color: Palette.faint;
-                                vertical-alignment: center;
-                                horizontal-alignment: center;
-                                width: Math.max(Grid.u6, self.preferred-width);
+                                && !(result.below && root.wrap-settings): Image {
+                                y: (parent.height - self.height) / 2;
+                                source: row.kind == "contact" ? @image-url("icons/plus.svg")
+                                    : row.kind == "message" ? @image-url("icons/rail-chats.svg") : @image-url("icons/chevron-right.svg");
+                                width: ChromeText.body;
+                                height: self.width;
+                                colorize: Palette.faint;
+                                accessible-role: none;
                             }
                             if row.kind == "agent": HorizontalLayout {
                                 accessible-role: list-item;
@@ -378,7 +379,6 @@ export component Switcher inherits Rectangle {
                                 spacing: Space.room;
                                 Text {
                                     text: row.label;
-                                    max-width: panel.width * 0.42;
                                     font-size: ChromeText.body;
                                     color: Palette.text;
                                     vertical-alignment: center;

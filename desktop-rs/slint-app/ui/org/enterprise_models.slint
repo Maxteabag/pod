@@ -1,43 +1,26 @@
 // Enterprise governance models & bridge for Organization Skills, MCP Servers,
 // Model Routing, Managed Hosts, and "Add Managed Host" discovery/OIDC flow.
 
+// `exception` names a state that needs attention and is empty otherwise.
 export struct OrgGovSkillItem {
     id: string,
     title: string,
-    scope-label: string,
-    policy-label: string,
-    name: string,
-    description: string,
+    used-by: string,
+    exception: string,
     version: string,
-    scope: string,
-    scope-tone: string,
-    policy: string,
-    locked: bool,
-    enabled: bool,
-    content: string,
-    sha-short: string,
+    description: string,
     delete-question: string,
 }
 
 export struct OrgGovMcpItem {
-    title: string,
-    scope-label: string,
-    policy-label: string,
-    auth-label: string,
-    transport-label: string,
     id: string,
-    name: string,
+    title: string,
+    used-by: string,
+    exception: string,
     description: string,
-    transport: string,
     url: string,
     command: string,
-    endpoint-label: string,
-    scope: string,
-    scope-tone: string,
-    policy: string,
-    locked: bool,
-    enabled: bool,
-    auth-mode: string,
+    sign-in: string,
     allowed-tools: string,
     approval-tools: string,
     delete-question: string,
@@ -57,7 +40,7 @@ export struct OrgManagedHostItem {
     id: string,
     host-name: string,
     host-url: string,
-    target-label: string,
+    used-by: string,
     host-mode: string,
     updated-label: string,
     delete-question: string,
@@ -83,9 +66,10 @@ export global OrgGovBridge {
 
     // Skills Governance Tab
     in-out property <string> skills-scope-filter: "all";
-    in-out property <string> skills-group-filter;
     in-out property <string> skills-search;
     in property <[OrgGovSkillItem]> gov-skills;
+    // Whether the page shows its form instead of its list.
+    in-out property <bool> skill-form;
     in-out property <string> skill-edit-id;
     in-out property <string> skill-name;
     in-out property <string> skill-description;
@@ -97,9 +81,9 @@ export global OrgGovBridge {
 
     // MCP Servers Governance Tab
     in-out property <string> mcp-scope-filter: "all";
-    in-out property <string> mcp-group-filter;
     in-out property <string> mcp-search;
     in property <[OrgGovMcpItem]> gov-mcp-servers;
+    in-out property <bool> mcp-form;
     in-out property <string> mcp-edit-id;
     in-out property <string> mcp-id;
     in-out property <string> mcp-name;
@@ -123,6 +107,7 @@ export global OrgGovBridge {
     in-out property <bool> routing-allow-raw-models;
     in-out property <string> routing-dlp-fallback: "pod-private";
     in property <[OrgRoutingProfileItem]> routing-profiles;
+    in-out property <bool> profile-form;
     in-out property <string> prof-id;
     in-out property <string> prof-label;
     in-out property <string> prof-description;
@@ -132,9 +117,11 @@ export global OrgGovBridge {
 
     // Managed Hosts Admin Tab
     in property <[OrgManagedHostItem]> managed-hosts;
+    in-out property <bool> host-form;
     in-out property <string> mh-name;
     in-out property <string> mh-url;
     in-out property <string> mh-user-id;
+    in-out property <string> mh-user-query;
     in-out property <string> mh-group-slug;
     in-out property <string> mh-token;
 
@@ -144,7 +131,6 @@ export global OrgGovBridge {
     callback start-oidc-login();
 
     // Callbacks: Skills Governance
-    callback refresh-gov-skills();
     callback filter-gov-skills();
     callback edit-gov-skill(string);
     callback clear-skill-form();
@@ -152,7 +138,6 @@ export global OrgGovBridge {
     callback delete-gov-skill(string);
 
     // Callbacks: MCP Governance
-    callback refresh-gov-mcp();
     callback filter-gov-mcp();
     callback edit-gov-mcp(string);
     callback clear-mcp-form();
@@ -160,7 +145,7 @@ export global OrgGovBridge {
     callback delete-gov-mcp(string);
 
     // Callbacks: Model Routing
-    callback load-routing();
+    callback choose-routing-scope(string);
     callback save-routing();
     callback edit-routing-profile(string);
     callback upsert-routing-profile();
@@ -168,7 +153,6 @@ export global OrgGovBridge {
     callback reset-default-profiles();
 
     // Callbacks: Managed Hosts Admin
-    callback refresh-managed-hosts();
     callback create-managed-host();
     callback delete-managed-host(string);
 }

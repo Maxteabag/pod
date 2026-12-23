@@ -50,7 +50,13 @@ impl Visit {
         b.set_crumbs(lines(&parts));
         if v["truncated"] == true {
             self.failed = true;
-            b.set_note("Host returned a partial directory listing.".into());
+            b.set_note(
+                {
+                    // i18n: Explorer, the Host listed only part of a folder
+                    clarp_core::tr!("Some files aren’t shown.")
+                }
+                .into(),
+            );
         }
     }
     pub(super) fn explore(&mut self, app: &App, b: &HubBridge, verb: &str, arg: &str) {
@@ -92,11 +98,17 @@ impl Visit {
                                 b.set_content("".into());
                                 b.set_readable(true);
                             }
-                            Err(_) => b.set_content("Image could not be decoded.".into()),
+                            Err(_) => b.set_content(
+                                {
+                                    // i18n: Explorer, a picture could not be read
+                                    clarp_core::tr!("This image can’t be shown.")
+                                }
+                                .into(),
+                            ),
                         }
                         return;
                     }
-                    b.set_content("Loading…".into());
+                    b.set_content(clarp_core::tr!("Loading…").into());
                     self.api.get(
                         &format!("file:{arg}"),
                         &request("agent-file", &self.session, &self.root, arg),

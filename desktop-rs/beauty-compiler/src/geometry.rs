@@ -203,12 +203,11 @@ impl Frame {
             }
             end = note.right();
         }
-        // The policy chip and the set of visible actions vary independently.
+        // The meter and the set of visible actions vary independently.
         // Keep the text gutter even when the first pill has no caption.
         let mut gap = 8.;
         for (id, after) in [
             ("composer-meter:", 8.),
-            ("header-policy:", 8.),
             ("composer-model:", 4.),
             ("pane-skills:", 4.),
             ("pane-artifacts:", 2.),
@@ -520,7 +519,7 @@ mod tests {
             "frame":1,"pane":"a","stroke":2,"header":42,
             "items":{
                 "pane-name:a":[340,12,65,18],"pane-subtitle:a":[421,12,134,18],
-                "header-policy:a":[563,11,88,20],"composer-model:a":[659,5,148,32],
+                "composer-model:a":[659,5,148,32],
                 "pane-skills:a":[813,7,60,28],
                 "pane-artifacts:a":[877,7,101,28],"chat-menu:a":[984,5,32,32],
                 "composer-surface:a":[400,700,600,60],"row:trip-end":[400,422,600,100],
@@ -533,14 +532,13 @@ mod tests {
         let issues = f.faults(1360., 850.);
         assert!(
             issues.is_empty(),
-            "the inline policy layout must pass: {issues:?}"
+            "the inline header layout must pass: {issues:?}"
         );
         for (item, axis, shift, label) in [
             ("pane-subtitle:a", 1, -4., "subtitle"),
             ("pane-subtitle:a", 1, 20., "subtitle"),
             ("pane-subtitle:a", 0, -17., "subtitle"),
-            ("pane-subtitle:a", 2, 9., "header"),
-            ("header-policy:a", 0, 10., "header"),
+            ("pane-subtitle:a", 2, 100., "header"),
             ("pane-skills:a", 1, 3., "header"),
             ("pane-artifacts:a", 2, 10., "header"),
             ("composer-model:a", 1, -4., "header composer-model"),

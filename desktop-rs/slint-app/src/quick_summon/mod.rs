@@ -286,7 +286,7 @@ fn start_screenshot_capture(app: &App, window: &AppWindow) {
                             state.screenshot_path = Some(shot.path.clone());
                             state.screenshot_label = match shot.dimensions {
                                 // i18n: quick-summon attached screenshot chip label with pixel dimensions
-                                Some((w, h)) => tr!("Window screenshot · {}×{}", w, h),
+                                Some((w, h)) => tr!("Window screenshot, {}×{}", w, h),
                                 // i18n: quick-summon attached screenshot chip label without dimensions
                                 None => tr!("Window screenshot"),
                             };
@@ -424,7 +424,7 @@ fn submit(app: &Rc<App>, window: &AppWindow, force_open_in_main: bool) {
                     tr!("Another chat is starting. Try again shortly.")
                 } else if engine.error().is_empty() {
                     // i18n: Quick summon, a new chat could not be started immediately
-                    tr!("No backend available for a new chat")
+                    tr!("No provider available for a new chat")
                 } else {
                     engine.error().to_owned()
                 }

@@ -29,9 +29,9 @@ export component NativeCanvas inherits VerticalLayout {
         }
         if !NativeBridge.saving && NativeBridge.saved == "" && NativeBridge.shareable == "": NativeButton {
             // i18n: Native artifact canvas. Button to reuse the layout as a named type.
-            text: @tr("Save as Type");
+            text: @tr("Save as type");
             primary: true;
-            accessible-description: NativeBridge.type-name + " · " + NativeBridge.type-id;
+            accessible-description: NativeBridge.type-name + ", " + NativeBridge.type-id;
             enabled: !NativeBridge.busy && !NativeBridge.loading && NativeBridge.revision != "";
             clicked => { NativeBridge.save(); }
         }
@@ -50,7 +50,7 @@ export component NativeCanvas inherits VerticalLayout {
         }
         if !NativeBridge.saving && NativeBridge.shareable != "": NativeButton {
             // i18n: Native artifact canvas. Button to share a type with the organization.
-            text: @tr("Share with Org");
+            text: @tr("Share with organization");
             accessible-description: NativeBridge.shareable;
             enabled: !NativeBridge.busy;
             clicked => { NativeBridge.share(); }

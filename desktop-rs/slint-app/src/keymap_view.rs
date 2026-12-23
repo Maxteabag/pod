@@ -133,7 +133,7 @@ pub fn render(app: &App, window: &AppWindow) {
                 KeymapRow {
                     action: (*action).into(),
                     label: label.as_str().into(),
-                    keys: if keys.is_empty() { "—".into() } else { keys.iter().map(|k| keymap::display(k)).collect::<Vec<_>>().join("  ·  ").into() },
+                    keys: if keys.is_empty() { "—".into() } else { keys.iter().map(|k| keymap::display(k)).collect::<Vec<_>>().join(clarp_core::text::list_comma()).into() },
                     custom: keymap::customised(&overrides, action, context),
                     current: index == editor.current,
                 }
@@ -144,7 +144,6 @@ pub fn render(app: &App, window: &AppWindow) {
         bridge.set_current(editor.current as i32);
         bridge.set_context(keymap::context_name(context).into());
         // i18n: key-binding editor, the position of the current action in the list; {0} its number, {1} how many actions are listed
-        bridge.set_count(tr!("{0} of {1}", (editor.current + 1).min(actions.len()), actions.len()).into());
         bridge.set_filtering(editor.filtering);
         bridge.set_filter(editor.filter.as_str().into());
         bridge.set_status(editor.status.clone().into());
@@ -374,8 +373,8 @@ pub fn key(app: &App, window: &AppWindow, text: &str, chord: &str, plain: bool) 
                         many => {
                             editor.deleting = true;
                             let list: Vec<String> = many.iter().take(9).enumerate().map(|(i, k)| format!("{} {}", i + 1, keymap::display(k))).collect();
-                            // i18n: key-binding editor, asks which of the action's keys to delete; {} lists them as "1 Ctrl+J · 2 N"
-                            editor.status = tr!("Delete which? {}", list.join(" · "));
+                            // i18n: key-binding editor, asks which of the action's keys to delete; {} lists them as "1 Ctrl+J, 2 N"
+                            editor.status = tr!("Delete which? {}", list.join(clarp_core::text::list_comma()));
                         }
                     }
                 }

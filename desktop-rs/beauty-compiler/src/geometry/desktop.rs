@@ -181,27 +181,6 @@ pub fn effort_grid(choices: &[(Box2, (f32, f32))]) -> bool {
         })
 }
 
-/// The outer corners of each end tab share a center with the track.
-/// A square track and a radius smaller than the inset both yield square tabs.
-pub fn scope_tabs(track: Surface, tabs: [Surface; 2], scale: f32) -> bool {
-    let frame = track.bounds;
-    let [left, right] = tabs.map(|tab| tab.bounds);
-    let eps = tolerance(scale);
-    let inset = left.0 - frame.0;
-    inset >= 2. - eps
-        && right.0 - left.right() >= 2. - eps
-        && (frame.right() - right.right() - inset).abs() <= eps
-        && tabs.into_iter().all(|tab| {
-            let b = tab.bounds;
-            frame.shows(Some(b), scale)
-                && track.clearance(tab) * scale > 0.
-                && (b.1 - frame.1 - inset).abs() <= eps
-                && (frame.bottom() - b.bottom() - inset).abs() <= eps
-                && track.arc().is_finite()
-                && (tab.arc() - (track.arc() - inset).max(0.)).abs() <= eps
-        })
-}
-
 /// The live probe also checks that each button is a descendant of this
 /// specific pill. A wrench merely aligned to the Copy button is insufficient.
 pub fn reply_actions(reply: Box2, pill: Surface, buttons: &[Surface], scale: f32) -> bool {

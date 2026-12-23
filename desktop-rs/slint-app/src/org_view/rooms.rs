@@ -408,7 +408,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                     Ok(card) => {
                         // i18n: Organization rooms, peer name, protocol version, capabilities and short key identifier
                         let summary = tr!(
-                            "Peer card · {0} · Protocol v{1} · Capabilities: {2} · Key: {3}",
+                            "Peer card: {0}. Protocol v{1}. Capabilities: {2}. Key: {3}",
                             card.org_name,
                             card.protocol_version,
                             card.capabilities.join(", "),

@@ -377,14 +377,14 @@ pub(crate) fn message_row(
 /// whether its card is in the chat are the pane's to fill in).
 pub(crate) fn receipt_row(m: &clarp_core::protocol::Message) -> Option<crate::ReceiptRow> {
     let receipt = clarp_core::decision_receipt::parse(&m.text)?;
-    let kind = if matches!(receipt.outcome, clarp_core::decision_receipt::Outcome::Answered(_)) { "QUESTION" } else { "DECISION" };
+    let kind = if matches!(receipt.outcome, clarp_core::decision_receipt::Outcome::Answered(_)) { "question" } else { "decision" };
     Some(crate::ReceiptRow {
         key: receipt_key(&m.id).into(),
         question: receipt.question.into(),
         mark: receipt.outcome.mark().into(),
         outcome: receipt.outcome.label().into(),
         tone: receipt.outcome.tone().into(),
-        kind: kind.into(),
+        kind: clarp_presenter::artifacts::card_label(kind).into(),
         agent: SharedString::new(),
         artifact_id: receipt.artifact_id.into(),
         linked: false,

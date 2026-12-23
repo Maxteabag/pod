@@ -12,8 +12,6 @@ import { OrgConsole, ConsoleBar, ConsoleText, CapRow, UsageRow } from "console.s
 component BudgetEditor inherits OrgCard {
     // i18n: Usage and budgets, heading above the monthly spending limit editor
     title: @tr("Monthly budget");
-    // i18n: Usage and budgets, a soft cap warns and a hard cap blocks further usage
-    subtitle: @tr("Soft limits warn. Hard limits stop usage. Zero is a limit.");
     if OrgConsole.target-index < 0: ConsoleText {
         // i18n: Usage and budgets, prompt to select an existing account or group
         text: @tr("Member or group");
@@ -48,14 +46,14 @@ component BudgetEditor inherits OrgCard {
         Chip {
             accessible-id: "budget-soft";
             // i18n: Usage and budgets, select a warning-only spending limit
-            label: @tr("Soft");
+            label: @tr("Warn at limit");
             active: !OrgConsole.hard;
             clicked => { if (OrgConsole.editable) { OrgConsole.hard = false; } }
         }
         Chip {
             accessible-id: "budget-hard";
             // i18n: Usage and budgets, select a blocking spending limit
-            label: @tr("Hard");
+            label: @tr("Stop at limit");
             active: OrgConsole.hard;
             clicked => { if (OrgConsole.editable) { OrgConsole.hard = true; } }
         }
@@ -94,11 +92,11 @@ component BudgetRow inherits VerticalLayout {
         cross-axis-alignment: center;
         spacing: Space.small;
         ConsoleText { text: root.cap.spend; horizontal-stretch: 1; }
-        Badge {
+        ConsoleText {
             horizontal-stretch: 0;
-            // i18n: Usage and budgets, label shows whether the cap blocks or warns
-            label: root.cap.hard ? @tr("Hard") : @tr("Soft");
-            tone: root.cap.hard ? "warn" : "accent";
+            // i18n: Usage and budgets, whether the limit stops usage or only warns
+            text: root.cap.hard ? @tr("Stop at limit") : @tr("Warn at limit");
+            color: Palette.muted;
         }
         if root.cap.exceeded: Badge {
             horizontal-stretch: 0;
@@ -122,7 +120,7 @@ component ServiceRow inherits VerticalLayout {
     in property <bool> last;
     spacing: Space.tight;
     // Service names can be arbitrary provider IDs. Both lines need room to wrap.
-    ConsoleText { text: root.entry.service; color: Palette.accent; font-weight: 600; }
+    ConsoleText { text: root.entry.service; font-weight: 600; }
     ConsoleText { text: root.entry.user; font-weight: 600; }
     ConsoleText { text: root.entry.group; color: Palette.muted; }
     ConsoleText { text: root.entry.units; }

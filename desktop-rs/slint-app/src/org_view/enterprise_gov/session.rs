@@ -2,7 +2,7 @@
 //! from the config borrow held during sign-in, sign-out and server changes.
 use super::*;
 use crate::OrgCompliance;
-use clarp_core::org_client::{OrgMcpServer, OrgSkill};
+use clarp_core::org_client::{OrgManagedHost, OrgMcpServer, OrgSkill};
 use std::cell::{Cell, RefCell};
 
 #[derive(Default)]
@@ -10,6 +10,7 @@ pub(super) struct Editors {
     pub gov_skills: Vec<OrgSkill>,
     pub gov_mcp_servers: Vec<OrgMcpServer>,
     pub routing_profiles: Vec<RoutingProfile>,
+    pub managed_hosts: Vec<OrgManagedHost>,
 }
 
 thread_local! {
@@ -93,22 +94,23 @@ pub(in crate::org_view) fn clear(w: &AppWindow) {
     let g = w.global::<OrgGovBridge>();
     g.set_is_org_admin(false);
     g.set_is_governance_admin(false);
+    super::super::groups::clear(w);
     g.set_confirming("".into());
     g.set_gov_skills(Default::default());
     g.set_gov_mcp_servers(Default::default());
     g.set_managed_hosts(Default::default());
     g.set_routing_profiles(Default::default());
     g.set_skills_scope_filter("all".into());
-    g.set_skills_group_filter("".into());
     g.set_skills_search("".into());
     g.set_mcp_scope_filter("all".into());
-    g.set_mcp_group_filter("".into());
     g.set_mcp_search("".into());
     g.invoke_clear_skill_form();
     g.invoke_clear_mcp_form();
     g.set_mh_name("".into());
     g.set_mh_url("".into());
+    g.set_host_form(false);
     g.set_mh_user_id("".into());
+    g.set_mh_user_query("".into());
     g.set_mh_group_slug("".into());
     g.set_mh_token("".into());
     g.set_routing_scope("org".into());
@@ -117,6 +119,7 @@ pub(in crate::org_view) fn clear(w: &AppWindow) {
     g.set_routing_dlp_fallback("pod-private".into());
     g.set_routing_managed_mode(false);
     g.set_routing_allow_raw_models(false);
+    g.set_profile_form(false);
     g.set_prof_id("".into());
     g.set_prof_label("".into());
     g.set_prof_description("".into());
@@ -128,6 +131,12 @@ pub(in crate::org_view) fn clear(w: &AppWindow) {
     ui.set_editor_saving(false);
     ui.set_editor_etag("".into());
     b.set_approvals(Default::default());
+    b.set_bundle_revision("".into());
+    b.set_policy_form(false);
+    b.set_group_form(false);
+    b.set_member_group_slug("".into());
+    b.set_member_user_id("".into());
+    b.set_member_query("".into());
     b.set_policy_target("org".into());
     b.set_policy_group_slug("".into());
     b.set_policy_classification("internal".into());

@@ -3,7 +3,9 @@ import { ListView } from "std-widgets.slint";
 import { ListScrollbar } from "../kit/list_scrollbar.slint";
 import { Field } from "../fields.slint";
 import { SelectBox } from "../agent_controls.slint";
-import { IconButton, TextButton } from "../kit/buttons.slint";
+import { TextButton } from "../kit/buttons.slint";
+import { Segment, Segmented } from "../kit/segmented.slint";
+import { BackendIcons } from "../brand.slint";
 import { Palette, ChromeText, Look } from "../theme.slint";
 import { Modal } from "../dialogs.slint";
 
@@ -14,13 +16,6 @@ import { LaunchError, CheckPill, LinkButton, StartAgent, DirRow } from "models.s
 component Label inherits Text {
     color: Palette.muted;
     font-size: ChromeText.detail;
-}
-
-component ModeButton inherits LinkButton {
-    in property <bool> on;
-    background: root.on ? Palette.accent.with-alpha(0.25) : Palette.control;
-    border-color: root.on ? Palette.accent : Palette.border;
-    accessible-checked: root.on;
 }
 
 // Leave room for the icon and a useful path or server name in each column.
@@ -216,16 +211,17 @@ export component StartAgentDialog inherits Modal {
                             spacing: Space.tight;
                             horizontal-stretch: 1;
                             // i18n: Start agent dialog, label above the drop-down that picks the backend (noun: the agent CLI that runs the agent)
-                            Label { text: @tr("Backend"); }
+                            Label { text: @tr("Provider"); }
                             SelectBox {
                                 focus-on-open: true;
                                 accessible-id: "start-backend";
                                 placeholder-text: StartAgent.backend-preview;
+                                icon: BackendIcons.chosen(StartAgent.backend-ids, StartAgent.backend-index);
                                 model: StartAgent.backend-labels;
                                 option-ids: StartAgent.backend-ids;
                                 current-index <=> StartAgent.backend-index;
                                 // i18n: Start agent dialog, accessibility label of the drop-down that picks the backend (noun: the agent CLI that runs the agent)
-                                accessible-label: @tr("Backend");
+                                accessible-label: @tr("Provider");
                                 selected => { StartAgent.backend-chosen(self.current-index); }
                             }
                         }
@@ -314,14 +310,15 @@ export component StartAgentDialog inherits Modal {
                     // i18n: Start agent dialog, label above the choice of a fresh, resumed or forked conversation (noun)
                     Label { text: @tr("Conversation"); }
                     HorizontalLayout {
-                        spacing: Space.small;
                         alignment: start;
-                        // i18n: Start agent dialog, conversation choice (adjective: start with a new, empty conversation)
-                        ModeButton { text: @tr("Fresh"); on: StartAgent.mode == "fresh"; clicked => { StartAgent.mode-chosen("fresh"); } }
-                        // i18n: Start agent dialog, conversation choice (verb: continue a past session's conversation)
-                        if StartAgent.can-resume: ModeButton { text: @tr("Resume"); on: StartAgent.mode == "resume"; clicked => { StartAgent.mode-chosen("resume"); } }
-                        // i18n: Start agent dialog, conversation choice (verb: start a copy of a past session's conversation that continues separately)
-                        if StartAgent.can-fork: ModeButton { text: @tr("Fork"); on: StartAgent.mode == "fork"; clicked => { StartAgent.mode-chosen("fork"); } }
+                        Segmented {
+                            // i18n: Start agent dialog, conversation choice (adjective: start with a new, empty conversation)
+                            Segment { text: @tr("Fresh"); selected: StartAgent.mode == "fresh"; clicked => { StartAgent.mode-chosen("fresh"); } }
+                            // i18n: Start agent dialog, conversation choice (verb: continue a past session's conversation)
+                            if StartAgent.can-resume: Segment { text: @tr("Resume"); selected: StartAgent.mode == "resume"; clicked => { StartAgent.mode-chosen("resume"); } }
+                            // i18n: Start agent dialog, conversation choice (verb: start a copy of a past session's conversation that continues separately)
+                            if StartAgent.can-fork: Segment { text: @tr("Fork"); selected: StartAgent.mode == "fork"; clicked => { StartAgent.mode-chosen("fork"); } }
+                        }
                     }
                     if StartAgent.mode != "fresh": Rectangle {
                         height: Grid.u66;
@@ -349,11 +346,9 @@ export component StartAgentDialog inherits Modal {
             actions := HorizontalLayout {
                 spacing: Space.normal;
                 alignment: end;
-                IconButton {
-                    icon: @image-url("../icons/rail-close.svg");
-                    // i18n: Start agent dialog, accessibility label and tooltip of the close button (verb: cancel)
-                    label: @tr("Cancel");
-                    shortcut-action: "escape";
+                TextButton {
+                    // i18n: Start agent dialog, button that closes the dialog without starting (verb)
+                    text: @tr("Cancel");
                     clicked => { StartAgent.cancel(); }
                 }
                 TextButton {

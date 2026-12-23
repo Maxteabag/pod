@@ -98,7 +98,7 @@ fn limit(id: &'static str, label: &'static str, description: &'static str, alias
         // In auto a fixed limit is not used: said beside it.
         if lanes::FIXED_NUMBERS.contains(&key) && in_auto(app) {
             // i18n: Settings > Kept processes, a fixed limit's value while limits are on Auto; {} is the value; changing it switches the limits to Fixed
-            tr!("{} · fixed limit, setting it switches to fixed", value)
+            tr!("{}, fixed limit, setting it switches to fixed", value)
         } else {
             value
         }

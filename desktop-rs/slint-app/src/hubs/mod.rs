@@ -3,6 +3,7 @@ mod explorer;
 mod shell;
 
 use crate::{App, AppWindow, HubBridge, HubLine, HubRow, control::bindings::*};
+use clarp_core::tr;
 use clarp_net::{ApiClient, ApiReply, ReplyScope};
 use clarp_presenter::hubs::{self as vm, Line, Row, array, field};
 use serde_json::Value;
@@ -48,7 +49,7 @@ fn view(r: &Row) -> HubRow {
         key: r.key.as_str().into(),
         title: r.title.as_str().into(),
         subtitle: r.subtitle.as_str().into(),
-        status: r.status.as_str().into(),
+        status: vm::state_label(&r.status).into(),
         meta: r.meta.as_str().into(),
         progress: r.progress,
         tone: r.tone.as_str().into(),
@@ -57,10 +58,11 @@ fn view(r: &Row) -> HubRow {
         session: r.session.as_str().into(),
         checkpoint: r.checkpoint.as_str().into(),
         wake: r.wake.as_str().into(),
-        operation: r.operation.into(),
+        operation: vm::state_label(r.operation).into(),
     }
 }
-fn choices(page: &str) -> ModelRc<SharedString> {
+/// The page's filters or places: the words, and in `note` the code.
+fn choices(page: &str) -> ModelRc<HubLine> {
     let names: &[&str] = match page {
         "goals" => &["All", "Active", "Blocked", "Paused", "Completed"],
         "janitors" => &["All", "Active", "Paused"],
@@ -70,7 +72,11 @@ fn choices(page: &str) -> ModelRc<SharedString> {
     ModelRc::from(
         names
             .iter()
-            .map(|x| SharedString::from(*x))
+            .map(|code| HubLine {
+                label: vm::state_label(code).into(),
+                note: (*code).into(),
+                marker: SharedString::new(),
+            })
             .collect::<Vec<_>>()
             .as_slice(),
     )
@@ -126,7 +132,7 @@ impl Visit {
                     summary: if j.heartbeat.is_empty() {
                         j.outcome
                     } else {
-                        format!("Heartbeat · {}  {}", j.heartbeat, j.outcome)
+                        clarp_presenter::processes::heartbeat_line(&j.heartbeat, &j.outcome)
                     },
                     status: status.into(),
                     tone: if clarp_presenter::processes::is_active_job(status) {
@@ -172,7 +178,8 @@ impl Visit {
                 }
                 if self.pending == 0 {
                     self.render(b, false);
-                    b.set_note("No agents on this Host".into());
+                    // i18n: Goals, the Host has no agents
+                    b.set_note(tr!("No agents on this Host").into());
                     return;
                 }
             }
@@ -187,7 +194,8 @@ impl Visit {
             }
             "explorer" => {
                 if self.session.is_empty() {
-                    b.set_note("Home browsing requires an agent on this Host.".into());
+                    // i18n: Explorer, the Host has no agents, so no folder can be opened
+                    b.set_note(tr!("Files need an agent on this Host.").into());
                     return;
                 }
                 self.pending = 1;
@@ -196,7 +204,7 @@ impl Visit {
             _ => return,
         }
         b.set_busy(true);
-        b.set_note("Loading…".into());
+        b.set_note(tr!("Loading…").into());
     }
     fn receive(&mut self, app: &App, b: &HubBridge, reply: ApiReply) {
         let (tag, v) = match reply {
@@ -245,7 +253,8 @@ impl Visit {
             self.rows.extend(vm::workers(&v));
         } else if tag == "sweep" && v["accepted"] == true {
             b.set_busy(false);
-            b.set_note("Sweep accepted. Refresh to see its outcome.".into());
+            // i18n: Janitors, the review was started by hand
+            b.set_note(tr!("Review started.").into());
             self.refresh = Instant::now();
             return;
         } else if tag == "dir" {
@@ -375,7 +384,7 @@ pub fn open(app: &App, w: &AppWindow, page: &str) {
     let Some(api) = e.workspace_client(move |reply| {
         let _ = tx.send(reply);
     }) else {
-        b.set_note("Connect to a Host first.".into());
+        b.set_note(tr!("Connect to a Host first.").into());
         return;
     };
     let session = e
@@ -462,7 +471,8 @@ fn handle(verb: SharedString, arg: SharedString) {
             {
                 s.pending = 1;
                 b.set_busy(true);
-                b.set_note("Requesting sweep…".into());
+                // i18n: Janitors, the review is being started by hand
+                b.set_note(tr!("Starting the review…").into());
                 s.api.post_json(
                     "sweep",
                     "/modules/intentions/janitors/hygiene/run",
@@ -490,7 +500,13 @@ fn handle(verb: SharedString, arg: SharedString) {
                 s.pending = 1;
                 s.failed = false;
                 b.set_busy(true);
-                b.set_note("Updating…".into());
+                b.set_note(
+                    {
+                        // i18n: Goals and Janitors, a change is being sent
+                        tr!("Updating…")
+                    }
+                    .into(),
+                );
             }
             "chat" => {
                 let Some(r) = item else { return };
@@ -502,7 +518,13 @@ fn handle(verb: SharedString, arg: SharedString) {
                 {
                     route = Some(("chat", r.session.clone()));
                 } else {
-                    b.set_note("This session is outside the Host chat roster.".into());
+                    b.set_note(
+                        {
+                            // i18n: Goals and Janitors, its chat cannot be opened
+                            tr!("This chat isn’t on this Host.")
+                        }
+                        .into(),
+                    );
                 }
             }
             "job" if s.page == "processes" => {
@@ -527,7 +549,13 @@ fn handle(verb: SharedString, arg: SharedString) {
                     app.set_draft_at(&app.active_id(), &draft, draft.len());
                     route = Some(("chat", session));
                 } else {
-                    b.set_note("Select a chat on this Host first.".into());
+                    b.set_note(
+                        {
+                            // i18n: Explorer, adding a file to a message without a chat
+                            tr!("Select a chat on this Host first.")
+                        }
+                        .into(),
+                    );
                 }
             }
             _ if s.page == "explorer" => s.explore(&app, &b, &verb, &arg),

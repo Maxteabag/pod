@@ -352,7 +352,7 @@ fn appearance() -> Vec<Setting> {
                     .iter()
                     .map(|(id, label, sizes)| {
                         // i18n: Settings > Agent picture size, an option; {0} is the size's name (Small, Medium, Large), {1} its size in pixels
-                        let shown = tr!("{0} · {1} px", presenter::avatar_size_name(id, label), sizes.row);
+                        let shown = tr!("{0}, {1} px", presenter::avatar_size_name(id, label), sizes.row);
                         // i18n: Settings > Agent picture size, the line under an option; {0} and {1} are sizes in pixels in the normal and the compact explorer
                         Choice::new(*id, shown).about(tr!("{0} px in the explorer, {1} px compact", sizes.row, sizes.compact))
                     })
@@ -614,6 +614,12 @@ fn notifications() -> Vec<Setting> {
             .label_from(|_| text("notify.settings.sound"))
             .describe_from(|_| text("notify.settings.sound.detail")),
             Setting::stored_toggle(
+                entry::DECISION_POPUPS,
+                "NOTIFICATIONS",
+                clarp_presenter::fleet_brief::DECISIONS_ONLY,
+                false,
+            ),
+            Setting::stored_toggle(
                 entry::PAUSE_MOBILE_PUSH,
                 "NOTIFICATIONS",
                 "notifications/pauseMobileWhileDesktopActive",
@@ -636,31 +642,29 @@ fn run_command(action: &'static str) -> impl Fn(&Rc<App>, &AppWindow) {
 
 fn host() -> Vec<Setting> {
     vec![
-        Setting::action(
-            entry::CONNECTION,
-            "HOST",
-            run_command("connection"),
-        )
-        .label_from(|app| {
-            let engine = app.engine.borrow();
-            if engine.server_name().is_empty() { "Pod Host".to_owned() } else { engine.server_name().to_owned() }
-        })
-        .detail(|app| {
-            let engine = app.engine.borrow();
-            let Some(window) = app.window.upgrade() else { return engine.base_url().to_owned() };
-            let label = window.global::<crate::ConnectionLabels>().invoke_describe(engine.connection_state().into());
-            format!("{label}  ·  {}", engine.base_url())
-        }),
-        Setting::action(
-            entry::ORCHESTRATOR,
-            "HOST",
-            run_command("orchestrator"),
-        )
-        .when(|app| !app.engine.borrow().is_managed_host())
-        // i18n: Settings > Host, the auto-routing row's label (noun): routes messages to the best-matching agent
-        .label_from(|_| tr!("Auto-routing"))
-        // i18n: Settings > Host, the auto-routing row's value, a button-like word (verb): opens the auto-routing settings
-        .detail(|_| tr!("verb" => "Open")),
+        Setting::action(entry::CONNECTION, "HOST", run_command("connection"))
+            .label_from(|app| {
+                let engine = app.engine.borrow();
+                if engine.server_name().is_empty() {
+                    "Pod Host".to_owned()
+                } else {
+                    engine.server_name().to_owned()
+                }
+            })
+            .detail(|app| {
+                // The address is in the dialog this row opens.
+                let engine = app.engine.borrow();
+                app.window.upgrade().map_or_else(String::new, |window| {
+                    window
+                        .global::<crate::ConnectionLabels>()
+                        .invoke_describe(engine.connection_state().into())
+                        .into()
+                })
+            }),
+        Setting::action(entry::ORCHESTRATOR, "HOST", run_command("orchestrator"))
+            .when(|app| !app.engine.borrow().is_managed_host())
+            // i18n: Settings > Host, the auto-routing row's label (noun): routes messages to the best-matching agent
+            .label_from(|_| tr!("Auto-routing")),
         Setting::action(
             entry::LOADED_SKILLS,
             "SKILLS & TOOLS",
@@ -673,8 +677,7 @@ fn host() -> Vec<Setting> {
                 // i18n: Settings > Connected Host > Skills & Tools, count of loaded skills and MCP servers; {} is the count
                 tr!("{} loaded", count)
             } else {
-                // i18n: Settings > Connected Host > Skills & Tools, action button label to open the inspector (verb)
-                tr!("verb" => "Open")
+                String::new()
             }
         }),
         Setting::toggle(

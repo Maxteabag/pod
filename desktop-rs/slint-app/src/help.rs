@@ -252,7 +252,7 @@ pub fn help(state: &str, on_card: bool, overrides: &Overrides) -> Help {
         b.groups.push(Group { title: tr!("help group" => "Yours"), items: yours });
     }
     b.groups.retain(|g| !g.items.is_empty());
-    let footer = footer.join("  ·  ");
+    let footer = footer.join(clarp_core::text::list_comma());
     Help { title, groups: b.groups, footer }
 }
 
@@ -321,7 +321,7 @@ mod tests {
         }
         assert_eq!(help("pane", false, &map).footer, "? or Esc closes");
         let remapped = keymap::add(&map, "switcher", "pane", "Alt+F8").unwrap();
-        assert_eq!(help("pane", false, &remapped).footer, "Alt+F8 (commands)  ·  ? or Esc closes");
+        assert_eq!(help("pane", false, &remapped).footer, "Alt+F8 (commands), ? or Esc closes");
         let extra = keymap::add(&Overrides::new(), "switcher", "pane", "Alt+F8").unwrap();
         let footer = help("pane", false, &extra).footer;
         assert!(footer.contains("Alt+F8 (commands)"), "{footer}");

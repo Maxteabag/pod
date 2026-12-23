@@ -49,14 +49,10 @@ pub fn show(app: &App, window: &AppWindow) {
             id: tier.id.as_str().into(),
             dashboard_id: tier.dashboard_id.as_str().into(),
             title: tier.title.as_str().into(),
-            description: tier.description.as_str().into(),
             how_it_works: tier.how_it_works.as_str().into(),
-            usage_tier: tier.usage_tier.as_str().into(),
             usage_label: present::usage_tier_label(&tier.usage_tier).into(),
             enabled: tier.enabled,
             status: tier.status.as_str().into(),
-            status_label: present::status_label(&tier.status, tier.enabled).into(),
-            runtime_badge: present::runtime_badge(&tier.backend, &tier.model).into(),
             telemetry: present::telemetry_line(tier, now).into(),
             last_error: tier.last_error.as_deref().unwrap_or_default().into(),
         })
@@ -67,9 +63,6 @@ pub fn show(app: &App, window: &AppWindow) {
     bridge.set_online(engine.connected());
     bridge.set_busy(state.busy());
     bridge.set_usage_warning(state.usage_warning.as_str().into());
-    bridge.set_default_runtime(
-        present::runtime_badge(&state.default_backend, &state.default_model).into(),
-    );
     bridge.set_error(state.error.as_str().into());
     bridge.set_tiers(model(rows));
 }

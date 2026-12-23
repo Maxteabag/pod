@@ -13,7 +13,6 @@ export global ProcessesBridge {
     in property <string> mode: "list";
     in property <int> cursor;
     in property <string> confirm;
-    in property <string> hint;
     in property <string> output-title;
     in property <string> output-status;
     in property <string> output-progress;
@@ -23,7 +22,6 @@ export global ProcessesBridge {
     in property <[string]> output-events;
     in property <string> output-note;
     in property <string> output-outcome;
-    in property <bool> output-stoppable;
 
     callback show(string, length, length);
     callback helper-opened(string);

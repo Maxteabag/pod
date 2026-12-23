@@ -83,9 +83,6 @@ fn block(b: DashBlockVm) -> DashBlockView {
             let x = i as f32 * 1000.0 / b.bars.len().saturating_sub(1).max(1) as f32;
             let y = 190.0 - point.ratio * 180.0;
             let _ = write!(plot, "{}{x:.2} {y:.2} ", if i == 0 { "M" } else { "L" });
-            if b.bars.len() == 1 {
-                let _ = write!(plot, "L1000 {y:.2}");
-            }
         }
     }
     let (lines_model, truncated_lines) = if matches!(b.kind.as_str(), "code" | "diff") {
@@ -323,7 +320,7 @@ fn run_action(index: i32) {
                     return;
                 };
                 let target = format!(
-                    "{} · {} ({})",
+                    "{}, {} ({})",
                     canvas.host_name,
                     engine.chat_name(&session),
                     action.session

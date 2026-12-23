@@ -33,7 +33,7 @@ fn parses_hyprland_activewindow_json_geometry_and_context_header() {
     assert_eq!(window.grim_geometry().as_deref(), Some("120,80 1440x900"));
     assert_eq!(
         window.context_header(),
-        "[Active window: firefox · Pull Request #42 · GitHub]"
+        "[Active window: Pull Request #42 · GitHub (firefox)]"
     );
     assert!(!window.is_self_window());
 }
@@ -51,13 +51,13 @@ fn hyprland_parser_handles_fallbacks_negative_coords_and_empty_json() {
     }"#;
     let window = parse_hyprland_activewindow(raw).expect("initialClass fallback");
     assert_eq!(window.grim_geometry().as_deref(), Some("-1920,0 1920x1080"));
-    assert_eq!(window.context_header(), "[Active window: Code · quick_summon.rs]");
+    assert_eq!(window.context_header(), "[Active window: quick_summon.rs (Code)]");
 
     // Zero size produces no grim geometry while preserving title/app context.
     let zero = r#"{"at":[0,0],"size":[0,0],"class":"Alacritty","title":"zsh"}"#;
     let window = parse_hyprland_activewindow(zero).expect("zero geometry still yields context");
     assert_eq!(window.grim_geometry(), None);
-    assert_eq!(window.context_header(), "[Active window: Alacritty · zsh]");
+    assert_eq!(window.context_header(), "[Active window: zsh (Alacritty)]");
 
     // Empty Hyprland response when no window is focused.
     assert_eq!(parse_hyprland_activewindow("{}"), None);
@@ -74,7 +74,7 @@ fn parses_macos_active_window_output_and_formats_prompt_with_context() {
     assert_eq!(win.grim_geometry().as_deref(), Some("100,50 1280x800"));
     assert_eq!(
         format_prompt_with_context("Summarize this page", Some(&win), true),
-        "[Active window: Safari · Docs]\n\nSummarize this page"
+        "[Active window: Docs (Safari)]\n\nSummarize this page"
     );
     assert_eq!(
         format_prompt_with_context("Summarize this page", Some(&win), false),
@@ -82,7 +82,7 @@ fn parses_macos_active_window_output_and_formats_prompt_with_context() {
     );
     assert_eq!(
         format_prompt_with_context("   ", Some(&win), true),
-        "[Active window: Safari · Docs]"
+        "[Active window: Docs (Safari)]"
     );
 }
 

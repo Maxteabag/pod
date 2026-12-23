@@ -134,7 +134,7 @@ export global HostDownBridge {
     }
     public pure function list-row(row: HostDownRow) -> string {
         // i18n: chat list, quiet row for a Host that does not answer (opens its panel); {0} is the Host's name, {1} a relative time such as '2 hours ago'
-        return @tr("host_down.list_row" => "{0} isn't answering · {1}", row.host, row.when);
+        return @tr("host_down.list_row" => "{0} isn't answering, {1}", row.host, row.when);
     }
 }
 

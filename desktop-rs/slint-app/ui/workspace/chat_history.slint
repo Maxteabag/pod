@@ -98,7 +98,7 @@ export component SavedConversations inherits GlassMenu {
             spacing: Space.small;
             ChromeLabel {
                 // i18n: active conversation excerpt in a contact's history
-                text: @tr("Current · {}", root.pane.history-current);
+                text: @tr("Current: {}", root.pane.history-current);
                 color: Palette.muted;
                 font-size: ChromeText.detail;
                 overflow: elide;

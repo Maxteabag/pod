@@ -25,6 +25,8 @@ export component SelectBox inherits Rectangle {
     in property <string> parent-id;
     // Display-only text for an unselected value. Never add it to the popup.
     in property <string> placeholder-text;
+    // The mark of the current choice, such as a provider's logo.
+    in property <image> icon;
     in-out property <int> current-index: 0;
     in property <bool> enabled: true;
     // Launch hands keys back to the selector. Other dialogs, including
@@ -104,6 +106,14 @@ export component SelectBox inherits Rectangle {
         padding-left: Space.medium;
         padding-right: Space.room;
         spacing: Space.normal;
+        if root.icon.width > 0: Image {
+            source: root.icon;
+            width: Grid.u7;
+            height: Grid.u7;
+            y: (parent.height - self.height) / 2;
+            colorize: root.enabled ? Palette.text : Palette.faint;
+            accessible-role: none;
+        }
         display := Text {
             text: root.current-value;
             color: root.enabled ? Palette.text : root.placeholder-text != "" ? Palette.muted : Palette.faint;
@@ -229,7 +239,7 @@ export component SelectBox inherits Rectangle {
                                 text: item;
                                 color: idx == root.current-index ? Palette.text : Palette.chrome-text;
                                 font-size: ChromeText.hint;
-                                font-weight: idx == root.current-index ? 600 : 400;
+                                font-weight: 400;
                                 vertical-alignment: center;
                                 overflow: elide;
                                 horizontal-stretch: 1;
@@ -269,24 +279,12 @@ export component SelectBox inherits Rectangle {
     }
 }
 
-// ProfileInfo: a label and a value on one line.
-export component InfoRow inherits HorizontalLayout {
-    in property <string> label;
-    in property <string> value;
-    spacing: Space.room;
-    min-height: Grid.u12;
-    Text { text: root.label; color: Palette.muted; font-size: ChromeText.detail; vertical-alignment: center; }
-    Rectangle { horizontal-stretch: 1; }
-    Text {
-        text: root.value;
-        color: Palette.text;
-        font-family: Palette.code-family;
-        font-size: ChromeText.small;
-        overflow: elide;
-        max-width: Grid.u240;
-        horizontal-alignment: right;
-        vertical-alignment: center;
-    }
+// A menu whose choice is owned elsewhere: it follows `index`, also after the
+// person has picked something.
+export component FollowSelect inherits SelectBox {
+    in property <int> index;
+    init => { self.current-index = self.index; }
+    changed index => { self.current-index = self.index; }
 }
 
 // ProfileToggle: a label and a theme-native pill switch, with an optional

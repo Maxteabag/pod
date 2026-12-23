@@ -364,8 +364,7 @@ component NativeBlock inherits VerticalLayout {
                 }
                 Text {
                     text: root.block.bars[root.block.bars.length - 1].value-label;
-                    color: Palette.accent;
-                    font-family: Palette.code-family;
+                    color: Palette.text;
                     font-weight: Design.weight;
                 }
             }
@@ -385,11 +384,11 @@ component NativeBlock inherits VerticalLayout {
                     stroke-width: Math.max(Space.pin, Design.stroke);
                     fill: transparent;
                 }
-                if root.block.style == "line": Rectangle {
+                if root.block.style == "line" || root.block.bars.length == 1: Rectangle {
                     for point[i] in root.block.bars: Rectangle {
-                        x: i / Math.max(1, root.block.bars.length - 1) * parent.width - Grid.optical3;
-                        y: (0.95 - point.ratio * 0.9) * parent.height - Grid.optical3;
-                        width: Grid.u3; height: Grid.u3; border-radius: Grid.optical3;
+                        x: (root.block.bars.length == 1 ? 0.5 : i / (root.block.bars.length - 1)) * parent.width - self.width / 2;
+                        y: (0.95 - point.ratio * 0.9) * parent.height - self.height / 2;
+                        width: Grid.u3; height: Grid.u3;
                         background: point.tone == "bad" ? Palette.danger : Palette.accent;
                         accessible-role: text;
                         accessible-label: point.label + " " + point.value-label;
@@ -444,7 +443,7 @@ component NativeBlock inherits VerticalLayout {
                 alignment: start;
                 cross-axis-alignment: center;
                 for item in root.block.choices: NativeButton {
-                    text: item.badge != "" ? item.label + " · " + item.badge : item.label;
+                    text: item.badge != "" ? item.label + ", " + item.badge : item.label;
                     width: Math.min(self.preferred-width, strip.button-limit);
                     wrap-label: true;
                     primary: root.block.active == item.key;

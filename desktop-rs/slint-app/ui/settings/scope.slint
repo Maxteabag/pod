@@ -1,208 +1,40 @@
-import { Space, Grid } from "@beauty/tokens.slint";
-import { Palette, Look, ChromeText } from "../theme.slint";
-import { Design } from "../design.slint";
-import { TooltipArea } from "../tooltip.slint";
+import { Grid } from "@beauty/tokens.slint";
+import { Palette } from "../theme.slint";
+import { SelectBox } from "../agent_controls.slint";
 import { ConnectionLabels } from "../kit/connection_status.slint";
 
-export component ScopeBar inherits Rectangle {
+// Whose settings the page lists: this computer's or the connected Host's.
+// A dot appears only when the Host needs attention.
+export component ScopeMenu inherits Rectangle {
     in property <string> scope;
-    in property <string> host-label;
     in property <string> host-state;
     in property <bool> host-update-available;
-    in property <string> query;
-    in property <length> page-height;
     callback choose(string);
-    // Measure both full labels at their selected weight. Changing
-    // scope must not move a target from under the pointer.
-    client-full := Text {
-        visible: false;
-        text: client-tab.accessible-label;
-        font-size: ChromeText.hint;
-        font-weight: 600;
+    property <int> position: root.scope == "host" ? 1 : 0;
+    height: scope-box.height;
+    changed position => { scope-box.current-index = root.position; }
+    scope-box := SelectBox {
+        width: parent.width;
+        accessible-id: "settings-scope";
+        // i18n: Settings page, accessibility label of the menu that picks whose settings are listed (noun phrase)
+        accessible-label: @tr("Settings for");
+        accessible-description: ConnectionLabels.describe(root.host-state)
+            + (root.host-update-available ? "\n" + @tr("Host update available") : "");
+        model: [
+            // i18n: Settings page, menu choice (noun phrase): settings saved locally on this desktop computer
+            @tr("This computer"),
+            // i18n: Settings page, menu choice (noun phrase): settings synced on the connected Pod Host server
+            @tr("Connected Host"),
+        ];
+        selected => { root.choose(self.current-index == 1 ? "host" : "client"); }
+        init => { self.current-index = root.position; }
     }
-    host-full := Text {
-        visible: false;
-        text: host-tab.accessible-label;
-        font-size: ChromeText.hint;
-        font-weight: 600;
-    }
-    property <length> room: Math.max(0px, self.width - 3 * Space.tight);
-    property <length> badge-size: Math.max(Grid.u9, ChromeText.micro + Space.normal);
-    property <length> indicators: Grid.u3 + Space.small
-        + (root.host-update-available ? self.badge-size + Space.small : 0px);
-    property <length> client-fit: client-full.preferred-width + Grid.u10;
-    property <length> host-fit: host-full.preferred-width + self.indicators + 2 * Space.room;
-    property <bool> compact: self.client-fit + self.host-fit > self.room;
-    property <length> host-limit: Math.min(Math.max(Grid.u160, self.host-fit),
-        Math.max(0px, self.room - self.client-fit));
-    property <bool> show-name: root.host-label != "" && !self.compact
-        && self.host-limit >= self.host-fit + Space.gutter + 3 * ChromeText.small;
-    note-measure := Text {
-        visible: false;
-        text: scope-note.text;
-        font-size: ChromeText.detail;
-    }
-    property <bool> stacked: scope-frame.width + Space.medium + note-measure.preferred-width > self.width;
-    // In short windows preserve enough space for a complete keyboard result.
-    property <bool> show-note: !self.stacked || root.page-height >= Grid.u160;
-    height: scope-frame.height + (self.show-note && self.stacked ? Space.small + scope-note.preferred-height : 0px);
-    scope-frame := Rectangle {
-        x: 0;
-        y: 0;
-        height: Math.max(Grid.u18, Math.max(client-full.preferred-height, host-full.preferred-height) + 2 * Space.small);
-        width: scope-track.preferred-width;
-        border-radius: Math.min(self.height / 2, Design.control);
-        border-width: Grid.pixel;
-        border-color: Palette.border;
-        background: Palette.sunken;
-        scope-track := HorizontalLayout {
-            padding: Space.tight;
-            spacing: Space.tight;
-            // Tab 1: This Computer (client-local settings.json)
-            client-tab := Rectangle {
-                accessible-id: "settings-this-computer";
-                property <bool> selected: root.scope != "host";
-                height: scope-frame.height - 2 * Space.tight;
-                width: root.compact
-                    ? Math.min(root.room / 2, Math.max(client-seg.preferred-width,
-                        (root.room - root.indicators) / 2))
-                    : root.client-fit;
-                border-radius: Look.inner-radius(scope-frame.border-radius, scope-frame.height, Space.tight);
-                border-width: Grid.pixel;
-                border-color: self.selected ? Palette.accent : transparent;
-                background: self.selected ? Palette.accent.with-alpha(0.16)
-                    : client-touch.pressed ? Palette.control.darker(0.12)
-                    : client-touch.has-hover ? Palette.hover : transparent;
-                animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                accessible-role: tab;
-                // i18n: Settings page, scope tab label (noun phrase): settings saved locally on this desktop computer
-                accessible-label: @tr("This Computer");
-                accessible-item-selected: self.selected;
-                accessible-action-default => { root.choose("client"); }
-                client-seg := HorizontalLayout {
-                    padding-left: Space.tight;
-                    padding-right: Space.tight;
-                    spacing: Space.small;
-                    alignment: center;
-                    Text {
-                        // i18n: Short scope tab label for settings on this computer
-                        text: root.compact ? @tr("Local") : client-tab.accessible-label;
-                        min-width: 0px;
-                        overflow: elide;
-                        color: client-tab.selected ? Palette.accent : Palette.chrome-text;
-                        font-size: ChromeText.hint;
-                        font-weight: client-tab.selected ? 600 : 500;
-                        vertical-alignment: center;
-                    }
-                }
-                client-touch := TooltipArea {
-                    tip: root.compact ? client-tab.accessible-label : "";
-                    tip-below: true;
-                    mouse-cursor: pointer;
-                    clicked => { root.choose("client"); }
-                }
-            }
-            // Tab 2: Connected Host (server-wide settings & status)
-            host-tab := Rectangle {
-                property <bool> selected: root.scope == "host";
-                height: scope-frame.height - 2 * Space.tight;
-                width: root.compact ? root.room - client-tab.width
-                    : Math.min(root.host-limit, Math.max(root.host-fit, host-seg.preferred-width));
-                border-radius: Look.inner-radius(scope-frame.border-radius, scope-frame.height, Space.tight);
-                border-width: Grid.pixel;
-                border-color: self.selected ? Palette.accent : transparent;
-                background: self.selected ? Palette.accent.with-alpha(0.16)
-                    : host-touch.pressed ? Palette.control.darker(0.12)
-                    : host-touch.has-hover ? Palette.hover : transparent;
-                animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                accessible-role: tab;
-                // i18n: Settings page, scope tab label (noun phrase): settings synced on the connected Pod Host server
-                accessible-id: "settings-connected-host";
-                accessible-label: @tr("Connected Host");
-                accessible-description: ConnectionLabels.describe(root.host-state);
-                accessible-value: root.host-update-available ? @tr("Host update available") : "";
-                accessible-item-selected: self.selected;
-                accessible-action-default => { root.choose("host"); }
-                host-seg := HorizontalLayout {
-                    padding-left: root.compact ? Space.tight : root.show-name ? Space.gutter : Space.room;
-                    padding-right: self.padding-left;
-                    spacing: Space.small;
-                    alignment: center;
-                    Rectangle {
-                        width: Grid.u3;
-                        height: Grid.u3;
-                        y: (parent.height - self.height) / 2;
-                        border-radius: self.height / 2;
-                        background: root.host-state == "live" ? Palette.success : Palette.warning;
-                    }
-                    Text {
-                        // i18n: Short scope tab label for settings on the connected Host
-                        text: root.compact ? @tr("Host") : host-tab.accessible-label;
-                        // The optional machine name yields before the navigation label.
-                        min-width: root.compact ? 0px : host-full.preferred-width;
-                        overflow: elide;
-                        color: host-tab.selected ? Palette.accent : Palette.chrome-text;
-                        font-size: ChromeText.hint;
-                        font-weight: host-tab.selected ? 600 : 500;
-                        vertical-alignment: center;
-                    }
-                    if root.show-name: Text {
-                        min-width: 0;
-                        text: "· " + root.host-label;
-                        color: host-tab.selected ? Palette.accent.with-alpha(0.8) : Palette.muted;
-                        font-size: ChromeText.small;
-                        font-weight: 500;
-                        vertical-alignment: center;
-                        overflow: elide;
-                    }
-                    if root.host-update-available: Rectangle {
-                        width: root.badge-size;
-                        height: self.width;
-                        y: (parent.height - self.height) / 2;
-                        border-radius: self.height / 2;
-                        background: Palette.accent;
-                        Text {
-                            text: "1";
-                            color: Palette.accent-text;
-                            font-size: ChromeText.micro;
-                            font-weight: 600;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                    }
-                }
-                host-touch := TooltipArea {
-                    tip: host-tab.accessible-label + (root.host-label != "" ? " · " + root.host-label : "")
-                        + "\n" + host-tab.accessible-description;
-                    tip-below: true;
-                    mouse-cursor: pointer;
-                    clicked => { root.choose("host"); }
-                }
-            }
-        }
-    }
-    scope-note := Text {
-        visible: root.show-note;
-        accessible-id: "settings-scope-note";
-        wrap: word-wrap;
-        x: root.stacked ? 0px : scope-frame.width + Space.medium;
-        y: root.stacked ? scope-frame.height + Space.small : 0px;
-        width: Math.max(0px, parent.width - self.x);
-        height: root.stacked ? self.preferred-height : scope-frame.height;
-        text: root.query != ""
-            // i18n: Settings page, subtitle beside the scope tabs while searching across both scopes
-            ? @tr("Searching this computer & connected Host")
-            : root.scope == "host"
-                // i18n: Settings page, subtitle beside the scope tabs when viewing Connected Host settings
-                ? @tr("Synced on the connected Host across all devices")
-                // i18n: Settings page, subtitle beside the scope tabs when viewing This Computer settings
-                : @tr("Saved locally on this computer");
-        color: Palette.muted;
-        font-size: ChromeText.detail;
-        horizontal-alignment: root.stacked ? left : right;
-        vertical-alignment: center;
-        overflow: elide;
+    if root.host-state != "live" || root.host-update-available: Rectangle {
+        x: parent.width - self.width;
+        y: 0px;
+        width: Grid.u4;
+        height: Grid.u4;
+        border-radius: self.height / 2;
+        background: root.host-state != "live" ? Palette.warning : Palette.accent;
     }
 }

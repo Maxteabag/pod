@@ -1,7 +1,7 @@
 //! Checks for painted edges, independent of palette and scale. The
 //! Slint compiler cannot infer that a focus ring is a second outline
 //! of the same surface, or that an underline needs to follow an arc.
-use super::{K, Node, binding, elements, kind, length, matches, named, visible_when};
+use super::{K, Node, binding, elements, kind, length, matches, visible_when};
 
 fn inset(expr: &str) -> bool {
     length(expr).is_some_and(|n| n >= 6.) || expr.starts_with("Look.inner-radius(")
@@ -71,9 +71,6 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
                 && kind(part) == "Rectangle"
                 && elements(part).next().is_some_and(|p| p.node == node.node)
         }) {
-            if named(&part, "header-policy") {
-                continue;
-            }
             if binding(&part, "border-width").is_some()
                 || binding(&part, "drop-shadow-blur").is_some()
                 || binding(&part, "backdrop-blur").is_some()
@@ -100,12 +97,6 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
             report("draw one full-width header divider");
         }
     }
-    if component == "Sidebar"
-        && get("accessible-id").as_deref() == Some(r#""front-desk-focus""#)
-        && get("primary").as_deref() != Some("false")
-    {
-        report("keep the notification preference distinct from the active Watch filter");
-    }
     if matches!(component, "SkillsInspector" | "ModulesPanel")
         && matches!(ty, "VerticalLayout" | "JanitorEditor")
         && elements(node).next().is_some_and(|p| {
@@ -117,28 +108,6 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
             .is_some_and(|v| v >= 16.)
     {
         report("reserve a scrollbar gutter outside cards and form controls");
-    }
-    // The title must not be the only flexible cell next to two
-    // intrinsic labels. All four strings participate in the budget.
-    if component == "ModuleRow"
-        && get("can-open").is_some()
-        && (get("stacked").as_deref() != Some("root.inline-width>root.width")
-            || !get("inline-width").is_some_and(|expr| {
-                ["title", "status", "policy-size", "cost-size"]
-                    .iter()
-                    .all(|role| expr.contains(&format!("{role}.preferred-width")))
-            }))
-    {
-        report("measure the module title, status, policy and cost before keeping a single row");
-    }
-    if component == "ModuleRow"
-        && ty == "Badge"
-        && !super::ancestors(node).any(|n| {
-            n.kind() == super::K::ConditionalElement
-                && super::expression(&n).starts_with("if!root.stacked")
-        })
-    {
-        report("move the module badges below the title before it collapses");
     }
     // Invisible Slint children can still reserve entire layout cells.
     // Keep the inactive form out of both the row and the scroll extent.
@@ -181,17 +150,6 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
         })
     {
         report("leave an inset between the field label and its outline");
-    }
-    if component == "ModuleRow"
-        && ty == "Badge"
-        && (get("border-radius").as_deref()
-            != Some("Look.inner-radius(root.border-radius,root.height,Space.medium)")
-            || !elements(node).next().is_some_and(|p| {
-                binding(&p, "padding-right").as_deref() == Some("Space.medium")
-                    && binding(&p, "cross-axis-alignment").as_deref() == Some("center")
-            }))
-    {
-        report("derive the module badge corner from its row and the actual inset");
     }
     if component == "TranscriptRow"
         && get("narrow-prompt").is_some()

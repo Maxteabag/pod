@@ -2,6 +2,7 @@
 
 use crate::view::Shown;
 use crate::{App, MessageRow};
+use clarp_core::tr;
 
 use super::*;
 
@@ -10,7 +11,12 @@ impl App {
     /// within a turn into one calm collapsible Thinking & Work accordion row
     /// (preserving failed/interrupted steps, existing `live:fold:` groups, and
     /// individual rows belonging to an expanded `live:fold:` group).
-    pub(super) fn fold_thinking_runs(&self, pane: &mut PaneState, fresh: &mut Vec<Shown>, rows: &mut Vec<MessageRow>) {
+    pub(super) fn fold_thinking_runs(
+        &self,
+        pane: &mut PaneState,
+        fresh: &mut Vec<Shown>,
+        rows: &mut Vec<MessageRow>,
+    ) {
         if rows.len() < 2 {
             return;
         }
@@ -69,10 +75,18 @@ impl App {
             let entry = clarp_core::live_present::Entry {
                 key: group_key.clone(),
                 kind: clarp_core::live_present::Kind::Fold,
-                status: if summary.running { "running".into() } else { "completed".into() },
+                status: if summary.running {
+                    "running".into()
+                } else {
+                    "completed".into()
+                },
                 title: summary.title,
                 secondary: summary.phase_summary,
-                lines: if is_open { summary.step_lines } else { Vec::new() },
+                lines: if is_open {
+                    summary.step_lines
+                } else {
+                    Vec::new()
+                },
                 expandable: true,
                 expanded: is_open,
                 ..Default::default()
@@ -111,7 +125,10 @@ pub(crate) struct ThinkingGroupSummary {
 fn is_foldable_thinking_row(row: &MessageRow) -> bool {
     row.author == "live"
         && matches!(row.live.kind.as_str(), "reasoning" | "explore" | "tool")
-        && !matches!(row.live.status.as_str(), "failed" | "interrupted" | "stalled")
+        && !matches!(
+            row.live.status.as_str(),
+            "failed" | "interrupted" | "stalled"
+        )
         && !row.live.key.starts_with("live:fold:")
         && row.work_box.is_empty()
 }
@@ -120,12 +137,16 @@ fn is_foldable_thinking_row(row: &MessageRow) -> bool {
 /// calm collapsible Thinking & Work accordion header, live phase summary, and
 /// expandable individual step lines.
 pub(crate) fn summarize_thinking_group(steps: &[ThinkingStep]) -> ThinkingGroupSummary {
-    let running = steps.iter().any(|s| matches!(s.status.as_str(), "running" | "pending"));
+    let running = steps
+        .iter()
+        .any(|s| matches!(s.status.as_str(), "running" | "pending"));
     let count = steps.len();
     let title = if running {
-        format!("Thinking · {count} steps")
+        // i18n: chat, header over the agent's folded steps while it works
+        tr!("Thinking, {n} step" | "Thinking, {n} steps" % count)
     } else {
-        format!("Thought · {count} steps")
+        // i18n: chat, header over the agent's folded steps when it is done
+        tr!("Thought: {n} step" | "Thought: {n} steps" % count)
     };
 
     let mut reasoning_n = 0usize;
@@ -144,7 +165,7 @@ pub(crate) fn summarize_thinking_group(steps: &[ThinkingStep]) -> ThinkingGroupS
             "[x]"
         };
         let detail = if !step.secondary.is_empty() {
-            format!("{glyph} {} · {}", step.title, step.secondary)
+            format!("{glyph} {}, {}", step.title, step.secondary)
         } else {
             format!("{glyph} {}", step.title)
         };
@@ -161,18 +182,26 @@ pub(crate) fn summarize_thinking_group(steps: &[ThinkingStep]) -> ThinkingGroupS
     } else {
         let mut parts = Vec::new();
         if reasoning_n > 0 {
-            parts.push(if reasoning_n == 1 { "1 thought".to_owned() } else { format!("{reasoning_n} thoughts") });
+            // i18n: chat, how many of the folded steps were thoughts
+            parts.push(tr!("{n} thought" | "{n} thoughts" % reasoning_n));
         }
         if explore_n > 0 {
-            parts.push(if explore_n == 1 { "1 explore".to_owned() } else { format!("{explore_n} explores") });
+            // i18n: chat, how many of the folded steps looked through files
+            parts.push(tr!("{n} search" | "{n} searches" % explore_n));
         }
         if tool_n > 0 {
-            parts.push(if tool_n == 1 { "1 tool".to_owned() } else { format!("{tool_n} tools") });
+            // i18n: chat, how many of the folded steps used a tool
+            parts.push(tr!("{n} tool" | "{n} tools" % tool_n));
         }
-        parts.join(" · ")
+        parts.join(clarp_core::text::list_comma())
     };
 
-    ThinkingGroupSummary { title, phase_summary, step_lines, running }
+    ThinkingGroupSummary {
+        title,
+        phase_summary,
+        step_lines,
+        running,
+    }
 }
 
 #[cfg(test)]
@@ -182,27 +211,52 @@ mod thinking_group_tests {
     #[test]
     pub(super) fn summarizes_settled_thinking_and_tool_steps() {
         let steps = vec![
-            ThinkingStep { kind: "reasoning".into(), title: "Planning refactor".into(), secondary: String::new(), status: "completed".into() },
-            ThinkingStep { kind: "explore".into(), title: "Explored 3 files".into(), secondary: String::new(), status: "completed".into() },
-            ThinkingStep { kind: "tool".into(), title: "Ran cargo check".into(), secondary: "ok".into(), status: "completed".into() },
+            ThinkingStep {
+                kind: "reasoning".into(),
+                title: "Planning refactor".into(),
+                secondary: String::new(),
+                status: "completed".into(),
+            },
+            ThinkingStep {
+                kind: "explore".into(),
+                title: "Explored 3 files".into(),
+                secondary: String::new(),
+                status: "completed".into(),
+            },
+            ThinkingStep {
+                kind: "tool".into(),
+                title: "Ran cargo check".into(),
+                secondary: "ok".into(),
+                status: "completed".into(),
+            },
         ];
         let summary = summarize_thinking_group(&steps);
         assert!(!summary.running);
-        assert_eq!(summary.title, "Thought · 3 steps");
-        assert_eq!(summary.phase_summary, "1 thought · 1 explore · 1 tool");
+        assert_eq!(summary.title, "Thought: 3 steps");
+        assert_eq!(summary.phase_summary, "1 thought, 1 search, 1 tool");
         assert_eq!(summary.step_lines.len(), 3);
-        assert!(summary.step_lines[2].contains("Ran cargo check · ok"));
+        assert!(summary.step_lines[2].contains("Ran cargo check, ok"));
     }
 
     #[test]
     pub(super) fn summarizes_live_streaming_phase_while_running() {
         let steps = vec![
-            ThinkingStep { kind: "reasoning".into(), title: "Inspecting layout".into(), secondary: String::new(), status: "completed".into() },
-            ThinkingStep { kind: "tool".into(), title: "Running test suite".into(), secondary: String::new(), status: "running".into() },
+            ThinkingStep {
+                kind: "reasoning".into(),
+                title: "Inspecting layout".into(),
+                secondary: String::new(),
+                status: "completed".into(),
+            },
+            ThinkingStep {
+                kind: "tool".into(),
+                title: "Running test suite".into(),
+                secondary: String::new(),
+                status: "running".into(),
+            },
         ];
         let summary = summarize_thinking_group(&steps);
         assert!(summary.running);
-        assert_eq!(summary.title, "Thinking · 2 steps");
+        assert_eq!(summary.title, "Thinking, 2 steps");
         assert_eq!(summary.phase_summary, "Running test suite");
         assert!(summary.step_lines[1].starts_with("[>] "));
     }

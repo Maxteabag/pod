@@ -64,6 +64,7 @@ pub(super) fn refresh(w: &AppWindow) {
         || !matches!(
             tab.as_str(),
             "connect"
+                | "setup"
                 | "connectors"
                 | "members"
                 | "budgets"
@@ -185,7 +186,7 @@ mod tests {
         let rows = index(&posture);
         let warning = &rows["budgets.group.staff.enforcement"];
         assert_eq!(warning.key, key);
-        assert_eq!(warning.title, "Group budget enforcement · staff");
+        assert_eq!(warning.title, "Group budget enforcement: staff");
         assert_eq!(warning.frameworks, "Custom rules");
         assert!(!rows.contains_key(key));
         let dashboard = compliance::control(&posture.diagnostics[0]);

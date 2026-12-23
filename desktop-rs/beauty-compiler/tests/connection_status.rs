@@ -85,8 +85,8 @@ fn the_dot_is_the_only_status_surface_and_the_words_are_accessible() {
 }
 
 #[test]
-fn host_scope_announces_the_connection_independently_of_updates() {
-    let source = include_str!("../../slint-app/ui/settings.slint");
+fn host_scope_announces_the_connection() {
+    let source = include_str!("../../slint-app/ui/settings/scope.slint");
     inspect(source).unwrap();
     let missing = source.replace(
         "ConnectionLabels.describe(root.host-state)",
@@ -95,7 +95,7 @@ fn host_scope_announces_the_connection_independently_of_updates() {
     assert!(
         inspect(&missing)
             .unwrap_err()
-            .contains("separately from update availability")
+            .contains("describe the Host state")
     );
 }
 
@@ -129,15 +129,18 @@ fn modal_children_cannot_take_the_entire_windows_size() {
 
 #[test]
 fn settings_signal_tracks_the_host_even_when_an_update_is_available() {
-    let settings = include_str!("../../slint-app/ui/settings.slint");
-    inspect(settings).unwrap();
-    for color in ["Palette.success", "Palette.muted"] {
-        let fixed = settings.replace(
-            r#"root.host-state == "live" ? Palette.success : Palette.warning"#,
+    let scope = include_str!("../../slint-app/ui/settings/scope.slint");
+    for color in ["Palette.accent", "Palette.muted"] {
+        let fixed = scope.replace(
+            r#"root.host-state != "live" ? Palette.warning : Palette.accent"#,
             color,
         );
-        assert_ne!(fixed, settings);
-        assert!(inspect(&fixed).unwrap_err().contains("Settings Host dot"));
+        assert_ne!(fixed, scope);
+        assert!(
+            inspect(&fixed)
+                .unwrap_err()
+                .contains("current connection color")
+        );
     }
 }
 

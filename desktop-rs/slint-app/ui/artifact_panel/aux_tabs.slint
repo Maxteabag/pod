@@ -27,14 +27,6 @@ export component ArtifactPanelDiffsTab inherits VerticalLayout {
             horizontal-alignment: center;
             wrap: word-wrap;
         }
-        Text {
-            // i18n: auxiliary diffs tab empty hint
-            text: @tr("File edits and code change artifacts appear here as the agent works.");
-            color: Palette.faint;
-            font-size: ChromeText.note;
-            horizontal-alignment: center;
-            wrap: word-wrap;
-        }
     }
     if ArtifactPanelBridge.file-diffs.length > 0: ListView {
         vertical-stretch: 1;
@@ -107,8 +99,6 @@ export component ArtifactPanelDiffsTab inherits VerticalLayout {
                     if item.preview != "": Rectangle {
                         border-radius: Design.chip;
                         background: Glass.inset;
-                        border-width: Grid.pixel;
-                        border-color: Palette.border;
                         height: diff-prev.preferred-height + Grid.u6;
                         diff-prev := Text {
                             x: Grid.u4;
@@ -140,17 +130,9 @@ export component ArtifactPanelJobsTab inherits VerticalLayout {
         spacing: Space.normal;
         Text {
             // i18n: auxiliary jobs tab empty state
-            text: @tr("No active jobs or subagents");
+            text: @tr("No active jobs or helpers");
             color: Palette.muted;
             font-size: ChromeText.label;
-            horizontal-alignment: center;
-            wrap: word-wrap;
-        }
-        Text {
-            // i18n: auxiliary jobs tab empty hint
-            text: @tr("Background tasks, watchers, and helper agents for this session show live progress here.");
-            color: Palette.faint;
-            font-size: ChromeText.note;
             horizontal-alignment: center;
             wrap: word-wrap;
         }
@@ -164,12 +146,11 @@ export component ArtifactPanelJobsTab inherits VerticalLayout {
             alignment: start;
             if ArtifactPanelBridge.aux-jobs.length > 0: Text {
                 // i18n: auxiliary jobs tab section heading
-                text: @tr("BACKGROUND JOBS");
+                text: @tr("Background jobs");
                 color: Palette.faint;
                 font-size: ChromeText.micro;
                 font-family: Palette.chrome-family;
                 font-weight: 600;
-                letter-spacing: Grid.optical0_6;
             }
             for job in root.active-body && ArtifactPanelBridge.aux-tab == "jobs" ? ArtifactPanelBridge.aux-jobs : root.empty-jobs: Rectangle {
                 border-radius: Design.chip;
@@ -246,12 +227,11 @@ export component ArtifactPanelJobsTab inherits VerticalLayout {
             }
             if ArtifactPanelBridge.aux-helpers.length > 0: Text {
                 // i18n: auxiliary jobs tab subagents section heading
-                text: @tr("SUBAGENTS");
+                text: @tr("Helpers");
                 color: Palette.faint;
                 font-size: ChromeText.micro;
                 font-family: Palette.chrome-family;
                 font-weight: 600;
-                letter-spacing: Grid.optical0_6;
             }
             for helper in root.active-body && ArtifactPanelBridge.aux-tab == "jobs" ? ArtifactPanelBridge.aux-helpers : root.empty-helpers: Rectangle {
                 border-radius: Design.chip;
@@ -344,14 +324,6 @@ export component ArtifactPanelTerminalTab inherits VerticalLayout {
             horizontal-alignment: center;
             wrap: word-wrap;
         }
-        Text {
-            // i18n: auxiliary terminal tab empty hint
-            text: @tr("Commands run by the agent and their output stream appear here.");
-            color: Palette.faint;
-            font-size: ChromeText.note;
-            horizontal-alignment: center;
-            wrap: word-wrap;
-        }
     }
     if ArtifactPanelBridge.terminal-entries.length > 0: ListView {
         vertical-stretch: 1;
@@ -432,7 +404,7 @@ export component ArtifactPanelSourcesTab inherits VerticalLayout {
             Text {
                 text: ArtifactPanelBridge.sources-title == ""
                     // i18n: sources drawer default header title
-                    ? @tr("Cited Sources")
+                    ? @tr("Cited sources")
                     : ArtifactPanelBridge.sources-title;
                 color: Palette.chrome-text;
                 font-size: ChromeText.detail;
@@ -453,14 +425,6 @@ export component ArtifactPanelSourcesTab inherits VerticalLayout {
             text: @tr("No sources cited yet");
             color: Palette.muted;
             font-size: ChromeText.label;
-            horizontal-alignment: center;
-            wrap: word-wrap;
-        }
-        Text {
-            // i18n: sources drawer empty hint
-            text: @tr("Links and file references from assistant replies open here.");
-            color: Palette.faint;
-            font-size: ChromeText.note;
             horizontal-alignment: center;
             wrap: word-wrap;
         }
@@ -513,7 +477,8 @@ export component ArtifactPanelSourcesTab inherits VerticalLayout {
                             border-radius: Design.fine;
                             background: src.kind == "file" ? Palette.success.with-alpha(0.14) : Palette.control;
                             skind := Text {
-                                text: src.kind == "file" ? "FILE" : "WEB";
+                                // i18n: sources tab, where a source is: a file on disk, or the web
+                                text: src.kind == "file" ? @tr("File") : @tr("Web");
                                 color: src.kind == "file" ? Palette.success : Palette.muted;
                                 font-size: 9.5 * Look.unit;
                                 font-family: Palette.chrome-family;

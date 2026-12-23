@@ -4,6 +4,7 @@ import { Pane, Label, Wave } from "calls/stage.slint";
 import { Palette, ChromeText } from "theme.slint";
 import { Field, Editor } from "fields.slint";
 import { TextButton } from "kit/buttons.slint";
+import { ShowMore } from "kit/show_more.slint";
 import { RecordingsBridge, RecordingRow } from "recordings.slint";
 
 export global MeetingBridge {
@@ -88,26 +89,29 @@ export component Meetings inherits Rectangle {
             vertical-stretch: 1;
             VerticalLayout {
                 spacing: Grid.u5;
-                for row in MeetingBridge.recent: Pane {
+                for i in Math.min(MeetingBridge.recent.length, more.shown): entry := Pane {
+                    property <RecordingRow> meeting: MeetingBridge.recent[i];
                     height: details.preferred-height;
                     details := VerticalLayout {
                         padding: Grid.u7; spacing: Grid.optical7;
                         HorizontalLayout {
-                            Label { text: row.title; horizontal-stretch: 1; }
-                            Label { text: row.detail; color: Palette.muted; font-size: ChromeText.small; }
+                            Label { text: entry.meeting.title; horizontal-stretch: 1; }
+                            Label { text: entry.meeting.detail; color: Palette.muted; font-size: ChromeText.small; }
                         }
-                        if row.notes != "" || MeetingBridge.preview-id == row.key: Text {
-                            text: MeetingBridge.preview-id == row.key ? MeetingBridge.preview : row.notes;
+                        if entry.meeting.notes != "" || MeetingBridge.preview-id == entry.meeting.key: Text {
+                            text: MeetingBridge.preview-id == entry.meeting.key ? MeetingBridge.preview : entry.meeting.notes;
                             color: Palette.text; font-size: ChromeText.body; wrap: word-wrap; overflow: elide; max-height: Grid.u41;
                         }
                         HorizontalLayout {
                             spacing: Grid.u3;
-                            TextButton { enabled: !MeetingBridge.working; text: @tr("Transcribe"); clicked => { MeetingBridge.meeting-action("transcribe", row.key); } }
-                            TextButton { text: @tr("Open in Recordings"); clicked => { MeetingBridge.meeting-action("open", row.key); } }
-                            TextButton { text: @tr("Send to Agent"); primary: true; clicked => { MeetingBridge.meeting-action("send", row.key); } }
+                            TextButton { enabled: !MeetingBridge.working; text: @tr("Transcribe"); clicked => { MeetingBridge.meeting-action("transcribe", entry.meeting.key); } }
+                            TextButton { text: @tr("Open in Recordings"); clicked => { MeetingBridge.meeting-action("open", entry.meeting.key); } }
+                            // i18n: Meetings, button (verb phrase) on a saved meeting: send it to an agent
+                            TextButton { text: @tr("Send to agent"); clicked => { MeetingBridge.meeting-action("send", entry.meeting.key); } }
                         }
                     }
                 }
+                more := ShowMore { total: MeetingBridge.recent.length; }
                 Rectangle { vertical-stretch: 1; }
             }
         }

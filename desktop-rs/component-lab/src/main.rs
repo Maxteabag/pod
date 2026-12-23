@@ -315,7 +315,7 @@ fn default_live_row() -> LiveRow {
         kind: "thinking_group".into(),
         key: "live:lab".into(),
         status: "running".into(),
-        title: "Working · 1 tool".into(),
+        title: "Working, 1 tool".into(),
         meta: "15s".into(),
         secondary: "".into(),
         reserve: false,
@@ -349,7 +349,7 @@ fn render_story(
         "working-pill-shimmer" => {
             let mut row = default_live_row();
             row.shimmer = "accent".into();
-            let letters: Vec<SharedString> = "Working · 1 tool".chars().map(|c| c.to_string().into()).collect();
+            let letters: Vec<SharedString> = "Working, 1 tool".chars().map(|c| c.to_string().into()).collect();
             row.letters = ModelRc::new(VecModel::from(letters));
             window.set_live_row(row);
             (700, 88)
@@ -399,7 +399,7 @@ fn render_story(
                     done: false,
                 }])),
                 detail: "HTTP 502 Bad Gateway".into(),
-                meta: "claude · opus · tr_lab".into(),
+                meta: "claude, opus, tr_lab".into(),
                 details_key: "details:err-1".into(),
                 details_open: false,
                 note: "".into(),
@@ -461,13 +461,13 @@ fn render_story(
             qs.set_target_name("Rachel".into());
             qs.set_target_is_new(false);
             qs.set_picker_open(false);
-            qs.set_active_window_label("Editor · desktop-rs/Cargo.toml".into());
+            qs.set_active_window_label("Editor, desktop-rs/Cargo.toml".into());
             qs.set_include_window_context(true);
             qs.set_can_send(true);
             qs.set_targets(ModelRc::new(VecModel::from(vec![QuickSummonTarget {
                 session: "rachel".into(),
                 name: "Rachel".into(),
-                detail: "Claude · active".into(),
+                detail: "Claude, active".into(),
                 is_new: false,
                 busy: false,
             }])));

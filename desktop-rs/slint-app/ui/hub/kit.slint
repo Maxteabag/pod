@@ -18,7 +18,7 @@ export component Glass inherits Rectangle {
     border-radius: Design.card;
     border-width: Grid.pixel;
     border-color: Palette.text.with-alpha(Palette.light ? 0.12 : 0.14);
-    background: @linear-gradient(155deg, Palette.raised.with-alpha(0.94), Palette.raised.with-alpha(0.78));
+    background: Palette.raised;
 }
 export component Action inherits Rectangle {
     in property <string> label;
@@ -80,7 +80,7 @@ export component Meter inherits Rectangle {
         x: 0px;
         width: parent.width * Math.clamp(root.fraction, 0, 1);
         height: parent.height;
-        background: @linear-gradient(90deg, Palette.accent, Palette.link);
+        background: Palette.accent;
         border-radius: self.height / 2;
         animate width { duration: Look.t-panel; easing: ease-out; }
     }
@@ -95,10 +95,20 @@ export component Section inherits Glass {
         if root.lines.length == 0: Caption { text: root.empty; }
         for line in root.lines: HorizontalLayout {
             spacing: Grid.u5;
-            Label {
+            if line.marker == "done": VerticalLayout {
+                alignment: start;
+                Image {
+                    source: @image-url("../icons/check.svg");
+                    width: Grid.u12;
+                    height: ChromeText.label;
+                    colorize: Palette.success;
+                    accessible-role: none;
+                }
+            }
+            if line.marker != "done": Label {
                 width: Grid.u12; vertical-alignment: top;
                 text: line.marker;
-                color: line.marker == "✓" ? Palette.success : Palette.link;
+                color: Palette.link;
                 font-weight: 650;
             }
             VerticalLayout {

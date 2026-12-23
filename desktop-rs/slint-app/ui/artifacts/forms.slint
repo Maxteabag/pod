@@ -2,6 +2,7 @@ import { Glass } from "../glass.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
+import { TextButton } from "../kit/buttons.slint";
 import { Palette, Look, ChatText } from "../theme.slint";
 import { Modal } from "../dialogs.slint";
 import { KeyHint } from "../kit/chips.slint";
@@ -75,7 +76,6 @@ component FormChartView inherits Rectangle {
                     y: dot.y * parent.height - Grid.optical3;
                     width: Grid.u3;
                     height: Grid.u3;
-                    border-radius: Design.fine;
                     background: ArtifactLook.chart-color(dot.color);
                 }
             }
@@ -417,30 +417,16 @@ export component FormConfirmDialog inherits Modal {
         HorizontalLayout {
             spacing: Space.normal;
             alignment: end;
-            Rectangle {
-                height: Grid.u14;
-                width: cancel-label.preferred-width + Grid.u14;
-                border-radius: Design.chip;
-                background: cancel-area.has-hover ? Palette.control.brighter(0.15) : Palette.sunken;
-                accessible-role: button;
-                // i18n: form confirmation dialog, accessibility label of the button that closes the question without sending the answer (verb)
-                accessible-label: @tr("Cancel");
-                accessible-action-default => { ArtifactBridge.form-confirm-answer(false); }
+            TextButton {
                 // i18n: form confirmation dialog, button that closes the question without sending the answer (verb)
-                cancel-label := Text { text: @tr("Cancel"); color: Palette.text; font-size: ChromeText.detail; horizontal-alignment: center; vertical-alignment: center; }
-                cancel-area := TouchArea { mouse-cursor: pointer; clicked => { ArtifactBridge.form-confirm-answer(false); } }
+                text: @tr("Cancel");
+                clicked => { ArtifactBridge.form-confirm-answer(false); }
             }
-            Rectangle {
-                height: Grid.u14;
-                width: ok-label.preferred-width + Grid.u14;
-                border-radius: Design.chip;
-                property <color> tone: ArtifactBridge.confirm-destructive ? Palette.danger : Palette.accent;
-                background: ok-area.has-hover ? self.tone.brighter(0.15) : self.tone;
-                accessible-role: button;
-                accessible-label: ArtifactBridge.confirm-ok;
-                accessible-action-default => { ArtifactBridge.form-confirm-answer(true); }
-                ok-label := Text { text: ArtifactBridge.confirm-ok; color: Palette.accent-text; font-size: ChromeText.detail; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-                ok-area := TouchArea { mouse-cursor: pointer; clicked => { ArtifactBridge.form-confirm-answer(true); } }
+            TextButton {
+                text: ArtifactBridge.confirm-ok;
+                primary: !ArtifactBridge.confirm-destructive;
+                danger: ArtifactBridge.confirm-destructive;
+                clicked => { ArtifactBridge.form-confirm-answer(true); }
             }
         }
     }

@@ -28,7 +28,7 @@ component CategoryPill inherits GlassSegment {
         text: root.label;
         color: root.selected ? Palette.accent : Palette.chrome-text;
         font-size: ChromeText.detail;
-        font-weight: root.selected ? 600 : 500;
+        font-weight: 500;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -94,11 +94,6 @@ export component CategoryGrid inherits ScrollView {
         selected: root.active == tab.id || (root.active == "" && tab.id == "all");
         clicked => { root.choose(tab.id); }
     }
-}
-
-export component SettingsCategories inherits CategoryGrid {
-    accessible-id: "settings-categories";
-    tab-prefix: "settings-category:";
 }
 
 // The search result's source and the optional keyboard preference name.

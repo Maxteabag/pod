@@ -37,7 +37,7 @@ pub fn confirm_first(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
         // i18n: confirmation title before releasing an agent (ending its session, freeing its contact); {} is the agent's name
         let title = tr!("Release {}?", name);
         // i18n: confirmation message before releasing an agent
-        (title, tr!("The agent's session ends and its contact is free again."), tr!("Release"), true)
+        (title, tr!("The chat ends and its contact is free again."), tr!("Release"), true)
     };
     editor.set_confirm_title(title.into());
     editor.set_confirm_message(message.into());

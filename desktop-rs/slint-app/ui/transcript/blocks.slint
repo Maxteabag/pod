@@ -546,7 +546,7 @@ export component Block inherits VerticalLayout {
         min-width: quote-text.min-width + Grid.optical13;
         preferred-width: quote-text.preferred-width + Grid.optical13;
         height: quote-text.preferred-height;
-        Rectangle { x: 0; width: Grid.optical3; height: parent.height; background: Palette.accent; }
+        Rectangle { x: 0; width: Grid.optical3; height: parent.height; background: Palette.rule; }
         quote-text := StyledText {
             visible: !root.direct-prose;
             x: Grid.optical13;
@@ -868,7 +868,7 @@ export component Block inherits VerticalLayout {
                 height: parent.height;
                 text: !picture.failed ? picture.alt : picture.alt != ""
                     // i18n: chat, in place of an image that could not be loaded; {} is the image's description from the message
-                    ? @tr("Image unavailable · {}", picture.alt)
+                    ? @tr("Image unavailable: {}", picture.alt)
                     // i18n: chat, in place of an image that could not be loaded (no description)
                     : @tr("Image unavailable");
                 color: picture.failed ? Palette.warning : Palette.faint;

@@ -42,6 +42,8 @@ import { ThemeSample } from "theme-sample.slint";
 export { ThemeSample }
 import { Switcher, SwitcherRow } from "switcher.slint";
 import { Settings, SettingRow, SoftwareUpdateCardData } from "settings.slint";
+import { NavEntry } from "kit/side_nav.slint";
+export { NavEntry }
 import { ModulesBridge, ModuleSummary, ModuleDetail, ModuleLine, ModuleJanitor, ModuleJanitorEdit, ModuleJanitorDraft } from "modules_panel.slint";
 export { ModulesBridge, ModuleSummary, ModuleDetail, ModuleLine, ModuleJanitor, ModuleJanitorEdit, ModuleJanitorDraft }
 import { PulseLabBridge, PulseLabTierRow } from "pulse_lab_panel.slint";
@@ -69,7 +71,7 @@ import { Intentions, IntentionsBridge, IntentionRow, IntentionPromptView, Intent
 import { Dashboards, NativeBridge, DashBand, DashColumn, DashChoice, DashboardsBridge, DashboardListItem, DashBlockView, DashMetricTile, DashProgressRow, DashChartBar, DashListRow, DashPillItem, DashActionButton, DashTableRow } from "dashboards.slint";
 import {
     OrgView, OrgBridge, OrgScimUserItem, OrgDirectoryUserItem, OrgRoomItem, OrgRoomMessageItem,
-    OrgSharedAgentItem, OrgAgentTurnItem, OrgArtifactItem, OrgSkillItem,
+    OrgSharedAgentItem, OrgAgentTurnItem, OrgArtifactItem, OrgGroupItem,
     OrgApprovalItem, OrgAuditRow, OrgGovBridge, OrgGovSkillItem, OrgGovMcpItem,
     OrgRoutingProfileItem, OrgManagedHostItem,
 } from "org.slint";
@@ -78,7 +80,7 @@ export { IntentionsBridge, IntentionRow, IntentionPromptView, IntentionEvidenceV
 export { NativeBridge, DashBand, DashColumn, DashChoice, DashboardsBridge, DashboardListItem, DashBlockView, DashMetricTile, DashProgressRow, DashChartBar, DashListRow, DashPillItem, DashActionButton, DashTableRow }
 export {
     OrgBridge, OrgScimUserItem, OrgDirectoryUserItem, OrgRoomItem, OrgRoomMessageItem,
-    OrgSharedAgentItem, OrgAgentTurnItem, OrgArtifactItem, OrgSkillItem,
+    OrgSharedAgentItem, OrgAgentTurnItem, OrgArtifactItem, OrgGroupItem,
     OrgApprovalItem, OrgAuditRow, OrgGovBridge, OrgGovSkillItem, OrgGovMcpItem,
     OrgRoutingProfileItem, OrgManagedHostItem,
 }
@@ -87,7 +89,6 @@ import { LaunchHub, StartAgent, ProviderChip, ContactCard, DirRow, PastRow, McpC
 import { AgentDialogs, QueuedTurn } from "agent_dialogs.slint";
 export { LaunchHub, StartAgent, ProviderChip, ContactCard, DirRow, PastRow, McpChoice, AgentDialogs, QueuedTurn }
 import { ProfileBridge, ProfileInfo, PlanItem, PromptItem, NamedItem, NotifyChoice, ProfileArtifact, TransitChoice } from "profile.slint";
-import { MediaItem } from "media.slint";
 import { MediaPlayer, PlaybackBridge, FloatingPlayer } from "playback.slint";
 export { PlaybackBridge, FloatingPlayer }
 import { PublicationsBridge, PublicationRow, PublicationFilter } from "publications.slint";
@@ -113,7 +114,7 @@ import { Studio } from "studio.slint";
 export { Design, Studio }
 import { PrefEditor, Swatch } from "prefs.slint";
 export { PrefEditor, Swatch }
-export { ProfileBridge, ProfileInfo, PlanItem, PromptItem, NamedItem, NotifyChoice, ProfileArtifact, TransitChoice, MediaItem, VoiceBridge, VoiceItem, OrchestratorBridge, DisplayCell, CellLine, ArtifactItem, ArtifactBridge, CardHint, FormLeaf, FormRow, FormChart, FormChartMark, FormChartTick, FormChartDot, FormChartKey, FormTable, FormTableColumn, FormTableCell, FormTableRow }
+export { ProfileBridge, ProfileInfo, PlanItem, PromptItem, NamedItem, NotifyChoice, ProfileArtifact, TransitChoice, VoiceBridge, VoiceItem, OrchestratorBridge, DisplayCell, CellLine, ArtifactItem, ArtifactBridge, CardHint, FormLeaf, FormRow, FormChart, FormChartMark, FormChartTick, FormChartDot, FormChartKey, FormTable, FormTableColumn, FormTableCell, FormTableRow }
 export { ScrollBook, MeasureRow, DraftMirror, ChatMenu, ChatChoice, BranchLink, FindBridge, RowMenu, RowChoice }
 export { Palette, Focus, ChatLook, Motion, SendFlight, Look, ChatRow, MessageRow, ErrorCard, ErrorAction, ReceiptRow, MessageBlock, CodeMark, MessageImage, TableRow, ToolRow, WidgetPalette, Attachment, PaneView, SplitView, WorkspaceTab, SwitcherRow, SettingRow, SoftwareUpdateCardData, PreviewWindow, PreviewVersion }
 export { AttentionView, JobView, ArtifactView, ProcessJob, ProcessHelper }
@@ -147,13 +148,10 @@ export component AppWindow inherits Window {
         triggered => { root.brief-copied = false; }
     }
     in property <string> brief-line;
-    in property <string> brief-display;
     in property <int> brief-watch;
     in property <int> brief-decisions;
-    in property <bool> brief-quiet;
     callback brief-copy();
     callback brief-decisions-open();
-    callback brief-quiet-toggle();
     in property <int> triage-working;
     in property <int> triage-needs;
     in property <int> triage-snoozed;
@@ -309,11 +307,13 @@ export component AppWindow inherits Window {
     pure callback next-setting(int, int) -> int;
     in-out property <string> settings-query;
     in-out property <string> settings-scope: "client";
-    in property <string> settings-host-label;
     in property <bool> host-update-available;
     in property <bool> desktop-update-ready;
     callback desktop-update-open();
     in-out property <string> settings-category: "all";
+    in property <[NavEntry]> settings-categories;
+    in property <[string]> settings-category-labels;
+    in property <int> settings-category-index;
     out property <bool> settings-search-focused: settings.search-focused;
     public function focus-settings-search() { settings.focus-search(); }
     callback settings-searched(string);
@@ -384,7 +384,7 @@ export component AppWindow inherits Window {
     // i18n: quick switcher, empty state when nothing matches the typed text
     in property <string> switcher-empty: @tr("No matching command, setting or Host");
     // i18n: quick switcher, key help under the list; ↑↓, Enter and Esc are key names left as is; move/run/switch/close are verbs
-    in property <string> switcher-hint: @tr("Up/Down move · Enter run or switch · Esc close");
+    in property <string> switcher-hint: @tr("Up/Down move, Enter run or switch, Esc close");
     in property <bool> switcher-open;
     in property <[SwitcherRow]> switcher-rows;
     in property <string> switcher-note;
@@ -478,7 +478,6 @@ export component AppWindow inherits Window {
                     host-update-available: root.host-update-available;
                     desktop-update-ready: root.desktop-update-ready;
                     artifacts-open: ArtifactPanelBridge.open;
-                    artifacts-count: ArtifactsLibraryBridge.total-count;
                     muted: root.muted;
                     server-initial: root.server-initial;
                     customizable: true;
@@ -535,13 +534,10 @@ export component AppWindow inherits Window {
                     unread-rooms: root.unread-rooms;
                     brief-copied: root.brief-copied;
                     brief-line: root.brief-line;
-                    brief-display: root.brief-display;
                     brief-watch: root.brief-watch;
                     brief-decisions: root.brief-decisions;
-                    brief-quiet: root.brief-quiet;
                     brief-copy => { root.brief-copy(); }
                     brief-decisions-open => { root.brief-decisions-open(); }
-                    brief-quiet-toggle => { root.brief-quiet-toggle(); }
                     triage-working: root.triage-working;
                     triage-needs: root.triage-needs;
                     triage-snoozed: root.triage-snoozed;
@@ -578,7 +574,6 @@ export component AppWindow inherits Window {
                     if HostDownBridge.device-offline && !root.zen-active: DeviceOfflineBanner { }
                     if !root.zen-active && PreviewBridge.enabled && (PreviewBridge.update-label != "" || PreviewBridge.pinned || PreviewBridge.error != ""): PreviewBanner {
                         update-label: PreviewBridge.update-label;
-                        pinned: PreviewBridge.pinned;
                         error: PreviewBridge.error;
                         can-update: PreviewBridge.can-restart && !PreviewBridge.busy;
                         update => { PreviewBridge.update(); }
@@ -635,6 +630,8 @@ export component AppWindow inherits Window {
                         }
                         settings := Settings {
                             visible: root.surface == "settings";
+                            x: 0px;
+                            y: 0px;
                             width: parent.width;
                             height: parent.height;
                             rows: root.setting-rows;
@@ -645,11 +642,12 @@ export component AppWindow inherits Window {
                             adjusted(id, delta) => { root.setting-changed(id, delta); }
                             query: root.settings-query;
                             scope: root.settings-scope;
-                            host-label: root.settings-host-label;
                             host-state: root.connection;
-                            host-url: ConnectionBridge.base-url;
                             host-update-available: root.host-update-available;
                             category: root.settings-category;
+                            categories: root.settings-categories;
+                            category-labels: root.settings-category-labels;
+                            category-index: root.settings-category-index;
                             searched(text) => { root.settings-searched(text); }
                             scope-chosen(scope) => { root.settings-scope-chosen(scope); }
                             category-chosen(cat) => { root.settings-category-chosen(cat); }
@@ -667,7 +665,6 @@ export component AppWindow inherits Window {
                                 UpdatesBridge.snooze-decision(session, artifact, decision, revision, seconds);
                             }
                             jobs: UpdatesBridge.jobs;
-                            active-jobs: UpdatesBridge.active-jobs;
                             artifacts: UpdatesBridge.artifacts;
                             selected-artifact <=> UpdatesBridge.selected-artifact;
                             loading: UpdatesBridge.loading;
@@ -722,6 +719,8 @@ export component AppWindow inherits Window {
                         }
                         org-surface := OrgView {
                             visible: root.surface == "organization";
+                            x: 0px;
+                            y: 0px;
                             width: parent.width;
                             height: parent.height;
                             close => { root.surface-chosen("chats"); }

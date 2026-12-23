@@ -49,7 +49,7 @@ export component PreviewPanel inherits Modal {
                 wrap: word-wrap;
             }
             // i18n: preview versions window, status line: the app is held at one version, so automatic updates are paused
-            if root.pinned: Text { font-size: ChromeText.body; text: @tr("Pinned · updates paused"); color: Palette.warning; }
+            if root.pinned: Text { font-size: ChromeText.body; text: @tr("Pinned, updates paused"); color: Palette.warning; }
             VerticalLayout {
                 vertical-stretch: 1;
                 spacing: Space.tight;
@@ -73,13 +73,13 @@ export component PreviewPanel inherits Modal {
                 spacing: Space.normal;
                 Button {
                     // i18n: preview versions window, button: switch to the newest version and turn automatic updates back on
-                    text: @tr("Latest · resume updates");
+                    text: @tr("Latest, resume updates");
                     enabled: !root.busy && root.can-restart;
                     clicked => { root.choose("latest"); }
                 }
                 Rectangle { horizontal-stretch: 1; }
                 // i18n: preview versions window, button (verb): close the window; "Esc" is the key that does the same, a key name left as is
-                Button { text: @tr("Close · Esc"); clicked => { root.done(); } }
+                Button { text: @tr("Close (Esc)"); clicked => { root.done(); } }
             }
         }
     }
@@ -89,7 +89,6 @@ export component PreviewPanel inherits Modal {
 // pinned, or the updater failed.
 export component PreviewBanner inherits Rectangle {
     in property <string> update-label;
-    in property <bool> pinned;
     in property <string> error;
     in property <bool> can-update;
     callback update();
@@ -106,7 +105,7 @@ export component PreviewBanner inherits Rectangle {
                 // i18n: banner over the main window when a newer preview build is installed (noun phrase)
                 : root.update-label != "" ? @tr("Update available")
                 // i18n: banner over the main window: the app is held at one preview version, so automatic updates are paused
-                : @tr("Pinned · updates paused");
+                : @tr("Pinned, updates paused");
             color: root.error != "" ? Palette.danger : Palette.muted;
             vertical-alignment: center;
             overflow: elide;
@@ -114,7 +113,7 @@ export component PreviewBanner inherits Rectangle {
         }
         if root.update-label != "": Button {
             // i18n: banner over the main window, button (verb): update to the new preview version; {} is its version label; Ctrl+Alt+U is the shortcut, key names left as is
-            text: @tr("Update {} · Ctrl+Alt+U", root.update-label);
+            text: @tr("Update {} (Ctrl+Alt+U)", root.update-label);
             enabled: root.can-update;
             primary: true;
             clicked => { root.update(); }

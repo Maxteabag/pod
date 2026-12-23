@@ -40,9 +40,9 @@ export component FirstSteps inherits VerticalLayout {
             spacing: Space.small;
             Text {
                 // i18n: Welcome, a sample message asking for an email
-                text: root.reminder ? @tr("Example · Draft a friendly reminder to send feedback by Friday.")
+                text: root.reminder ? @tr("Example: Draft a friendly reminder to send feedback by Friday.")
                     // i18n: Welcome, a sample user request based on fictional meeting notes
-                    : @tr("Example · Turn these notes into a plan. Mia has the prices. Leo needs to book a room. We meet Friday.");
+                    : @tr("Example: Turn these notes into a plan. Mia has the prices. Leo needs to book a room. We meet Friday.");
                 color: Palette.muted;
                 font-size: ChromeText.detail;
                 wrap: word-wrap;

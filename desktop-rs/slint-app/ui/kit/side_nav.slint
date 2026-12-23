@@ -1,0 +1,94 @@
+import { ScrollView } from "std-widgets.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Palette, Look, ChromeText } from "../theme.slint";
+
+// A hidden entry keeps its place in the caller's list without being drawn.
+export struct NavEntry { id: string, label: string, heading: bool, hidden: bool }
+
+component NavHeading inherits Rectangle {
+    in property <string> label;
+    height: Grid.u17;
+    Text {
+        x: Space.room;
+        y: parent.height - self.height - Space.small;
+        width: Math.max(0px, parent.width - 2 * self.x);
+        height: self.preferred-height;
+        overflow: elide;
+        font-family: Palette.chrome-family;
+        text: root.label;
+        color: Palette.muted;
+        font-size: ChromeText.detail;
+        font-weight: 600;
+    }
+}
+
+component NavItem inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    callback chosen();
+    height: Grid.u16;
+    border-radius: Look.r-option;
+    background: root.selected ? Palette.accent.with-alpha(0.18)
+        : touch.pressed ? Palette.control
+        : touch.has-hover ? Palette.hover : transparent;
+    accessible-role: tab;
+    accessible-label: root.label;
+    accessible-item-selected: root.selected;
+    accessible-action-default => { root.chosen(); }
+    Text {
+        x: Space.room;
+        y: (parent.height - self.height) / 2;
+        width: Math.max(0px, parent.width - 2 * self.x);
+        height: self.preferred-height;
+        overflow: elide;
+        font-family: Palette.chrome-family;
+        text: root.label;
+        color: root.selected ? Palette.text : Palette.chrome-text;
+        font-size: ChromeText.hint;
+        font-weight: 500;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.chosen(); }
+    }
+}
+
+// The pages of one surface, listed down its left side. A heading groups the
+// entries below it. Pure props: the caller owns the current page.
+export component SideNav inherits Rectangle {
+    in property <[NavEntry]> entries;
+    in property <string> active;
+    in property <string> item-prefix;
+    callback chosen(string);
+    width: Grid.u110;
+    background: Palette.sunken;
+    accessible-role: tab-list;
+    ScrollView {
+        width: parent.width;
+        height: parent.height;
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width;
+        content-height: items.preferred-height;
+        items := VerticalLayout {
+            width: parent.visible-width;
+            padding: Space.normal;
+            alignment: start;
+            for entry in root.entries: VerticalLayout {
+                padding-bottom: entry.hidden ? 0px : Space.pin;
+                if entry.heading && !entry.hidden: NavHeading { label: entry.label; }
+                if !entry.heading && !entry.hidden: NavItem {
+                    accessible-id: root.item-prefix + entry.id;
+                    label: entry.label;
+                    selected: entry.id == root.active;
+                    chosen => { root.chosen(entry.id); }
+                }
+            }
+        }
+    }
+    Rectangle {
+        x: parent.width - self.width;
+        width: Grid.pixel;
+        height: parent.height;
+        background: Palette.rule;
+    }
+}

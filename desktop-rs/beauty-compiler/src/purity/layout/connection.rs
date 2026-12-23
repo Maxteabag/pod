@@ -16,32 +16,27 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
         report("use a localized connection label instead of the live code");
     }
 
-    if component == "Settings" && named(node, "host-tab") {
-        if !matches(
-            node,
-            &[(
-                "accessible-description",
-                "ConnectionLabels.describe(root.host-state)",
-            )],
-        ) {
-            report("describe the Host state separately from update availability");
+    if component == "ScopeMenu" && named(node, "scope-box") {
+        if !binding(node, "accessible-description")
+            .is_some_and(|text| text.starts_with("ConnectionLabels.describe(root.host-state)"))
+        {
+            report("describe the Host state in the Settings scope menu");
         }
-        if !node.descendants().any(|part| {
-            part.kind() == K::Element
-                && kind(&part) == "Rectangle"
-                && matches(
-                    &part,
-                    &[
-                        ("width", "Grid.u3"),
-                        ("height", "Grid.u3"),
-                        (
+        let signal = elements(node).last().is_some_and(|menu| {
+            menu.descendants().any(|part| {
+                part.kind() == K::Element
+                    && kind(&part) == "Rectangle"
+                    && matches(
+                        &part,
+                        &[(
                             "background",
-                            r#"root.host-state=="live"?Palette.success:Palette.warning"#,
-                        ),
-                    ],
-                )
-        }) {
-            report("give the Settings Host dot the current connection color");
+                            r#"root.host-state!="live"?Palette.warning:Palette.accent"#,
+                        )],
+                    )
+            })
+        });
+        if !signal {
+            report("give the Settings scope menu the current connection color");
         }
     }
     if component == "ConnectionRow"

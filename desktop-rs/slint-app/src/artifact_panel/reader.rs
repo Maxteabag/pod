@@ -346,7 +346,7 @@ fn page_results(rows: impl IntoIterator<Item = (usize, String)>) -> Results {
         // i18n: PDF preview, page number in the contents or a search result
         let mut label = clarp_core::tr!("Page {}", index + 1);
         if !excerpt.is_empty() {
-            label.push_str(" · ");
+            label.push_str(clarp_core::text::list_comma());
             label.push_str(&excerpt);
         }
         results.push(index, Contents::Label(label.into()));
@@ -441,7 +441,7 @@ impl Model for Results {
             Contents::Lines { body, hits, .. } => {
                 let hit = hits.get(index)?;
                 let label = ReportFind::line_excerpt(body.as_str(), hit.at)?;
-                Some(format!("{} · {label}", hit.number + 1).into())
+                Some(format!("{}: {label}", hit.number + 1).into())
             }
         }
     }
@@ -503,7 +503,7 @@ mod tests {
         assert_eq!(pages.target(0).unwrap().block, 2);
         let last = pages.target(1).unwrap();
         assert_eq!((last.block, last.line, last.lines), (39, -1, 0));
-        assert!(pages.row_data(1).unwrap().ends_with(" · last"));
+        assert!(pages.row_data(1).unwrap().ends_with(", last"));
         assert!(pages.target(2).is_none());
     }
 
@@ -519,10 +519,10 @@ mod tests {
         assert_eq!(found.groups.len(), 3);
         assert_eq!(found.row_count(), 100_003);
         assert_eq!(found.target(0).unwrap().lines, 100_000);
-        assert_eq!(found.row_data(99_999).unwrap(), "100000 · match match");
+        assert_eq!(found.row_data(99_999).unwrap(), "100000: match match");
         for (i, (block, line, label)) in [
-            (1, 1, "2 · | match |"),
-            (1, 2, "3 · | match |"),
+            (1, 1, "2: | match |"),
+            (1, 2, "3: | match |"),
             (2, -1, "Match"),
         ]
         .into_iter()
