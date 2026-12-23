@@ -139,6 +139,22 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     }));
     stages.push(feeds::capture(out, "servers-06-disabled", ready, |w| {
         expect(w, "archive", "Archive", &tr!("skills.policy" => "Denied"), &tr!("Group · {}", "design"));
+        // A delete nobody was asked about does nothing.
+        w.global::<OrgGovBridge>().invoke_delete_gov_mcp("archive".into());
+        check(!w.global::<OrgBridge>().get_busy(), "no server deleted without the question");
+        crate::org_view::check::click(w, "org-server-delete:archive");
+    }));
+    stages.push(feeds::capture(out, "servers-06-question", ready, |w| {
+        check(w.global::<OrgGovBridge>().get_confirming() == "mcp:archive" && !w.global::<OrgBridge>().get_busy(),
+            "Delete asks in the row before it calls the server");
+        let question = tr!("Delete {0}? The {1} group loses access.", "Archive", "design");
+        check(in_window(w, labelled(&question)), "the question names the server and its group");
+        check(in_window(w, labelled(&tr!("Delete server"))), "the button repeats the action");
+        // Another row's question does not answer this one.
+        w.global::<OrgGovBridge>().set_confirming("mcp:timetable".into());
+        w.global::<OrgGovBridge>().invoke_delete_gov_mcp("archive".into());
+        check(!w.global::<OrgBridge>().get_busy() && w.global::<OrgGovBridge>().get_confirming().is_empty(),
+            "an answer for another row deletes nothing");
         filter(w, "all", "", "absent");
     }));
     stages.push(feeds::capture(out, "servers-07-empty", ready, |w| {

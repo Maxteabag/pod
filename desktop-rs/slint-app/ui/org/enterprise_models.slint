@@ -16,6 +16,7 @@ export struct OrgGovSkillItem {
     enabled: bool,
     content: string,
     sha-short: string,
+    delete-question: string,
 }
 
 export struct OrgGovMcpItem {
@@ -39,6 +40,7 @@ export struct OrgGovMcpItem {
     auth-mode: string,
     allowed-tools: string,
     approval-tools: string,
+    delete-question: string,
 }
 
 export struct OrgRoutingProfileItem {
@@ -58,12 +60,17 @@ export struct OrgManagedHostItem {
     target-label: string,
     host-mode: string,
     updated-label: string,
+    delete-question: string,
 }
 
 export global OrgGovBridge {
     // Role-based gating (org_owner / org_admin / group_admin)
     in property <bool> is-org-admin;
     in property <bool> is-governance-admin;
+
+    // The row asking before its item is deleted: "skill:", "mcp:" or "host:"
+    // and the item's id. The delete handlers refuse any other item.
+    in-out property <string> confirming;
 
     // Add Managed Host discovery & provisioning flow
     in-out property <string> managed-domain;

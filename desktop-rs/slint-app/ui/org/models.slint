@@ -77,16 +77,6 @@ export struct OrgSkillItem {
     sha-short: string,
 }
 
-export struct OrgMcpServerItem {
-    id: string,
-    name: string,
-    transport: string,
-    endpoint-label: string,
-    scope: string,
-    policy: string,
-    approval-tools: string,
-}
-
 export struct OrgApprovalItem {
     approval-id: string,
     server-id: string,
@@ -267,22 +257,9 @@ export global OrgBridge {
     in property <string> bundle-etag;
     in property <string> bundle-summary;
 
-    // MCP & Approvals
-    in property <[OrgMcpServerItem]> mcp-servers;
+    // Tool approvals
     in property <[OrgApprovalItem]> approvals;
     in-out property <string> approval-note;
-    in-out property <string> mcp-id;
-    in-out property <string> mcp-name;
-    in-out property <string> mcp-transport: "streamable_http";
-    in-out property <string> mcp-url;
-    in-out property <string> mcp-command;
-    in-out property <string> mcp-scope: "org";
-    in-out property <string> mcp-policy: "approved";
-    in-out property <string> mcp-approval-tools;
-    in-out property <string> mcp-auth-header;
-    in-out property <string> mcp-test-server-id;
-    in-out property <string> mcp-test-tool-name;
-    in property <string> mcp-test-result;
 
     // Audit Log
     in property <[OrgAuditRow]> audit-rows;
@@ -334,9 +311,6 @@ export global OrgBridge {
     callback publish-skill();
     callback fetch-bundle();
 
-    callback refresh-mcp();
-    callback register-mcp-server();
-    callback test-mcp-gateway();
     callback resolve-approval(string, bool);
 
     callback refresh-audit();

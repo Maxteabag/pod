@@ -93,6 +93,7 @@ pub(in crate::org_view) fn clear(w: &AppWindow) {
     let g = w.global::<OrgGovBridge>();
     g.set_is_org_admin(false);
     g.set_is_governance_admin(false);
+    g.set_confirming("".into());
     g.set_gov_skills(Default::default());
     g.set_gov_mcp_servers(Default::default());
     g.set_managed_hosts(Default::default());

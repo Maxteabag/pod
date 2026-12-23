@@ -5,6 +5,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Palette, Look } from "../theme.slint";
 import { TextButton } from "../kit/buttons.slint";
 import { Badge, Chip } from "../kit/chips.slint";
+import { RowQuestion } from "../kit/question.slint";
 import { Field, Editor } from "../fields.slint";
 import { OrgBridge, OrgCard, FormLabel } from "models.slint";
 import { OrgGovBridge } from "enterprise_models.slint";
@@ -134,10 +135,11 @@ export component OrgSkillsTab inherits VerticalLayout {
                                 clicked => { OrgGovBridge.edit-gov-skill(sk.id); }
                             }
                             TextButton {
+                                accessible-id: "org-skill-delete:" + sk.id;
                                 // i18n: Organization Skills tab row button to delete a skill (verb)
                                 text: @tr("Delete");
                                 danger: true;
-                                clicked => { OrgGovBridge.delete-gov-skill(sk.id); }
+                                clicked => { OrgGovBridge.confirming = "skill:" + sk.id; }
                             }
                         }
                         HorizontalLayout {
@@ -165,6 +167,14 @@ export component OrgSkillsTab inherits VerticalLayout {
                             color: Palette.chrome-text;
                             font-size: ChromeText.detail;
                             wrap: word-wrap;
+                        }
+                        if OrgGovBridge.confirming == "skill:" + sk.id: RowQuestion {
+                            question: sk.delete-question;
+                            // i18n: Organization > Skills, button that deletes the skill named in the question (verb phrase)
+                            action: @tr("Delete skill");
+                            action-id: "org-skill-confirm:" + sk.id;
+                            confirmed => { OrgGovBridge.delete-gov-skill(sk.id); }
+                            cancelled => { OrgGovBridge.confirming = ""; }
                         }
                     }
                 }

@@ -5,6 +5,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Palette, Look } from "../theme.slint";
 import { TextButton } from "../kit/buttons.slint";
 import { Badge } from "../kit/chips.slint";
+import { RowQuestion } from "../kit/question.slint";
 import { Field } from "../fields.slint";
 import { OrgBridge, OrgCard, FormLabel } from "models.slint";
 import { OrgGovBridge } from "enterprise_models.slint";
@@ -101,7 +102,7 @@ export component OrgManagedHostsTab inherits VerticalLayout {
                                 accessible-id: "managed-remove:" + mh.id;
                                 text: @tr("Remove");
                                 danger: true;
-                                clicked => { OrgGovBridge.delete-managed-host(mh.id); }
+                                clicked => { OrgGovBridge.confirming = "host:" + mh.id; }
                             }
                         }
                         HorizontalLayout {
@@ -134,6 +135,14 @@ export component OrgManagedHostsTab inherits VerticalLayout {
                             color: Palette.muted;
                             font-size: ChromeText.detail;
                             wrap: word-wrap;
+                        }
+                        if OrgGovBridge.confirming == "host:" + mh.id: RowQuestion {
+                            question: mh.delete-question;
+                            // i18n: Organization > Managed Hosts, button that removes the Host named in the question (verb phrase)
+                            action: @tr("Remove Host");
+                            action-id: "managed-confirm:" + mh.id;
+                            confirmed => { OrgGovBridge.delete-managed-host(mh.id); }
+                            cancelled => { OrgGovBridge.confirming = ""; }
                         }
                     }
                 }

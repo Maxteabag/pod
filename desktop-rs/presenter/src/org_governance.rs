@@ -53,6 +53,7 @@ pub struct OrgGovSkillVm {
     pub enabled: bool,
     pub content: String,
     pub sha_short: String,
+    pub delete_question: String,
 }
 
 /// Projected row for an Organization or Group MCP server in the MCP Governance tab.
@@ -78,6 +79,7 @@ pub struct OrgGovMcpVm {
     pub auth_mode: String,
     pub allowed_tools: String,
     pub approval_tools: String,
+    pub delete_question: String,
 }
 
 /// Projected row for a Model Routing abstract profile.
@@ -101,6 +103,35 @@ pub struct OrgManagedHostVm {
     pub target_label: String,
     pub host_mode: String,
     pub updated_label: String,
+    pub delete_question: String,
+}
+
+/// What the row asks before a shared skill or server is deleted: the item's
+/// name and who can no longer use it.
+fn delete_question(name: &str, scope: &str) -> String {
+    let scope = scope.trim();
+    if scope == "org" {
+        // i18n: Organization > Skills and MCP servers, question in the row before deleting; {} is the item's name
+        return tr!("Delete {}? Everyone in the organization loses access.", name);
+    }
+    if let Some(group) = scope.strip_prefix("group:") {
+        // i18n: Organization > Skills and MCP servers, question in the row before deleting; {0} is the item's name, {1} the group's
+        return tr!("Delete {0}? The {1} group loses access.", name, group.trim());
+    }
+    // i18n: question in a row before deleting; {} is the item's name
+    tr!("Delete {}?", name)
+}
+
+/// The same question for a managed Host, by who is assigned to it.
+fn remove_host_question(name: &str, user: Option<&str>, group: Option<&str>) -> String {
+    match (user, group) {
+        // i18n: Organization > Managed Hosts, question in the row before removing; {0} is the Host's name, {1} the member's
+        (Some(user), _) => tr!("Remove {0}? {1} loses access.", name, user),
+        // i18n: Organization > Managed Hosts, question in the row before removing; {0} is the Host's name, {1} the group's
+        (None, Some(group)) => tr!("Remove {0}? The {1} group loses access.", name, group),
+        // i18n: Organization > Managed Hosts, question in the row before removing the Host used by everyone without their own; {} is its name
+        (None, None) => tr!("Remove {}? Everyone using the organization default loses access.", name),
+    }
 }
 
 fn scope_tone(scope: &str) -> &'static str {
@@ -192,6 +223,7 @@ pub fn project_governance_skills(
                 enabled: sk.enabled,
                 content: sk.content.clone(),
                 sha_short: short_hash(&sk.sha256),
+                delete_question: delete_question(&sk.name, &sk.scope),
             })
         })
         .collect()
@@ -274,6 +306,7 @@ pub fn project_governance_mcp_servers(
                 },
                 allowed_tools: s.allowed_tools.join(", "),
                 approval_tools: s.requires_approval_tools.join(", "),
+                delete_question: delete_question(if name.is_empty() { &s.id } else { name }, &s.scope),
             })
         })
         .collect()
@@ -403,13 +436,11 @@ pub fn project_managed_hosts_with_clock(
                 (None, Some(grp)) => tr!("Group · {}", grp),
                 (None, None) => tr!("Organization default"),
             };
+            let host_name = if h.host_name.trim().is_empty() { h.id.clone() } else { h.host_name.clone() };
             OrgManagedHostVm {
                 id: h.id.clone(),
-                host_name: if h.host_name.trim().is_empty() {
-                    h.id.clone()
-                } else {
-                    h.host_name.clone()
-                },
+                delete_question: remove_host_question(&host_name, h.user_id.as_deref(), h.group_slug.as_deref()),
+                host_name,
                 host_url: h.host_url.clone(),
                 target_label,
                 host_mode: h.host_mode.as_str().to_owned(),
@@ -516,6 +547,22 @@ mod tests {
         assert_eq!(rows[0].transport_label, "pipe");
         server.name.clear();
         assert_eq!(project_governance_mcp_servers(&[server], "all", "")[0].title, "archive");
+    }
+
+    #[test]
+    fn delete_questions_name_the_item_and_who_loses_it() {
+        assert_eq!(delete_question("Timetable", "org"), "Delete Timetable? Everyone in the organization loses access.");
+        assert_eq!(delete_question("Archive", " group:design "), "Delete Archive? The design group loses access.");
+        assert_eq!(delete_question("Notes", "private"), "Delete Notes?");
+        assert_eq!(remove_host_question("Oslo", Some("Alice"), Some("ops")), "Remove Oslo? Alice loses access.");
+        assert_eq!(remove_host_question("Oslo", None, Some("ops")), "Remove Oslo? The ops group loses access.");
+        assert_eq!(
+            remove_host_question("Oslo", None, None),
+            "Remove Oslo? Everyone using the organization default loses access."
+        );
+        // A server without a name is asked about by its ID.
+        let server = OrgMcpServer { id: "crm".into(), scope: "org".into(), ..Default::default() };
+        assert!(project_governance_mcp_servers(&[server], "all", "")[0].delete_question.starts_with("Delete crm?"));
     }
 
     #[test]

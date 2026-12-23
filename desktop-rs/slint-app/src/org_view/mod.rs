@@ -261,6 +261,7 @@ pub fn wire(window: &AppWindow) {
             stop_room_stream();
         }
         enterprise_gov::invalidate_read(&window);
+        window.global::<crate::OrgGovBridge>().set_confirming("".into());
         console::clear_warnings(&window);
         window.global::<OrgBridge>().set_active_tab(tab);
         console::select(&window);

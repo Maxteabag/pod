@@ -5,6 +5,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Palette, Look } from "../theme.slint";
 import { TextButton } from "../kit/buttons.slint";
 import { Badge, Chip } from "../kit/chips.slint";
+import { RowQuestion } from "../kit/question.slint";
 import { Field } from "../fields.slint";
 import { OrgBridge, OrgCard, FormLabel } from "models.slint";
 import { OrgGovBridge } from "enterprise_models.slint";
@@ -222,7 +223,7 @@ export component OrgMcpGovTab inherits VerticalLayout {
                             // i18n: Organization MCP tab row button to edit a server (verb)
                             TextButton { text: @tr("Edit"); clicked => { OrgGovBridge.edit-gov-mcp(srv.id); } }
                             // i18n: Organization MCP tab row button to delete a server (verb)
-                            TextButton { text: @tr("Delete"); danger: true; clicked => { OrgGovBridge.delete-gov-mcp(srv.id); } }
+                            TextButton { accessible-id: "org-server-delete:" + srv.id; text: @tr("Delete"); danger: true; clicked => { OrgGovBridge.confirming = "mcp:" + srv.id; } }
                         }
                         HorizontalLayout {
                             spacing: Space.small;
@@ -253,6 +254,14 @@ export component OrgMcpGovTab inherits VerticalLayout {
                         }
                         Text { text: srv.endpoint-label; color: Palette.muted; font-family: Palette.code-family; font-size: ChromeText.small; wrap: word-wrap; }
                         if srv.allowed-tools != "": Text { text: @tr("Allowed tools: {}", srv.allowed-tools); color: Palette.chrome-text; font-size: ChromeText.small; wrap: word-wrap; }
+                        if OrgGovBridge.confirming == "mcp:" + srv.id: RowQuestion {
+                            question: srv.delete-question;
+                            // i18n: Organization > MCP servers, button that deletes the server named in the question (verb phrase)
+                            action: @tr("Delete server");
+                            action-id: "org-server-confirm:" + srv.id;
+                            confirmed => { OrgGovBridge.delete-gov-mcp(srv.id); }
+                            cancelled => { OrgGovBridge.confirming = ""; }
+                        }
                     }
                 }
             }

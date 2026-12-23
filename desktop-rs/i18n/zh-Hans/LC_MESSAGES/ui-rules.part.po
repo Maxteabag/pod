@@ -1,0 +1,35 @@
+#. Organization > MCP servers, button that deletes the server named in the question (verb phrase)
+msgid "Delete server"
+msgstr "删除服务器"
+
+#. Organization > Skills, button that deletes the skill named in the question (verb phrase)
+msgid "Delete skill"
+msgstr "删除技能"
+
+#. Organization > Skills and MCP servers, question in the row before deleting; {0} is the item's name, {1} the group's
+msgid "Delete {0}? The {1} group loses access."
+msgstr "删除 {0}？{1} 群组将失去访问权限。"
+
+#. question in a row before deleting; {} is the item's name
+msgid "Delete {}?"
+msgstr "删除 {}？"
+
+#. Organization > Skills and MCP servers, question in the row before deleting; {} is the item's name
+msgid "Delete {}? Everyone in the organization loses access."
+msgstr "删除 {}？组织中的所有人都将失去访问权限。"
+
+#. Organization > Managed Hosts, button that removes the Host named in the question (verb phrase)
+msgid "Remove Host"
+msgstr "移除 Host"
+
+#. Organization > Managed Hosts, question in the row before removing; {0} is the Host's name, {1} the group's
+msgid "Remove {0}? The {1} group loses access."
+msgstr "移除 {0}？{1} 群组将失去访问权限。"
+
+#. Organization > Managed Hosts, question in the row before removing; {0} is the Host's name, {1} the member's
+msgid "Remove {0}? {1} loses access."
+msgstr "移除 {0}？{1} 将失去访问权限。"
+
+#. Organization > Managed Hosts, question in the row before removing the Host used by everyone without their own; {} is its name
+msgid "Remove {}? Everyone using the organization default loses access."
+msgstr "移除 {}？所有使用组织默认设置的人都将失去访问权限。"
