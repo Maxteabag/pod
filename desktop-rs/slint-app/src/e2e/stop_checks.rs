@@ -105,7 +105,7 @@ pub fn stop_receipt_check(out: String) {
             headless::press_with(&[Key::Control], ".");
             true
         })),
-        says("verified agent", 1, "Stopped by Theo: Pebble busy with no process · 1 goal paused", out.clone(), "stop-01-verified-agent"),
+        says("verified agent", 1, "Stopped by Theo: Pebble busy with no process, 1 goal paused", out.clone(), "stop-01-verified-agent"),
         // ---- an admin token: the actor is the caller's claim; goals unknown
         working("claimed user working", json!({"ok": true, "terminated": 0, "stop_actor": "user", "stop_actor_verified": false,
             "stop_reason": "", "queue_paused": true})),
@@ -131,7 +131,7 @@ pub fn stop_receipt_check(out: String) {
         // ---- an older Host (contract 60): every newer field unknown
         working("older host working", json!({"ok": true, "terminated": 1})),
         stop_by_command("older host stop"),
-        says("older host", 4, "Stopped · effects unknown", out.clone(), "stop-04-older-host"),
+        says("older host", 4, "Stopped, effects unknown", out.clone(), "stop-04-older-host"),
         // ---- another device or agent stopped it: the state's detail
         working("detail working", json!({"ok": true})),
         ("detail", Box::new(|_, _, _| {

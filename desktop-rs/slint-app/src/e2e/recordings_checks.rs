@@ -1,4 +1,4 @@
-use super::{Stage, check, media_capture, requests, run_stages};
+use super::{Stage, check, media_capture, open_row_menu, pick_row_action, requests, run_stages};
 use crate::{PlaybackBridge, RecordingsBridge, control::registry::DesktopCommandRegistry};
 use serde_json::{Value, json};
 use slint::{ComponentHandle, Model};
@@ -53,7 +53,7 @@ fn capture(out: &str, name: &'static str, ready: fn(&RecordingsBridge<'_>) -> bo
         move |w| {
             let bridge = w.global::<RecordingsBridge>();
             if matches!(name, "recordings-library" | "recordings-empty" | "recordings-chunked") {
-                println!("recordings count {name} {:?}", bridge.get_status().as_str());
+                println!("recordings count {name} {}", bridge.get_clips().row_count());
             }
             if name == "recordings-retry" {
                 println!("recordings retry status {:?}", bridge.get_status().as_str());
@@ -119,7 +119,7 @@ pub(super) fn run(out: String) {
                     let e = app.engine.borrow();
                     let r = e.recordings();
                     // i18n: Recordings, prefix of the notice shown when an upload fails
-                    let retry = clarp_core::tr!("Saved locally · Retrying: {}", "");
+                    let retry = clarp_core::tr!("Saved locally. Retrying: {}", "");
                     r.pending == 1 && r.notice.starts_with(&retry) && r.notice.len() > retry.len()
                 }),
             ),
@@ -186,16 +186,16 @@ pub(super) fn run(out: String) {
         ),
         capture(&out, "recordings-library", |b| b.get_clips().row_data(0)
             .is_some_and(|r| r.notes == "Morning birdsong" && r.tags == "Nature, Outdoor")),
-        // i18n: Recording card, edit the notes for the clip
-        activate_clip_action("open notes editor", clarp_core::tr!("Notes")),
+        open_row_menu("open the row menu for notes"),
+        pick_row_action("open notes editor", 1),
         capture(&out, "recordings-notes", |_| {
             // i18n: Recording editor, save changed notes
             super::labelled(&clarp_core::tr!("Save")).is_some()
         }),
         // i18n: Recording editor, close without saving
         activate_clip_action("cancel editing", clarp_core::tr!("Cancel")),
-        // i18n: Recording card, ask for confirmation before removing the clip
-        activate_clip_action("open delete confirmation", clarp_core::tr!("Delete")),
+        open_row_menu("open the row menu for deletion"),
+        pick_row_action("open delete confirmation", 3),
         capture(&out, "recordings-confirm", |_| {
             // i18n: Recording card, final action to delete a clip
             super::labelled(&clarp_core::tr!("Permanently delete recording")).is_some()

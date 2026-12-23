@@ -44,12 +44,15 @@ fn row_portrait(window: &crate::AppWindow, session: &str) -> u32 {
     window.get_chats().iter().find(|r| r.session == session).map_or(0, |r| r.portrait.size().width)
 }
 
-/// When the large UI scale puts all four actions on one line, the
-/// narrower layout must stay left-aligned and leave the last target free.
+/// When the large UI scale puts every action on one line, each stays a
+/// separate target.
 fn check_front_desk() {
     use i_slint_backend_testing::ElementQuery;
     let Some(window) = crate::window() else { return };
-    let targets = ["decisions", "watch", "copy", "focus"].map(|action| {
+    // The actions show only while something needs attention.
+    let decisions = window.get_brief_decisions();
+    window.set_brief_decisions(decisions.max(1));
+    let targets = ["decisions", "watch", "copy"].map(|action| {
         let id = format!("front-desk-{action}");
         ElementQuery::from_root(&window)
             .match_predicate(move |e| e.accessible_id().is_some_and(|s| s == id.as_str()))
@@ -58,7 +61,8 @@ fn check_front_desk() {
     check(targets.iter().all(|r| r.2 >= 20.0 && r.3 >= 20.0) && targets.windows(2).all(|pair| {
         let (a,b) = (pair[0],pair[1]);
         a.0 + a.2 <= b.0 + 0.5 || a.1 + a.3 <= b.1 + 0.5
-    }), &format!("four separate Front desk targets at large scale: {targets:?}"));
+    }), &format!("three separate Front desk targets at large scale: {targets:?}"));
+    window.set_brief_decisions(decisions);
 }
 
 /// The drawn avatar named `name` (an image with that label) that is

@@ -335,7 +335,7 @@ pub fn live_check(out: String) {
                 return false;
             }
             let line = status();
-            check(line.starts_with("Thinking: Finding the flaky test · 0:0"), &format!("the status line names the reasoning title, timed from turn_started_ms: {line:?}"));
+            check(line.starts_with("Thinking: Finding the flaky test, 0:0"), &format!("the status line names the reasoning title, timed from turn_started_ms: {line:?}"));
             check(view().live_busy, "the status line says the agent works");
             check(view().live_stop_key == "Ctrl+.", &format!("it names the interrupt key: {:?}", view().live_stop_key));
             check(titles() == ["Thinking: Finding the flaky test"], &format!("one reasoning row: {:?}", titles()));
@@ -372,7 +372,7 @@ pub fn live_check(out: String) {
             if lseq() != Some(7) || elapsed < Duration::from_millis(700) {
                 return false;
             }
-            check(status().starts_with("Responding · 0:0"), &format!("responding: {:?}", status()));
+            check(status().starts_with("Responding, 0:0"), &format!("responding: {:?}", status()));
             replay(AFTER_SEARCH)
         })),
         ("exploring", Box::new(move |_, _window, _| {
@@ -384,7 +384,7 @@ pub fn live_check(out: String) {
                 return false;
             }
             let line = status();
-            check(line.starts_with("Searching tokenize · 0:0") && line.ends_with(" +1"), &format!("a running tool with its elapsed time and +1 for the parallel one: {line:?}"));
+            check(line.starts_with("Searching tokenize, 0:0") && line.ends_with(" +1"), &format!("a running tool with its elapsed time and +1 for the parallel one: {line:?}"));
             check(titles() == ["Thought for 4s: Finding the flaky test", "", "Exploring"], &format!("Thought for 4s, the commentary, one explore row: {:?}", titles()));
             let frames = crate::live_view::PACER.with(|p| p.borrow().frames("live:cl:msg_01:1"));
             check(frames >= 3, &format!("the commentary was revealed in word steps, not dropped in whole: {frames} frames"));
@@ -553,7 +553,7 @@ pub fn live_check(out: String) {
             check(lines(&tool) == ["line 809", "line 810", "line 811", "line 812"], &format!("the running command shows its last lines: {:?}", lines(&tool)));
             check(tool.live.more == "+808 lines", &format!("and how many more: {:?}", tool.live.more));
             let line = status();
-            check(line.starts_with("Running npm test · 0:0") && !line.ends_with("0:00"), &format!("the elapsed time ticks: {line:?}"));
+            check(line.starts_with("Running npm test, 0:0") && !line.ends_with("0:00"), &format!("the elapsed time ticks: {line:?}"));
             let (still, detail) = anchor_moved(anchor2.borrow().as_ref().expect("anchor"));
             check(still, &format!("rows updating in place do not move a reader who scrolled up: {detail}"));
             check(!report().follows, "the reader still reads the history");
@@ -577,7 +577,7 @@ pub fn live_check(out: String) {
             }
             let tool = live_row("live:cl:toolu_03").unwrap_or_default();
             check(tool.live.title == "Ran npm test" && tool.live.status == "failed", &format!("the command failed in place: {:?} {:?}", tool.live.title, tool.live.status));
-            check(tool.live.meta == "exit 1 · 3.2s", &format!("its exit code and run time: {:?}", tool.live.meta));
+            check(tool.live.meta == "exit 1, 3.2s", &format!("its exit code and run time: {:?}", tool.live.meta));
             check(tool.live.shimmer.is_empty() && !shimmering("live:cl:toolu_03"), "settled, it stops shimmering");
             check(report().follows, "End follows again");
             let (visible, detail) = last_row_visible();
@@ -622,7 +622,7 @@ pub fn live_check(out: String) {
             }
             check(status() == "Interrupted", &format!("the status line says Interrupted: {:?}", status()));
             check(!view().live_busy, "and the agent is no longer busy");
-            check(titles() == ["Worked for 12s · 3 tools", "", "Ran npm test", "", "Stopped npm test"], &format!("the settled turn folds its reasoning and tools, counting the calls it opens to; under Always visible the commentary, the answer and what failed or stopped stay: {:?}", titles()));
+            check(titles() == ["Worked for 12s, 3 tools", "", "Ran npm test", "", "Stopped npm test"], &format!("the settled turn folds its reasoning and tools, counting the calls it opens to; under Always visible the commentary, the answer and what failed or stopped stay: {:?}", titles()));
             let commentary = live_row("live:cl:msg_01:1").unwrap_or_default();
             check(message_text(&commentary) == "Let me look at the parser and its tests.", &format!("Always visible keeps the commentary in its place: {:?}", message_text(&commentary)));
             let stopped = live_row("live:cl:msg_02:0").unwrap_or_default();
@@ -672,7 +672,7 @@ pub fn live_check(out: String) {
             if !landed || elapsed < Duration::from_millis(600) {
                 return false;
             }
-            check(titles() == ["Worked for 12s · 3 tools", "Ran npm test", "Stopped npm test"], &format!("the turn keeps its fold and what failed or stopped: {:?}", titles()));
+            check(titles() == ["Worked for 12s, 3 tools", "Ran npm test", "Stopped npm test"], &format!("the turn keeps its fold and what failed or stopped: {:?}", titles()));
             let shown = rows(&crate::window().expect("window"));
             let at = |id: &str| shown.iter().position(|r| r.id == id || r.live.key == id);
             check(at("live-abc").is_some_and(|i| at("live:fold:tr-1") == Some(i - 2) && at("live:cl:toolu_03") == Some(i - 1)), "the durable row, carrying the answer, stays in view where the answer was, below the work row");
@@ -722,7 +722,7 @@ pub fn live_check(out: String) {
             if !line.starts_with("Running sleep 99") {
                 return false;
             }
-            check(line.starts_with("Running sleep 99 · 1:1"), &format!("elapsed from tool.started_at_ms: {line:?}"));
+            check(line.starts_with("Running sleep 99, 1:1"), &format!("elapsed from tool.started_at_ms: {line:?}"));
             // The Host sums finished turns up in /log (§9).
             check(control("/__control/turn-summary", &json!({"on": true})).is_ok(), "the Host turns log_turn_summary on");
             app_now().engine.borrow_mut().reconnect();
@@ -748,9 +748,9 @@ pub fn live_check(out: String) {
             if !landed || probe_titles().is_empty() || elapsed < Duration::from_millis(600) {
                 return false;
             }
-            check(probe_titles() == ["Worked for 16s · 1 tool", "Ran sleep 60"], &format!("the real settled turn folds after its rows took the tools over: {:?}", probe_titles()));
+            check(probe_titles() == ["Worked for 16s, 1 tool", "Ran sleep 60"], &format!("the real settled turn folds after its rows took the tools over: {:?}", probe_titles()));
             let failed = live_row(&format!("live:{REAL_FAILED}")).unwrap_or_default();
-            check(failed.live.status == "failed" && failed.live.meta == "exit 1 · 0.0s", &format!("the failed tool stays in view: {:?} {:?}", failed.live.status, failed.live.meta));
+            check(failed.live.status == "failed" && failed.live.meta == "exit 1, 0.0s", &format!("the failed tool stays in view: {:?} {:?}", failed.live.status, failed.live.meta));
             // The runtime refused it: its reason, in plain words, replaces the explanation (#813).
             check(failed.live.secondary.starts_with("Blocked: standalone sleep 60.") && !failed.live.secondary.contains("tool_use_error"), &format!("with the reason it was refused: {:?}", failed.live.secondary));
             check(!failed.live.expandable, "a refused tool has no output box to open");
@@ -789,7 +789,7 @@ pub fn live_check(out: String) {
             check(
                 titles
                     == [
-                        "Worked for 16s · 1 tool",
+                        "Worked for 16s, 1 tool",
                         "Thought for 4s: There's a tension here: the task explicitly says not to report to anyone, but th",
                         "Ran sleep 60",
                         "Thought for 2s: Since foreground sleep is blocked, I'll run this in the background instead to sa",
@@ -821,16 +821,16 @@ pub fn live_check(out: String) {
             check(tool.live.meta.starts_with("0:1"), &format!("with its timer from the Host's clock: {:?}", tool.live.meta));
             check(!tool.live.explaining, "and no Explaining… while the Host has none pending (explain: null)");
             let shown = rows(&crate::window().expect("window"));
-            check(shown.iter().all(|r| r.id != REAL_RUNNING_ROW), "its /log row is not shown again as a 'Show · 1 tool call' row");
+            check(shown.iter().all(|r| r.id != REAL_RUNNING_ROW), "its /log row is not shown again as a 'Show, 1 tool call' row");
             let at = |id: &str| shown.iter().position(|r| r.id == id || r.live.key == id);
             let order = [at(REAL_FOLD), at(&format!("live:{REAL_FAILED}")), at(REAL_ANSWER_ROW), at(BETWEEN_FOLD), at(REAL_PREVIOUS_ANSWER), at(REAL_NEXT_PROMPT), at(REAL_RUNNING)];
             check(order.iter().all(Option::is_some) && order.windows(2).all(|w| w[0] < w[1]), &format!("strict order: each earlier turn's fold, failed tool and answer, then the prompt, then the new turn: {order:?}"));
             let fold = live_row(REAL_FOLD).unwrap_or_default();
-            check(fold.live.title == "Worked for 16s · 1 tool" && !fold.live.expanded, &format!("the turn seen live stays folded in history, with the Host's worked time: {:?}", fold.live.title));
+            check(fold.live.title == "Worked for 16s, 1 tool" && !fold.live.expanded, &format!("the turn seen live stays folded in history, with the Host's worked time: {:?}", fold.live.title));
             check(live_row(&format!("live:{REAL_FAILED}")).is_some_and(|r| r.live.status == "failed"), "its failed tool stays in view");
             let between = live_row(BETWEEN_FOLD).unwrap_or_default();
             check(between.live.title == "3 tools" && !between.live.expanded, &format!("the turn in between, only ever in /log and ended before the Host summed turns up, folds the same without a worked time: {:?}", between.live.title));
-            check(activity_rows().is_empty(), &format!("no finished turn shows its tools as 'Show · 1 tool call' rows: {:?}", activity_rows()));
+            check(activity_rows().is_empty(), &format!("no finished turn shows its tools as 'Show, 1 tool call' rows: {:?}", activity_rows()));
             *running_at1.borrow_mut() = at(REAL_RUNNING).unwrap_or(usize::MAX);
             *before3.borrow_mut() = crate::view::sync_stats();
             shot(&out10, "live-09-real-running");
@@ -841,7 +841,7 @@ pub fn live_check(out: String) {
             if tool.live.status != "failed" || elapsed < Duration::from_millis(400) {
                 return false;
             }
-            check(tool.live.title == "Ran python3 -c 'import time; time.sleep(120)'" && tool.live.meta == "exit 1 · 19.9s", &format!("it settles in place: {:?} {:?}", tool.live.title, tool.live.meta));
+            check(tool.live.title == "Ran python3 -c 'import time; time.sleep(120)'" && tool.live.meta == "exit 1, 19.9s", &format!("it settles in place: {:?} {:?}", tool.live.title, tool.live.meta));
             check(lines(&tool) == ["Exit code 137"], &format!("with its tail: {:?}", lines(&tool)));
             let shown = rows(&crate::window().expect("window"));
             check(shown.iter().position(|r| r.live.key == REAL_RUNNING) == Some(*running_at2.borrow()), "at the same place");

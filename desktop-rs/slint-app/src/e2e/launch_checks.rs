@@ -108,35 +108,22 @@ pub(super) fn launch_check(out: String) {
             if hub.get_provider_index() != 1 {
                 return false;
             }
-            check(hub.get_model_summary() == "Default", "Ctrl+Right switches to Codex with the server's model");
-            hub.invoke_toggle_edit_model();
-            true
-        })),
-        ("model editor", Box::new(|_, window, _| {
-            let hub = window.global::<LaunchHub>();
-            if !hub.get_editing_model() {
-                return false;
-            }
             let labels: Vec<String> = hub.get_model_labels().iter().map(|l| l.to_string()).collect();
-            check(labels == ["Default", "GPT-5"], &format!("Edit shows Codex's models: {labels:?}"));
+            check(labels == ["Default", "GPT-5"] && hub.get_model_index() == 0, &format!("Ctrl+Right switches to Codex with the server's model: {labels:?}"));
             hub.invoke_model_chosen(1);
             hub.invoke_effort_chosen(1);
             true
         })),
         ("model chosen", Box::new(|_, window, elapsed| {
             let hub = window.global::<LaunchHub>();
-            if hub.get_model_summary() != "GPT-5 · Medium" || !waited(elapsed, 200) {
+            if !waited(elapsed, 200) {
                 return false;
             }
-            check(true, "choosing a model and effort updates the summary");
-            headless::press(Key::Escape);
-            true
-        })),
-        ("editor closed", Box::new(|_, window, _| {
-            if window.global::<LaunchHub>().get_editing_model() {
-                return false;
-            }
-            check(window.get_overlay() == "new-session", "Escape closes the model editor first, not the hub");
+                let effort = hub
+                    .get_effort_labels()
+                    .row_data(hub.get_effort_index() as usize)
+                    .unwrap_or_default();
+            check(hub.get_model_index() == 1 && effort == "Medium", &format!("the menus show the chosen model and effort: {effort}"));
             headless::type_text("qu");
             true
         })),

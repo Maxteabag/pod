@@ -81,7 +81,7 @@ fn placement(w: &AppWindow, scene: &str, ids: &[&str]) {
         caption(w, scene, "shared-conversation", &meta);
     }
     if scene == "form" {
-        for label in [tr!("Agent name"), tr!("Group slug"), tr!("Skills (comma-separated)"), tr!("Summary")] {
+        for label in [tr!("Agent name"), tr!("Group ID"), tr!("Skills (comma-separated)"), tr!("Summary")] {
             caption(w, scene, "shared-form", &label);
         }
     }
@@ -108,7 +108,7 @@ fn placement(w: &AppWindow, scene: &str, ids: &[&str]) {
         match id {
             "shared-send" => caption(w, scene, id, &tr!("Send")),
             "shared-refresh" => caption(w, scene, id, &tr!("Refresh")),
-            "shared-publish" => caption(w, scene, id, &tr!("Share Agent")),
+            "shared-publish" => caption(w, scene, id, &tr!("Share agent")),
             "shared-report" => (),
             _ => {
                 let clip = item.and_then(|it| chrome_layout_checks::ancestors(it)

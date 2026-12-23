@@ -86,12 +86,12 @@ fn countdown_stages(out: &str) -> Vec<Stage> {
             let launch = card(window, "cd-launch").expect("launch");
             let placed_under = cards(window).iter().find(|(_, a)| a.id == "cd-launch").map(|(row, _)| row.clone()).unwrap_or_default();
             check(placed_under == "made-cd-launch", &format!("a countdown sits under the reply it was made in: {placed_under}"));
-            check(launch.kind == "countdown" && launch.label == "COUNTDOWN" && launch.badge.is_empty(), &format!("it is labelled a countdown, no badge while active: {:?} {:?}", launch.label, launch.badge));
+            check(launch.kind == "countdown" && launch.label == "Countdown" && launch.badge.is_empty(), &format!("it is labelled a countdown, no badge while active: {:?} {:?}", launch.label, launch.badge));
             check(launch.summary == "Freeze starts an hour before.", "it shows its summary");
             check(launch.note == "Remember to **page** the on-call.", &format!("and its Markdown content under it: {:?}", launch.note));
             // The target's own date and time (it carries its offset), and its zone.
             let target = fixture(app, "cd-launch")["target_at"].as_str().unwrap_or_default().to_owned();
-            let expected = chrono::DateTime::parse_from_rfc3339(&target).map(|t| format!("{} · Europe/Oslo", t.format("%b %-d, %Y at %H:%M"))).unwrap_or_default();
+            let expected = chrono::DateTime::parse_from_rfc3339(&target).map(|t| format!("{}, Europe/Oslo", t.format("%b %-d, %Y at %H:%M"))).unwrap_or_default();
             check(launch.countdown_set && launch.countdown_line == expected.as_str(), &format!("the target line: {:?} (want {expected:?})", launch.countdown_line));
             let phase = bridge.invoke_countdown_phase(launch.countdown_at, now);
             let clock = bridge.invoke_countdown_clock(launch.countdown_at, now);
@@ -234,9 +234,9 @@ fn html_form_stages(out: &str) -> Vec<Stage> {
                 return false;
             }
             let trip = card(window, "form-trip").expect("trip");
-            check(trip.label == "FORM" && trip.action == "Open form" && trip.summary == "Pick where we go and for how long.", &format!("an interactive form offers to open: {:?} {:?}", trip.label, trip.action));
+            check(trip.label == "Form" && trip.action == "Open form" && trip.summary == "Pick where we go and for how long.", &format!("an interactive form offers to open: {:?} {:?}", trip.label, trip.action));
             let report_card = card(window, "form-report").expect("report");
-            check(report_card.label == "REPORT" && report_card.action == "Open report", &format!("a read-only one is a report: {:?} {:?}", report_card.label, report_card.action));
+            check(report_card.label == "Report" && report_card.action == "Open report", &format!("a read-only one is a report: {:?} {:?}", report_card.label, report_card.action));
             check(selected(window).is_empty(), "no card is selected before the keyboard asks");
             app.focus_transcript();
             true
@@ -693,11 +693,11 @@ fn receipt_stages(out: &str) -> Vec<Stage> {
     // Its cards' ids are its own (`-r`): the question chat before it has a
     // q-click too, and the keyboard's card there must not be one here.
     let receipts = [
-        ("dec-approved-r", "Upgrade to Postgres 17?", "The user approved this exact action: Upgrade to Postgres 17? Approved scope/context: Two reviews are in. Proceed with exactly that action and scope after revalidating the target and payload. This does not approve any broader, additional, or repeated action.", "Approved", "success", "DECISION"),
-        ("dec-declined-r", "Delete staging data?", "The user, through agent koko-8255 rejected this exact action: Delete staging data? Do not perform it or a broader version of it.", "Declined", "danger", "DECISION"),
-        ("q-picked-r", "Which database?", "The user answered this clarification: {\"option_id\": \"lite\", \"label\": \"SQLite\"}. Continue using this answer. This does not grant approval for unrelated protected actions.", "SQLite", "answer", "QUESTION"),
-        ("dec-discard-r", "Archive the 40 merged branches?", "The user discarded this request. This is not an answer or approval. Do not guess permission or repeat the unchanged request. Continue independent work only.", "Discarded", "muted", "DECISION"),
-        ("dec-expired-r", "Book it before Friday?", "The request expired without an answer or approval. Do not infer a choice or perform the protected action. Continue independent work only.", "Expired", "muted", "DECISION"),
+        ("dec-approved-r", "Upgrade to Postgres 17?", "The user approved this exact action: Upgrade to Postgres 17? Approved scope/context: Two reviews are in. Proceed with exactly that action and scope after revalidating the target and payload. This does not approve any broader, additional, or repeated action.", "Approved", "success", "Decision"),
+        ("dec-declined-r", "Delete staging data?", "The user, through agent koko-8255 rejected this exact action: Delete staging data? Do not perform it or a broader version of it.", "Declined", "danger", "Decision"),
+        ("q-picked-r", "Which database?", "The user answered this clarification: {\"option_id\": \"lite\", \"label\": \"SQLite\"}. Continue using this answer. This does not grant approval for unrelated protected actions.", "SQLite", "answer", "Question"),
+        ("dec-discard-r", "Archive the 40 merged branches?", "The user discarded this request. This is not an answer or approval. Do not guess permission or repeat the unchanged request. Continue independent work only.", "Discarded", "muted", "Decision"),
+        ("dec-expired-r", "Book it before Friday?", "The request expired without an answer or approval. Do not infer a choice or perform the protected action. Continue independent work only.", "Expired", "muted", "Decision"),
     ];
     let mut turns: Vec<Value> = receipts
         .iter()
@@ -891,7 +891,7 @@ pub(super) fn artifact_summary_check(out: String) {
                 return false;
             }
             check(big.get("content").is_none() && big["content_omitted"]["bytes"].as_u64().is_some_and(|b| b > 1_000_000), &format!("the list left the report's body out: {}", big["content_omitted"]));
-            check(card(window, "big-report").is_some_and(|c| c.label == "REPORT" && c.action == "Open report"), "its card is whole without it");
+            check(card(window, "big-report").is_some_and(|c| c.label == "Report" && c.action == "Open report"), "its card is whole without it");
             check(reads_since() == (0, 0), &format!("nothing is read before it is opened: {:?}", reads_since()));
             // Updates' Open, twice quickly.
             let updates = window.global::<crate::UpdatesBridge>();

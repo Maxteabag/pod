@@ -31,15 +31,15 @@ WALKS = {
         "13-saved", "14-conflict", "15-unconfirmed", "16-unavailable",
     )],
     "org-overview": ["overview-" + name for name in (
-        "01-start", "02-device", "03-checking", "04-health",
-        "05-work", "06-working", "07-results", "08-details",
-        "09-signed-out", "10-address", "11-company", "12-result",
+        "01-profile", "02-invite", "03-server", "04-health",
+        "05-work", "06-working", "07-result", "08-sso",
+        "09-signed-out", "10-join", "11-work",
     )],
     "org-tabs": ["tabs-" + name for name in (
         "01-start", "02-members", "03-budgets", "04-settings",
         "05-connectors", "06-rooms", "07-agents", "08-artifacts",
         "09-policies", "10-skills", "11-servers", "12-routing",
-        "13-hosts", "14-activity", "15-return", "16-member",
+        "13-hosts", "14-activity", "15-setup", "16-member",
     )],
     "org-members": ["people-" + name for name in (
         "01-loading", "02-empty", "03-draft", "04-search",
@@ -48,9 +48,9 @@ WALKS = {
         "13-revoked", "14-return", "15-edit",
     )],
     "org-policies": ["policies-" + name for name in (
-        "01-unloaded", "02-email", "03-name", "04-bundle", "04-summary",
-        "05-group", "06-draft", "06-standard", "07-member", "08-directory", "08-speech",
-        "09-rule", "09-target", "10-approval", "11-publish", "12-shared",
+        "01-unloaded", "02-plain", "03-rules", "04-groups",
+        "05-member", "06-matches", "07-person", "08-group",
+        "09-form", "10-speech", "11-rule", "12-closed",
     )],
     "org-activity": ["activity-" + name for name in (
         "01-empty", "02-list", "03-system", "04-denied",
@@ -81,9 +81,9 @@ WALKS = {
         "13-multiple",
     )],
     "org-hosts": ["hosts-" + name for name in (
-        "01-empty", "02-registry", "03-default", "04-user",
-        "05-group", "06-local", "07-form", "08-member",
-        "09-team", "10-organization",
+        "01-empty", "02-list", "03-person", "04-question",
+        "05-kinds", "06-form", "07-person", "08-chosen",
+        "09-draft",
     )],
     "org-rooms": ["rooms-" + name for name in (
         "01-empty", "02-list", "03-group", "04-direct",
@@ -91,19 +91,18 @@ WALKS = {
         "09-external", "10-draft", "11-history", "12-selected",
     )],
     "org-routing": ["routing-" + name for name in (
-        "01-empty", "01-list", "02-group", "03-populated", "04-profiles",
-        "05-private", "06-custom", "07-applied", "08-reopened",
-        "09-fallback", "10-restored",
+        "01-empty", "02-no-profiles", "03-group", "04-gateway",
+        "05-profiles", "06-edit", "07-custom", "08-apply",
+        "09-applied",
     )],
     "org-servers": ["servers-" + name for name in (
-        "01-top", "02-list", "03-org", "04-groups",
-        "05-match", "06-disabled", "06-question", "07-empty", "08-localized",
-        "09-english", "10-create", "11-local", "12-remote", "13-choices", "14-name",
+        "01-list", "02-local", "03-denied", "04-menu",
+        "05-question", "06-empty", "07-add", "08-edit",
+        "09-command", "10-choices", "11-save", "12-list",
     )],
     "org-skills": ["org-skills-" + name for name in (
-        "01-list", "02-create", "03-edit", "04-groups",
-        "05-match", "06-empty", "07-org", "08-required",
-        "09-localized", "10-english", "11-disabled",
+        "01-list", "02-denied", "03-question", "04-empty",
+        "05-edit", "06-policy", "07-save", "08-list",
     )],
     "inspector": ["skills-" + name for name in (
         "01-all", "02-org", "03-required", "04-group",

@@ -89,7 +89,14 @@ fn measure(w: &AppWindow, scene: &str) {
             ("info", if row.kind == "info" { row.detail.as_str() } else { "" }),
         ] {
             if !text.is_empty() {
-                let bounds = errorbar::label_bounds(&card, text);
+                // Every service has the same switch label, so place a switch by its control.
+                let control = (part == "name" && row.kind == "toggle")
+                    .then(|| crate::org_view::check::item(w, row.id.as_str()))
+                    .flatten();
+                let bounds = match control {
+                    Some(control) => Some(row_overlap_checks::rect(&control)),
+                    None => errorbar::label_bounds(&card, text),
+                };
                 println!("connector text {scene} {i} {part} {bounds:?}");
                 check(visible(bounds), &format!("{scene} {i} {part} connector text fits"));
                 if part == "description" && i > 0 {
@@ -126,7 +133,7 @@ fn measure(w: &AppWindow, scene: &str) {
         let rect = row_overlap_checks::rect(&button);
         println!("connector control {scene} {i} {rect:?} caption {caption:?} viewport {viewport:?}");
         check(
-            visible(Some(rect)) && caption.is_some_and(|r| within(&r, &rect)),
+            visible(Some(rect)) && (row.kind == "toggle" || caption.is_some_and(|r| within(&r, &rect))),
             &format!("{scene} {i} connector action fits"),
         );
     }

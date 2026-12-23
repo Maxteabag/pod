@@ -67,7 +67,7 @@ impl WatchFrames {
         let summary = super::element("front-desk-summary")
             .and_then(|e| e.accessible_label())
             .unwrap_or_default();
-        if (brief.working != working || summary != brief.line().as_str()) && self.fault.is_none() {
+        if (brief.working != working || summary != brief.status().as_str()) && self.fault.is_none() {
             self.fault = Some(format!(
                 "frame {} showed {summary:?} for {working} working agents",
                 self.draws
@@ -173,9 +173,15 @@ pub fn fleet_check(out: String) {
                         == 50,
                     "50 active in 1,500",
                 );
+                crate::settings_view::change(&crate::app().unwrap(), window, "decision-popups", 0);
+                let quiet = app
+                    .engine
+                    .borrow()
+                    .settings()
+                    .boolean(clarp_presenter::fleet_brief::DECISIONS_ONLY, false);
                 check(
-                    press("front-desk-focus") && window.get_brief_quiet(),
-                    "enable decision popups only",
+                    quiet,
+                    "enable decision popups only"
                 );
                 let summary = frame("front-desk-summary").expect("visible summary");
                 let left = frame("front-desk-decisions").expect("decision filter");
@@ -216,21 +222,15 @@ pub fn fleet_check(out: String) {
                 );
                 super::super::gallery::edges::header(window);
                 let watch = frame("front-desk-watch").expect("the active scope");
-                let quiet = frame("front-desk-focus").expect("the notification preference");
-                check(
-                    watch.1 + watch.3 + 3.9 <= quiet.1 || watch.0 + watch.2 + 3.9 <= quiet.0,
-                    &format!("separate space for the active filter {watch:?} and notification mode {quiet:?}"),
-                );
                 let scale = window.window().scale_factor();
                 let image = headless::frame_rgb();
                 let accent = window.global::<crate::Palette>().get_accent();
                 let px = |v: f32| (v * scale).round() as u32;
-                let center = px(quiet.1 + quiet.3 / 2.);
-                let loud = (px(quiet.0)..px(quiet.0 + quiet.2)).filter(|&x| {
+                let center = px(watch.1 + watch.3 / 2.);
+                check((px(watch.0)..px(watch.0 + watch.2)).any(|x| {
                     image.get_pixel_checked(x, center).is_some_and(|p| p.0 == [accent.red(),accent.green(),accent.blue()])
-                }).count();
-                check(loud * 2 < px(quiet.2) as usize,
-                    "enabled notification preference stays quieter than the current Watch filter");
+                }),
+                    "the active Watch filter is filled");
                 shot(&second, "fleet-watch");
                 check(press("front-desk-copy"), "copy status without sending");
                 true
@@ -342,14 +342,10 @@ pub fn fleet_check(out: String) {
         ),
         (
             "decision focus",
-            Box::new(|app, window, _| {
+            Box::new(|app, _, _| {
                 if app.engine.borrow().notification_settings().is_none() {
                     return false;
                 }
-                check(
-                    window.get_brief_quiet(),
-                    "the desktop is still in decisions-only mode",
-                );
                 alert("helper", 8, "helper_report", false);
                 alert("job", 9, "job_done", false);
                 alert("reply", 3, "reply", false);
@@ -381,9 +377,14 @@ pub fn fleet_check(out: String) {
                     window.get_brief_decisions() == 1 && window.get_brief_watch() == 2,
                     "five workers stay unread with one decision and two issues",
                 );
-                check(
-                    press("front-desk-focus") && !window.get_brief_quiet(),
-                    "return to the existing popup settings",
+                crate::settings_view::change(&crate::app().unwrap(), window, "decision-popups", 0);
+                let quiet = app
+                    .engine
+                    .borrow()
+                    .settings()
+                    .boolean(clarp_presenter::fleet_brief::DECISIONS_ONLY, false);
+                check(!quiet,
+                    "return to the existing popup settings"
                 );
                 alert("normal", 3, "reply", false);
                 true

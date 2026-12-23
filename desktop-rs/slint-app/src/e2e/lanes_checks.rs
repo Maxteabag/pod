@@ -58,7 +58,7 @@ pub fn kept_processes_check(out: String) {
             }
             crate::settings_view::open(app, window);
             crate::settings_view::scope_chosen(app, window, "host");
-            check(by_id(window, "kept-most").is_none() && row(window, "KEPT PROCESSES").is_none(), "a Host without lane_settings lists no kept processes");
+            check(by_id(window, "kept-most").is_none() && row(window, "Kept processes").is_none(), "a Host without lane_settings lists no kept processes");
             check(control("/__control/lane-settings", &json!({"on": true})).is_ok(), "the Host turns lane_settings on");
             app.engine.borrow_mut().reconnect();
             true
@@ -70,7 +70,7 @@ pub fn kept_processes_check(out: String) {
             if app.engine.borrow().lane_settings().is_none() || by_id(window, "kept-most").is_none() {
                 return false;
             }
-            check(row(window, "KEPT PROCESSES").is_some_and(|r| r.kind == "section"), "the section is listed");
+            check(row(window, "Kept processes").is_some_and(|r| r.kind == "section"), "the section is listed");
             check(row(window, "Claude kept between messages").is_some_and(|r| r.on), "Claude's switch, on");
             check(row(window, "Codex kept between messages").is_some_and(|r| r.on), "Codex's switch, on");
             check(by_id(window, "kept-tool-3").is_none(), "no switch for a tool the Host does not name");
@@ -78,7 +78,7 @@ pub fn kept_processes_check(out: String) {
             check(by_id(window, "kept-memory").is_some_and(|r| r.detail == "2,200 MB"), &format!("memory 2,200 MB: {:?}", by_id(window, "kept-memory").map(|r| r.detail)));
             check(by_id(window, "kept-idle").is_some_and(|r| r.detail == "15 min"), "idle 15 min");
             let now = row(window, "Now").map(|r| r.detail.to_string()).unwrap_or_default();
-            check(now == "8 kept · 1945 MB · claude 8 (2 busy) · codex 0", &format!("what the lanes hold now: {now:?}"));
+            check(now == "8 kept, 1945 MB, claude 8 (2 busy), codex 0", &format!("what the lanes hold now: {now:?}"));
             check(row(window, "When").is_some_and(|r| r.detail.contains("next message")), "says when a change takes effect");
             check(row(window, "Live processes").is_none() && by_id(window, "kept-pressure-cpu").is_none(), "no live lanes without lanes_live");
             shot(&out1, "kept-processes-01");
@@ -128,7 +128,7 @@ pub fn kept_processes_check(out: String) {
             if !now.starts_with("3 kept") && elapsed < Duration::from_secs(5) {
                 return false;
             }
-            check(now == "3 kept · 500 MB · claude 3 · 2 did not answer in time, not counted", &format!("the event reads what they hold again: {now:?}"));
+            check(now == "3 kept, 500 MB, claude 3, 2 did not answer in time, not counted", &format!("the event reads what they hold again: {now:?}"));
             check(by_id(window, "kept-limits").is_none(), "no Limits without lane_auto_limits");
             check(control("/__control/lane-settings", &json!({"auto": true})).is_ok(), "the Host turns lane_auto_limits on");
             app.engine.borrow_mut().reconnect();
@@ -144,9 +144,9 @@ pub fn kept_processes_check(out: String) {
             check(detail("kept-reserve").as_deref() == Some("20%"), &format!("memory kept free 20%: {:?}", detail("kept-reserve")));
             check(detail("kept-ceiling").as_deref() == Some("24"), &format!("most in auto 24: {:?}", detail("kept-ceiling")));
             let free = row(window, "Free memory").map(|r| r.detail.to_string()).unwrap_or_default();
-            check(free == "15800 MB free · 6200 MB kept free · 9600 MB room for kept processes", &format!("what the machine has free: {free:?}"));
-            check(detail("kept-most").as_deref() == Some("9 · fixed limit, setting it switches to fixed"), &format!("most says it is a fixed limit: {:?}", detail("kept-most")));
-            check(detail("kept-memory").as_deref() == Some("2,200 MB · fixed limit, setting it switches to fixed"),
+            check(free == "15800 MB free, 6200 MB kept free, 9600 MB room for kept processes", &format!("what the machine has free: {free:?}"));
+            check(detail("kept-most").as_deref() == Some("9, fixed limit, setting it switches to fixed"), &format!("most says it is a fixed limit: {:?}", detail("kept-most")));
+            check(detail("kept-memory").as_deref() == Some("2,200 MB, fixed limit, setting it switches to fixed"),
                 &format!("memory includes the fixed-limit note: {:?}", detail("kept-memory")));
             shot(&out3, "kept-processes-03-auto");
             change("kept-limits", 1);
@@ -201,8 +201,8 @@ pub fn kept_processes_check(out: String) {
             check(row(window, "Now").is_none(), "the live processes say what Now said");
             let groups = info_from(window, "Live processes", 5);
             let expected = pairs(&[
-                ("Live processes", "8 · 2 busy · 6 idle · 1945 MB"),
-                ("    Claude", "8 · 2 busy · 6 idle"),
+                ("Live processes", "8, 2 busy, 6 idle, 1945 MB"),
+                ("    Claude", "8, 2 busy, 6 idle"),
                 ("Cold starts, last hour", "5"),
                 ("    Claude", "3"),
                 ("    Codex", "2"),

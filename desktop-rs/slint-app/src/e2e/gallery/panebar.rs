@@ -355,7 +355,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             if elapsed < Duration::from_millis(250) {
                 return false;
             }
-            check_confirmation(w, "Request Audio Overview?");
+            check_confirmation(w, "Request audio overview?");
             true
         }),
     ));
@@ -463,12 +463,18 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 w.global::<ArtifactPanelBridge>().get_aux_tab() == "terminal",
                 "Terminal is selected",
             );
-            for id in [
-                "aux-tab-canvas",
-                "aux-tab-diffs",
-                "aux-tab-jobs",
-                "aux-tab-terminal",
+            // Diffs and Jobs are left out while they hold nothing.
+            let panel = w.global::<ArtifactPanelBridge>();
+            for (id, shown) in [
+                ("aux-tab-canvas", true),
+                ("aux-tab-diffs", panel.get_diffs_count() > 0),
+                ("aux-tab-jobs", panel.get_jobs_count() > 0),
+                ("aux-tab-terminal", true),
             ] {
+                if !shown {
+                    check(bounds(id).is_none(), &format!("{id} waits for content"));
+                    continue;
+                }
                 let tab = bounds(id);
                 check(
                     tab.zip(strip).zip(full).is_some_and(|((t, s), f)| {

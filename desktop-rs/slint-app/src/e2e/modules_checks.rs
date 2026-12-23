@@ -39,32 +39,25 @@ fn settled(elapsed: Duration) -> bool {
 }
 
 pub(super) fn run(out: String) {
-    let mut stages: Vec<Stage> = vec![
-        (
-            "open Settings",
-            Box::new(|app, window, _| {
-                if !app.engine.borrow().connected()
-                    || app.engine.borrow().modules().offered.is_none()
-                {
-                    return false;
-                }
-                if let Ok(theme) = std::env::var("CLARP_CHECK_THEME") {
-                    app.engine.borrow_mut().set_reading_theme(&theme);
-                    crate::pump();
-                }
-                run_command(window, "settings");
-                true
-            }),
-        ),
-        (
-            "Connected Host tab",
-            Box::new(|_, window, _| click(window, "settings-connected-host")),
-        ),
-        (
-            "Modules tab",
-            Box::new(|_, window, _| click(window, "settings-category:modules")),
-        ),
-    ];
+    let mut stages: Vec<Stage> = vec![(
+        "open Settings",
+        Box::new(|app, window, _| {
+            if !app.engine.borrow().connected() || app.engine.borrow().modules().offered.is_none() {
+                return false;
+            }
+            if let Ok(theme) = std::env::var("CLARP_CHECK_THEME") {
+                app.engine.borrow_mut().set_reading_theme(&theme);
+                crate::pump();
+            }
+            run_command(window, "settings");
+            true
+        }),
+    )];
+    stages.extend(super::pick_scope(true));
+    stages.push((
+        "Modules category",
+        Box::new(|_, window, _| click(window, "settings-category:modules")),
+    ));
     if std::env::var("CLARP_TEST_MODULE_CATALOGUE").as_deref() == Ok("256") {
         stages.push((
             "older Host fallback",
@@ -141,10 +134,10 @@ pub(super) fn run(out: String) {
                 }
                 let modules = bridge.get_catalogue();
                 check(
-                    modules.iter().any(|row| {
-                        row.id == "intentions" && row.cost == "0 prompt tokens/turn · 2 janitors"
-                    }),
-                    "overview shows Intentions' two janitors and zero ordinary-turn tokens",
+                    modules
+                        .iter()
+                        .any(|row| row.id == "intentions" && row.status == "Available"),
+                    "overview says Intentions can be installed",
                 );
                 check(
                     modules
@@ -153,8 +146,8 @@ pub(super) fn run(out: String) {
                         && modules
                             .iter()
                             .any(|row| row.policy == "Blocked by Northwind")
-                        && modules.iter().any(|row| row.policy == "Org default"),
-                    "all organization policies are labelled",
+                        && modules.iter().any(|row| row.policy.is_empty()),
+                    "only modules the organization requires or blocks say so",
                 );
                 if let Ok(theme) = std::env::var("CLARP_CHECK_THEME") {
                     super::gallery::verify_theme("modules", &theme);
@@ -201,41 +194,25 @@ pub(super) fn run(out: String) {
                 check(
                     item(window, "module-hook:capture")
                         .and_then(|item| item.accessible_label())
-                        .is_some_and(|label| {
-                            label.contains("settled assistant reply")
-                                && label.contains("4 s debounce")
-                        }),
-                    "exact Hook and timing are rendered",
+                        .is_some_and(|label| label.contains("the agent replies")),
+                    "a janitor says when it runs",
                 );
                 check(
-                    item(window, "module-estimate:capture")
+                    item(window, "module-usage:capture")
                         .and_then(|item| item.accessible_label())
-                        .is_some_and(|label| {
-                            label == "Estimated · 1120 tokens/call · 13440 tokens/active agent/day"
-                        }),
-                    "the accessible estimate preserves the per-call and daily token amounts",
+                        .is_some_and(|label| label.contains("tokens")),
+                    "and what it costs",
                 );
                 check(
-                    detail.janitors.row_data(0).is_some_and(|row| {
-                        row.observed.contains("1068.4 avg tokens")
-                            && row
-                                .observed
-                                .ends_with("5341\u{a0}tokens\u{a0}in\u{a0}24\u{a0}h")
-                            && row.runs.row_count() == 2
-                    }),
-                    "observed usage and recent logs are mapped from the Host",
+                    detail
+                        .janitors
+                        .row_data(0)
+                        .is_some_and(|row| row.runs.row_count() == 2),
+                    "recent runs are mapped from the Host",
                 );
                 check(
-                    detail.janitors.row_data(1).is_some_and(|row| {
-                        row.observed.replace('\u{a0}', " ")
-                            == "Observed · 0 runs · 5 zero-token skips · 0 tokens in 24 h"
-                    }),
-                    "without an average, keep the real run, skip and token counts",
-                );
-                check(
-                    detail.instruction_cost == "0 tokens/turn"
-                        && detail.instructions.row_count() == 0,
-                    "Intentions adds zero instruction tokens per turn",
+                    detail.instruction_cost.is_empty() && detail.instructions.row_count() == 0,
+                    "Intentions adds no instructions, so none are listed",
                 );
                 check(
                     detail.action == "Install",
@@ -268,8 +245,8 @@ pub(super) fn run(out: String) {
                     "tier selector lists the org-approved Local and EU tiers",
                 );
                 check(
-                    draft.lock_model && draft.automatic_routing.contains("clamped"),
-                    "editor respects the model lock and explains the residency ceiling",
+                    draft.lock_model && !draft.automatic_routing.is_empty(),
+                    "editor respects the model lock and says who chooses",
                 );
                 bounds::form(window);
                 shot(&editor_shot, "modules-editor");

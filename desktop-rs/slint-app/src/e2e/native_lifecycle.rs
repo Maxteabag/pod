@@ -269,7 +269,7 @@ pub(super) fn run(out: String) {
             true
         }),
     ));
-    stages.push(native_ui_checks::button("Save as Type"));
+    stages.push(native_ui_checks::button("Save as type"));
     stages.push((
         "promoted then instantiated",
         Box::new(move |_, window, _| {
@@ -291,13 +291,13 @@ pub(super) fn run(out: String) {
             true
         }),
     ));
-    stages.push(native_ui_checks::button("Share with Org"));
+    stages.push(native_ui_checks::button("Share with organization"));
     stages.push((
         "Org readback",
         Box::new(move |_, window, elapsed| {
             let b = window.global::<NativeBridge>();
             if b.get_busy()
-                || b.get_message() != "Shared with Org"
+                || b.get_message() != "Shared with organization"
                 || elapsed < Duration::from_millis(400)
             {
                 return false;

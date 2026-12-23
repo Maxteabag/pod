@@ -715,12 +715,13 @@ pub(super) fn run(out: String) {
             open(window, b);
             true
         }),
-        step("leave canvas during scan", |_, window, b| {
+        step("leave canvas during scan", |_, _, b| {
             if !b.get_reader_typing() {
                 return false;
             }
             pending(b);
-            activate(window, "aux-tab-diffs");
+            b.set_aux_tab("diffs".into());
+            b.invoke_aux_tab_changed("diffs".into());
             check(
                 retired(b) && b.get_aux_tab() == "diffs",
                 "workspace diffs have no version search",

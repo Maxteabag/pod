@@ -155,7 +155,6 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 return false;
             }
             hub.invoke_choose_provider(1);
-            hub.invoke_toggle_edit_model();
             hub.invoke_model_chosen(1);
             hub.invoke_effort_chosen(3);
             true
@@ -167,7 +166,6 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         |w| {
             let hub = w.global::<LaunchHub>();
             w.get_overlay() == "new-session"
-                && hub.get_editing_model()
                 && !hub.get_instant_open()
                 && hub.get_provider_index() == 1
                 && hub.get_model_index() == 1

@@ -163,10 +163,10 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     );
                     headless::press(Key::PageDown);
                     shot(&dir, "settings-import-tall");
-                    window.set_size(LogicalSize::new(760., 272.));
+                    window.set_size(LogicalSize::new(760., 200.));
                 }
                 2 => {
-                    selected(w, IMPORT, 760., 272.);
+                    selected(w, IMPORT, 760., 200.);
                     check(
                         before
                             .zip(result(w, IMPORT))
@@ -180,7 +180,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 3 => {
                     scroll = scrolled_away(w, IMPORT, None);
                     shot(&dir, "settings-page");
-                    window.set_size(LogicalSize::new(760., 298.));
+                    window.set_size(LogicalSize::new(760., 226.));
                 }
                 4 => {
                     let _ = scrolled_away(w, IMPORT, scroll.as_ref());
@@ -189,7 +189,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 }
                 5 => {
                     shot(&dir, "settings-after-backtab");
-                    selected(w, EXPORT, 760., 298.);
+                    selected(w, EXPORT, 760., 226.);
                     let Some((_, list, _)) = result(w, EXPORT) else {
                         return true;
                     };
@@ -197,18 +197,18 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 }
                 6 => {
                     scroll = scrolled_away(w, EXPORT, None);
-                    window.set_size(LogicalSize::new(780., 298.));
+                    window.set_size(LogicalSize::new(780., 226.));
                 }
                 7 => {
                     let _ = scrolled_away(w, EXPORT, scroll.as_ref());
                     headless::press(Key::DownArrow);
                 }
                 8 => {
-                    selected(w, IMPORT, 780., 298.);
+                    selected(w, IMPORT, 780., 226.);
                     headless::press(Key::UpArrow);
                 }
                 _ => {
-                    selected(w, EXPORT, 780., 298.);
+                    selected(w, EXPORT, 780., 226.);
                     return true;
                 }
             }

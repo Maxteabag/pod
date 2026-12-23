@@ -55,7 +55,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         out,
         "intentions-01-open",
         |b| b.get_count_tasks() == 1 && b.get_count_questions() == 2,
-        |w| select(w, "Tasks (1)"),
+        |w| w.global::<IntentionsBridge>().invoke_choose_kind("task".into()),
     ));
     stages.push(capture(
         out,
@@ -72,14 +72,17 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 in_window(w, labelled("Close details")),
                 "task detail close button fits",
             );
-            select(w, "Q&A (2)");
+            w.global::<IntentionsBridge>()
+                .invoke_choose_kind("question".into());
         },
     ));
     stages.push(capture(
         out,
         "intentions-04-questions",
         |b| b.get_kind() == "question" && !b.get_has_selected(),
-        |w| select(w, "Done (1)"),
+        |w| {w.global::<IntentionsBridge>()
+                .invoke_set_filter("done".into())
+        },
     ));
     stages.push(capture(
         out,

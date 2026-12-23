@@ -277,63 +277,30 @@ impl Audit {
                 }
             }
             "settings" => {
-                let local = self.add("local", labelled("This Computer"));
-                let host = self.add("host", labelled("Connected Host"));
+                let scope = self.add("scope", id("settings-scope"));
                 let search = self.add("search", labelled("Search settings"));
                 let setting = self.add("setting", text("Timestamps"));
-                self.left(sidebar, local, "sidebar and settings");
-                self.left(local, host, "settings tabs");
-                self.above(local, search, "tabs and search");
-                self.above(search, setting, "search and first setting");
-                // Search is the inner text input, inset past its icon.
-                // Tab cells align with the list and the outer viewport.
-                let categories = self.add("categories", id("settings-categories"));
+                self.left(sidebar, search, "sidebar and settings");
                 let list = self.add("settings-list", id("settings-list"));
-                self.above(search, categories, "search and categories");
-                self.above(categories, list, "categories and settings list");
-                self.require(
-                    (categories.0 - list.0).abs() <= 1. && (categories.2 - list.2).abs() <= 1.,
-                    "categories share the list column",
-                );
-                let mut placed = vec![];
-                for tab in [
-                    "all",
-                    "chats",
-                    "appearance",
-                    "reading",
-                    "audio",
-                    "keyboard",
-                    "client",
-                ] {
-                    use beauty_compiler::geometry::Box2;
-                    let key = format!("settings-category:{tab}");
-                    let Some(item) = tree.ids.get(&key) else {
-                        self.errors.push(format!("missing {key}"));
-                        continue;
-                    };
-                    let (x, y, w, h) = bounds(item);
-                    let box_ = Box2(x, y, w, h);
-                    let words = item
-                        .accessible_string_property(AccessibleStringProperty::Label)
-                        .unwrap_or_default();
-                    let text_size = super::super::gallery::options::text_size(item, &words);
+                // Side by side while there is room, a second menu below it.
+                if let Some(rail) = tree.ids.get("settings-categories").map(bounds) {
+                    self.left(search, scope, "search and scope");
+                    self.left(rail, list, "categories and settings list");
+                    let entry = tree.ids.get("settings-category:client").map(bounds);
                     self.require(
-                        text_size.is_some_and(|size| box_.fits_choice(size))
-                            && x >= categories.0 - 1.
-                            && x + w <= categories.0 + categories.2 + 1.
-                            && y >= categories.1 - 1.
-                            && (y + h <= categories.1 + categories.3 + 1.
-                                || super::super::chrome_layout_checks::ancestors(item.clone())
-                                    .filter_map(|a| a.downcast::<i_slint_core::items::Flickable>())
-                                    .any(|f| {
-                                        f.as_pin_ref().content_height().get()
-                                            >= y + h - categories.1 - 1.
-                                    }))
-                            && placed.iter().all(|other| box_.separates(*other, 4.)),
-                        format!("{key} {box_:?} must fit {text_size:?} and both insets"),
+                        entry.is_some_and(|e| {
+                            e.0 >= rail.0
+                                && e.0 + e.2 <= rail.0 + rail.2
+                                && e.1 + e.3 <= rail.1 + rail.3
+                        }),
+                        format!("the last category {entry:?} is inside {rail:?}"),
                     );
-                    placed.push(box_);
+                } else {
+                    let menu = self.add("categories", id("settings-category"));
+                    self.above(scope, menu, "scope and category menus");
+                    self.left(search, menu, "search and categories");
                 }
+                self.above(search, setting, "search and first setting");
             }
             "members" | "budgets" => {
                 self.require(
@@ -341,10 +308,16 @@ impl Audit {
                         && w.global::<crate::OrgBridge>().get_active_tab() == scene,
                     "wrong organization tab",
                 );
-                let members = self.add("members", id("org-members"));
-                let budgets = self.add("budgets", id("org-budgets"));
-                self.left(sidebar, members, "sidebar and organization");
-                self.left(members, budgets, "organization tabs");
+                // A list beside the page while there is room, a menu above it.
+                let pages = if tree.ids.contains_key("org-pages") {
+                    let members = self.add("members", id("org-members"));
+                    let budgets = self.add("budgets", id("org-budgets"));
+                    self.left(sidebar, members, "sidebar and organization");
+                    self.above(members, budgets, "organization pages");
+                    None
+                } else {
+                    Some(self.add("pages", id("org-page-menu")))
+                };
                 let (field, button) = if scene == "members" {
                     let email = self.add("email", id("invite-email"));
                     let name = self.add("name", id("invite-name"));
@@ -356,7 +329,12 @@ impl Audit {
                         self.add("save", id("budget-save")),
                     )
                 };
-                self.above(budgets, field, "tabs and form");
+                if let Some(menu) = pages {
+                    self.above(menu, field, "page menu and form");
+                } else {
+                    let list = self.add("page list", id("org-pages"));
+                    self.left(list, field, "pages and form");
+                }
                 self.above(field, button, "form and submit");
                 self.left(sidebar, field, "sidebar and form");
             }

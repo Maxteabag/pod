@@ -246,7 +246,7 @@ pub fn conversation_view_check(out: String) {
             menu_open(window);
             let menu = window.global::<crate::ChatMenu>();
             check(menu.get_view_shown(), "the ⋯ menu offers Chat view");
-            check(menu.get_view_label() == "Follow Settings · Conversation", &format!("showing what it follows: {:?}", menu.get_view_label()));
+            check(menu.get_view_label() == "Follow Settings: Conversation", &format!("showing what it follows: {:?}", menu.get_view_label()));
             let choices: Vec<String> = menu.get_view_choices().iter().map(|c| c.label.to_string()).collect();
             check(choices == ["Follow Settings", "Conversation", "Session"], &format!("three choices: {choices:?}"));
             check(!menu.get_activity_shown(), "Tool activity applies in Session view: Conversation leaves it out");
@@ -435,7 +435,7 @@ pub fn conversation_view_check(out: String) {
             if boxed.live.title != "Running cargo build…" || elapsed < Duration::from_millis(400) {
                 return false;
             }
-            check(boxed.live.secondary == "Temporary fork · Main with another agent · Reading files", &format!("the agent's own turn is a quiet line in the box: {:?}", boxed.live.secondary));
+            check(boxed.live.secondary == "Temporary fork, Main with another agent, Reading files", &format!("the agent's own turn is a quiet line in the box: {:?}", boxed.live.secondary));
             check(app.active_report().reading_the_end(), "the extra live status line keeps the reader at the end");
             check(boxed.live.expandable && !boxed.live.expanded, "the box opens in place");
             let ids = ids();
@@ -483,7 +483,7 @@ pub fn conversation_view_check(out: String) {
                 return false;
             }
             let words = boxed.live.title.to_string();
-            check(words == "Seems stuck · no progress for 12 min · Your message is waiting", &format!("the box says it seems stuck, in the indicator's words: {words:?}"));
+            check(words == "Seems stuck, no progress for 12 min, Your message is waiting", &format!("the box says it seems stuck, in the indicator's words: {words:?}"));
             check(!boxed.live.stop.is_empty(), &format!("with Stop inside it: {:?}", boxed.live.stop));
             check(view().stall.is_empty(), &format!("the pane's own stalled line stands down for the box: {:?}", view().stall));
             check(has(BOX) && ids().last().map(String::as_str) == Some(BOX), "the stalled agent is never hidden: the box is under the newest message");

@@ -80,7 +80,7 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
             if !open || live_row(REAL_FOLD).is_none() || elapsed < Duration::from_millis(600) {
                 return false;
             }
-            check(titles() == ["Worked for 16s · 1 tool", "Ran sleep 60", ""], &format!("settled, before its rows land: the fold, the failed tool, the answer: {:?}", titles()));
+            check(titles() == ["Worked for 16s, 1 tool", "Ran sleep 60", ""], &format!("settled, before its rows land: the fold, the failed tool, the answer: {:?}", titles()));
             // The next message, sent after the turn settled.
             control("/__control/upsert", &json!({"session": "anchor", "turns": [{"id": ANCHOR_NEXT, "role": "user", "text": "And now the next step.", "timestamp": "2026-10-03T11:49:30.000Z", "trace_id": ANCHOR_TURN}]})).is_ok()
         })),
@@ -129,10 +129,10 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
                 return false;
             }
             let fold = live_row(REAL_FOLD).unwrap_or_default();
-            check(fold.live.title == "Worked for 16s · 1 tool" && !fold.live.expanded, &format!("the retired turn keeps ONE fold row in history: {:?}", fold.live.title));
+            check(fold.live.title == "Worked for 16s, 1 tool" && !fold.live.expanded, &format!("the retired turn keeps ONE fold row in history: {:?}", fold.live.title));
             check(live_rows().iter().filter(|r| r.live.kind == "fold").count() == 1, "one fold");
             check(live_row(&format!("live:{REAL_FAILED}")).is_some_and(|r| r.live.status == "failed"), "its failed tool stays in view");
-            check(activity_rows().is_empty(), &format!("its tool rows are not shown as 'Show · 1 tool call': {:?}", activity_rows()));
+            check(activity_rows().is_empty(), &format!("its tool rows are not shown as 'Show, 1 tool call': {:?}", activity_rows()));
             let order = anchor_order(&[REAL_PROMPT, REAL_FOLD, &format!("live:{REAL_FAILED}"), REAL_ANSWER_ROW, ANCHOR_NEXT, ANCHOR_TOOL]);
             check(in_order(&order), &format!("strict order: the earlier turn folded, the message, the new turn: {order:?}"));
             let ((_, inserted_before), place) = retiring2.borrow().clone();
@@ -165,7 +165,7 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
             let titles = titles();
             check(
                 titles.starts_with(&[
-                    "Worked for 16s · 1 tool".to_owned(),
+                    "Worked for 16s, 1 tool".to_owned(),
                     "Thought for 4s: There's a tension here: the task explicitly says not to report to anyone, but th".to_owned(),
                     "Ran sleep 60".to_owned(),
                     "Thought for 2s: Since foreground sleep is blocked, I'll run this in the background instead to sa".to_owned(),
@@ -244,7 +244,7 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
             let order = anchor_order(&[REAL_PROMPT, ANCHOR_NEXT, &before, ANCHOR_QUEUED, &working]);
             check(in_order(&order), &format!("running: the work so far, the message, Working: {order:?}"));
             let title = |key: &str| live_row(key).map(|r| r.live.title.to_string()).unwrap_or_default();
-            check(title(&before) == "1 tool" && title(&working) == "Working · 1 tool", &format!("the work so far is counted, Working holds what runs after: {:?} {:?}", title(&before), title(&working)));
+            check(title(&before) == "1 tool" && title(&working) == "Working, 1 tool", &format!("the work so far is counted, Working holds what runs after: {:?} {:?}", title(&before), title(&working)));
             shot(&out23, "live-12c-anchor-steered-grouped");
             // The turn settles: both steps done, the read row still named.
             let started = ANCHOR_STARTED;
@@ -268,7 +268,7 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
             let order = anchor_order(&[REAL_PROMPT, ANCHOR_NEXT, &before, ANCHOR_QUEUED, &working]);
             check(in_order(&order), &format!("settled, the same order: {order:?}"));
             let title = |key: &str| live_row(key).map(|r| r.live.title.to_string()).unwrap_or_default();
-            check(title(&before) == "1 tool" && title(&working) == "Worked for 14s · 1 tool", &format!("the worked time on the last work row: {:?} {:?}", title(&before), title(&working)));
+            check(title(&before) == "1 tool" && title(&working) == "Worked for 14s, 1 tool", &format!("the worked time on the last work row: {:?} {:?}", title(&before), title(&working)));
             shot(&out24, "live-12d-anchor-steered-settled");
             app.engine.borrow_mut().set_activity_mode(clarp_core::presentation::ALWAYS_VISIBLE);
             crate::pump();
@@ -290,7 +290,7 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
             }
             let order = anchor_order(&STALE_ORDER);
             check(in_order(&order), &format!("each newer prompt is above the items that started after it: {order:?}"));
-            check(status().starts_with("git push · "), &format!("the status line keeps working: {:?}", status()));
+            check(status().starts_with("git push, "), &format!("the status line keeps working: {:?}", status()));
             check(report().follows, "the chat follows");
             let (visible, detail) = last_row_visible();
             check(visible, &format!("a follower stays at the end: {detail}"));

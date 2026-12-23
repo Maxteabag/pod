@@ -81,7 +81,7 @@ fn filter_transitions(w: &AppWindow) {
         check(b.get_artifacts_group_scope().is_empty()
             && b.get_artifacts_scope() == preset
             && scopes.borrow().last().is_some_and(|scope| scope == preset)
-            && b.get_pub_art_scope() == TEAM, &format!("group to {preset} keeps draft audience"));
+            && b.get_pub_art_scope() == "group", &format!("group to {preset} keeps draft audience"));
     }
     b.set_artifacts_scope(TEAM.into());
     b.set_artifacts_group_scope("".into());
@@ -138,10 +138,10 @@ fn measure(w: &AppWindow, scene: &str) {
         check(in_window(w, bounds), &format!("{scene} {id} visible"));
         match id {
             "pub-search" => caption(w, scene, id, &tr!("Search")),
-            "pub-toggle" if form => caption(w, scene, id, &tr!("Close Form")),
-            "pub-toggle" => caption(w, scene, id, &tr!("Publish Artifact")),
+            "pub-toggle" if form => caption(w, scene, id, &tr!("Close form")),
+            "pub-toggle" => caption(w, scene, id, &tr!("Publish artifact")),
             "pub-submit" => caption(w, scene, id, &tr!("Publish")),
-            "pub-inspect" => caption(w, scene, id, &tr!("Open in Side Panel")),
+            "pub-inspect" => caption(w, scene, id, &tr!("Open in side panel")),
             _ => {
                 let clip = control.and_then(|input| chrome_layout_checks::ancestors(input)
                     .find(|a| a.downcast::<Clip>().is_some_and(|c| c.as_pin_ref().clip()))
@@ -209,7 +209,10 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     }));
     stages.push(feeds::capture(out, "pub-10-draft", ready, |w| {
         measure(w, "draft");
-        w.global::<OrgBridge>().set_pub_art_scope(TEAM.into());
+        let b =
+        w.global::<OrgBridge>();
+        b.set_pub_art_scope("group".into());
+        b.set_pub_art_group(TEAM.trim_start_matches("group:").into());
     }));
     stages.push(feeds::capture(out, "pub-11-group", ready, |w| {
         measure(w, "group");
@@ -218,7 +221,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push(feeds::capture(out, "pub-12-closed", ready, |w| {
         measure(w, "closed");
         let b = w.global::<OrgBridge>();
-        check(b.get_pub_art_scope() == TEAM && !b.get_pub_art_content().is_empty()
+        check(b.get_pub_art_scope() == "group" && !b.get_pub_art_content().is_empty()
             && b.get_selected_artifact_id() == "route", "unsent publication retained");
         filter_transitions(w);
     }));

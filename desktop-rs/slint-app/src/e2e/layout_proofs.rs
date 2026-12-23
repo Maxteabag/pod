@@ -227,46 +227,26 @@ pub(super) fn attribution(w: &AppWindow) {
     );
 }
 
+/// The scope menu names the scope whose settings are listed.
 pub(super) fn scope(w: &AppWindow, expected: &str) {
-    themed("scope tabs");
-    let tree = root(w);
-    let Some(frame) = frame_of(&tree, "settings-this-computer") else {
-        return check(false, "missing Settings scope frame");
+    themed("scope menu");
+    let menu = native_ui_checks::element("settings-scope");
+    let shown = menu
+        .as_ref().and_then(|m| m.accessible_value())
+        .unwrap_or_default();
+    let words = if expected == "host" {
+        "Connected Host"
+    } else {
+        "This computer"
     };
-    let tab = |id| descendant(&frame, id).and_then(|t| surface(&t));
-    let (Some(track), Some(client), Some(host)) = (
-        surface(&frame),
-        tab("settings-this-computer"),
-        tab("settings-connected-host"),
-    ) else {
-        return check(false, "the two painted tabs belong to the scope frame");
-    };
-    let scale = w.window().scale_factor();
+    let size = w.window().size().to_logical(w.window().scale_factor());
     check(
-        w.get_settings_scope() == expected && desktop::scope_tabs(track, [client, host], scale),
-        &format!(
-            "concentric {expected} tabs at {scale}x: {track:?} {client:?} {host:?}"
-        ),
-    );
-    let palette = w.global::<Palette>();
-    outline(
-        w,
-        "scope track",
-        track,
-        palette.get_border(),
-        palette.get_sunken(),
-        None,
-        &[],
-    );
-    let chosen = if expected == "client" { client } else { host };
-    outline(
-        w,
-        "selected tab",
-        chosen,
-        palette.get_accent(),
-        palette.get_sunken(),
-        Some(palette.get_border()),
-        &[],
+        w.get_settings_scope() == expected && shown == words
+            && menu.is_some_and(|m| {
+                let (at, area) = (m.absolute_position(), m.size());
+                at.x >= 0. && at.y >= 0. && at.x + area.width <= size.width && at.y + area.height <= size.height
+            }),
+        &format!("the scope menu shows {shown:?} for {expected}"),
     );
 }
 
@@ -944,45 +924,43 @@ pub(super) fn settings_scopes(out: String) {
             true
         }),
     ));
-    for (expected, click, key) in [
-        ("client", Some("settings-connected-host"), ""),
-        ("host", Some("settings-this-computer"), ""),
-        ("client", None, "2"),
-        ("host", None, "1"),
-        ("client", None, ""),
-    ] {
+    let capture = |expected: &'static str, name: &'static str, key: &'static str| -> Stage {
         let folder = out.clone();
         let mut ready = None;
-        stages.push((
+        (
             "settings scope changes",
             Box::new(move |_, w, elapsed| {
                 if !w.get_settings_focused() || w.get_settings_scope() != expected {
                     ready = None;
                     return false;
                 }
-                // A slow paint may consume the stage timer before the new
-                // tab has even started its transition.
                 let frame = headless::frames_drawn();
                 let (start, first) = *ready.get_or_insert((elapsed, frame));
-                if elapsed - start < settle || frame < first + 2 {
+                if elapsed - start < settle || frame < first + 1 {
                     return false;
                 }
                 scope(w, expected);
-                if let Some(id) = click {
-                    shot(&folder, &format!("scope-{expected}"));
-                    check(
-                        native_ui_checks::click(id),
-                        &format!("pointer selects {id}"),
-                    );
-                } else if !key.is_empty() {
+                shot(&folder, name);
+                if !key.is_empty() {
                     headless::press(key);
-                } else {
-                    shot(&folder, "scope-client-return");
-                    headless::press(Key::Escape);
                 }
                 true
             }),
-        ));
-    }
+        )
+    };
+    stages.push(capture("client", "scope-client", ""));
+    stages.extend(super::pick_scope(true));
+    stages.push(capture("host", "scope-host", ""));
+    stages.extend(super::pick_scope(false));
+    stages.push(capture("client", "scope-client-again", "2"));
+    stages.push(capture("host", "scope-host-key", "1"));
+    stages.push(capture("client", "scope-client-return", ""));
+    stages.push((
+        "leave Settings",
+        Box::new(|_, _, _| {
+            headless::press(Key::Escape);
+            true
+        }),
+    ));
     run_stages(stages);
 }

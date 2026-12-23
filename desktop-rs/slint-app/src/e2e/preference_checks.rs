@@ -338,7 +338,7 @@ pub(super) fn switcher_check(out: String) {
             }
             check(first(window) == "command:Font size", &format!("Ctrl+K has the font size: {}", first(window)));
             let value = window.get_switcher_rows().row_data(0).map(|r| r.value.to_string()).unwrap_or_default();
-            check(value.ends_with("px · theme default"), &format!("at the theme's size: {value:?}"));
+            check(value.ends_with("px, theme default"), &format!("at the theme's size: {value:?}"));
             headless::press(Key::Return);
             true
         })),
@@ -515,7 +515,7 @@ pub(super) fn keymap_check(out: String) {
                 return false;
             }
             let keys = current(window).map(|r| r.keys.to_string()).unwrap_or_default();
-            check(keys == "Ctrl+J  ·  Right ×2", &format!("Right twice quickly is a double press, kept beside Ctrl+J: {keys}"));
+            check(keys == "Ctrl+J, Right ×2", &format!("Right twice quickly is a double press, kept beside Ctrl+J: {keys}"));
             headless::press(Key::Return);
             true
         })),

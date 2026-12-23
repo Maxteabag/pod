@@ -12,7 +12,7 @@
 //! button waits for the required note; Hold asks its question first and
 //! Cancel sends nothing; Ship it sends once with intent `button` and its
 //! action, the chosen button is marked and every button is off, and the
-//! badge reads "Answered · Ship it" (from the row's `answered_label` after
+//! badge reads "Answered: Ship it" (from the row's `answered_label` after
 //! a reload too). A Host that names the desktop for version 1 only gives it
 //! the v2 form as the plain card while the v1 form stays drawn.
 
@@ -124,7 +124,7 @@ pub fn render_spec_check(out: String) {
                 return false;
             }
             check(row == format!("made-{ID}"), &format!("the form sits under the reply that made it: {row}"));
-            check(item.label == "FORM" && item.title == "Release check", &format!("a form card: {} {}", item.label, item.title));
+            check(item.label == "Form" && item.title == "Release check", &format!("a form card: {} {}", item.label, item.title));
             let kinds: Vec<String> = item.spec_rows.iter().map(|r| if r.cells.row_count() > 0 { "cells".into() } else { r.leaf.kind.to_string() }).collect();
             check(kinds == ["heading", "text", "card", "choice", "field", "divider", "heading", "field", "toggle", "toggle", "cells", "heading", "text"],
                 &format!("every element is drawn in order: {kinds:?}"));
@@ -261,12 +261,12 @@ pub fn render_spec_check(out: String) {
             check(bar.title == "CPU per host" && bar.y_label == "Load", "the bar chart's title and y label");
             check(pie.kind == "pie" && pie.marks.row_count() == 3, &format!("the pie: three slices ({})", pie.marks.row_count()));
             let keys: Vec<String> = pie.keys.iter().map(|k| k.label.to_string()).collect();
-            check(keys == ["eu · 55 %", "us · 35 %", "asia · 10 %"], &format!("the pie's legend names its points: {keys:?}"));
+            check(keys == ["eu: 55 %", "us: 35 %", "asia: 10 %"], &format!("the pie's legend names its points: {keys:?}"));
             let cells: Vec<Vec<String>> = table.rows.iter().map(|r| r.cells.iter().map(|c| c.text.to_string()).collect()).collect();
             check(cells == [
-                vec!["one".to_owned(), "✓".to_owned(), format!("80{sep}2"), "12500".to_owned(), "eu-north".to_owned()],
+                vec!["one".to_owned(), "+".to_owned(), format!("80{sep}2"), "12500".to_owned(), "eu-north".to_owned()],
                 vec!["two".to_owned(), "–".to_owned(), format!("77{sep}1"), "9100".to_owned(), String::new()],
-                vec!["three".to_owned(), "✓".to_owned(), String::new(), "4".to_owned(), String::new()],
+                vec!["three".to_owned(), "+".to_owned(), String::new(), "4".to_owned(), String::new()],
             ], &format!("the table: checks and dashes, decimals, no grouping, empty cells: {cells:?}"));
             check(buttons(&item) == [("Ship it".to_owned(), "ship".to_owned(), false, false, false), ("Hold".to_owned(), "hold".to_owned(), false, false, false)],
                 &format!("two buttons side by side, waiting for the note: {:?}", buttons(&item)));
@@ -326,7 +326,7 @@ pub fn render_spec_check(out: String) {
             check(posted[0]["body"]["version"] == "deploy-7", "for the version read");
             check(buttons(&item) == [("Ship it".to_owned(), "ship".to_owned(), false, true, false), ("Hold".to_owned(), "hold".to_owned(), false, false, false)],
                 &format!("the chosen button is marked and every button is off: {:?}", buttons(&item)));
-            check(item.badge == "Answered · Ship it", &format!("the badge names the button: {:?}", item.badge));
+            check(item.badge == "Answered: Ship it", &format!("the badge names the button: {:?}", item.badge));
             shot(&o7, "render-spec-07-v2-answered");
             true
         })),
@@ -357,7 +357,7 @@ pub fn render_spec_check(out: String) {
                 return false;
             }
             check(row.is_some_and(|r| r["answered_label"] == "Ship it" && r["answered_action"] == "ship"), "the Host's row names the chosen button");
-            check(item.badge == "Answered · Ship it", &format!("still named after a reload: {:?}", item.badge));
+            check(item.badge == "Answered: Ship it", &format!("still named after a reload: {:?}", item.badge));
             check(buttons(&item).first().is_some_and(|b| b.3), "the Host's answer marks Ship it");
             check(item.spec_footnote.starts_with("Answered"), &format!("answered: {:?}", item.spec_footnote));
             shot(&o8, "render-spec-08-v2-reloaded");

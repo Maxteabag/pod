@@ -622,6 +622,75 @@ fn labelled(label: &str) -> Option<Rect> {
         .map(|e| rect(&e))
 }
 
+/// Opens the only "…" row menu on the surface, as a screen reader would.
+fn open_row_menu(stage: &'static str) -> Stage {
+    use i_slint_backend_testing::ElementQuery;
+    (
+        stage,
+        Box::new(|_, w, _| {
+            let buttons = ElementQuery::from_root(w)
+                .match_inherits("RowMenu")
+                .match_descendants()
+                .match_predicate(|e| {
+                    e.type_name().as_deref() == Some("IconButton") && e.size().width > 0.
+                })
+                .find_all();
+            let [button] = buttons.as_slice() else {
+                return false;
+            };
+            button.invoke_accessible_default_action();
+            true
+        }),
+    )
+}
+
+/// Chooses the open row menu's action at `index` with the keyboard.
+fn pick_row_action(stage: &'static str, index: usize) -> Stage {
+    (
+        stage,
+        Box::new(move |_, _, elapsed| {
+            if elapsed < Duration::from_millis(100) {
+                return false;
+            }
+            for _ in 0..=index {
+                headless::press(slint::platform::Key::DownArrow);
+            }
+            headless::press(slint::platform::Key::Return);
+            true
+        }),
+    )
+}
+
+/// Lists this computer's or the Host's settings with the scope menu, by
+/// pointer and then keyboard.
+fn pick_scope(host: bool) -> [Stage; 2] {
+    let mut last = Duration::ZERO;
+    [
+        (
+            "open the settings scope menu",
+            Box::new(|_, w, _| {
+                w.get_surface() == "settings" && native_ui_checks::click("settings-scope")
+            }),
+        ),
+        (
+            "choose the settings scope",
+            Box::new(move |_, w, elapsed| {
+                let chosen = w.get_settings_scope() == if host { "host" } else { "client" };
+                if !chosen && elapsed >= last + Duration::from_millis(150) && last.is_zero() {
+                    last = elapsed;
+                    headless::press(if host {
+                        slint::platform::Key::DownArrow
+                    } else {
+                        slint::platform::Key::UpArrow
+                    });
+                    headless::press(slint::platform::Key::Return);
+                }
+                chosen
+            }),
+        ),
+    ]
+}
+
 /// The explorer row named `name`, as drawn.
 fn explorer_row(name: &str) -> Option<Rect> {
     use i_slint_backend_testing::{AccessibleRole, ElementQuery};

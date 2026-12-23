@@ -52,14 +52,14 @@ fn populate(w: &AppWindow, mode: &str) {
                 RecordingRow {
                     key: "meeting_1".into(),
                     title: "Design check-in".into(),
-                    detail: "22:14   ·   Dec 18".into(),
+                    detail: "22:14, Dec 18".into(),
                     notes: "Review the new navigation with the team on Friday.".into(),
                     ..Default::default()
                 },
                 RecordingRow {
                     key: "meeting_2".into(),
                     title: "Weekly planning".into(),
-                    detail: "36:10   ·   Dec 15".into(),
+                    detail: "36:10, Dec 15".into(),
                     notes: "The first release will include the audio workspace.".into(),
                     ..Default::default()
                 },

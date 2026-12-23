@@ -245,17 +245,17 @@ pub(super) fn profile_check(out: String) {
             }
             check(window.global::<crate::ChatMenu>().get_open().is_empty() && info.session == "rachel", "the chat menu closes and opens Rachel's profile");
             check(info.error.is_empty(), &format!("a Host without prompt history shows no error: {:?}", info.error));
-            check(texts(|t| t == "PROMPT HISTORY").is_empty(), "and no prompt history section");
+            check(texts(|t| t == "Earlier prompts").is_empty(), "and no prompt history section");
             let models: Vec<String> = bridge.get_models().iter().map(|m| m.to_string()).collect();
             check(
                 models.last().is_some_and(|m| m == "opus-preview") && info.model_index as usize == models.len() - 1,
                 &format!("the model box shows the model the agent runs, not the harness default: {models:?} {}", info.model_index),
             );
-            check(texts(|t| t == "THIS CHAT").len() == 1, &format!("one THIS CHAT section: {:?}", texts(|t| t == "THIS CHAT")));
+            check(texts(|t| t == "This chat").len() == 1, &format!("one This chat section: {:?}", texts(|t| t == "This chat")));
             // Rachel's session is "rachel": it only repeats her name, and the
             // backend is under BACKEND, so the header says neither (VQ-18).
             check(
-                texts(|t| t == "Session").is_empty() && texts(|t| t == "rachel" || t.contains("·  rachel")).is_empty(),
+                texts(|t| t == "Session").is_empty() && texts(|t| t == "rachel" || t.contains(", rachel")).is_empty(),
                 &format!("no session row, and no subtitle repeating the name: {:?}", texts(|t| t.contains("rachel"))),
             );
             check(texts(|t| t == "Loading plan…").is_empty(), "a loaded plan shows no loading message");
@@ -289,7 +289,7 @@ pub(super) fn profile_check(out: String) {
             check(info.error.as_str() == said, &format!("a real failure in plain words: {}", info.error));
             check(info.prompts_shown, "prompt history is back once the Host answers it");
             let error = boxes(move |t| t == said);
-            let heading = boxes(|t| t == "THIS CHAT");
+            let heading = boxes(|t| t == "This chat");
             // In line with the cards' titles, inside the panel's padding.
             let inside = matches!((error.as_slice(), heading.as_slice()), ([e], [h]) if (e.0 - h.0).abs() < 1.0);
             check(inside, &format!("said once, inside the panel's padding: {error:?} {heading:?}"));
@@ -370,7 +370,7 @@ pub(super) fn extras_check(out: String) {
             check(reply.activity_label == "2 tool calls" && !reply.expanded, &format!("display cells fold behind the reply's toggle: {:?}", reply.activity_label));
             let card = reply.artifacts.row_data(0).expect("artifact");
             check(
-                reply.artifacts.row_count() == 1 && card.title == "Ship plan" && card.label == "PLAN" && card.progress == "1 / 3 completed" && card.outcome == "active",
+                reply.artifacts.row_count() == 1 && card.title == "Ship plan" && card.label == "Plan" && card.progress == "1 / 3 completed" && card.outcome == "active",
                 "the artifact made during the reply shows as a card under it (the undated one does not)",
             );
             window.invoke_toggle_activity(app_now().active_id(), "x2".into(), "".into());
@@ -496,7 +496,7 @@ pub(super) fn backend_row_check(out: String) {
             // what they know once.
             let bridge = window.global::<ProfileBridge>();
             let shown_model = bridge.get_models().row_data(info.model_index as usize).map(|m| m.to_string()).unwrap_or_default();
-            check(shown_model == "Legacy model" && texts(|t| t.contains(" · Legacy model")).is_empty(), &format!("the legacy model is said once, on the Model line: {shown_model:?}"));
+            check(shown_model == "Legacy model" && texts(|t| t.contains(", Legacy model")).is_empty(), &format!("the legacy model is said once, on the Model line: {shown_model:?}"));
             check(info.context_used.is_empty(), &format!("unknown context usage gives no Used words: {:?}", info.context_used));
             shot(&out1, "backend-01-row");
             true
@@ -512,7 +512,7 @@ pub(super) fn backend_row_check(out: String) {
             true
         })),
         ("context once", Box::new(move |_, _, _| {
-            if texts(|t| t == "CONTEXT").is_empty() || texts(|t| t == "Compact context").is_empty() {
+            if texts(|t| t == "Context").is_empty() || texts(|t| t == "Compact context").is_empty() {
                 headless::wheel(640.0, 400.0, -120.0);
                 return false;
             }
@@ -574,7 +574,7 @@ pub(super) fn backend_row_check(out: String) {
             if step != "models" || elapsed < Duration::from_millis(200) {
                 return false;
             }
-            check(bridge.get_transit_title() == "Codex · Model", &format!("the model step names the backend: {}", bridge.get_transit_title()));
+            check(bridge.get_transit_title() == "Codex: Model", &format!("the model step names the backend: {}", bridge.get_transit_title()));
             let labels: Vec<(String, String)> = choices.iter().map(|c| (c.label.to_string(), c.detail.to_string())).collect();
             check(labels == [("GPT-5.5".into(), "Default".into()), ("GPT-5.5 mini".into(), String::new())], &format!("its models, the default marked: {labels:?}"));
             shot(&out3, "backend-03-models");
@@ -586,7 +586,7 @@ pub(super) fn backend_row_check(out: String) {
             if backend_now(window).1 != "confirm" || elapsed < Duration::from_millis(200) {
                 return false;
             }
-            check(bridge.get_transit_title() == "Move Rachel to Codex · GPT-5.5?", &format!("Move asks first: {}", bridge.get_transit_title()));
+            check(bridge.get_transit_title() == "Move Rachel to Codex, GPT-5.5?", &format!("Move asks first: {}", bridge.get_transit_title()));
             check(bridge.get_transit_body() == clarp_core::transit::CONFIRM_BODY, "and says what comes along");
             shot(&out4, "backend-04-confirm");
             headless::press(Key::Escape);
@@ -614,7 +614,7 @@ pub(super) fn backend_row_check(out: String) {
             if backend_now(window).1 != "confirm" {
                 return false;
             }
-            check(bridge.get_transit_title() == "Move Rachel to Codex · GPT-5.5?", &format!("Enter picked the highlighted model: {}", bridge.get_transit_title()));
+            check(bridge.get_transit_title() == "Move Rachel to Codex, GPT-5.5?", &format!("Enter picked the highlighted model: {}", bridge.get_transit_title()));
             headless::press(Key::Return);
             true
         })),

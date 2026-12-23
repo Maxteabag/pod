@@ -499,7 +499,7 @@ pub(super) fn run(out: String) {
         ),
         push(6, "artifact_updated"),
         preserved(6),
-        button("Save as Type"),
+        button("Save as type"),
         (
             "type receipt",
             Box::new(move |_, w, _| {
@@ -521,11 +521,11 @@ pub(super) fn run(out: String) {
                 true
             }),
         ),
-        button("Share with Org"),
+        button("Share with organization"),
         (
             "share receipt",
             Box::new(|app, w, _| {
-                if w.global::<NativeBridge>().get_message() != "Shared with Org" {
+                if w.global::<NativeBridge>().get_message() != "Shared with organization" {
                     return false;
                 }
                 check(

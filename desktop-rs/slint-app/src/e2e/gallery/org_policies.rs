@@ -1,276 +1,196 @@
-//! Isolated policy summaries and unsaved drafts. No access or policy changes.
+//! Isolated rules, groups and unsaved drafts. No access or policy changes.
+use super::org_parts::{action, field, label, press, reveal, shows};
 use super::*;
-use i_slint_core::items::{Clip, Flickable};
 use crate::{AppWindow, OrgBridge};
-use crate::org_view::check::{gallery_directory_item, gallery_shared_skill};
-use clarp_core::{org_client::OrgSignedBundle, tr};
+use clarp_core::{
+    org_client::{OrgPolicyRule, OrgSignedBundle, OrgUserProfile},
+    tr,
+};
+
+const PERSON: &str = "Alexandra Louise Morgan-Sørensen";
 
 fn ready(w: &AppWindow) -> bool {
-    w.get_surface() == "organization" && w.global::<OrgBridge>().get_active_tab() == "policies"
-}
-
-// Check the painted input against its own clip, not just the outer field.
-// A correct value in the model can still have its last characters hidden.
-fn visible_field(w: &AppWindow, id: &str) {
-    let Some(input) = crate::org_view::check::item(w, id) else {
-        return check(false, &format!("missing {id}"));
-    };
-    let field = row_overlap_checks::rect(&input);
-    let clip = chrome_layout_checks::ancestors(input.clone())
-        .find(|it| it.downcast::<Clip>().is_some_and(|c| c.as_pin_ref().clip()))
-        .map(|it| row_overlap_checks::rect(&it));
-    let viewport = chrome_layout_checks::ancestors(input)
-        .find(|it| it.downcast::<Flickable>().is_some())
-        .map(|it| row_overlap_checks::rect(&it));
-    println!("policy field {id} {field:?} clip {clip:?} viewport {viewport:?}");
-    check(in_window(w, Some(field))
-        && clip.is_some_and(|r| field.0 >= r.0 - 1. && field.0 + field.2 <= r.0 + r.2 + 1.)
-        && viewport.is_some_and(|r| within(&field, &r)),
-        &format!("{id} value visible without panning"));
-}
-
-fn label(w: &AppWindow, id: &str, value: &str) {
-    let Some(card) = crate::org_view::check::item(w, id) else {
-        return check(false, &format!("missing {id}"));
-    };
-    let text = errorbar::label_bounds(&card, value);
-    let viewport = chrome_layout_checks::ancestors(card)
-        .find(|it| it.downcast::<Flickable>().is_some())
-        .map(|it| row_overlap_checks::rect(&it));
-    println!("policy label {id} {value:?} {text:?} panel {viewport:?}");
-    check(in_window(w, text) && text.zip(viewport).is_some_and(|(t, v)| within(&t, &v)),
-        &format!("{id} complete label"));
-}
-
-fn action(w: &AppWindow, scene: &str, id: &str) {
-    let item = crate::org_view::check::item(w, id);
-    let bounds = item.as_ref().map(row_overlap_checks::rect);
-    let viewport = item.and_then(|it| {
-        chrome_layout_checks::ancestors(it)
-            .find(|outer| outer.downcast::<Flickable>().is_some())
-            .map(|outer| row_overlap_checks::rect(&outer))
-    });
-    println!("policy control {scene} {id} {bounds:?} in window {}", in_window(w, bounds));
-    let visible = bounds.zip(viewport).is_some_and(|(r, v)| within(&r, &v));
-    println!("policy viewport {scene} {id} {viewport:?} visible {visible}");
-    check(visible && in_window(w, bounds), &format!("{scene} {id} fits"));
-    let caption = match id {
-        // i18n: Organization, reload the profile or policy bundle.
-        "profile-reload" | "bundle-reload" => tr!("Refresh"),
-        // i18n: Organization, button to create a group.
-        "group-create" => tr!("Create Group"),
-        // i18n: Organization, button to add a member.
-        "group-add" => tr!("Add Member"),
-        // i18n: Organization, save the current policy.
-        "policy-save" => tr!("Save Policy"),
-        // i18n: Organization, publish a skill.
-        "skill-publish" => tr!("Publish Skill"),
-        _ => return,
-    };
-    label(w, id, &caption);
-}
-
-// Wait for the layout to settle after adding rows. Scroll over the gutter
-// to avoid sending a wheel event to the nested skill editor.
-fn reveal(id: &'static str) -> Stage {
-    (id, Box::new(move |_, w, elapsed| {
-        if !ready(w) || elapsed < Duration::from_millis(300) {
-            return false;
-        }
-        let Some(item) = crate::org_view::check::item(w, id) else {
-            check(false, &format!("missing policy target {id}"));
-            return true;
-        };
-        let (x, y, _, h) = row_overlap_checks::rect(&item);
-        let viewport = chrome_layout_checks::ancestors(item)
-            .find(|outer| outer.downcast::<Flickable>().is_some())
-            .map(|outer| row_overlap_checks::rect(&outer));
-        if let Some((left, top, _, height)) = viewport {
-            let distance = top + height - 16. - y - h;
-            println!("policy scroll {id} {x} {y} by {distance}");
-            // The group identifier precedes the speech toggle. If we arrive
-            // from Save, the toggle can already be visible right at the top.
-            // Align its lower edge so both controls fit in the same frame.
-            if distance < 0. || y < top
-                || (id == "policy-speech" && w.global::<OrgBridge>().get_policy_target() == "group")
-            {
-                headless::wheel(left + 4., top + height * 0.6, distance);
-            }
-        } else {
-            check(false, &format!("missing policy panel {id}"));
-        }
-        true
-    }))
-}
-
-fn headers(w: &AppWindow, scene: &str) {
-    action(w, scene, "profile-reload");
-    action(w, scene, "bundle-reload");
+    shows(w, "policies")
 }
 
 pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
-    stages.push(("open isolated policies", Box::new(|_, w, _| {
-        feeds::organization(w);
-        // i18n: Organization header, role of the sample member.
-        w.global::<crate::OrgConsole>().set_role_label(tr!("Owner").into());
-        let org = w.global::<OrgBridge>();
-        org.set_active_tab("policies".into());
-        org.set_user_id("alex".into());
-        true
-    })));
+    stages.push((
+        "open isolated policies",
+        Box::new(|_, w, _| {
+            feeds::organization(w);
+            // i18n: Organization header, role of the sample member.
+            w.global::<crate::OrgConsole>()
+                .set_role_label(tr!("Owner").into());
+            org_parts::sample_groups(w);
+            w.global::<OrgBridge>().set_active_tab("policies".into());
+            true
+        }),
+    ));
     stages.push(feeds::capture(out, "policies-01-unloaded", ready, |w| {
-        headers(w, "unloaded");
-        // i18n: Active policies, state before the bundle is loaded.
-        label(w, "bundle-card", &tr!("No policy details loaded."));
-        let org = w.global::<OrgBridge>();
-        check(org.get_bundle_revision().is_empty(), "no policy bundle loaded");
-        org.set_user_display_name("".into());
-        crate::org_view::check::gallery_bundle(w, &OrgSignedBundle {
-            effective_classification: "internal".into(),
-            ..Default::default()
-        });
+        action(w, "policy-edit", &tr!("Edit rules…"));
+        check(
+            in_window(w, labelled(&tr!("Rules not loaded.")))
+                || w.global::<OrgBridge>().get_bundle_revision().is_empty(),
+            "no rules loaded",
+        );
+        crate::org_view::check::gallery_bundle(
+            w,
+            &OrgSignedBundle {
+                effective_classification: "internal".into(),
+                ..Default::default()
+            },
+        );
     }));
-    stages.push(feeds::capture(out, "policies-02-email", ready, |w| {
-        headers(w, "email");
-        label(w, "profile-card", "alex@example.org");
-        label(w, "bundle-card", "v0");
-        let org = w.global::<OrgBridge>();
-        check(org.get_signed_in() && !org.get_user_email().is_empty(), "signed in without display name");
-        org.set_user_display_name("Alexandra Louise Morgan-Sørensen".into());
-        org.set_user_email("".into());
-        org.set_user_groups_label("regional-timetable-planning, station-accessibility".into());
-        org.set_user_admin_groups_label("station-accessibility".into());
+    stages.push(feeds::capture(out, "policies-02-plain", ready, |w| {
+        label(w, "bundle-card", &tr!("org.policy" => "Internal"));
+        check(
+            errorbar::label_bounds(
+                &crate::org_view::check::item(w, "bundle-card").unwrap(),
+                &tr!("Blocked tools"),
+            )
+            .is_none(),
+            "nothing is said about rules that are not set",
+        );
+        crate::org_view::check::gallery_bundle(
+            w,
+            &OrgSignedBundle {
+                revision: 415,
+                effective_classification: "confidential_local".into(),
+                require_local_stt: true,
+                denied_tools: vec!["publish-announcement".into(), "share-document".into()],
+                denied_domains: vec![
+                    "unpublished-timetables.invalid".into(),
+                    "preview.invalid".into(),
+                ],
+                org_rules: vec![OrgPolicyRule {
+                    id: "review-announcements".into(),
+                    text: "Review service changes before publication.".into(),
+                    enforcement: "approval_required".into(),
+                    group_slug: None,
+                }],
+                ..Default::default()
+            },
+        );
     }));
-    stages.push(feeds::capture(out, "policies-03-name", ready, |w| {
-        headers(w, "name");
-        label(w, "profile-card", "Alexandra Louise Morgan-Sørensen");
-        let org = w.global::<OrgBridge>();
-        org.set_user_email("alexandra.louise.morgan@example.org".into());
-        org.set_user_id("station-accessibility-coordinator".into());
-        crate::org_view::check::gallery_bundle(w, &OrgSignedBundle {
-            revision: 415,
-            effective_classification: "confidential_local".into(),
-            require_local_stt: true,
-            denied_tools: vec!["publish-announcement".into(), "share-document".into()],
-            denied_domains: vec!["unpublished-timetables.invalid".into(), "preview.invalid".into()],
-            ..Default::default()
-        });
+    stages.push(feeds::capture(out, "policies-03-rules", ready, |w| {
+        for text in [
+            tr!("Confidential, stays on this Host"),
+            tr!("Recognized on this computer"),
+            "publish-announcement, share-document".into(),
+            "unpublished-timetables.invalid, preview.invalid".into(),
+            tr!(
+                "{} (requires approval)",
+                "Review service changes before publication."
+            ),
+        ] {
+            label(w, "bundle-card", &text);
+        }
     }));
-    stages.push(feeds::capture(out, "policies-04-bundle", ready, |w| {
-        headers(w, "bundle");
-        label(w, "profile-card", "alexandra.louise.morgan@example.org");
-        label(w, "bundle-card", "v415");
-        check(w.global::<OrgBridge>().get_bundle_revision() == "415", "loaded bundle");
+    stages.push(reveal("group-member:travel-planning"));
+    stages.push(feeds::capture(out, "policies-04-groups", ready, |w| {
+        action(w, "group-member:travel-planning", &tr!("Add member…"));
+        label(w, "org-group:travel-planning", "Travel planning");
+        crate::org_view::check::gallery_people(
+            w,
+            vec![OrgUserProfile {
+                id: "station-accessibility-coordinator".into(),
+                display_name: PERSON.into(),
+                email: "alexandra.louise.morgan@example.org".into(),
+                role: "org_admin".into(),
+                active: true,
+                ..Default::default()
+            }],
+        );
     }));
-    stages.push(reveal("policy-summary"));
-    stages.push(feeds::capture(out, "policies-04-summary", ready, |w| {
-        let org = w.global::<OrgBridge>();
-        let summary = org.get_bundle_summary();
-        check(summary.contains("unpublished-timetables.invalid") && summary.contains("share-document"),
-            "policy summary preserves values");
-        label(w, "bundle-card", &summary);
+    stages.push(press("group-member:travel-planning"));
+    stages.push(feeds::capture(out, "policies-05-member", ready, |w| {
+        check(
+            w.global::<OrgBridge>().get_member_group_slug() == "travel-planning",
+            "the form opens in its row",
+        );
+        w.global::<OrgBridge>().set_member_query("alexandra".into());
     }));
-    stages.push(reveal("group-create"));
-    stages.push(feeds::capture(out, "policies-05-group", ready, |w| {
-        action(w, "group", "group-create");
+    stages.push(reveal("group-person-match:0"));
+    stages.push(feeds::capture(out, "policies-06-matches", ready, |w| {
+        label(w, "group-person-match:0", PERSON);
+        crate::org_view::check::click(w, "group-person-match:0");
+    }));
+    stages.push(reveal("group-add"));
+    stages.push(feeds::capture(out, "policies-07-person", ready, |w| {
+        action(w, "group-add", &tr!("Add member"));
         let org = w.global::<OrgBridge>();
+        check(
+            org.get_member_user_id() == "station-accessibility-coordinator"
+                && !org.get_member_is_admin(),
+            "an ordinary membership for the chosen member",
+        );
+        org.set_member_group_slug("".into());
         org.set_new_group_name("Regional timetable planning".into());
         org.set_new_group_slug("regional-timetable-planning".into());
         org.set_new_group_classification("confidential_local".into());
-        org.set_member_group_slug("regional-timetable-planning".into());
-        org.set_member_user_id("station-accessibility-coordinator".into());
-        org.set_member_is_admin(false);
+        org.set_group_form(true);
     }));
-    stages.push(feeds::capture(out, "policies-06-draft", ready, |w| {
-        action(w, "draft", "group-create");
-        visible_field(w, "group-slug");
-        visible_field(w, "group-name");
+    stages.push(feeds::capture(out, "policies-08-group", ready, |w| {
+        field(w, "group-name", "Regional timetable planning");
+        field(w, "group-slug", "regional-timetable-planning");
+        action(w, "group-create", &tr!("Create group"));
+        w.global::<OrgBridge>().set_group_form(false);
+    }));
+    stages.push(reveal("policy-edit"));
+    stages.push(press("policy-edit"));
+    stages.push(feeds::capture(out, "policies-09-form", ready, |w| {
+        label(w, "policy-scope", &tr!("Everyone"));
+        label(
+            w,
+            "policy-replaces",
+            &tr!("Saving replaces all rules set earlier for this choice."),
+        );
         let org = w.global::<OrgBridge>();
-        check(org.get_new_group_classification() == "confidential_local", "group draft classification");
-    }));
-    stages.push(reveal("group-add"));
-    stages.push(feeds::capture(out, "policies-06-standard", ready, |w| {
-        check(!w.global::<OrgBridge>().get_member_is_admin(), "ordinary membership draft");
-        // i18n: Membership editor when the draft has no administrative rights.
-        label(w, "policy-admin", &tr!("Group administrator · No"));
-        // Only toggle the local draft. Do not submit the membership.
-        crate::org_view::check::click(w, "policy-admin");
-    }));
-    stages.push(feeds::capture(out, "policies-07-member", ready, |w| {
-        // i18n: Membership editor when the draft has administrative rights.
-        label(w, "policy-admin", &tr!("Group administrator · Yes"));
-        action(w, "member", "group-add");
-        visible_field(w, "member-slug");
-        visible_field(w, "member-user");
-        let org = w.global::<OrgBridge>();
-        check(org.get_member_is_admin(), "group administrator draft");
-        org.set_directory_users(slint::ModelRc::new(slint::VecModel::from(vec![gallery_directory_item(clarp_core::org_client::OrgUserProfile {
-            id: "station-accessibility-coordinator".into(),
-            display_name: "Alexandra Louise Morgan-Sørensen".into(),
-            email: "alexandra.louise.morgan@example.org".into(),
-            role: "org_admin".into(),
-            active: true,
-            ..Default::default()
-        })])));
-    }));
-    stages.push(reveal("policy-directory:0"));
-    stages.push(feeds::capture(out, "policies-08-directory", ready, |w| {
-        action(w, "directory", "policy-directory:0");
-        label(w, "policy-directory:0", "alexandra.louise.morgan@example.org");
-        // i18n: Organization, directory role for an administrator.
-        label(w, "policy-directory:0", &tr!("Organization admin"));
-        check(w.global::<OrgBridge>().get_directory_users().row_count() == 1, "one directory member");
-    }));
-    stages.push(reveal("policy-speech"));
-    stages.push(feeds::capture(out, "policies-08-speech", ready, |w| {
-        // i18n: Policy editor when the stored requirement has not been read.
-        label(w, "policy-speech", &tr!("Choose local speech policy"));
-    }));
-    stages.push(reveal("policy-save"));
-    stages.push(feeds::capture(out, "policies-09-rule", ready, |w| {
-        action(w, "rule", "policy-save");
-        let org = w.global::<OrgBridge>();
-        org.set_policy_target("group".into());
-        org.set_policy_group_slug("regional-timetable-planning".into());
-        org.set_policy_rule_id("review-announcements".into());
+        check(
+            !org.get_policy_stt_known(),
+            "an unknown speech rule is not guessed",
+        );
         org.set_policy_rule_text("Review service changes before publication.".into());
+        org.set_policy_rule_id("review-announcements".into());
         org.set_policy_rule_enforcement("approval_required".into());
+        org.invoke_choose_policy_scope("group:travel-planning".into());
     }));
-    stages.push(reveal("policy-speech"));
-    stages.push(feeds::capture(out, "policies-09-target", ready, |w| {
-        visible_field(w, "policy-target-group");
-        // i18n: Group policy, speech recognition can run elsewhere.
-        label(w, "policy-speech", &tr!("Local speech recognition optional"));
+    stages.push(reveal("policy-speech-any"));
+    stages.push(feeds::capture(out, "policies-10-speech", ready, |w| {
+        labels::chip(
+            w,
+            "policy-speech-local",
+            &tr!("Recognized on this computer"),
+        );
+        labels::chip(w, "policy-speech-any", &tr!("Any service"));
+        let org = w.global::<OrgBridge>();
+        check(
+            org.get_policy_target() == "group" && org.get_policy_group_slug() == "travel-planning",
+            "the group is chosen by name",
+        );
+        check(
+            native_ui_checks::click("policy-speech-local")
+                && org.get_group_policy_require_local_stt()
+                && !org.get_policy_stt_known(),
+            "a group's speech rule leaves the organization's alone",
+        );
     }));
     stages.push(reveal("policy-save"));
-    stages.push(feeds::capture(out, "policies-10-approval", ready, |w| {
-        action(w, "approval", "policy-save");
-        visible_field(w, "policy-rule-id");
-        visible_field(w, "policy-rule-text");
-        check(w.global::<OrgBridge>().get_policy_rule_enforcement() == "approval_required", "rule draft");
+    stages.push(feeds::capture(out, "policies-11-rule", ready, |w| {
+        action(w, "policy-save", &tr!("Save rules"));
+        field(
+            w,
+            "policy-rule-text",
+            "Review service changes before publication.",
+        );
+        field(w, "policy-rule-id", "review-announcements");
     }));
-    stages.push(reveal("skill-publish"));
-    stages.push(feeds::capture(out, "policies-11-publish", ready, |w| {
-        action(w, "publish", "skill-publish");
-        // i18n: Instructions field label in the publishing form.
-        label(w, "policy-publish-card", &tr!("Skill instructions"));
-        let org = w.global::<OrgBridge>();
-        org.set_skills(slint::ModelRc::new(slint::VecModel::from(vec![gallery_shared_skill(clarp_presenter::org::OrgSkillVm {
-            name: "Passenger information and platform announcements".into(),
-            version: "v2.1".into(),
-            scope: "group:regional-timetable-planning".into(),
-            ..Default::default()
-        })])));
-    }));
-    stages.push(reveal("policy-shared:0"));
-    stages.push(feeds::capture(out, "policies-12-shared", ready, |w| {
-        action(w, "shared", "policy-shared:0");
-        label(w, "policy-shared:0", "Passenger information and platform announcements v2.1");
-        // i18n: Shared skill audience, exact group slug.
-        label(w, "policy-shared:0", &tr!("Group · {}", "regional-timetable-planning"));
-        let skill = w.global::<OrgBridge>().get_skills().row_data(0).unwrap();
-        check(skill.scope == "group:regional-timetable-planning" && skill.version == "v2.1",
-            "original scope and version retained");
-        check(w.global::<OrgBridge>().get_skills().row_count() == 1, "one shared skill");
+    stages.push(press("policy-cancel"));
+    stages.push(feeds::capture(out, "policies-12-closed", ready, |w| {
+        check(
+            !w.global::<OrgBridge>().get_policy_form(),
+            "Cancel closes the form",
+        );
+        action(w, "policy-edit", &tr!("Edit rules…"));
     }));
 }

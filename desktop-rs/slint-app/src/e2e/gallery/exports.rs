@@ -38,7 +38,7 @@ pub(super) fn check_formats(w: &AppWindow, saved: Option<bool>) {
     for (id, name) in local
         .into_iter()
         .chain(save)
-        .chain([("export-audio-overview", "Create Audio Overview")])
+        .chain([("export-audio-overview", "Create audio overview")])
     {
         let action = chrome_layout_checks::descendant(&root, id);
         let label = action

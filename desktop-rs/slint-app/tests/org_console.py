@@ -399,8 +399,10 @@ class Fixture:
         assert len(self.writes) == 13 + 2 * int(extended) and all(w[2] == "owner" for w in self.writes)
         assert not self.users["sky"]["active"] and self.users["sky"]["role"] == "group_admin"
         assert self.budgets["sky"]["monthly_usd"] == 3.5
-        expected_reads = {"legacy": 2, "settled": 5, "reload-failure": 5}.get(self.mode, 4)
-        assert self.calls["GET", "/v1/groups"] == expected_reads
+        # One of these fills the group pickers, once per session.
+        expected_reads = {"legacy": 3, "settled": 6, "reload-failure": 6}.get(self.mode, 5)
+        reads = self.calls["GET", "/v1/groups"]
+        assert reads == expected_reads, (reads, expected_reads)
         assert self.budgets[self.cap_group]["monthly_usd"] == 0
         assert (self.scratch / "released").is_file()
         print("ok  authenticated mutations, no duplicate invite or unintended writes")

@@ -499,7 +499,7 @@ pub(super) fn preview_check(out: String) {
             if !preview.get_enabled() || elapsed < Duration::from_millis(500) {
                 return false;
             }
-            check(preview.get_update_label() == "v1.1.3 · abcd1234", &format!("a newer installed build is offered: {:?}", preview.get_update_label()));
+            check(preview.get_update_label() == "v1.1.3, abcd1234", &format!("a newer installed build is offered: {:?}", preview.get_update_label()));
             shot(&out2, "preview-01-banner");
             headless::press_with(&[Key::Control, Key::Alt], "u");
             true

@@ -2,7 +2,7 @@ use super::*;
 use crate::AppWindow;
 use slint::platform::Key;
 
-const REPORT: &str = "Winter timetable · Oslo–Bergen connections";
+const REPORT: &str = "Winter timetable, Oslo–Bergen connections";
 
 fn seed_updates() -> Result<(), String> {
     let now = chrono::Utc::now().timestamp_millis();
@@ -198,8 +198,8 @@ pub(super) fn organization(w: &AppWindow) {
             status: "Active".into(),
             active: true,
             manageable: true,
-            tone: "success".into(),
-            detail: "Passenger research · Rail".into(),
+            tone: "good".into(),
+            detail: "Passenger research, Rail".into(),
             ..Default::default()
         },
         crate::MemberRow {
@@ -296,7 +296,7 @@ pub(super) fn goal(stages: &mut Vec<Stage>, out: &str) {
         |w| {
             let summary = w.global::<crate::ReportBridge>().get_summary();
             check(
-                summary.ends_with(" · 1/3 done"),
+                summary.ends_with(", 1/3 done"),
                 &format!("the viewer agrees with the inline count {summary:?}"),
             );
             let outcome = native_ui_checks::element("reader-plan-outcome");

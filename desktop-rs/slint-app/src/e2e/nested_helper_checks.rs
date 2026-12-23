@@ -165,7 +165,7 @@ pub fn nested_helper_check(out: String) {
             check(nina.busy && nina.activity == nina.preview && nina.activity == "Running the tests",
                   "the busy activity also supplies the empty preview");
             super::navigation_checks::check_busy_preview(window, "nina", "Running the tests");
-            super::navigation_checks::check_busy_preview(window, "nina", "1 queued · paused");
+            super::navigation_checks::check_busy_preview(window, "nina", "1 queued, paused");
             shot(&queued, "nested-03b-queued");
             let muted = control("/__control/agent", &json!({"session": "nina", "set": {"muted": true}}));
             check(muted.is_ok(), "mute the queued helper");

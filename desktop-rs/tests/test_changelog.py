@@ -22,7 +22,7 @@ class DesktopChangelog(unittest.TestCase):
                 self.assertTrue(all(value.strip() for value in translations))
         for lang in catalog.LANGUAGES:
             with self.subTest(lang=lang):
-                labels = {"What’s New", "Current build"}
+                labels = {"What’s new", "Current build"}
                 matches = [e for e in catalog.read_po(catalog.po_path(lang)) if e.key in labels]
                 self.assertCountEqual([entry.key for entry in matches], labels)
                 self.assertTrue(all(entry.msgstr.strip() and not entry.fuzzy for entry in matches))

@@ -387,7 +387,7 @@ pub fn buttons_check(out: String) {
                 return elapsed >= Duration::from_secs(5);
             }
             let warning = label(&format!("composer-meter:{pane}"));
-            check(warning == "Claude 91% used  ·  context 850K/1M · 85%",
+            check(warning == "Claude 91% used, context 850K/1M, 85%",
                 &format!("the compact warning exposes its full reading to accessibility: {warning:?}"));
             check_action_row(window, &pane);
             shot(&out6, "buttons-06-meter-near");

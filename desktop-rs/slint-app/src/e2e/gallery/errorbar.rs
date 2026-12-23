@@ -121,7 +121,7 @@ fn inspect(w: &AppWindow, share: f32, scene: &str, copy_height: &Cell<Option<f32
         ),
         (
             "error-action:switch_model:marker-u3",
-            "Switch backend or model",
+            "Switch provider or model",
         ),
         (COPY, "Copy diagnostics"),
         ("error-details:marker-u3", "Details"),

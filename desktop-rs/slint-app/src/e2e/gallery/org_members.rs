@@ -202,7 +202,9 @@ fn inspect(w: &AppWindow, scene: &str) {
             ("role", &person.role), ("status", &person.status), ("detail", &person.detail)]
         {
             let bounds = errorbar::label_bounds(&card, text.as_str());
-            check(visible(bounds, viewport), &format!("{scene} {part} profile readable"));
+            // An active member is the normal case and carries no badge.
+            let shown = part != "status" || person.invitation || person.tone != "good";
+            check(if shown { visible(bounds, viewport) } else { bounds.is_none() }, &format!("{scene} {part} profile readable"));
             println!("directory label {scene} {part} {text:?} {bounds:?}");
         }
         for (part, expected) in [

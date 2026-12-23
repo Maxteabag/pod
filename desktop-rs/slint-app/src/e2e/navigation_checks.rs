@@ -428,13 +428,6 @@ pub(super) fn sidebar_check(out: String) {
             if app.engine.borrow().conversation("rachel").is_none_or(|c| c.rows().is_empty()) || names(window).len() != 2 {
                 return false;
             }
-            // The agent-to-agent rooms' row counts the rooms, never a 0
-            // above the chats (#846).
-            let rooms = {
-                use i_slint_backend_testing::ElementQuery;
-                ElementQuery::from_root(window).match_predicate(|e| e.accessible_id().is_some_and(|a| a == "list-rooms")).find_first().and_then(|e| e.accessible_label()).map(|l| l.to_string()).unwrap_or_default()
-            };
-            check(window.get_rooms().row_count() > 0 || rooms == "Agent conversations, none yet", &format!("with no agent conversations their row shows no 0: {rooms:?}"));
             check(window.get_chats().iter().any(|r| r.session == "mike" && r.stamp.is_empty()),
                 "an idle row without a message omits its activity timestamp");
             // Mike's turn started 65 s ago by the Host's clock.

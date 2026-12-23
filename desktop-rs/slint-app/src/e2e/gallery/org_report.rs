@@ -68,7 +68,7 @@ fn inspect(w: &AppWindow, scene: &str) {
             node.accessible_string_property(AccessibleStringProperty::Label)
         });
         let expected = if scene == "report-10-clear" && row.key == "infrastructure.log_retention_days" {
-            format!("{} · A.8.15 · CC7.2", row.frameworks)
+            format!("{}, A.8.15, CC7.2", row.frameworks)
         } else {
             row.frameworks.to_string()
         };

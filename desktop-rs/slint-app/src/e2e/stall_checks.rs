@@ -108,14 +108,14 @@ pub fn stalled_turn_check(out: String) {
             check(sent.is_ok(), &format!("Rachel's turn is stalled: {sent:?}"));
             true
         })),
-        shows("stalled", "Seems stuck · no progress for 12 min", out.clone(), "stall-02-stalled"),
+        shows("stalled", "Seems stuck, no progress for 12 min", out.clone(), "stall-02-stalled"),
         // ---- a queued message adds the waiting words
         ("queued", Box::new(|_, _, _| {
             let set = control("/__control/agent", &json!({"session": "rachel", "set": {"queued_turn_count": 1}}));
             check(set.is_ok(), &format!("a message waits in Rachel's queue: {set:?}"));
             true
         })),
-        shows("queued", "Seems stuck · no progress for 12 min · Your message is waiting", out_queued, "stall-03-message-waiting"),
+        shows("queued", "Seems stuck, no progress for 12 min, Your message is waiting", out_queued, "stall-03-message-waiting"),
         // ---- the indicator's Stop is the existing Stop
         ("stop", Box::new(|_, _, _| {
             let id = format!("stall-stop:{}", view().id);
