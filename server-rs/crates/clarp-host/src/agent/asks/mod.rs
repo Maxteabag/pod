@@ -117,6 +117,8 @@ impl Worker {
             | Ask::Note { .. }
             | Ask::AdmitCasualMessage { .. }
             | Ask::CasualReply { .. }
+            | Ask::CasualProgress { .. }
+            | Ask::TakeBack { .. }
             | Ask::TransitCheckpointHeld { .. }
             | Ask::TakeoverHeld { .. }
             | Ask::SpoolChanged
@@ -255,6 +257,7 @@ impl Worker {
                     | Ask::Hold { .. }
                     | Ask::SetMove { to: Some(_), .. }
                     | Ask::Withdraw { .. }
+                    | Ask::TakeBack { .. }
                     | Ask::Reword { .. }
                     | Ask::SendNow { .. }
                     | Ask::TakeOver { .. }

@@ -1147,7 +1147,10 @@ that work before the new request is given.
 What it hands over is the user's own message, word for word. It keeps that message's place in the
 queue, through a stop as well, and is handed over in the order the user wrote. All that waits is
 read by the agent in one turn, so no turn is about older words than the turn before it. A waiting
-request the user takes back is withdrawn from the queue. When the agent next takes up the user's
+request the user takes back is withdrawn from the queue. Another agent's turn, which the user does
+not see, is never stopped for them: it makes way, and the user is told only that their message is
+next. A message the agent cannot take because its log fails is tried again for a minute; if it is
+still not taken, nothing is stopped for it and the user is asked to send it again. When the agent next takes up the user's
 words, its prompt opens with what was said in the chat since its last finished turn, by the user
 and in its name, with how long ago and what was stopped; this follows the agent out of `casual`.
 

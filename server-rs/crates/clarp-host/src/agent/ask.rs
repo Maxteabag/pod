@@ -237,6 +237,20 @@ pub(super) enum Ask {
         trace_id: Option<String>,
         answer: Answer<bool>,
     },
+    /// Says how the running work goes, if what it was composed from still holds.
+    CasualProgress {
+        id: String,
+        text: String,
+        trace_id: Option<String>,
+        seen: clarp_actor::AsSeen,
+        answer: Answer<clarp_actor::Progress>,
+    },
+    /// Takes the user's requests with these message ids out of the queue, in one step.
+    TakeBack {
+        message_ids: Vec<String>,
+        by: String,
+        answer: Answer<clarp_actor::TookBack>,
+    },
     KeeperEvents {
         plan: String,
         after: i64,
@@ -527,6 +541,8 @@ impl Ask {
             Self::Note { .. } => "Note",
             Self::AdmitCasualMessage { .. } => "AdmitCasualMessage",
             Self::CasualReply { .. } => "CasualReply",
+            Self::CasualProgress { .. } => "CasualProgress",
+            Self::TakeBack { .. } => "TakeBack",
             Self::KeeperEvents { .. } => "KeeperEvents",
             Self::GoalEvents { .. } => "GoalEvents",
             Self::GoalList { .. } => "GoalList",

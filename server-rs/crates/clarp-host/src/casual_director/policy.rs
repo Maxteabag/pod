@@ -19,6 +19,9 @@ pub(super) const CHECKING_ACK: &str =
 pub(super) const QUEUED_ACK: &str = "Got it. I'll take this when what I'm doing now is finished.";
 /// Said for work that goes ahead of a turn the user knows nothing about.
 pub(super) const NEXT_ACK: &str = "Got it. I'll take this up next.";
+/// Said when a request the user took back could not simply be dropped.
+pub(super) const NOT_TAKEN_BACK_ACK: &str =
+    "I couldn't just drop that one, so I'll sort it out when I take up what you just sent.";
 
 /// What the worker is doing as the decision is carried out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,7 +88,19 @@ pub(super) fn settle_user(decision: DirectorDecision, running: Running) -> Settl
         }
     };
     if mode == PivotMode::HardCancelAndRestart {
-        return as_decided(DirectorAction::SteerOrPivot { mode, user_ack });
+        if running.for_the_chat {
+            return as_decided(DirectorAction::SteerOrPivot { mode, user_ack });
+        }
+        // Another agent's turn is not the user's to stop: it makes way for their work by
+        // itself. Whatever the model wrote, it wrote about a stop there will not be.
+        return Settled {
+            action: DirectorAction::SteerOrPivot {
+                mode: PivotMode::WaitThenSwitch,
+                user_ack: Some(NEXT_ACK.to_owned()),
+            },
+            degraded_from: Some(mode.name()),
+            because: Some("nothing_of_the_users_to_stop"),
+        };
     }
     if running.for_the_chat && (corrects_running_work || comes_first) {
         return Settled {
@@ -118,6 +133,33 @@ pub(super) fn settle_user(decision: DirectorDecision, running: Running) -> Settl
         },
         degraded_from: (mode == PivotMode::Steer).then_some("steer"),
         because: None,
+    }
+}
+
+/// Settles a message that takes back a request which did not leave the queue, and is not what
+/// runs now either: it was done already, or the queue could not be changed. The model's words
+/// say it is dropped, so none of them are used, and the worker gets the message.
+pub(super) fn settle_not_taken_back(decision: DirectorDecision, running: Running) -> Settled {
+    let (chosen, stops) = match &decision.action {
+        DirectorAction::SteerOrPivot { mode, .. } => {
+            (mode.name(), *mode == PivotMode::HardCancelAndRestart)
+        }
+        other => (other.name(), false),
+    };
+    let stops = stops
+        || decision.corrects_running_work
+        || decision.ack_promises == Some(AckPromise::BeforeCurrentWorkChangesAnything);
+    Settled {
+        action: if stops && running.for_the_chat {
+            stop_with(None)
+        } else {
+            DirectorAction::SteerOrPivot {
+                mode: PivotMode::WaitThenSwitch,
+                user_ack: Some(NOT_TAKEN_BACK_ACK.to_owned()),
+            }
+        },
+        degraded_from: Some(chosen),
+        because: Some("not_taken_back"),
     }
 }
 
@@ -274,6 +316,62 @@ mod tests {
             assert_eq!(work(&settled).0, PivotMode::WaitThenSwitch);
             assert_eq!(work(&settled).1, said);
         }
+    }
+
+    #[test]
+    fn a_turn_that_is_not_the_users_is_never_stopped_nor_said_to_be() {
+        let hidden = Running {
+            for_the_chat: false,
+            steerable: false,
+        };
+        let stop = pivot(PivotMode::HardCancelAndRestart, "Stopped that. On it now.");
+        for ack_promises in [
+            None,
+            Some(AckPromise::NothingAboutOrder),
+            Some(AckPromise::BeforeCurrentWorkChangesAnything),
+        ] {
+            for corrects_running_work in [false, true] {
+                let settled = settle_user(
+                    DirectorDecision {
+                        ack_promises,
+                        corrects_running_work,
+                        ..decided(stop.clone())
+                    },
+                    hidden,
+                );
+                assert_eq!(work(&settled), (PivotMode::WaitThenSwitch, NEXT_ACK));
+                assert_eq!(settled.degraded_from, Some("hard_cancel_and_restart"));
+            }
+        }
+        let own = settle_user(decided(stop), OWN_WORK);
+        assert_eq!(work(&own).0, PivotMode::HardCancelAndRestart);
+    }
+
+    #[test]
+    fn a_request_that_was_not_taken_back_is_neither_said_to_be_nor_a_reason_to_stop() {
+        for action in [
+            reply("Dropped it."),
+            pivot(
+                PivotMode::WaitThenSwitch,
+                "Dropped it, the rest comes next.",
+            ),
+        ] {
+            let settled = settle_not_taken_back(decided(action), OWN_WORK);
+            assert_eq!(
+                work(&settled),
+                (PivotMode::WaitThenSwitch, NOT_TAKEN_BACK_ACK)
+            );
+        }
+        // Where the running work itself is wrong it is stopped for that, in the Host's words.
+        let also_wrong = DirectorDecision {
+            corrects_running_work: true,
+            ..decided(reply("Dropped it."))
+        };
+        let settled = settle_not_taken_back(also_wrong, OWN_WORK);
+        assert_eq!(
+            work(&settled),
+            (PivotMode::HardCancelAndRestart, STOPPED_ACK)
+        );
     }
 
     #[test]

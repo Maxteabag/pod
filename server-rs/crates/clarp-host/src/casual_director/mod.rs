@@ -15,6 +15,7 @@ mod codex_warm;
 pub mod config;
 mod execute;
 mod flights;
+mod patience;
 mod policy;
 mod progress;
 mod progress_dedup;
@@ -36,9 +37,9 @@ use crate::edge::{ApiError, App};
 use crate::fleet::Member;
 
 use self::actions::{ACTION_SCHEMA, UrgentKind, parse_director_decision};
-use self::execute::{About, Work, execute_action, hand_over_in_order, withdraw};
+use self::execute::{About, TakenBack, Work, execute_action, hand_over_in_order, say, withdraw};
 use self::flights::{Flight, Flights};
-use self::policy::{Running, settle_user};
+use self::policy::{Running, settle_not_taken_back, settle_user};
 use self::progress::WatchState;
 use self::snapshot::collect_snapshot;
 pub use self::snapshot::{
@@ -217,6 +218,7 @@ async fn process_user_message(app: App, member: Arc<Member>, flight: Flight) {
         return;
     };
     let live_turn = live.turn.0;
+    let live_message_id = live.message_id.clone();
     let live_trace_id = live.trace_id.clone();
     let snapshot = collect_snapshot(&member, live, true).await;
     let running = Running {
@@ -255,18 +257,32 @@ async fn process_user_message(app: App, member: Arc<Member>, flight: Flight) {
             let mut about = About {
                 flight: &flight,
                 live_turn,
+                live_message_id,
                 live_trace_id,
                 running,
             };
-            if !decision.takes_back.is_empty() && !withdraw(&member, &decision.takes_back).await {
-                decision.corrects_running_work = true;
-                if let Some(live) = member.agent.view().status.live.as_ref() {
-                    about.live_turn = live.turn.0;
-                    about.live_trace_id = live.trace_id.clone();
-                    about.running.for_the_chat = snapshot::for_the_chat(&member, live);
+            let taken_back = if decision.takes_back.is_empty() {
+                TakenBack::Done
+            } else {
+                withdraw(&app, &member, &decision.takes_back).await
+            };
+            let settled = match taken_back {
+                TakenBack::Done => settle_user(decision, about.running),
+                TakenBack::InWork(turn) => {
+                    decision.corrects_running_work = true;
+                    about.live_turn = turn;
+                    // Of that turn, or of none if it has ended since: never of the one before.
+                    let view = member.agent.view();
+                    let live = view.status.live.as_ref().filter(|l| l.turn.0 == turn);
+                    about.live_message_id = live.map_or_else(String::new, |l| l.message_id.clone());
+                    about.live_trace_id = live.and_then(|l| l.trace_id.clone());
+                    if let Some(live) = live {
+                        about.running.for_the_chat = snapshot::for_the_chat(&member, live);
+                    }
+                    settle_user(decision, about.running)
                 }
-            }
-            let settled = settle_user(decision, about.running);
+                TakenBack::NotDone => settle_not_taken_back(decision, about.running),
+            };
             execute_action(&app, &member, about, settled, elapsed_ms).await;
         }
         Err(why) => {
@@ -288,15 +304,8 @@ async fn process_user_message(app: App, member: Arc<Member>, flight: Flight) {
                     elapsed_ms,
                 },
             );
-            app.casual_director.note_visible(&member.record.agent_id);
-            let _ = member
-                .agent
-                .casual_reply(
-                    clarp_kernel::front_desk::reply_id(&message.id),
-                    NO_DECISION_ACK.to_owned(),
-                    message.trace_id.clone(),
-                )
-                .await;
+            let ack = NO_DECISION_ACK.to_owned();
+            say(&app, &member, message, ack, message.trace_id.clone()).await;
             // Nobody read it, so it is not known to be able to wait: a worker that takes words
             // while it runs is given it now.
             hand_over_in_order(&app, &member, &flight, Work::WhenItCan).await;

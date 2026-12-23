@@ -274,6 +274,40 @@ impl AgentHandle {
         })
         .await
     }
+
+    /// Says how the running work goes, unless the work or the chat moved on since `seen`: read
+    /// and written in one step at the agent.
+    pub async fn casual_progress(
+        &self,
+        id: String,
+        text: String,
+        trace_id: Option<String>,
+        seen: clarp_actor::AsSeen,
+    ) -> Result<clarp_actor::Progress, Unavailable> {
+        self.ask(|answer| Ask::CasualProgress {
+            id,
+            text,
+            trace_id,
+            seen,
+            answer,
+        })
+        .await
+    }
+
+    /// Takes the user's requests with these message ids out of the queue, in one step, and says
+    /// of the others whether they are being worked on.
+    pub async fn take_back(
+        &self,
+        message_ids: Vec<String>,
+        by: String,
+    ) -> Result<clarp_actor::TookBack, Unavailable> {
+        self.ask(|answer| Ask::TakeBack {
+            message_ids,
+            by,
+            answer,
+        })
+        .await
+    }
 }
 
 /// What an agent that has never run a turn is doing: nothing, and nothing waits.

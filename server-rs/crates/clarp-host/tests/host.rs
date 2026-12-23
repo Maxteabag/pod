@@ -61,6 +61,8 @@ mod bounded_close;
 mod call_opening;
 #[path = "host/cartesia_language.rs"]
 mod cartesia_language;
+#[path = "host/casual_failures.rs"]
+mod casual_failures;
 #[path = "host/casual_front_desk.rs"]
 mod casual_front_desk;
 #[path = "host/casual_one_thread.rs"]

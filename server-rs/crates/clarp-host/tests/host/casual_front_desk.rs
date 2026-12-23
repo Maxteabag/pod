@@ -88,6 +88,17 @@ pub(super) struct Desk {
 
 impl Desk {
     pub(super) fn new(name: &str, plan: Value, decisions: Value, progress_ms: &str) -> Self {
+        Self::patient(name, plan, decisions, progress_ms, "60000")
+    }
+
+    /// `patience_ms`: how long the front desk asks an agent again that cannot answer.
+    pub(super) fn patient(
+        name: &str,
+        plan: Value,
+        decisions: Value,
+        progress_ms: &str,
+        patience_ms: &str,
+    ) -> Self {
         let place = Place::new(name);
         let codex = place.root.join("codex");
         program(&codex, CODEX);
@@ -99,6 +110,7 @@ impl Desk {
             &[
                 ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
                 ("CLARP_CASUAL_PROGRESS_INTERVAL_MS", progress_ms),
+                ("CLARP_CASUAL_AGENT_PATIENCE_MS", patience_ms),
             ],
         );
         for (name, session) in [("Shop", SESSION), ("Boss", "boss")] {
@@ -144,6 +156,23 @@ impl Desk {
         std::fs::write(self.place.root.join(name), []).unwrap();
     }
 
+    /// What the agent's log is opened with beside the Host, to have it fail.
+    pub(super) fn log(&self) -> rusqlite::Connection {
+        let agents = std::fs::read_dir(self.place.root.join("data/agents")).unwrap();
+        let shop = agents
+            .map(|dir| dir.unwrap().path().join("log.db"))
+            .filter(|path| path.exists())
+            .find_map(|path| {
+                let log = rusqlite::Connection::open(path).unwrap();
+                log.busy_timeout(std::time::Duration::from_secs(10))
+                    .unwrap();
+                let asked = "SELECT count(*) FROM item WHERE key = 'u-ask'";
+                let mine: i64 = log.query_row(asked, [], |row| row.get(0)).unwrap();
+                (mine > 0).then_some(log)
+            });
+        shop.expect("the log of the agent that was sent `ask`")
+    }
+
     pub(super) fn settled(&self) {
         wait_for("the agent to be done", || {
             self.host.state(SESSION) == "done"
@@ -167,7 +196,10 @@ impl Desk {
     }
 
     pub(super) fn reply(&self, to: &str) -> String {
-        let id = format!("director-u-{to}");
+        self.reply_under(&format!("director-u-{to}"))
+    }
+
+    pub(super) fn reply_under(&self, id: &str) -> String {
         wait_for("the front desk's reply", || {
             self.chat().iter().any(|(row, _)| *row == id)
         });

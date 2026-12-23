@@ -190,6 +190,8 @@ pub(super) fn refuse_for(
             Ok(Ask::Note { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::AdmitCasualMessage { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::CasualReply { answer, .. }) => drop(answer.send(Err(refusal()))),
+            Ok(Ask::CasualProgress { answer, .. }) => drop(answer.send(Err(refusal()))),
+            Ok(Ask::TakeBack { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::Tail { answer, .. } | Ask::After { answer, .. }) => {
                 drop(answer.send(Err(refusal())));
             }
