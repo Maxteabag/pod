@@ -2,8 +2,9 @@
 //!
 //! Pure timer + activity Physics (zero English heuristics): when a busy turn runs longer than the
 //! quiet interval since the last user-visible message, enqueues a read-only `progress_check` for
-//! the `ConversationDirector`. A `hold_silent` decision does not reset the user-visible clock, so
-//! long-running turns reliably surface an interim milestone well before 90 seconds. Before
+//! the `ConversationDirector`. A check is an occasion to tell news, not a reason to: how long a turn
+//! has run is none, and only what the model declares to be news is told
+//! ([`super::policy::settle_progress`]). Before
 //! emitting any composed progress update, live worker and running-tool liveness are re-checked so
 //! stale "still running" messages are dropped whenever the turn or a running child exits in flight.
 
@@ -14,12 +15,13 @@ use std::time::{Duration, Instant};
 use crate::edge::App;
 use crate::fleet::Member;
 
-use super::actions::{DirectorAction, parse_director_action};
+use super::actions::parse_director_decision;
+use super::policy::settle_progress;
 use super::progress_dedup::{
     EmittedProgress, duplicate_progress_reason, next_check_cooldown, normalize_progress_text,
     worker_progress_fingerprint,
 };
-use super::snapshot::format_live_tool;
+use super::snapshot::for_the_chat;
 use super::{
     DIRECTOR_TIMEOUT, Desk, DirectorEvent, SYSTEM_PROMPT, Trace, build_reading_for_target,
     collect_snapshot, emit_trace_raw, is_casual, run_director_read, urgent_kind_name,
@@ -214,6 +216,10 @@ impl Desk {
                 if live.turn.0 != turn_id {
                     break;
                 }
+                // Another agent's hidden turn is no news to the user, who never asked for it.
+                if !for_the_chat(&member, live) {
+                    continue;
+                }
                 let state = {
                     let watched = app
                         .casual_director
@@ -349,25 +355,9 @@ pub(super) async fn process_progress_check(
     let Some(live) = view.status.live.as_ref().filter(|l| l.turn.0 == turn_id) else {
         return;
     };
-    let live_message_id = live.message_id.clone();
     let before_running_tool_ids: Vec<String> = live.tools.iter().map(|t| t.id.clone()).collect();
-    let running_tools: Vec<String> = live.tools.iter().map(format_live_tool).collect();
-    let worker_steerable = member
-        .agent
-        .queue()
-        .await
-        .map(|(_, state)| state.steerable)
-        .unwrap_or(false);
-    let snapshot = collect_snapshot(
-        &member,
-        turn_id,
-        &live_message_id,
-        worker_steerable,
-        tool_count,
-        running_tools,
-        false,
-    )
-    .await;
+    let snapshot = collect_snapshot(&member, live, false).await;
+    let worker_steerable = snapshot.worker.worker_steerable;
     let fingerprint = worker_progress_fingerprint(&snapshot);
     let event = DirectorEvent::ProgressCheck {
         mode: "progress_check",
@@ -382,7 +372,7 @@ pub(super) async fn process_progress_check(
     let reading = build_reading_for_target(&snapshot, &event, &target);
     let decided = run_director_read(&app, &member, &target, &reading, DIRECTOR_TIMEOUT)
         .await
-        .and_then(|raw| parse_director_action(&raw));
+        .and_then(|raw| parse_director_decision(&raw));
     let elapsed_ms = started.elapsed().as_millis() as u64;
     let synthetic_client_id = format!("progress-{turn_id}-{seq}");
     let reply_id = format!("director-progress-{turn_id}-{seq}");
@@ -393,12 +383,7 @@ pub(super) async fn process_progress_check(
     let newer_visible =
         app.casual_director
             .has_visible_since(&member.record.agent_id, turn_id, started);
-    if let Some(reason) = stale_progress_reason(
-        &after_view.status,
-        turn_id,
-        &before_running_tool_ids,
-        newer_visible,
-    ) {
+    let tell = |decision: &str, mode: Option<&str>, detail: Option<&str>| {
         emit_trace_raw(
             &app,
             &member,
@@ -407,165 +392,57 @@ pub(super) async fn process_progress_check(
             Trace {
                 turn_id: Some(turn_id),
                 worker_steerable,
-                decision: "progress_dropped_stale",
-                mode: None,
+                decision,
+                mode,
                 degraded_from: None,
-                detail: Some(reason),
+                detail,
                 elapsed_ms,
             },
         );
+    };
+    if let Some(reason) = stale_progress_reason(
+        &after_view.status,
+        turn_id,
+        &before_running_tool_ids,
+        newer_visible,
+    ) {
+        tell("progress_dropped_stale", None, Some(reason));
         return;
     }
-
+    let (text, kind) = match decided.map(settle_progress) {
+        Ok(Ok(news)) => news,
+        Ok(Err((held, why))) => {
+            tell(held, None, Some(&why));
+            return;
+        }
+        Err(why) => {
+            tell("progress_error", None, Some(&why));
+            return;
+        }
+    };
+    let mode = Some(urgent_kind_name(kind));
     let previous = app
         .casual_director
         .last_emitted_progress(&member.record.agent_id, turn_id);
-    let now = Instant::now();
-
-    match decided {
-        Ok(DirectorAction::SurfaceUrgent { text, kind }) => {
-            if let Some(reason) =
-                duplicate_progress_reason(previous.as_ref(), &text, fingerprint, interval, now)
-            {
-                emit_trace_raw(
-                    &app,
-                    &member,
-                    &synthetic_client_id,
-                    trace_id.as_deref().unwrap_or(""),
-                    Trace {
-                        turn_id: Some(turn_id),
-                        worker_steerable,
-                        decision: "progress_suppressed_duplicate",
-                        mode: Some(urgent_kind_name(kind)),
-                        degraded_from: None,
-                        detail: Some(reason),
-                        elapsed_ms,
-                    },
-                );
-                return;
-            }
-            app.casual_director.note_progress_emitted(
-                &member.record.agent_id,
-                turn_id,
-                tool_count,
-                fingerprint,
-                normalize_progress_text(&text),
-            );
-            emit_trace_raw(
-                &app,
-                &member,
-                &synthetic_client_id,
-                trace_id.as_deref().unwrap_or(""),
-                Trace {
-                    turn_id: Some(turn_id),
-                    worker_steerable,
-                    decision: "progress_surface_urgent",
-                    mode: Some(urgent_kind_name(kind)),
-                    degraded_from: None,
-                    detail: None,
-                    elapsed_ms,
-                },
-            );
-            let _ = member.agent.casual_reply(reply_id, text, trace_id).await;
-        }
-        Ok(DirectorAction::ReplyNow { text }) => {
-            if let Some(reason) =
-                duplicate_progress_reason(previous.as_ref(), &text, fingerprint, interval, now)
-            {
-                emit_trace_raw(
-                    &app,
-                    &member,
-                    &synthetic_client_id,
-                    trace_id.as_deref().unwrap_or(""),
-                    Trace {
-                        turn_id: Some(turn_id),
-                        worker_steerable,
-                        decision: "progress_suppressed_duplicate",
-                        mode: None,
-                        degraded_from: None,
-                        detail: Some(reason),
-                        elapsed_ms,
-                    },
-                );
-                return;
-            }
-            app.casual_director.note_progress_emitted(
-                &member.record.agent_id,
-                turn_id,
-                tool_count,
-                fingerprint,
-                normalize_progress_text(&text),
-            );
-            emit_trace_raw(
-                &app,
-                &member,
-                &synthetic_client_id,
-                trace_id.as_deref().unwrap_or(""),
-                Trace {
-                    turn_id: Some(turn_id),
-                    worker_steerable,
-                    decision: "progress_reply_now",
-                    mode: None,
-                    degraded_from: None,
-                    detail: None,
-                    elapsed_ms,
-                },
-            );
-            let _ = member.agent.casual_reply(reply_id, text, trace_id).await;
-        }
-        Ok(DirectorAction::HoldSilent { reason }) => {
-            emit_trace_raw(
-                &app,
-                &member,
-                &synthetic_client_id,
-                trace_id.as_deref().unwrap_or(""),
-                Trace {
-                    turn_id: Some(turn_id),
-                    worker_steerable,
-                    decision: "progress_hold_silent",
-                    mode: None,
-                    degraded_from: None,
-                    detail: Some(&reason),
-                    elapsed_ms,
-                },
-            );
-        }
-        Ok(DirectorAction::SteerOrPivot { .. }) => {
-            // Progress checks are strictly read-only and never steer or cancel the worker.
-            emit_trace_raw(
-                &app,
-                &member,
-                &synthetic_client_id,
-                trace_id.as_deref().unwrap_or(""),
-                Trace {
-                    turn_id: Some(turn_id),
-                    worker_steerable,
-                    decision: "progress_ignored_steer",
-                    mode: None,
-                    degraded_from: None,
-                    detail: None,
-                    elapsed_ms,
-                },
-            );
-        }
-        Err(why) => {
-            emit_trace_raw(
-                &app,
-                &member,
-                &synthetic_client_id,
-                trace_id.as_deref().unwrap_or(""),
-                Trace {
-                    turn_id: Some(turn_id),
-                    worker_steerable,
-                    decision: "progress_error",
-                    mode: None,
-                    degraded_from: None,
-                    detail: Some(&why),
-                    elapsed_ms,
-                },
-            );
-        }
+    if let Some(reason) = duplicate_progress_reason(
+        previous.as_ref(),
+        &text,
+        fingerprint,
+        interval,
+        Instant::now(),
+    ) {
+        tell("progress_suppressed_duplicate", mode, Some(reason));
+        return;
     }
+    app.casual_director.note_progress_emitted(
+        &member.record.agent_id,
+        turn_id,
+        tool_count,
+        fingerprint,
+        normalize_progress_text(&text),
+    );
+    tell("progress_surface_urgent", mode, None);
+    let _ = member.agent.casual_reply(reply_id, text, trace_id).await;
 }
 
 #[cfg(test)]

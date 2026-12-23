@@ -24,7 +24,7 @@ fn restricted_origin(row: &Versioned) -> Option<&str> {
     }
     match &row.entry {
         Entry::Message(m) if m.sender.is_some() => Some("agent"),
-        Entry::Message(m) if !m.origin.is_user_send() => Some("automation"),
+        Entry::Message(m) if !m.origin.is_users_words() => Some("automation"),
         Entry::Reply(r) if !r.origin.is_user_send() => Some("automation"),
         Entry::Imported(m) => {
             let fields = &m.row;

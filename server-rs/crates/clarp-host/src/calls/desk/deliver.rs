@@ -457,7 +457,10 @@ pub(in crate::calls) fn said_in_the_call(
             match &row.entry {
                 Entry::Message(message) if message.origin.is_user_send() => {
                     answering = true;
-                    said.push((row.ts_ms, true, message.text.as_str()));
+                    // A front desk's brief is answered to the user, but they did not say it.
+                    if !message.origin.is_front_desk() {
+                        said.push((row.ts_ms, true, message.text.as_str()));
+                    }
                 }
                 // A reply the agents' turn wrote for another agent while the conversation fork
                 // answered the user is the agents', whatever the fork read: never said in the call.

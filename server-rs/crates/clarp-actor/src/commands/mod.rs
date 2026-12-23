@@ -256,7 +256,7 @@ impl Actor {
         // A send of a user, an agent or the Oracle asks for the agent again: a turn that waits
         // because its launch was refused is tried at once, on a count begun anew (R121,
         // `clear_recovery_backoff`). It is still the agent's turn: the send waits behind it.
-        let asks_again = matches!(message.origin.name(), "user" | "agent" | "oracle");
+        let asks_again = message.origin.is_user_send() || message.origin.name() == "agent";
         let waits_on_refusal = matches!(self.recorder.agent().live(),
             Some(Turn::Parked(parked)) if self.r121_wait(parked));
         if asks_again && waits_on_refusal {

@@ -1,0 +1,561 @@
+//! What the front desk of a casual chat is given, and what the Host does with what it decides:
+//! the failures of 23 December 2026, each with a front desk that decides just what it did then.
+
+use super::*;
+
+/// Both the front desk and its worker. The front desk (`--output-schema`) answers with what
+/// `decisions.json` has for the message, or for `progress`, and keeps what it was given. The
+/// worker plays the steps of `plan.json` for this start of it, and keeps what it was asked.
+const CODEX: &str = r#"#!/usr/bin/env python3
+import json, pathlib, signal, sys, time
+
+root = pathlib.Path(__file__).resolve().parent
+if sys.argv[1:2] != ["exec"]:
+    sys.exit(0)
+prompt = sys.stdin.read()
+
+def say(value):
+    print(json.dumps(value), flush=True)
+
+def note(name, value):
+    with (root / name).open("a") as log:
+        log.write(json.dumps(value) + "\n")
+
+def answer(text, ident="item_0"):
+    say({"type": "item.completed", "item": {"id": ident, "type": "agent_message", "text": text}})
+
+usage = {"input_tokens": 1, "cached_input_tokens": 0, "output_tokens": 1, "reasoning_output_tokens": 0}
+if "--output-schema" in sys.argv:
+    given = json.loads(prompt)
+    note("given.jsonl", given)
+    incoming = given["incoming"]
+    name = incoming.get("client_msg_id", "progress").removeprefix("u-")
+    decided = json.loads((root / "decisions.json").read_text()).get(name)
+    if decided is None:
+        sys.exit(1)
+    say({"type": "thread.started", "thread_id": "00000000-0000-7000-8000-00000000c0de"})
+    say({"type": "turn.started"})
+    answer(json.dumps(decided))
+    say({"type": "turn.completed", "usage": usage})
+    sys.exit(0)
+
+count = root / "starts"
+start = int(count.read_text()) if count.exists() else 0
+count.write_text(str(start + 1))
+plan = json.loads((root / "plan.json").read_text())
+
+def stopped(*_):
+    note("worker.jsonl", {"start": start, "event": "stopped"})
+    sys.exit(0)
+
+signal.signal(signal.SIGTERM, stopped)
+note("worker.jsonl", {"start": start, "event": "began", "prompt": prompt})
+say({"type": "thread.started", "thread_id": "00000000-0000-7000-8000-000000000523"})
+say({"type": "turn.started"})
+for n, (kind, what) in enumerate(plan[start] if start < len(plan) else [["say", "Done."]]):
+    ident = f"item_{start}_{n}"
+    if kind == "say":
+        answer(what, ident)
+    elif kind == "tools":
+        for one in range(what):
+            call = {"id": f"{ident}_{one}", "type": "command_execution", "command": f"cat part-{one}"}
+            say({"type": "item.started", "item": {**call, "status": "in_progress"}})
+            say({"type": "item.completed", "item": {**call, "aggregated_output": "ok", "exit_code": 0, "status": "completed"}})
+    elif kind == "until":
+        for _ in range(1500):
+            if (root / what).exists():
+                break
+            time.sleep(0.02)
+    elif kind == "edit":
+        note("worker.jsonl", {"start": start, "event": "edited"})
+say({"type": "turn.completed", "usage": usage})
+note("worker.jsonl", {"start": start, "event": "ended"})
+"#;
+
+const SESSION: &str = "shop";
+
+struct Desk {
+    place: Place,
+    host: Host,
+}
+
+impl Desk {
+    fn new(name: &str, plan: Value, decisions: Value, progress_ms: &str) -> Self {
+        let place = Place::new(name);
+        let codex = place.root.join("codex");
+        program(&codex, CODEX);
+        std::fs::write(place.root.join("plan.json"), plan.to_string()).unwrap();
+        std::fs::write(place.root.join("decisions.json"), decisions.to_string()).unwrap();
+        let host = place.start_in(
+            "",
+            &[],
+            &[
+                ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
+                ("CLARP_CASUAL_PROGRESS_INTERVAL_MS", progress_ms),
+            ],
+        );
+        for (name, session) in [("Shop", SESSION), ("Boss", "boss")] {
+            host.post(
+                "/agents",
+                json!({"name": name, "session": session, "backend": "codex"}),
+            );
+        }
+        host.post(
+            "/agent-chat-view",
+            json!({"session": SESSION, "chat_view": "casual"}),
+        );
+        Self { place, host }
+    }
+
+    fn lines(&self, name: &str) -> Vec<Value> {
+        std::fs::read_to_string(self.place.root.join(name))
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| serde_json::from_str(line).ok())
+            .collect()
+    }
+
+    /// What the worker was asked, in the order it read it.
+    fn prompts(&self) -> Vec<String> {
+        self.lines("worker.jsonl")
+            .iter()
+            .filter_map(|line| line["prompt"].as_str().map(str::to_owned))
+            .collect()
+    }
+
+    fn began(&self, starts: usize) {
+        wait_for("the worker's start", || self.prompts().len() >= starts);
+    }
+
+    fn worker_did(&self, start: u64, event: &str) -> bool {
+        self.lines("worker.jsonl")
+            .iter()
+            .any(|line| line["start"] == start && line["event"] == event)
+    }
+
+    fn touch(&self, name: &str) {
+        std::fs::write(self.place.root.join(name), []).unwrap();
+    }
+
+    fn settled(&self) {
+        wait_for("the agent to be done", || {
+            self.host.state(SESSION) == "done"
+        });
+    }
+
+    /// The chat as the user's app draws it.
+    fn chat(&self) -> Vec<(String, String)> {
+        self.host
+            .get(&format!("/log?session={SESSION}&view=casual&limit=200"))["turns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| {
+                (
+                    row["id"].as_str().unwrap_or_default().to_owned(),
+                    row["text"].as_str().unwrap_or_default().to_owned(),
+                )
+            })
+            .collect()
+    }
+
+    fn reply(&self, to: &str) -> String {
+        let id = format!("director-u-{to}");
+        wait_for("the front desk's reply", || {
+            self.chat().iter().any(|(row, _)| *row == id)
+        });
+        let chat = self.chat();
+        chat.into_iter().find(|(row, _)| *row == id).unwrap().1
+    }
+
+    /// What the front desk was given with this message.
+    fn given(&self, to: &str) -> Value {
+        let id = format!("u-{to}");
+        self.lines("given.jsonl")
+            .into_iter()
+            .find(|given| given["incoming"]["client_msg_id"] == id.as_str())
+            .unwrap()["snapshot"]
+            .clone()
+    }
+
+    fn boss_says(&self, text: &str) {
+        self.host.post(
+            "/send",
+            json!({"session": SESSION, "text": text, "client_msg_id": "from-boss",
+                   "origin": "agent", "sender": "boss"}),
+        );
+    }
+}
+
+fn hands_on(mode: &str, brief: &str, more: Value) -> Value {
+    let mut decided = json!({
+        "action": "steer_or_pivot", "mode": mode, "updated_brief": brief,
+        "user_ack": "Sure, right after this.", "ack_promises": "after_current_work",
+    });
+    for (name, value) in more.as_object().unwrap() {
+        decided[name] = value.clone();
+    }
+    decided
+}
+
+#[test]
+fn a_correction_stops_the_worker_before_it_edits_and_keeps_what_was_asked_before() {
+    let desk = Desk::new(
+        "casual-correction",
+        json!([
+            [
+                ["tools", 3],
+                ["until", "edit-now"],
+                ["edit", ""],
+                ["say", "Pushed."]
+            ],
+            [["say", "Looked at the screenshot."]],
+            [["say", "Wrote the changelog."]],
+        ]),
+        json!({
+            "later": hands_on("wait_then_switch", "Then write the CHANGELOG.", json!({})),
+            "oops": hands_on("wait_then_switch", "Look at the screenshot first.", json!({
+                "corrects_running_work": true,
+                "user_ack": "I'll check it before making any edits.",
+            })),
+        }),
+        "600000",
+    );
+    desk.host
+        .send(SESSION, "Remove the icon on the right", "ask");
+    desk.began(1);
+    desk.host.send(SESSION, "and then the changelog", "later");
+    desk.reply("later");
+    desk.host.send(SESSION, "Oops /srv/shot.jpg", "oops");
+    desk.began(3);
+    desk.touch("edit-now");
+    desk.settled();
+
+    assert!(desk.worker_did(0, "stopped"));
+    assert!(!desk.worker_did(0, "edited"));
+    let prompts = desk.prompts();
+    assert!(prompts[1].contains("Oops /srv/shot.jpg"), "{}", prompts[1]);
+    assert!(
+        prompts[2].contains("Then write the CHANGELOG."),
+        "what was asked before the correction still runs: {prompts:?}"
+    );
+    let ack = desk.reply("oops");
+    assert!(ack.starts_with("Stopped."), "{ack}");
+    assert!(
+        !desk
+            .chat()
+            .iter()
+            .any(|(id, _)| id.starts_with("director-work-")),
+        "the front desk's briefs are no messages of the user's"
+    );
+}
+
+#[test]
+fn an_answer_nobody_verified_is_the_workers_to_give() {
+    let desk = Desk::new(
+        "casual-unverified",
+        json!([
+            [["until", "finish"], ["say", "Tidy."]],
+            [["say", "It is a plain algorithm."]],
+        ]),
+        json!({
+            "how": {"action": "reply_now", "text": "Which feature do you mean?",
+                    "basis": "unverified"},
+            "thanks": {"action": "reply_now", "text": "Any time!", "basis": "chitchat"},
+        }),
+        "600000",
+    );
+    desk.host.send(SESSION, "Tidy the header", "ask");
+    desk.began(1);
+    let question = "How does it silently pull? A LLM?";
+    desk.host.send(SESSION, question, "how");
+    let ack = desk.reply("how");
+    assert!(!ack.contains("Which feature"), "{ack}");
+    desk.host.send(SESSION, "thanks", "thanks");
+    assert_eq!(desk.reply("thanks"), "Any time!");
+    // A front desk that fails says so too, and the message waits for the worker.
+    desk.host.send(SESSION, "WHAT IS GOING ON", "broken");
+    assert!(desk.reply("broken").starts_with("Got your message."));
+    assert!(!desk.worker_did(0, "stopped"));
+    desk.touch("finish");
+    wait_for("the question at the worker", || {
+        let read = desk.prompts().join("\n");
+        read.contains(question) && read.contains("WHAT IS GOING ON")
+    });
+    desk.settled();
+    assert!(
+        desk.chat()
+            .iter()
+            .any(|(_, text)| text == "It is a plain algorithm.")
+    );
+}
+
+#[test]
+fn the_front_desk_reads_the_chat_the_user_sees_and_unshown_words_apart_from_it() {
+    let desk = Desk::new(
+        "casual-snapshot",
+        json!([
+            [["tools", 2], ["say", "ANSWER: errors fell from 31% to 9%."]],
+            [["say", "Lock released."]],
+            [
+                ["say", "UNSHOWN: found the cause."],
+                ["tools", 40],
+                ["until", "finish"],
+                ["say", "Tidy."]
+            ],
+        ]),
+        json!({
+            "what": {"action": "reply_now", "text": "From 31% to 9%.", "basis": "verified"},
+            "later": hands_on("wait_then_switch", "QUEUED: the changelog.", json!({})),
+            "again": {"action": "reply_now", "text": "Yes.", "basis": "verified"},
+        }),
+        "600000",
+    );
+    desk.host.send(SESSION, "Did the lab run?", "lab");
+    desk.began(1);
+    desk.settled();
+    desk.boss_says("HIDDEN: release your lock.");
+    desk.began(2);
+    desk.settled();
+    desk.host.send(SESSION, "Tidy the header", "tidy");
+    desk.began(3);
+    wait_for("the worker's forty tools", || {
+        desk.host.get(&format!("/log?session={SESSION}&limit=200"))["turns"]
+            .to_string()
+            .contains("part-39")
+    });
+    desk.host.send(SESSION, "what was the error rate?", "what");
+    desk.reply("what");
+    desk.host.send(SESSION, "then the changelog", "later");
+    desk.reply("later");
+    desk.host.send(SESSION, "is it noted?", "again");
+    desk.reply("again");
+
+    let snapshot = desk.given("what");
+    let chat = snapshot["published_chat_turns"].as_array().unwrap();
+    let texts: Vec<&str> = chat.iter().map(|t| t["text"].as_str().unwrap()).collect();
+    assert_eq!(
+        texts,
+        [
+            "Did the lab run?",
+            "ANSWER: errors fell from 31% to 9%.",
+            "Tidy the header",
+            "what was the error rate?",
+        ]
+    );
+    let worker = &snapshot["worker"];
+    assert_eq!(worker["for_the_chat"], true);
+    assert_eq!(worker["active_brief"], "Tidy the header");
+    assert_eq!(
+        worker["in_flight_worker_commentary"],
+        json!(["UNSHOWN: found the cause."])
+    );
+    assert_eq!(worker["recent_tools"].as_array().unwrap().len(), 8);
+
+    let later = desk.given("again");
+    assert_eq!(
+        later["worker"]["queued_requests"],
+        json!(["QUEUED: the changelog."])
+    );
+    let shown = later["published_chat_turns"].to_string();
+    assert!(
+        shown.contains("From 31% to 9%."),
+        "its own replies are the chat"
+    );
+    assert!(
+        !shown.contains("QUEUED") && !shown.contains("HIDDEN"),
+        "{shown}"
+    );
+    desk.touch("finish");
+    desk.settled();
+}
+
+#[test]
+fn what_the_front_desk_queued_first_runs_first_after_a_stop_and_before_other_agents() {
+    let desk = Desk::new(
+        "casual-order",
+        json!([[["until", "finish"], ["say", "First."]]]),
+        json!({
+            "alpha": hands_on("wait_then_switch", "Review the ALPHA screenshot.", json!({})),
+            "bravo": hands_on("wait_then_switch", "Remove the BRAVO icon.", json!({})),
+        }),
+        "600000",
+    );
+    desk.host.send(SESSION, "Write the report", "first");
+    desk.began(1);
+    desk.boss_says("HIDDEN: rebase.");
+    desk.host
+        .send(SESSION, "then the ALPHA screenshot", "alpha");
+    desk.reply("alpha");
+    desk.host.post("/stop", json!({"session": SESSION}));
+    wait_for("the stopped turn to be gone", || {
+        desk.worker_did(0, "stopped")
+    });
+    desk.host.send(SESSION, "remove the BRAVO icon", "bravo");
+    let read = || desk.prompts().join("\n");
+    wait_for("all three to be read", || {
+        ["ALPHA", "BRAVO", "HIDDEN"]
+            .iter()
+            .all(|word| read().contains(word))
+    });
+    let read = read();
+    assert!(read.find("ALPHA") < read.find("BRAVO"), "{read}");
+    assert!(read.find("ALPHA") < read.find("HIDDEN"), "{read}");
+}
+
+#[test]
+fn a_question_does_not_wait_out_another_agents_hidden_turn_nor_hear_of_it() {
+    let desk = Desk::new(
+        "casual-hidden-turn",
+        json!([
+            [
+                ["say", "Releasing the lock."],
+                ["tools", 2],
+                ["until", "finish"],
+                ["say", "Released."]
+            ],
+            [["say", "It lost the last row."]],
+        ]),
+        json!({
+            "why": hands_on("wait_then_switch", "Find out why the importer lost a row.",
+                json!({"basis": "unverified", "user_ack": "I'll find out."})),
+            "progress": {"action": "surface_urgent", "kind": "milestone",
+                         "text": "The lock is released.", "basis": "finished_change"},
+        }),
+        "100",
+    );
+    desk.boss_says("HIDDEN: release your lock.");
+    desk.began(1);
+    desk.host
+        .send(SESSION, "why did the importer lose a row?", "why");
+    // Nothing lets the hidden turn finish: it makes way.
+    wait_for("the question at the worker", || {
+        desk.prompts()
+            .iter()
+            .any(|p| p.contains("importer lost a row"))
+    });
+    let snapshot = desk.given("why");
+    assert_eq!(snapshot["worker"]["for_the_chat"], false);
+    assert!(!snapshot.to_string().contains("HIDDEN"));
+    assert!(!snapshot.to_string().contains("Releasing the lock"));
+    desk.touch("finish");
+    wait_for("the answer in the chat", || {
+        desk.chat()
+            .iter()
+            .any(|(_, text)| text == "It lost the last row.")
+    });
+    assert!(
+        !desk
+            .chat()
+            .iter()
+            .any(|(id, _)| id.starts_with("director-progress-1-")),
+        "the hidden turn's progress is not the user's news"
+    );
+}
+
+#[test]
+fn looking_around_is_never_told_as_progress() {
+    let desk = Desk::new(
+        "casual-looking",
+        json!([[["tools", 4], ["until", "finish"], ["say", "Found it."]]]),
+        json!({"progress": {"action": "surface_urgent", "kind": "milestone",
+            "text": "log.db hit `no such table: messages`.", "basis": "still_looking"}}),
+        "100",
+    );
+    desk.host.send(SESSION, "Find out why", "why");
+    wait_for("two checks for progress", || {
+        desk.lines("given.jsonl").len() >= 2
+    });
+    desk.touch("finish");
+    desk.settled();
+    assert!(
+        !desk
+            .chat()
+            .iter()
+            .any(|(_, text)| text.contains("no such table"))
+    );
+}
+
+/// A Claude Code stand-in whose running turn reads one more message on its input.
+const CLAUDE: &str = r#"#!/usr/bin/env python3
+import json, pathlib, sys
+
+if "--version" in sys.argv:
+    print("2.1.321 (Claude Code)")
+    raise SystemExit(0)
+root = pathlib.Path(__file__).resolve().parent
+flag = "--resume" if "--resume" in sys.argv else "--session-id"
+session = sys.argv[sys.argv.index(flag) + 1]
+
+def say(kind, **fields):
+    print(json.dumps({"type": kind, "session_id": session, **fields}), flush=True)
+
+def prompt():
+    record = json.loads(sys.stdin.readline())
+    return record["uuid"], record["message"]["content"][0]["text"]
+
+uid, _ = prompt()
+say("system", subtype="init")
+say("user", isReplay=True, uuid=uid, message={"role": "user", "content": []})
+say("assistant", message={"id": "msg_work", "role": "assistant",
+    "content": [{"type": "text", "text": "Working."}]})
+(root / "working").touch()
+steered, words = prompt()
+(root / "steered").write_text(words)
+say("user", isReplay=True, uuid=steered, message={"role": "user", "content": []})
+say("assistant", message={"id": "msg_done", "role": "assistant",
+    "content": [{"type": "text", "text": "Both done."}]})
+say("result", subtype="success", is_error=False, result="Both done.",
+    user_message_uuids=[uid, steered])
+"#;
+
+#[test]
+fn a_steer_is_read_into_the_running_turn_and_its_brief_stays_out_of_the_chat() {
+    let place = Place::new("casual-steer");
+    let (claude, codex) = (place.root.join("claude"), place.root.join("codex"));
+    program(&claude, CLAUDE);
+    program(&codex, CODEX);
+    let steer = hands_on("steer", "Keep the README in step.", json!({}));
+    std::fs::write(
+        place.root.join("decisions.json"),
+        json!({ "too": steer }).to_string(),
+    )
+    .unwrap();
+    let home = place.root.join("home");
+    let host = place.start_in(
+        "",
+        &[],
+        &[
+            ("HOME", home.to_str().unwrap()),
+            ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
+            ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
+            ("CLARP_CASUAL_DIRECTOR_BACKEND", "codex"),
+        ],
+    );
+    host.post(
+        "/agents",
+        json!({"name": "Shop", "session": SESSION, "backend": "claude"}),
+    );
+    host.post(
+        "/agent-chat-view",
+        json!({"session": SESSION, "chat_view": "casual"}),
+    );
+    host.send(SESSION, "Tidy the header", "ask");
+    wait_for("the worker at work", || place.root.join("working").exists());
+    host.send(SESSION, "and the README", "too");
+    wait_for("the brief read into the turn", || {
+        place.root.join("steered").exists()
+    });
+    let steered = std::fs::read_to_string(place.root.join("steered")).unwrap();
+    assert!(steered.contains("Keep the README in step."), "{steered}");
+    wait_for("the turn to end", || host.state(SESSION) == "done");
+    let chat = host.get(&format!("/log?session={SESSION}&view=casual&limit=50"))["turns"].clone();
+    let texts: Vec<&str> = chat
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["text"].as_str().unwrap_or_default())
+        .collect();
+    assert!(texts.contains(&"Both done."), "{texts:?}");
+    assert!(!texts.contains(&"Keep the README in step."), "{texts:?}");
+}

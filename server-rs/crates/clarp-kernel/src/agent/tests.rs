@@ -640,6 +640,38 @@ fn an_oracle_send_passes_the_stop_and_releases_users_first_in_queue_order() {
     assert_eq!(a.started, [1, 5, 3, 4, 2].map(TurnId));
 }
 
+/// What a casual chat's front desk hands on is the user's own request: it runs before what
+/// other agents left, the user's Stop lets it run, and it runs before what they said later.
+#[test]
+fn front_desk_work_keeps_the_users_place_through_a_stop() {
+    let front_desk = Origin::Trigger {
+        name: crate::turn::FRONT_DESK.into(),
+    };
+    assert!(front_desk.is_user_send() && !front_desk.is_users_words());
+    let mut a = Driven::new();
+    a.user(10);
+    a.background(11);
+    a.send(Command::Accept {
+        message_seq: 12,
+        origin: front_desk,
+        admission: Admission::Queue,
+        coordination: None,
+        user_word: false,
+    })
+    .unwrap();
+    a.send(Command::StopAndStartWaiting {
+        by: Control::by("user"),
+    })
+    .unwrap();
+    a.finish(1);
+    assert_eq!(a.live(), Some(3), "the Stop let the user's request run");
+    a.user(13);
+    for turn in [3, 4, 2] {
+        a.finish(turn);
+    }
+    assert_eq!(a.started, [1, 3, 4, 2].map(TurnId));
+}
+
 #[test]
 fn a_fresh_send_to_a_busy_stopped_agent_waits_behind_older_user_messages() {
     let oracle = Origin::Trigger {

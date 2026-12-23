@@ -232,7 +232,7 @@ fn given_by_an_agent(entry: &Entry) -> bool {
 pub(crate) fn conversation_in(entry: &Entry, session_rows: Option<usize>, helper: bool) -> bool {
     match entry {
         Entry::Message(message) => {
-            (message.origin.is_user_send()
+            (message.origin.is_users_words()
                 || (helper && matches!(message.origin, Origin::Agent { .. })))
                 && !clarp_kernel::artifacts::forms::is_answer_row(&message.id)
         }
