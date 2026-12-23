@@ -6,7 +6,7 @@ use super::*;
 use crate::tools::{ToolAnswer, ToolCall};
 use queue::Dispatch;
 
-const USAGE: &str = "pod-app [--device ID|ios|desktop|all] [--json] [--wait-ms 0..15000]
+const USAGE: &str = "pod-app [--device ID|ios|desktop|android|all] [--json] [--wait-ms 0..15000]
   devices | state | schema | get KEY | set KEY VALUE | patch JSON
   host list | host add URL [--name NAME] [--pairing-code CODE | --token TOKEN] [--no-activate]
   host switch ID | host edit ID [--name NAME] [--url URL] | host remove ID

@@ -1,15 +1,15 @@
 ---
 name: pod-app
-description: Discover and run Pod iOS and Desktop commands, inspect live UI, find and play audiobooks, audio and podcast artifacts, edit drafts and themes, control chats, calls, settings and saved Hosts.
+description: Discover and run Pod iOS, Android and Desktop commands, inspect live UI, find and play audiobooks, audio and podcast artifacts, edit drafts and themes, control chats, calls, settings and saved Hosts.
 ---
 
 # Pod app control
 
-Use on a Host advertising `client_control` (contract 274+) with an iOS or Desktop app that publishes device state. The CLI uses the current turn's Host and credentials. No approval step is needed.
+Use on a Host advertising `client_control` (contract 274+) with an iOS, Android or Desktop app that publishes device state (Android needs `client_control_android`, contract 297+). The CLI uses the current turn's Host and credentials. No approval step is needed.
 
 **Inspect first.** Run `pod-app devices --json`, then `pod-app state --device ID --json` and `pod-app schema --device ID --json`. Use the actual device ID, setting paths, Host IDs and supported actions. Schema lists the Host vocabulary and the online clients' supported actions. State is the last report. Online means seen within 90 seconds. Ask for a new report with `pod-app do state.refresh --device ID`.
 
-Use `--device ID` for one app. `ios`, `desktop` and `all` include offline devices. Without a selector, device commands use the most recently seen app. Devices, schema and history default to the fleet. All commands accept `--json`. Add `--wait-ms 5000` to wait for receipts (default 0, maximum 15000). Check each command ID and status. **Pending means queued**, including after a timeout. Check `pod-app history --device ID --limit 20` before repeating any action. Pending commands expire after 24 hours. On failure inspect the error and current state.
+Use `--device ID` for one app. `ios`, `android`, `desktop` and `all` include offline devices. Without a selector, device commands use the most recently seen app. Devices, schema and history default to the fleet. All commands accept `--json`. Add `--wait-ms 5000` to wait for receipts (default 0, maximum 15000). Check each command ID and status. **Pending means queued**, including after a timeout. Check `pod-app history --device ID --limit 20` before repeating any action. Pending commands expire after 24 hours. On failure inspect the error and current state.
 
 ## Live commands and UI
 

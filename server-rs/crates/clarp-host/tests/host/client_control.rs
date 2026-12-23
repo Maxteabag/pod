@@ -179,6 +179,87 @@ fn targeted_queue_survives_a_crash_and_preserves_order() {
 }
 
 #[test]
+fn android_reports_state_and_receives_only_its_own_commands() {
+    let place = Place::new("control-android");
+    let host = place.start_with_token(OWNER);
+    let info = host.get("/server-info");
+    assert!(
+        info["capabilities"]["features"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("client_control_android"))
+    );
+    let (token, phone) = pair(&host, "Pixel", "full");
+    let path = format!("/client-control/devices/{phone}/state");
+    let reported = state(&phone, "android", "old");
+    let (status, answer) = host.ask_as(&token, "PUT", &path, Some(&reported));
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["revision"], 1);
+    assert_eq!(host.get(&path)["platform"], "android");
+    // A platform's name selects devices, so no device may be called by it.
+    for (id, platform) in [("android", "android"), ("w", "web"), ("w", "Android")] {
+        let (status, _) = host.ask(
+            "PUT",
+            &format!("/client-control/devices/{id}/state"),
+            Some(&state(id, platform, "old")),
+        );
+        assert_eq!(status, 400, "{id} {platform}");
+    }
+    sync(&host, "i", "ios", "old");
+    sync(&host, "d", "desktop", "old");
+
+    let cli = pod_app_raw(&place, &host);
+    let listed = cli(&["devices", "--device", "android"]);
+    assert_eq!(listed["devices"].as_array().unwrap().len(), 1);
+    assert_eq!(listed["devices"][0]["device_id"], phone);
+    for (target, expected) in [
+        ("android", vec![phone.as_str()]),
+        (phone.as_str(), vec![phone.as_str()]),
+        ("ios", vec!["i"]),
+        ("desktop", vec!["d"]),
+        ("all", vec!["d", "i", phone.as_str()]),
+    ] {
+        let sent = cli(&["nav", target, "--device", target]);
+        let mut reached = sent["commands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["device_id"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        reached.sort_unstable();
+        let mut expected = expected;
+        expected.sort_unstable();
+        assert_eq!(reached, expected, "{target}");
+    }
+    let queued = |id: &str| {
+        host.get(&format!("/client-control/devices/{id}/pending"))["commands"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    let routes = |id: &str| {
+        queued(id)
+            .iter()
+            .map(|c| c["params"]["route"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(routes(&phone), ["android", phone.as_str(), "all"]);
+    assert_eq!(routes("i"), ["ios", "all"]);
+    assert_eq!(routes("d"), ["desktop", "all"]);
+
+    let command = queued(&phone)[0]["command_id"].as_str().unwrap().to_owned();
+    let (status, answer) = host.ask_as(
+        &token,
+        "POST",
+        &format!("/client-control/commands/{command}/receipt"),
+        Some(&json!({"device_id":phone,"status":"applied","state":state(&phone,"android","new")})),
+    );
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(host.get(&path)["settings"]["appearance"]["theme"], "new");
+    assert_eq!(routes(&phone), [phone.as_str(), "all"]);
+}
+
+#[test]
 fn real_agent_tool_preset_and_rollback() {
     let place = Place::new("control-tool");
     let host = place.start_with_token(OWNER);
@@ -256,6 +337,12 @@ fn fanout_waits_for_each_receipt_and_preserves_target_order() {
 }
 
 fn pod_app<'a>(place: &'a Place, host: &'a Host) -> impl Fn(&[&str]) -> Value + 'a {
+    let run = pod_app_raw(place, host);
+    move |args| run(&[args, &["--device", "d"]].concat())
+}
+
+/// `pod-app` as an agent runs it, with the device left to the caller.
+fn pod_app_raw<'a>(place: &'a Place, host: &'a Host) -> impl Fn(&[&str]) -> Value + 'a {
     let agent = clarp_host::tool_token(&host.token);
     let bin = place.root.join("bin");
     let tools = place.root.join("tools");
@@ -275,7 +362,7 @@ fn pod_app<'a>(place: &'a Place, host: &'a Host) -> impl Fn(&[&str]) -> Value + 
             .env("POD_HOST_ADDR", &host.address)
             .env("POD_SESSION", "alice")
             .args(args)
-            .args(["--device", "d", "--json"])
+            .arg("--json")
             .ended();
         assert!(
             out.status.success(),
