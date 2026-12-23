@@ -38,13 +38,15 @@ pub(super) struct Settled {
     pub(super) because: Option<&'static str>,
 }
 
-/// Settles a decision about what the user just said (`said`, in their words).
-pub(super) fn settle_user(decision: DirectorDecision, said: &str, running: Running) -> Settled {
+/// Settles a decision about what the user just said. Where it goes to the worker, it goes in
+/// the user's own words: nothing here writes any for them.
+pub(super) fn settle_user(decision: DirectorDecision, running: Running) -> Settled {
     let DirectorDecision {
         action,
         corrects_running_work,
         basis,
         ack_promises,
+        takes_back: _,
     } = decision;
     let comes_first = ack_promises == Some(AckPromise::BeforeCurrentWorkChangesAnything);
     let as_decided = |action| Settled {
@@ -52,30 +54,30 @@ pub(super) fn settle_user(decision: DirectorDecision, said: &str, running: Runni
         degraded_from: None,
         because: None,
     };
-    let (mode, updated_brief, user_ack) = match action {
-        DirectorAction::SteerOrPivot {
-            mode,
-            updated_brief,
-            user_ack,
-        } => (mode, updated_brief, user_ack),
+    let (mode, user_ack) = match action {
+        DirectorAction::SteerOrPivot { mode, user_ack } => (mode, user_ack),
         // No work was asked for, and yet the running work is wrong.
         other if corrects_running_work && running.for_the_chat => {
             return Settled {
-                action: stop_for(said, None, None),
+                action: stop_with(None),
                 degraded_from: Some(other.name()),
                 because: Some("correction_stops_the_running_work"),
             };
         }
-        other if basis.is_some_and(Basis::settles_a_message) => return as_decided(other),
+        // Silence answers small talk and nothing else.
+        DirectorAction::HoldSilent { .. } if basis == Some(Basis::Chitchat) => {
+            return as_decided(action);
+        }
+        DirectorAction::ReplyNow { .. } | DirectorAction::SurfaceUrgent { .. }
+            if basis.is_some_and(Basis::settles_a_message) =>
+        {
+            return as_decided(action);
+        }
         other => {
             return Settled {
                 degraded_from: Some(other.name()),
                 action: DirectorAction::SteerOrPivot {
                     mode: PivotMode::WaitThenSwitch,
-                    updated_brief: format!(
-                        "The user asked this in the chat, and it has no checked answer yet. Find \
-                         out and answer them:\n\n{said}"
-                    ),
                     user_ack: Some(CHECKING_ACK.to_owned()),
                 },
                 because: Some("unverified_goes_to_the_worker"),
@@ -83,15 +85,11 @@ pub(super) fn settle_user(decision: DirectorDecision, said: &str, running: Runni
         }
     };
     if mode == PivotMode::HardCancelAndRestart {
-        return as_decided(DirectorAction::SteerOrPivot {
-            mode,
-            updated_brief,
-            user_ack,
-        });
+        return as_decided(DirectorAction::SteerOrPivot { mode, user_ack });
     }
     if running.for_the_chat && (corrects_running_work || comes_first) {
         return Settled {
-            action: stop_for(said, Some(&updated_brief), user_ack.filter(|_| comes_first)),
+            action: stop_with(user_ack.filter(|_| comes_first)),
             degraded_from: Some(mode.name()),
             because: Some(if corrects_running_work {
                 "correction_stops_the_running_work"
@@ -101,11 +99,7 @@ pub(super) fn settle_user(decision: DirectorDecision, said: &str, running: Runni
         };
     }
     if mode == PivotMode::Steer && running.steerable {
-        return as_decided(DirectorAction::SteerOrPivot {
-            mode,
-            updated_brief,
-            user_ack,
-        });
+        return as_decided(DirectorAction::SteerOrPivot { mode, user_ack });
     }
     // It waits for the running work, or goes ahead of a turn the user has not been told of:
     // only words that were declared to say so are said.
@@ -118,7 +112,6 @@ pub(super) fn settle_user(decision: DirectorDecision, said: &str, running: Runni
     Settled {
         action: DirectorAction::SteerOrPivot {
             mode: PivotMode::WaitThenSwitch,
-            updated_brief,
             user_ack: user_ack
                 .filter(|ack| fits && !ack.trim().is_empty())
                 .or_else(|| Some(otherwise.to_owned())),
@@ -128,19 +121,9 @@ pub(super) fn settle_user(decision: DirectorDecision, said: &str, running: Runni
     }
 }
 
-fn stop_for(said: &str, reading: Option<&str>, ack: Option<String>) -> DirectorAction {
-    let mut updated_brief = format!(
-        "The user sent this while you were working, and it takes back or corrects that work, so \
-         the work was stopped:\n\n{said}\n\nLook at what they sent, and at what was already \
-         changed, before you change anything more."
-    );
-    if let Some(reading) = reading {
-        updated_brief.push_str("\n\nHow the front desk read it: ");
-        updated_brief.push_str(reading);
-    }
+fn stop_with(ack: Option<String>) -> DirectorAction {
     DirectorAction::SteerOrPivot {
         mode: PivotMode::HardCancelAndRestart,
-        updated_brief,
         user_ack: ack
             .filter(|ack| !ack.trim().is_empty())
             .or_else(|| Some(STOPPED_ACK.to_owned())),
@@ -180,13 +163,13 @@ mod tests {
             corrects_running_work: false,
             basis: None,
             ack_promises: None,
+            takes_back: Vec::new(),
         }
     }
 
     fn pivot(mode: PivotMode, ack: &str) -> DirectorAction {
         DirectorAction::SteerOrPivot {
             mode,
-            updated_brief: "Look at the new screenshot.".into(),
             user_ack: Some(ack.into()),
         }
     }
@@ -195,14 +178,12 @@ mod tests {
         DirectorAction::ReplyNow { text: text.into() }
     }
 
-    /// The mode, the brief and the acknowledgement of what was settled.
-    fn work(settled: &Settled) -> (PivotMode, &str, &str) {
+    /// The mode and the acknowledgement of what was settled.
+    fn work(settled: &Settled) -> (PivotMode, &str) {
         match &settled.action {
-            DirectorAction::SteerOrPivot {
-                mode,
-                updated_brief,
-                user_ack,
-            } => (*mode, updated_brief, user_ack.as_deref().unwrap_or("")),
+            DirectorAction::SteerOrPivot { mode, user_ack } => {
+                (*mode, user_ack.as_deref().unwrap_or(""))
+            }
             other => panic!("no work was settled: {other:?}"),
         }
     }
@@ -224,15 +205,13 @@ mod tests {
                         basis: Some(Basis::Verified),
                         ..decided(action.clone())
                     },
-                    "Oops /srv/shot.jpg",
                     Running {
                         steerable,
                         ..OWN_WORK
                     },
                 );
-                let (mode, brief, ack) = work(&settled);
+                let (mode, ack) = work(&settled);
                 assert_eq!(mode, PivotMode::HardCancelAndRestart, "{action:?}");
-                assert!(brief.contains("Oops /srv/shot.jpg"), "{brief}");
                 assert_eq!(ack, STOPPED_ACK, "words for another decision are not said");
                 assert_eq!(settled.because, Some("correction_stops_the_running_work"));
             }
@@ -247,11 +226,10 @@ mod tests {
                 ack_promises: Some(AckPromise::BeforeCurrentWorkChangesAnything),
                 ..decided(pivot(PivotMode::WaitThenSwitch, promise))
             },
-            "see this",
             OWN_WORK,
         );
         assert_eq!(work(&settled).0, PivotMode::HardCancelAndRestart);
-        assert_eq!(work(&settled).2, promise);
+        assert_eq!(work(&settled).1, promise);
 
         // Undeclared, or declared to promise nothing, the words are the Host's.
         for ack_promises in [None, Some(AckPromise::NothingAboutOrder)] {
@@ -260,21 +238,19 @@ mod tests {
                     ack_promises,
                     ..decided(pivot(PivotMode::WaitThenSwitch, promise))
                 },
-                "see this",
                 OWN_WORK,
             );
             assert_eq!(work(&settled).0, PivotMode::WaitThenSwitch);
-            assert_eq!(work(&settled).2, QUEUED_ACK);
+            assert_eq!(work(&settled).1, QUEUED_ACK);
         }
         let own_words = settle_user(
             DirectorDecision {
                 ack_promises: Some(AckPromise::AfterCurrentWork),
                 ..decided(pivot(PivotMode::WaitThenSwitch, "Sure, once this is done."))
             },
-            "also the README",
             OWN_WORK,
         );
-        assert_eq!(work(&own_words).2, "Sure, once this is done.");
+        assert_eq!(work(&own_words).1, "Sure, once this is done.");
     }
 
     #[test]
@@ -293,37 +269,34 @@ mod tests {
                     ack_promises,
                     ..decided(pivot(PivotMode::WaitThenSwitch, "I'll find out."))
                 },
-                "why did it lose a row?",
                 hidden,
             );
             assert_eq!(work(&settled).0, PivotMode::WaitThenSwitch);
-            assert_eq!(work(&settled).2, said);
+            assert_eq!(work(&settled).1, said);
         }
     }
 
     #[test]
     fn a_steer_the_worker_cannot_take_waits_and_says_so() {
         let steer = decided(pivot(PivotMode::Steer, "Adding it right now."));
-        let waits = settle_user(steer.clone(), "and the logs", OWN_WORK);
+        let waits = settle_user(steer.clone(), OWN_WORK);
         assert_eq!(work(&waits).0, PivotMode::WaitThenSwitch);
-        assert_eq!(work(&waits).2, QUEUED_ACK);
+        assert_eq!(work(&waits).1, QUEUED_ACK);
         assert_eq!(waits.degraded_from, Some("steer"));
 
         let goes_in = settle_user(
             steer,
-            "and the logs",
             Running {
                 steerable: true,
                 ..OWN_WORK
             },
         );
         assert_eq!(work(&goes_in).0, PivotMode::Steer);
-        assert_eq!(work(&goes_in).2, "Adding it right now.");
+        assert_eq!(work(&goes_in).1, "Adding it right now.");
     }
 
     #[test]
-    fn an_answer_nobody_verified_goes_to_the_worker_in_the_users_words() {
-        let question = "How does it «silently pull»? A LLM?";
+    fn an_answer_nobody_verified_goes_to_the_worker() {
         for basis in [None, Some(Basis::Unverified), Some(Basis::StillLooking)] {
             for action in [
                 reply("Which feature do you mean?"),
@@ -336,12 +309,10 @@ mod tests {
                         basis,
                         ..decided(action)
                     },
-                    question,
                     OWN_WORK,
                 );
-                let (mode, brief, ack) = work(&settled);
+                let (mode, ack) = work(&settled);
                 assert_eq!(mode, PivotMode::WaitThenSwitch);
-                assert!(brief.contains(question));
                 assert_eq!(ack, CHECKING_ACK);
             }
         }
@@ -351,10 +322,20 @@ mod tests {
                     basis: Some(basis),
                     ..decided(reply("On batch 8."))
                 },
-                question,
                 OWN_WORK,
             );
             assert_eq!(settled.action, reply("On batch 8."));
+            // Said of a silence, a basis settles nothing but small talk.
+            let silent = settle_user(
+                DirectorDecision {
+                    basis: Some(basis),
+                    ..decided(DirectorAction::HoldSilent {
+                        reason: "nothing to add".into(),
+                    })
+                },
+                OWN_WORK,
+            );
+            assert_eq!(silent.because.is_none(), basis == Basis::Chitchat);
         }
     }
 

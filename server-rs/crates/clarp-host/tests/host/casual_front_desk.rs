@@ -33,6 +33,9 @@ if "--output-schema" in sys.argv:
     decided = json.loads((root / "decisions.json").read_text()).get(name)
     if decided is None:
         sys.exit(1)
+    held = decided.pop("until", None)
+    while held and not (root / held).exists():
+        time.sleep(0.02)
     say({"type": "thread.started", "thread_id": "00000000-0000-7000-8000-00000000c0de"})
     say({"type": "turn.started"})
     answer(json.dumps(decided))
@@ -61,6 +64,10 @@ for n, (kind, what) in enumerate(plan[start] if start < len(plan) else [["say", 
             call = {"id": f"{ident}_{one}", "type": "command_execution", "command": f"cat part-{one}"}
             say({"type": "item.started", "item": {**call, "status": "in_progress"}})
             say({"type": "item.completed", "item": {**call, "aggregated_output": "ok", "exit_code": 0, "status": "completed"}})
+    elif kind == "fails":
+        call = {"id": ident, "type": "command_execution", "command": "sqlite3 log.db"}
+        say({"type": "item.started", "item": {**call, "status": "in_progress"}})
+        say({"type": "item.completed", "item": {**call, "aggregated_output": what, "exit_code": 1, "status": "failed"}})
     elif kind == "until":
         for _ in range(1500):
             if (root / what).exists():
@@ -72,15 +79,15 @@ say({"type": "turn.completed", "usage": usage})
 note("worker.jsonl", {"start": start, "event": "ended"})
 "#;
 
-const SESSION: &str = "shop";
+pub(super) const SESSION: &str = "shop";
 
-struct Desk {
+pub(super) struct Desk {
     place: Place,
-    host: Host,
+    pub(super) host: Host,
 }
 
 impl Desk {
-    fn new(name: &str, plan: Value, decisions: Value, progress_ms: &str) -> Self {
+    pub(super) fn new(name: &str, plan: Value, decisions: Value, progress_ms: &str) -> Self {
         let place = Place::new(name);
         let codex = place.root.join("codex");
         program(&codex, CODEX);
@@ -107,7 +114,7 @@ impl Desk {
         Self { place, host }
     }
 
-    fn lines(&self, name: &str) -> Vec<Value> {
+    pub(super) fn lines(&self, name: &str) -> Vec<Value> {
         std::fs::read_to_string(self.place.root.join(name))
             .unwrap_or_default()
             .lines()
@@ -116,35 +123,35 @@ impl Desk {
     }
 
     /// What the worker was asked, in the order it read it.
-    fn prompts(&self) -> Vec<String> {
+    pub(super) fn prompts(&self) -> Vec<String> {
         self.lines("worker.jsonl")
             .iter()
             .filter_map(|line| line["prompt"].as_str().map(str::to_owned))
             .collect()
     }
 
-    fn began(&self, starts: usize) {
+    pub(super) fn began(&self, starts: usize) {
         wait_for("the worker's start", || self.prompts().len() >= starts);
     }
 
-    fn worker_did(&self, start: u64, event: &str) -> bool {
+    pub(super) fn worker_did(&self, start: u64, event: &str) -> bool {
         self.lines("worker.jsonl")
             .iter()
             .any(|line| line["start"] == start && line["event"] == event)
     }
 
-    fn touch(&self, name: &str) {
+    pub(super) fn touch(&self, name: &str) {
         std::fs::write(self.place.root.join(name), []).unwrap();
     }
 
-    fn settled(&self) {
+    pub(super) fn settled(&self) {
         wait_for("the agent to be done", || {
             self.host.state(SESSION) == "done"
         });
     }
 
     /// The chat as the user's app draws it.
-    fn chat(&self) -> Vec<(String, String)> {
+    pub(super) fn chat(&self) -> Vec<(String, String)> {
         self.host
             .get(&format!("/log?session={SESSION}&view=casual&limit=200"))["turns"]
             .as_array()
@@ -159,7 +166,7 @@ impl Desk {
             .collect()
     }
 
-    fn reply(&self, to: &str) -> String {
+    pub(super) fn reply(&self, to: &str) -> String {
         let id = format!("director-u-{to}");
         wait_for("the front desk's reply", || {
             self.chat().iter().any(|(row, _)| *row == id)
@@ -169,7 +176,7 @@ impl Desk {
     }
 
     /// What the front desk was given with this message.
-    fn given(&self, to: &str) -> Value {
+    pub(super) fn given(&self, to: &str) -> Value {
         let id = format!("u-{to}");
         self.lines("given.jsonl")
             .into_iter()
@@ -178,7 +185,7 @@ impl Desk {
             .clone()
     }
 
-    fn boss_says(&self, text: &str) {
+    pub(super) fn boss_says(&self, text: &str) {
         self.host.post(
             "/send",
             json!({"session": SESSION, "text": text, "client_msg_id": "from-boss",
@@ -187,9 +194,9 @@ impl Desk {
     }
 }
 
-fn hands_on(mode: &str, brief: &str, more: Value) -> Value {
+pub(super) fn hands_on(mode: &str, more: Value) -> Value {
     let mut decided = json!({
-        "action": "steer_or_pivot", "mode": mode, "updated_brief": brief,
+        "action": "steer_or_pivot", "mode": mode,
         "user_ack": "Sure, right after this.", "ack_promises": "after_current_work",
     });
     for (name, value) in more.as_object().unwrap() {
@@ -210,11 +217,10 @@ fn a_correction_stops_the_worker_before_it_edits_and_keeps_what_was_asked_before
                 ["say", "Pushed."]
             ],
             [["say", "Looked at the screenshot."]],
-            [["say", "Wrote the changelog."]],
         ]),
         json!({
-            "later": hands_on("wait_then_switch", "Then write the CHANGELOG.", json!({})),
-            "oops": hands_on("wait_then_switch", "Look at the screenshot first.", json!({
+            "later": hands_on("wait_then_switch", json!({})),
+            "oops": hands_on("wait_then_switch", json!({
                 "corrects_running_work": true,
                 "user_ack": "I'll check it before making any edits.",
             })),
@@ -227,17 +233,23 @@ fn a_correction_stops_the_worker_before_it_edits_and_keeps_what_was_asked_before
     desk.host.send(SESSION, "and then the changelog", "later");
     desk.reply("later");
     desk.host.send(SESSION, "Oops /srv/shot.jpg", "oops");
-    desk.began(3);
+    desk.began(2);
     desk.touch("edit-now");
     desk.settled();
 
     assert!(desk.worker_did(0, "stopped"));
     assert!(!desk.worker_did(0, "edited"));
     let prompts = desk.prompts();
-    assert!(prompts[1].contains("Oops /srv/shot.jpg"), "{}", prompts[1]);
+    assert_eq!(
+        prompts.len(),
+        2,
+        "one start takes all that waits: {prompts:?}"
+    );
+    let told = &prompts[1];
+    assert!(told.contains("Remove the icon on the right [you were stopped before"));
     assert!(
-        prompts[2].contains("Then write the CHANGELOG."),
-        "what was asked before the correction still runs: {prompts:?}"
+        told.rfind("and then the changelog").unwrap() < told.rfind("Oops /srv/shot.jpg").unwrap(),
+        "what was asked before the correction is read before it: {told}"
     );
     let ack = desk.reply("oops");
     assert!(ack.starts_with("Stopped."), "{ack}");
@@ -246,7 +258,7 @@ fn a_correction_stops_the_worker_before_it_edits_and_keeps_what_was_asked_before
             .chat()
             .iter()
             .any(|(id, _)| id.starts_with("director-work-")),
-        "the front desk's briefs are no messages of the user's"
+        "a handover is no second message of the user's"
     );
 }
 
@@ -306,7 +318,7 @@ fn the_front_desk_reads_the_chat_the_user_sees_and_unshown_words_apart_from_it()
         ]),
         json!({
             "what": {"action": "reply_now", "text": "From 31% to 9%.", "basis": "verified"},
-            "later": hands_on("wait_then_switch", "QUEUED: the changelog.", json!({})),
+            "later": hands_on("wait_then_switch", json!({})),
             "again": {"action": "reply_now", "text": "Yes.", "basis": "verified"},
         }),
         "600000",
@@ -355,17 +367,16 @@ fn the_front_desk_reads_the_chat_the_user_sees_and_unshown_words_apart_from_it()
     let later = desk.given("again");
     assert_eq!(
         later["worker"]["queued_requests"],
-        json!(["QUEUED: the changelog."])
+        json!([{"id": "u-later", "text": "then the changelog"}])
     );
     let shown = later["published_chat_turns"].to_string();
     assert!(
         shown.contains("From 31% to 9%."),
         "its own replies are the chat"
     );
-    assert!(
-        !shown.contains("QUEUED") && !shown.contains("HIDDEN"),
-        "{shown}"
-    );
+    assert_eq!(shown.matches("then the changelog").count(), 1, "{shown}");
+    assert!(shown.contains(r#""became":"waiting""#), "{shown}");
+    assert!(!shown.contains("HIDDEN"), "{shown}");
     desk.touch("finish");
     desk.settled();
 }
@@ -376,8 +387,8 @@ fn what_the_front_desk_queued_first_runs_first_after_a_stop_and_before_other_age
         "casual-order",
         json!([[["until", "finish"], ["say", "First."]]]),
         json!({
-            "alpha": hands_on("wait_then_switch", "Review the ALPHA screenshot.", json!({})),
-            "bravo": hands_on("wait_then_switch", "Remove the BRAVO icon.", json!({})),
+            "alpha": hands_on("wait_then_switch", json!({})),
+            "bravo": hands_on("wait_then_switch", json!({})),
         }),
         "600000",
     );
@@ -417,8 +428,7 @@ fn a_question_does_not_wait_out_another_agents_hidden_turn_nor_hear_of_it() {
             [["say", "It lost the last row."]],
         ]),
         json!({
-            "why": hands_on("wait_then_switch", "Find out why the importer lost a row.",
-                json!({"basis": "unverified", "user_ack": "I'll find out."})),
+            "why": hands_on("wait_then_switch", json!({"basis": "unverified", "user_ack": "I'll find out."})),
             "progress": {"action": "surface_urgent", "kind": "milestone",
                          "text": "The lock is released.", "basis": "finished_change"},
         }),
@@ -432,7 +442,7 @@ fn a_question_does_not_wait_out_another_agents_hidden_turn_nor_hear_of_it() {
     wait_for("the question at the worker", || {
         desk.prompts()
             .iter()
-            .any(|p| p.contains("importer lost a row"))
+            .any(|p| p.contains("why did the importer lose a row?"))
     });
     let snapshot = desk.given("why");
     assert_eq!(snapshot["worker"]["for_the_chat"], false);
@@ -509,18 +519,13 @@ say("result", subtype="success", is_error=False, result="Both done.",
     user_message_uuids=[uid, steered])
 "#;
 
-#[test]
-fn a_steer_is_read_into_the_running_turn_and_its_brief_stays_out_of_the_chat() {
-    let place = Place::new("casual-steer");
+/// A casual chat whose worker takes words while it runs, at work on its first message.
+fn steerable(name: &str, decisions: Value) -> (Place, Host) {
+    let place = Place::new(name);
     let (claude, codex) = (place.root.join("claude"), place.root.join("codex"));
     program(&claude, CLAUDE);
     program(&codex, CODEX);
-    let steer = hands_on("steer", "Keep the README in step.", json!({}));
-    std::fs::write(
-        place.root.join("decisions.json"),
-        json!({ "too": steer }).to_string(),
-    )
-    .unwrap();
+    std::fs::write(place.root.join("decisions.json"), decisions.to_string()).unwrap();
     let home = place.root.join("home");
     let host = place.start_in(
         "",
@@ -542,12 +547,27 @@ fn a_steer_is_read_into_the_running_turn_and_its_brief_stays_out_of_the_chat() {
     );
     host.send(SESSION, "Tidy the header", "ask");
     wait_for("the worker at work", || place.root.join("working").exists());
+    (place, host)
+}
+
+#[test]
+fn a_steer_is_read_into_the_running_turn_with_what_was_said_in_its_name() {
+    let decisions = json!({"too": hands_on("steer", json!({}))});
+    let (place, host) = steerable("casual-steer", decisions);
     host.send(SESSION, "and the README", "too");
-    wait_for("the brief read into the turn", || {
+    wait_for("the message read into the turn", || {
         place.root.join("steered").exists()
     });
     let steered = std::fs::read_to_string(place.root.join("steered")).unwrap();
-    assert!(steered.contains("Keep the README in step."), "{steered}");
+    assert!(steered.ends_with("and the README"), "{steered}");
+    assert!(
+        steered.contains("said to the user in your name: Sure, right after this."),
+        "{steered}"
+    );
+    assert!(
+        !steered.contains("Tidy the header"),
+        "its own turn knows it"
+    );
     wait_for("the turn to end", || host.state(SESSION) == "done");
     let chat = host.get(&format!("/log?session={SESSION}&view=casual&limit=50"))["turns"].clone();
     let texts: Vec<&str> = chat
@@ -557,5 +577,43 @@ fn a_steer_is_read_into_the_running_turn_and_its_brief_stays_out_of_the_chat() {
         .map(|row| row["text"].as_str().unwrap_or_default())
         .collect();
     assert!(texts.contains(&"Both done."), "{texts:?}");
-    assert!(!texts.contains(&"Keep the README in step."), "{texts:?}");
+    let shown = texts.iter().filter(|text| **text == "and the README");
+    assert_eq!(shown.count(), 1, "{texts:?}");
+}
+
+#[test]
+fn a_steer_behind_an_earlier_request_waits_with_it_and_the_user_is_told_so() {
+    let decisions = json!({
+        "later": hands_on("wait_then_switch", json!({})),
+        "too": hands_on("steer", json!({
+            "user_ack": "Adding it right now.", "ack_promises": "nothing_about_order",
+        })),
+    });
+    let (place, host) = steerable("casual-steer-behind", decisions);
+    let reply = |to: &str| {
+        let id = format!("director-u-{to}");
+        let mut said = String::new();
+        wait_for("the front desk's reply", || {
+            let chat = host.get(&format!("/log?session={SESSION}&view=casual&limit=50"));
+            let rows = chat["turns"].as_array().unwrap();
+            let row = rows.iter().find(|row| row["id"] == id.as_str());
+            said = row
+                .map_or("", |row| row["text"].as_str().unwrap())
+                .to_owned();
+            row.is_some()
+        });
+        said
+    };
+    host.send(SESSION, "then the changelog", "later");
+    reply("later");
+    let waiting = || {
+        let queue = host.get(&format!("/turn-queue?session={SESSION}"));
+        queue["items"].as_array().unwrap().len()
+    };
+    wait_for("the changelog to wait", || waiting() == 1);
+    host.send(SESSION, "and the README", "too");
+    let told = reply("too");
+    assert!(told.contains("finished"), "{told}");
+    wait_for("both to wait", || waiting() == 2);
+    assert!(!place.root.join("steered").exists());
 }

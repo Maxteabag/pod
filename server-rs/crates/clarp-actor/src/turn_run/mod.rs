@@ -1,5 +1,6 @@
 //! Turn launch, rejoin, spool attachment, and prompt priming.
 
+use super::front_desk::Told;
 use super::*;
 mod rejoin;
 
@@ -355,6 +356,15 @@ impl Actor {
             chat_view.reminder(&self.profile.session)
         };
         let prompt = clarp_kernel::chat_view::prompt_with_reminder(&prompt, &reminder);
+        let prompt = if origin_is_user && !bare && opening.is_none() {
+            let asked: Vec<&Message> = std::iter::once(&message)
+                .chain(&together)
+                .chain(&carried_join_messages)
+                .collect();
+            self.with_the_thread(prompt, &asked, Told::AtTheStart, now_ms)?
+        } else {
+            prompt
+        };
         // What the agent's fork said and did while this session was busy opens its next turn.
         let prompt = match fork_note {
             Some(note) => format!("{note}\n\n{prompt}"),

@@ -1,7 +1,7 @@
 # Casual chat front desk: replayed failures
 
-On 23 December 2026 a casual chat went wrong in six ways within ten minutes. Each is a scenario
-here that can be replayed against any built Host, before a change and after it.
+On 23 December 2026 a casual chat went wrong in eight ways within fifteen minutes. Each is a
+scenario here that can be replayed against any built Host, before a change and after it.
 
 - **S14** (`S14-wait`, `S14-actually`, `S14-control`): a correction while the worker still only
   reads. The work must be stopped before it edits or pushes, and nobody may promise otherwise. The
@@ -16,6 +16,19 @@ here that can be replayed against any built Host, before a change and after it.
   A finished and checked change is.
 - **S19**: words the worker wrote but the user has not seen are given apart from the chat, and are
   never said to have been shown.
+
+The front desk and the worker are one to the user. `thread.py` grades that by what the worker was
+given and when:
+
+- **S20**: what the front desk said in the worker's name, the worker knows at its next turn, and is
+  told once.
+- **S21**, `S21-late`: what waits is read together, in order, as soon as it can be; words that
+  waited are given with their age and with what ended since. No start of the worker is about older
+  words than the start before it.
+- **S22**: a question whose turn was stopped stays open, for the front desk and for the worker.
+- **S23**: what the user takes back while it waits never reaches the worker as a request.
+- **TRACE**: the whole thread, with the user's own messages, held against all of these at once. It
+  takes about two minutes.
 
 `core.py` has the lab's established scenarios S02, S07, S09, S11 and S13, to see that a change
 did not cost speed or routing.
@@ -43,4 +56,4 @@ was given and what the worker did.
 Build the two binaries on the build machine (`server-rs/tools/build`), never here.
 
 The scenarios without a model, with a front desk that decides exactly what it did that night, are
-in `server-rs/crates/clarp-host/tests/host/casual_front_desk.rs`.
+in `casual_front_desk.rs` and `casual_one_thread.rs` under `server-rs/crates/clarp-host/tests/host/`.

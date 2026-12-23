@@ -409,7 +409,6 @@ if "--output-schema" in sys.argv:
             "basis": "verified_result",
             "reason": None,
             "mode": None,
-            "updated_brief": None,
             "user_ack": None,
             "kind": "milestone",
         }
@@ -427,7 +426,6 @@ if "--output-schema" in sys.argv:
             "basis": "verified",
             "reason": None,
             "mode": None,
-            "updated_brief": None,
             "user_ack": None,
             "kind": None,
         }
@@ -437,7 +435,6 @@ if "--output-schema" in sys.argv:
             "text": None,
             "reason": None,
             "mode": "steer",
-            "updated_brief": "Follow up after migration finishes.",
             "user_ack": None,
             "kind": None,
         }
@@ -448,7 +445,6 @@ if "--output-schema" in sys.argv:
             "basis": "needs_the_user",
             "reason": None,
             "mode": None,
-            "updated_brief": None,
             "user_ack": None,
             "kind": "blocker",
         }
@@ -458,7 +454,6 @@ if "--output-schema" in sys.argv:
             "text": None,
             "reason": None,
             "mode": "hard_cancel_and_restart",
-            "updated_brief": "Build SQLite cache instead.",
             "user_ack": "Stopped the Redis work and switching to SQLite.",
             "kind": None,
         }
@@ -469,7 +464,6 @@ if "--output-schema" in sys.argv:
             "basis": "verified",
             "reason": None,
             "mode": None,
-            "updated_brief": None,
             "user_ack": None,
             "kind": None,
         }
@@ -487,6 +481,8 @@ def on_term(*_):
 signal.signal(signal.SIGTERM, on_term)
 say({"type": "thread.started", "thread_id": "00000000-0000-7000-8000-000000000513"})
 say({"type": "turn.started"})
+# Only what is asked now holds this turn, not what it is told of the chat before.
+prompt = prompt.rsplit("--- End Clarp team context ---", 1)[-1]
 if "HOLD-MIGRATION" in prompt or "HOLD-PROGRESS" in prompt:
     (root / "worker.started").write_text("started")
     if "HOLD-PROGRESS" in prompt:
@@ -603,7 +599,7 @@ fn casual_busy_non_steerable_never_kills_worker_on_director_error_or_steer() {
     wait_for("worker finishes cleanly", || host.state(&session) == "done");
     assert!(!place.root.join("worker.killed").exists());
 
-    // Verify `dispatch_worker` NEVER emits duplicate visible User bubbles in `/log?view=casual`.
+    // A handover NEVER emits duplicate visible User bubbles in `/log?view=casual`.
     let casual_rows = host.get(&format!("/log?session={session}&view=casual&limit=50"))["turns"]
         .as_array()
         .cloned()
@@ -614,7 +610,7 @@ fn casual_busy_non_steerable_never_kills_worker_on_director_error_or_steer() {
                 .as_str()
                 .is_some_and(|id| id.starts_with("director-work-"))
         }),
-        "internal worker briefs must NEVER appear as visible user rows in /log?view=casual: {casual_rows:?}"
+        "handovers must NEVER appear as visible user rows in /log?view=casual: {casual_rows:?}"
     );
 }
 

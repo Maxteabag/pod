@@ -656,9 +656,10 @@ fn front_desk_work_keeps_the_users_place_through_a_stop() {
         origin: front_desk,
         admission: Admission::Queue,
         coordination: None,
-        user_word: false,
+        user_word: true,
     })
     .unwrap();
+    assert_eq!(a.waiting(), [3, 2], "ahead of what no person asked for");
     a.send(Command::StopAndStartWaiting {
         by: Control::by("user"),
     })

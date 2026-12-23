@@ -169,6 +169,19 @@ impl AgentHandle {
         .await
     }
 
+    /// What became of these messages of the user's at the agent's tool: those of them that went
+    /// there, by their ids.
+    pub async fn became(
+        &self,
+        message_ids: Vec<String>,
+    ) -> Result<HashMap<String, Became>, Unavailable> {
+        self.ask(|answer| Ask::Became {
+            message_ids,
+            answer,
+        })
+        .await
+    }
+
     /// Takes a waiting message back. Answers whether it waited, and how the queue stands.
     pub async fn withdraw(
         &self,

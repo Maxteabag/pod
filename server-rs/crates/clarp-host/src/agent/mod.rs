@@ -7,7 +7,7 @@
 //! When the actor reports that its log or files failed, the thread drops it and opens it again
 //! from the log: the same path as after a restart, and the only way back to a known state.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering};
@@ -26,6 +26,7 @@ use clarp_kernel::artifacts::reports;
 use clarp_kernel::artifacts::{Artifact, Ctx, Maker, Refused, Shelf};
 use clarp_kernel::control::Control;
 use clarp_kernel::conversation::{Entry, Message, TurnEnd};
+use clarp_kernel::front_desk::Became;
 use clarp_kernel::goals::{Change as GoalChange, GoalBook, Looked, Owner, Seen, TurnSeen, World};
 use clarp_kernel::jobs::{Job, JobChange, JobCommand, JobRecord, JobRefusal, Worker as JobWorker};
 use clarp_kernel::journal::Reworded;

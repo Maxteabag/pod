@@ -63,6 +63,8 @@ mod call_opening;
 mod cartesia_language;
 #[path = "host/casual_front_desk.rs"]
 mod casual_front_desk;
+#[path = "host/casual_one_thread.rs"]
+mod casual_one_thread;
 #[path = "host/chat_snooze.rs"]
 mod chat_snooze;
 #[path = "host/chat_view.rs"]

@@ -44,6 +44,7 @@ pub mod bookkeeping;
 use clarp_kernel::launch_refused;
 pub mod delegation;
 pub mod fork;
+mod front_desk;
 mod goal_ledger;
 mod lingering;
 pub mod native_goal;

@@ -1136,8 +1136,14 @@ guidance (primed once per backend session), while messages sent during a busy tu
 the Host's ConversationDirector (immediate read-only answers, steering or cancel-and-restart pivots,
 and bounded progress heartbeats). An answer it did not verify is never sent as one: the message goes
 to the agent instead, with a short acknowledgement. A message that corrects the running work stops
-that work before the new request is given. A request it hands over keeps the place of the user's own
-message in the queue, through a stop as well.
+that work before the new request is given.
+
+What it hands over is the user's own message, word for word. It keeps that message's place in the
+queue, through a stop as well, and is handed over in the order the user wrote. All that waits is
+read by the agent in one turn, so no turn is about older words than the turn before it. A waiting
+request the user takes back is withdrawn from the queue. When the agent next takes up the user's
+words, its prompt opens with what was said in the chat since its last finished turn, by the user
+and in its name, with how long ago and what was stopped; this follows the agent out of `casual`.
 
 #### Moving an agent to another backend
 

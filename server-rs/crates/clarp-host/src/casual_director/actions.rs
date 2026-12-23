@@ -15,10 +15,9 @@ pub enum DirectorAction {
     ReplyNow { text: String },
     /// Suppress routine preambles or tool churn to protect the user's flow.
     HoldSilent { reason: String },
-    /// Steer, queue after the current prerequisite, or hard-cancel and restart the worker.
+    /// Hand the user's own words to the worker: into the running turn, after it, or in its place.
     SteerOrPivot {
         mode: PivotMode,
-        updated_brief: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         user_ack: Option<String>,
     },
@@ -111,6 +110,8 @@ pub struct DirectorDecision {
     pub corrects_running_work: bool,
     pub basis: Option<Basis>,
     pub ack_promises: Option<AckPromise>,
+    /// The waiting requests, by their ids, that the message takes back.
+    pub takes_back: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -121,6 +122,8 @@ struct Declared {
     basis: Option<Basis>,
     #[serde(default)]
     ack_promises: Option<AckPromise>,
+    #[serde(default)]
+    takes_back: Option<Vec<String>>,
 }
 
 /// Severity/category for `SurfaceUrgent`.
@@ -138,7 +141,7 @@ pub enum UrgentKind {
 /// `--output-schema` validation accepts it without rejecting the call.
 pub const ACTION_SCHEMA: &str = r#"{
   "type": "object",
-  "required": ["corrects_running_work", "basis", "action", "text", "reason", "mode", "updated_brief", "ack_promises", "user_ack", "kind"],
+  "required": ["corrects_running_work", "basis", "action", "text", "reason", "mode", "takes_back", "ack_promises", "user_ack", "kind"],
   "properties": {
     "corrects_running_work": { "type": ["boolean", "null"] },
     "basis": {
@@ -155,7 +158,7 @@ pub const ACTION_SCHEMA: &str = r#"{
       "type": ["string", "null"],
       "enum": ["steer", "wait_then_switch", "hard_cancel_and_restart", null]
     },
-    "updated_brief": { "type": ["string", "null"] },
+    "takes_back": { "type": ["array", "null"], "items": { "type": "string" } },
     "ack_promises": {
       "type": ["string", "null"],
       "enum": ["after_current_work", "before_current_work_changes_anything", "nothing_about_order", null]
@@ -178,9 +181,6 @@ pub fn parse_director_action(raw: &str) -> Result<DirectorAction, String> {
         DirectorAction::ReplyNow { text } if text.trim().is_empty() => {
             Err("reply_now text must not be empty".to_owned())
         }
-        DirectorAction::SteerOrPivot { updated_brief, .. } if updated_brief.trim().is_empty() => {
-            Err("steer_or_pivot updated_brief must not be empty".to_owned())
-        }
         DirectorAction::SurfaceUrgent { text, .. } if text.trim().is_empty() => {
             Err("surface_urgent text must not be empty".to_owned())
         }
@@ -198,6 +198,7 @@ pub fn parse_director_decision(raw: &str) -> Result<DirectorDecision, String> {
         corrects_running_work: declared.corrects_running_work.unwrap_or(false),
         basis: declared.basis,
         ack_promises: declared.ack_promises,
+        takes_back: declared.takes_back.unwrap_or_default(),
     })
 }
 
@@ -481,14 +482,13 @@ mod tests {
         );
 
         let pivot = parse_director_action(
-            r#"{"action":"steer_or_pivot","mode":"hard_cancel_and_restart","updated_brief":"Fix limits.py only.","user_ack":"Stopped tax work; switching to limits.py."}"#,
+            r#"{"action":"steer_or_pivot","mode":"hard_cancel_and_restart","user_ack":"Stopped tax work; switching to limits.py."}"#,
         )
         .unwrap();
         assert_eq!(
             pivot,
             DirectorAction::SteerOrPivot {
                 mode: PivotMode::HardCancelAndRestart,
-                updated_brief: "Fix limits.py only.".into(),
                 user_ack: Some("Stopped tax work; switching to limits.py.".into()),
             }
         );
@@ -506,12 +506,7 @@ mod tests {
         );
 
         assert!(parse_director_action(r#"{"action":"reply_now","text":"   "}"#).is_err());
-        assert!(
-            parse_director_action(
-                r#"{"action":"steer_or_pivot","mode":"steer","updated_brief":""}"#
-            )
-            .is_err()
-        );
+        assert!(parse_director_action(r#"{"action":"steer_or_pivot"}"#).is_err());
         assert!(parse_director_action("not json").is_err());
     }
 
@@ -532,7 +527,7 @@ mod tests {
             );
         }
         let strict_reply = parse_director_action(
-            r#"{"action":"reply_now","text":"On batch 8.","reason":null,"mode":null,"updated_brief":null,"user_ack":null,"kind":null}"#,
+            r#"{"action":"reply_now","text":"On batch 8.","reason":null,"mode":null,"takes_back":null,"user_ack":null,"kind":null}"#,
         )
         .unwrap();
         assert_eq!(
@@ -617,7 +612,7 @@ mod tests {
     #[test]
     fn a_decision_carries_what_the_model_declared_and_nothing_is_assumed_of_the_rest() {
         let full = parse_director_decision(
-            r#"{"corrects_running_work":true,"basis":"unverified","action":"steer_or_pivot","text":null,"reason":null,"mode":"wait_then_switch","updated_brief":"Look at the shot.","ack_promises":"before_current_work_changes_anything","user_ack":"First.","kind":null}"#,
+            r#"{"corrects_running_work":true,"basis":"unverified","action":"steer_or_pivot","text":null,"reason":null,"mode":"wait_then_switch","takes_back":["u-readme"],"ack_promises":"before_current_work_changes_anything","user_ack":"First.","kind":null}"#,
         )
         .unwrap();
         assert!(full.corrects_running_work);
@@ -626,11 +621,13 @@ mod tests {
             full.ack_promises,
             Some(AckPromise::BeforeCurrentWorkChangesAnything)
         );
+        assert_eq!(full.takes_back, ["u-readme"]);
         let bare = parse_director_decision(r#"{"action":"reply_now","text":"Hi."}"#).unwrap();
         assert_eq!(
             (bare.corrects_running_work, bare.basis, bare.ack_promises),
             (false, None, None)
         );
+        assert!(bare.takes_back.is_empty());
     }
 
     #[test]

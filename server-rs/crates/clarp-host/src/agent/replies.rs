@@ -171,6 +171,7 @@ pub(super) fn refuse_for(
             Ok(Ask::Experience { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::OpeningRow { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::Fate { answer, .. }) => drop(answer.send(Err(refusal()))),
+            Ok(Ask::Became { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::UnrunRequest { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::Standing { answer, .. }) => drop(answer.send(Err(refusal()))),
             Ok(Ask::RunningTrace { answer, .. }) => drop(answer.send(Err(refusal()))),

@@ -1,10 +1,16 @@
-//! Carries out what was settled about a user's message: says it, hands it to the worker, or
-//! stops the worker first.
+//! Carries out what was settled about a user's message: says it, hands the message to the
+//! worker, or stops the worker for it.
+//!
+//! The worker is handed the user's own words and nothing else. What waits is read together, in
+//! the order it was sent, by the next turn that starts, so no turn is ever about older words
+//! than the turn before it.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use clarp_actor::TakenOver;
 use clarp_kernel::conversation::{Entry, Message};
+use clarp_kernel::front_desk;
 use clarp_kernel::turn::{Admission, FRONT_DESK, Origin};
 use clarp_kernel::while_busy::WhileBusy;
 
@@ -13,6 +19,7 @@ use crate::edge::App;
 use crate::fleet::Member;
 
 use super::actions::{CancelOutcome, CancelSignal, DirectorAction, PivotMode, hard_cancel_ack};
+use super::flights::Flight;
 use super::policy::{Running, Settled};
 use super::snapshot::{for_the_chat, published};
 use super::{Trace, emit_trace, is_casual, urgent_kind_name};
@@ -30,17 +37,22 @@ pub(super) enum Work {
     AfterTheTurn,
 }
 
-#[allow(clippy::too_many_arguments)]
+/// The user's message a decision was made about, and the turn that ran as it was made.
+pub(super) struct About<'a> {
+    pub(super) flight: &'a Flight,
+    pub(super) live_turn: u64,
+    pub(super) live_trace_id: Option<String>,
+    pub(super) running: Running,
+}
+
 pub(super) async fn execute_action(
     app: &App,
     member: &Arc<Member>,
-    incoming: &Message,
-    live_turn: u64,
-    live_trace_id: Option<String>,
-    running: Running,
+    about: About<'_>,
     settled: Settled,
     elapsed_ms: u64,
 ) {
+    let incoming = &about.flight.message;
     let trace_id = incoming.trace_id.clone();
     let Settled {
         action,
@@ -48,8 +60,8 @@ pub(super) async fn execute_action(
         because,
     } = settled;
     let trace = |mode, detail| Trace {
-        turn_id: Some(live_turn),
-        worker_steerable: running.steerable,
+        turn_id: Some(about.live_turn),
+        worker_steerable: about.running.steerable,
         decision: action.name(),
         mode,
         degraded_from,
@@ -73,28 +85,12 @@ pub(super) async fn execute_action(
             );
             say(app, member, incoming, text.clone(), trace_id).await;
         }
-        DirectorAction::SteerOrPivot {
-            mode,
-            updated_brief,
-            user_ack,
-        } => {
-            let lock = app.casual_director.worker_lock(&member.record.agent_id);
-            let _guard = lock.lock().await;
+        DirectorAction::SteerOrPivot { mode, user_ack } => {
             emit_trace(app, member, incoming, trace(Some(mode.name()), because));
-            let brief = updated_brief.clone();
             // A turn of another agent's is not the user's to stop: it makes way for their work,
             // and the agent is left the note to take it up again.
-            if *mode == PivotMode::HardCancelAndRestart && running.for_the_chat {
-                stop_and_restart(
-                    app,
-                    member,
-                    incoming,
-                    live_turn,
-                    live_trace_id.as_deref(),
-                    user_ack.as_deref(),
-                    brief,
-                )
-                .await;
+            if *mode == PivotMode::HardCancelAndRestart && about.running.for_the_chat {
+                stop_and_take_up(app, member, &about, user_ack.as_deref()).await;
                 return;
             }
             if let Some(ack) = user_ack.as_ref().filter(|ack| !ack.trim().is_empty()) {
@@ -105,9 +101,35 @@ pub(super) async fn execute_action(
             } else {
                 Work::WhenItCan
             };
-            dispatch_worker(app, member, incoming, brief, when).await;
+            hand_over_in_order(app, member, about.flight, when).await;
         }
     }
+}
+
+/// Takes the user's waiting requests with these ids out of the queue. Whether each was still
+/// there: one that was not is being worked on.
+pub(super) async fn withdraw(member: &Member, ids: &[String]) -> bool {
+    let Ok((waiting, _)) = member.agent.queue().await else {
+        return false;
+    };
+    let mut all = true;
+    for id in ids {
+        let work = front_desk::work_id(id);
+        let item = waiting
+            .iter()
+            .find(|item| item.message_id == work || item.message_id == *id);
+        all &= match item {
+            Some(item) => matches!(
+                member
+                    .agent
+                    .withdraw(item.turn, FRONT_DESK.to_owned())
+                    .await,
+                Ok((true, _))
+            ),
+            None => false,
+        };
+    }
+    all
 }
 
 async fn say(
@@ -120,38 +142,60 @@ async fn say(
     app.casual_director.note_visible(&member.record.agent_id);
     let _ = member
         .agent
-        .casual_reply(format!("director-{}", incoming.id), text, trace_id)
+        .casual_reply(front_desk::reply_id(&incoming.id), text, trace_id)
         .await;
 }
 
-/// Stops the running turn, says so once it is gone, and gives the worker its new brief.
-async fn stop_and_restart(
+/// Puts what the user sent in the running turn's place, and says so once that turn is gone.
+/// Everything of theirs that waits goes with it, also what they sent before it and nobody has
+/// decided about yet: words that came later than this turn's would be about older things.
+async fn stop_and_take_up(
     app: &App,
     member: &Arc<Member>,
-    incoming: &Message,
-    live_turn: u64,
-    live_trace_id: Option<&str>,
+    about: &About<'_>,
     user_ack: Option<&str>,
-    updated_brief: String,
 ) {
-    let trace_id = incoming.trace_id.clone();
-    let still_runs = member
-        .agent
-        .view()
-        .status
-        .live
-        .as_ref()
-        .is_some_and(|live| live.turn.0 == live_turn);
+    let incoming = &about.flight.message;
+    let lock = app.casual_director.worker_lock(&member.record.agent_id);
+    let _guard = lock.lock().await;
+    let runs = |turn: u64| {
+        let view = member.agent.view();
+        view.status
+            .live
+            .as_ref()
+            .is_some_and(|live| live.turn.0 == turn)
+    };
     // Another turn than the one the message was about is not stopped for it, and nothing is
     // said to have been stopped.
-    let outcome = if still_runs {
-        let _ = member.agent.stop(FRONT_DESK.to_owned()).await;
-        wait_for_turn_stop(member, live_turn, CANCEL_WAIT_TIMEOUT).await
+    let when = if runs(about.live_turn) {
+        Work::AfterTheTurn
     } else {
-        CancelOutcome::AlreadyGone
+        Work::WhenItCan
     };
-    let orig_trace =
-        live_trace_id.filter(|orig| !orig.is_empty() && Some(*orig) != trace_id.as_deref());
+    for earlier in about.flight.earlier() {
+        hand_over(app, member, &earlier, when).await;
+    }
+    let fresh = hand_over(app, member, incoming, when).await;
+    let outcome = match when {
+        // A later message stopped the work first, and took this one along.
+        _ if !fresh => CancelOutcome::Exited {
+            signal: CancelSignal::SigTerm,
+            elapsed_ms: 0,
+        },
+        Work::AfterTheTurn => match take_over(member).await {
+            Some(TakenOver::Done) => {
+                wait_for_turn_stop(member, about.live_turn, CANCEL_WAIT_TIMEOUT).await
+            }
+            Some(TakenOver::NoTurn | TakenOver::NotWaiting) => CancelOutcome::AlreadyGone,
+            _ => CancelOutcome::TimedOut { elapsed_ms: 0 },
+        },
+        Work::WhenItCan => CancelOutcome::AlreadyGone,
+    };
+    let trace_id = incoming.trace_id.clone();
+    let orig_trace = about
+        .live_trace_id
+        .as_deref()
+        .filter(|orig| !orig.is_empty() && Some(*orig) != trace_id.as_deref());
     let orig_needs_closure = match orig_trace {
         Some(orig) => !trace_has_visible_reply(member, orig).await,
         None => false,
@@ -167,14 +211,21 @@ async fn stop_and_restart(
     if let Some(ack) = ack {
         say(app, member, incoming, ack, ack_trace).await;
     }
-    // Also where the stopped turn has not gone yet: the agent runs one turn at a time, so the
-    // work waits for it, and the user's words are not lost with a process that will not end.
-    dispatch_worker(app, member, incoming, updated_brief, Work::WhenItCan).await;
-    // The stop held what waited, so that nothing slipped in before the new work. What the user
-    // had asked for before is not dropped by it: it runs after.
-    if still_runs && member.agent.view().status.paused {
-        let _ = member.agent.resume(FRONT_DESK.to_owned()).await;
-    }
+}
+
+/// The oldest of the user's waiting messages takes the running turn's place, in one step at the
+/// agent: a turn that ended meanwhile is not stopped, nor is the one that took these words up.
+/// The messages behind it are read with it.
+async fn take_over(member: &Member) -> Option<TakenOver> {
+    let (waiting, _) = member.agent.queue().await.ok()?;
+    let Some(first) = waiting.iter().find(|item| item.origin.is_user_send()) else {
+        return Some(TakenOver::NotWaiting);
+    };
+    member
+        .agent
+        .take_over(first.turn, FRONT_DESK.to_owned())
+        .await
+        .ok()
 }
 
 async fn trace_has_visible_reply(member: &Member, trace: &str) -> bool {
@@ -217,22 +268,30 @@ async fn wait_for_turn_stop(member: &Member, turn_id: u64, timeout: Duration) ->
     }
 }
 
-/// Hands the worker work for the user, as a send of the user's own: it keeps its place among
-/// what they asked for, a Stop lets it run as it does their other waiting messages, and it does
-/// not wait behind another agent's turn.
-pub(super) async fn dispatch_worker(
+/// Hands the message over once everything the user sent before it has been dealt with: two
+/// messages may be judged at once, and the later judgement may come first.
+pub(super) async fn hand_over_in_order(
     app: &App,
     member: &Arc<Member>,
-    incoming: &Message,
-    updated_brief: String,
+    flight: &Flight,
     work: Work,
 ) {
-    let mut forwarded = incoming.clone();
-    forwarded.id = format!("director-work-{}", incoming.id);
+    flight.earlier_landed().await;
+    let lock = app.casual_director.worker_lock(&member.record.agent_id);
+    let _guard = lock.lock().await;
+    hand_over(app, member, &flight.message, work).await;
+}
+
+/// Hands the worker a message of the user's, word for word and as a send of theirs: it keeps its
+/// place among what they asked for, a Stop lets it run as it does their other waiting messages,
+/// and it does not wait behind another agent's turn. Handed over twice it is one message:
+/// `false`, the worker had it already.
+async fn hand_over(app: &App, member: &Arc<Member>, message: &Message, work: Work) -> bool {
+    let mut forwarded = message.clone();
+    forwarded.id = front_desk::work_id(&message.id);
     forwarded.marked = false;
     forwarded.unminted = true;
-    forwarded.text = updated_brief;
-    // Its words are the front desk's, so no chat view shows them as a second message.
+    // The user's own row shows these words already: no chat view shows them a second time.
     forwarded.origin = Origin::Trigger {
         name: FRONT_DESK.to_owned(),
     };
@@ -249,7 +308,7 @@ pub(super) async fn dispatch_worker(
     let marks = clarp_actor::Marks {
         coordination: None,
         trace_named: false,
-        user_word: false,
+        user_word: true,
         wait_for_turn: waits,
         helper_receipt: None,
     };
@@ -270,6 +329,7 @@ pub(super) async fn dispatch_worker(
                 app.casual_director
                     .watch_turn(app.clone(), Arc::clone(member), turn.0);
             }
+            return !sent.duplicate;
         }
         Ok(Err(_)) => eprintln!(
             "clarp-host: casual-director could not hand a message of session {} to its worker: \
@@ -281,4 +341,5 @@ pub(super) async fn dispatch_worker(
             member.record.session, why.0
         ),
     }
+    true
 }

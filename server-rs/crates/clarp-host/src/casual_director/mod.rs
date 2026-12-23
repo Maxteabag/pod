@@ -4,12 +4,17 @@
 //! Zero domain heuristics, zero English preamble scrubbers, zero hardcoded weak models:
 //! inherits the agent's configured frontier backend/model and runs strictly read-only via
 //! `once::read_on`. Read-only inference runs concurrently across bursts to eliminate head-of-line
-//! blocking, while mutating worker actions (`steer_or_pivot`) are strictly serialized per session.
+//! blocking, while what they decide reaches the worker in the order the user wrote.
+//!
+//! The conversation's log is the only memory. The front desk reads the chat from it
+//! ([`snapshot`]) and the worker is told from it what was said in its name
+//! ([`clarp_kernel::front_desk`]); neither hands the other a paraphrase.
 
 pub mod actions;
 mod codex_warm;
 pub mod config;
 mod execute;
+mod flights;
 mod policy;
 mod progress;
 mod progress_dedup;
@@ -31,11 +36,14 @@ use crate::edge::{ApiError, App};
 use crate::fleet::Member;
 
 use self::actions::{ACTION_SCHEMA, UrgentKind, parse_director_decision};
-use self::execute::{Work, dispatch_worker, execute_action};
+use self::execute::{About, Work, execute_action, hand_over_in_order, withdraw};
+use self::flights::{Flight, Flights};
 use self::policy::{Running, settle_user};
 use self::progress::WatchState;
 use self::snapshot::collect_snapshot;
-pub use self::snapshot::{DirectorEvent, TrajectorySnapshot, TrajectoryTurn, WorkerSnapshot};
+pub use self::snapshot::{
+    DirectorEvent, QueuedRequest, TrajectorySnapshot, TrajectoryTurn, WorkerSnapshot,
+};
 pub use self::workspace::{WorkspaceFile, WorkspaceSnapshot};
 
 pub(super) const SYSTEM_PROMPT: &str = include_str!("prompt.md");
@@ -52,75 +60,41 @@ const NO_DECISION_ACK: &str = "Got your message. I'll come back to it as soon as
 pub struct Desk {
     /// Per-agent async mutex serializing mutating worker actions (`SteerOrPivot`, fallback).
     worker_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
-    /// Number of in-flight user-message Director calls per agent so progress heartbeats yield.
-    in_flight_users: Mutex<HashMap<String, usize>>,
+    /// Per-agent async mutex: messages are numbered in the order the log took them.
+    admissions: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// The user's messages that are not dealt with yet; progress heartbeats yield to them.
+    flights: Arc<Flights>,
     /// Tracks `(turn_id, last_visible, last_check)` per `agent_id` for the progress heartbeat.
     watched_turns: Mutex<HashMap<String, WatchState>>,
     /// Persistent strictly read-only `codex app-server` pool eliminating cold CLI boot on Codex.
     codex_warm: codex_warm::CodexWarmPool,
 }
 
-struct InFlightGuard {
-    desk: Arc<Desk>,
-    agent_id: String,
-}
-
-impl Drop for InFlightGuard {
-    fn drop(&mut self) {
-        let mut map = self
-            .desk
-            .in_flight_users
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(count) = map.get_mut(&self.agent_id) {
-            *count = count.saturating_sub(1);
-            if *count == 0 {
-                map.remove(&self.agent_id);
-            }
-        }
-    }
+fn lock_of(
+    locks: &Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    agent_id: &str,
+) -> Arc<tokio::sync::Mutex<()>> {
+    let mut locks = locks
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    Arc::clone(locks.entry(agent_id.to_owned()).or_default())
 }
 
 impl Desk {
     fn worker_lock(&self, agent_id: &str) -> Arc<tokio::sync::Mutex<()>> {
-        let mut locks = self
-            .worker_locks
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        Arc::clone(
-            locks
-                .entry(agent_id.to_owned())
-                .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))),
-        )
+        lock_of(&self.worker_locks, agent_id)
     }
 
     pub(super) fn has_in_flight_user(&self, agent_id: &str) -> bool {
-        let map = self
-            .in_flight_users
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        map.get(agent_id).copied().unwrap_or(0) > 0
+        self.flights.any(agent_id)
     }
 
-    fn enter_user_flight(self: &Arc<Self>, agent_id: String) -> InFlightGuard {
-        let mut map = self
-            .in_flight_users
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        *map.entry(agent_id.clone()).or_insert(0) += 1;
-        InFlightGuard {
-            desk: Arc::clone(self),
-            agent_id,
-        }
-    }
-
-    fn spawn_user(self: &Arc<Self>, app: App, member: Arc<Member>, message: Message) {
-        let agent_id = member.record.agent_id.clone();
-        self.note_visible(&agent_id);
-        let guard = self.enter_user_flight(agent_id);
+    fn spawn_user(&self, app: App, member: Arc<Member>, message: Message) {
+        let agent_id = &member.record.agent_id;
+        self.note_visible(agent_id);
+        let flight = self.flights.enter(agent_id, message);
         tokio::spawn(async move {
-            let _guard = guard;
-            process_user_message(app, member, message).await;
+            process_user_message(app, member, flight).await;
         });
     }
 }
@@ -169,7 +143,7 @@ pub(crate) fn is_casual(app: &App, member: &Member) -> bool {
 
 /// Ingress for a plain user `/send` on a `View::Casual` agent while a worker turn is active.
 ///
-/// Returns `None` only when the agent is not in `View::Casual` or is currently idle.
+/// Returns `None` only when the agent is not in `View::Casual` or is idle with nothing before it.
 /// Once a `View::Casual` agent is busy, this ingress ALWAYS owns the send: it admits the user
 /// message cleanly, returns HTTP `200` promptly, and runs the `ConversationDirector` asynchronously
 /// — NEVER falling through to normal dispatch's destructive `take_over`.
@@ -182,8 +156,19 @@ pub(crate) async fn on_user_message(
     if !is_casual(app, member) {
         return None;
     }
-    let live_turn = member.agent.view().status.live.as_ref()?.turn.0;
+    let live_turn = (member.agent.view().status.live.as_ref()).map(|live| live.turn.0);
+    // An idle worker takes the message itself, unless the user's earlier words are not handed
+    // over yet: then it goes behind them.
+    if live_turn.is_none()
+        && !app
+            .casual_director
+            .has_in_flight_user(&member.record.agent_id)
+    {
+        return None;
+    }
     let trace_id = message.trace_id.clone().unwrap_or_default();
+    let admission = lock_of(&app.casual_director.admissions, &member.record.agent_id);
+    let _in_order = admission.lock().await;
     let written = match member
         .agent
         .admit_casual_message(message.clone(), trace_named)
@@ -199,24 +184,25 @@ pub(crate) async fn on_user_message(
         Err(why) => return Some(Err(why.into())),
     };
     if written {
-        app.casual_director
-            .watch_turn(app.clone(), Arc::clone(member), live_turn);
+        if let Some(turn) = live_turn {
+            app.casual_director
+                .watch_turn(app.clone(), Arc::clone(member), turn);
+        }
         app.casual_director
             .spawn_user(app.clone(), Arc::clone(member), message.clone());
     }
     Some(Ok(ack_response(member, trace_id, false)))
 }
 
-async fn process_user_message(app: App, member: Arc<Member>, message: Message) {
+async fn process_user_message(app: App, member: Arc<Member>, flight: Flight) {
+    let message = &flight.message;
     let started = Instant::now();
     let view = member.agent.view();
     let Some(live) = view.status.live.as_ref() else {
-        let lock = app.casual_director.worker_lock(&member.record.agent_id);
-        let _guard = lock.lock().await;
         emit_trace(
             &app,
             &member,
-            &message,
+            message,
             Trace {
                 turn_id: None,
                 worker_steerable: false,
@@ -227,14 +213,7 @@ async fn process_user_message(app: App, member: Arc<Member>, message: Message) {
                 elapsed_ms: started.elapsed().as_millis() as u64,
             },
         );
-        dispatch_worker(
-            &app,
-            &member,
-            &message,
-            message.text.clone(),
-            Work::WhenItCan,
-        )
-        .await;
+        hand_over_in_order(&app, &member, &flight, Work::WhenItCan).await;
         return;
     };
     let live_turn = live.turn.0;
@@ -266,30 +245,39 @@ async fn process_user_message(app: App, member: Arc<Member>, message: Message) {
         .and_then(|raw| parse_director_decision(&raw));
     let elapsed_ms = started.elapsed().as_millis() as u64;
     match decided {
-        Ok(decision) => {
-            execute_action(
-                &app,
-                &member,
-                &message,
+        Ok(mut decision) => {
+            // Only what the front desk was shown to wait can be taken back. A request that has
+            // been taken up since is running work, and the user does not want it.
+            let queued = &snapshot.worker.queued_requests;
+            decision
+                .takes_back
+                .retain(|id| queued.iter().any(|one| one.id == *id));
+            let mut about = About {
+                flight: &flight,
                 live_turn,
                 live_trace_id,
                 running,
-                settle_user(decision, &message.text, running),
-                elapsed_ms,
-            )
-            .await;
+            };
+            if !decision.takes_back.is_empty() && !withdraw(&member, &decision.takes_back).await {
+                decision.corrects_running_work = true;
+                if let Some(live) = member.agent.view().status.live.as_ref() {
+                    about.live_turn = live.turn.0;
+                    about.live_trace_id = live.trace_id.clone();
+                    about.running.for_the_chat = snapshot::for_the_chat(&member, live);
+                }
+            }
+            let settled = settle_user(decision, about.running);
+            execute_action(&app, &member, about, settled, elapsed_ms).await;
         }
         Err(why) => {
-            let lock = app.casual_director.worker_lock(&member.record.agent_id);
-            let _guard = lock.lock().await;
             eprintln!(
-                "clarp-host: casual-director error for session {} (turn {}, steerable={}): {why}; degrading to wait_then_switch",
+                "clarp-host: casual-director error for session {} (turn {}, steerable={}): {why}; the message goes to the worker",
                 member.record.session, live_turn, running.steerable
             );
             emit_trace(
                 &app,
                 &member,
-                &message,
+                message,
                 Trace {
                     turn_id: Some(live_turn),
                     worker_steerable: running.steerable,
@@ -304,19 +292,14 @@ async fn process_user_message(app: App, member: Arc<Member>, message: Message) {
             let _ = member
                 .agent
                 .casual_reply(
-                    format!("director-{}", message.id),
+                    clarp_kernel::front_desk::reply_id(&message.id),
                     NO_DECISION_ACK.to_owned(),
                     message.trace_id.clone(),
                 )
                 .await;
-            dispatch_worker(
-                &app,
-                &member,
-                &message,
-                message.text.clone(),
-                Work::AfterTheTurn,
-            )
-            .await;
+            // Nobody read it, so it is not known to be able to wait: a worker that takes words
+            // while it runs is given it now.
+            hand_over_in_order(&app, &member, &flight, Work::WhenItCan).await;
         }
     }
 }
@@ -423,6 +406,7 @@ mod tests {
                 role: "user".into(),
                 text: long_msg.clone(),
                 ts_ms: 1_700_000_000_000,
+                became: None,
             }],
             worker: WorkerSnapshot {
                 busy: true,
@@ -435,7 +419,10 @@ mod tests {
                 running_tools: vec!["Bash: python3 replay.py".into()],
                 recent_tools: vec!["Bash: python3 replay.py (Running)".into()],
                 in_flight_worker_commentary: vec!["Batch 8 complete".into()],
-                queued_requests: vec!["Then the README.".into()],
+                queued_requests: vec![QueuedRequest {
+                    id: "u-readme".into(),
+                    text: "Then the README.".into(),
+                }],
                 edited_files: vec!["limits.py".into()],
                 git_status_short: "M limits.py".into(),
             },

@@ -203,7 +203,7 @@ pub(super) fn split_marks(
 
 /// Whether this message row was written by the read of a message joined into a running turn:
 /// the receipt of that read is written immediately before it.
-pub(super) fn joined_read(log: &dyn AgentLog, row: &Item) -> Result<bool, ActorError> {
+pub(crate) fn joined_read(log: &dyn AgentLog, row: &Item) -> Result<bool, ActorError> {
     let Some(receipt) = log
         .read_before(row.seq, Kinds::only(kind::AGENT_EVENT), 1)?
         .pop()

@@ -131,6 +131,11 @@ pub(super) enum Ask {
         message_id: String,
         answer: Answer<TurnFate>,
     },
+    /// What became of these messages of the user's at the agent's tool, by their ids.
+    Became {
+        message_ids: Vec<String>,
+        answer: Answer<HashMap<String, Became>>,
+    },
     UnrunRequest {
         message_id: String,
         requester: String,
@@ -504,6 +509,7 @@ impl Ask {
             Self::Experience { .. } => "Experience",
             Self::OpeningRow { .. } => "OpeningRow",
             Self::Fate { .. } => "Fate",
+            Self::Became { .. } => "Became",
             Self::UnrunRequest { .. } => "UnrunRequest",
             Self::Standing { .. } => "Standing",
             Self::RunningTrace { .. } => "RunningTrace",
@@ -591,6 +597,7 @@ impl Ask {
                 | Self::Queue { .. }
                 | Self::OpeningRow { .. }
                 | Self::Fate { .. }
+                | Self::Became { .. }
                 | Self::UnrunRequest { .. }
                 | Self::Standing { .. }
                 | Self::RunningTrace { .. }
