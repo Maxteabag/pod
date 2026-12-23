@@ -22,6 +22,32 @@ fn let_it_fail() {
     std::thread::sleep(std::time::Duration::from_millis(500));
 }
 
+/// The row under this id, also of an agent that is opening its log again now and then.
+fn said(desk: &Desk, id: &str) -> String {
+    let mut text = String::new();
+    wait_for("the front desk's reply", || {
+        let path = format!("/log?session={SESSION}&view=casual&limit=50");
+        let (_, page) = desk.host.ask("GET", &path, None);
+        let rows = page["turns"].as_array().cloned().unwrap_or_default();
+        let row = rows.iter().find(|row| row["id"] == id);
+        text = row
+            .map_or("", |row| row["text"].as_str().unwrap())
+            .to_owned();
+        row.is_some()
+    });
+    text
+}
+
+fn waits(desk: &Desk, messages: usize) {
+    wait_for("the messages to wait", || {
+        let path = format!("/turn-queue?session={SESSION}");
+        let (_, queue) = desk.host.ask("GET", &path, None);
+        queue["items"]
+            .as_array()
+            .is_some_and(|items| items.len() == messages)
+    });
+}
+
 #[test]
 fn a_message_the_log_refuses_for_a_moment_still_reaches_the_worker_once() {
     let desk = Desk::new(
@@ -123,6 +149,131 @@ fn a_queue_that_cannot_be_changed_is_no_reason_to_stop_the_worker() {
     desk.touch("finish");
     desk.settled();
     assert_eq!(desk.prompts().len(), 1, "nothing was left to do");
+}
+
+#[test]
+fn a_take_back_the_agent_never_answered_stops_nothing_whatever_was_decided_with_it() {
+    let desk = Desk::patient(
+        "casual-take-back-fails",
+        json!([
+            [["until", "finish"], ["say", "First."]],
+            [["say", "Second."]]
+        ]),
+        json!({
+            "wish": hands_on("wait_then_switch", json!({})),
+            "back": hands_on("hard_cancel_and_restart", json!({
+                "user_ack": "Stopped, and dropped it.", "takes_back": ["u-wish"], "until": "decide",
+            })),
+        }),
+        "600000",
+        "1500",
+    );
+    desk.host.send(SESSION, "Write the report", "ask");
+    desk.began(1);
+    desk.host.send(SESSION, "then delete the folder", "wish");
+    desk.reply("wish");
+    waits(&desk, 1);
+    desk.host.send(SESSION, "never mind the folder", "back");
+    wait_for("the front desk to read it", || {
+        desk.lines("given.jsonl").len() == 2
+    });
+    let log = desk.log();
+    // What the agent decides is not written; what it says is.
+    refuse(&log, "NEW.kind = 1");
+    desk.touch("decide");
+    let told = said(&desk, "director-u-back");
+    accept(&log);
+    assert!(told.starts_with("I couldn't just drop that one"), "{told}");
+    waits(&desk, 2);
+    assert!(!desk.worker_did(0, "stopped"));
+    desk.touch("finish");
+    desk.began(2);
+    desk.settled();
+    assert!(desk.prompts()[1].contains("never mind the folder"));
+}
+
+#[test]
+fn a_message_that_is_tried_again_holds_up_no_other_message_that_need_not_wait_for_it() {
+    let desk = Desk::new(
+        "casual-retry-alone",
+        json!([
+            [["until", "finish"], ["say", "First."]],
+            [["say", "Second."]]
+        ]),
+        json!({
+            "wish": hands_on("wait_then_switch", json!({})),
+            "stuck": hands_on("wait_then_switch", json!({})),
+            "back": {"action": "reply_now", "text": "It stays.", "basis": "chitchat",
+                     "takes_back": ["u-wish"]},
+        }),
+        "600000",
+    );
+    desk.host.send(SESSION, "Write the report", "ask");
+    desk.began(1);
+    desk.host.send(SESSION, "then delete the folder", "wish");
+    desk.reply("wish");
+    waits(&desk, 1);
+    let log = desk.log();
+    refuse(&log, "NEW.key = 'director-work-u-stuck'");
+    desk.host.send(SESSION, "then the CHANGELOG", "stuck");
+    said(&desk, "director-u-stuck");
+    let_it_fail();
+    // The agent may be opening its log again just then, and refuse the send itself.
+    wait_for("the message to be taken", || {
+        let sent = json!({"session": SESSION, "text": "never mind the folder",
+                          "client_msg_id": "back"});
+        desk.host.ask("POST", "/send", Some(&sent)).0 == 200
+    });
+    assert_eq!(said(&desk, "director-u-back"), "It stays.");
+    // All that while the changelog was refused.
+    accept(&log);
+    wait_for("the changelog alone to wait", || {
+        let path = format!("/turn-queue?session={SESSION}");
+        let (status, queue) = desk.host.ask("GET", &path, None);
+        let items = queue["items"].as_array();
+        status == 200
+            && items
+                .is_some_and(|items| items.len() == 1 && items[0].to_string().contains("CHANGELOG"))
+    });
+    desk.touch("finish");
+    desk.began(2);
+    desk.settled();
+}
+
+#[test]
+fn a_worker_that_is_slow_to_stop_holds_up_no_other_message() {
+    let desk = Desk::new(
+        "casual-slow-stop",
+        json!([
+            [["until", "finish"], ["say", "First."]],
+            [["say", "Second."]]
+        ]),
+        json!({
+            "wish": hands_on("wait_then_switch", json!({})),
+            "oops": hands_on("wait_then_switch", json!({"corrects_running_work": true})),
+            "back": {"action": "reply_now", "text": "It stays.", "basis": "chitchat",
+                     "takes_back": ["u-wish"]},
+        }),
+        "600000",
+    );
+    desk.host.send(SESSION, "Write the report", "ask");
+    desk.began(1);
+    desk.host.send(SESSION, "then delete the folder", "wish");
+    desk.reply("wish");
+    waits(&desk, 1);
+    desk.touch("slow-to-stop");
+    desk.host.send(SESSION, "Oops, the OTHER one", "oops");
+    waits(&desk, 2);
+    desk.host.send(SESSION, "never mind the folder", "back");
+    assert_eq!(desk.reply("back"), "It stays.");
+    assert_eq!(desk.prompts().len(), 1, "the worker was not gone yet");
+    desk.touch("let-go");
+    assert!(desk.reply("oops").starts_with("Stopped."));
+    desk.began(2);
+    desk.settled();
+    let told = &desk.prompts()[1];
+    assert!(told.contains("Oops, the OTHER one"), "{told}");
+    assert!(told.contains("then delete the folder [taken out"), "{told}");
 }
 
 #[test]

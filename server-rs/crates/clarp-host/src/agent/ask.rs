@@ -206,7 +206,7 @@ pub(super) enum Ask {
     },
     /// The owner's waiting message takes over the running turn (issue 867).
     TakeOver {
-        turn: TurnId,
+        turn: clarp_actor::TakesOver,
         by: String,
         answer: Answer<TakenOver>,
     },

@@ -44,7 +44,7 @@ pub(super) fn observe_steering_evidence(
         };
         let owed = out.joined_reads[read_before..]
             .iter()
-            .any(|read| read.origin.is_users_words());
+            .any(|read| read.origin.is_user_send());
         live.said.read(own_turn, owed, shown);
         let read: Vec<String> = out.joined_reads[read_before..]
             .iter()

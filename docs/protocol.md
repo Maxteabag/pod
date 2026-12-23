@@ -1102,7 +1102,8 @@ comes next they stay `commentary`. A plan counts as work from contract
 the first words as an answer too. Each message the turn answers keeps
 its answer, also one given before a follow-up was read into the turn; two replies with no work
 between them are both answers. The first words after a message of the user's own that was read
-into the running turn are its answer whatever comes next, work included (feature
+into the running turn, also where the front desk of a `casual` chat handed it over, are its answer
+whatever comes next, work included (feature
 `steer_answered`, contract 296): the row enters as soon as it is written, with `phase` `final`.
 Words after another agent's message, and the turn's later words, are decided as above. When the
 turn ends (settles; a turn a follow-up replaced has none), what came after its last answer is settled: its newest words enter as the turn's last

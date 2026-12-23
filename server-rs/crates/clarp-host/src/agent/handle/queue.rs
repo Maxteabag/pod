@@ -217,6 +217,18 @@ impl AgentHandle {
     /// The owner's waiting message takes over the running turn: that turn ends as stopped for
     /// it, and it runs next. The queue is not held (issue 867).
     pub async fn take_over(&self, turn: TurnId, by: String) -> Result<TakenOver, Unavailable> {
+        let turn = clarp_actor::TakesOver::This(turn);
+        self.ask(|answer| Ask::TakeOver { turn, by, answer }).await
+    }
+
+    /// The first of the user's waiting messages takes the place of the turn `running`, if that
+    /// still runs: looked at and done in one step at the agent.
+    pub async fn take_over_first(
+        &self,
+        running: TurnId,
+        by: String,
+    ) -> Result<TakenOver, Unavailable> {
+        let turn = clarp_actor::TakesOver::TheFirstFrom(running);
         self.ask(|answer| Ask::TakeOver { turn, by, answer }).await
     }
 

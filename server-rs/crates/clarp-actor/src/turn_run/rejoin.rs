@@ -318,7 +318,7 @@ impl Actor {
                             now: record.t,
                             events: &mut unsent,
                         };
-                        said.read(own_turn, origin.is_users_words(), shown);
+                        said.read(own_turn, origin.is_user_send(), shown);
                     }
                 }
             }

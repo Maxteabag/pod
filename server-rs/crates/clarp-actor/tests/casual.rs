@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use clarp_actor::conversation::Which;
-use clarp_actor::{Action, Actor, AsSeen, Outputs, Profile, Progress};
+use clarp_actor::{Action, Actor, AsSeen, Outputs, Profile, Progress, TakenOver, TookBack};
 use clarp_backend::claude::Claude;
 use clarp_codec::standard_set;
 use clarp_kernel::conversation::{Entry, Message};
@@ -77,6 +77,15 @@ impl Desk {
             if let Action::Launch(order) = action {
                 self.shim = Some(SpoolWriter::create(&order.spool).unwrap());
                 self.writes(Line::Shim(ShimEvent::Spawned { pid: 4_242 }));
+                self.writes(Line::Shim(ShimEvent::InputOpen {
+                    shim_pid: 4_241,
+                    shim_start: "boot:1".to_string(),
+                    tool_pid: 4_242,
+                    tool_start: "boot:2".to_string(),
+                    group: 4_242,
+                    projects: self.root.join("projects"),
+                }));
+                self.says(json!({"type": "system", "subtype": "init", "session_id": "s-1"}));
             }
         }
     }
@@ -127,6 +136,7 @@ impl Desk {
         let message = Message {
             id: work_id(id),
             text: format!("do {id}"),
+            trace_id: Some(format!("tr-{id}")),
             origin: Origin::Trigger {
                 name: FRONT_DESK.to_string(),
             },
@@ -163,12 +173,18 @@ impl Desk {
     }
 
     fn takes_back(&mut self, ids: &[&str]) -> (Vec<String>, Option<TurnId>, bool) {
+        let took = self.tries_to_take_back(ids);
+        assert_eq!(took.refused, None);
+        let out = took.out.into_iter().map(|item| item.message_id).collect();
+        (out, took.in_work, took.too_late)
+    }
+
+    fn tries_to_take_back(&mut self, ids: &[&str]) -> TookBack {
         let ids: Vec<String> = ids.iter().map(|id| (*id).to_owned()).collect();
         let now = self.tick();
         let (took, out) = self.actor.take_back(&ids, FRONT_DESK, now).unwrap();
         self.carry_out(out);
-        let out = took.out.into_iter().map(|item| item.message_id).collect();
-        (out, took.in_work, took.too_late)
+        took
     }
 }
 
@@ -256,4 +272,49 @@ fn what_is_taken_back_leaves_the_queue_and_what_is_not_is_told_apart() {
     desk.hands_over("next");
     assert_eq!(desk.actor.live_turn().map(|turn| turn.0), Some(5));
     assert_eq!(desk.takes_back(&["first"]), (vec![], None, true));
+}
+
+#[test]
+fn a_request_given_to_the_running_turn_is_that_turns_and_one_still_waiting_is_not() {
+    let mut desk = Desk::at_work();
+    desk.hands_over("wish");
+    let waiting = desk.actor.queue().unwrap();
+    let now = desk.tick();
+    let (steered, _) = desk
+        .actor
+        .steer_waiting(waiting[0].turn, true, now)
+        .unwrap();
+    assert_eq!(steered, clarp_actor::Steered::Done);
+    // Its tool has not said yet that it read it: the queue refuses to let it go, and it is the
+    // running turn that has it.
+    let took = desk.tries_to_take_back(&["wish"]);
+    assert_eq!((took.out.len(), took.in_work), (0, Some(TurnId(1))));
+    assert_eq!(took.refused, None);
+}
+
+#[test]
+fn the_running_turn_is_stopped_only_if_it_is_the_one_that_was_meant() {
+    let mut desk = Desk::at_work();
+    let takes_over = |desk: &mut Desk, running| {
+        let now = desk.tick();
+        let taken = desk
+            .actor
+            .take_over_first(TurnId(running), FRONT_DESK, now)
+            .unwrap();
+        taken.0
+    };
+    assert_eq!(takes_over(&mut desk, 1), TakenOver::NotWaiting);
+    desk.finishes();
+    desk.hands_over("second");
+    desk.hands_over("third");
+    assert_eq!(desk.actor.live_turn(), Some(TurnId(2)));
+    assert_eq!(takes_over(&mut desk, 1), TakenOver::NoTurn);
+    assert!(!desk.actor.status().live.unwrap().stopping);
+    let seen = desk.as_seen();
+    assert_eq!(takes_over(&mut desk, 2), TakenOver::Done);
+    assert!(desk.actor.status().live.unwrap().stopping);
+    assert_eq!(
+        desk.update("director-progress-2-a", &seen),
+        Progress::Stale("turn_stopping")
+    );
 }

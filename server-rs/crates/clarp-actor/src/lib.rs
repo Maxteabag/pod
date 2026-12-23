@@ -112,7 +112,7 @@ mod turn_failures;
 mod turn_run;
 mod types;
 
-pub use commands::casual::{AsSeen, Progress, TookBack};
+pub use commands::casual::{AsSeen, Progress, TakesOver, TookBack};
 pub use open::{
     BooksSnapshot, DormantLogMeta, dormant_after, dormant_before, dormant_delivery, dormant_tail,
 };

@@ -39,7 +39,7 @@ use crate::fleet::Member;
 use self::actions::{ACTION_SCHEMA, UrgentKind, parse_director_decision};
 use self::execute::{About, TakenBack, Work, execute_action, hand_over_in_order, say, withdraw};
 use self::flights::{Flight, Flights};
-use self::policy::{Running, settle_not_taken_back, settle_user};
+use self::policy::{NOT_TAKEN_BACK_ACK, Running, TOO_LATE_ACK, settle_not_taken_back, settle_user};
 use self::progress::WatchState;
 use self::snapshot::collect_snapshot;
 pub use self::snapshot::{
@@ -59,7 +59,8 @@ const NO_DECISION_ACK: &str = "Got your message. I'll come back to it as soon as
 /// operations (`SteerOrPivot` / fallback dispatch) are strictly serialized per agent session.
 #[derive(Default)]
 pub struct Desk {
-    /// Per-agent async mutex serializing mutating worker actions (`SteerOrPivot`, fallback).
+    /// Per-agent async mutex: one attempt to hand a message to the worker, or giving one up.
+    /// Never held while anything is waited for: the agent itself does one thing at a time.
     worker_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// Per-agent async mutex: messages are numbered in the order the log took them.
     admissions: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
@@ -264,7 +265,7 @@ async fn process_user_message(app: App, member: Arc<Member>, flight: Flight) {
             let taken_back = if decision.takes_back.is_empty() {
                 TakenBack::Done
             } else {
-                withdraw(&app, &member, &decision.takes_back).await
+                withdraw(&member, &decision.takes_back).await
             };
             let settled = match taken_back {
                 TakenBack::Done => settle_user(decision, about.running),
@@ -281,7 +282,12 @@ async fn process_user_message(app: App, member: Arc<Member>, flight: Flight) {
                     }
                     settle_user(decision, about.running)
                 }
-                TakenBack::NotDone => settle_not_taken_back(decision, about.running),
+                TakenBack::TooLate => {
+                    settle_not_taken_back(&decision, TOO_LATE_ACK, "taken_back_too_late")
+                }
+                TakenBack::Unavailable => {
+                    settle_not_taken_back(&decision, NOT_TAKEN_BACK_ACK, "take_back_unavailable")
+                }
             };
             execute_action(&app, &member, about, settled, elapsed_ms).await;
         }
