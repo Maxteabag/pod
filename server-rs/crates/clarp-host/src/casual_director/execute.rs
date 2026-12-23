@@ -8,10 +8,10 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use clarp_actor::TakenOver;
+use clarp_actor::{TakenOver, TookBack};
 use clarp_kernel::conversation::{Entry, Message};
 use clarp_kernel::front_desk::{self, Became};
-use clarp_kernel::turn::{Admission, FRONT_DESK, Origin};
+use clarp_kernel::turn::{Admission, FRONT_DESK, Origin, TurnId};
 use clarp_kernel::while_busy::WhileBusy;
 
 use crate::agent::{Busy, Unavailable};
@@ -114,35 +114,49 @@ pub(super) async fn execute_action(
 pub(super) enum TakenBack {
     /// None of them waits or runs any more.
     Done,
-    /// This turn, which runs, is about one of them.
+    /// This turn, which runs, has one of them.
     InWork(u64),
-    /// One was done already, or it is not known whether they left the queue.
-    NotDone,
+    /// One was finished before.
+    TooLate,
+    /// The agent did not answer, or did not let one go: it is not known to be anywhere else
+    /// than where it was, so nothing is stopped for it.
+    Unavailable,
+}
+
+impl TakenBack {
+    fn of(took: Result<TookBack, Unavailable>) -> Self {
+        match took {
+            Ok(TookBack {
+                in_work: Some(turn),
+                ..
+            }) => Self::InWork(turn.0),
+            Ok(TookBack {
+                refused: Some(_), ..
+            })
+            | Err(_) => Self::Unavailable,
+            Ok(TookBack { too_late: true, .. }) => Self::TooLate,
+            Ok(_) => Self::Done,
+        }
+    }
 }
 
 /// Takes the user's waiting requests with these ids out of the queue, in one step at the agent.
-/// A queue that could not be changed is no sign that a request is being worked on.
-pub(super) async fn withdraw(app: &App, member: &Member, ids: &[String]) -> TakenBack {
-    let lock = app.casual_director.worker_lock(&member.record.agent_id);
-    let _guard = lock.lock().await;
+pub(super) async fn withdraw(member: &Member, ids: &[String]) -> TakenBack {
     let took = until_it_answers(patience(), || {
         member.agent.take_back(ids.to_vec(), FRONT_DESK.to_owned())
     })
     .await;
-    match took {
-        Ok(took) => match took.in_work {
-            Some(turn) => TakenBack::InWork(turn.0),
-            None if took.too_late => TakenBack::NotDone,
-            None => TakenBack::Done,
-        },
-        Err(why) => {
-            eprintln!(
-                "clarp-host: casual-director could not take requests of session {} back: {}",
-                member.record.session, why.0
-            );
-            TakenBack::NotDone
-        }
+    let failed = match &took {
+        Ok(took) => took.refused.as_ref(),
+        Err(why) => Some(&why.0),
+    };
+    if let Some(why) = failed {
+        eprintln!(
+            "clarp-host: casual-director could not take requests of session {} back: {why}",
+            member.record.session
+        );
     }
+    TakenBack::of(took)
 }
 
 pub(super) async fn say(
@@ -188,8 +202,6 @@ async fn stop_and_take_up(
     user_ack: Option<&str>,
 ) {
     let incoming = &about.flight.message;
-    let lock = app.casual_director.worker_lock(&member.record.agent_id);
-    let _guard = lock.lock().await;
     let runs = |turn: u64| {
         let view = member.agent.view();
         view.status
@@ -204,21 +216,30 @@ async fn stop_and_take_up(
     } else {
         Work::WhenItCan
     };
-    // The work is stopped for words the worker has, never for words that were lost.
-    let mut waiting = about.flight.earlier();
-    waiting.push(incoming.clone());
-    for message in &waiting {
-        if let Err(why) = hand_over(app, member, message, when).await {
-            tell_not_handed_over(app, member, incoming, &why).await;
-            return;
+    let mut handed = Ok(());
+    for earlier in about.flight.earlier() {
+        // Dealt with by its own flight meanwhile, it is not handed over behind that one's back.
+        let still_open = || about.flight.waits_for(&earlier.id);
+        handed = hand_over(app, member, &earlier, when, still_open).await;
+        if handed.is_err() {
+            break;
         }
     }
+    if handed.is_ok() {
+        handed = hand_over(app, member, incoming, when, || true).await;
+    }
+    // The work is stopped for words the worker has, never for words that were lost. What comes
+    // after them need not wait until it is.
+    if !landed(app, member, about.flight, handed).await {
+        return;
+    }
     let outcome = match when {
-        Work::AfterTheTurn => match take_over(member).await {
+        Work::AfterTheTurn => match take_over(member, about.live_turn).await {
             Ok(TakenOver::Done) => {
                 wait_for_turn_stop(member, about.live_turn, CANCEL_WAIT_TIMEOUT).await
             }
-            Ok(TakenOver::NoTurn | TakenOver::NotWaiting) => {
+            Ok(TakenOver::NoTurn) => how_it_ended(member, &about.live_message_id).await,
+            Ok(TakenOver::NotWaiting) if !runs(about.live_turn) => {
                 how_it_ended(member, &about.live_message_id).await
             }
             _ => CancelOutcome::TimedOut { elapsed_ms: 0 },
@@ -247,19 +268,14 @@ async fn stop_and_take_up(
     }
 }
 
-/// The oldest of the user's waiting messages takes the running turn's place, in one step at the
-/// agent: a turn that ended meanwhile is not stopped, nor is the one that took these words up.
-/// The messages behind it are read with it.
-async fn take_over(member: &Member) -> Result<TakenOver, Unavailable> {
-    until_it_answers(patience(), || async {
-        let (waiting, _) = member.agent.queue().await?;
-        let Some(first) = waiting.iter().find(|item| item.origin.is_user_send()) else {
-            return Ok(TakenOver::NotWaiting);
-        };
+/// The oldest of the user's waiting messages takes this turn's place, in one step at the agent:
+/// a turn that ended meanwhile is not stopped, nor is the one that took these words up. The
+/// messages behind it are read with it.
+async fn take_over(member: &Member, turn: u64) -> Result<TakenOver, Unavailable> {
+    until_it_answers(patience(), || {
         member
             .agent
-            .take_over(first.turn, FRONT_DESK.to_owned())
-            .await
+            .take_over_first(TurnId(turn), FRONT_DESK.to_owned())
     })
     .await
 }
@@ -329,11 +345,35 @@ pub(super) async fn hand_over_in_order(
     work: Work,
 ) {
     flight.earlier_landed().await;
-    let lock = app.casual_director.worker_lock(&member.record.agent_id);
-    let _guard = lock.lock().await;
-    if let Err(why) = hand_over(app, member, &flight.message, work).await {
-        tell_not_handed_over(app, member, &flight.message, &why).await;
+    let handed = hand_over(app, member, &flight.message, work, || true).await;
+    landed(app, member, flight, handed).await;
+}
+
+/// The message is dealt with: the worker has it, or the user is told that it does not. Returns
+/// whether it has. A later message's flight may have been handing it over too, so the agent is
+/// asked once more, and from then on nobody hands it over: what the user is told stays true.
+async fn landed(app: &App, member: &Member, flight: &Flight, handed: Result<(), String>) -> bool {
+    let Err(why) = handed else {
+        flight.land();
+        return true;
+    };
+    {
+        let lock = app.casual_director.worker_lock(&member.record.agent_id);
+        let _guard = lock.lock().await;
+        let has_it = worker_has(member, &flight.message.id).await;
+        flight.land();
+        if has_it {
+            return true;
+        }
     }
+    tell_not_handed_over(app, member, &flight.message, &why).await;
+    false
+}
+
+async fn worker_has(member: &Member, message_id: &str) -> bool {
+    let work = front_desk::work_id(message_id);
+    let became = member.agent.became(vec![work.clone()]).await;
+    became.is_ok_and(|became| became.contains_key(&work))
 }
 
 /// The user hears that a message of theirs reached nobody, whatever was said of it before.
@@ -369,12 +409,14 @@ async fn tell_not_handed_over(app: &App, member: &Member, message: &Message, why
 /// Hands the worker a message of the user's, word for word and as a send of theirs: it keeps its
 /// place among what they asked for, a Stop lets it run as it does their other waiting messages,
 /// and it does not wait behind another agent's turn. `Ok`: the worker has it, from now or from
-/// before, since handed over twice it is one message. `Err`: it does not, and why.
+/// before, since handed over twice it is one message. `Err`: it does not, and why. It is tried
+/// again for a while, one attempt at a time under the lock; once `wanted` says no, it is left be.
 async fn hand_over(
     app: &App,
     member: &Arc<Member>,
     message: &Message,
     work: Work,
+    wanted: impl Fn() -> bool,
 ) -> Result<(), String> {
     let mut forwarded = message.clone();
     forwarded.id = front_desk::work_id(&message.id);
@@ -384,7 +426,12 @@ async fn hand_over(
     forwarded.origin = Origin::Trigger {
         name: FRONT_DESK.to_owned(),
     };
-    let sent = until_it_answers(patience(), || {
+    let lock = app.casual_director.worker_lock(&member.record.agent_id);
+    let sent = until_it_answers(patience(), || async {
+        let _guard = lock.lock().await;
+        if !wanted() {
+            return Ok(None);
+        }
         // Only a turn that is work for this chat is waited for. Another agent's makes way, as it
         // does for any message of the user's.
         let waits = work == Work::AfterTheTurn
@@ -407,19 +454,17 @@ async fn hand_over(
         } else {
             Busy::Unasked
         };
-        app.fleet.send_with_handoff(
-            member,
-            forwarded.clone(),
-            Admission::Queue,
-            None,
-            marks,
-            busy,
-        )
+        let to_worker = forwarded.clone();
+        app.fleet
+            .send_with_handoff(member, to_worker, Admission::Queue, None, marks, busy)
+            .await
+            .map(Some)
     })
     .await
     .map_err(|why| why.0)?;
     match sent {
-        Ok(sent) => {
+        None => Ok(()),
+        Some(Ok(sent)) => {
             if let Some(turn) = sent.turn
                 && is_casual(app, member)
             {
@@ -429,14 +474,35 @@ async fn hand_over(
             Ok(())
         }
         // The trace has a message already. If it is this one, the worker has it.
-        Err(clarp_actor::TraceTaken) => {
-            let id = &forwarded.id;
-            let became = member.agent.became(vec![id.clone()]).await;
-            if became.is_ok_and(|became| became.contains_key(id)) {
+        Some(Err(clarp_actor::TraceTaken)) => {
+            if worker_has(member, &message.id).await {
                 Ok(())
             } else {
                 Err(clarp_actor::TRACE_TAKEN.to_owned())
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_turn_that_has_the_request_is_one_that_works_on_it() {
+        let took = |in_work, too_late, refused: Option<&str>| {
+            TakenBack::of(Ok(TookBack {
+                out: Vec::new(),
+                in_work,
+                too_late,
+                refused: refused.map(str::to_owned),
+            }))
+        };
+        assert_eq!(took(None, false, None), TakenBack::Done);
+        assert_eq!(took(Some(TurnId(7)), true, None), TakenBack::InWork(7));
+        assert_eq!(took(None, true, None), TakenBack::TooLate);
+        assert_eq!(took(None, true, Some("held")), TakenBack::Unavailable);
+        let failed = Err(Unavailable::new("the log is busy".into()));
+        assert_eq!(TakenBack::of(failed), TakenBack::Unavailable);
     }
 }

@@ -7,6 +7,8 @@ use clarp_kernel::front_desk::{self, Became};
 use super::super::*;
 
 const ROWS_AT_A_TIME: usize = 64;
+/// Why a message that a turn gave back to the queue is not taken out of it.
+const BEGUN_BEFORE: &str = "a turn began on it before, and it waits to run again";
 
 /// What an update on the running work was composed from: it is said while all of it holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,11 +35,20 @@ pub enum Progress {
 pub struct TookBack {
     /// Those that left the queue now.
     pub out: Vec<Waiting>,
-    /// The running turn, where it has one of them.
+    /// The running turn, where it has one of them: it took it up, or was given it to read.
     pub in_work: Option<TurnId>,
-    /// One of them was done already, or waits on: it was not taken back, and nothing runs that
-    /// could be stopped for it.
+    /// One of them was finished already.
     pub too_late: bool,
+    /// One of them could not be taken out and still waits, and why.
+    pub refused: Option<String>,
+}
+
+/// Which waiting message takes the running turn's place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TakesOver {
+    This(TurnId),
+    /// The first of the user's, and only from this turn: one that began since is not stopped.
+    TheFirstFrom(TurnId),
 }
 
 impl Actor {
@@ -71,6 +82,9 @@ impl Actor {
         }
         if self.live_turn() != Some(seen.turn) {
             return Ok(Some("turn_ended"));
+        }
+        if self.recorder.agent().stopping().is_some() {
+            return Ok(Some("turn_stopping"));
         }
         let runs = |id: &String| {
             self.live
@@ -115,32 +129,36 @@ impl Actor {
     }
 
     /// Takes the user's requests with these message ids out of the queue, all in one write, and
-    /// says of the others whether the running turn has them.
+    /// says of the others what they are at.
     pub fn take_back(
         &mut self,
         message_ids: &[String],
         by: &str,
         now_ms: i64,
     ) -> Result<(TookBack, Outputs), ActorError> {
-        let mut waiting = Vec::new();
+        let mut waiting: Vec<Waiting> = Vec::new();
         for id in message_ids {
             if let Some(turn) = self.turn_of_request(id)?
                 && let Some(item) = self.queue_item(turn)?
+                && !waiting.contains(&item)
             {
                 waiting.push(item);
             }
         }
         let mut took = TookBack::default();
         let mut out = Outputs::default();
+        let mut refusals = HashMap::new();
         let mut batch = self.recorder.batch();
         for item in waiting {
             let command = Command::Withdraw {
                 turn: item.turn,
                 by: by.to_string(),
             };
-            // One that is being read into the running turn is refused, and stays as it is.
-            if batch.command(command, now_ms).is_ok() {
-                took.out.push(item);
+            match batch.command(command, now_ms) {
+                Ok(()) => took.out.push(item),
+                Err(why) => {
+                    refusals.insert(item.turn, why.to_string());
+                }
             }
         }
         if !took.out.is_empty() {
@@ -150,10 +168,12 @@ impl Actor {
         for id in message_ids {
             match self.became_of(id)? {
                 Some(Became::InWork) => took.in_work = self.live_turn(),
-                Some(Became::Waiting) if self.is_read_into_the_turn(id)? => {
-                    took.in_work = self.live_turn();
+                Some(Became::Finished) => took.too_late = true,
+                Some(Became::Waiting) => {
+                    let turn = self.turn_of_request(id)?;
+                    let why = turn.and_then(|turn| refusals.remove(&turn));
+                    took.refused = Some(why.unwrap_or_else(|| BEGUN_BEFORE.to_owned()));
                 }
-                Some(Became::Finished | Became::Waiting) => took.too_late = true,
                 Some(
                     Became::TakenBack
                     | Became::StoppedBeforeAnAnswer
@@ -165,6 +185,28 @@ impl Actor {
         Ok((took, out))
     }
 
+    /// The first of the user's waiting messages takes the place of the turn `running`, if that
+    /// is what runs. One that was given to that turn to read cannot cut it, so it is passed over.
+    pub fn take_over_first(
+        &mut self,
+        running: TurnId,
+        by: &str,
+        now_ms: i64,
+    ) -> Result<(TakenOver, Option<GoesFirst>, Outputs), ActorError> {
+        if self.live_turn() != Some(running) {
+            return Ok((TakenOver::NoTurn, None, Outputs::default()));
+        }
+        let agent = self.recorder.agent();
+        let first = agent
+            .waiting()
+            .find(|one| one.origin.is_user_send() && !agent.joins().contains_key(&one.id))
+            .map(|one| one.id);
+        match first {
+            Some(first) => self.take_over(first, by, now_ms),
+            None => Ok((TakenOver::NotWaiting, None, Outputs::default())),
+        }
+    }
+
     /// The turn a request of the user's was given at the worker, whether it went there itself
     /// or the front desk handed it over.
     fn turn_of_request(&self, message_id: &str) -> Result<Option<TurnId>, ActorError> {
@@ -174,11 +216,5 @@ impl Actor {
             }
         }
         Ok(None)
-    }
-
-    fn is_read_into_the_turn(&self, message_id: &str) -> Result<bool, ActorError> {
-        Ok(self
-            .turn_of_request(message_id)?
-            .is_some_and(|turn| self.recorder.agent().joins().contains_key(&turn)))
     }
 }

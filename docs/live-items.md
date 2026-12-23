@@ -74,7 +74,8 @@ Per kind:
   when the turn's next words come with no work between, when a message is read into the
   turn, or when the turn ends with it as its newest words. A tool call or a changed plan
   after it leaves it `commentary`. The first words after a message of the user's own that was
-  read into the running turn are `final` from their first character and stay so (feature
+  read into the running turn, also where the front desk of a `casual` chat handed it over,
+  are `final` from their first character and stay so (feature
   `steer_answered`, contract 296): the user asked, and waits. So any other answer
   appears in a Conversation view drawn from live items once it is decided, not while it
   streams; a Session view shows it streaming as before. An older Host starts every message `final` and turns it into `commentary` at the

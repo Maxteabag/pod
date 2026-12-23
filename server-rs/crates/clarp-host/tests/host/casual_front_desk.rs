@@ -6,7 +6,7 @@ use super::*;
 /// Both the front desk and its worker. The front desk (`--output-schema`) answers with what
 /// `decisions.json` has for the message, or for `progress`, and keeps what it was given. The
 /// worker plays the steps of `plan.json` for this start of it, and keeps what it was asked.
-const CODEX: &str = r#"#!/usr/bin/env python3
+pub(super) const CODEX: &str = r#"#!/usr/bin/env python3
 import json, pathlib, signal, sys, time
 
 root = pathlib.Path(__file__).resolve().parent
@@ -48,6 +48,11 @@ count.write_text(str(start + 1))
 plan = json.loads((root / "plan.json").read_text())
 
 def stopped(*_):
+    if (root / "slow-to-stop").exists():
+        for _ in range(500):
+            if (root / "let-go").exists():
+                break
+            time.sleep(0.02)
     note("worker.jsonl", {"start": start, "event": "stopped"})
     sys.exit(0)
 

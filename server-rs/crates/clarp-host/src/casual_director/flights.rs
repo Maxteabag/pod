@@ -53,6 +53,31 @@ impl Flights {
 }
 
 impl Flight {
+    /// The message is dealt with: what was sent after it need not wait any more. Also what
+    /// dropping the flight does.
+    pub(super) fn land(&self) {
+        let mut open = self
+            .flights
+            .open
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(sent) = open.by_agent.get_mut(&self.agent_id) {
+            sent.remove(&self.place);
+            if sent.is_empty() {
+                open.by_agent.remove(&self.agent_id);
+            }
+        }
+        drop(open);
+        self.flights.landed.notify_waiters();
+    }
+
+    /// Whether this message was sent before and is not dealt with yet.
+    pub(super) fn waits_for(&self, message_id: &str) -> bool {
+        self.earlier()
+            .iter()
+            .any(|earlier| earlier.id == message_id)
+    }
+
     /// What the user sent before this message and is not dealt with yet, oldest first.
     pub(super) fn earlier(&self) -> Vec<Message> {
         let open = self
@@ -85,19 +110,7 @@ impl Flight {
 
 impl Drop for Flight {
     fn drop(&mut self) {
-        let mut open = self
-            .flights
-            .open
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if let Some(sent) = open.by_agent.get_mut(&self.agent_id) {
-            sent.remove(&self.place);
-            if sent.is_empty() {
-                open.by_agent.remove(&self.agent_id);
-            }
-        }
-        drop(open);
-        self.flights.landed.notify_waiters();
+        self.land();
     }
 }
 
@@ -129,8 +142,17 @@ mod tests {
         });
         tokio::task::yield_now().await;
         assert!(!waits.is_finished());
-        drop(first);
+        first.land();
         assert_eq!(waits.await.unwrap(), "u-2");
         assert!(!flights.any("shop") && flights.any("bakery"));
+
+        // Landed, it is nobody's to hand over any more, and dropping it takes no other along.
+        let third = flights.enter("shop", sent("u-4"));
+        let fourth = flights.enter("shop", sent("u-5"));
+        assert!(fourth.waits_for("u-4") && !fourth.waits_for("u-5"));
+        third.land();
+        assert!(!fourth.waits_for("u-4"));
+        drop((first, third));
+        assert!(flights.any("shop"));
     }
 }

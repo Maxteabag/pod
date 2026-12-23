@@ -509,7 +509,11 @@ impl Worker {
                     let _ = answer.send(Err(unavailable(&why)));
                     return Ok(None);
                 }
-                let taken = actor.take_over(turn, &by, now).map(|(taken, goes, out)| {
+                let taken = match turn {
+                    TakesOver::This(turn) => actor.take_over(turn, &by, now),
+                    TakesOver::TheFirstFrom(running) => actor.take_over_first(running, &by, now),
+                };
+                let taken = taken.map(|(taken, goes, out)| {
                     // A turn that was not a person's leaves the agent a note to take its work
                     // up again, as when the owner's message is said direct.
                     *made_way =

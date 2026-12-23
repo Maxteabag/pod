@@ -301,6 +301,21 @@ fn the_first_words_after_the_users_message_are_shown_at_once_whatever_the_turn_d
 }
 
 #[test]
+fn a_message_the_front_desk_hands_over_is_answered_in_sight_as_the_users_own_is() {
+    let mut recorder = open();
+    let turn = start(&mut recorder);
+    say(&mut recorder, turn, "r-build", &["t-build"], &[]);
+    let front_desk = Origin::Trigger {
+        name: clarp_kernel::turn::FRONT_DESK.into(),
+    };
+    read_in_from(&mut recorder, turn, "director-work-u-hey", front_desk);
+    say(&mut recorder, turn, "r-hey", &["t-wait"], &[]);
+    say(&mut recorder, turn, "r-look", &["t-look"], &[]);
+    // The handover has no row of its own there: the user's message has one already.
+    assert_eq!(conversation(&recorder), ["u-ask", "r-hey"]);
+}
+
+#[test]
 fn words_after_another_agents_message_are_no_answer_to_the_user() {
     let mut recorder = open();
     let turn = start(&mut recorder);

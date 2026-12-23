@@ -7,6 +7,7 @@ use clarp_kernel::chat_view::{View, prompt_with_reminder};
 use clarp_kernel::conversation::{Entry, Message};
 use clarp_kernel::front_desk::{self, Became, Line, Said};
 use clarp_kernel::journal::kind;
+use clarp_kernel::turn::TurnId;
 use clarp_ports::log::{Item, Kinds, Seq};
 
 use super::{Actor, ActorError, conversation};
@@ -147,12 +148,12 @@ impl Actor {
         };
         let Some(row) = row else { return Ok(None) };
         let Some(own) = row.turn else { return Ok(None) };
-        if self
-            .recorder
-            .agent()
-            .waiting()
-            .any(|waiting| waiting.id.0 == own)
-        {
+        let agent = self.recorder.agent();
+        // One the running turn was given to read is that turn's, before its tool says it read it.
+        if agent.joins().contains_key(&TurnId(own)) {
+            return Ok(Some(Became::InWork));
+        }
+        if agent.waiting().any(|waiting| waiting.id.0 == own) {
             return Ok(Some(Became::Waiting));
         }
         if row.kind == kind::WAITING {

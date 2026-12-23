@@ -175,8 +175,9 @@ impl Walk {
                 self.call = None;
                 self.decided.read_rows.push((entry.id().to_owned(), at));
                 self.decide(log, item.seq, entry.id())?;
+                // Also where a front desk handed it over: the user asked, and waits.
                 self.owes |= at == ReadAt::Steer
-                    && matches!(&entry, Entry::Message(said) if said.origin.is_users_words());
+                    && matches!(&entry, Entry::Message(said) if said.origin.is_user_send());
             }
             return Ok(());
         }
