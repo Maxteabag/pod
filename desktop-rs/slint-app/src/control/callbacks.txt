@@ -309,6 +309,8 @@ OrgBridge refresh_agents void -
 OrgBridge refresh_artifacts void -
 OrgBridge refresh_audit void -
 OrgBridge choose_policy_scope void string
+OrgBridge edit_policy void -
+OrgBridge remove_policy_rule void string
 OrgBridge refresh_rooms void -
 OrgBridge refresh_scim_users void -
 OrgBridge refresh_token void -

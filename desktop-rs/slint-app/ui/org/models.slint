@@ -87,6 +87,12 @@ export struct OrgApprovalItem {
     created-label: string,
 }
 
+export struct OrgPolicyRuleItem {
+    id: string,
+    text: string,
+    enforcement: string,
+}
+
 export struct OrgAuditRow {
     seq: string,
     time-label: string,
@@ -246,6 +252,14 @@ export global OrgBridge {
     in-out property <string> policy-rule-text;
     in-out property <string> policy-rule-enforcement: "deny";
     in-out property <bool> policy-form;
+    // The form holds the stored policy. Nothing can be saved before that.
+    in-out property <bool> policy-loaded;
+    // The stored rules still in the form; a typed rule is added on saving.
+    in property <[OrgPolicyRuleItem]> policy-rules;
+    // What an older server could not show: "own-groups", "other-limits" or
+    // "everything". Saving then asks once more.
+    in property <string> policy-gap;
+    in-out property <bool> policy-confirming;
     in-out property <bool> group-form;
     in-out property <string> member-query;
     // Every group the member can see, and the scopes they may set rules for.
@@ -314,6 +328,8 @@ export global OrgBridge {
     pure callback page-ids([NavEntry]) -> [string];
     pure callback people-matching([OrgDirectoryUserItem], string) -> [OrgDirectoryUserItem];
     callback choose-policy-scope(string);
+    callback edit-policy();
+    callback remove-policy-rule(string);
     callback create-group();
     callback add-group-member();
     callback save-policy();

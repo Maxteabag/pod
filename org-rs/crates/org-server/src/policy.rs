@@ -4,10 +4,10 @@ mod skill_catalog;
 mod skills;
 use crate::routing::resolve_effective_routing_conn;
 use axum::extract::{Path, State};
-use axum::http::header::{ETAG, IF_NONE_MATCH};
+use axum::http::header::{CACHE_CONTROL, ETAG, IF_NONE_MATCH};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post, put};
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use org_core::{
     bump_policy_revision_conn, canonical_json_bytes, classification_rank,
@@ -28,8 +28,11 @@ pub fn router() -> Router<AppState> {
         .merge(crate::members::router())
         .route("/v1/groups", post(create_group).get(groups))
         .route("/v1/groups/{slug}/members", post(add_group_member))
-        .route("/v1/policies/org", put(put_org_policy))
-        .route("/v1/groups/{slug}/policy", put(put_group_policy))
+        .route("/v1/policies/org", get(get_org_policy).put(put_org_policy))
+        .route(
+            "/v1/groups/{slug}/policy",
+            get(get_group_policy).put(put_group_policy),
+        )
         .merge(skills::router())
         .route("/v1/effective-catalog", get(get_effective_catalog))
         .route("/v1/bundle", get(get_bundle))
@@ -223,6 +226,82 @@ async fn add_group_member(
         "user_id": req.user_id,
         "is_group_admin": req.is_group_admin,
     })))
+}
+
+/// The stored policy with the tag a later `If-Match` write must still hold.
+fn stored_policy_response(tag: String, body: Value) -> Response {
+    let headers = [(ETAG, tag), (CACHE_CONTROL, "no-store".to_string())];
+    (headers, Json(body)).into_response()
+}
+
+/// A stored policy that cannot be read is an error, never an empty policy: the
+/// reader would save the empty one over it.
+fn parse_stored<T: serde::de::DeserializeOwned>(raw: &str) -> Result<T, ApiError> {
+    serde_json::from_str(raw).map_err(|_| ApiError::internal("stored policy cannot be read"))
+}
+
+/// The organization's own policy, without the group limits a bundle merges in.
+async fn get_org_policy(
+    State(state): State<AppState>,
+    session: Session,
+) -> Result<Response, ApiError> {
+    let (policy, revision, tag) = session.read(&state.db, |conn, _| {
+        session.admin(conn)?;
+        let policy: OrgPolicy = get_meta_conn(conn, "org_policy")?
+            .map(|raw| parse_stored(&raw))
+            .transpose()?
+            .unwrap_or_default();
+        let (_, tag) = org_core::control::revision(conn)?;
+        Ok((policy, current_policy_revision_conn(conn)?, tag))
+    })?;
+    Ok(stored_policy_response(
+        tag,
+        json!({"policy": policy, "policy_revision": revision}),
+    ))
+}
+
+/// One group's own policy. `data_classification` beside it is the group's
+/// setting, which also applies when the policy names none.
+async fn get_group_policy(
+    State(state): State<AppState>,
+    session: Session,
+    Path(slug): Path<String>,
+) -> Result<Response, ApiError> {
+    let (classification, policy, revision, tag) = session.read(&state.db, |conn, _| {
+        if !session.human(conn)?.is_admin_of_group(&slug) {
+            return Err(ApiError::forbidden(
+                "forbidden",
+                "only org_owner, org_admin, or group_admin of this group can read group policy",
+            ));
+        }
+        let row: Option<(String, String)> = conn
+            .query_row(
+                "SELECT data_classification, policy_json FROM groups WHERE slug = ?1",
+                params![slug],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((classification, raw)) = row else {
+            return Err(ApiError::not_found("group_not_found", "group not found"));
+        };
+        let policy: GroupPolicy = parse_stored(&raw)?;
+        let (_, tag) = org_core::control::revision(conn)?;
+        Ok((
+            classification,
+            policy,
+            current_policy_revision_conn(conn)?,
+            tag,
+        ))
+    })?;
+    Ok(stored_policy_response(
+        tag,
+        json!({
+            "group_slug": slug,
+            "data_classification": classification,
+            "policy": policy,
+            "policy_revision": revision,
+        }),
+    ))
 }
 
 async fn put_org_policy(
@@ -681,10 +760,7 @@ async fn groups(State(state): State<AppState>, session: Session) -> Result<Respo
             })?
             .collect::<Result<Vec<_>, _>>()?;
         Ok((
-            [
-                (ETAG, tag),
-                (axum::http::header::CACHE_CONTROL, "no-store".into()),
-            ],
+            [(ETAG, tag), (CACHE_CONTROL, "no-store".into())],
             Json(json!({"groups":groups,"revision":revision,"org_id":state.org_id})),
         )
             .into_response())

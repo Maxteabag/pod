@@ -16,6 +16,7 @@ mod governance;
 mod groups;
 mod managed_host;
 mod oidc_callback;
+mod policy_editor;
 mod rooms;
 
 pub use managed_host::add_managed_host_from_connection;
@@ -304,6 +305,7 @@ pub fn wire(window: &AppWindow) {
     rooms::wire(&bridge);
     agents::wire(&bridge);
     governance::wire(&bridge);
+    policy_editor::wire(&bridge);
     let gov = window.global::<OrgGovBridge>();
     managed_host::wire(&gov);
     enterprise_gov::wire(&gov);

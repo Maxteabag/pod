@@ -208,7 +208,9 @@ pub struct OrgRegisterMcpServer {
     pub enabled: bool,
     pub allowed_tools: Vec<String>,
     pub requires_approval_tools: Vec<String>,
-    pub upstream_headers: BTreeMap<String, String>,
+    /// The server never returns saved headers. None keeps them on an update; a
+    /// map, even an empty one, replaces them all.
+    pub upstream_headers: Option<BTreeMap<String, String>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

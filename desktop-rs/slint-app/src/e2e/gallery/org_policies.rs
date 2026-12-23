@@ -3,7 +3,7 @@ use super::org_parts::{action, field, label, press, reveal, shows};
 use super::*;
 use crate::{AppWindow, OrgBridge};
 use clarp_core::{
-    org_client::{OrgPolicyRule, OrgSignedBundle, OrgUserProfile},
+    org_client::{OrgPolicyRule, OrgSignedBundle, OrgUserProfile, PolicyGap, StoredPolicy},
     tr,
 };
 
@@ -134,12 +134,45 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         field(w, "group-name", "Regional timetable planning");
         field(w, "group-slug", "regional-timetable-planning");
         action(w, "group-create", &tr!("Create group"));
-        w.global::<OrgBridge>().set_group_form(false);
+        let org = w.global::<OrgBridge>();
+        org.set_group_form(false);
+        // The sample address is not a saved one: reading rules from it would
+        // count as a change of server and sign the sample member out.
+        org.set_server_url("".into());
     }));
     stages.push(reveal("policy-edit"));
     stages.push(press("policy-edit"));
     stages.push(feeds::capture(out, "policies-09-form", ready, |w| {
         label(w, "policy-scope", &tr!("Everyone"));
+        let org = w.global::<OrgBridge>();
+        check(
+            org.get_policy_form() && !org.get_policy_loaded(),
+            "nothing can be saved before the stored rules are read",
+        );
+        org.invoke_dismiss_banner();
+        crate::org_view::check::compliance::gallery_policy(
+            w,
+            None,
+            StoredPolicy {
+                rules: vec![OrgPolicyRule {
+                    id: "review-timetables".into(),
+                    text: "Check a timetable twice before it is published.".into(),
+                    enforcement: "instruction".into(),
+                    group_slug: None,
+                }],
+                denied_tools: vec!["publish-announcement".into()],
+                data_classification: Some("internal".into()),
+                gap: PolicyGap::OwnGroups,
+                ..Default::default()
+            },
+        );
+    }));
+    stages.push(feeds::capture(out, "policies-09-stored", ready, |w| {
+        label(
+            w,
+            "policy-rule:review-timetables",
+            "Check a timetable twice before it is published.",
+        );
         label(
             w,
             "policy-replaces",
@@ -153,7 +186,22 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         org.set_policy_rule_text("Review service changes before publication.".into());
         org.set_policy_rule_id("review-announcements".into());
         org.set_policy_rule_enforcement("approval_required".into());
+        check(
+            org.get_policy_denied_tools() == "publish-announcement",
+            "the form starts from the stored rules",
+        );
         org.invoke_choose_policy_scope("group:travel-planning".into());
+        check(!org.get_policy_loaded(), "another choice has its own rules");
+        org.invoke_dismiss_banner();
+        crate::org_view::check::compliance::gallery_policy(
+            w,
+            Some("travel-planning"),
+            StoredPolicy::default(),
+        );
+        check(
+            org.get_policy_rules().row_count() == 0 && org.get_policy_denied_tools().is_empty(),
+            "one choice's rules do not follow to the next",
+        );
     }));
     stages.push(reveal("policy-speech-any"));
     stages.push(feeds::capture(out, "policies-10-speech", ready, |w| {

@@ -285,7 +285,23 @@ component ServerForm inherits VerticalLayout {
             text <=> OrgGovBridge.mcp-auth-header;
             input-type: password;
             follow-caret: true;
+            enabled: OrgGovBridge.mcp-edit-id == "" || !OrgGovBridge.mcp-remove-headers;
         }
+        if OrgGovBridge.mcp-edit-id != "": Text {
+            // i18n: Organization MCP server form, note under the Authorization header while editing; the saved headers are never shown
+            text: @tr("Leave empty to keep the saved headers. A new value replaces all of them.");
+            color: Palette.muted;
+            font-size: ChromeText.detail;
+            min-width: 0px;
+            wrap: word-wrap;
+        }
+    }
+    if OrgGovBridge.mcp-edit-id != "": ToggleRow {
+        control-id: "org-server-remove-headers";
+        // i18n: Organization MCP server form, switch: saving deletes the sign-in headers the server has stored (verb phrase)
+        label: @tr("Remove saved headers");
+        checked: OrgGovBridge.mcp-remove-headers;
+        toggled(on) => { OrgGovBridge.mcp-remove-headers = on; }
     }
     HorizontalLayout {
         spacing: Space.normal;

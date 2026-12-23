@@ -1446,3 +1446,132 @@ async fn test_skills_and_mcp_crud_rbac_effective_catalog_and_signed_bundle() {
         StatusCode::NOT_MODIFIED
     );
 }
+
+#[tokio::test]
+async fn stored_policies_are_read_raw_by_their_administrators_only() {
+    let (base, state) = spawn_server("boot-raw-policy").await;
+    let client = reqwest::Client::new();
+    let (_, owner) = bootstrap_owner(&client, &base, "boot-raw-policy").await;
+    create_group(&client, &base, &owner, "sales").await;
+    create_group(&client, &base, &owner, "support").await;
+    let (_, sales_admin) = invite_and_join(
+        &client,
+        &base,
+        &owner,
+        "lead@acme.test",
+        "Sales Lead",
+        "group_admin",
+        &["sales", "support"],
+    )
+    .await;
+    let (_, member) = invite_and_join(
+        &client,
+        &base,
+        &owner,
+        "member@acme.test",
+        "Member",
+        "member",
+        &["sales"],
+    )
+    .await;
+    let get = |path: &str, token: &str| {
+        let request = client.get(format!("{base}{path}")).bearer_auth(token);
+        async move { request.send().await.expect("policy read") }
+    };
+    let put = |path: &str, tag: Option<String>, body: &Value| {
+        let mut request = client
+            .put(format!("{base}{path}"))
+            .bearer_auth(&owner)
+            .json(body);
+        if let Some(tag) = tag {
+            request = request.header("If-Match", tag);
+        }
+        async move { request.send().await.expect("policy write").status() }
+    };
+    let tag = |response: &reqwest::Response| {
+        response.headers()["etag"]
+            .to_str()
+            .expect("policy tag")
+            .to_string()
+    };
+    const ORG: &str = "/v1/policies/org";
+    const SALES: &str = "/v1/groups/sales/policy";
+
+    // Nothing stored yet reads as the defaults a save would start from.
+    let empty: Value = get(ORG, &owner).await.json().await.expect("defaults");
+    assert_eq!(empty["policy"]["rules"], json!([]));
+    assert_eq!(empty["policy"]["data_classification"], "internal");
+
+    let org_policy = json!({
+        "rules": [{"id": "mail", "text": "Ask first", "enforcement": "approval_required"}],
+        "denied_tools": ["shell"], "denied_domains": ["bad.example"],
+        "data_classification": "internal", "require_local_stt": false,
+    });
+    let sales_policy = json!({
+        "rules": [{"id": "tone", "text": "Cite the sheet", "enforcement": "instruction"}],
+        "skills": ["sales-rfp"], "denied_tools": ["raw_sql"], "denied_domains": [],
+        "data_classification": "confidential_local", "require_local_stt": true,
+    });
+    assert_eq!(put(ORG, None, &org_policy).await, StatusCode::OK);
+    assert_eq!(put(SALES, None, &sales_policy).await, StatusCode::OK);
+    assert_eq!(
+        put(
+            "/v1/groups/support/policy",
+            None,
+            &json!({"denied_tools": ["refund"]})
+        )
+        .await,
+        StatusCode::OK
+    );
+
+    // Neither read carries the other level's limits, unlike the bundle.
+    let response = get(ORG, &owner).await;
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    let read_tag = tag(&response);
+    let org: Value = response.json().await.expect("org policy");
+    assert_eq!(org["policy"], org_policy);
+    assert!(org["policy_revision"].as_u64().is_some());
+
+    let sales: Value = get(SALES, &sales_admin).await.json().await.expect("sales");
+    assert_eq!(sales["policy"], sales_policy);
+    assert_eq!(sales["group_slug"], "sales");
+    assert_eq!(sales["data_classification"], "confidential_local");
+
+    for (path, token, status) in [
+        (ORG, &sales_admin, StatusCode::FORBIDDEN),
+        (ORG, &member, StatusCode::FORBIDDEN),
+        (SALES, &member, StatusCode::FORBIDDEN),
+        (SALES, &"unknown".to_string(), StatusCode::UNAUTHORIZED),
+        ("/v1/groups/none/policy", &owner, StatusCode::NOT_FOUND),
+        (
+            "/v1/groups/none/policy",
+            &sales_admin,
+            StatusCode::FORBIDDEN,
+        ),
+    ] {
+        assert_eq!(get(path, token).await.status(), status, "{path}");
+    }
+
+    // The tag guards the save. What was read goes back unchanged.
+    let read = org["policy"].clone();
+    assert_eq!(
+        put(ORG, Some(read_tag.clone()), &read).await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        put(ORG, Some(read_tag), &json!({"rules": []})).await,
+        StatusCode::PRECONDITION_FAILED
+    );
+    let after: Value = get(ORG, &owner).await.json().await.expect("org again");
+    assert_eq!(after["policy"], org_policy);
+
+    // A damaged policy is reported, not shown as an empty one.
+    state
+        .db
+        .write(|conn| org_core::set_meta_conn(conn, "org_policy", "{"))
+        .expect("damage policy");
+    assert_eq!(
+        get(ORG, &owner).await.status(),
+        StatusCode::INTERNAL_SERVER_ERROR
+    );
+}

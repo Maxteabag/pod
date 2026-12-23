@@ -1,5 +1,6 @@
 use super::*;
 use crate::{NavBridge, RailItem};
+use clarp_core::features::DesktopFeatureRegistry;
 use slint::ComponentHandle;
 
 pub const KEY: &str = "control/menubar";
@@ -101,7 +102,14 @@ pub fn validate(menu: &Value) -> Result<(), String> {
 }
 
 // Stored ID, icon, localized label, explanation, required surface.
-const EXTRA: &[(&str, &str, &str, &str, &str)] = &[
+type Extra = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+);
+const EXTRA: &[Extra] = &[
     (
         "decisions",
         "decisions",
@@ -221,21 +229,16 @@ const EXTRA: &[(&str, &str, &str, &str, &str)] = &[
         "Choose a provider and start a chat",
         "chats",
     ),
-    (
-        "meetings",
-        "meetings",
-        "Meetings",
-        "Search artifacts for meeting material",
-        "artifacts",
-    ),
-    (
-        "oracle",
-        "oracle",
-        "Oracle",
-        "Find Oracle settings",
-        "settings",
-    ),
 ];
+
+/// The extra tiles to offer now. One that shares its ID with a feature's own
+/// rail item only stands in for it while that feature is off.
+fn extras(registry: &DesktopFeatureRegistry) -> impl Iterator<Item = &'static Extra> {
+    EXTRA.iter().filter(|tile| {
+        let mut own = registry.active_nav_items().iter();
+        registry.is_surface_active(tile.4) && !own.any(|spec| spec.action.target() == tile.0)
+    })
+}
 
 fn description(action: &str) -> &'static str {
     match action {
@@ -387,14 +390,11 @@ pub(crate) fn sync(app: &App, w: &AppWindow) {
             ..Default::default()
         });
     };
-    for &(key, icon, name, desc, surface) in EXTRA {
-        if registry.is_surface_active(surface)
-            && (key != "agent-terminal" || !engine.is_managed_session(engine.selected_session()))
-        {
+    for &(key, icon, name, desc, _) in extras(&registry) {
+        if key != "agent-terminal" || !engine.is_managed_session(engine.selected_session()) {
             let action = match key {
                 "questions" | "decisions" | "jobs" | "summon" | "janitors" | "goals"
                 | "processes" => format!("activity/{key}"),
-                "meetings" | "oracle" => format!("nav/{key}"),
                 _ => key.to_owned(),
             };
             add(key, icon, &local(name), &local(desc), action);
@@ -591,6 +591,27 @@ mod tests {
         assert_eq!(c["pinned_dashboards"], json!(["fleet"]));
         assert!(validate(&c).is_ok());
         assert!(validate(&json!({"tabs":["chats","chats"]})).is_err());
+    }
+
+    #[test]
+    fn the_activity_bar_offers_each_feature_once() {
+        let mut registry = DesktopFeatureRegistry::from_catalog();
+        let all = registry.descriptors().map(|d| d.id).collect();
+        for modules in [all, Default::default()] {
+            registry.reconcile(&modules);
+            let rail = registry.active_nav_items().iter();
+            let rail = rail.map(|s| (s.action.target(), s.sidebar_label));
+            let offered: Vec<_> = rail.chain(extras(&registry).map(|t| (t.0, t.2))).collect();
+            for (id, name) in &offered {
+                let same = offered
+                    .iter()
+                    .filter(|(other, label)| other == id || label == name);
+                assert_eq!(same.count(), 1, "{id} ({name}) is offered more than once");
+            }
+            let has = |id| offered.iter().any(|(other, _)| *other == id);
+            assert!(has("goals") && has("janitors") && has("processes"));
+            assert_eq!(has("oracle"), !modules.is_empty());
+        }
     }
 
     #[test]

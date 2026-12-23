@@ -161,6 +161,7 @@ pub(super) fn choose_policy(w: &AppWindow, scope: &str) {
     let slug = scope.strip_prefix("group:");
     b.set_policy_target(if slug.is_some() { "group" } else { "org" }.into());
     b.set_policy_group_slug(slug.unwrap_or_default().into());
+    super::policy_editor::forget(w);
 }
 
 pub(super) fn choose_routing(w: &AppWindow, scope: &str) {

@@ -1,7 +1,7 @@
 //! Scripted organization endpoints. Each response requires exactly one authenticated request.
 use clarp_core::org_client::console::{Change, Enforcement, Invite, Target, share_link};
 use clarp_core::org_client::{OrgApiBuilder, parse_org_join_link};
-use clarp_net::org::OrgHttpClient;
+use clarp_net::org::{OrgHttpClient, PolicySaveError};
 use clarp_net::org_console::{Failure, Revocation};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -58,7 +58,10 @@ async fn revision_fixture(
                 }
             }
             assert_eq!(auth, ["Bearer test-session"]);
-            if matches!(route, "PUT /v1/usage/budgets" | "PUT /v1/policies/org") {
+            if matches!(
+                route,
+                "PUT /v1/usage/budgets" | "PUT /v1/policies/org" | "PUT /v1/groups/sales/policy"
+            ) {
                 assert_eq!(conditions, etag.into_iter().collect::<Vec<_>>());
             } else if route.contains("/v1/org/compliance/") && !route.starts_with("GET ") {
                 assert_eq!(conditions, ["\"v1\""]);
@@ -547,6 +550,112 @@ async fn current_policy_write_is_guarded_and_registry_denial_is_preserved() {
     assert_eq!(
         client.console_managed_hosts().await.unwrap_err(),
         Failure::Denied
+    );
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_policy_save_sends_back_what_was_stored() {
+    use clarp_core::org_client::{OrgPolicyRule, PolicyGap};
+    let route = "GET /v1/groups/sales/policy";
+    let rule = |id: &str| json!({"id":id,"text":"Ask","enforcement":"deny"});
+    let policy = json!({"rules":[rule("mail")],"skills":["rfp"],"denied_tools":["shell"],
+        "denied_domains":["bad.example"],"data_classification":"internal","require_local_stt":true});
+    let reply = json!({"group_slug":"sales","data_classification":"internal","policy":policy,"policy_revision":4});
+    let mut sent = policy.clone();
+    sent["rules"] = json!([rule("mail"), rule("new")]);
+    let mut other = reply.clone();
+    other["policy"]["denied_tools"] = json!([]);
+    let saved = json!({"ok":true,"policy_revision":5});
+    let put = "PUT /v1/groups/sales/policy";
+    let (client, server) = revision_fixture(
+        vec![
+            (route, Value::Null, 200, reply.clone()),
+            // Saved: read again, then written over that revision.
+            (route, Value::Null, 200, reply.clone()),
+            (put, sent.clone(), 200, saved),
+            // Someone else saved before the form did.
+            (route, Value::Null, 200, other),
+            // Someone else saved between the read and the write.
+            (route, Value::Null, 200, reply.clone()),
+            (put, sent, 412, json!({"error":"stale_revision"})),
+            // Unreadable policies are neither shown as empty nor replaced.
+            (route, Value::Null, 200, json!({})),
+            (route, Value::Null, 403, json!({"error":"forbidden"})),
+        ],
+        Some("\"team-5\""),
+    )
+    .await;
+    let from = client.stored_policy(Some("sales")).await.unwrap();
+    assert_eq!(
+        (from.gap, from.etag.as_deref()),
+        (PolicyGap::None, Some("\"team-5\""))
+    );
+    let mut draft = from.draft();
+    draft.new_rule = Some(OrgPolicyRule {
+        id: "new".into(),
+        text: "Ask".into(),
+        enforcement: "deny".into(),
+        group_slug: None,
+    });
+    // An older revision from another read must not be the one that is sent.
+    let editor = client.clone().for_editor("\"team-1\"");
+    let save = || editor.clone().save_policy(Some("sales"), &from, &draft);
+    assert_eq!(save().await, Ok(5));
+    assert_eq!(save().await, Err(PolicySaveError::Changed));
+    assert_eq!(save().await, Err(PolicySaveError::Changed));
+    assert!(matches!(save().await, Err(PolicySaveError::Failed(_))));
+    assert!(client.stored_policy(Some("sales")).await.is_err());
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn an_older_server_fills_the_policy_form_from_the_bundle() {
+    use clarp_core::org_client::PolicyGap;
+    let bundle = |tools: Value| {
+        json!({"org_id":"team","revision":3,"groups":["sales"],"effective_classification":"internal",
+            "require_local_stt":false,"org_rules":[{"id":"mail","text":"Ask","enforcement":"deny"}],
+            "group_rules":[],"denied_tools":tools,"denied_domains":[]})
+    };
+    let read = ("GET /v1/policies/org", Value::Null, 405, Value::Null);
+    let sent = json!({"rules":[{"id":"mail","text":"Ask","enforcement":"deny"}],"denied_tools":["shell"],
+        "denied_domains":[],"data_classification":"internal","require_local_stt":true});
+    let (client, server) = revision_fixture(
+        vec![
+            read.clone(),
+            ("GET /v1/bundle", Value::Null, 200, bundle(json!(["shell"]))),
+            read.clone(),
+            ("GET /v1/bundle", Value::Null, 200, bundle(json!(["shell"]))),
+            (
+                "PUT /v1/policies/org",
+                sent,
+                200,
+                json!({"ok":true,"policy_revision":4}),
+            ),
+            read,
+            (
+                "GET /v1/bundle",
+                Value::Null,
+                200,
+                bundle(json!(["shell", "mail"])),
+            ),
+        ],
+        Some("\"team-5\""),
+    )
+    .await;
+    let from = client.stored_policy(None).await.unwrap();
+    assert_eq!(
+        (from.gap, from.etag.as_deref()),
+        (PolicyGap::OwnGroups, None)
+    );
+    let mut draft = from.draft();
+    draft.require_local_stt = true;
+    // The bundle's tag is not a revision; the console's own guards the write.
+    let editor = client.for_editor("\"team-5\"");
+    assert_eq!(editor.clone().save_policy(None, &from, &draft).await, Ok(4));
+    assert_eq!(
+        editor.save_policy(None, &from, &draft).await,
+        Err(PolicySaveError::Changed)
     );
     server.await.unwrap();
 }

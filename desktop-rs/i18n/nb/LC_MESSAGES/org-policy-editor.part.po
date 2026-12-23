@@ -1,0 +1,27 @@
+#. Organization MCP server form, note under the Authorization header while editing; the saved headers are never shown
+msgid "Leave empty to keep the saved headers. A new value replaces all of them."
+msgstr "La feltet stå tomt for å beholde de lagrede autorisasjonshodene. En ny verdi erstatter alle."
+
+#. Organization MCP server form, switch: saving deletes the sign-in headers the server has stored (verb phrase)
+msgid "Remove saved headers"
+msgstr "Fjern lagrede autorisasjonshoder"
+
+#. Organization policy editor, button after Save rules when part of what it overwrites could not be shown (verb phrase)
+msgid "Replace rules"
+msgstr "Erstatt regler"
+
+#. Organization policy editor, saving was refused because another administrator saved first; Cancel is the form's button
+msgid "The rules changed while you were editing. Cancel, then open them again."
+msgstr "Reglene ble endret mens du redigerte. Avbryt, og åpne dem på nytt."
+
+#. Organization policy editor, note when an older server shows one group's rules mixed with other limits
+msgid "These rules include limits from the organization and your other groups. The group’s required skills can’t be shown, and saving removes them."
+msgstr "Reglene inkluderer begrensninger fra organisasjonen og de andre gruppene dine. Gruppens påkrevde ferdigheter kan ikke vises, og de fjernes når du lagrer."
+
+#. Organization policy editor, note when an older server mixes the reader's own groups into the organization's rules
+msgid "These rules include limits from your own groups. Saving applies them to everyone."
+msgstr "Reglene inkluderer begrensninger fra dine egne grupper. Når du lagrer, gjelder de for alle."
+
+#. Organization policy editor, note when an older server shows nothing of a group's rules
+msgid "This group’s saved rules can’t be shown because you aren’t in the group."
+msgstr "Gruppens lagrede regler kan ikke vises fordi du ikke er med i gruppen."

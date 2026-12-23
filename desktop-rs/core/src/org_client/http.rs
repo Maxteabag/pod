@@ -429,6 +429,19 @@ impl OrgApiBuilder {
         }
     }
 
+    /// The policy as stored: the organization's own, or one group's.
+    pub fn stored_policy(&self, group: Option<&str>) -> OrgApiRequest {
+        OrgApiRequest {
+            method: "GET",
+            url: self.endpoint(&match group {
+                Some(slug) => format!("/v1/groups/{}/policy", encode_segment(slug)),
+                None => "/v1/policies/org".to_owned(),
+            }),
+            headers: self.bearer_headers(None),
+            body: None,
+        }
+    }
+
     pub fn set_org_policy(&self, policy: &OrgPolicyInput) -> OrgApiRequest {
         let rules: Vec<Value> = policy
             .rules
@@ -572,7 +585,9 @@ impl OrgApiBuilder {
             "requires_approval_tools".into(),
             json!(server.requires_approval_tools),
         );
-        body.insert("upstream_headers".into(), json!(server.upstream_headers));
+        if let Some(headers) = &server.upstream_headers {
+            body.insert("upstream_headers".into(), json!(headers));
+        }
         OrgApiRequest {
             method: "POST",
             url: self.endpoint("/v1/mcp/servers"),

@@ -5,7 +5,7 @@ import { TextButton } from "../kit/buttons.slint";
 import { ToggleRow } from "../agent_controls.slint";
 import { Field } from "../fields.slint";
 import { OrgCompliance, InlineWarning } from "compliance.slint";
-import { OrgBridge, OrgGroupItem, FormLabel } from "models.slint";
+import { OrgBridge, OrgGroupItem, OrgPolicyRuleItem, FormLabel } from "models.slint";
 import { OrgGovBridge } from "enterprise_models.slint";
 import { OrgHead, OrgDivider, OrgBody, OrgFact, OrgField, OrgChoice, OrgScopeSelect, OrgPersonField } from "parts.slint";
 
@@ -58,6 +58,36 @@ component Classification inherits OrgField {
     }
 }
 
+component StoredRule inherits HorizontalLayout {
+    in property <OrgPolicyRuleItem> rule;
+    property <string> effect: root.rule.enforcement == "deny" ? @tr("org.policy" => "Deny")
+        : root.rule.enforcement == "approval_required" ? @tr("org.policy" => "Require approval")
+        : root.rule.enforcement == "instruction" ? @tr("org.policy" => "Instruction") : root.rule.enforcement;
+    accessible-role: groupbox;
+    accessible-id: "policy-rule:" + root.rule.id;
+    accessible-label: root.rule.text;
+    spacing: Space.normal;
+    cross-axis-alignment: center;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        min-width: 0px;
+        Text {
+            text: root.rule.text;
+            color: Palette.text;
+            font-size: ChromeText.detail;
+            min-width: 0px;
+            wrap: word-wrap;
+        }
+        PolicyText { text: root.rule.id + ", " + root.effect; }
+    }
+    TextButton {
+        accessible-id: "policy-rule-remove:" + root.rule.id;
+        accessible-label: @tr("Remove {}", root.rule.id);
+        text: @tr("Remove");
+        clicked => { OrgBridge.remove-policy-rule(root.rule.id); }
+    }
+}
+
 component PolicyForm inherits VerticalLayout {
     property <bool> group: OrgBridge.policy-target == "group";
     property <bool> speech-known: root.group || OrgBridge.policy-stt-known;
@@ -84,83 +114,112 @@ component PolicyForm inherits VerticalLayout {
             picked(id) => { OrgBridge.choose-policy-scope(id); }
         }
     }
-    PolicyText {
-        accessible-role: text;
-        accessible-id: "policy-replaces";
-        accessible-label: self.text;
-        color: Palette.warning;
-        // i18n: Organization policy editor, saving overwrites everything set earlier for the chosen audience
-        text: @tr("Saving replaces all rules set earlier for this choice.");
+    if !OrgBridge.policy-loaded && OrgBridge.busy: PolicyText { text: @tr("Loading…"); }
+    if !OrgBridge.policy-loaded && !OrgBridge.busy: HorizontalLayout {
+        alignment: start;
+        TextButton {
+            accessible-id: "policy-reload";
+            text: @tr("Try again");
+            clicked => { OrgBridge.edit-policy(); }
+        }
     }
-    Classification { value <=> OrgBridge.policy-classification; }
-    OrgField {
-        // i18n: Organization policy, label of where speech is turned into text (noun)
-        label: @tr("Speech");
-        HorizontalLayout {
+    if OrgBridge.policy-loaded: VerticalLayout {
+        spacing: Space.room;
+        if OrgBridge.policy-gap != "": PolicyText {
+            accessible-role: text;
+            accessible-id: "policy-gap";
+            accessible-label: self.text;
+            text: OrgBridge.policy-gap == "own-groups"
+                // i18n: Organization policy editor, note when an older server mixes the reader's own groups into the organization's rules
+                ? @tr("These rules include limits from your own groups. Saving applies them to everyone.")
+                : OrgBridge.policy-gap == "other-limits"
+                // i18n: Organization policy editor, note when an older server shows one group's rules mixed with other limits
+                ? @tr("These rules include limits from the organization and your other groups. The group’s required skills can’t be shown, and saving removes them.")
+                // i18n: Organization policy editor, note when an older server shows nothing of a group's rules
+                : @tr("This group’s saved rules can’t be shown because you aren’t in the group.");
+        }
+        if OrgBridge.policy-gap != "": PolicyText {
+            accessible-role: text;
+            accessible-id: "policy-replaces";
+            accessible-label: self.text;
+            color: OrgBridge.policy-confirming ? Palette.danger : Palette.warning;
+            // i18n: Organization policy editor, saving overwrites everything set earlier for the chosen audience
+            text: @tr("Saving replaces all rules set earlier for this choice.");
+        }
+        Classification { value <=> OrgBridge.policy-classification; }
+        OrgField {
+            // i18n: Organization policy, label of where speech is turned into text (noun)
+            label: @tr("Speech");
+            HorizontalLayout {
+                alignment: start;
+                spacing: Space.small;
+                OrgChoice {
+                    accessible-id: "policy-speech-local";
+                    // i18n: Organization policy, speech must be recognized on the member's own computer
+                    label: @tr("Recognized on this computer");
+                    active: root.speech-known && root.local-speech;
+                    clicked => { root.choose-speech(true); }
+                }
+                OrgChoice {
+                    accessible-id: "policy-speech-any";
+                    // i18n: Organization policy, speech may be recognized by any service
+                    label: @tr("Any service");
+                    active: root.speech-known && !root.local-speech;
+                    clicked => { root.choose-speech(false); }
+                }
+            }
+        }
+        for issue in OrgCompliance.for-keys([root.group ? "groups." + OrgBridge.policy-group-slug + ".data_classification" : "policies.data_classification", root.group ? "" : "policies.require_local_stt"]): InlineWarning { entry: issue; }
+        PolicyField {
+            value <=> OrgBridge.policy-denied-tools;
+            // i18n: Organization policy, label of the tools nobody may use
+            label: @tr("Blocked tools");
+            // i18n: Organization policy, hint in the fields for blocked tools and websites
+            hint: @tr("Separate with commas");
+        }
+        PolicyField {
+            value <=> OrgBridge.policy-denied-domains;
+            // i18n: Organization policy, label of the websites nobody may use
+            label: @tr("Blocked websites");
+            hint: @tr("Separate with commas");
+        }
+        if OrgBridge.policy-rules.length > 0: OrgField {
+            label: @tr("Rules");
+            for rule in OrgBridge.policy-rules: StoredRule { rule: rule; }
+        }
+        PolicyField {
+            input-id: "policy-rule-text";
+            value <=> OrgBridge.policy-rule-text;
+            // i18n: Text of the optional rule.
+            label: @tr("Rule (optional)");
+        }
+        if OrgBridge.policy-rule-text != "" || OrgBridge.policy-rule-id != "": PolicyField {
+            input-id: "policy-rule-id";
+            value <=> OrgBridge.policy-rule-id;
+            // i18n: Organization policy, label of the rule's short permanent identifier
+            label: @tr("Rule ID");
+        }
+        if OrgBridge.policy-rule-text != "" || OrgBridge.policy-rule-id != "": HorizontalLayout {
             alignment: start;
             spacing: Space.small;
             OrgChoice {
-                accessible-id: "policy-speech-local";
-                // i18n: Organization policy, speech must be recognized on the member's own computer
-                label: @tr("Recognized on this computer");
-                active: root.speech-known && root.local-speech;
-                clicked => { root.choose-speech(true); }
+                // i18n: Organization policy, how to enforce the rule.
+                label: @tr("org.policy" => "Deny");
+                active: OrgBridge.policy-rule-enforcement == "deny";
+                clicked => { OrgBridge.policy-rule-enforcement = "deny"; }
             }
             OrgChoice {
-                accessible-id: "policy-speech-any";
-                // i18n: Organization policy, speech may be recognized by any service
-                label: @tr("Any service");
-                active: root.speech-known && !root.local-speech;
-                clicked => { root.choose-speech(false); }
+                // i18n: Organization policy, how to enforce the rule.
+                label: @tr("org.policy" => "Require approval");
+                active: OrgBridge.policy-rule-enforcement == "approval_required";
+                clicked => { OrgBridge.policy-rule-enforcement = "approval_required"; }
             }
-        }
-    }
-    for issue in OrgCompliance.for-keys([root.group ? "groups." + OrgBridge.policy-group-slug + ".data_classification" : "policies.data_classification", root.group ? "" : "policies.require_local_stt"]): InlineWarning { entry: issue; }
-    PolicyField {
-        value <=> OrgBridge.policy-denied-tools;
-        // i18n: Organization policy, label of the tools nobody may use
-        label: @tr("Blocked tools");
-        // i18n: Organization policy, hint in the fields for blocked tools and websites
-        hint: @tr("Separate with commas");
-    }
-    PolicyField {
-        value <=> OrgBridge.policy-denied-domains;
-        // i18n: Organization policy, label of the websites nobody may use
-        label: @tr("Blocked websites");
-        hint: @tr("Separate with commas");
-    }
-    PolicyField {
-        input-id: "policy-rule-text";
-        value <=> OrgBridge.policy-rule-text;
-        // i18n: Text of the optional rule.
-        label: @tr("Rule (optional)");
-    }
-    if OrgBridge.policy-rule-text != "" || OrgBridge.policy-rule-id != "": PolicyField {
-        input-id: "policy-rule-id";
-        value <=> OrgBridge.policy-rule-id;
-        // i18n: Organization policy, label of the rule's short permanent identifier
-        label: @tr("Rule ID");
-    }
-    if OrgBridge.policy-rule-text != "" || OrgBridge.policy-rule-id != "": HorizontalLayout {
-        alignment: start;
-        spacing: Space.small;
-        OrgChoice {
-            // i18n: Organization policy, how to enforce the rule.
-            label: @tr("org.policy" => "Deny");
-            active: OrgBridge.policy-rule-enforcement == "deny";
-            clicked => { OrgBridge.policy-rule-enforcement = "deny"; }
-        }
-        OrgChoice {
-            // i18n: Organization policy, how to enforce the rule.
-            label: @tr("org.policy" => "Require approval");
-            active: OrgBridge.policy-rule-enforcement == "approval_required";
-            clicked => { OrgBridge.policy-rule-enforcement = "approval_required"; }
-        }
-        OrgChoice {
-            // i18n: Organization policy, how to enforce the rule.
-            label: @tr("org.policy" => "Instruction");
-            active: OrgBridge.policy-rule-enforcement == "instruction";
-            clicked => { OrgBridge.policy-rule-enforcement = "instruction"; }
+            OrgChoice {
+                // i18n: Organization policy, how to enforce the rule.
+                label: @tr("org.policy" => "Instruction");
+                active: OrgBridge.policy-rule-enforcement == "instruction";
+                clicked => { OrgBridge.policy-rule-enforcement = "instruction"; }
+            }
         }
     }
     HorizontalLayout {
@@ -173,10 +232,13 @@ component PolicyForm inherits VerticalLayout {
         }
         TextButton {
             accessible-id: "policy-save";
-            // i18n: Organization policy editor, button applying rules at the selected scope
-            text: @tr("Save rules");
+            text: OrgBridge.policy-confirming
+                // i18n: Organization policy editor, button after Save rules when part of what it overwrites could not be shown (verb phrase)
+                ? @tr("Replace rules")
+                // i18n: Organization policy editor, button applying rules at the selected scope
+                : @tr("Save rules");
             primary: true;
-            enabled: OrgBridge.signed-in && !OrgBridge.busy && !OrgCompliance.editor-saving
+            enabled: OrgBridge.signed-in && OrgBridge.policy-loaded && !OrgBridge.busy && !OrgCompliance.editor-saving
                 && OrgCompliance.protected-tab != "policies" && root.speech-known;
             clicked => { OrgBridge.save-policy(); }
         }
@@ -342,7 +404,7 @@ export component OrgPoliciesTab inherits VerticalLayout {
                     text: @tr("Edit rules…");
                     primary: OrgBridge.member-group-slug == "";
                     enabled: OrgBridge.signed-in;
-                    clicked => { OrgBridge.policy-form = true; }
+                    clicked => { OrgBridge.edit-policy(); }
                 }
             }
             OrgDivider { }

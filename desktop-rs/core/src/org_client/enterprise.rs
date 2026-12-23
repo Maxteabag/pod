@@ -6,6 +6,8 @@
 //! - Org & Group Skills CRUD (`GET/POST/PUT/DELETE /v1/skills`)
 //! - Org & Group MCP Servers CRUD (`GET/POST/PUT/DELETE /v1/mcp/servers`)
 
+use std::collections::BTreeMap;
+
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
@@ -256,8 +258,15 @@ impl OrgApiBuilder {
         }
     }
 
+    /// Leaves out what the editor does not hold, so the server keeps it: the
+    /// command's arguments, and the saved headers unless they are replaced.
     pub fn update_mcp_server(&self, id: &str, server: &OrgRegisterMcpServer) -> OrgApiRequest {
         let mut req = self.register_mcp_server(server);
+        if server.args.is_empty()
+            && let Some(Value::Object(body)) = &mut req.body
+        {
+            body.remove("args");
+        }
         req.method = "PUT";
         req.url = self.endpoint(&format!("/v1/mcp/servers/{}", encode_segment(id)));
         req
@@ -352,6 +361,19 @@ impl OrgApiBuilder {
             body: None,
         }
     }
+}
+
+/// The headers a server form sends. The saved ones are never shown, so None
+/// keeps them; only a typed value or an explicit removal replaces them.
+pub fn replaced_headers(
+    authorization: &str,
+    remove_saved: bool,
+) -> Option<BTreeMap<String, String>> {
+    if remove_saved {
+        return Some(BTreeMap::new());
+    }
+    let value = authorization.trim();
+    (!value.is_empty()).then(|| BTreeMap::from([("Authorization".to_owned(), value.to_owned())]))
 }
 
 fn routing_policy_to_json(policy: &OrgRoutingPolicy) -> Value {
@@ -547,6 +569,40 @@ mod tests {
         assert_eq!(prov.host_mode, HostMode::Managed);
         assert_eq!(prov.host_url, "https://host-01.acme.com");
         assert_eq!(prov.session_token, "cld_managed_tok");
+    }
+
+    #[test]
+    fn a_server_update_leaves_saved_headers_and_arguments_out() {
+        let api = OrgApiBuilder::new("https://org.acme.com", "admin_tok");
+        let mut server = OrgRegisterMcpServer {
+            id: "crm".into(),
+            name: "CRM".into(),
+            transport: "stdio".into(),
+            command: Some("crm-mcp".into()),
+            scope: "org".into(),
+            policy: "required".into(),
+            upstream_headers: replaced_headers("  ", false),
+            ..Default::default()
+        };
+        let body =
+            |server: &OrgRegisterMcpServer| api.update_mcp_server("crm", server).body.unwrap();
+        // Locking a server says nothing about what the form cannot show.
+        let locked = body(&server);
+        assert_eq!(locked["policy"], "required");
+        assert!(
+            locked.get("upstream_headers").is_none() && locked.get("args").is_none(),
+            "{locked}"
+        );
+
+        server.upstream_headers = replaced_headers(" Bearer new ", false);
+        assert_eq!(
+            body(&server)["upstream_headers"],
+            json!({"Authorization": "Bearer new"})
+        );
+        server.upstream_headers = replaced_headers("ignored", true);
+        assert_eq!(body(&server)["upstream_headers"], json!({}));
+        server.args = vec!["--read-only".into()];
+        assert_eq!(body(&server)["args"], json!(["--read-only"]));
     }
 
     #[test]

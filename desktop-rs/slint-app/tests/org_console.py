@@ -61,6 +61,9 @@ class Fixture:
         self.after_offboard = []
         self.after_invite = []
         self.compliance_revision = 1
+        self.policy = dict(rules=[dict(id="mail", text="Ask first", enforcement="approval_required")],
+                           denied_tools=["shell"], denied_domains=[], data_classification="internal",
+                           require_local_stt=True)
         self.read_revisions = []
 
     def wait_for(self, marker):
@@ -217,9 +220,12 @@ class Fixture:
             self.writes.append((verb, path, key, body))
         if path.startswith("/v1/org/compliance/"):
             return self.compliance(verb, path, body, if_match)
+        if verb == "GET" and path == "/v1/policies/org":
+            return 200, dict(policy_revision=6, policy=self.policy)
         if verb == "PUT" and path == "/v1/policies/org":
             assert (self.scratch / "extended").exists() and if_match == '"revision:6"'
-            assert body["require_local_stt"] is True and body["denied_domains"] == ["example.test"]
+            added = dict(id="new", text="Added", enforcement="deny")
+            assert body == dict(self.policy, denied_domains=["example.test"], rules=self.policy["rules"] + [added]), body
             (self.scratch / "policy-saving").touch()
             self.wait_for("release-policy")
             self.compliance_revision = 7
@@ -425,6 +431,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(code)
             if code == 200 and self.path == "/team/v1/groups":
                 self.send_header("ETag", f'"team-{result["revision"]}"')
+            if code == 200 and self.command == "GET" and self.path == "/team/v1/policies/org":
+                self.send_header("ETag", f'"revision:{fixture.compliance_revision}"')
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()

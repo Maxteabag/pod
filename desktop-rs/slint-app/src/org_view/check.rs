@@ -289,7 +289,7 @@ fn state_cleared(w: &AppWindow) {
     assert_eq!(b.get_active_tab(), "connect");
 }
 
-mod compliance;
+pub(crate) mod compliance;
 
 const STAGES: [&str; 50] = [
     "signed out, both tabs hidden",

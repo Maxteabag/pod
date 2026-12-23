@@ -7,7 +7,7 @@ use crate::sse::SseMessage;
 
 use super::models::*;
 
-fn string_vec(obj: &Object, key: &str) -> Vec<String> {
+pub(super) fn string_vec(obj: &Object, key: &str) -> Vec<String> {
     array(obj, key)
         .into_iter()
         .filter_map(|v| v.as_str().map(str::to_owned))
@@ -244,7 +244,7 @@ pub fn parse_group_created(obj: &Object) -> OrgGroupCreated {
     }
 }
 
-fn parse_policy_rule(obj: &Object) -> OrgPolicyRule {
+pub(super) fn parse_policy_rule(obj: &Object) -> OrgPolicyRule {
     OrgPolicyRule {
         id: string(obj, "id"),
         text: string(obj, "text"),
