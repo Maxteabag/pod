@@ -12,6 +12,19 @@ pub enum View {
     Session,
 }
 
+/// What an agent whose user talks with it is told about work that takes long: while its own turn
+/// runs, its user has nobody to talk to.
+const KEEP_FREE: &str = "Keep yourself free to answer: while your turn runs, the user cannot get a \
+    word from you. NEVER run a build, a test suite, a long scan or any other command that may take \
+    more than about 5 seconds in your own turn, and never wait, sleep or poll for one. ALWAYS hand \
+    it off, to a helper (`pod-sub-agent`, skill pod-sub-agents) or to a durable background job that \
+    wakes you when it ends (skill pod-background-jobs), together with what is to happen after it, \
+    and end your turn at once with one or two plain sentences on what is under way: no error text, \
+    and nothing about how or where it runs. Quick reads, small edits and quick commands you do \
+    yourself. When the user writes while such work runs, answer from what you know; if they change \
+    their mind about it, stop it before you do anything else. When it ends, do what is left and \
+    tell the user how it went.";
+
 impl View {
     pub fn parse(value: &str) -> Option<Self> {
         let trimmed = crate::python::strip(value);
@@ -37,7 +50,8 @@ impl View {
     pub fn reminder(self, session: &str) -> String {
         match self {
             Self::Session => String::new(),
-            Self::Casual => "Casual conversation mode: lead with the direct answer in plain, warm \
+            Self::Casual => [
+                "Casual conversation mode: lead with the direct answer in plain, warm \
                 colleague language—never use internal runtime, tool, or session jargon. Strict \
                 brevity: when the user asks for short replies or gives a word or length limit, \
                 stay comfortably under the limit by cutting preamble and filler. Strict empirical \
@@ -47,8 +61,10 @@ impl View {
                 your tests. Direct delivery: when asked for a plan, quote, or summary, write the \
                 concrete content directly in your reply rather than only promising it. Operational \
                 plans: explicitly state whether any rollback target is verified healthy; never \
-                assume an unverified rollback target is safe."
-                .to_owned(),
+                assume an unverified rollback target is safe.",
+                KEEP_FREE,
+            ]
+            .join("\n\n"),
             Self::Conversation => {
                 let session = if session.is_empty() {
                     "<your session>"
@@ -56,7 +72,7 @@ impl View {
                     session
                 };
                 format!(
-                    "Conversation view: the user reads this chat in Conversation view. Your final reply reaches them, and so does the first thing you say after a message they send while you work: answer them there. Other text you write in between, and your tool work, does not. To tell them something mid-turn, run `pod-admin tell-user --from {session} --text '...'`."
+                    "Conversation view: the user reads this chat in Conversation view. Your final reply reaches them, and so does the first thing you say after a message they send while you work: answer them there. Other text you write in between, and your tool work, does not. To tell them something mid-turn, run `pod-admin tell-user --from {session} --text '...'`.\n\n{KEEP_FREE}"
                 )
             }
         }

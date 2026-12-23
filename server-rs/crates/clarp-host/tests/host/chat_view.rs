@@ -130,6 +130,8 @@ fn chat_views_keep_the_settled_reply_and_remember_how_the_user_reads() {
     let prompt: String = serde_json::from_str(prompts.lines().next().unwrap()).unwrap();
     assert!(prompt.contains("Your final reply reaches them"));
     assert!(prompt.contains(&format!("pod-admin tell-user --from {session}")));
+    // The user talks with it: it is told to hand off what takes long.
+    assert!(prompt.contains("Keep yourself free to answer"));
     host.kill();
     let restarted = start();
     assert_eq!(view(&restarted), "conversation");

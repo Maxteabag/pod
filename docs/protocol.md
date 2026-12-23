@@ -1101,8 +1101,11 @@ comes next they stay `commentary`. A plan counts as work from contract
 174 on: a Codex turn written before it whose words came before a plan and then more words has
 the first words as an answer too. Each message the turn answers keeps
 its answer, also one given before a follow-up was read into the turn; two replies with no work
-between them are both answers. When the turn ends (settles; a turn a follow-up replaced has
-none), what came after its last answer is settled: its newest words enter as the turn's last
+between them are both answers. The first words after a message of the user's own that was read
+into the running turn are its answer whatever comes next, work included (feature
+`steer_answered`, contract 296): the row enters as soon as it is written, with `phase` `final`.
+Words after another agent's message, and the turn's later words, are decided as above. When the
+turn ends (settles; a turn a follow-up replaced has none), what came after its last answer is settled: its newest words enter as the turn's last
 anchor, also when work followed them (a turn that ended on words along the way shows those, with
 `phase` `final`: the answer of its turn, as the live turn showed it at its end),
 else its last note or user prompt; if nothing after the last answer was said, the last answer
@@ -1130,7 +1133,10 @@ stores it and answers `{ok: true, session, chat_view}`, and broadcasts `agent-ro
 `kind: chat_view`, `session` and `chat_view`. An agent's own turn or a peer Host is refused
 `403 agents_may_not`; another value is `400`. A client may still override the view locally.
 In conversation view, the brief the Host adds to each of the agent's turns says that its final
-reply and its posts reach the user and its text in between does not. In opt-in `casual` view
+reply, its posts and the first words after a message the user sends mid-turn reach the user, and
+its other text in between does not. In both conversation and casual view the brief also asks the
+agent to keep itself free: to hand what takes more than about five seconds to a helper or a
+background job that wakes it, and end the turn, so that the next message finds it idle. In opt-in `casual` view
 (`casual_view`), idle turns receive concise colleague-style brevity and empirical-grounding
 guidance (primed once per backend session), while messages sent during a busy turn are handled by
 the Host's ConversationDirector (immediate read-only answers, steering or cancel-and-restart pivots,

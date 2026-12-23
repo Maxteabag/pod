@@ -29,6 +29,13 @@ fn accept(recorder: &mut Recorder, id: &str, now: i64) -> TurnId {
 }
 
 fn accept_from(recorder: &mut Recorder, id: &str, now: i64, origin: Origin) -> TurnId {
+    // Of what another agent sends, only the user's relayed word is read into a running turn.
+    let relayed = matches!(origin, Origin::Agent { .. });
+    let admission = if relayed {
+        Admission::Later
+    } else {
+        Admission::Queue
+    };
     let message = Message {
         id: id.into(),
         text: id.into(),
@@ -41,9 +48,9 @@ fn accept_from(recorder: &mut Recorder, id: &str, now: i64, origin: Origin) -> T
                 key: Some(message.id.clone()),
                 body: serde_json::to_vec(&message).unwrap(),
                 origin,
-                admission: Admission::Queue,
+                admission,
                 coordination: None,
-                user_word: false,
+                user_word: relayed,
             },
             now,
         )
