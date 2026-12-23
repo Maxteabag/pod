@@ -37,6 +37,39 @@ static PHRASING: LazyLock<Regex> =
 /// A placeholder a format string fills in (`{name}`, Slint's `\{expr}`).
 static PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\?\{[^{}]*\}").expect("static pattern"));
 
+/// Words of the code's insides that reached translated copy before.
+static CODE_WORD: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(backend|debounce|hook|slug|upstream|zero-token)s?\b")
+        .expect("static pattern")
+});
+/// Four or more capitals: shouted, unless it is a real acronym.
+static CAPITALS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b[A-Z]{4,}\b").expect("static pattern"));
+const ACRONYMS: &[&str] = &[
+    "HTML", "HTTP", "HTTPS", "JSON", "JWKS", "OIDC", "SCIM", "TOML", "YYYY",
+];
+
+/// What translated copy does wrong on top of [`breaks`]: capitals for
+/// emphasis, facts strung together with dots, and words of the code.
+pub fn breaks_copy(text: &str) -> Vec<String> {
+    let bare = PLACEHOLDER.replace_all(text, " ");
+    let mut found = Vec::new();
+    for word in CODE_WORD.find_iter(&bare).flatten() {
+        found.push(format!("internal word '{}'", word.as_str()));
+    }
+    for word in CAPITALS
+        .find_iter(&bare)
+        .flatten()
+        .filter(|w| !ACRONYMS.contains(&w.as_str()))
+    {
+        found.push(format!("capitals '{}'", word.as_str()));
+    }
+    if text.contains(" \u{b7} ") || text.contains(" \u{2022} ") {
+        found.push("a dot between facts: use a comma, a label or a column".to_owned());
+    }
+    found
+}
+
 /// What `text` does against the rubric, one short reason each; empty when
 /// nothing. Placeholders are not read as words, but a placeholder standing
 /// right before "is working" (a name said again) is.
