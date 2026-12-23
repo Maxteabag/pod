@@ -15,16 +15,19 @@ import traceback
 from real import REAL, Real
 
 ARMS = {
-    # Conversation view as it was: a reply mid-turn stays hidden.
-    "conversation": {"build": "old", "view": "conversation"},
-    # A: words after the user's message are shown at once.
-    "A-steer": {"build": "steer", "view": "conversation"},
-    # A: the same, with the front desk answering while the worker works.
-    "A-director": {"build": "steer", "view": "casual"},
+    # Conversation view as it was, forks off: the message is read into the turn, and the reply
+    # to it stays hidden.
+    "conversation": {"build": "old", "view": "conversation", "forks": False},
+    # A: the same, but words after the user's message are shown at once.
+    "A-steer": {"build": "steer", "view": "conversation", "forks": False},
+    # A: a read-only copy of the conversation answers beside the turn, as the Host does by itself.
+    "A-fork": {"build": "steer", "view": "conversation", "forks": True},
+    # A: the front desk answers while the worker works.
+    "A-director": {"build": "steer", "view": "casual", "forks": False},
     # B: the agent is told to delegate what takes long.
-    "B-delegate": {"build": "delegate", "view": "conversation"},
+    "B-delegate": {"build": "delegate", "view": "conversation", "forks": False},
     # Both: the rule, and the front desk for a turn that runs long all the same.
-    "A+B": {"build": "delegate", "view": "casual"},
+    "A+B": {"build": "delegate", "view": "casual", "forks": False},
 }
 
 
