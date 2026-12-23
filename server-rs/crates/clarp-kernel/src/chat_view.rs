@@ -56,7 +56,7 @@ impl View {
                     session
                 };
                 format!(
-                    "Conversation view: the user reads this chat in Conversation view. Your final reply reaches them; text you write in between, and your tool work, does not. To tell them something mid-turn, run `pod-admin tell-user --from {session} --text '...'`."
+                    "Conversation view: the user reads this chat in Conversation view. Your final reply reaches them, and so does the first thing you say after a message they send while you work: answer them there. Other text you write in between, and your tool work, does not. To tell them something mid-turn, run `pod-admin tell-user --from {session} --text '...'`."
                 )
             }
         }

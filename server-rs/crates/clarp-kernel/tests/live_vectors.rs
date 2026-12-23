@@ -631,3 +631,42 @@ fn a_live_message_with_a_less_than_sign_keeps_streaming() {
         );
     }
 }
+
+/// The user writes while a turn works: the turn's next words answer them, and are shown as an
+/// answer from their first word, whatever the turn does or does not do after them.
+#[test]
+fn the_words_after_the_users_message_are_an_answer_while_they_are_written() {
+    let mut hub = Hub::new("e1", "a1", "s1").growing();
+    let phase = |hub: &mut Hub, id: &str| {
+        let (snapshot, _) = hub.snapshot(99).unwrap();
+        let items = snapshot["items"].as_array().unwrap().clone();
+        items.iter().find(|item| item["id"] == id).unwrap()["phase"].clone()
+    };
+    let say = |hub: &mut Hub, id: &str, text: &str, at: i64| {
+        let row = format!("r-{id}");
+        hub.message_text(id, text, (None, Some(&row)), Some("t-1"), at)
+    };
+    hub.begin_turn("s1", "c1", "t-1", Some(5), "user", 10);
+    say(&mut hub, "look", "Building", 20);
+    assert_eq!(phase(&mut hub, "look"), json!("commentary"));
+    hub.owe_an_answer();
+    say(&mut hub, "hey", "Hey! Still", 30);
+    assert_eq!(
+        phase(&mut hub, "hey"),
+        json!("final"),
+        "from its first word"
+    );
+    say(&mut hub, "hey", "Hey! Still here.", 31);
+    say(&mut hub, "more", "Looking on", 40);
+    assert_eq!(phase(&mut hub, "hey"), json!("final"));
+    assert_eq!(
+        phase(&mut hub, "more"),
+        json!("commentary"),
+        "one answer to it"
+    );
+    // A turn that ends without having answered owes the next one nothing.
+    hub.owe_an_answer();
+    hub.begin_turn("s1", "c1", "t-2", Some(50), "user", 50);
+    hub.message_text("new", "Looking", (None, Some("r-new")), Some("t-2"), 60);
+    assert_eq!(phase(&mut hub, "new"), json!("commentary"));
+}

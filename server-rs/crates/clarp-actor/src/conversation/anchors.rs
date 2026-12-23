@@ -3,7 +3,9 @@
 //! The conversation view only grows: a row that has entered it never leaves it. A reply with
 //! words enters once what it is can no longer change: when the next thing the turn does is not
 //! work (another reply, or a message of the user's read into the turn), or when the turn ends.
-//! Words that work follows were said along the way and never enter. Each anchor keeps where it
+//! Words that work follows were said along the way and never enter, but for one: the first words
+//! after a message of the user's was read into the turn answer that message, and enter as they
+//! are written, whatever the turn does next. Each anchor keeps where it
 //! entered, which is its revision from then on, so a reader that asks what is newer is given it.
 
 use std::cell::{Cell, RefCell};
@@ -85,6 +87,8 @@ struct Walk {
     fallback: Option<(Seq, String)>,
     /// The turn's newest row was a call by itself: its id.
     call: Option<String>,
+    /// The user's message was read into the turn as it ran, and nothing was said since.
+    owes: bool,
     /// The turn is in a helper's chat: a message another agent began it with is conversation
     /// by itself, as the user's is ([`super::in_conversation_view`]).
     helper: bool,
@@ -171,6 +175,8 @@ impl Walk {
                 self.call = None;
                 self.decided.read_rows.push((entry.id().to_owned(), at));
                 self.decide(log, item.seq, entry.id())?;
+                self.owes |= at == ReadAt::Steer
+                    && matches!(&entry, Entry::Message(said) if said.origin.is_users_words());
             }
             return Ok(());
         }
@@ -198,6 +204,11 @@ impl Walk {
         let call = self.call.take();
         match &entry {
             Entry::Reply(said) if !said.text.trim().is_empty() => {
+                if std::mem::take(&mut self.owes) {
+                    self.pending = None;
+                    self.enter(id, (self.rows, item.seq), item.seq);
+                    return Ok(());
+                }
                 if said.tools.is_empty() && !announced(call.as_deref(), &said.id) {
                     // Words after words: those before were an answer.
                     self.decide(log, item.seq, id)?;
@@ -237,22 +248,28 @@ impl Walk {
         {
             return Ok(());
         }
+        self.enter(&pending.id, (pending.rows, pending.seq), at);
+        self.decided.decides.insert(by.to_owned(), pending.id);
+        Ok(())
+    }
+
+    /// The reply `id`, the last of `rows` rows since the anchor before it and written at `seq`,
+    /// is an answer: it entered the conversation view at `at`.
+    fn enter(&mut self, id: &str, (rows, seq): (usize, Seq), at: Seq) {
         self.decided.anchors.push(Anchor {
-            id: pending.id.clone(),
-            session_rows: pending.rows - 1,
+            id: id.to_owned(),
+            session_rows: rows - 1,
             entered: at,
         });
-        self.decided.decides.insert(by.to_owned(), pending.id);
-        self.rows -= pending.rows;
+        self.rows -= rows;
         self.words = None;
         if self
             .fallback
             .as_ref()
-            .is_some_and(|(seq, _)| *seq < pending.seq)
+            .is_some_and(|(before, _)| *before < seq)
         {
             self.fallback = None;
         }
-        Ok(())
     }
 
     /// The anchors as they stand. At the turn's end (`end`), what came after its last answer is

@@ -266,6 +266,9 @@ pub struct Hub {
     pending: Option<String>,
     /// The newest message since the last that was decided: the turn's end decides it.
     last_words: Option<String>,
+    /// The user's message was read into the running turn and nothing was said since: the next
+    /// words answer it ([`Hub::owe_an_answer`]).
+    owes: bool,
     /// Every row the running turn read, also those its `read_rows` no longer holds: a row is
     /// added once, however often the rows read are told again (issue 808).
     read_seen: HashSet<String>,

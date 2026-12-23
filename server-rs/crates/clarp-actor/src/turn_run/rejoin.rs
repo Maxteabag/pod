@@ -311,14 +311,14 @@ impl Actor {
                         facts,
                         &last_row,
                     )?;
-                    if read {
+                    if let Some(origin) = read {
                         let own_turn = !separate_before && steering.separate.is_some();
                         let shown = Shown {
                             hub: &mut self.shown,
                             now: record.t,
                             events: &mut unsent,
                         };
-                        said.read(own_turn, shown);
+                        said.read(own_turn, origin.is_users_words(), shown);
                     }
                 }
             }

@@ -260,7 +260,7 @@ impl State {
         log: &dyn clarp_ports::log::AgentLog,
         facts: Facts,
         closes: &str,
-    ) -> Result<bool, ActorError> {
+    ) -> Result<Option<Origin>, ActorError> {
         match self.stream.observe(event) {
             Observation::Echo(uuid) => {
                 let Some((&turn, follow)) = agent
@@ -268,14 +268,15 @@ impl State {
                     .iter()
                     .find(|(_, follow)| follow.join.uuid == uuid)
                 else {
-                    return Ok(false);
+                    return Ok(None);
                 };
                 // Where the live turn read nothing, the replay reads nothing either.
                 if follow.stage == Stage::Pending || self.replayed_reads.contains(&turn) {
-                    return Ok(false);
+                    return Ok(None);
                 }
                 self.replayed_reads.push(turn);
                 let message = message_at(log, follow.message_seq)?;
+                let origin = message.origin.clone();
                 if self.parent.is_none() {
                     self.joined_told |= message.speak;
                     if message.origin.is_user_send() {
@@ -286,7 +287,7 @@ impl State {
                 } else if self.separate.is_none() {
                     self.separate(turn, message);
                 }
-                return Ok(true);
+                return Ok(Some(origin));
             }
             Observation::Result { prompts, failed } if !prompts.is_empty() => {
                 if self
@@ -301,7 +302,7 @@ impl State {
             }
             _ => {}
         }
-        Ok(false)
+        Ok(None)
     }
 
     pub(super) fn observe(
