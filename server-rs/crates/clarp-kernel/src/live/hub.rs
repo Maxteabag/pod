@@ -30,6 +30,7 @@ impl Hub {
             grows: false,
             pending: None,
             last_words: None,
+            owes: false,
             read_seen: HashSet::new(),
         }
     }
@@ -171,6 +172,7 @@ impl Hub {
         }
         self.pending = None;
         self.last_words = None;
+        self.owes = false;
         self.read_seen.clear();
         self.flush(now, &mut out);
         self.explore_group = None;
@@ -390,6 +392,13 @@ impl Hub {
         out
     }
 
+    /// The user's message was read into the running turn: the next words the turn says answer
+    /// it. They are an answer from their first word on, whatever work follows them and however
+    /// long the turn then says nothing: nobody who wrote waits for the work to see the reply.
+    pub fn owe_an_answer(&mut self) {
+        self.owes = self.grows && self.open(None);
+    }
+
     /// The conversation decided that the message written into this row was an answer: other
     /// words came after it with no work between ([`Hub::growing`]). It is one from now on.
     pub fn close_answer(&mut self, row: &str, now: i64) -> Vec<Value> {
@@ -502,11 +511,15 @@ impl Hub {
             self.flush(now, out);
             // A message, or thinking, ends a run of tools that look at things.
             self.explore_group = None;
-            if kind == "message" {
+            let mut fields = made();
+            if kind == "message" && std::mem::take(&mut self.owes) {
+                fields["phase"] = json!("final");
+                self.pending = None;
+                self.last_words = None;
+            } else if kind == "message" {
                 self.pending = Some(id.to_string());
                 self.last_words = Some(id.to_string());
             }
-            let mut fields = made();
             fields["text"] = json!(text);
             let op = self.new_op(id, kind, fields, now);
             self.emit(vec![op], (true, ""), now, out);

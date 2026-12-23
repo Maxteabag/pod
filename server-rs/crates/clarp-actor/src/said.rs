@@ -118,14 +118,18 @@ impl Unfollowed {
     /// a reply the user was shown stays shown. That holds where the message begins a turn of
     /// its own (`own_turn`: the tool had already ended its answer), and where the newest words
     /// carried no call. Words that announced a call are said along the way, and the work after
-    /// them still makes them so.
-    pub(super) fn read(&mut self, own_turn: bool, shown: Shown<'_>) {
+    /// them still makes them so. `owed`: the message is the user's, so what the turn says next
+    /// answers it, and those who watch are shown that as an answer from its first word.
+    pub(super) fn read(&mut self, own_turn: bool, owed: bool, shown: Shown<'_>) {
         if own_turn || !self.worked {
             self.replies.clear();
             self.worked = false;
             // Those who watch the turn are shown them as answers too.
             let events = shown.hub.close_answers(shown.now);
             shown.events.extend(events);
+        }
+        if owed {
+            shown.hub.owe_an_answer();
         }
     }
 }

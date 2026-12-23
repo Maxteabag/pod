@@ -91,6 +91,8 @@ mod contacts;
 mod controller_actions;
 #[path = "host/conversation_fork.rs"]
 mod conversation_fork;
+#[path = "host/conversation_steer.rs"]
+mod conversation_steer;
 #[path = "host/coordination.rs"]
 mod coordination;
 #[path = "host/cross_origin_read.rs"]

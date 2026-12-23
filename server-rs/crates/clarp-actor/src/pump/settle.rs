@@ -42,7 +42,10 @@ pub(super) fn observe_steering_evidence(
             now: t,
             events: shown_events,
         };
-        live.said.read(own_turn, shown);
+        let owed = out.joined_reads[read_before..]
+            .iter()
+            .any(|read| read.origin.is_users_words());
+        live.said.read(own_turn, owed, shown);
         let read: Vec<String> = out.joined_reads[read_before..]
             .iter()
             .map(|read| read.row.clone())

@@ -488,8 +488,10 @@ fn looking_around_is_never_told_as_progress() {
 
 /// A Claude Code stand-in whose running turn reads one more message on its input.
 const CLAUDE: &str = r#"#!/usr/bin/env python3
-import json, pathlib, sys
+import json, pathlib, signal, sys
 
+# Never left behind by a test that sends no more words.
+signal.alarm(60)
 if "--version" in sys.argv:
     print("2.1.321 (Claude Code)")
     raise SystemExit(0)

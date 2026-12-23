@@ -1,0 +1,110 @@
+//! A user writes to an agent whose turn is at work: what it answers them is in the
+//! Conversation view as it is said, not when the work is over.
+
+use super::*;
+
+const SESSION: &str = "shop";
+
+/// Runs a command for as long as the test wants, takes the user's words in the middle of it,
+/// answers them in the message that goes on working, and says no more until the work is over.
+const CLAUDE: &str = r#"#!/usr/bin/env python3
+import json, pathlib, signal, sys, time
+
+signal.alarm(60)
+if "--version" in sys.argv:
+    print("2.1.321 (Claude Code)")
+    raise SystemExit(0)
+root = pathlib.Path(__file__).resolve().parent
+flag = "--resume" if "--resume" in sys.argv else "--session-id"
+session = sys.argv[sys.argv.index(flag) + 1]
+
+def say(kind, **fields):
+    print(json.dumps({"type": kind, "session_id": session, **fields}), flush=True)
+
+def read():
+    uuid = json.loads(sys.stdin.readline())["uuid"]
+    say("user", isReplay=True, uuid=uuid, message={"role": "user", "content": []})
+    return uuid
+
+def assistant(ident, text, call=None):
+    content = [{"type": "text", "text": text}]
+    if call:
+        content.append({"type": "tool_use", "id": call, "name": "Bash", "input": {"command": "./check"}})
+    say("assistant", message={"id": ident, "role": "assistant", "content": content})
+
+def returned(call):
+    say("user", message={"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": call, "content": "ok"}]})
+
+say("system", subtype="init")
+first = read()
+assistant("msg_1", "Running the check.", "toolu_1")
+(root / "working").touch()
+second = read()
+returned("toolu_1")
+assistant("msg_2", "Hey! Still here, the check is running.", "toolu_2")
+while not (root / "finish").exists():
+    time.sleep(0.02)
+returned("toolu_2")
+assistant("msg_3", "The check passed.")
+say("result", subtype="success", is_error=False, result="The check passed.",
+    user_message_uuids=[first, second])
+"#;
+
+#[test]
+fn the_reply_to_a_message_sent_mid_turn_is_shown_while_the_work_goes_on() {
+    let place = Place::new("steer-answered");
+    let claude = place.root.join("claude");
+    program(&claude, CLAUDE);
+    let home = place.root.join("home");
+    let host = place.start_in(
+        "",
+        &[],
+        &[
+            ("HOME", home.to_str().unwrap()),
+            ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
+        ],
+    );
+    host.post(
+        "/agents",
+        json!({"name": "Shop", "session": SESSION, "backend": "claude"}),
+    );
+    host.post(
+        "/agent-chat-view",
+        json!({"session": SESSION, "chat_view": "conversation"}),
+    );
+    host.send(SESSION, "Run the check", "ask");
+    wait_for("the agent at work", || place.root.join("working").exists());
+    host.send(SESSION, "Hey.", "hey");
+    let view = || {
+        let page = host.get(&format!(
+            "/log?session={SESSION}&view=conversation&limit=50"
+        ));
+        let rows = page["turns"].as_array().unwrap().clone();
+        rows.iter()
+            .map(|row| {
+                let text = row["text"].as_str().unwrap_or_default();
+                (text.to_owned(), row["phase"].clone())
+            })
+            .collect::<Vec<_>>()
+    };
+    let hey = "Hey! Still here, the check is running.";
+    wait_for("the reply in the chat", || {
+        view().iter().any(|(text, _)| text == hey)
+    });
+    assert_eq!(host.state(SESSION), "running", "the work goes on");
+    let live = host.get(&format!("/live?session={SESSION}"));
+    let items = live["items"].as_array().unwrap();
+    let phase = |text: &str| {
+        let item = items.iter().find(|item| item["text"] == text);
+        item.unwrap_or_else(|| panic!("{text}: {live}"))["phase"].clone()
+    };
+    assert_eq!(phase(hey), "final");
+    assert_eq!(phase("Running the check."), "commentary");
+    std::fs::write(place.root.join("finish"), "").unwrap();
+    wait_for("the turn to end", || host.state(SESSION) == "done");
+    let shown = view();
+    let texts: Vec<&str> = shown.iter().map(|(text, _)| text.as_str()).collect();
+    assert_eq!(texts, ["Run the check", "Hey.", hey, "The check passed."]);
+    assert!(shown[2..].iter().all(|(_, phase)| phase == "final"));
+}

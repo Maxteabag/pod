@@ -25,10 +25,14 @@ fn open() -> Recorder {
 }
 
 fn accept(recorder: &mut Recorder, id: &str, now: i64) -> TurnId {
+    accept_from(recorder, id, now, Origin::User)
+}
+
+fn accept_from(recorder: &mut Recorder, id: &str, now: i64, origin: Origin) -> TurnId {
     let message = Message {
         id: id.into(),
         text: id.into(),
-        origin: Origin::User,
+        origin: origin.clone(),
         ..Message::default()
     };
     recorder
@@ -36,7 +40,7 @@ fn accept(recorder: &mut Recorder, id: &str, now: i64) -> TurnId {
             Incoming {
                 key: Some(message.id.clone()),
                 body: serde_json::to_vec(&message).unwrap(),
-                origin: Origin::User,
+                origin,
                 admission: Admission::Queue,
                 coordination: None,
                 user_word: false,
@@ -94,7 +98,11 @@ fn call(recorder: &mut Recorder, turn: TurnId, id: &str, along: &[&str]) {
 
 /// A message of the user's read into the running turn (steering).
 fn read_in(recorder: &mut Recorder, into: TurnId, id: &str) {
-    let followup = accept(recorder, id, 300);
+    read_in_from(recorder, into, id, Origin::User);
+}
+
+fn read_in_from(recorder: &mut Recorder, into: TurnId, id: &str, origin: Origin) {
+    let followup = accept_from(recorder, id, 300, origin);
     let mut batch = recorder.batch();
     let join = Join {
         into,
@@ -249,12 +257,56 @@ fn an_answer_given_before_a_message_read_into_the_turn_stays_an_answer() {
     end(&mut recorder, turn, "r-second");
     assert_eq!(
         conversation(&recorder),
-        ["u-ask", "r-first", "u-more", "r-second"]
+        ["u-ask", "r-first", "u-more", "r-call", "r-second"]
     );
     let settled = now(&recorder);
     assert_eq!(settled[1], ("r-first".to_owned(), Some(0)));
     assert_eq!(before[1], settled[1]);
-    assert_eq!(settled[4], ("r-second".to_owned(), Some(1)));
+    assert_eq!(settled[4], ("r-second".to_owned(), Some(0)));
+}
+
+#[test]
+fn the_first_words_after_the_users_message_are_shown_at_once_whatever_the_turn_does_next() {
+    // "Hey." while a build runs: the reply is in the chat as it is written, not when the build
+    // is over, and it stays there when the turn goes on working.
+    let mut recorder = open();
+    let turn = start(&mut recorder);
+    say(&mut recorder, turn, "r-build", &["t-build"], &[]);
+    read_in(&mut recorder, turn, "u-hey");
+    let held = recorder.conversation_seq() * REVISION_STEP;
+    say(&mut recorder, turn, "r-hey", &["t-wait"], &[]);
+    assert_eq!(conversation(&recorder), ["u-ask", "u-hey", "r-hey"]);
+    let (given, _) = delta(&recorder, held);
+    let ids: Vec<_> = given.iter().map(|row| row.entry.id()).collect();
+    assert_eq!(ids, ["r-hey"], "a reader is given it with the row itself");
+    // Only the first: what the turn says while it works on is along the way, as before.
+    say(&mut recorder, turn, "r-look", &["t-look"], &["r-hey"]);
+    assert_eq!(conversation(&recorder), ["u-ask", "u-hey", "r-hey"]);
+    let row = tail(recorder.log(), &[], span(&recorder), 100, Which::chat(true));
+    let row = row.unwrap().entries.into_iter();
+    let hey = row.into_iter().find(|row| row.entry.id() == "r-hey");
+    assert!(!hey.unwrap().commentary, "an answer, for every view");
+    end(&mut recorder, turn, "r-look");
+    assert_eq!(
+        conversation(&recorder),
+        ["u-ask", "u-hey", "r-hey", "r-look"]
+    );
+}
+
+#[test]
+fn words_after_another_agents_message_are_no_answer_to_the_user() {
+    let mut recorder = open();
+    let turn = start(&mut recorder);
+    read_in_from(
+        &mut recorder,
+        turn,
+        "u-boss",
+        Origin::Agent {
+            agent_id: "boss".into(),
+        },
+    );
+    say(&mut recorder, turn, "r-noted", &["t-1"], &[]);
+    assert!(!conversation(&recorder).contains(&"r-noted".to_owned()));
 }
 
 #[test]
@@ -418,7 +470,7 @@ fn a_row_that_entered_the_conversation_view_never_leaves_it() {
     }
     assert_eq!(
         held,
-        ["u-ask", "r-a", "r-d", "u-more", "r-f"].map(str::to_owned)
+        ["u-ask", "r-a", "r-d", "u-more", "r-e", "r-f"].map(str::to_owned)
     );
 }
 
