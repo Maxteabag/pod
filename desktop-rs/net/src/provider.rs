@@ -63,7 +63,7 @@ pub async fn discover_manifest(provider_base_url: &str) -> Result<PodProviderMan
         .await
         .map_err(|e| format!("provider discovery failed: {e}"))?;
     if !resp.status().is_success() {
-        return Err(format!("provider discovery HTTP {}", resp.status().as_u16()));
+        return Err(format!("provider discovery failed with status {}", resp.status().as_u16()));
     }
     let bytes = read_bounded(resp, MAX_MANIFEST_BYTES).await?;
     let text = String::from_utf8(bytes).map_err(|_| "manifest is not valid UTF-8".to_string())?;
@@ -115,7 +115,7 @@ pub async fn fetch_balance(
         .await
         .map_err(|e| format!("balance request failed: {e}"))?;
     if !resp.status().is_success() {
-        return Err(format!("billing balance HTTP {}", resp.status().as_u16()));
+        return Err(format!("balance request failed with status {}", resp.status().as_u16()));
     }
     let bytes = read_bounded(resp, MAX_BALANCE_BYTES).await?;
     let value: Value =

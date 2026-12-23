@@ -9,10 +9,6 @@ msgstr ""
 msgid " (or 0: {})"
 msgstr " (eller 0: {})"
 
-#. settings value editor for a colour: the format and the theme's own colour; {} is that colour (#rrggbb stays)
-msgid "#rrggbb · the theme's {}"
-msgstr "#rrggbb · temaets {}"
-
 #. chat, opened tool output: how many earlier lines are not shown; {n} is the count
 msgid "+{n} earlier line"
 msgid_plural "+{n} earlier lines"
@@ -85,14 +81,6 @@ msgstr ""
 msgid "A text"
 msgstr "Et tekstsvar"
 
-#. Settings page, section heading in capitals: the app's and the Host's versions
-msgid "ABOUT"
-msgstr "OM"
-
-#. Settings page, section heading in capitals: whether new agents get a contact's name and persona
-msgid "AGENT IDENTITY"
-msgstr "AGENTIDENTITET"
-
 #. All agents overview, title at the top (noun, plural; written in capitals where the script has them)
 msgid "AGENTS"
 msgstr "AGENTER"
@@ -106,38 +94,9 @@ msgstr "AI Gateway-URL (f.eks. https://gateway.company.com/v1)"
 msgid "AI routing"
 msgstr "AI-ruting"
 
-#. Settings page, section heading in capitals: the settings file and actions on every setting
-msgid "ALL SETTINGS"
-msgstr "ALLE INNSTILLINGER"
-
-#. Settings page, section heading in capitals: how the app looks (noun)
-msgid "APPEARANCE"
-msgstr "UTSEENDE"
-
 #. All agents overview, heading over archived agents (adjective used as a noun; written in capitals where the script has them)
 msgid "ARCHIVED"
 msgstr "ARKIVERT"
-
-#. agent profile, section title in capitals (noun): what the agent has published (files, images, reports, cards)
-#. Artifacts Library page, title at the top (noun, plural)
-msgid "ARTIFACTS"
-msgstr "ARTEFAKTER"
-
-#. artifacts gallery, tiny badge on a decision or question tile (a question to the user, max 4 letters)
-msgid "ASK"
-msgstr "SPØR"
-
-#. artifacts gallery, tiny badge on an audio tile (abbreviation, max 4 letters)
-msgid "AUD"
-msgstr "LYD"
-
-#. artifact card kind label, small capitals: an audio recording
-msgid "AUDIO"
-msgstr "LYD"
-
-#. agent profile, section title in capitals: what the agent does by itself and when it notifies the user
-msgid "AUTONOMY & NOTIFICATIONS"
-msgstr "AUTONOMI OG VARSLER"
 
 #. Settings > Host & About, accessibility label for the Slint GUI toolkit license attribution section
 msgid "About Slint"
@@ -199,10 +158,6 @@ msgstr "Legg til administrert Host (organisasjon)"
 msgid "Add key"
 msgstr "Legg til tast"
 
-#. Organization Model Routing tab sub-heading above the add/edit profile inputs
-msgid "Add or Update Profile"
-msgstr "Legg til eller oppdater profil"
-
 #. Settings > Audio & Alerts, collapsible disclosure row for backup voice provider
 msgid "Advanced audio…"
 msgstr "Avansert lyd…"
@@ -256,25 +211,9 @@ msgstr "Agentsamtaler"
 msgid "Agent conversations (agent to agent)"
 msgstr "Agentsamtaler (agent til agent)"
 
-#. chat list, accessibility label of the row that opens the agent-to-agent conversations, when there are none yet
-msgid "Agent conversations, none yet"
-msgstr "Agentsamtaler, ingen ennå"
-
-#. chat list, accessibility label of the row that opens the agent-to-agent conversations; {} is how many there are
-msgid "Agent conversations, {}"
-msgstr "Agentsamtaler, {}"
-
 #. chat, accessibility label of the "Working…" indicator under the last message while the agent works
 msgid "Agent is working"
 msgstr "Agenten jobber"
-
-#. chat list, quiet note: the agent list is old and being read again; {} is the time it was last read ("14:02")
-msgid "Agent list from {} · retrying"
-msgstr "Agentliste fra {} · prøver igjen"
-
-#. chat list, quiet note: the agent list has not loaded and is being read again
-msgid "Agent list not loaded yet · retrying"
-msgstr "Agentlisten er ikke lastet inn ennå · prøver igjen"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Shows every agent and what it is doing.
 msgid "Agent overview"
@@ -453,10 +392,6 @@ msgstr "Besvart {}. Agenten får det neste gang den er aktiv."
 msgid "Answered {}. The agent has it."
 msgstr "Besvart {}. Agenten har fått det."
 
-#. chat, compact form card once answered; {} is the label of the button the user pressed
-msgid "Answered · {}"
-msgstr "Besvart · {}"
-
 #. form card footnote after the answer was sent; the agent receives it when its session next runs
 msgid "Answered. The agent gets it when it is next awake."
 msgstr "Besvart. Agenten får det neste gang den er aktiv."
@@ -469,17 +404,9 @@ msgstr "Besvart. Agenten har fått det."
 msgid "Answering other agents"
 msgstr "Svarer andre agenter"
 
-#. chat header, the agent answers other agents first; {} is how many messages wait ahead of the user's
-msgid "Answering other agents · {} ahead of you"
-msgstr "Svarer andre agenter · {} foran deg"
-
 #. card status after sending answers: the Host took them
 msgid "Answers accepted"
 msgstr "Svar mottatt"
-
-#. error banner when starting an agent (Antigravity is a product name)
-msgid "Antigravity is unavailable for new sessions on this Host"
-msgstr "Antigravity er ikke tilgjengelig for nye økter på denne Hosten"
 
 msgid "Appearance"
 msgstr "Utseende"
@@ -494,17 +421,9 @@ msgid ""
 msgstr ""
 "Tar i bruk de gyldige innstillingene i en innstillingsfil eksportert fra Pod og rapporterer resten."
 
-#. Organization Model Routing profile editor button to apply profile to list (verb phrase)
-msgid "Apply Profile"
-msgstr "Bruk profil"
-
 #. Organization MCP approval card Approve button (verb)
 msgid "Approve"
 msgstr "Godkjenn"
-
-#. Organization MCP tab card subtitle for pending approvals
-msgid "Approve or deny gated tool requests."
-msgstr "Godkjenn eller avslå begrensede verktøyforespørsler."
 
 #. All agents overview, agent card menu item (verb): archive the agent
 msgid "Archive"
@@ -559,12 +478,6 @@ msgstr "Tildel"
 msgid "Assign contact"
 msgstr "Tildel kontakt"
 
-#. Organization Managed Hosts tab card subtitle
-msgid ""
-"Assign managed Pod Hosts per user, per group, or as the organization default."
-msgstr ""
-"Velg en Host for en bruker, en gruppe eller hele organisasjonen."
-
 #. Assign contact dialog, primary button text while the contact is being assigned (in progress)
 msgid "Assigning…"
 msgstr "Tildeler …"
@@ -617,9 +530,6 @@ msgstr "Legg ved filer"
 msgid "Audio"
 msgstr "Lyd"
 
-msgid "Audio & Alerts"
-msgstr "Lyd og varsler"
-
 #. media player, accessibility label of the player; {} is the audio clip's title
 msgid "Audio player: {}"
 msgstr "Lydspiller: {}"
@@ -627,10 +537,6 @@ msgstr "Lydspiller: {}"
 #. audio card, note: the audio is not on this computer
 msgid "Audio unavailable"
 msgstr "Lyden er ikke tilgjengelig"
-
-#. Organization MCP form label for auth mode chips (noun)
-msgid "Auth:"
-msgstr "Autentisering:"
 
 msgid "Auto"
 msgstr "Auto"
@@ -669,19 +575,6 @@ msgstr ""
 msgid "Available"
 msgstr "Tilgjengelig"
 
-#. New Session dialog, section caption above the backend choices (noun: the agent CLI that runs the agent), written in capitals where the script has them
-#. agent profile, section title in capitals (noun): the AI command-line tool the agent runs on (Claude, Codex, ...); the value below names it
-msgid "BACKEND"
-msgstr "BACKEND"
-
-#. Updates page, section heading over long-running jobs agents started (noun, written in capitals where the script has them)
-msgid "BACKGROUND JOBS"
-msgstr "BAKGRUNNSJOBBER"
-
-#. Settings page, section heading in capitals: how the app behaves (noun)
-msgid "BEHAVIOUR"
-msgstr "ATFERD"
-
 #. backend picker, tooltip of the close icon on a later step: goes back one step (verb)
 msgid "Back"
 msgstr "Tilbake"
@@ -694,25 +587,6 @@ msgstr "Tilbake til chatter"
 #. key-binding editor, shortcut bar while the profile JSON is edited: Esc goes back to the list of actions
 msgid "Back to the actions"
 msgstr "Tilbake til handlingene"
-
-#. Settings > Reset font to theme default, the row's value: what the reset goes back to; {0} the theme's font, {1} its size in pixels
-msgid "Back to {0} · {1} px"
-msgstr "Tilbake til {0} · {1} px"
-
-#. Start agent dialog, label above the drop-down that picks the backend (noun: the agent CLI that runs the agent)
-#. Start agent dialog, accessibility label of the drop-down that picks the backend (noun: the agent CLI that runs the agent)
-#. Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: picks the backend (Claude, Codex, ...)
-#. agent profile, row title and picker title: the AI tool the agent runs on (Claude, Codex) (noun)
-msgid "Backend"
-msgstr "Backend"
-
-#. Key-binding editor and Keys help, the name of a key context (where a key works): the agent profile's backend picker
-msgid "Backend picker"
-msgstr "Backendvelger"
-
-#. agent profile, accessibility label of the backend row; {} is the backend's name and model
-msgid "Backend, {}"
-msgstr "Backend, {}"
 
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of the chat's and panes' background
 msgid "Background"
@@ -784,44 +658,6 @@ msgstr "Boblebredde"
 msgid "Busy"
 msgstr "Opptatt"
 
-#. chat list and chat header, the agent is busy and the user's message waits behind others; {n} is how many
-msgid "Busy · {n} message ahead of you"
-msgid_plural "Busy · {n} messages ahead of you"
-msgstr[0] "Opptatt · {n} melding foran deg"
-msgstr[1] "Opptatt · {n} meldinger foran deg"
-
-#. agent profile, section title in capitals (noun phrase): actions on this chat (relaunch, release)
-msgid "CHAT ACTIONS"
-msgstr "CHATHANDLINGER"
-
-#. Settings page, section heading in capitals: chat settings (noun)
-msgid "CHATS"
-msgstr "CHATTER"
-
-#. artifact card kind label, small capitals: a change to code
-msgid "CODE CHANGE"
-msgstr "KODEENDRING"
-
-#. Settings page, section heading in capitals: colour settings (noun)
-msgid "COLOURS"
-msgstr "FARGER"
-
-#. New Session dialog, section caption above the contact cards (noun: the agent contact to start), written in capitals where the script has them
-msgid "CONTACT"
-msgstr "KONTAKT"
-
-#. agent profile, section title in capitals (noun): the AI model's context window, how much of it the conversation fills
-msgid "CONTEXT"
-msgstr "KONTEKST"
-
-#. artifact card kind label, small capitals: a countdown to a time
-msgid "COUNTDOWN"
-msgstr "NEDTELLING"
-
-#. agent profile, section title in capitals (noun phrase): the task plan the agent is working through now
-msgid "CURRENT PLAN"
-msgstr "GJELDENDE PLAN"
-
 #. agent profile, Backend picker: why a backend is dimmed (the Host cannot move a conversation to it)
 msgid "Can't carry a conversation there yet"
 msgstr "Kan ikke flytte en samtale dit ennå"
@@ -846,11 +682,6 @@ msgstr "Kan ikke styre denne runden"
 #. Keys (key context “Link numbers”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It hides the link numbers
 msgid "Cancel"
 msgstr "Avbryt"
-
-#. Organization MCP form button to cancel editing (verb phrase)
-#. Organization Skills form button to cancel editing and clear the form (verb)
-msgid "Cancel Edit"
-msgstr "Avbryt redigering"
 
 #. Updates page, background job row, button (verb phrase): stop the job
 msgid "Cancel background job"
@@ -885,11 +716,6 @@ msgstr "Kort"
 #. profile, confirmation of moving an agent to another backend: what the move takes along
 msgid "Carries messages, tool results and attachments."
 msgstr "Tar med meldinger, verktøyresultater og vedlegg."
-
-#. agent profile, Backend section, tooltip of the icon button that opens the picker to move the agent to another backend (verb)
-#. agent profile, shortcut bar label: moves the agent to another backend (imperative)
-msgid "Change backend"
-msgstr "Bytt backend"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Starts a new chat in another folder.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It starts a new chat in another folder.
@@ -957,10 +783,6 @@ msgstr "Chatzoom"
 msgid "Chats"
 msgstr "Chatter"
 
-#. Settings page, category tab under Connected Host for Host-wide chat and notification settings
-msgid "Chats & Alerts"
-msgstr "Chatter og varsler"
-
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It picks an answer on the card by its number
 #. Keys (key context “Backend picker”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It chooses the backend under the cursor
 msgid "Choose"
@@ -969,10 +791,6 @@ msgstr "Velg"
 #. Settings > Chats > Chat view, 1-line summary in Ctrl+K search
 msgid "Choose Session (full tool activity) or Conversation (clean replies & forks)."
 msgstr "Velg Økt (full verktøyaktivitet) eller Samtale (rene svar og forgreninger)."
-
-#. error banner: the agent's backend can no longer start sessions; the user picks another in the New Session dialog
-msgid "Choose a backend in New Session"
-msgstr "Velg en backend i Ny økt"
 
 #. New Session dialog, button while the new-contact name field shows (an action: go back to picking an existing contact)
 msgid "Choose a contact"
@@ -1027,10 +845,6 @@ msgid ""
 msgstr ""
 "Rene svar og fremdrift; skjuler verktøystøy og forgrener opptatte agenter for å svare umiddelbart."
 
-#. Settings page, category tab under This Computer for client info, credentials, diagnostics, and settings file
-msgid "Client & File"
-msgstr "Klient og fil"
-
 #. composer, error banner: the pasted image is empty or too big
 msgid "Clipboard image is empty or too large"
 msgstr "Bildet på utklippstavlen er tomt eller for stort"
@@ -1064,10 +878,6 @@ msgstr "Lukk rute"
 msgid "Close tab"
 msgstr "Lukk fane"
 
-#. preview versions window, button (verb): close the window; "Esc" is the key that does the same, a key name left as is
-msgid "Close · Esc"
-msgstr "Lukk · Esc"
-
 #. decision card: the user's chat message answered it instead
 msgid "Closed by your reply"
 msgstr "Lukket av svaret ditt"
@@ -1091,14 +901,6 @@ msgstr "Lukker denne arbeidsområdefanen; chattene blir værende i utforskeren."
 #. Settings > Transcription engine, description under a cloud speech-to-text engine
 msgid "Cloud speech-to-text"
 msgstr "Skybasert tale til tekst"
-
-#. Settings > Transcription engine, description under "Gemini Transcribe 1 (Smart)"
-msgid "Cloud · cleans filler words and stutters"
-msgstr "Sky · fjerner fyllord og stamming"
-
-#. Settings > Transcription engine, description under "Gemini Transcribe 1"
-msgid "Cloud · verbatim transcription"
-msgstr "Sky · ordrett transkribering"
 
 #. full-screen viewer, accessibility label of the whole view (nouns): "Code" for a code block, "Table" for a table
 #. chat, code block header, left label when the code names no language (noun: a block of program code)
@@ -1126,10 +928,6 @@ msgstr "Kaldstarter, siste time"
 #. chat, key hint on a selected item (imperative verb): fold or unfold it
 msgid "Collapse"
 msgstr "Vis mindre"
-
-#. chat side panel, accessibility label of the +/− button that folds the media gallery away (action)
-msgid "Collapse media"
-msgstr "Skjul medier"
 
 #. Settings > Colours, the line under the colour setting “Sunken surface” saying what it colours
 msgid "Colour behind code blocks and fields"
@@ -1297,9 +1095,6 @@ msgid ""
 "Configure managed mode, AI gateway endpoint, DLP fallback profile, and abstract profiles."
 msgstr ""
 "Konfigurer administrert modus, AI-gateway-endepunkt, DLP-reserveprofil og abstrakte profiler."
-
-msgid "Confirm"
-msgstr "Bekreft"
 
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Ask for confirmation before stopping (Ctrl+.) or closing an agent
 msgid "Confirm before stopping or closing an agent"
@@ -1540,10 +1335,6 @@ msgstr "Fikk ikke kontakt med Hosten. Prøv igjen."
 msgid "Couldn't read its output: {}"
 msgstr "Kunne ikke lese utdataene: {}"
 
-#. agent profile, Backend picker error: the list of backends could not be read
-msgid "Couldn't read the backends"
-msgstr "Kunne ikke lese backendene"
-
 #. agent profile, error moving an agent, for any other reason
 msgid "Couldn't start the move"
 msgstr "Kunne ikke starte flyttingen"
@@ -1566,10 +1357,6 @@ msgstr "Nedtellingen er ikke tilgjengelig"
 
 msgid "Create"
 msgstr "Opprett"
-
-#. Organization Skills tab form title when editing an existing skill vs creating a new skill
-msgid "Create Skill"
-msgstr "Opprett ferdighet"
 
 #. New Session dialog, confirm button: start a new agent session (imperative)
 msgid "Create session"
@@ -1605,10 +1392,6 @@ msgstr "Legitimasjonslager"
 msgid "Credential store command"
 msgstr "Kommando for å lagre legitimasjon"
 
-#. Select text page, key help under the title; Ctrl+A, Ctrl+C and Esc are key names left as is; "all" = select all, copy and close are verbs
-msgid "Ctrl+A all · Ctrl+C copy · Esc close"
-msgstr "Ctrl+A alt · Ctrl+C kopier · Esc lukk"
-
 #. command palette (Ctrl+K), note under the results pointing to message search; "Ctrl+Shift+F" is a key name
 msgid "Ctrl+Shift+F searches the messages of every chat."
 msgstr "Ctrl+Shift+F søker i meldingene i alle chatter."
@@ -1635,34 +1418,9 @@ msgstr "Tilpass hurtigtaster"
 msgid "Customize theme colors…"
 msgstr "Tilpass temafarger…"
 
-#. artifact card kind label, small capitals: a table or chart (noun)
-msgid "DATA"
-msgstr "DATA"
-
-#. artifact card kind label, small capitals: a decision to make (noun)
-msgid "DECISION"
-msgstr "BESLUTNING"
-
-#. Settings page, section heading in capitals: diagnostic recorders for reporting bugs (noun)
-msgid "DIAGNOSTICS"
-msgstr "DIAGNOSE"
-
-#. New Session dialog, section caption above the folder the agent starts in (noun), written in capitals where the script has them
-#. artifact card kind label, small capitals: a folder
-msgid "DIRECTORY"
-msgstr "MAPPE"
-
 #. Organization Model Routing tab placeholder for DLP fallback routing profile ID
 msgid "DLP fallback profile (pod-private)"
 msgstr "DLP-reserveprofil (pod-private)"
-
-#. artifacts gallery, tiny badge on a document tile (abbreviation, max 4 letters)
-msgid "DOC"
-msgstr "DOK"
-
-#. artifact card kind label, small capitals: a document
-msgid "DOCUMENT"
-msgstr "DOKUMENT"
 
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of errors and failed messages
 msgid "Danger"
@@ -1857,21 +1615,9 @@ msgstr "Frist {0} kl. {1}"
 msgid "Dusk"
 msgstr "Skumring"
 
-#. Settings page, section heading in capitals: features still being tried (noun)
-msgid "EXPERIMENTS"
-msgstr "EKSPERIMENTER"
-
 #. New Session dialog, button beside the model summary (verb: open the model and effort editor)
 msgid "Edit"
 msgstr "Rediger"
-
-#. Organization MCP tab form title when editing vs adding an MCP server
-msgid "Edit MCP Server"
-msgstr "Rediger MCP-server"
-
-#. Organization Skills tab form title when editing an existing skill vs creating a new skill
-msgid "Edit Skill"
-msgstr "Rediger ferdighet"
 
 #. Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: Opens settings.json in your editor, with its schema and reference beside it; saved changes apply at once.
 msgid "Edit the settings file"
@@ -1921,10 +1667,6 @@ msgstr "Slå på push-varsler"
 msgid "Enabled"
 msgstr "Aktivert"
 
-#. process output hint: End jumps to the newest lines
-msgid "End latest"
-msgstr "End nyeste"
-
 #. Organization Model Routing tab card subtitle explaining abstract profiles
 msgid ""
 "End users on Managed Hosts choose these profiles instead of raw provider or CLI names."
@@ -1935,10 +1677,6 @@ msgstr ""
 msgid "Ends the chat's snooze: it is back in Needs you if it waits for you."
 msgstr ""
 "Avslutter slumringen: chatten er tilbake i Trenger deg hvis den venter på deg."
-
-#. Ctrl+K command palette, the line under the command “Release agent” saying what it does
-msgid "Ends the open agent's session and frees its contact."
-msgstr "Avslutter økten til den åpne agenten og frigjør kontakten."
 
 #. chat, image in a message, keyboard hint beside the key O (verb): shows the image large; keep it short, the tile is narrow
 #. chat, key hint on a selected picture: show it large (imperative verb)
@@ -1967,14 +1705,6 @@ msgstr "Feilbakgrunn"
 msgid "Error banner"
 msgstr "Feilbanner"
 
-#. process output hint: Esc goes back to the list (imperative)
-msgid "Esc back"
-msgstr "Esc tilbake"
-
-#. processes panel hint: Esc closes the panel (imperative)
-msgid "Esc close"
-msgstr "Esc lukk"
-
 #. form card status: the form's recorded events reached the Host again
 msgid "Event log synced"
 msgstr "Hendelsesloggen er synkronisert"
@@ -1986,10 +1716,6 @@ msgstr "Hendelseslogg: {0} venter på synkronisering ({1})"
 #. form card status: the form's event recording failed; {} is the error
 msgid "Event log: {}"
 msgstr "Hendelseslogg: {}"
-
-#. New Session dialog, contact list: every contact already has a chat; Show all is a toggle in the dialog
-msgid "Every contact is in a chat · Show all to open one"
-msgstr "Alle kontakter er i en chat · Vis alle for å åpne en"
 
 #. Settings > Reset every setting, confirmation dialog message
 msgid ""
@@ -2108,14 +1834,6 @@ msgstr "Eksterne tilkoblinger er blokkert"
 msgid "Extra high"
 msgstr "Ekstra høy"
 
-#. artifact card kind label, small capitals: a file (noun)
-msgid "FILE"
-msgstr "FIL"
-
-#. artifact card kind label, small capitals: a form to fill in (noun)
-msgid "FORM"
-msgstr "SKJEMA"
-
 #. release card in the chat, state after the revision: the release failed (past tense)
 msgid "Failed"
 msgstr "Mislyktes"
@@ -2147,10 +1865,6 @@ msgstr "Henter {}"
 msgid "File"
 msgstr "Fil"
 
-#. file card, note: the file is not on this computer; {} is its kind and size ("PDF · 1.5 MB")
-msgid "File unavailable · {}"
-msgstr "Filen er ikke tilgjengelig · {}"
-
 #. Artifacts Library, filter chip for PDFs, downloadable files, and folders
 msgid "Files"
 msgstr "Filer"
@@ -2158,14 +1872,6 @@ msgstr "Filer"
 #. Ctrl+K command palette, the line under the command “Zoom pane” saying what it does
 msgid "Fills the window with the active pane, or restores the split."
 msgstr "Fyller vinduet med den aktive ruten, eller gjenoppretter delingen."
-
-#. Organization MCP tab search field placeholder
-msgid "Filter MCP servers…"
-msgstr "Filtrer MCP-servere…"
-
-#. Organization Skills tab search input placeholder
-msgid "Filter skills…"
-msgstr "Filtrer ferdigheter…"
 
 #. Ctrl+K command palette, the line under the command “Search messages” saying what it does
 msgid ""
@@ -2217,10 +1923,6 @@ msgstr "Mappen er ikke tilgjengelig"
 msgid "Follow Settings"
 msgstr "Følg innstillingene"
 
-#. chat menu, view row value: follows Settings, then what that is; {} is "Conversation" or "Session"
-msgid "Follow Settings · {}"
-msgstr "Følg innstillingene · {}"
-
 #. Settings > Kept processes > Limits, the line under the option "Auto"
 msgid "Follow free memory"
 msgstr "Følg ledig minne"
@@ -2245,10 +1947,6 @@ msgstr "Skriftfamilie for kodeblokker, kommandoer og verktøyutdata"
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Size of message text in the chat, for the current reading theme
 msgid "Font size"
 msgstr "Skriftstørrelse"
-
-#. font picker title; {} is the reading theme's name
-msgid "Font · {} theme"
-msgstr "Skrift · temaet {}"
 
 #. chat menu, Snooze choice: quiet for one hour
 msgid "For an hour"
@@ -2318,10 +2016,6 @@ msgstr "Gruppe"
 msgid "Group ({})"
 msgstr "Gruppe ({})"
 
-#. Organization Model Routing tab scope chip for group-level routing
-msgid "Group Routing"
-msgstr "Grupperuting"
-
 #. agent profile, "Tool activity" drop-down, option: older tool steps are folded into a group, recent ones stay shown
 #. Settings > Tool activity, option (imperative-like name): older tool calls are grouped, recent ones shown
 #. Settings > Tool activity, an option: how tool calls show in the chat
@@ -2332,12 +2026,6 @@ msgstr "Grupper eldre"
 #. Organization Model Routing tab placeholder for target group slug
 msgid "Group slug (e.g. sales)"
 msgstr "Gruppe-slug (f.eks. sales)"
-
-#. Organization Managed Hosts form placeholder for optional Group slug assignment
-#. Organization MCP tab placeholder to filter by group slug
-#. Organization Skills tab input placeholder to narrow by a specific group slug
-msgid "Group slug (optional)"
-msgstr "Gruppe-slug (valgfritt)"
 
 #. agent profile, "Tool activity" drop-down, option (adjective): the agent's tool steps are folded into groups
 #. Settings > Tool activity, option (adjective): every turn's tool calls folded into one row
@@ -2353,14 +2041,6 @@ msgstr "Styr pågående svar"
 #. description under the Guide current reply choice: the message guides the active reply
 msgid "Guides the active reply, or restarts if unsupported."
 msgstr "Styrer det aktive svaret, eller starter på nytt hvis det ikke støttes."
-
-#. Settings page, section heading in capitals: the Clarp Host this window talks to; Host is the product noun
-msgid "HOST"
-msgstr "HOST"
-
-#. Settings page, section heading in capitals: how the Host is doing (its diagnostics); Host is the product noun
-msgid "HOST STATUS"
-msgstr "HOST-STATUS"
 
 #. Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
 msgid "Hacker"
@@ -2467,10 +2147,6 @@ msgstr "Holder tilbake telefonvarsler mens du bruker dette vinduet."
 msgid "Host & About"
 msgstr "Host og om"
 
-#. Settings page, category tab under Connected Host for Host connection, auto-routing, and kept processes
-msgid "Host & Processes"
-msgstr "Host og prosesser"
-
 #. Organization Managed Hosts form placeholder for HTTPS URL
 msgid "Host URL (https://pod-eu.company.com)"
 msgstr "Host-URL (https://pod-eu.company.com)"
@@ -2497,10 +2173,6 @@ msgstr "Host-modus"
 #. Organization Managed Hosts form placeholder for display name
 msgid "Host name (e.g. EU Managed Host)"
 msgstr "Host-navn (f.eks. EU Managed Host)"
-
-#. Organization Managed Hosts form placeholder for optional host token
-msgid "Host token / scoped secret (optional)"
-msgstr "Host-token / begrenset hemmelighet (valgfritt)"
 
 #. chat list and chat header, the Host is installing an update (Host is the product name)
 msgid "Host updating"
@@ -2587,18 +2259,6 @@ msgstr ""
 msgid "Hyperlegible"
 msgstr "Hyperlegible"
 
-#. Artifacts Library, card kind pill for an image file (small capitals)
-msgid "IMAGE"
-msgstr "BILDE"
-
-#. artifacts gallery, tiny badge on a picture tile (abbreviation of image, max 4 letters)
-msgid "IMG"
-msgstr "FOTO"
-
-#. artifact card kind label, small capitals: anything else (noun)
-msgid "ITEM"
-msgstr "ELEMENT"
-
 #. Settings > Kept processes, a setting's name, the row label (a number). What it does: How long unused processes stay warm.
 msgid "Idle timeout"
 msgstr "Tidsavbrudd ved inaktivitet"
@@ -2612,10 +2272,6 @@ msgstr "Bilde"
 #. chat, in place of an image that could not be loaded (no description)
 msgid "Image unavailable"
 msgstr "Bildet er ikke tilgjengelig"
-
-#. chat, in place of an image that could not be loaded; {} is the image's description from the message
-msgid "Image unavailable · {}"
-msgstr "Bildet er ikke tilgjengelig · {}"
 
 #. agent profile, Artifacts section, button that opens only the images this agent has published (noun)
 #. artifacts gallery, filter chip: pictures (plural noun)
@@ -2725,10 +2381,6 @@ msgstr "Ugyldig forklaringssvar fra Hosten."
 msgid "Invalid Host explanation text."
 msgstr "Ugyldig forklaringstekst fra Hosten."
 
-#. agent profile, error moving an agent: nothing would change
-msgid "It already runs on that backend and model"
-msgstr "Den kjører allerede på den backenden og modellen"
-
 #. confirmation message before stopping an agent's turn
 msgid "It stops what it is doing now; the chat stays."
 msgstr "Den stopper det den holder på med nå; chatten blir værende."
@@ -2792,14 +2444,6 @@ msgstr "Gå til nyeste, nye meldinger nedenfor"
 #. relative time for something under a minute ago, shown alone as a timestamp
 msgid "Just now"
 msgstr "Akkurat nå"
-
-#. Settings page, section heading in capitals: the Host's tool processes kept running between messages
-msgid "KEPT PROCESSES"
-msgstr "PROSESSER HOLDT I GANG"
-
-#. Settings page, section heading in capitals: keyboard settings and key bindings (noun)
-msgid "KEYBOARD"
-msgstr "TASTATUR"
 
 #. decision card, key hint label: Esc leaves the typed answer kept as a draft (imperative)
 msgid "Keep draft"
@@ -2895,17 +2539,9 @@ msgstr "Taster på et kort"
 msgid "Kind"
 msgstr "Type"
 
-#. Settings page, section heading in capitals: spacing and placement of the window's parts (noun)
-msgid "LAYOUT"
-msgstr "OPPSETT"
-
 #. Settings > Appearance, row label (noun): the setting that picks the app's language
 msgid "Language"
 msgstr "Språk"
-
-#. Settings > Agent picture size, an option: the size's name and its size in pixels
-msgid "Large · 60 px"
-msgstr "Stor · 60 px"
 
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It draws the whole window one step larger, the chats included.
 msgid "Larger"
@@ -2924,10 +2560,6 @@ msgstr "Siste beslutning: {}"
 msgid "Latest"
 msgstr "Nyeste"
 
-#. preview versions window, button: switch to the newest version and turn automatic updates back on
-msgid "Latest · resume updates"
-msgstr "Nyeste · gjenoppta oppdateringer"
-
 #. chat, tooltip of the round button that scrolls to the newest message; {} is its key binding, e.g. Ctrl+End
 msgid "Latest · {}"
 msgstr "Nyeste · {}"
@@ -2939,12 +2571,6 @@ msgstr "Startmappe"
 #. Settings > Appearance, collapsible disclosure row for optional window bars and avatar sizes
 msgid "Layout bars & sidebar options…"
 msgstr "Verktøylinjer og sidepanelvalg…"
-
-#. Organization Managed Hosts tab form subtitle explaining assignment precedence
-msgid ""
-"Leave User ID and Group slug blank to set the organization default managed host."
-msgstr ""
-"La bruker-ID og gruppens kortnavn stå tomme for å bruke denne Hosten som standard for organisasjonen."
 
 #. media player, tooltip of the fullscreen button while in fullscreen (verb phrase); F and Esc are its keys, key names left as is
 msgid "Leave fullscreen (F or Esc)"
@@ -3046,14 +2672,6 @@ msgstr "Direktesendt transkribering"
 msgid "Live transcription"
 msgstr "Direktetranskribering"
 
-#. Organization Model Routing tab button to load routing policy from server (verb)
-msgid "Load"
-msgstr "Last inn"
-
-#. Organization Model Routing tab button to populate the 4 standard default profiles
-msgid "Load Standard Profiles"
-msgstr "Last inn standardprofiler"
-
 #. agent profile, Prompt history section, button under the list that loads earlier prompts (verb)
 #. publications panel, key hint beside End at the end of the list (verb phrase): load older publications
 #. agent profile, shortcut bar label: loads older prompts (imperative)
@@ -3127,38 +2745,9 @@ msgstr "Lav"
 msgid "Lower pane"
 msgstr "Nedre rute"
 
-#. Settings page, section heading in capitals: organization-managed Host status and routing profiles
-msgid "MANAGED ORGANIZATION"
-msgstr "ADMINISTRERT ORGANISASJON"
-
-#. agent profile, section title in capitals: the agent's MCP tool servers, each with a switch; "MCP" stays as is
-msgid "MCP SERVERS"
-msgstr "MCP-SERVERE"
-
-#. Organization MCP tab card title for managed MCP servers
-#. Organization navigation tab for Org & Group MCP Servers governance (noun phrase)
-msgid "MCP Servers"
-msgstr "MCP-servere"
-
-#. Loaded Skills & Tools inspector filter chip for active MCP tool servers; {} is the count
-msgid "MCP Tools ({})"
-msgstr "MCP-verktøy ({})"
-
 #. Start agent dialog, label above the checkboxes of MCP servers the agent gets (noun); MCP stays untranslated
 msgid "MCP servers"
 msgstr "MCP-servere"
-
-#. chat side panel, header of the media gallery (noun, written in capitals where the script has them); {} is how many images the chat holds
-msgid "MEDIA  {}"
-msgstr "MEDIER  {}"
-
-#. New Session dialog, section caption above the AI model summary (noun), written in capitals where the script has them
-msgid "MODEL"
-msgstr "MODELL"
-
-#. agent profile, section title in capitals: the AI model the agent uses and how much reasoning effort it spends
-msgid "MODEL & EFFORT"
-msgstr "MODELL OG INNSATS"
 
 #. Ctrl+K command palette, the line under the command “Balance panes” saying what it does
 msgid "Makes every pane the same size."
@@ -3168,18 +2757,6 @@ msgstr "Gjør alle ruter like store."
 #. agent profile, Queued messages section, tooltip of the icon button that opens the queue to edit, send or remove messages (verb)
 msgid "Manage"
 msgstr "Administrer"
-
-#. Organization MCP tab card subtitle for org and group MCP servers
-msgid ""
-"Manage org-wide and group-scoped MCP servers, authentication modes, and allowed tools."
-msgstr ""
-"Administrer organisasjons- og gruppeomfattende MCP-servere, autentiseringsmoduser og tillatte verktøy."
-
-#. Organization Skills governance tab card subtitle
-msgid ""
-"Manage org-wide and group-scoped skills with required, approved, or denied policies."
-msgstr ""
-"Administrer organisasjons- og gruppeomfattende ferdigheter med påkrevde, godkjente eller avslåtte retningslinjer."
 
 #. agent profile, shortcut bar label: opens the waiting messages (imperative)
 msgid "Manage queue"
@@ -3194,18 +2771,6 @@ msgstr "Administrer ventende meldinger"
 #. Settings > Connected Host, information row label for the Host's operating mode (noun phrase)
 msgid "Managed"
 msgstr "Administrert"
-
-#. Organization navigation tab for Managed Hosts registry (noun phrase)
-msgid "Managed Hosts"
-msgstr "Administrerte Hoster"
-
-#. Organization Model Routing tab toggle for managed mode
-msgid "Managed Mode: Off"
-msgstr "Administrert modus: Av"
-
-#. Organization Model Routing tab toggle for managed mode
-msgid "Managed Mode: On"
-msgstr "Administrert modus: På"
 
 #. Settings > Kept processes, the line under the setting “Most kept processes” saying what it does
 msgid "Maximum kept processes across all tools."
@@ -3228,10 +2793,6 @@ msgstr "Medier"
 #. Settings > Text weight, an option (adjective): a font weight
 msgid "Medium"
 msgstr "Middels"
-
-#. Settings > Agent picture size, an option: the size's name and its size in pixels
-msgid "Medium · 52 px"
-msgstr "Middels · 52 px"
 
 #. Settings > Kept processes, a setting's name, the row label (a number). What it does: Minimum free memory kept in auto mode.
 msgid "Memory kept free"
@@ -3313,14 +2874,6 @@ msgstr "Minus eller pluss endrer verdien"
 msgid "Model"
 msgstr "Modell"
 
-#. Organization navigation tab for Org & Group Model Routing governance (noun phrase)
-msgid "Model Routing"
-msgstr "Modellruting"
-
-#. Organization Model Routing tab card title (noun phrase)
-msgid "Model Routing Policy"
-msgstr "Retningslinjer for modellruting"
-
 #. Orchestrator dialog, label over the field that names a model to use instead of the provider's default (noun)
 #. Orchestrator dialog, accessibility label of the model override field (noun)
 msgid "Model override"
@@ -3380,14 +2933,6 @@ msgstr "Demp push-varsler"
 msgid "Mute voice replies"
 msgstr "Demp talesvar"
 
-#. Updates page, section heading over the items waiting for the user (written in capitals where the script has them)
-msgid "NEEDS ATTENTION"
-msgstr "TRENGER OPPMERKSOMHET"
-
-#. Settings page, section heading in capitals: notification settings (noun)
-msgid "NOTIFICATIONS"
-msgstr "VARSLER"
-
 #. Rename contact dialog, placeholder of the text field where the contact's new name is typed (noun)
 #. Rename contact dialog, accessibility label of the field for the contact's new name (noun)
 #. Assign contact dialog, placeholder of the text field for the new contact's name (noun)
@@ -3395,10 +2940,6 @@ msgstr "VARSLER"
 #. Start agent dialog, accessibility label of the field for the agent's name (noun)
 msgid "Name"
 msgstr "Navn"
-
-#. New Session dialog, error: a field is empty
-msgid "Name, workspace, and backend are required"
-msgstr "Navn, arbeidsområde og backend er påkrevd"
 
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It leaves where the keyboard is, back to the place this label names
 msgid "Navigate"
@@ -3481,14 +3022,6 @@ msgstr "Ny linje"
 #. chat, accessibility label of the dot on the jump-to-latest button: new messages arrived below the view
 msgid "New messages below"
 msgstr "Nye meldinger nedenfor"
-
-#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens the hub to start a new agent.
-msgid "New session"
-msgstr "Ny økt"
-
-#. command palette, detail under a contact row: a new session on a backend in the home folder (~ stays); {} is the backend
-msgid "New session · {} · ~"
-msgstr "Ny økt · {} · ~"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens a new workspace tab with its own pane layout.
 #. Keys help (?), in the chat: what a key does, beside the keys of `new-workspace`
@@ -3657,10 +3190,6 @@ msgstr "Ingen lenker på skjermen"
 msgid "No log available ({})."
 msgstr "Ingen logg tilgjengelig ({})."
 
-#. Organization Managed Hosts tab empty state
-msgid "No managed hosts registered yet."
-msgstr "Ingen administrerte Hoster registrert ennå."
-
 #. quick switcher, empty state when nothing matches the typed text
 #. Ctrl+K command palette, shown when nothing matches the search
 msgid "No matching command, setting or Host"
@@ -3682,10 +3211,6 @@ msgstr "Ingen samsvarende ferdigheter eller MCP-verktøy."
 msgid "No microphone is available"
 msgstr "Ingen mikrofon er tilgjengelig"
 
-#. Organization Skills tab empty state when no skills match
-msgid "No organization or group skills found."
-msgstr "Fant ingen organisasjons- eller gruppeferdigheter."
-
 #. Ctrl+R recent agents list, shown when there is no other agent to go back to
 msgid "No other recent agents"
 msgstr "Ingen andre nylige agenter"
@@ -3693,10 +3218,6 @@ msgstr "Ingen andre nylige agenter"
 #. artifacts gallery, empty state under the Other filter
 msgid "No other from this agent"
 msgstr "Ingenting annet fra denne agenten"
-
-#. Organization MCP tab empty state when no approvals are pending
-msgid "No pending approvals."
-msgstr "Ingen ventende godkjenninger."
 
 #. agent profile, Prompt history section, empty state when the user has sent this agent nothing yet
 msgid "No prompts yet"
@@ -3838,10 +3359,6 @@ msgstr "Ingenting venter"
 #. artifacts gallery, empty state: the agent has published nothing
 msgid "Nothing published by this agent yet"
 msgstr "Denne agenten har ikke publisert noe ennå"
-
-#. background-work indicator, accessibility label when nothing runs in the background
-msgid "Nothing running"
-msgstr "Ingenting kjører"
 
 #. processes panel, empty state of an agent with no jobs or helpers
 msgid "Nothing running."
@@ -4144,12 +3661,6 @@ msgstr "Åpner neste agent i listen."
 msgid "Opens the next agent that is waiting for you."
 msgstr "Åpner neste agent som venter på deg."
 
-#. Ctrl+K command palette, the line under the command “Agent profile” saying what it does
-msgid ""
-"Opens the open agent's profile: its artifacts and images, files, terminal, voice, plan, prompt history, model and backend."
-msgstr ""
-"Åpner profilen til den åpne agenten: artefakter og bilder, filer, terminal, stemme, plan, prompthistorikk, modell og backend."
-
 #. Ctrl+K command palette, the line under the command “Settings” saying what it does
 msgid "Opens the settings page."
 msgstr "Åpner innstillingssiden."
@@ -4162,10 +3673,6 @@ msgstr "Valgfri kommando som kjøres når en paret Hosts enhetstoken glemmes"
 msgid "Optional command run when pairing to save a device token from standard input"
 msgstr ""
 "Valgfri kommando som kjøres ved paring for å lagre en enhetstoken fra standardinndata"
-
-#. Organization MCP tab placeholder for optional approval note
-msgid "Optional note"
-msgstr "Valgfritt notat"
 
 #. Settings page and Ctrl+K, the line under the preference “Credential file path” saying what it does.
 msgid ""
@@ -4210,22 +3717,9 @@ msgstr "Orkestratorinnstillinger"
 msgid "Org"
 msgstr "Org"
 
-#. Organization Model Routing tab scope chip for organization-level routing
-msgid "Org Routing"
-msgstr "Organisasjonsruting"
-
-#. Organization Skills tab form subtitle explaining scope and policy enforcement
-msgid "Org-wide required or denied policies take precedence over group overrides."
-msgstr ""
-"Organisasjonsomfattende påkrevde eller avslåtte retningslinjer overstyrer gruppeinnstillinger."
-
 #. Workspace menu / NavRail / command palette label for Organization
 msgid "Organization"
 msgstr "Organisasjon"
-
-#. Organization Skills governance tab card title (noun phrase)
-msgid "Organization & Group Skills"
-msgstr "Organisasjons- og gruppeferdigheter"
 
 #. Loaded Skills & Tools inspector filter chip for Organization-wide skills; {} is the count
 msgid "Organization ({})"
@@ -4257,14 +3751,6 @@ msgstr ""
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows every agent and what it is doing.
 msgid "Overview"
 msgstr "Oversikt"
-
-#. artifact card kind label, small capitals: a plan
-msgid "PLAN"
-msgstr "PLAN"
-
-#. agent profile, section title in capitals (noun phrase): the messages the user sent this agent earlier
-msgid "PROMPT HISTORY"
-msgstr "PROMPTHISTORIKK"
 
 #. Connection page, button (verb): pair with the Host using the one-time code
 msgid "Pair"
@@ -4318,10 +3804,6 @@ msgstr "Sett telefonvarsler på pause når du er aktiv på datamaskinen"
 msgid "Paused"
 msgstr "Satt på pause"
 
-#. Organization MCP tab card title for pending tool approval cards
-msgid "Pending Approvals"
-msgstr "Ventende godkjenninger"
-
 #. Loaded Skills & Tools inspector filter chip for Personal, Workspace, and Managed skills; {} is the count
 msgid "Personal ({})"
 msgstr "Personlig ({})"
@@ -4342,11 +3824,6 @@ msgstr ""
 msgid "Pie chart"
 msgstr "Sektordiagram"
 
-#. preview versions window, status line: the app is held at one version, so automatic updates are paused
-#. banner over the main window: the app is held at one preview version, so automatic updates are paused
-msgid "Pinned · updates paused"
-msgstr "Låst · oppdateringer satt på pause"
-
 #. Settings > Tool detail, level 4 of 5: everyday language, no code or paths
 #. Settings > Tool detail, an option: how much detail tool explanations have
 msgid "Plain English"
@@ -4364,14 +3841,6 @@ msgstr "Verktøy på vanlig språk"
 #. plan card, note: the plan's steps could not be read
 msgid "Plan details unavailable"
 msgstr "Plandetaljer er ikke tilgjengelige"
-
-#. chat, plan row title: progress of the agent's to-do plan; {0} steps finished, {1} steps in all
-msgid "Plan · {0} of {1} done"
-msgstr "Plan · {0} av {1} ferdig"
-
-#. Artifacts Library, filter chip for plans and interactive forms
-msgid "Plans & Forms"
-msgstr "Planer og skjemaer"
 
 #. media player, tooltip of the play/pause button while paused (verb); Space is its key, a key name left as is
 msgid "Play (Space)"
@@ -4415,11 +3884,6 @@ msgstr "Pod-forhåndsversjoner"
 msgid "Pod voice reply"
 msgstr "Talesvar fra Pod"
 
-#. Organization MCP form label for policy chips (noun)
-#. Organization Skills form label for policy chips (noun)
-msgid "Policy:"
-msgstr "Retningslinje:"
-
 #. media player, accessibility label of the seek bar (noun: where in the clip playback is)
 msgid "Position"
 msgstr "Posisjon"
@@ -4462,10 +3926,6 @@ msgstr "Forhåndsvis ved flytting"
 #. preview versions window (pick which preview build of the app to run), title
 msgid "Preview versions"
 msgstr "Forhåndsversjoner"
-
-#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Installs another build of this app, newer or older.
-msgid "Preview versions · update or roll back"
-msgstr "Forhåndsversjoner · oppdater eller rull tilbake"
 
 #. shortcut bar, the explorer's live preview key while the preview is off
 msgid "Preview: off"
@@ -4528,10 +3988,6 @@ msgstr "Prosesser"
 msgid "Profile JSON"
 msgstr "Profil-JSON"
 
-#. Organization Model Routing profile editor placeholder for profile description
-msgid "Profile description"
-msgstr "Profilbeskrivelse"
-
 #. Orchestrator dialog, label over the list of AI providers (noun)
 #. Orchestrator dialog, accessibility label of the AI provider list (noun)
 msgid "Provider"
@@ -4549,15 +4005,6 @@ msgstr "Push-varsler"
 msgid "Puts every preference back to its default; key bindings and chats stay."
 msgstr ""
 "Setter alle innstillinger tilbake til standard; hurtigtaster og chatter beholdes."
-
-#. artifact card kind label, small capitals: a question to answer (noun)
-msgid "QUESTION"
-msgstr "SPØRSMÅL"
-
-#. Queued messages dialog, title at the top, written in capitals (noun: the messages waiting to be sent to the agent)
-#. agent profile, section title in capitals (noun: the messages waiting to be sent to the agent)
-msgid "QUEUED MESSAGES"
-msgstr "MELDINGER I KØ"
 
 #. artifacts gallery, a tile's kind: a question to the user (noun)
 msgid "Question"
@@ -4580,22 +4027,6 @@ msgstr "Rolig sidepanel"
 msgid "READY CONTACTS"
 msgstr "KLARE KONTAKTER"
 
-#. Updates page, section heading over things agents published lately (reports, files, media; noun, written in capitals where the script has them)
-msgid "RECENT ARTIFACTS"
-msgstr "NYLIGE ARTEFAKTER"
-
-#. artifact card kind label, small capitals: a software release (noun)
-msgid "RELEASE"
-msgstr "UTGIVELSE"
-
-#. artifact card kind label, small capitals: a report (noun)
-msgid "REPORT"
-msgstr "RAPPORT"
-
-#. artifact card kind label, small capitals: a research brief (noun)
-msgid "RESEARCH"
-msgstr "UNDERSØKELSE"
-
 #. composer model popover caption: abstract routing profile list on a Managed Host, else AI model list
 msgid "ROUTING PROFILE"
 msgstr "RUTINGPROFIL"
@@ -4615,14 +4046,6 @@ msgstr "Kjørte {}"
 #. Settings > Tool detail, an option: how much detail tool explanations have
 msgid "Raw (no AI)"
 msgstr "Rå (uten AI)"
-
-#. Organization Model Routing tab toggle for allowing raw provider models
-msgid "Raw Models: Allowed"
-msgstr "Rå modeller: Tillatt"
-
-#. Organization Model Routing tab toggle for allowing raw provider models
-msgid "Raw Models: Hidden"
-msgstr "Rå modeller: Skjult"
 
 #. Updates page, artifact card, button (verb, imperative): open the artifact to read it
 msgid "Read"
@@ -4734,10 +4157,6 @@ msgstr "Oppdater"
 msgid "Refresh agents"
 msgstr "Oppdater agenter"
 
-#. Artifacts Library page, refresh button (verb phrase)
-msgid "Refresh artifacts"
-msgstr "Oppdater artefakter"
-
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Loads the open chat again from the Host.
 msgid "Refresh conversation"
 msgstr "Oppdater samtalen"
@@ -4753,23 +4172,6 @@ msgstr "Oppdatering av agentlisten mislyktes én gang: {}"
 #. chat list, tooltip of the stale-list note: how many refreshes failed; {0} is the count (2 or more), {1} the reason
 msgid "Refreshing the agent list failed {0} times: {1}"
 msgstr "Oppdatering av agentlisten mislyktes {0} ganger: {1}"
-
-#. Organization MCP tab form title when editing vs adding an MCP server
-msgid "Register MCP Server"
-msgstr "Registrer MCP-server"
-
-#. Organization Managed Hosts tab form card title (verb phrase)
-#. Organization Managed Hosts form submit button (verb phrase)
-msgid "Register Managed Host"
-msgstr "Registrer administrert Host"
-
-#. Organization MCP form primary save button (verb phrase)
-msgid "Register Server"
-msgstr "Registrer server"
-
-#. Organization Managed Hosts tab card title (noun phrase)
-msgid "Registered Managed Hosts"
-msgstr "Registrerte Hoster"
 
 #. Settings > Text weight, an option (adjective): a font weight
 msgid "Regular"
@@ -4994,40 +4396,15 @@ msgstr "Kjører en kommando"
 msgid "Running {}"
 msgstr "Kjører {}"
 
-#. All agents overview, agent card, heading over the agent's scheduled tasks (noun, written in capitals where the script has them)
-#. agent profile, section title in capitals (noun phrase): tasks set to run for this agent at set times, each with a switch
-msgid "SCHEDULED TASKS"
-msgstr "PLANLAGTE OPPGAVER"
-
 #. Settings page, title at the top (noun), written in capitals where the script has them
 msgid "SETTINGS"
 msgstr "INNSTILLINGER"
-
-#. Settings page, section heading in capitals: problems found in the settings file and the result of an export or import
-msgid "SETTINGS FILE"
-msgstr "INNSTILLINGSFIL"
-
-#. Settings page, section heading in capitals: active skills and MCP tools loaded on the connected Host
-msgid "SKILLS & TOOLS"
-msgstr "FERDIGHETER OG VERKTØY"
-
-#. Settings page, section heading in capitals: what happens when the app opens (noun)
-msgid "STARTUP"
-msgstr "OPPSTART"
 
 #. Queued messages dialog, one message's icon button: saves the edited text of the queued message (verb)
 #. Orchestrator dialog, tooltip of the save button (verb)
 #. Edit team dialog, check icon button tooltip (verb): saves the changes
 msgid "Save"
 msgstr "Lagre"
-
-#. Organization Model Routing tab button to save routing policy (verb phrase)
-msgid "Save Routing Policy"
-msgstr "Lagre retningslinjer"
-
-#. Organization Skills form primary save button (verb phrase)
-msgid "Save Skill"
-msgstr "Lagre ferdighet"
 
 #. Connection page, accessibility label of a saved Host this app is not connected to now; {} is its name
 msgid "Saved Host {}"
@@ -5036,10 +4413,6 @@ msgstr "Lagret Host {}"
 #. Connection page, heading over the Hosts this app has connected to before (Host is the product noun, keep capitalised)
 msgid "Saved Hosts"
 msgstr "Lagrede Hoster"
-
-#. Settings page, subtitle beside the scope tabs when viewing This Computer settings
-msgid "Saved locally on this computer"
-msgstr "Lagret lokalt på denne datamaskinen"
 
 #. chat, quiet note after the Host refused to save the chat's view choice
 msgid "Saved on this device only."
@@ -5111,14 +4484,6 @@ msgstr "Søk"
 msgid "Search agents · /"
 msgstr "Søk i agenter · /"
 
-#. Artifacts Library, search box accessibility label
-msgid "Search artifacts across all agents"
-msgstr "Søk i artefakter på tvers av alle agenter"
-
-#. Artifacts Library, search box placeholder
-msgid "Search artifacts across all agents…"
-msgstr "Søk i artefakter på tvers av alle agenter…"
-
 #. New Session dialog, placeholder of the field that filters the contact cards (an action: search the contacts)
 #. New Session dialog, accessibility label of the field that filters the contact cards (an action: search the contacts)
 msgid "Search contacts"
@@ -5161,10 +4526,6 @@ msgstr "Søkte etter {}"
 msgid "Searching the web"
 msgstr "Søker på nettet"
 
-#. Settings page, subtitle beside the scope tabs while searching across both scopes
-msgid "Searching this computer & connected Host"
-msgstr "Søker på denne datamaskinen og tilkoblet Host"
-
 #. chat, tool row title: what the agent is searching for now
 msgid "Searching {}"
 msgstr "Søker etter {}"
@@ -5186,10 +4547,6 @@ msgstr "Spol"
 msgid "Seems stuck"
 msgstr "Ser ut til å henge"
 
-#. chat, working indicator of a turn with no progress; {} is a number of minutes
-msgid "Seems stuck · no progress for {} min"
-msgstr "Ser ut til å henge · ingen fremdrift på {} min"
-
 #. composer, error banner: an image was pasted with no chat open
 msgid "Select a conversation before pasting an image"
 msgstr "Velg en samtale før du limer inn et bilde"
@@ -5203,10 +4560,6 @@ msgstr "Velg en agent for forklaringer."
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows the open chat as plain text to select from with the mouse or Shift+arrows and copy with Ctrl+C; a message's own select icon shows just that message.
 msgid "Select text"
 msgstr "Marker tekst"
-
-#. select-text page title; {} is the chat's name
-msgid "Select text · {}"
-msgstr "Marker tekst · {}"
 
 #. Select text page, accessibility label of the text box the user selects from
 msgid "Selectable text"
@@ -5296,10 +4649,6 @@ msgstr ""
 msgid "Settings search"
 msgstr "Innstillingssøk"
 
-#. Settings > Experiments, tool explanations status: they come from the Host, shared by every client, written by the Codex Spark model at low effort (keep Codex Spark)
-msgid "Shared Host · Codex Spark · low"
-msgstr "Delt Host · Codex Spark · lav"
-
 #. voice replies error: playback cannot be shared between windows without the desktop's session bus (D-Bus)
 msgid "Shared audio requires a desktop session bus"
 msgstr "Delt lyd krever skrivebordets sesjonsbuss"
@@ -5319,10 +4668,6 @@ msgid ""
 "Shell command that prints the device token when Credential store is Custom command (uses {url}, {host}, CLARP_SERVER_URL, CLARP_SERVER_HOST)"
 msgstr ""
 "Skallkommando som skriver ut enhetstokenet når Legitimasjonslager er Egendefinert kommando (bruker {url}, {host}, CLARP_SERVER_URL, CLARP_SERVER_HOST)"
-
-#. Organization Skills form placeholder for 1-line skill description
-msgid "Short description of what this skill provides"
-msgstr "Kort beskrivelse av hva denne ferdigheten gjør"
 
 msgid "Show keyboard hints"
 msgstr "Vis tastaturtips"
@@ -5438,10 +4783,6 @@ msgstr "Vis prompter fra andre agenter som én linje til de åpnes"
 #. command palette: show the waiting messages (imperative)
 msgid "Show queue"
 msgstr "Vis køen"
-
-#. chat side panel, accessibility label of the +/− button that unfolds the media gallery (action)
-msgid "Show recent media"
-msgstr "Vis nylige medier"
 
 #. Settings page and Ctrl+K, the line under the setting “Show when ready” saying what it does
 msgid "Show replies once complete."
@@ -5614,14 +4955,6 @@ msgstr "Størrelse på meldingsteksten i chatten, for gjeldende lesetema"
 msgid "Size of the agents' portraits in the explorer, compact rows and cards"
 msgstr "Størrelse på agentenes portretter i utforskeren, kompakte rader og kort"
 
-#. Organization Skills form label above the markdown content editor
-msgid "Skill Markdown (SKILL.md)"
-msgstr "Ferdighets-Markdown (SKILL.md)"
-
-#. Organization Skills form placeholder for skill name
-msgid "Skill name (e.g. sales-rfp)"
-msgstr "Ferdighetsnavn (f.eks. sales-rfp)"
-
 #. composer, accessibility label of the autocomplete list while typing @ (agents) or / (skills)
 #. Organization navigation tab for Org & Group Skills governance (noun)
 #. chat header, compact label for the Loaded Skills & Tools button (noun)
@@ -5632,10 +4965,6 @@ msgstr "Ferdigheter"
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Start new agents as plain unnamed assistants instead of picking a character
 msgid "Skip personas for new agents"
 msgstr "Hopp over persona for nye agenter"
-
-#. Settings > Agent picture size, an option: the size's name and its size in pixels
-msgid "Small · 36 px"
-msgstr "Liten · 36 px"
 
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It draws the whole window one step smaller, the chats included.
 msgid "Smaller"
@@ -5713,10 +5042,6 @@ msgstr "Avstand mellom delte ruter"
 msgid "Spacious"
 msgstr "Romslig"
 
-#. Settings page, category tab under Connected Host for Host voice and transcription engines
-msgid "Speech & Voice"
-msgstr "Tale og stemme"
-
 #. Settings > Host status, information row label (noun): the Host's speech recognition
 msgid "Speech to text"
 msgstr "Tale til tekst"
@@ -5745,10 +5070,6 @@ msgstr "Talesvar"
 
 msgid "Standard"
 msgstr "Standard"
-
-#. Settings > Workspace mode, an option: Chats, Updates and Notifications
-msgid "Standard (Chats & Updates)"
-msgstr "Standard (Samtaler og oppdateringer)"
 
 #. Start agent dialog, main button (verb: start the agent)
 #. All agents overview, ready contact, button (verb): start this contact as an agent
@@ -5810,10 +5131,6 @@ msgstr "Starter …"
 #. Ctrl+K command palette, the line under the command “Change directory” saying what it does
 msgid "Starts a new chat in another folder."
 msgstr "Starter en ny chat i en annen mappe."
-
-#. Ctrl+K command palette, the line under the command “Start an idle contact” saying what it does
-msgid "Starts one of your idle contacts in a new session."
-msgstr "Starter en av de ledige kontaktene dine i en ny økt."
 
 #. Settings page, category tab under Connected Host for live Host diagnostics and version
 msgid "Status"
@@ -5952,10 +5269,6 @@ msgstr "Strukturerte data er ikke tilgjengelige"
 msgid "Studio"
 msgstr "Studio"
 
-#. chat list and processes, title of a helper agent that has none of its own (noun)
-msgid "Sub-agent"
-msgstr "Underagent"
-
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of working agents and things that went well
 msgid "Success"
 msgstr "Vellykket"
@@ -6004,10 +5317,6 @@ msgstr "Bytter konto (bruksgrense)"
 msgid "Switching to {}…"
 msgstr "Bytter til {} …"
 
-#. Settings page, subtitle beside the scope tabs when viewing Connected Host settings
-msgid "Synced on the connected Host across all devices"
-msgstr "Synkronisert på tilkoblet Host på tvers av alle enheter"
-
 #. Settings > Language picker, first option (noun): use the language the computer is set to
 msgid "System"
 msgstr "System"
@@ -6016,17 +5325,9 @@ msgstr "System"
 msgid "System ({})"
 msgstr "System ({})"
 
-#. agent profile, section title in capitals (noun phrase): settings and facts about the chat the profile was opened from
-msgid "THIS CHAT"
-msgstr "DENNE CHATTEN"
-
 #. Settings > Host status, information row label (noun): the Host's queue of text-to-speech jobs; TTS is text to speech
 msgid "TTS queue"
 msgstr "TTS-kø"
-
-#. Settings page, section heading in capitals: fonts and text sizes (noun)
-msgid "TYPOGRAPHY"
-msgstr "TYPOGRAFI"
 
 #. full-screen viewer, accessibility label of the whole view (nouns): "Code" for a code block, "Table" for a table
 msgid "Table"
@@ -6117,10 +5418,6 @@ msgstr "Hosten lukket terminalen ({})."
 msgid "The Host did not answer within {} s"
 msgstr "Hosten svarte ikke innen {} s"
 
-#. error banner after starting an agent: the Host's answer lacked the new session
-msgid "The Host did not return the new agent's session."
-msgstr "Hosten returnerte ikke økten til den nye agenten."
-
 #. form card, note above Send: an answer is not valid
 msgid "The Host did not take these answers. Check them and send again."
 msgstr "Hosten godtok ikke disse svarene. Sjekk dem, og send på nytt."
@@ -6168,10 +5465,6 @@ msgstr "Pod-Hosten dette vinduet snakker med, og adressen og tilstanden dens."
 #. agent profile, error banner: the agent's working folder is on another machine
 msgid "The agent directory is not available on this desktop"
 msgstr "Agentmappen er ikke tilgjengelig på denne datamaskinen"
-
-#. confirmation message before releasing an agent
-msgid "The agent's session ends and its contact is free again."
-msgstr "Agentens økt avsluttes, og kontakten blir ledig igjen."
 
 #. agent terminal window, closing line when the terminal ended normally
 msgid "The agent's terminal closed."
@@ -6318,10 +5611,6 @@ msgstr "Tenker"
 msgid "Thinking: {}"
 msgstr "Tenker: {}"
 
-#. Settings page, scope tab label (noun phrase): settings saved locally on this desktop computer
-msgid "This Computer"
-msgstr "Denne datamaskinen"
-
 #. agent profile, error moving an agent: the Host is too old to move agents
 msgid "This Host cannot move agents"
 msgstr "Denne Hosten kan ikke flytte agenter"
@@ -6335,20 +5624,12 @@ msgid "This Host does not take form answers from the desktop yet."
 msgstr "Denne Hosten tar ikke imot skjemasvar fra datamaskinen ennå."
 
 #. agent profile, error moving an agent
-msgid "This Host doesn't offer that backend"
-msgstr "Denne Hosten tilbyr ikke den backenden"
-
-#. agent profile, error moving an agent
 msgid "This Host doesn't offer that model"
 msgstr "Denne Hosten tilbyr ikke den modellen"
 
 #. error banner, the artifact meant when it has no title; or its title in quotation marks (use the language's own quotation marks)
 msgid "This artifact"
 msgstr "Denne artefakten"
-
-#. composer warning and meter, in place of a backend's name when the Host names none
-msgid "This backend"
-msgstr "Denne backenden"
 
 #. error banner: the contact already has a running chat
 msgid "This contact is no longer idle; choose its existing chat"
@@ -6485,18 +5766,6 @@ msgid ""
 msgstr ""
 "Oversett tekniske verktøyhandlinger til enkelt språk (delt på tvers av enheter)."
 
-#. Settings > Experiments, tool explanations status: explanations being written; {} is how many
-msgid "Translating · {}"
-msgstr "Oversetter · {}"
-
-#. Settings > Experiments, tool explanations status: explanations waiting their turn; {} is how many
-msgid "Translating · {} queued"
-msgstr "Oversetter · {} i kø"
-
-#. Organization MCP form label for transport chips (noun)
-msgid "Transport:"
-msgstr "Transport:"
-
 #. form card in the chat, button after "The form could not be loaded.": loads the form again (verb)
 msgid "Try again"
 msgstr "Prøv igjen"
@@ -6516,10 +5785,6 @@ msgstr "Slå på"
 #. font picker, placeholder of the search field at the top
 msgid "Type to find a font"
 msgstr "Skriv for å finne en skrift"
-
-#. Settings > Host & About, heading for the Slint Royalty-Free 2.0 attribution badge
-msgid "UI Toolkit Attribution"
-msgstr "Kreditering for brukergrensesnitt"
 
 #. Updates page, title at the top (noun, plural; written in capitals where the script has them)
 msgid "UPDATES"
@@ -6591,14 +5856,6 @@ msgstr "Loddrett: {}"
 msgid "Update Pod to answer this kind of question"
 msgstr "Oppdater Pod for å svare på denne typen spørsmål"
 
-#. Organization MCP form primary save button (verb phrase)
-msgid "Update Server"
-msgstr "Oppdater server"
-
-#. Organization Skills form primary save button (verb phrase)
-msgid "Update Skill"
-msgstr "Oppdater ferdighet"
-
 #. banner over the main window when a newer preview build is installed (noun phrase)
 msgid "Update available"
 msgstr "Oppdatering tilgjengelig"
@@ -6606,10 +5863,6 @@ msgstr "Oppdatering tilgjengelig"
 #. tool explanations, error: the Host is too old to explain tool calls
 msgid "Update this Host to enable shared explanations."
 msgstr "Oppdater denne Hosten for å slå på delte forklaringer."
-
-#. banner over the main window, button (verb): update to the new preview version; {} is its version label; Ctrl+Alt+U is the shortcut, key names left as is
-msgid "Update {} · Ctrl+Alt+U"
-msgstr "Oppdater til {} · Ctrl+Alt+U"
 
 #. chat, tool row title: the agent updated its to-do plan (past tense)
 msgid "Updated the plan {}"
@@ -6640,38 +5893,18 @@ msgstr "Opplastingen ble fullført uten filbane"
 msgid "Upper pane"
 msgstr "Øvre rute"
 
-#. Organization MCP form placeholder for write-only Authorization header
-msgid "Upstream Authorization header (write-only)"
-msgstr "Oppstrøms Authorization-header (kun skriving)"
-
-#. Organization Model Routing profile editor placeholder for optional upstream model name
-msgid "Upstream model (optional, hidden from users)"
-msgstr "Oppstrøms modell (valgfritt, skjult for brukere)"
-
 #. chat list and chat header, the agent's account hit its usage limit
 msgid "Usage limit reached"
 msgstr "Bruksgrensen er nådd"
-
-#. voice picker dialog, tooltip of the check button on a voice row (verb): use this voice for the agent
-msgid "Use"
-msgstr "Bruk"
 
 msgid ""
 "Use the window without Ctrl: Esc for Normal mode, then j/k, gg, /, : and Space for every action"
 msgstr ""
 "Bruk vinduet uten Ctrl: Esc for Normal-modus, deretter j/k, gg, /, : og Space for alle handlinger"
 
-#. agent profile, Context section, row label: how much of the context window is used; the amount follows (adjective/past participle)
-msgid "Used"
-msgstr "Brukt"
-
 #. voice picker, a voice another agent has; {} is that agent's name
 msgid "Used by {}"
 msgstr "Brukes av {}"
-
-#. Organization Managed Hosts form placeholder for optional User ID assignment
-msgid "User ID (optional)"
-msgstr "Bruker-ID (valgfritt)"
 
 #. Settings > Tool detail, the line beside the other levels: an AI model writes the explanations
 msgid "Uses AI"
@@ -6680,18 +5913,6 @@ msgstr "Bruker AI"
 #. chat list and Running box, the kind of step running now
 msgid "Using a tool"
 msgstr "Bruker et verktøy"
-
-#. artifacts gallery, tiny badge on a video tile (abbreviation, max 4 letters)
-msgid "VID"
-msgstr "VID"
-
-#. artifact card kind label, small capitals: a video
-msgid "VIDEO"
-msgstr "VIDEO"
-
-#. Settings page, section heading in capitals: spoken replies and voice settings
-msgid "VOICE & AUDIO"
-msgstr "STEMME OG LYD"
 
 #. release viewer, table row label (noun)
 msgid "Version"
@@ -6766,10 +5987,6 @@ msgstr "Talesvar på (Ctrl+M)"
 #. media player, accessibility label of the volume slider (noun)
 msgid "Volume"
 msgstr "Volum"
-
-#. artifact card kind label, small capitals: a CI workflow run
-msgid "WORKFLOW RUN"
-msgstr "WORKFLOW-KJØRING"
 
 #. composer, error banner on Send while attachments still upload
 msgid "Wait for attachments to finish uploading or remove them"
@@ -6903,10 +6120,6 @@ msgstr "Arbeid"
 msgid "Work between agents"
 msgstr "Arbeid mellom agenter"
 
-#. chat, work row title of a finished turn; {0} is how long it worked ("11s"), {1} the tool count ("3 tools")
-msgid "Worked for {0} · {1}"
-msgstr "Jobbet i {0} · {1}"
-
 #. chat, work row title of a finished turn; {} is how long it worked ("11s")
 msgid "Worked for {}"
 msgstr "Jobbet i {}"
@@ -6934,10 +6147,6 @@ msgstr "Jobber med en annen agent"
 #. Running box, a turn another agent's message started; {} is that agent's name
 msgid "Working with {}"
 msgstr "Jobber med {}"
-
-#. chat, work row title while the turn runs; {} is the tool count ("3 tools")
-msgid "Working · {}"
-msgstr "Jobber · {}"
 
 #. chat, indicator under the last message while the agent works and its reply is not shown yet (a state)
 msgid "Working…"
@@ -7060,10 +6269,6 @@ msgstr "tilbake om ~{} min"
 #. chat list, when the agent is expected back; {} is a number of seconds (about)
 msgid "back in ~{} s"
 msgstr "tilbake om ~{} s"
-
-#. process output hint: c opens the job's chat
-msgid "c chat"
-msgstr "c chat"
 
 #. settings import error: the file could not be read; {0} is its path, {1} the reason
 msgid "cannot read {0}: {1}"
@@ -7198,14 +6403,6 @@ msgstr "avbrutt"
 msgid "its content does not match the Host's hash"
 msgstr "innholdet stemmer ikke med Hostens hash"
 
-#. processes panel hint line: j/k move, Enter opens the output, x stops, Esc closes
-msgid "j/k move · Enter open · x stop · Esc close"
-msgstr "j/k flytt · Enter åpne · x stopp · Esc lukk"
-
-#. process output hint: j/k scroll the log (imperative)
-msgid "j/k scroll"
-msgstr "j/k rull"
-
 #. Settings > Processes, memory line part: the kept-free amount could not be read
 msgid "kept free: not known"
 msgstr "holdes ledig: ukjent"
@@ -7248,14 +6445,6 @@ msgstr "ingenting kjører"
 #. Connection page, state pill: the Host cannot be reached (adjective)
 msgid "offline"
 msgstr "frakoblet"
-
-#. settings value editor for a switch: it is on or off, and its default; {} is the default (on or off)
-msgid "on or off · default {}"
-msgstr "på eller av · standard {}"
-
-#. Organization Skills form placeholder for scope (org or group:<slug>)
-msgid "org or group:sales"
-msgstr "org eller group:sales"
 
 #. status bar, connection state: a pairing code is being exchanged with the Host (a state)
 msgid "pairing"
@@ -7311,14 +6500,6 @@ msgstr "kjører på {}"
 #. chat, activity cell of a helper agent, tag before its name: the helper has started (a state)
 msgid "started"
 msgstr "startet"
-
-#. agent profile, phase of a move to another backend (lowercase)
-msgid "starting the new session"
-msgstr "starter den nye økten"
-
-#. chat, activity cell of a helper agent, tag before its name: the row is a sub-agent's activity (noun)
-msgid "sub-agent"
-msgstr "underagent"
 
 #. agent profile, phase of a move to another backend (lowercase)
 msgid "switching"
@@ -7385,14 +6566,6 @@ msgstr "jobber"
 msgid "working {}"
 msgstr "jobber {}"
 
-#. processes panel hint: x stops the job (imperative)
-msgid "x stop"
-msgstr "x stopp"
-
-#. processes panel hint line while a stop is asked: y or Enter stops, n or Esc keeps it running
-msgid "y/Enter stop · n/Esc keep running"
-msgstr "y/Enter stopp · n/Esc la kjøre"
-
 #. Settings file problems and :set errors, shown on the settings page; {0} is the problem (one of the "must be" lines), {1} the reading theme's id; the theme's own value is used instead
 msgid "{0} (theme {1}); using the theme's"
 msgstr "{0} (tema {1}); bruker temaets verdi"
@@ -7436,10 +6609,6 @@ msgstr "{0} er ikke en Host-adresse: {1}"
 #. agent terminal window, error: {0} is the machine name, {1} the technical reason
 msgid "{0} is not a Host name: {1}."
 msgstr "{0} er ikke et Host-navn: {1}."
-
-#. Settings > Font, the row's value when the chosen font is missing; {0} the missing font, {1} the font used instead, {2} the size in pixels
-msgid "{0} is not installed · using {1} · {2} px"
-msgstr "{0} er ikke installert · bruker {1} · {2} px"
 
 #. settings import error: the file is not JSON; {0} is its path, {1} the parser's reason
 msgid "{0} is not valid JSON: {1}"
@@ -7493,10 +6662,6 @@ msgstr "{0} må ha minst {1} tegn."
 msgid "{0} not saved: {1}"
 msgstr "{0} ble ikke lagret: {1}"
 
-#. key-binding editor, the position of the current action in the list; {0} its number, {1} how many actions are listed
-msgid "{0} of {1}"
-msgstr "{0} av {1}"
-
 #. chat list, accessibility label of a chat row that shows which Host the agent runs on; {0} is the agent's name, {1} the Host machine's name (e.g. "Rachel on workstation")
 msgid "{0} on {1}"
 msgstr "{0} på {1}"
@@ -7505,17 +6670,9 @@ msgstr "{0} på {1}"
 msgid "{0} on {1} is Lc {2} / {3}:1; {4} text needs Lc {5} / {6}:1"
 msgstr "{0} på {1} har Lc {2} / {3}:1; {4}-tekst krever Lc {5} / {6}:1"
 
-#. Settings > Host status, the TTS queue row's value; {0} jobs waiting, {1} jobs being spoken now
-msgid "{0} pending · {1} in flight"
-msgstr "{0} venter · {1} pågår"
-
 #. form card, chart's spoken summary (accessibility) of a long series: {0} how many points, {1} first x, {2} last x, {3} lowest value, {4} its x, {5} highest value, {6} its x
 msgid "{0} points from {1} to {2}, lowest {3} at {4}, highest {5} at {6}"
 msgstr "{0} punkter fra {1} til {2}, lavest {3} ved {4}, høyest {5} ved {6}"
-
-#. chat, folded row for a prompt another agent sent into this chat, accessibility label; {0} is the sending agent's name (stays as it is), {1} the prompt's first line
-msgid "{0} prompted · {1}"
-msgstr "{0} sendte en prompt · {1}"
 
 #. font picker, the chosen size and the theme's own; {0} the chosen size, {1} the theme's (pixels)
 msgid "{0} px (theme {1} px)"
@@ -7537,26 +6694,6 @@ msgstr "{0} {1}"
 #. composer meter: how much of the usage limit is used; {0} is the backend's name, {1} the percentage number (without %)
 msgid "{0} {1}% used"
 msgstr "{0} {1} % brukt"
-
-#. release viewer summary: the revision, then its build; {0} the revision, {1} the build number
-msgid "{0} · build {1}"
-msgstr "{0} · bygg {1}"
-
-#. Settings > Processes, live processes line: {0} processes in all, {1} working now, {2} waiting
-msgid "{0} · {1} busy · {2} idle"
-msgstr "{0} · {1} opptatt · {2} inaktive"
-
-#. Settings > Agent picture size, an option; {0} is the size's name (Small, Medium, Large), {1} its size in pixels
-msgid "{0} · {1} px"
-msgstr "{0} · {1} px"
-
-#. Settings > Font, the row's value for the reading theme's own font; {0} the font, {1} its size in pixels
-msgid "{0} · {1} px · theme default"
-msgstr "{0} · {1} px · temaets standard"
-
-#. Settings > Font, the row's value for a font the user chose; {0} the font, {1} its size in pixels
-msgid "{0} · {1} px · your choice"
-msgstr "{0} · {1} px · ditt valg"
 
 #. chat, quiet line about messages between agents, then who they were with; {0} "3 messages between agents", {1} the names ("Arnold and Bella")
 msgid "{0}, with {1}"
@@ -7601,29 +6738,11 @@ msgstr "{0}; bruker {1}"
 msgid "{0}… press it again for {1}"
 msgstr "{0} … trykk den igjen for {1}"
 
-#. All agents overview, line beside the title; {n} is how many agents are running (adjective)
-msgid "{n} active"
-msgid_plural "{n} active"
-msgstr[0] "{n} aktiv"
-msgstr[1] "{n} aktive"
-
-#. agent row's background-work indicator, part of its accessibility label ("… running"); {n} is how many background jobs (shell commands, watchers) the agent runs
-msgid "{n} background job"
-msgid_plural "{n} background jobs"
-msgstr[0] "{n} bakgrunnsjobb"
-msgstr[1] "{n} bakgrunnsjobber"
-
 #. compact explorer, accessibility label of the background-process count mark (opens the list); {n} is how many background processes run
 msgid "{n} background process running"
 msgid_plural "{n} background processes running"
 msgstr[0] "{n} bakgrunnsprosess kjører"
 msgstr[1] "{n} bakgrunnsprosesser kjører"
-
-#. Settings disclosure row, collapsed count badge for theme colour overrides; {n} is the count
-msgid "{n} color"
-msgid_plural "{n} colors"
-msgstr[0] "{n} farge"
-msgstr[1] "{n} farger"
 
 #. chat, table in a message, accessibility label of the table; {n} is how many columns it has
 #. table viewer summary: rows, then how many columns; {n} is the column count
@@ -7713,12 +6832,6 @@ msgid_plural "{n} more reported by the Host, details not loaded yet."
 msgstr[0] "{n} til er meldt av Hosten, detaljene er ikke lastet inn ennå."
 msgstr[1] "{n} til er meldt av Hosten, detaljene er ikke lastet inn ennå."
 
-#. Updates page, line beside the title; {n} is how many items wait for the user to answer or act
-msgid "{n} needs attention"
-msgid_plural "{n} need attention"
-msgstr[0] "{n} trenger oppmerksomhet"
-msgstr[1] "{n} trenger oppmerksomhet"
-
 #. chat, quiet line about messages between agents: how many more agents beyond the named ones; {n} is the count
 msgid "{n} other"
 msgid_plural "{n} others"
@@ -7732,13 +6845,6 @@ msgid "{n} queued"
 msgid_plural "{n} queued"
 msgstr[0] "{n} i kø"
 msgstr[1] "{n} i kø"
-
-#. All agents overview, agent card, tag: {n} messages wait in the agent's queue, and the queue is paused
-#. chat list, small warning on a chat row: how many messages wait in its queue, and the queue is paused; {n} is the number of messages
-msgid "{n} queued · paused"
-msgid_plural "{n} queued · paused"
-msgstr[0] "{n} i kø · satt på pause"
-msgstr[1] "{n} i kø · satt på pause"
 
 #. form card footnote: why Send is held back; {n} is how many answers are missing (always 2 or more)
 msgid "{n} required answer is missing."
@@ -7764,29 +6870,11 @@ msgid_plural "{n} searches"
 msgstr[0] "{n} søk"
 msgstr[1] "{n} søk"
 
-#. Settings disclosure row, collapsed count badge for advanced settings; {n} is the count
-msgid "{n} setting"
-msgid_plural "{n} settings"
-msgstr[0] "{n} innstilling"
-msgstr[1] "{n} innstillinger"
-
 #. settings notice after Reset all: how many settings went back to their defaults; {n} is the count
 msgid "{n} setting back to the default"
 msgid_plural "{n} settings back to the default"
 msgstr[0] "{n} innstilling tilbake til standard"
 msgstr[1] "{n} innstillinger tilbake til standard"
-
-#. artifacts gallery footer: how many are shown while older ones load; {n} is the count
-msgid "{n} shown · loading older…"
-msgid_plural "{n} shown · loading older…"
-msgstr[0] "{n} vises · laster inn eldre …"
-msgstr[1] "{n} vises · laster inn eldre …"
-
-#. artifacts gallery footer: how many are shown, more exist (End loads them); {n} is the count
-msgid "{n} shown · older ones not loaded yet"
-msgid_plural "{n} shown · older ones not loaded yet"
-msgstr[0] "{n} vises · eldre er ikke lastet inn ennå"
-msgstr[1] "{n} vises · eldre er ikke lastet inn ennå"
 
 #. research card: how many sources it cites; {n} is the count
 msgid "{n} source"
@@ -7805,18 +6893,6 @@ msgid "{n} step failed"
 msgid_plural "{n} steps failed"
 msgstr[0] "{n} steg mislyktes"
 msgstr[1] "{n} steg mislyktes"
-
-#. agent row's background-work indicator, part of its accessibility label ("… running"); {n} is how many sub-agents (helper agents) the agent runs
-msgid "{n} sub-agent"
-msgid_plural "{n} sub-agents"
-msgstr[0] "{n} underagent"
-msgstr[1] "{n} underagenter"
-
-#. compact explorer, accessibility label of the sub-agent count mark (opens the list); {n} is how many sub-agents (helper agents) run
-msgid "{n} sub-agent running"
-msgid_plural "{n} sub-agents running"
-msgstr[0] "{n} underagent kjører"
-msgstr[1] "{n} underagenter kjører"
 
 #. chat, work row of a turn: how many tool calls it folds; {n} is the count
 msgid "{n} tool"
@@ -8001,22 +7077,10 @@ msgstr "Prosesser for {}"
 msgid "{} prompted"
 msgstr "{} sendte en prompt"
 
-#. chat, folded row for a prompt another agent sent into this chat, before the prompt's first line; {} is the sending agent's name (verb, past: "Arnold prompted · …")
-msgid "{} prompted ·"
-msgstr "{} sendte en prompt ·"
-
 #. Settings, a size or distance value; {} is the number, "px" is pixels
 #. font picker, the size in pixels; {} is the number
 msgid "{} px"
 msgstr "{} px"
-
-#. Settings > Font size, the row's value when it is the reading theme's own size; {} is the size in pixels
-msgid "{} px · theme default"
-msgstr "{} px · temaets standard"
-
-#. background-work indicator, accessibility label of the button that opens the process list; {} is what runs, e.g. "2 background jobs, 1 sub-agent"
-msgid "{} running"
-msgstr "{} kjører"
 
 #. artifacts gallery video player, shortcut bar label: arrows jump 5 seconds
 #. artifacts gallery video player, shortcut bar label: J/L jump 10 seconds
@@ -8034,18 +7098,6 @@ msgstr "{} ble slettet på Hosten"
 #. warning above the composer: the backend's workspace has no credits left; {} is the backend's name (Codex, Claude)
 msgid "{} workspace is out of credits"
 msgstr "Arbeidsområdet hos {} er tomt for kreditt"
-
-#. agent profile, Backend picker title on the model step; {} is the backend's name ("Claude · Model")
-msgid "{} · Model"
-msgstr "{} · Modell"
-
-#. Settings > Kept processes, a fixed limit's value while limits are on Auto; {} is the value; changing it switches the limits to Fixed
-msgid "{} · fixed limit, setting it switches to fixed"
-msgstr "{} · fast grense, endring bytter til Fast"
-
-#. Queued messages dialog, subtitle under the title when the queue is paused; {} is the chat's name
-msgid "{} · paused"
-msgstr "{} · satt på pause"
 
 #. Settings, a percentage value; {} is the number
 msgid "{}%"
@@ -8091,39 +7143,11 @@ msgstr "«{}»"
 msgid "back to the start"
 msgstr "tilbake til starten"
 
-#. process output view, line under the log while scrolled up; {n} is how many lines the view is above the newest; "End" is the keyboard key that jumps back to the newest line (keep the key name as the key is labelled)
-msgid "{n} line back · End for the latest"
-msgid_plural "{n} lines back · End for the latest"
-msgstr[0] "{n} linje tilbake · End for nyeste"
-msgstr[1] "{n} linjer tilbake · End for nyeste"
-
-#. Settings > Keyboard, the keys that move around the settings page; key names stay as they are, "search" and "default" say what / and Delete do
-msgid "Up/Down / Tab · Home / End · / search · Delete default"
-msgstr "Up/Down / Tab · Home / End · / søk · Delete standard"
-
 #. Settings page, key help beside the title; the arrows, Enter, −+, ⌫, ⇧⌫, / and Esc are keys left as is; each word says what its key does (move, change, adjust, reset, reset the section, search, go back: verbs, "section" short for reset the section)
 msgid ""
 "↑↓ move · Enter change · ←→ / −+ adjust · ⌫ reset · ⇧⌫ section · / search · Esc back"
 msgstr ""
 "↑↓ flytt · Enter endre · ←→ / −+ juster · ⌫ tilbakestill · ⇧⌫ seksjon · / søk · Esc tilbake"
-
-#. Ctrl+K, the key hint line while a setting's options are listed; key names stay, the words say what each key does
-msgid "Up/Down move · Enter chooses · Esc back to everything"
-msgstr "Up/Down flytt · Enter velger · Esc tilbake til alt"
-
-#. Ctrl+R recent agents list, the key hint line at the bottom; key names stay, the words say what each key does (verbs)
-#. contact picker, hint line: arrows move, Enter opens, Esc closes (keys stay as they are)
-msgid "Up/Down move · Enter open · Esc close"
-msgstr "Up/Down flytt · Enter åpne · Esc lukk"
-
-#. quick switcher, key help under the list; ↑↓, Enter and Esc are key names left as is; move/run/switch/close are verbs
-msgid "Up/Down move · Enter run or switch · Esc close"
-msgstr "Up/Down flytt · Enter kjør eller bytt · Esc lukk"
-
-#. Ctrl+K command palette, the key hint line at the bottom; key names stay, the words say what each key does
-msgid ""
-"Up/Down move · Enter runs a command, switches a setting or lists its choices · Esc close"
-msgstr "Up/Down bla · Enter kjør, bytt eller vis valg · Esc lukk"
 
 #. chat, wide table, clickable hint above it: scrolls the table sideways to its end; {n} is how many columns it has; the arrow points right
 msgid "→ {n} column"
@@ -8176,12 +7200,6 @@ msgstr "Åpnet"
 msgctxt "badge"
 msgid "Cancelled"
 msgstr "Avbrutt"
-
-#. artifacts gallery, tiny badge on a table or chart tile (max 4 letters)
-#. context: badge
-msgctxt "badge"
-msgid "DATA"
-msgstr "DATA"
 
 #. artifact card, status badge (adjective)
 #. context: badge
@@ -8339,12 +7357,6 @@ msgstr "Prøv igjen {time}"
 msgctxt "error.action.sign_in"
 msgid "Sign in again"
 msgstr "Logg på igjen"
-
-#. chat, failed-turn card, button (an action, imperative)
-#. context: error.action.switch_model
-msgctxt "error.action.switch_model"
-msgid "Switch backend or model"
-msgstr "Bytt backend eller modell"
 
 #. chat, failed-turn card, note under the buttons when a button's request was refused
 #. context: error.action_failed
@@ -8967,24 +7979,11 @@ msgctxt "notify.event.helper_report"
 msgid "Helper reports"
 msgstr "Rapporter fra hjelpere"
 
-#. Settings > Notifications and a contact's profile, label of a switch (noun): a sub-agent reported back to its parent
-#. context: notify.event.helper_report
-msgctxt "notify.event.helper_report"
-msgid "Sub-agent reports"
-msgstr "Rapporter fra underagenter"
-
 #. Settings > Notifications, line under the Helper reports switch
 #. context: notify.event.helper_report.detail
 msgctxt "notify.event.helper_report.detail"
 msgid "A helper reported to the agent that started it"
 msgstr "En hjelper har rapportert tilbake til agenten som startet den"
-
-#. Settings > Notifications, line under the Sub-agent reports switch
-#. context: notify.event.helper_report.detail
-msgctxt "notify.event.helper_report.detail"
-msgid "A sub-agent reported back to its parent (synced across devices)"
-msgstr ""
-"En underagent rapporterte tilbake til hovedagenten (synkronisert på tvers av enheter)"
 
 #. Settings > Notifications and a contact's profile, label of a switch (noun): an agent's background job ended
 #. context: notify.event.job_done
@@ -9201,12 +8200,6 @@ msgstr[1] "{n} vedlegg"
 msgctxt "preview.code"
 msgid "Code"
 msgstr "Kode"
-
-#. chat list preview of a resolved decision; {0} is the decision's question, {1} its outcome ("Approved")
-#. context: preview.decision
-msgctxt "preview.decision"
-msgid "{0} · {1}"
-msgstr "{0} · {1}"
 
 #. chat, chip on a resolved decision card: the user approved it (past participle)
 #. context: preview.decision.approved
@@ -9935,10 +8928,6 @@ msgid "Type"
 msgstr "Type"
 
 #. Loaded Skills & Tools detail view item type value (MCP Server vs Skill)
-msgid "MCP Server"
-msgstr "MCP-server"
-
-#. Loaded Skills & Tools detail view item type value (MCP Server vs Skill)
 msgid "Skill"
 msgstr "Ferdighet"
 
@@ -9967,10 +8956,6 @@ msgstr "Oppdater verten automatisk"
 msgid "Personal"
 msgstr "Personlig"
 
-#. Loaded skills and tools, source label, {} is the group name
-msgid "Group · {}"
-msgstr "Gruppe · {}"
-
 #. Loaded skills and tools, source label
 msgid "Managed by Pod"
 msgstr "Administrert av Pod"
@@ -9996,28 +8981,8 @@ msgid "Overview"
 msgstr "Oversikt"
 
 #. Organization Skills editor
-msgid "Skill scope"
-msgstr "Virkeområde for ferdigheten"
-
-#. Organization Skills editor
 msgid "Enter a skill name, version and Markdown content."
 msgstr "Fyll inn navn, versjon og innhold i Markdown."
-
-#. Organization Skills editor, {0} is the title and {1} is the scope
-msgid "Saved skill {0} ({1})."
-msgstr "Lagret ferdigheten {0} ({1})."
-
-#. Organization Skills editor, {} is the skill identifier
-msgid "Deleted skill {}."
-msgstr "Slettet ferdigheten {}."
-
-#. Organization MCP server inventory and editor
-msgid "Streamable HTTP"
-msgstr "Strømmende HTTP"
-
-#. Organization MCP server inventory and editor
-msgid "Standard I/O"
-msgstr "Standard inn/ut"
 
 #. Organization MCP server inventory and editor
 msgid "Bearer token"
@@ -10029,36 +8994,12 @@ msgid "None"
 msgstr "Ingen"
 
 #. Organization MCP server inventory and editor
-msgid "Configured"
-msgstr "Konfigurert"
-
-#. Organization MCP server inventory and editor
-msgid "Allowed tools: {}"
-msgstr "Tillatte verktøy: {}"
-
-#. Organization MCP server inventory and editor
 msgid "No MCP servers match these filters."
 msgstr "Ingen MCP-servere samsvarer med filtrene."
 
 #. Organization MCP server inventory and editor
-msgid "Server name"
-msgstr "Servernavn"
-
-#. Organization MCP server inventory and editor
 msgid "Server ID"
 msgstr "Server-ID"
-
-#. Organization MCP server inventory and editor
-msgid "Server scope"
-msgstr "Serverens virkeområde"
-
-#. Organization MCP server inventory and editor
-msgid "Upstream URL (HTTP)"
-msgstr "Oppstrøms URL (HTTP)"
-
-#. Organization MCP server inventory and editor
-msgid "Command (stdio)"
-msgstr "Kommando (stdio)"
 
 #. Organization MCP server inventory and editor
 msgid "Enter MCP server ID and display name."
@@ -10068,16 +9009,6 @@ msgstr "Skriv inn server-ID og visningsnavn for MCP-serveren."
 msgctxt "routing.profile"
 msgid "Fast"
 msgstr "Rask"
-
-#. Organization model routing, draft profiles and policy editor
-msgctxt "routing.profile"
-msgid "Deep Analysis"
-msgstr "Grundig analyse"
-
-#. Organization model routing, draft profiles and policy editor
-msgctxt "routing.profile"
-msgid "Private (Local)"
-msgstr "Privat (lokal)"
 
 #. Organization model routing, draft profiles and policy editor
 msgid "Low-latency replies for quick tasks"
@@ -10096,94 +9027,21 @@ msgid "On-premise model for confidential or DLP-rerouted prompts"
 msgstr "Lokal modell for konfidensielle forespørsler og forespørsler omdirigert av DLP"
 
 #. Organization model routing, draft profiles and policy editor
-msgid "Group slug"
-msgstr "Gruppens kortnavn"
-
-#. Organization model routing, draft profiles and policy editor
 msgid "AI gateway URL"
 msgstr "URL til KI-gateway"
-
-#. Organization model routing, draft profiles and policy editor
-msgid "DLP fallback profile"
-msgstr "DLP-reserveprofil"
 
 #. Organization model routing, draft profiles and policy editor
 msgid "Profile ID"
 msgstr "Profil-ID"
 
 #. Organization model routing, draft profiles and policy editor
-msgid "Profile name"
-msgstr "Profilnavn"
-
-#. Organization model routing, draft profiles and policy editor
-msgid "No profiles in this draft."
-msgstr "Ingen profiler i dette utkastet."
-
-#. Organization model routing, draft profiles and policy editor
-msgid "Save the policy to publish changes to these profiles."
-msgstr "Lagre retningslinjene for å publisere profilendringene."
-
-#. Organization model routing, draft profiles and policy editor
-msgid "Upstream: {}"
-msgstr "Oppstrømsmodell: {}"
-
-#. Organization model routing, draft profiles and policy editor
-msgid "Enter a group slug to load its policy."
-msgstr "Skriv inn gruppens kortnavn for å laste inn retningslinjene."
-
-#. Organization model routing, draft profiles and policy editor
-msgid "Enter a group slug before saving its policy."
-msgstr "Skriv inn gruppens kortnavn før du lagrer retningslinjene."
-
-#. Organization model routing, draft profiles and policy editor
 msgid "Enter a profile ID."
 msgstr "Skriv inn en profil-ID."
-
-#. Organization model routing, draft profiles and policy editor
-msgid "Model routing policy saved."
-msgstr "Retningslinjene for modellruting er lagret."
-
-#. Organization model routing, policy editor guidance
-msgid "Load the policy for the selected scope before editing."
-msgstr "Last inn retningslinjene for valgt område før du redigerer."
-
-#. Organization, Managed Hosts registry and registration form
-msgid "User · {}"
-msgstr "Bruker · {}"
 
 #. Organization, Managed Hosts registry and registration form
 msgid "Self-hosted"
 msgstr "Egen drift"
 
 #. Organization, Managed Hosts registry and registration form
-msgid "Registered · {}"
-msgstr "Registrert · {}"
-
-#. Organization, Managed Hosts registry and registration form
-msgid "Updated · {}"
-msgstr "Oppdatert · {}"
-
-#. Organization, Managed Hosts registry and registration form
-msgid "Host name"
-msgstr "Host-navn"
-
-#. Organization, Managed Hosts registry and registration form
-msgid "Host URL (HTTPS)"
-msgstr "Host-URL (HTTPS)"
-
-#. Organization, Managed Hosts registry and registration form
 msgid "Enter a host name and HTTPS URL."
 msgstr "Skriv inn et Host-navn og en HTTPS-adresse."
-
-#. Organization, Managed Hosts registry and registration form
-msgid "Registered managed host {}."
-msgstr "Registrerte administrert Host {}."
-
-#. Organization, Managed Hosts registry and registration form
-msgid "Removed managed host {}."
-msgstr "Fjernet administrert Host {}."
-
-#. Organization, assignment field on the Managed Hosts form
-msgctxt "managed.assignment"
-msgid "Group slug (optional)"
-msgstr "Gruppens kortnavn (valgfritt)"

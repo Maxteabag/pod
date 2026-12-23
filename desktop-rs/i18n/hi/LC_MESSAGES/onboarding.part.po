@@ -30,10 +30,6 @@ msgstr "नीचे टीम का पूरा पता https:// के स
 msgid "Record a voice message"
 msgstr "वॉइस मैसेज रिकॉर्ड करें"
 
-#. composer, notice above the editor while voice is recorded; the dot stays; "sends" means pressing it sends the recording
-msgid "Recording · Click the mic to send"
-msgstr "रिकॉर्डिंग जारी है · भेजने के लिए माइक पर क्लिक करें"
-
 #. composer, short label at the left of the live transcript preview while voice is recorded; the dot stays
 msgid "Mic to send"
 msgstr "भेजने के लिए माइक दबाएँ"
@@ -102,10 +98,6 @@ msgstr "डेमो बंद करें"
 msgid "Try the demo"
 msgstr "डेमो आज़माएँ"
 
-#. Welcome, a sample user request based on fictional meeting notes
-msgid "Example · Turn these notes into a plan. Mia has the prices. Leo needs to book a room. We meet Friday."
-msgstr "उदाहरण · इन नोट्स से एक योजना बनाओ। Mia के पास कीमतें हैं। Leo को कमरा बुक करना है। शुक्रवार को हमारी बैठक है।"
-
 #. Welcome, sample reply showing how a chat can turn notes into tasks
 msgid "Before Friday\n1. Mia, share the prices.\n2. Leo, book a room.\nOn Friday, compare prices and pick an option."
 msgstr "शुक्रवार से पहले\n1. Mia, कीमतें साझा करें।\n2. Leo, कमरा बुक करें।\nशुक्रवार को कीमतों की तुलना करके एक विकल्प चुनें।"
@@ -138,10 +130,6 @@ msgstr "निमंत्रण लिंक चिपकाएँ। अगर
 msgid "Invite link or code"
 msgstr "निमंत्रण लिंक या कोड"
 
-#. Organization connection, help for entering the organization's server address
-msgid "Enter the address your team sent with your code."
-msgstr "टीम ने कोड के साथ जो पता भेजा है, वह दर्ज करें।"
-
 #. Organization connection, button to check whether the server responds
 msgid "Check connection"
 msgstr "कनेक्शन जाँचें"
@@ -169,10 +157,6 @@ msgstr "मालिक का खाता बनाएँ"
 #. Personal computer setup, heading above approval controls
 msgid "Connect a personal computer"
 msgstr "निजी कंप्यूटर जोड़ें"
-
-#. empty chat pane welcome heading
-msgid "Ready to chat?"
-msgstr "चैट शुरू करें?"
 
 #. empty chat welcome prompt; {} is the agent's name
 msgid "Ask {} to draft a meeting agenda. Type below or click the mic to record and click again to send."
@@ -254,14 +238,6 @@ msgstr "यह कंप्यूटर सेट करें"
 msgid "Rooms"
 msgstr "कमरे"
 
-#. Organization Overview tab card subtitle explaining discovery and provisioning
-msgid "Use your company address to connect automatically."
-msgstr "अपने आप कनेक्ट होने के लिए कंपनी का पता इस्तेमाल करें।"
-
-#. Organization, disclose optional administrator tools
-msgid "Setup and administration"
-msgstr "सेटअप और प्रबंधन"
-
 #. Organization rooms, guidance before selection or empty history message after selection
 msgid "Loading messages…"
 msgstr "मैसेज लोड हो रहे हैं…"
@@ -282,25 +258,13 @@ msgstr "नमस्ते कहें और बताएँ कि आप क
 msgid "Try asking for a meeting agenda in the message box below."
 msgstr "नीचे मैसेज बॉक्स में बैठक का एजेंडा बनाने को कहें।"
 
-#. Organization, label for this computer in the directory
-msgid "Device Name"
-msgstr "डिवाइस का नाम"
-
 #. Organization, confirm the invitation
 msgid "Join Organization"
 msgstr "संगठन में शामिल हों"
 
-#. Organization connection, button to revoke this device's access
-msgid "Revoke Device"
-msgstr "डिवाइस का ऐक्सेस हटाएँ"
-
 #. Organization rooms, transient status while opening the live message stream
 msgid "Connecting"
 msgstr "कनेक्ट हो रहा है"
-
-#. Organization rooms, button creating the selected kind of room
-msgid "Create Room"
-msgstr "कमरा बनाएँ"
 
 #. Organization rooms, room type option for a direct conversation
 msgid "Direct"
@@ -314,25 +278,9 @@ msgstr "बाहरी"
 msgid "Message"
 msgstr "मैसेज"
 
-#. Organization rooms, heading for creating a shared conversation
-msgid "New Room"
-msgstr "नया कमरा"
-
 #. Organization rooms, empty state pointing to the room creation form below
 msgid "No rooms yet. Create one below."
 msgstr "अभी कोई कमरा नहीं है। नीचे एक बनाएँ।"
-
-#. Organization rooms, heading above the list of shared conversations
-msgid "Organization Rooms"
-msgstr "संगठन के कमरे"
-
-#. Organization rooms, button changing whether members can post in this room
-msgid "Pause Room"
-msgstr "कमरा रोकें"
-
-#. Organization rooms, button changing whether members can post in this room
-msgid "Resume Room"
-msgstr "कमरा फिर शुरू करें"
 
 #. Organization rooms, message field hint for the paused or writable state
 msgid "Room is paused"
@@ -402,10 +350,6 @@ msgstr "कनेक्ट हो गया"
 msgid "Policies"
 msgstr "नीतियाँ"
 
-#. Organization header, badge for the most recent server connection check
-msgid "Reachable"
-msgstr "उपलब्ध"
-
 #. Organization header, button ending this device's organization session
 msgid "Sign out"
 msgstr "साइन आउट करें"
@@ -418,10 +362,6 @@ msgstr "ट्रांसक्रिप्शन रद्द करें"
 msgid "Canvas"
 msgstr "कैनवास"
 
-#. Message composer, badge showing that in-depth research is selected
-msgid "Deep Research"
-msgstr "गहन शोध"
-
 #. Message composer, badge showing that planning mode is selected
 msgid "Plan"
 msgstr "योजना"
@@ -429,10 +369,6 @@ msgstr "योजना"
 #. Message composer, accessibility label for clearing the Canvas mode selection
 msgid "Remove Canvas mode"
 msgstr "कैनवास मोड हटाएँ"
-
-#. Message composer, accessibility label for turning off in-depth research
-msgid "Remove Deep Research mode"
-msgstr "गहन शोध मोड हटाएँ"
 
 #. Message composer, accessibility label for removing planning mode from the next message
 msgid "Remove Plan mode"
@@ -453,10 +389,6 @@ msgstr "ऊपर अपने कंप्यूटर का पता दर�
 #. Quick chat setup, fallback error when session creation fails
 msgid "Couldn’t start the chat. Try again."
 msgstr "चैट शुरू नहीं हो सकी। फिर कोशिश करें।"
-
-#. Welcome, a sample message asking for an email
-msgid "Example · Draft a friendly reminder to send feedback by Friday."
-msgstr "उदाहरण · शुक्रवार तक फ़ीडबैक भेजने की याद दिलाने के लिए एक विनम्र संदेश लिखो।"
 
 #. Welcome, sample email reply. No message is sent.
 msgid "Hi everyone, could you share your feedback by Friday? A few bullet points are plenty. Thanks for taking a look!"

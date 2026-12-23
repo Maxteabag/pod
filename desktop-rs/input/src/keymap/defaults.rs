@@ -516,7 +516,7 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("switcher", &["Ctrl+K"], tr!("Commands"), true, Always, false),
             // The hub's own keys (it handles them; listed here for the bar).
             // i18n: Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: picks the backend (Claude, Codex, ...)
-            b("launch-provider", &["Ctrl+Left"], tr!("Backend"), true, Always, true),
+            b("launch-provider", &["Ctrl+Left"], tr!("Provider"), true, Always, true),
             // i18n: Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: picks the model
             b("launch-model", &["Ctrl+M"], tr!("Model"), true, Always, true),
             // i18n: Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: picks the reasoning effort
@@ -686,7 +686,7 @@ pub const CONTEXTS: &[(&str, &str)] = &[
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): an agent's profile
     ("profile", crate::en::tr!("Agent profile")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): the agent profile's backend picker
-    ("transit", crate::en::tr!("Backend picker")),
+    ("transit", crate::en::tr!("Provider picker")),
 ];
 
 /// A context's name in the app's language.

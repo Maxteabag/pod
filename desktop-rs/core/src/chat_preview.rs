@@ -68,7 +68,7 @@ fn words(parts: &Object) -> Option<String> {
                 outcome
             } else {
                 // i18n: chat list preview of a resolved decision; {0} is the decision's question, {1} its outcome ("Approved")
-                tr!("preview.decision" => "{0} · {1}", question, outcome)
+                tr!("preview.decision" => "{0} ({1})", question, outcome)
             }
         }
         "tool" => tool(

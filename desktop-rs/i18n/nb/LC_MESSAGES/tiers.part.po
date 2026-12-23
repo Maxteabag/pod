@@ -4,14 +4,8 @@ msgstr "Nivå"
 msgid "No tiers available"
 msgstr "Ingen nivåer tilgjengelig"
 
-msgid "EFFORT"
-msgstr "INNSATS"
-
 msgid "Agent profile…"
 msgstr "Agentprofil…"
 
 msgid "No messages yet"
 msgstr "Ingen meldinger ennå"
-
-msgid "HARNESS"
-msgstr "TJENESTE"

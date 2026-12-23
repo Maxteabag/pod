@@ -30,10 +30,6 @@ msgstr "Saisissez ci-dessous l’adresse complète de votre équipe, avec https:
 msgid "Record a voice message"
 msgstr "Enregistrer un message vocal"
 
-#. composer, notice above the editor while voice is recorded; the dot stays; "sends" means pressing it sends the recording
-msgid "Recording · Click the mic to send"
-msgstr "Enregistrement · Cliquez sur le micro pour envoyer"
-
 #. composer, short label at the left of the live transcript preview while voice is recorded; the dot stays
 msgid "Mic to send"
 msgstr "Cliquez sur le micro pour envoyer"
@@ -102,10 +98,6 @@ msgstr "Fermer la démo"
 msgid "Try the demo"
 msgstr "Essayer la démo"
 
-#. Welcome, a sample user request based on fictional meeting notes
-msgid "Example · Turn these notes into a plan. Mia has the prices. Leo needs to book a room. We meet Friday."
-msgstr "Exemple · Fais un plan à partir de ces notes. Mia a les tarifs. Leo doit réserver une salle. On se voit vendredi."
-
 #. Welcome, sample reply showing how a chat can turn notes into tasks
 msgid "Before Friday\n1. Mia, share the prices.\n2. Leo, book a room.\nOn Friday, compare prices and pick an option."
 msgstr "Avant vendredi\n1. Mia, partage les tarifs.\n2. Leo, réserve une salle.\nVendredi, comparez les tarifs et faites votre choix."
@@ -138,10 +130,6 @@ msgstr "Collez le lien d’invitation. Si vous avez seulement un code, saisissez
 msgid "Invite link or code"
 msgstr "Lien ou code d’invitation"
 
-#. Organization connection, help for entering the organization's server address
-msgid "Enter the address your team sent with your code."
-msgstr "Saisissez l’adresse envoyée par votre équipe avec le code."
-
 #. Organization connection, button to check whether the server responds
 msgid "Check connection"
 msgstr "Vérifier la connexion"
@@ -169,10 +157,6 @@ msgstr "Créer le compte propriétaire"
 #. Personal computer setup, heading above approval controls
 msgid "Connect a personal computer"
 msgstr "Connecter un ordinateur personnel"
-
-#. empty chat pane welcome heading
-msgid "Ready to chat?"
-msgstr "On commence ?"
 
 #. empty chat welcome prompt; {} is the agent's name
 msgid "Ask {} to draft a meeting agenda. Type below or click the mic to record and click again to send."
@@ -254,14 +238,6 @@ msgstr "Configurer cet ordinateur"
 msgid "Rooms"
 msgstr "Salons"
 
-#. Organization Overview tab card subtitle explaining discovery and provisioning
-msgid "Use your company address to connect automatically."
-msgstr "Utilisez l’adresse de votre entreprise pour vous connecter automatiquement."
-
-#. Organization, disclose optional administrator tools
-msgid "Setup and administration"
-msgstr "Configuration et administration"
-
 #. Organization rooms, guidance before selection or empty history message after selection
 msgid "Loading messages…"
 msgstr "Chargement des messages…"
@@ -282,25 +258,13 @@ msgstr "Dites bonjour et expliquez sur quoi vous travaillez."
 msgid "Try asking for a meeting agenda in the message box below."
 msgstr "Essayez de demander un ordre du jour dans le champ ci-dessous."
 
-#. Organization, label for this computer in the directory
-msgid "Device Name"
-msgstr "Nom de l’appareil"
-
 #. Organization, confirm the invitation
 msgid "Join Organization"
 msgstr "Rejoindre l’organisation"
 
-#. Organization connection, button to revoke this device's access
-msgid "Revoke Device"
-msgstr "Révoquer l’accès"
-
 #. Organization rooms, transient status while opening the live message stream
 msgid "Connecting"
 msgstr "Connexion en cours"
-
-#. Organization rooms, button creating the selected kind of room
-msgid "Create Room"
-msgstr "Créer un salon"
 
 #. Organization rooms, room type option for a direct conversation
 msgid "Direct"
@@ -314,25 +278,9 @@ msgstr "Externe"
 msgid "Message"
 msgstr "Message"
 
-#. Organization rooms, heading for creating a shared conversation
-msgid "New Room"
-msgstr "Nouveau salon"
-
 #. Organization rooms, empty state pointing to the room creation form below
 msgid "No rooms yet. Create one below."
 msgstr "Aucun salon pour le moment. Créez-en un ci-dessous."
-
-#. Organization rooms, heading above the list of shared conversations
-msgid "Organization Rooms"
-msgstr "Salons de l’organisation"
-
-#. Organization rooms, button changing whether members can post in this room
-msgid "Pause Room"
-msgstr "Suspendre le salon"
-
-#. Organization rooms, button changing whether members can post in this room
-msgid "Resume Room"
-msgstr "Réactiver le salon"
 
 #. Organization rooms, message field hint for the paused or writable state
 msgid "Room is paused"
@@ -402,10 +350,6 @@ msgstr "Connecté"
 msgid "Policies"
 msgstr "Politiques"
 
-#. Organization header, badge for the most recent server connection check
-msgid "Reachable"
-msgstr "Accessible"
-
 #. Organization header, button ending this device's organization session
 msgid "Sign out"
 msgstr "Se déconnecter"
@@ -418,10 +362,6 @@ msgstr "Annuler la transcription"
 msgid "Canvas"
 msgstr "Canevas"
 
-#. Message composer, badge showing that in-depth research is selected
-msgid "Deep Research"
-msgstr "Recherche approfondie"
-
 #. Message composer, badge showing that planning mode is selected
 msgid "Plan"
 msgstr "Plan"
@@ -429,10 +369,6 @@ msgstr "Plan"
 #. Message composer, accessibility label for clearing the Canvas mode selection
 msgid "Remove Canvas mode"
 msgstr "Retirer le mode canevas"
-
-#. Message composer, accessibility label for turning off in-depth research
-msgid "Remove Deep Research mode"
-msgstr "Retirer le mode recherche approfondie"
 
 #. Message composer, accessibility label for removing planning mode from the next message
 msgid "Remove Plan mode"
@@ -453,10 +389,6 @@ msgstr "Saisissez l’adresse de l’ordinateur ci-dessus ou collez le lien de j
 #. Quick chat setup, fallback error when session creation fails
 msgid "Couldn’t start the chat. Try again."
 msgstr "Impossible de démarrer la discussion. Réessayez."
-
-#. Welcome, a sample message asking for an email
-msgid "Example · Draft a friendly reminder to send feedback by Friday."
-msgstr "Exemple · Rédige un rappel cordial pour demander des retours d’ici vendredi."
 
 #. Welcome, sample email reply. No message is sent.
 msgid "Hi everyone, could you share your feedback by Friday? A few bullet points are plenty. Thanks for taking a look!"

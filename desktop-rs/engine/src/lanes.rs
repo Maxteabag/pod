@@ -157,7 +157,7 @@ pub fn free_line(answer: &Object) -> String {
             (_, None) => tr!("room for kept processes: not known"),
         })
         .collect::<Vec<_>>()
-        .join(" · ")
+        .join(clarp_core::text::list_comma())
 }
 
 /// What the lanes hold now, in one line: "8 kept · 1945 MB · claude 8 (2
@@ -186,7 +186,7 @@ pub fn held_line(answer: &Object) -> String {
         // i18n: Settings > Processes, held line: processes that did not answer and are left out; {} is the number
         parts.push(tr!("{} did not answer in time, not counted", unanswered));
     }
-    parts.join(" · ")
+    parts.join(clarp_core::text::list_comma())
 }
 
 /// One group of what loads the machine: a title, its summary, and a line per
@@ -213,7 +213,7 @@ fn live_text(object: &Object) -> Option<String> {
     let busy = whole(object.get("busy")).unwrap_or(0);
     let idle = whole(object.get("idle")).unwrap_or((lanes - busy).max(0));
     // i18n: Settings > Processes, live processes line: {0} processes in all, {1} working now, {2} waiting
-    Some(tr!("{0} · {1} busy · {2} idle", lanes, busy, idle))
+    Some(tr!("{0}, {1} busy, {2} idle", lanes, busy, idle))
 }
 
 /// The processes that live now (`live`): the total with how many are busy and
@@ -224,11 +224,11 @@ pub fn live_group(answer: &Object) -> Option<Group> {
     let mut summary = live_text(live)?;
     let held = answer.get("held").and_then(Value::as_object);
     if let Some(mb) = held.and_then(|h| whole(h.get("memory_mb"))) {
-        summary.push_str(&format!(" · {mb} MB"));
+        summary.push_str(&format!(", {mb} MB"));
     }
     if let Some(n) = held.and_then(|h| whole(h.get("unanswered"))).filter(|n| *n > 0) {
         // i18n: Settings > Processes, live processes summary: processes that did not answer; {} is the number
-        summary.push_str(&format!(" · {}", tr!("{} did not answer in time", n)));
+        summary.push_str(&format!(", {}", tr!("{} did not answer in time", n)));
     }
     let mut lines = Vec::new();
     if let Some(tools) = live.get("tools").and_then(Value::as_object) {
@@ -465,9 +465,9 @@ mod tests {
         a["held"]["available_mb"] = json!(15800);
         a["held"]["reserve_mb"] = json!(6200);
         a["held"]["room_mb"] = json!(9600);
-        assert_eq!(free_line(&a), "15800 MB free · 6200 MB kept free · 9600 MB room for kept processes");
+        assert_eq!(free_line(&a), "15800 MB free, 6200 MB kept free, 9600 MB room for kept processes");
         a["held"]["room_mb"] = Value::Null;
-        assert_eq!(free_line(&a), "15800 MB free · 6200 MB kept free · room for kept processes: not known");
+        assert_eq!(free_line(&a), "15800 MB free, 6200 MB kept free, room for kept processes: not known");
         a["held"]["available_mb"] = Value::Null;
         a["held"]["reserve_mb"] = Value::Null;
         let line = free_line(&a);
@@ -490,8 +490,8 @@ mod tests {
                    "thresholds": {"cpu_some_avg60": 60, "io_some_avg60": 30, "memory_full_avg10": 10}}),
         );
         let live = live_group(&a).unwrap();
-        assert_eq!(live.summary, "5 · 2 busy · 3 idle · 1945 MB");
-        assert_eq!(live.lines, vec![("Claude".to_owned(), "5 · 2 busy · 3 idle".to_owned())]);
+        assert_eq!(live.summary, "5, 2 busy, 3 idle, 1945 MB");
+        assert_eq!(live.lines, vec![("Claude".to_owned(), "5, 2 busy, 3 idle".to_owned())]);
         let cold = cold_starts_group(&a).unwrap();
         assert_eq!(cold.summary, "4");
         assert_eq!(cold.lines, vec![("Claude".to_owned(), "3".to_owned()), ("Scripted".to_owned(), "1".to_owned())]);
@@ -500,7 +500,7 @@ mod tests {
     #[test]
     fn the_held_line_names_busy_lanes_and_those_that_did_not_answer() {
         let mut a = answer();
-        assert_eq!(held_line(&a), "8 kept · 1945 MB · claude 8 (2 busy) · codex 0");
+        assert_eq!(held_line(&a), "8 kept, 1945 MB, claude 8 (2 busy), codex 0");
         a["held"]["unanswered"] = json!(2);
         assert!(held_line(&a).ends_with("2 did not answer in time, not counted"));
     }

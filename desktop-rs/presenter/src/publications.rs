@@ -43,21 +43,21 @@ pub struct PublicationsProjection {
     pub has_more: bool,
 }
 
-/// Tiny kind badge in the artifacts gallery, at most 4 letters, capitals.
+/// Tiny kind badge in the artifacts gallery, at most 4 letters.
 pub fn badge(kind: Kind) -> String {
     match kind {
         // i18n: artifacts gallery, tiny badge on a picture tile (abbreviation of image, max 4 letters)
-        Kind::Image => tr!("IMG"),
+        Kind::Image => tr!("Img"),
         // i18n: artifacts gallery, tiny badge on a video tile (abbreviation, max 4 letters)
-        Kind::Video => tr!("VID"),
+        Kind::Video => tr!("Vid"),
         // i18n: artifacts gallery, tiny badge on an audio tile (abbreviation, max 4 letters)
-        Kind::Audio => tr!("AUD"),
+        Kind::Audio => tr!("Aud"),
         // i18n: artifacts gallery, tiny badge on a document tile (abbreviation, max 4 letters)
-        Kind::Document => tr!("DOC"),
+        Kind::Document => tr!("Doc"),
         // i18n: artifacts gallery, tiny badge on a table or chart tile (max 4 letters)
-        Kind::Data => tr!("badge" => "DATA"),
+        Kind::Data => tr!("badge" => "Data"),
         // i18n: artifacts gallery, tiny badge on a decision or question tile (a question to the user, max 4 letters)
-        Kind::Decision => tr!("ASK"),
+        Kind::Decision => tr!("Ask"),
         Kind::Other => "•••".to_owned(),
     }
 }
@@ -164,10 +164,10 @@ pub fn format_footer(state: &State, shown_count: usize) -> String {
         }
     } else if state.loading {
         // i18n: artifacts gallery footer: how many are shown while older ones load; {n} is the count
-        tr!("{n} shown · loading older…" | "{n} shown · loading older…" % shown_count)
+        tr!("{n} shown, loading older…" | "{n} shown, loading older…" % shown_count)
     } else if state.has_more {
         // i18n: artifacts gallery footer: how many are shown, more exist (End loads them); {n} is the count
-        tr!("{n} shown · older ones not loaded yet" | "{n} shown · older ones not loaded yet" % shown_count)
+        tr!("{n} shown, older ones not loaded yet" | "{n} shown, older ones not loaded yet" % shown_count)
     } else {
         // i18n: artifacts gallery footer: every item is shown; {n} is the count
         tr!("All {n} shown" | "All {n} shown" % shown_count)
@@ -219,7 +219,7 @@ pub fn project_publications(
                 .into_iter()
                 .filter(|p| !p.is_empty())
                 .collect::<Vec<_>>()
-                .join(" · ");
+                .join(clarp_core::text::list_comma());
             let deletable = !item.artifact_id.is_empty()
                 && item.kind != Kind::Decision
                 && !port.library_discard_pending(session, &item.artifact_id);

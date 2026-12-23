@@ -83,10 +83,6 @@ msgid "Send revision request?"
 msgstr "¿Enviar la solicitud de revisión?"
 
 #. Document and media controls
-msgid "Request Audio Overview?"
-msgstr "¿Solicitar un resumen en audio?"
-
-#. Document and media controls
 msgid "PDF file is not available from this Host."
 msgstr "El archivo PDF no está disponible en este servidor."
 

@@ -550,7 +550,7 @@ pub fn short_model_label_for_session(
     if effort.is_empty() {
         model_name
     } else {
-        format!("{model_name} · {}", effort_name(&efforts, effort))
+        format!("{model_name}, {}", effort_name(&efforts, effort))
     }
 }
 
@@ -741,7 +741,7 @@ pub fn evaluate_policy_badge(
     if confidential {
         return (
             // i18n: quiet org policy badge in composer/header when confidential_local policy is active
-            tr!("Confidential · Local"),
+            tr!("Confidential, local"),
             // i18n: hover tooltip for the confidential_local org policy badge
             tr!("Organization policy: Confidential Local. Requires local STT and restricts external sharing."),
         );
@@ -749,7 +749,7 @@ pub fn evaluate_policy_badge(
     if require_local_stt && restrict_sharing {
         return (
             // i18n: quiet org policy badge when local STT and external sharing restrictions apply
-            tr!("Local STT · Internal"),
+            tr!("Local STT, internal"),
             // i18n: hover tooltip when both local STT and external sharing restrictions apply
             tr!("Organization policy: Local speech-to-text is required and external sharing is restricted."),
         );
@@ -765,7 +765,7 @@ pub fn evaluate_policy_badge(
     if restrict_sharing {
         return (
             // i18n: quiet org policy badge when external sharing is restricted
-            tr!("Org Internal"),
+            tr!("Organization internal"),
             // i18n: hover tooltip when external sharing is restricted
             tr!("Organization policy: External sharing is restricted by your organization."),
         );

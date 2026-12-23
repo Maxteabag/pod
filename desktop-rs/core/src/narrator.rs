@@ -262,14 +262,14 @@ impl Narrator {
         }
         if !self.remote_items.is_empty() {
             // i18n: Settings > Experiments, tool explanations status: explanations being written; {} is how many
-            return tr!("Translating · {}", self.remote_items.len());
+            return tr!("Translating {}", self.remote_items.len());
         }
         if !self.queue.is_empty() {
             // i18n: Settings > Experiments, tool explanations status: explanations waiting their turn; {} is how many
-            return tr!("Translating · {} queued", self.queue.len());
+            return tr!("Translating, {} queued", self.queue.len());
         }
         // i18n: Settings > Experiments, tool explanations status: they come from the Host, shared by every client, written by the Codex Spark model at low effort (keep Codex Spark)
-        tr!("Shared Host · Codex Spark · low")
+        tr!("Shared Host, Codex Spark, low")
     }
 
     fn notify(&mut self, effects: &mut Vec<Effect>) {

@@ -96,7 +96,7 @@ fn old_activity_groups_are_lazy_and_visit_scoped() {
     let mut settings = Settings { activity_mode: GROUP_OLD, ..Settings::default() };
     let p = present(&rows, &mut settings, None);
     assert_eq!(p.rows.len(), 1);
-    assert_eq!(p.rows[0].group_label, "2 tool calls · 1h 32m 23s elapsed");
+    assert_eq!(p.rows[0].group_label, "2 tool calls, 1h 32m 23s elapsed");
     assert!(p.rows[0].tools.is_empty(), "collapsed groups carry no cards");
     settings.toggle_group("a");
     assert_eq!(present(&rows, &mut settings, None).rows[0].tools.len(), 2);
@@ -285,12 +285,12 @@ fn attached_tool_elapsed_uses_assistant_boundary_and_preserves_sender() {
     load(&mut source, &tools, &done);
     let mut settings = Settings { activity_mode: GROUPED, ..Settings::default() };
     let before = present(source.rows(), &mut settings, None);
-    assert_eq!(before.rows[0].activity_label, "21 tool calls · 1m 23s elapsed");
+    assert_eq!(before.rows[0].activity_label, "21 tool calls, 1m 23s elapsed");
     assert!(before.rows[0].group_label.is_empty());
     done["timestamp"] = json!("2020-01-01T10:02:00Z");
     source.apply_log(json!({"turns": [done]}).as_object().unwrap(), LoadKind::Delta);
     let after = present(source.rows(), &mut settings, None);
-    assert_eq!(after.rows[0].activity_label, "21 tool calls · 2m 0s elapsed");
+    assert_eq!(after.rows[0].activity_label, "21 tool calls, 2m 0s elapsed");
     let announces_label = diff(&before.rows, &after.rows).iter().any(|op| {
         matches!(op, Op::Update { first: 0, roles, .. } if roles.contains(&Role::ActivityLabel))
     });

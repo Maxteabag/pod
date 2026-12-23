@@ -22,17 +22,8 @@ msgstr "No se pudo iniciar el instalador de la actualización de Pod Desktop."
 msgid "Download update"
 msgstr "Descarga la actualización"
 
-msgid "Desktop Update"
-msgstr "Actualización de Pod Desktop"
-
 msgid "Pod Desktop is up to date"
 msgstr "Pod Desktop está al día"
 
 msgid "Restart to update"
 msgstr "Reinicia para actualizar"
-
-msgid "Settings · Desktop update ready"
-msgstr "Ajustes · Actualización de Pod Desktop lista"
-
-msgid "Update ready — Restart Pod"
-msgstr "Actualización lista — reinicia Pod"

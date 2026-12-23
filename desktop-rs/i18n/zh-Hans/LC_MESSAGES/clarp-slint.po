@@ -9,10 +9,6 @@ msgstr ""
 msgid " (or 0: {})"
 msgstr "（或 0：{}）"
 
-#. settings value editor for a colour: the format and the theme's own colour; {} is that colour (#rrggbb stays)
-msgid "#rrggbb · the theme's {}"
-msgstr "#rrggbb · 主题的 {}"
-
 #. chat, opened tool output: how many earlier lines are not shown; {n} is the count
 msgid "+{n} earlier line"
 msgid_plural "+{n} earlier lines"
@@ -79,14 +75,6 @@ msgstr "从 Pod 导出（或手写）的设置文件：应用其中有效的设�
 msgid "A text"
 msgstr "文本"
 
-#. Settings page, section heading in capitals: the app's and the Host's versions
-msgid "ABOUT"
-msgstr "关于"
-
-#. Settings page, section heading in capitals: whether new agents get a contact's name and persona
-msgid "AGENT IDENTITY"
-msgstr "智能体身份"
-
 #. All agents overview, title at the top (noun, plural; written in capitals where the script has them)
 msgid "AGENTS"
 msgstr "智能体"
@@ -100,38 +88,9 @@ msgstr "AI 网关 URL（例如 https://gateway.company.com/v1）"
 msgid "AI routing"
 msgstr "AI 路由"
 
-#. Settings page, section heading in capitals: the settings file and actions on every setting
-msgid "ALL SETTINGS"
-msgstr "所有设置"
-
-#. Settings page, section heading in capitals: how the app looks (noun)
-msgid "APPEARANCE"
-msgstr "外观"
-
 #. All agents overview, heading over archived agents (adjective used as a noun; written in capitals where the script has them)
 msgid "ARCHIVED"
 msgstr "已归档"
-
-#. agent profile, section title in capitals (noun): what the agent has published (files, images, reports, cards)
-#. Artifacts Library page, title at the top (noun, plural)
-msgid "ARTIFACTS"
-msgstr "产物"
-
-#. artifacts gallery, tiny badge on a decision or question tile (a question to the user, max 4 letters)
-msgid "ASK"
-msgstr "提问"
-
-#. artifacts gallery, tiny badge on an audio tile (abbreviation, max 4 letters)
-msgid "AUD"
-msgstr "音频"
-
-#. artifact card kind label, small capitals: an audio recording
-msgid "AUDIO"
-msgstr "音频"
-
-#. agent profile, section title in capitals: what the agent does by itself and when it notifies the user
-msgid "AUTONOMY & NOTIFICATIONS"
-msgstr "自主与通知"
 
 #. Settings > Host & About, accessibility label for the Slint GUI toolkit license attribution section
 msgid "About Slint"
@@ -193,10 +152,6 @@ msgstr "添加托管 Host（组织）"
 msgid "Add key"
 msgstr "添加按键"
 
-#. Organization Model Routing tab sub-heading above the add/edit profile inputs
-msgid "Add or Update Profile"
-msgstr "添加或更新配置文件"
-
 #. Settings > Audio & Alerts, collapsible disclosure row for backup voice provider
 msgid "Advanced audio…"
 msgstr "高级音频…"
@@ -250,25 +205,9 @@ msgstr "智能体对话"
 msgid "Agent conversations (agent to agent)"
 msgstr "智能体对话（智能体之间）"
 
-#. chat list, accessibility label of the row that opens the agent-to-agent conversations, when there are none yet
-msgid "Agent conversations, none yet"
-msgstr "智能体对话，暂无"
-
-#. chat list, accessibility label of the row that opens the agent-to-agent conversations; {} is how many there are
-msgid "Agent conversations, {}"
-msgstr "智能体对话，{}"
-
 #. chat, accessibility label of the "Working…" indicator under the last message while the agent works
 msgid "Agent is working"
 msgstr "智能体正在工作"
-
-#. chat list, quiet note: the agent list is old and being read again; {} is the time it was last read ("14:02")
-msgid "Agent list from {} · retrying"
-msgstr "智能体列表（{}）· 正在重试"
-
-#. chat list, quiet note: the agent list has not loaded and is being read again
-msgid "Agent list not loaded yet · retrying"
-msgstr "智能体列表尚未加载 · 正在重试"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Shows every agent and what it is doing.
 msgid "Agent overview"
@@ -445,10 +384,6 @@ msgstr "已于 {} 回答。智能体下次运行时会收到。"
 msgid "Answered {}. The agent has it."
 msgstr "已于 {} 回答。智能体已收到。"
 
-#. chat, compact form card once answered; {} is the label of the button the user pressed
-msgid "Answered · {}"
-msgstr "已回答 · {}"
-
 #. form card footnote after the answer was sent; the agent receives it when its session next runs
 msgid "Answered. The agent gets it when it is next awake."
 msgstr "已回答。智能体下次运行时会收到。"
@@ -461,17 +396,9 @@ msgstr "已回答。智能体已收到。"
 msgid "Answering other agents"
 msgstr "正在回答其他智能体"
 
-#. chat header, the agent answers other agents first; {} is how many messages wait ahead of the user's
-msgid "Answering other agents · {} ahead of you"
-msgstr "正在回答其他智能体 · 你前面还有 {} 条"
-
 #. card status after sending answers: the Host took them
 msgid "Answers accepted"
 msgstr "回答已接受"
-
-#. error banner when starting an agent (Antigravity is a product name)
-msgid "Antigravity is unavailable for new sessions on this Host"
-msgstr "此 Host 上的 Antigravity 无法用于新会话"
 
 msgid "Appearance"
 msgstr "外观"
@@ -485,17 +412,9 @@ msgid ""
 "Applies the valid preferences of a settings file exported from Pod and reports the rest."
 msgstr "应用从 Pod 导出的设置文件中的有效偏好设置，并报告其余项。"
 
-#. Organization Model Routing profile editor button to apply profile to list (verb phrase)
-msgid "Apply Profile"
-msgstr "应用配置文件"
-
 #. Organization MCP approval card Approve button (verb)
 msgid "Approve"
 msgstr "批准"
-
-#. Organization MCP tab card subtitle for pending approvals
-msgid "Approve or deny gated tool requests."
-msgstr "批准或拒绝受控工具请求。"
 
 #. All agents overview, agent card menu item (verb): archive the agent
 msgid "Archive"
@@ -549,11 +468,6 @@ msgstr "指定"
 msgid "Assign contact"
 msgstr "指定联系人"
 
-#. Organization Managed Hosts tab card subtitle
-msgid ""
-"Assign managed Pod Hosts per user, per group, or as the organization default."
-msgstr "按用户、按群组或作为组织默认项分配托管 Pod Host。"
-
 #. Assign contact dialog, primary button text while the contact is being assigned (in progress)
 msgid "Assigning…"
 msgstr "正在指定…"
@@ -602,9 +516,6 @@ msgstr "附加文件"
 msgid "Audio"
 msgstr "音频"
 
-msgid "Audio & Alerts"
-msgstr "音频与提醒"
-
 #. media player, accessibility label of the player; {} is the audio clip's title
 msgid "Audio player: {}"
 msgstr "音频播放器：{}"
@@ -612,10 +523,6 @@ msgstr "音频播放器：{}"
 #. audio card, note: the audio is not on this computer
 msgid "Audio unavailable"
 msgstr "音频不可用"
-
-#. Organization MCP form label for auth mode chips (noun)
-msgid "Auth:"
-msgstr "认证："
 
 msgid "Auto"
 msgstr "自动"
@@ -652,19 +559,6 @@ msgstr "自动将消息路由到最匹配的智能体（跨设备同步）。"
 msgid "Available"
 msgstr "可用"
 
-#. New Session dialog, section caption above the backend choices (noun: the agent CLI that runs the agent), written in capitals where the script has them
-#. agent profile, section title in capitals (noun): the AI command-line tool the agent runs on (Claude, Codex, ...); the value below names it
-msgid "BACKEND"
-msgstr "后端"
-
-#. Updates page, section heading over long-running jobs agents started (noun, written in capitals where the script has them)
-msgid "BACKGROUND JOBS"
-msgstr "后台任务"
-
-#. Settings page, section heading in capitals: how the app behaves (noun)
-msgid "BEHAVIOUR"
-msgstr "行为"
-
 #. backend picker, tooltip of the close icon on a later step: goes back one step (verb)
 msgid "Back"
 msgstr "返回"
@@ -677,25 +571,6 @@ msgstr "返回聊天"
 #. key-binding editor, shortcut bar while the profile JSON is edited: Esc goes back to the list of actions
 msgid "Back to the actions"
 msgstr "返回操作列表"
-
-#. Settings > Reset font to theme default, the row's value: what the reset goes back to; {0} the theme's font, {1} its size in pixels
-msgid "Back to {0} · {1} px"
-msgstr "恢复为 {0} · {1} px"
-
-#. Start agent dialog, label above the drop-down that picks the backend (noun: the agent CLI that runs the agent)
-#. Start agent dialog, accessibility label of the drop-down that picks the backend (noun: the agent CLI that runs the agent)
-#. Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: picks the backend (Claude, Codex, ...)
-#. agent profile, row title and picker title: the AI tool the agent runs on (Claude, Codex) (noun)
-msgid "Backend"
-msgstr "后端"
-
-#. Key-binding editor and Keys help, the name of a key context (where a key works): the agent profile's backend picker
-msgid "Backend picker"
-msgstr "后端选择器"
-
-#. agent profile, accessibility label of the backend row; {} is the backend's name and model
-msgid "Backend, {}"
-msgstr "后端，{}"
 
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of the chat's and panes' background
 msgid "Background"
@@ -764,43 +639,6 @@ msgstr "气泡宽度"
 msgid "Busy"
 msgstr "忙碌"
 
-#. chat list and chat header, the agent is busy and the user's message waits behind others; {n} is how many
-msgid "Busy · {n} message ahead of you"
-msgid_plural "Busy · {n} messages ahead of you"
-msgstr[0] "忙碌 · 你前面还有 {n} 条消息"
-
-#. agent profile, section title in capitals (noun phrase): actions on this chat (relaunch, release)
-msgid "CHAT ACTIONS"
-msgstr "聊天操作"
-
-#. Settings page, section heading in capitals: chat settings (noun)
-msgid "CHATS"
-msgstr "聊天"
-
-#. artifact card kind label, small capitals: a change to code
-msgid "CODE CHANGE"
-msgstr "代码更改"
-
-#. Settings page, section heading in capitals: colour settings (noun)
-msgid "COLOURS"
-msgstr "颜色"
-
-#. New Session dialog, section caption above the contact cards (noun: the agent contact to start), written in capitals where the script has them
-msgid "CONTACT"
-msgstr "联系人"
-
-#. agent profile, section title in capitals (noun): the AI model's context window, how much of it the conversation fills
-msgid "CONTEXT"
-msgstr "上下文"
-
-#. artifact card kind label, small capitals: a countdown to a time
-msgid "COUNTDOWN"
-msgstr "倒计时"
-
-#. agent profile, section title in capitals (noun phrase): the task plan the agent is working through now
-msgid "CURRENT PLAN"
-msgstr "当前计划"
-
 #. agent profile, Backend picker: why a backend is dimmed (the Host cannot move a conversation to it)
 msgid "Can't carry a conversation there yet"
 msgstr "暂时无法将对话迁移到这里"
@@ -825,11 +663,6 @@ msgstr "本轮无法引导"
 #. Keys (key context “Link numbers”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It hides the link numbers
 msgid "Cancel"
 msgstr "取消"
-
-#. Organization MCP form button to cancel editing (verb phrase)
-#. Organization Skills form button to cancel editing and clear the form (verb)
-msgid "Cancel Edit"
-msgstr "取消编辑"
 
 #. Updates page, background job row, button (verb phrase): stop the job
 msgid "Cancel background job"
@@ -864,11 +697,6 @@ msgstr "卡片"
 #. profile, confirmation of moving an agent to another backend: what the move takes along
 msgid "Carries messages, tool results and attachments."
 msgstr "会带上消息、工具结果和附件。"
-
-#. agent profile, Backend section, tooltip of the icon button that opens the picker to move the agent to another backend (verb)
-#. agent profile, shortcut bar label: moves the agent to another backend (imperative)
-msgid "Change backend"
-msgstr "更换后端"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Starts a new chat in another folder.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It starts a new chat in another folder.
@@ -935,10 +763,6 @@ msgstr "聊天缩放"
 msgid "Chats"
 msgstr "聊天"
 
-#. Settings page, category tab under Connected Host for Host-wide chat and notification settings
-msgid "Chats & Alerts"
-msgstr "聊天与提醒"
-
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It picks an answer on the card by its number
 #. Keys (key context “Backend picker”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It chooses the backend under the cursor
 msgid "Choose"
@@ -947,10 +771,6 @@ msgstr "选择"
 #. Settings > Chats > Chat view, 1-line summary in Ctrl+K search
 msgid "Choose Session (full tool activity) or Conversation (clean replies & forks)."
 msgstr "选择“会话”（完整工具活动）或“对话”（简洁回复与分叉）。"
-
-#. error banner: the agent's backend can no longer start sessions; the user picks another in the New Session dialog
-msgid "Choose a backend in New Session"
-msgstr "请在“新会话”中选择后端"
 
 #. New Session dialog, button while the new-contact name field shows (an action: go back to picking an existing contact)
 msgid "Choose a contact"
@@ -1003,10 +823,6 @@ msgid ""
 "Clean replies & progress; hides tool clutter and forks busy agents to reply immediately."
 msgstr "简洁的回复与进度；隐藏工具杂项，并在代理忙碌时分叉以立即回复。"
 
-#. Settings page, category tab under This Computer for client info, credentials, diagnostics, and settings file
-msgid "Client & File"
-msgstr "客户端与文件"
-
 #. composer, error banner: the pasted image is empty or too big
 msgid "Clipboard image is empty or too large"
 msgstr "剪贴板中的图片为空或过大"
@@ -1040,10 +856,6 @@ msgstr "关闭窗格"
 msgid "Close tab"
 msgstr "关闭标签页"
 
-#. preview versions window, button (verb): close the window; "Esc" is the key that does the same, a key name left as is
-msgid "Close · Esc"
-msgstr "关闭 · Esc"
-
 #. decision card: the user's chat message answered it instead
 msgid "Closed by your reply"
 msgstr "已由你的回复关闭"
@@ -1067,14 +879,6 @@ msgstr "关闭此工作区标签页；其中的聊天仍保留在聊天列表中
 #. Settings > Transcription engine, description under a cloud speech-to-text engine
 msgid "Cloud speech-to-text"
 msgstr "云端语音转文字"
-
-#. Settings > Transcription engine, description under "Gemini Transcribe 1 (Smart)"
-msgid "Cloud · cleans filler words and stutters"
-msgstr "云端 · 去除语气词和口吃"
-
-#. Settings > Transcription engine, description under "Gemini Transcribe 1"
-msgid "Cloud · verbatim transcription"
-msgstr "云端 · 逐字转写"
 
 #. full-screen viewer, accessibility label of the whole view (nouns): "Code" for a code block, "Table" for a table
 #. chat, code block header, left label when the code names no language (noun: a block of program code)
@@ -1102,10 +906,6 @@ msgstr "冷启动次数（最近 1 小时）"
 #. chat, key hint on a selected item (imperative verb): fold or unfold it
 msgid "Collapse"
 msgstr "收起"
-
-#. chat side panel, accessibility label of the +/− button that folds the media gallery away (action)
-msgid "Collapse media"
-msgstr "收起媒体"
 
 #. Settings > Colours, the line under the colour setting “Sunken surface” saying what it colours
 msgid "Colour behind code blocks and fields"
@@ -1271,9 +1071,6 @@ msgstr "置信度  {}"
 msgid ""
 "Configure managed mode, AI gateway endpoint, DLP fallback profile, and abstract profiles."
 msgstr "配置托管模式、AI 网关端点、DLP 回退配置及抽象配置文件。"
-
-msgid "Confirm"
-msgstr "确认"
 
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Ask for confirmation before stopping (Ctrl+.) or closing an agent
 msgid "Confirm before stopping or closing an agent"
@@ -1514,10 +1311,6 @@ msgstr "无法连接到 Host。请重试。"
 msgid "Couldn't read its output: {}"
 msgstr "无法读取输出：{}"
 
-#. agent profile, Backend picker error: the list of backends could not be read
-msgid "Couldn't read the backends"
-msgstr "无法读取后端"
-
 #. agent profile, error moving an agent, for any other reason
 msgid "Couldn't start the move"
 msgstr "无法开始迁移"
@@ -1540,10 +1333,6 @@ msgstr "倒计时不可用"
 
 msgid "Create"
 msgstr "创建"
-
-#. Organization Skills tab form title when editing an existing skill vs creating a new skill
-msgid "Create Skill"
-msgstr "创建技能"
 
 #. New Session dialog, confirm button: start a new agent session (imperative)
 msgid "Create session"
@@ -1578,10 +1367,6 @@ msgstr "凭据存储"
 msgid "Credential store command"
 msgstr "凭据保存命令"
 
-#. Select text page, key help under the title; Ctrl+A, Ctrl+C and Esc are key names left as is; "all" = select all, copy and close are verbs
-msgid "Ctrl+A all · Ctrl+C copy · Esc close"
-msgstr "Ctrl+A 全选 · Ctrl+C 复制 · Esc 关闭"
-
 #. command palette (Ctrl+K), note under the results pointing to message search; "Ctrl+Shift+F" is a key name
 msgid "Ctrl+Shift+F searches the messages of every chat."
 msgstr "按 Ctrl+Shift+F 可搜索所有聊天中的消息。"
@@ -1608,34 +1393,9 @@ msgstr "自定义按键绑定"
 msgid "Customize theme colors…"
 msgstr "自定义主题颜色…"
 
-#. artifact card kind label, small capitals: a table or chart (noun)
-msgid "DATA"
-msgstr "数据"
-
-#. artifact card kind label, small capitals: a decision to make (noun)
-msgid "DECISION"
-msgstr "决策"
-
-#. Settings page, section heading in capitals: diagnostic recorders for reporting bugs (noun)
-msgid "DIAGNOSTICS"
-msgstr "诊断"
-
-#. New Session dialog, section caption above the folder the agent starts in (noun), written in capitals where the script has them
-#. artifact card kind label, small capitals: a folder
-msgid "DIRECTORY"
-msgstr "目录"
-
 #. Organization Model Routing tab placeholder for DLP fallback routing profile ID
 msgid "DLP fallback profile (pod-private)"
 msgstr "DLP 回退配置文件（pod-private）"
-
-#. artifacts gallery, tiny badge on a document tile (abbreviation, max 4 letters)
-msgid "DOC"
-msgstr "文档"
-
-#. artifact card kind label, small capitals: a document
-msgid "DOCUMENT"
-msgstr "文档"
 
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of errors and failed messages
 msgid "Danger"
@@ -1828,21 +1588,9 @@ msgstr "截止：{0} {1}"
 msgid "Dusk"
 msgstr "黄昏"
 
-#. Settings page, section heading in capitals: features still being tried (noun)
-msgid "EXPERIMENTS"
-msgstr "实验功能"
-
 #. New Session dialog, button beside the model summary (verb: open the model and effort editor)
 msgid "Edit"
 msgstr "编辑"
-
-#. Organization MCP tab form title when editing vs adding an MCP server
-msgid "Edit MCP Server"
-msgstr "编辑 MCP 服务器"
-
-#. Organization Skills tab form title when editing an existing skill vs creating a new skill
-msgid "Edit Skill"
-msgstr "编辑技能"
 
 #. Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: Opens settings.json in your editor, with its schema and reference beside it; saved changes apply at once.
 msgid "Edit the settings file"
@@ -1892,10 +1640,6 @@ msgstr "开启推送通知"
 msgid "Enabled"
 msgstr "已启用"
 
-#. process output hint: End jumps to the newest lines
-msgid "End latest"
-msgstr "End 最新"
-
 #. Organization Model Routing tab card subtitle explaining abstract profiles
 msgid ""
 "End users on Managed Hosts choose these profiles instead of raw provider or CLI names."
@@ -1904,10 +1648,6 @@ msgstr "托管 Host 上的终端用户将选择这些配置文件，而非原始
 #. Ctrl+K command palette, the line under the command “Wake snoozed chat” saying what it does
 msgid "Ends the chat's snooze: it is back in Needs you if it waits for you."
 msgstr "结束聊天的免打扰：如果它在等你，会回到“待你处理”。"
-
-#. Ctrl+K command palette, the line under the command “Release agent” saying what it does
-msgid "Ends the open agent's session and frees its contact."
-msgstr "结束当前智能体的会话并释放其联系人。"
 
 #. chat, image in a message, keyboard hint beside the key O (verb): shows the image large; keep it short, the tile is narrow
 #. chat, key hint on a selected picture: show it large (imperative verb)
@@ -1935,14 +1675,6 @@ msgstr "错误背景"
 msgid "Error banner"
 msgstr "错误横幅"
 
-#. process output hint: Esc goes back to the list (imperative)
-msgid "Esc back"
-msgstr "Esc 返回"
-
-#. processes panel hint: Esc closes the panel (imperative)
-msgid "Esc close"
-msgstr "Esc 关闭"
-
 #. form card status: the form's recorded events reached the Host again
 msgid "Event log synced"
 msgstr "事件日志已同步"
@@ -1954,10 +1686,6 @@ msgstr "事件日志：{0} 条等待同步（{1}）"
 #. form card status: the form's event recording failed; {} is the error
 msgid "Event log: {}"
 msgstr "事件日志：{}"
-
-#. New Session dialog, contact list: every contact already has a chat; Show all is a toggle in the dialog
-msgid "Every contact is in a chat · Show all to open one"
-msgstr "所有联系人都已在聊天中 · 开启“显示全部”即可打开其中一个"
 
 #. Settings > Reset every setting, confirmation dialog message
 msgid ""
@@ -2074,14 +1802,6 @@ msgstr "已阻止外部连接"
 msgid "Extra high"
 msgstr "极高"
 
-#. artifact card kind label, small capitals: a file (noun)
-msgid "FILE"
-msgstr "文件"
-
-#. artifact card kind label, small capitals: a form to fill in (noun)
-msgid "FORM"
-msgstr "表单"
-
 #. release card in the chat, state after the revision: the release failed (past tense)
 msgid "Failed"
 msgstr "失败"
@@ -2112,10 +1832,6 @@ msgstr "正在获取 {}"
 msgid "File"
 msgstr "文件"
 
-#. file card, note: the file is not on this computer; {} is its kind and size ("PDF · 1.5 MB")
-msgid "File unavailable · {}"
-msgstr "文件不可用 · {}"
-
 #. Artifacts Library, filter chip for PDFs, downloadable files, and folders
 msgid "Files"
 msgstr "文件"
@@ -2123,14 +1839,6 @@ msgstr "文件"
 #. Ctrl+K command palette, the line under the command “Zoom pane” saying what it does
 msgid "Fills the window with the active pane, or restores the split."
 msgstr "让当前窗格占满窗口，或恢复拆分。"
-
-#. Organization MCP tab search field placeholder
-msgid "Filter MCP servers…"
-msgstr "筛选 MCP 服务器…"
-
-#. Organization Skills tab search input placeholder
-msgid "Filter skills…"
-msgstr "筛选技能…"
 
 #. Ctrl+K command palette, the line under the command “Search messages” saying what it does
 msgid ""
@@ -2181,10 +1889,6 @@ msgstr "文件夹不可用"
 msgid "Follow Settings"
 msgstr "跟随设置"
 
-#. chat menu, view row value: follows Settings, then what that is; {} is "Conversation" or "Session"
-msgid "Follow Settings · {}"
-msgstr "跟随设置 · {}"
-
 #. Settings > Kept processes > Limits, the line under the option "Auto"
 msgid "Follow free memory"
 msgstr "跟随可用内存"
@@ -2209,10 +1913,6 @@ msgstr "代码块、命令和工具输出所用的字体"
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Size of message text in the chat, for the current reading theme
 msgid "Font size"
 msgstr "字号"
-
-#. font picker title; {} is the reading theme's name
-msgid "Font · {} theme"
-msgstr "字体 · 主题：{}"
 
 #. chat menu, Snooze choice: quiet for one hour
 msgid "For an hour"
@@ -2282,10 +1982,6 @@ msgstr "群组"
 msgid "Group ({})"
 msgstr "群组（{}）"
 
-#. Organization Model Routing tab scope chip for group-level routing
-msgid "Group Routing"
-msgstr "群组路由"
-
 #. agent profile, "Tool activity" drop-down, option: older tool steps are folded into a group, recent ones stay shown
 #. Settings > Tool activity, option (imperative-like name): older tool calls are grouped, recent ones shown
 #. Settings > Tool activity, an option: how tool calls show in the chat
@@ -2296,12 +1992,6 @@ msgstr "折叠较早的"
 #. Organization Model Routing tab placeholder for target group slug
 msgid "Group slug (e.g. sales)"
 msgstr "群组标识（例如 sales）"
-
-#. Organization Managed Hosts form placeholder for optional Group slug assignment
-#. Organization MCP tab placeholder to filter by group slug
-#. Organization Skills tab input placeholder to narrow by a specific group slug
-msgid "Group slug (optional)"
-msgstr "群组标识（可选）"
 
 #. agent profile, "Tool activity" drop-down, option (adjective): the agent's tool steps are folded into groups
 #. Settings > Tool activity, option (adjective): every turn's tool calls folded into one row
@@ -2317,14 +2007,6 @@ msgstr "引导当前回复"
 #. description under the Guide current reply choice: the message guides the active reply
 msgid "Guides the active reply, or restarts if unsupported."
 msgstr "引导当前正在生成的回复；若不支持则中断并重新发送。"
-
-#. Settings page, section heading in capitals: the Clarp Host this window talks to; Host is the product noun
-msgid "HOST"
-msgstr "Host"
-
-#. Settings page, section heading in capitals: how the Host is doing (its diagnostics); Host is the product noun
-msgid "HOST STATUS"
-msgstr "Host 状态"
 
 #. Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
 msgid "Hacker"
@@ -2429,10 +2111,6 @@ msgstr "使用此窗口期间暂缓手机通知。"
 msgid "Host & About"
 msgstr "Host 与关于"
 
-#. Settings page, category tab under Connected Host for Host connection, auto-routing, and kept processes
-msgid "Host & Processes"
-msgstr "Host 与进程"
-
 #. Organization Managed Hosts form placeholder for HTTPS URL
 msgid "Host URL (https://pod-eu.company.com)"
 msgstr "Host URL（https://pod-eu.company.com）"
@@ -2458,10 +2136,6 @@ msgstr "Host 模式"
 #. Organization Managed Hosts form placeholder for display name
 msgid "Host name (e.g. EU Managed Host)"
 msgstr "Host 名称（例如 EU 托管 Host）"
-
-#. Organization Managed Hosts form placeholder for optional host token
-msgid "Host token / scoped secret (optional)"
-msgstr "Host 令牌 / 限定密钥（可选）"
 
 #. chat list and chat header, the Host is installing an update (Host is the product name)
 msgid "Host updating"
@@ -2539,18 +2213,6 @@ msgstr "工具记录的说明方式：原始命令，或不同深度的白话说
 msgid "Hyperlegible"
 msgstr "Hyperlegible"
 
-#. Artifacts Library, card kind pill for an image file (small capitals)
-msgid "IMAGE"
-msgstr "图片"
-
-#. artifacts gallery, tiny badge on a picture tile (abbreviation of image, max 4 letters)
-msgid "IMG"
-msgstr "图片"
-
-#. artifact card kind label, small capitals: anything else (noun)
-msgid "ITEM"
-msgstr "条目"
-
 #. Settings > Kept processes, a setting's name, the row label (a number). What it does: How long unused processes stay warm.
 msgid "Idle timeout"
 msgstr "空闲超时"
@@ -2564,10 +2226,6 @@ msgstr "图片"
 #. chat, in place of an image that could not be loaded (no description)
 msgid "Image unavailable"
 msgstr "图片不可用"
-
-#. chat, in place of an image that could not be loaded; {} is the image's description from the message
-msgid "Image unavailable · {}"
-msgstr "图片不可用 · {}"
 
 #. agent profile, Artifacts section, button that opens only the images this agent has published (noun)
 #. artifacts gallery, filter chip: pictures (plural noun)
@@ -2675,10 +2333,6 @@ msgstr "Host 返回的说明响应无效。"
 msgid "Invalid Host explanation text."
 msgstr "Host 返回的说明文本无效。"
 
-#. agent profile, error moving an agent: nothing would change
-msgid "It already runs on that backend and model"
-msgstr "它已在使用该后端和模型"
-
 #. confirmation message before stopping an agent's turn
 msgid "It stops what it is doing now; the chat stays."
 msgstr "将停止当前正在进行的工作；聊天会保留。"
@@ -2741,14 +2395,6 @@ msgstr "跳到最新，下方有新消息"
 #. relative time for something under a minute ago, shown alone as a timestamp
 msgid "Just now"
 msgstr "刚刚"
-
-#. Settings page, section heading in capitals: the Host's tool processes kept running between messages
-msgid "KEPT PROCESSES"
-msgstr "常驻进程"
-
-#. Settings page, section heading in capitals: keyboard settings and key bindings (noun)
-msgid "KEYBOARD"
-msgstr "键盘"
 
 #. decision card, key hint label: Esc leaves the typed answer kept as a draft (imperative)
 msgid "Keep draft"
@@ -2844,17 +2490,9 @@ msgstr "卡片上的按键"
 msgid "Kind"
 msgstr "类型"
 
-#. Settings page, section heading in capitals: spacing and placement of the window's parts (noun)
-msgid "LAYOUT"
-msgstr "布局"
-
 #. Settings > Appearance, row label (noun): the setting that picks the app's language
 msgid "Language"
 msgstr "语言"
-
-#. Settings > Agent picture size, an option: the size's name and its size in pixels
-msgid "Large · 60 px"
-msgstr "大 · 60 px"
 
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It draws the whole window one step larger, the chats included.
 msgid "Larger"
@@ -2873,10 +2511,6 @@ msgstr "上次决策：{}"
 msgid "Latest"
 msgstr "最新"
 
-#. preview versions window, button: switch to the newest version and turn automatic updates back on
-msgid "Latest · resume updates"
-msgstr "最新版 · 恢复更新"
-
 #. chat, tooltip of the round button that scrolls to the newest message; {} is its key binding, e.g. Ctrl+End
 msgid "Latest · {}"
 msgstr "最新 · {}"
@@ -2888,11 +2522,6 @@ msgstr "启动目录"
 #. Settings > Appearance, collapsible disclosure row for optional window bars and avatar sizes
 msgid "Layout bars & sidebar options…"
 msgstr "布局栏与侧边栏选项…"
-
-#. Organization Managed Hosts tab form subtitle explaining assignment precedence
-msgid ""
-"Leave User ID and Group slug blank to set the organization default managed host."
-msgstr "将用户 ID 和群组标识留空以设置为组织默认托管 Host。"
 
 #. media player, tooltip of the fullscreen button while in fullscreen (verb phrase); F and Esc are its keys, key names left as is
 msgid "Leave fullscreen (F or Esc)"
@@ -2992,14 +2621,6 @@ msgstr "实时流式转写"
 msgid "Live transcription"
 msgstr "实时转写"
 
-#. Organization Model Routing tab button to load routing policy from server (verb)
-msgid "Load"
-msgstr "加载"
-
-#. Organization Model Routing tab button to populate the 4 standard default profiles
-msgid "Load Standard Profiles"
-msgstr "加载标准配置文件"
-
 #. agent profile, Prompt history section, button under the list that loads earlier prompts (verb)
 #. publications panel, key hint beside End at the end of the list (verb phrase): load older publications
 #. agent profile, shortcut bar label: loads older prompts (imperative)
@@ -3073,38 +2694,9 @@ msgstr "低"
 msgid "Lower pane"
 msgstr "下方窗格"
 
-#. Settings page, section heading in capitals: organization-managed Host status and routing profiles
-msgid "MANAGED ORGANIZATION"
-msgstr "托管组织"
-
-#. agent profile, section title in capitals: the agent's MCP tool servers, each with a switch; "MCP" stays as is
-msgid "MCP SERVERS"
-msgstr "MCP 服务器"
-
-#. Organization MCP tab card title for managed MCP servers
-#. Organization navigation tab for Org & Group MCP Servers governance (noun phrase)
-msgid "MCP Servers"
-msgstr "MCP 服务器"
-
-#. Loaded Skills & Tools inspector filter chip for active MCP tool servers; {} is the count
-msgid "MCP Tools ({})"
-msgstr "MCP 工具（{}）"
-
 #. Start agent dialog, label above the checkboxes of MCP servers the agent gets (noun); MCP stays untranslated
 msgid "MCP servers"
 msgstr "MCP 服务器"
-
-#. chat side panel, header of the media gallery (noun, written in capitals where the script has them); {} is how many images the chat holds
-msgid "MEDIA  {}"
-msgstr "媒体  {}"
-
-#. New Session dialog, section caption above the AI model summary (noun), written in capitals where the script has them
-msgid "MODEL"
-msgstr "模型"
-
-#. agent profile, section title in capitals: the AI model the agent uses and how much reasoning effort it spends
-msgid "MODEL & EFFORT"
-msgstr "模型与推理强度"
 
 #. Ctrl+K command palette, the line under the command “Balance panes” saying what it does
 msgid "Makes every pane the same size."
@@ -3114,16 +2706,6 @@ msgstr "让所有窗格大小相同。"
 #. agent profile, Queued messages section, tooltip of the icon button that opens the queue to edit, send or remove messages (verb)
 msgid "Manage"
 msgstr "管理"
-
-#. Organization MCP tab card subtitle for org and group MCP servers
-msgid ""
-"Manage org-wide and group-scoped MCP servers, authentication modes, and allowed tools."
-msgstr "管理组织级和群组级 MCP 服务器、认证模式及允许的工具。"
-
-#. Organization Skills governance tab card subtitle
-msgid ""
-"Manage org-wide and group-scoped skills with required, approved, or denied policies."
-msgstr "通过强制、批准或拒绝策略管理组织级和群组级技能。"
 
 #. agent profile, shortcut bar label: opens the waiting messages (imperative)
 msgid "Manage queue"
@@ -3138,18 +2720,6 @@ msgstr "管理等待中的消息"
 #. Settings > Connected Host, information row label for the Host's operating mode (noun phrase)
 msgid "Managed"
 msgstr "托管"
-
-#. Organization navigation tab for Managed Hosts registry (noun phrase)
-msgid "Managed Hosts"
-msgstr "托管 Host"
-
-#. Organization Model Routing tab toggle for managed mode
-msgid "Managed Mode: Off"
-msgstr "托管模式：关"
-
-#. Organization Model Routing tab toggle for managed mode
-msgid "Managed Mode: On"
-msgstr "托管模式：开"
 
 #. Settings > Kept processes, the line under the setting “Most kept processes” saying what it does
 msgid "Maximum kept processes across all tools."
@@ -3172,10 +2742,6 @@ msgstr "媒体"
 #. Settings > Text weight, an option (adjective): a font weight
 msgid "Medium"
 msgstr "中"
-
-#. Settings > Agent picture size, an option: the size's name and its size in pixels
-msgid "Medium · 52 px"
-msgstr "中 · 52 px"
 
 #. Settings > Kept processes, a setting's name, the row label (a number). What it does: Minimum free memory kept in auto mode.
 msgid "Memory kept free"
@@ -3255,14 +2821,6 @@ msgstr "按减号或加号调整"
 msgid "Model"
 msgstr "模型"
 
-#. Organization navigation tab for Org & Group Model Routing governance (noun phrase)
-msgid "Model Routing"
-msgstr "模型路由"
-
-#. Organization Model Routing tab card title (noun phrase)
-msgid "Model Routing Policy"
-msgstr "模型路由策略"
-
 #. Orchestrator dialog, label over the field that names a model to use instead of the provider's default (noun)
 #. Orchestrator dialog, accessibility label of the model override field (noun)
 msgid "Model override"
@@ -3322,14 +2880,6 @@ msgstr "静音推送通知"
 msgid "Mute voice replies"
 msgstr "静音语音回复"
 
-#. Updates page, section heading over the items waiting for the user (written in capitals where the script has them)
-msgid "NEEDS ATTENTION"
-msgstr "需要处理"
-
-#. Settings page, section heading in capitals: notification settings (noun)
-msgid "NOTIFICATIONS"
-msgstr "通知"
-
 #. Rename contact dialog, placeholder of the text field where the contact's new name is typed (noun)
 #. Rename contact dialog, accessibility label of the field for the contact's new name (noun)
 #. Assign contact dialog, placeholder of the text field for the new contact's name (noun)
@@ -3337,10 +2887,6 @@ msgstr "通知"
 #. Start agent dialog, accessibility label of the field for the agent's name (noun)
 msgid "Name"
 msgstr "名称"
-
-#. New Session dialog, error: a field is empty
-msgid "Name, workspace, and backend are required"
-msgstr "名称、工作区和后端为必填项"
 
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It leaves where the keyboard is, back to the place this label names
 msgid "Navigate"
@@ -3423,14 +2969,6 @@ msgstr "换行"
 #. chat, accessibility label of the dot on the jump-to-latest button: new messages arrived below the view
 msgid "New messages below"
 msgstr "下方有新消息"
-
-#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens the hub to start a new agent.
-msgid "New session"
-msgstr "新会话"
-
-#. command palette, detail under a contact row: a new session on a backend in the home folder (~ stays); {} is the backend
-msgid "New session · {} · ~"
-msgstr "新会话 · {} · ~"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens a new workspace tab with its own pane layout.
 #. Keys help (?), in the chat: what a key does, beside the keys of `new-workspace`
@@ -3599,10 +3137,6 @@ msgstr "屏幕上没有链接"
 msgid "No log available ({})."
 msgstr "没有可用的日志（{}）。"
 
-#. Organization Managed Hosts tab empty state
-msgid "No managed hosts registered yet."
-msgstr "尚未注册托管 Host。"
-
 #. quick switcher, empty state when nothing matches the typed text
 #. Ctrl+K command palette, shown when nothing matches the search
 msgid "No matching command, setting or Host"
@@ -3624,10 +3158,6 @@ msgstr "没有匹配的技能或 MCP 工具。"
 msgid "No microphone is available"
 msgstr "没有可用的麦克风"
 
-#. Organization Skills tab empty state when no skills match
-msgid "No organization or group skills found."
-msgstr "未找到组织或群组技能。"
-
 #. Ctrl+R recent agents list, shown when there is no other agent to go back to
 msgid "No other recent agents"
 msgstr "没有其他最近的智能体"
@@ -3635,10 +3165,6 @@ msgstr "没有其他最近的智能体"
 #. artifacts gallery, empty state under the Other filter
 msgid "No other from this agent"
 msgstr "此智能体没有其他内容"
-
-#. Organization MCP tab empty state when no approvals are pending
-msgid "No pending approvals."
-msgstr "没有待审批项。"
 
 #. agent profile, Prompt history section, empty state when the user has sent this agent nothing yet
 msgid "No prompts yet"
@@ -3779,10 +3305,6 @@ msgstr "暂无待处理的聊天"
 #. artifacts gallery, empty state: the agent has published nothing
 msgid "Nothing published by this agent yet"
 msgstr "此智能体尚未发布任何内容"
-
-#. background-work indicator, accessibility label when nothing runs in the background
-msgid "Nothing running"
-msgstr "后台无任务运行"
 
 #. processes panel, empty state of an agent with no jobs or helpers
 msgid "Nothing running."
@@ -4077,11 +3599,6 @@ msgstr "打开列表中的下一个智能体。"
 msgid "Opens the next agent that is waiting for you."
 msgstr "打开下一个在等你的智能体。"
 
-#. Ctrl+K command palette, the line under the command “Agent profile” saying what it does
-msgid ""
-"Opens the open agent's profile: its artifacts and images, files, terminal, voice, plan, prompt history, model and backend."
-msgstr "打开当前智能体的资料：产物和图片、文件、终端、声音、计划、提示词历史、模型和后端。"
-
 #. Ctrl+K command palette, the line under the command “Settings” saying what it does
 msgid "Opens the settings page."
 msgstr "打开设置页面。"
@@ -4093,10 +3610,6 @@ msgstr "移除已配对 Host 的设备令牌时可选运行的命令"
 #. Settings page and Ctrl+K, the line under the preference “Credential store command” saying what it does.
 msgid "Optional command run when pairing to save a device token from standard input"
 msgstr "配对时可选运行的命令，从标准输入读取并保存设备令牌"
-
-#. Organization MCP tab placeholder for optional approval note
-msgid "Optional note"
-msgstr "可选备注"
 
 #. Settings page and Ctrl+K, the line under the preference “Credential file path” saying what it does.
 msgid ""
@@ -4140,21 +3653,9 @@ msgstr "编排器设置"
 msgid "Org"
 msgstr "组织"
 
-#. Organization Model Routing tab scope chip for organization-level routing
-msgid "Org Routing"
-msgstr "组织路由"
-
-#. Organization Skills tab form subtitle explaining scope and policy enforcement
-msgid "Org-wide required or denied policies take precedence over group overrides."
-msgstr "组织级强制或拒绝策略优先于群组覆盖。"
-
 #. Workspace menu / NavRail / command palette label for Organization
 msgid "Organization"
 msgstr "组织"
-
-#. Organization Skills governance tab card title (noun phrase)
-msgid "Organization & Group Skills"
-msgstr "组织与群组技能"
 
 #. Loaded Skills & Tools inspector filter chip for Organization-wide skills; {} is the count
 msgid "Organization ({})"
@@ -4185,14 +3686,6 @@ msgstr "覆盖当前主题的各项文字、界面背景、边框和强调色。
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows every agent and what it is doing.
 msgid "Overview"
 msgstr "概览"
-
-#. artifact card kind label, small capitals: a plan
-msgid "PLAN"
-msgstr "计划"
-
-#. agent profile, section title in capitals (noun phrase): the messages the user sent this agent earlier
-msgid "PROMPT HISTORY"
-msgstr "提示词历史"
 
 #. Connection page, button (verb): pair with the Host using the one-time code
 msgid "Pair"
@@ -4246,10 +3739,6 @@ msgstr "在桌面端使用时暂停手机通知"
 msgid "Paused"
 msgstr "已暂停"
 
-#. Organization MCP tab card title for pending tool approval cards
-msgid "Pending Approvals"
-msgstr "待审批"
-
 #. Loaded Skills & Tools inspector filter chip for Personal, Workspace, and Managed skills; {} is the count
 msgid "Personal ({})"
 msgstr "个人（{}）"
@@ -4268,11 +3757,6 @@ msgstr "为此阅读主题选择聊天的字体和字号，并在聊天中预览
 msgid "Pie chart"
 msgstr "饼图"
 
-#. preview versions window, status line: the app is held at one version, so automatic updates are paused
-#. banner over the main window: the app is held at one preview version, so automatic updates are paused
-msgid "Pinned · updates paused"
-msgstr "已固定 · 更新已暂停"
-
 #. Settings > Tool detail, level 4 of 5: everyday language, no code or paths
 #. Settings > Tool detail, an option: how much detail tool explanations have
 msgid "Plain English"
@@ -4290,14 +3774,6 @@ msgstr "白话工具说明"
 #. plan card, note: the plan's steps could not be read
 msgid "Plan details unavailable"
 msgstr "计划详情不可用"
-
-#. chat, plan row title: progress of the agent's to-do plan; {0} steps finished, {1} steps in all
-msgid "Plan · {0} of {1} done"
-msgstr "计划 · 已完成 {0} / {1}"
-
-#. Artifacts Library, filter chip for plans and interactive forms
-msgid "Plans & Forms"
-msgstr "计划与表单"
 
 #. media player, tooltip of the play/pause button while paused (verb); Space is its key, a key name left as is
 msgid "Play (Space)"
@@ -4340,11 +3816,6 @@ msgstr "Pod 预览版本"
 msgid "Pod voice reply"
 msgstr "Pod 语音回复"
 
-#. Organization MCP form label for policy chips (noun)
-#. Organization Skills form label for policy chips (noun)
-msgid "Policy:"
-msgstr "策略："
-
 #. media player, accessibility label of the seek bar (noun: where in the clip playback is)
 msgid "Position"
 msgstr "播放位置"
@@ -4385,10 +3856,6 @@ msgstr "移动时预览"
 #. preview versions window (pick which preview build of the app to run), title
 msgid "Preview versions"
 msgstr "预览版本"
-
-#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Installs another build of this app, newer or older.
-msgid "Preview versions · update or roll back"
-msgstr "预览版本 · 更新或回退"
 
 #. shortcut bar, the explorer's live preview key while the preview is off
 msgid "Preview: off"
@@ -4451,10 +3918,6 @@ msgstr "进程"
 msgid "Profile JSON"
 msgstr "按键方案 JSON"
 
-#. Organization Model Routing profile editor placeholder for profile description
-msgid "Profile description"
-msgstr "配置文件描述"
-
 #. Orchestrator dialog, label over the list of AI providers (noun)
 #. Orchestrator dialog, accessibility label of the AI provider list (noun)
 msgid "Provider"
@@ -4471,15 +3934,6 @@ msgstr "推送通知"
 #. Settings page and Ctrl+K, the line under the setting “Reset every setting” saying what it does
 msgid "Puts every preference back to its default; key bindings and chats stay."
 msgstr "将所有偏好设置恢复为默认值；按键绑定和聊天保持不变。"
-
-#. artifact card kind label, small capitals: a question to answer (noun)
-msgid "QUESTION"
-msgstr "问题"
-
-#. Queued messages dialog, title at the top, written in capitals (noun: the messages waiting to be sent to the agent)
-#. agent profile, section title in capitals (noun: the messages waiting to be sent to the agent)
-msgid "QUEUED MESSAGES"
-msgstr "排队中的消息"
 
 #. artifacts gallery, a tile's kind: a question to the user (noun)
 msgid "Question"
@@ -4502,22 +3956,6 @@ msgstr "简洁侧边栏"
 msgid "READY CONTACTS"
 msgstr "可启动的联系人"
 
-#. Updates page, section heading over things agents published lately (reports, files, media; noun, written in capitals where the script has them)
-msgid "RECENT ARTIFACTS"
-msgstr "最近的产物"
-
-#. artifact card kind label, small capitals: a software release (noun)
-msgid "RELEASE"
-msgstr "版本发布"
-
-#. artifact card kind label, small capitals: a report (noun)
-msgid "REPORT"
-msgstr "报告"
-
-#. artifact card kind label, small capitals: a research brief (noun)
-msgid "RESEARCH"
-msgstr "研究"
-
 #. composer model popover caption: abstract routing profile list on a Managed Host, else AI model list
 msgid "ROUTING PROFILE"
 msgstr "路由配置"
@@ -4537,14 +3975,6 @@ msgstr "已运行 {}"
 #. Settings > Tool detail, an option: how much detail tool explanations have
 msgid "Raw (no AI)"
 msgstr "原始（不用 AI）"
-
-#. Organization Model Routing tab toggle for allowing raw provider models
-msgid "Raw Models: Allowed"
-msgstr "原始模型：允许"
-
-#. Organization Model Routing tab toggle for allowing raw provider models
-msgid "Raw Models: Hidden"
-msgstr "原始模型：隐藏"
 
 #. Updates page, artifact card, button (verb, imperative): open the artifact to read it
 msgid "Read"
@@ -4655,10 +4085,6 @@ msgstr "刷新"
 msgid "Refresh agents"
 msgstr "刷新智能体"
 
-#. Artifacts Library page, refresh button (verb phrase)
-msgid "Refresh artifacts"
-msgstr "刷新产物"
-
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Loads the open chat again from the Host.
 msgid "Refresh conversation"
 msgstr "刷新对话"
@@ -4674,23 +4100,6 @@ msgstr "刷新智能体列表失败 1 次：{}"
 #. chat list, tooltip of the stale-list note: how many refreshes failed; {0} is the count (2 or more), {1} the reason
 msgid "Refreshing the agent list failed {0} times: {1}"
 msgstr "刷新智能体列表失败 {0} 次：{1}"
-
-#. Organization MCP tab form title when editing vs adding an MCP server
-msgid "Register MCP Server"
-msgstr "注册 MCP 服务器"
-
-#. Organization Managed Hosts tab form card title (verb phrase)
-#. Organization Managed Hosts form submit button (verb phrase)
-msgid "Register Managed Host"
-msgstr "注册托管 Host"
-
-#. Organization MCP form primary save button (verb phrase)
-msgid "Register Server"
-msgstr "注册服务器"
-
-#. Organization Managed Hosts tab card title (noun phrase)
-msgid "Registered Managed Hosts"
-msgstr "已注册的托管 Host"
 
 #. Settings > Text weight, an option (adjective): a font weight
 msgid "Regular"
@@ -4914,40 +4323,15 @@ msgstr "正在运行命令"
 msgid "Running {}"
 msgstr "正在运行 {}"
 
-#. All agents overview, agent card, heading over the agent's scheduled tasks (noun, written in capitals where the script has them)
-#. agent profile, section title in capitals (noun phrase): tasks set to run for this agent at set times, each with a switch
-msgid "SCHEDULED TASKS"
-msgstr "定时任务"
-
 #. Settings page, title at the top (noun), written in capitals where the script has them
 msgid "SETTINGS"
 msgstr "设置"
-
-#. Settings page, section heading in capitals: problems found in the settings file and the result of an export or import
-msgid "SETTINGS FILE"
-msgstr "设置文件"
-
-#. Settings page, section heading in capitals: active skills and MCP tools loaded on the connected Host
-msgid "SKILLS & TOOLS"
-msgstr "技能与工具"
-
-#. Settings page, section heading in capitals: what happens when the app opens (noun)
-msgid "STARTUP"
-msgstr "启动"
 
 #. Queued messages dialog, one message's icon button: saves the edited text of the queued message (verb)
 #. Orchestrator dialog, tooltip of the save button (verb)
 #. Edit team dialog, check icon button tooltip (verb): saves the changes
 msgid "Save"
 msgstr "保存"
-
-#. Organization Model Routing tab button to save routing policy (verb phrase)
-msgid "Save Routing Policy"
-msgstr "保存路由策略"
-
-#. Organization Skills form primary save button (verb phrase)
-msgid "Save Skill"
-msgstr "保存技能"
 
 #. Connection page, accessibility label of a saved Host this app is not connected to now; {} is its name
 msgid "Saved Host {}"
@@ -4956,10 +4340,6 @@ msgstr "已保存的 Host {}"
 #. Connection page, heading over the Hosts this app has connected to before (Host is the product noun, keep capitalised)
 msgid "Saved Hosts"
 msgstr "已保存的 Host"
-
-#. Settings page, subtitle beside the scope tabs when viewing This Computer settings
-msgid "Saved locally on this computer"
-msgstr "仅保存在此电脑本地"
 
 #. chat, quiet note after the Host refused to save the chat's view choice
 msgid "Saved on this device only."
@@ -5030,14 +4410,6 @@ msgstr "搜索"
 msgid "Search agents · /"
 msgstr "搜索智能体 · /"
 
-#. Artifacts Library, search box accessibility label
-msgid "Search artifacts across all agents"
-msgstr "搜索所有智能体的产物"
-
-#. Artifacts Library, search box placeholder
-msgid "Search artifacts across all agents…"
-msgstr "搜索所有智能体的产物…"
-
 #. New Session dialog, placeholder of the field that filters the contact cards (an action: search the contacts)
 #. New Session dialog, accessibility label of the field that filters the contact cards (an action: search the contacts)
 msgid "Search contacts"
@@ -5080,10 +4452,6 @@ msgstr "已搜索 {}"
 msgid "Searching the web"
 msgstr "正在搜索网页"
 
-#. Settings page, subtitle beside the scope tabs while searching across both scopes
-msgid "Searching this computer & connected Host"
-msgstr "正在此电脑和已连接的 Host 中搜索"
-
 #. chat, tool row title: what the agent is searching for now
 msgid "Searching {}"
 msgstr "正在搜索 {}"
@@ -5105,10 +4473,6 @@ msgstr "快进/快退"
 msgid "Seems stuck"
 msgstr "似乎卡住了"
 
-#. chat, working indicator of a turn with no progress; {} is a number of minutes
-msgid "Seems stuck · no progress for {} min"
-msgstr "似乎卡住了 · 已 {} 分钟没有进展"
-
 #. composer, error banner: an image was pasted with no chat open
 msgid "Select a conversation before pasting an image"
 msgstr "请先选择对话，再粘贴图片"
@@ -5122,10 +4486,6 @@ msgstr "请选择一个智能体以生成说明。"
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows the open chat as plain text to select from with the mouse or Shift+arrows and copy with Ctrl+C; a message's own select icon shows just that message.
 msgid "Select text"
 msgstr "选择文本"
-
-#. select-text page title; {} is the chat's name
-msgid "Select text · {}"
-msgstr "选择文本 · {}"
 
 #. Select text page, accessibility label of the text box the user selects from
 msgid "Selectable text"
@@ -5214,10 +4574,6 @@ msgstr "设置仅保存在内存中（CLARP_SETTINGS=off）：没有可编辑的
 msgid "Settings search"
 msgstr "设置搜索"
 
-#. Settings > Experiments, tool explanations status: they come from the Host, shared by every client, written by the Codex Spark model at low effort (keep Codex Spark)
-msgid "Shared Host · Codex Spark · low"
-msgstr "共享 Host · Codex Spark · 低"
-
 #. voice replies error: playback cannot be shared between windows without the desktop's session bus (D-Bus)
 msgid "Shared audio requires a desktop session bus"
 msgstr "共享音频需要桌面会话总线"
@@ -5236,10 +4592,6 @@ msgid ""
 "Shell command that prints the device token when Credential store is Custom command (uses {url}, {host}, CLARP_SERVER_URL, CLARP_SERVER_HOST)"
 msgstr ""
 "当凭据存储为“自定义命令”时，用于输出设备令牌的 shell 命令（使用 {url}、{host}、CLARP_SERVER_URL、CLARP_SERVER_HOST）"
-
-#. Organization Skills form placeholder for 1-line skill description
-msgid "Short description of what this skill provides"
-msgstr "简要说明该技能提供的功能"
 
 msgid "Show keyboard hints"
 msgstr "显示快捷键提示"
@@ -5353,10 +4705,6 @@ msgstr "将其他智能体发来的提示词显示为一行，打开后再展开
 #. command palette: show the waiting messages (imperative)
 msgid "Show queue"
 msgstr "显示队列"
-
-#. chat side panel, accessibility label of the +/− button that unfolds the media gallery (action)
-msgid "Show recent media"
-msgstr "显示最近的媒体"
 
 #. Settings page and Ctrl+K, the line under the setting “Show when ready” saying what it does
 msgid "Show replies once complete."
@@ -5523,14 +4871,6 @@ msgstr "当前阅读主题下聊天中消息文字的大小"
 msgid "Size of the agents' portraits in the explorer, compact rows and cards"
 msgstr "智能体头像在聊天列表、紧凑行和卡片中的大小"
 
-#. Organization Skills form label above the markdown content editor
-msgid "Skill Markdown (SKILL.md)"
-msgstr "技能 Markdown（SKILL.md）"
-
-#. Organization Skills form placeholder for skill name
-msgid "Skill name (e.g. sales-rfp)"
-msgstr "技能名称（例如 sales-rfp）"
-
 #. composer, accessibility label of the autocomplete list while typing @ (agents) or / (skills)
 #. Organization navigation tab for Org & Group Skills governance (noun)
 #. chat header, compact label for the Loaded Skills & Tools button (noun)
@@ -5541,10 +4881,6 @@ msgstr "技能"
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Start new agents as plain unnamed assistants instead of picking a character
 msgid "Skip personas for new agents"
 msgstr "新建智能体时跳过角色设定"
-
-#. Settings > Agent picture size, an option: the size's name and its size in pixels
-msgid "Small · 36 px"
-msgstr "小 · 36 px"
 
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It draws the whole window one step smaller, the chats included.
 msgid "Smaller"
@@ -5621,10 +4957,6 @@ msgstr "拆分窗格之间的间距"
 msgid "Spacious"
 msgstr "宽松"
 
-#. Settings page, category tab under Connected Host for Host voice and transcription engines
-msgid "Speech & Voice"
-msgstr "语音与听写"
-
 #. Settings > Host status, information row label (noun): the Host's speech recognition
 msgid "Speech to text"
 msgstr "语音转文字"
@@ -5653,10 +4985,6 @@ msgstr "朗读回复"
 
 msgid "Standard"
 msgstr "标准"
-
-#. Settings > Workspace mode, an option: Chats, Updates and Notifications
-msgid "Standard (Chats & Updates)"
-msgstr "标准（聊天与动态）"
 
 #. Start agent dialog, main button (verb: start the agent)
 #. All agents overview, ready contact, button (verb): start this contact as an agent
@@ -5716,10 +5044,6 @@ msgstr "正在启动…"
 #. Ctrl+K command palette, the line under the command “Change directory” saying what it does
 msgid "Starts a new chat in another folder."
 msgstr "在另一个文件夹中开始新聊天。"
-
-#. Ctrl+K command palette, the line under the command “Start an idle contact” saying what it does
-msgid "Starts one of your idle contacts in a new session."
-msgstr "在新会话中启动一个空闲的联系人。"
 
 #. Settings page, category tab under Connected Host for live Host diagnostics and version
 msgid "Status"
@@ -5858,10 +5182,6 @@ msgstr "结构化数据不可用"
 msgid "Studio"
 msgstr "工作室"
 
-#. chat list and processes, title of a helper agent that has none of its own (noun)
-msgid "Sub-agent"
-msgstr "子智能体"
-
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of working agents and things that went well
 msgid "Success"
 msgstr "成功"
@@ -5910,10 +5230,6 @@ msgstr "正在切换账号（用量上限）"
 msgid "Switching to {}…"
 msgstr "正在切换到 {}…"
 
-#. Settings page, subtitle beside the scope tabs when viewing Connected Host settings
-msgid "Synced on the connected Host across all devices"
-msgstr "在已连接的 Host 上跨所有设备同步"
-
 #. Settings > Language picker, first option (noun): use the language the computer is set to
 msgid "System"
 msgstr "跟随系统"
@@ -5922,17 +5238,9 @@ msgstr "跟随系统"
 msgid "System ({})"
 msgstr "跟随系统（{}）"
 
-#. agent profile, section title in capitals (noun phrase): settings and facts about the chat the profile was opened from
-msgid "THIS CHAT"
-msgstr "此聊天"
-
 #. Settings > Host status, information row label (noun): the Host's queue of text-to-speech jobs; TTS is text to speech
 msgid "TTS queue"
 msgstr "TTS 队列"
-
-#. Settings page, section heading in capitals: fonts and text sizes (noun)
-msgid "TYPOGRAPHY"
-msgstr "文字排版"
 
 #. full-screen viewer, accessibility label of the whole view (nouns): "Code" for a code block, "Table" for a table
 msgid "Table"
@@ -6020,10 +5328,6 @@ msgstr "Host 已关闭终端（{}）。"
 msgid "The Host did not answer within {} s"
 msgstr "Host 未在 {} 秒内响应"
 
-#. error banner after starting an agent: the Host's answer lacked the new session
-msgid "The Host did not return the new agent's session."
-msgstr "Host 未返回新智能体的会话。"
-
 #. form card, note above Send: an answer is not valid
 msgid "The Host did not take these answers. Check them and send again."
 msgstr "Host 未接受这些回答。请检查后重新发送。"
@@ -6071,10 +5375,6 @@ msgstr "此窗口连接的 Pod Host，及其地址和状态。"
 #. agent profile, error banner: the agent's working folder is on another machine
 msgid "The agent directory is not available on this desktop"
 msgstr "此桌面端无法访问智能体目录"
-
-#. confirmation message before releasing an agent
-msgid "The agent's session ends and its contact is free again."
-msgstr "智能体的会话将结束，其联系人重新变为空闲。"
 
 #. agent terminal window, closing line when the terminal ended normally
 msgid "The agent's terminal closed."
@@ -6220,10 +5520,6 @@ msgstr "思考中"
 msgid "Thinking: {}"
 msgstr "思考中：{}"
 
-#. Settings page, scope tab label (noun phrase): settings saved locally on this desktop computer
-msgid "This Computer"
-msgstr "此电脑"
-
 #. agent profile, error moving an agent: the Host is too old to move agents
 msgid "This Host cannot move agents"
 msgstr "此 Host 无法迁移智能体"
@@ -6237,20 +5533,12 @@ msgid "This Host does not take form answers from the desktop yet."
 msgstr "此 Host 暂不接受来自桌面端的表单回答。"
 
 #. agent profile, error moving an agent
-msgid "This Host doesn't offer that backend"
-msgstr "此 Host 不提供该后端"
-
-#. agent profile, error moving an agent
 msgid "This Host doesn't offer that model"
 msgstr "此 Host 不提供该模型"
 
 #. error banner, the artifact meant when it has no title; or its title in quotation marks (use the language's own quotation marks)
 msgid "This artifact"
 msgstr "此产物"
-
-#. composer warning and meter, in place of a backend's name when the Host names none
-msgid "This backend"
-msgstr "此后端"
 
 #. error banner: the contact already has a running chat
 msgid "This contact is no longer idle; choose its existing chat"
@@ -6385,18 +5673,6 @@ msgid ""
 "Translate technical tool actions into simple English (shared across devices)."
 msgstr "将技术性工具操作转写为通俗语言（跨设备同步）。"
 
-#. Settings > Experiments, tool explanations status: explanations being written; {} is how many
-msgid "Translating · {}"
-msgstr "正在生成工具说明 · {} 项"
-
-#. Settings > Experiments, tool explanations status: explanations waiting their turn; {} is how many
-msgid "Translating · {} queued"
-msgstr "正在生成工具说明 · {} 项排队中"
-
-#. Organization MCP form label for transport chips (noun)
-msgid "Transport:"
-msgstr "传输方式："
-
 #. form card in the chat, button after "The form could not be loaded.": loads the form again (verb)
 msgid "Try again"
 msgstr "重试"
@@ -6416,10 +5692,6 @@ msgstr "开启"
 #. font picker, placeholder of the search field at the top
 msgid "Type to find a font"
 msgstr "输入以查找字体"
-
-#. Settings > Host & About, heading for the Slint Royalty-Free 2.0 attribution badge
-msgid "UI Toolkit Attribution"
-msgstr "UI 工具包致谢"
 
 #. Updates page, title at the top (noun, plural; written in capitals where the script has them)
 msgid "UPDATES"
@@ -6491,14 +5763,6 @@ msgstr "纵轴：{}"
 msgid "Update Pod to answer this kind of question"
 msgstr "更新 Pod 后才能回答此类问题"
 
-#. Organization MCP form primary save button (verb phrase)
-msgid "Update Server"
-msgstr "更新服务器"
-
-#. Organization Skills form primary save button (verb phrase)
-msgid "Update Skill"
-msgstr "更新技能"
-
 #. banner over the main window when a newer preview build is installed (noun phrase)
 msgid "Update available"
 msgstr "有可用更新"
@@ -6506,10 +5770,6 @@ msgstr "有可用更新"
 #. tool explanations, error: the Host is too old to explain tool calls
 msgid "Update this Host to enable shared explanations."
 msgstr "请更新此 Host 以启用共享说明。"
-
-#. banner over the main window, button (verb): update to the new preview version; {} is its version label; Ctrl+Alt+U is the shortcut, key names left as is
-msgid "Update {} · Ctrl+Alt+U"
-msgstr "更新到 {} · Ctrl+Alt+U"
 
 #. chat, tool row title: the agent updated its to-do plan (past tense)
 msgid "Updated the plan {}"
@@ -6539,37 +5799,17 @@ msgstr "上传已完成，但没有返回文件路径"
 msgid "Upper pane"
 msgstr "上方窗格"
 
-#. Organization MCP form placeholder for write-only Authorization header
-msgid "Upstream Authorization header (write-only)"
-msgstr "上游 Authorization 请求头（仅写入）"
-
-#. Organization Model Routing profile editor placeholder for optional upstream model name
-msgid "Upstream model (optional, hidden from users)"
-msgstr "上游模型（可选，对用户隐藏）"
-
 #. chat list and chat header, the agent's account hit its usage limit
 msgid "Usage limit reached"
 msgstr "已达到用量上限"
-
-#. voice picker dialog, tooltip of the check button on a voice row (verb): use this voice for the agent
-msgid "Use"
-msgstr "使用"
 
 msgid ""
 "Use the window without Ctrl: Esc for Normal mode, then j/k, gg, /, : and Space for every action"
 msgstr "无需 Ctrl 即可使用窗口：按 Esc 进入普通模式，再用 j/k、gg、/、: 和 Space 执行所有操作"
 
-#. agent profile, Context section, row label: how much of the context window is used; the amount follows (adjective/past participle)
-msgid "Used"
-msgstr "已用"
-
 #. voice picker, a voice another agent has; {} is that agent's name
 msgid "Used by {}"
 msgstr "{} 正在使用"
-
-#. Organization Managed Hosts form placeholder for optional User ID assignment
-msgid "User ID (optional)"
-msgstr "用户 ID（可选）"
 
 #. Settings > Tool detail, the line beside the other levels: an AI model writes the explanations
 msgid "Uses AI"
@@ -6578,18 +5818,6 @@ msgstr "使用 AI"
 #. chat list and Running box, the kind of step running now
 msgid "Using a tool"
 msgstr "正在使用工具"
-
-#. artifacts gallery, tiny badge on a video tile (abbreviation, max 4 letters)
-msgid "VID"
-msgstr "视频"
-
-#. artifact card kind label, small capitals: a video
-msgid "VIDEO"
-msgstr "视频"
-
-#. Settings page, section heading in capitals: spoken replies and voice settings
-msgid "VOICE & AUDIO"
-msgstr "语音与音频"
 
 #. release viewer, table row label (noun)
 msgid "Version"
@@ -6664,10 +5892,6 @@ msgstr "语音回复已开启（Ctrl+M）"
 #. media player, accessibility label of the volume slider (noun)
 msgid "Volume"
 msgstr "音量"
-
-#. artifact card kind label, small capitals: a CI workflow run
-msgid "WORKFLOW RUN"
-msgstr "工作流运行"
 
 #. composer, error banner on Send while attachments still upload
 msgid "Wait for attachments to finish uploading or remove them"
@@ -6797,10 +6021,6 @@ msgstr "工作过程"
 msgid "Work between agents"
 msgstr "智能体之间的工作"
 
-#. chat, work row title of a finished turn; {0} is how long it worked ("11s"), {1} the tool count ("3 tools")
-msgid "Worked for {0} · {1}"
-msgstr "工作了 {0} · {1}"
-
 #. chat, work row title of a finished turn; {} is how long it worked ("11s")
 msgid "Worked for {}"
 msgstr "工作了 {}"
@@ -6828,10 +6048,6 @@ msgstr "正在与另一个智能体协作"
 #. Running box, a turn another agent's message started; {} is that agent's name
 msgid "Working with {}"
 msgstr "正在与 {} 协作"
-
-#. chat, work row title while the turn runs; {} is the tool count ("3 tools")
-msgid "Working · {}"
-msgstr "工作中 · {}"
 
 #. chat, indicator under the last message while the agent works and its reply is not shown yet (a state)
 msgid "Working…"
@@ -6953,10 +6169,6 @@ msgstr "约 {} 分钟后恢复"
 #. chat list, when the agent is expected back; {} is a number of seconds (about)
 msgid "back in ~{} s"
 msgstr "约 {} 秒后恢复"
-
-#. process output hint: c opens the job's chat
-msgid "c chat"
-msgstr "c 聊天"
 
 #. settings import error: the file could not be read; {0} is its path, {1} the reason
 msgid "cannot read {0}: {1}"
@@ -7085,14 +6297,6 @@ msgstr "已中断"
 msgid "its content does not match the Host's hash"
 msgstr "其内容与 Host 的哈希值不符"
 
-#. processes panel hint line: j/k move, Enter opens the output, x stops, Esc closes
-msgid "j/k move · Enter open · x stop · Esc close"
-msgstr "j/k 移动 · Enter 打开 · x 停止 · Esc 关闭"
-
-#. process output hint: j/k scroll the log (imperative)
-msgid "j/k scroll"
-msgstr "j/k 滚动"
-
 #. Settings > Processes, memory line part: the kept-free amount could not be read
 msgid "kept free: not known"
 msgstr "保留可用：未知"
@@ -7135,14 +6339,6 @@ msgstr "无任务运行"
 #. Connection page, state pill: the Host cannot be reached (adjective)
 msgid "offline"
 msgstr "离线"
-
-#. settings value editor for a switch: it is on or off, and its default; {} is the default (on or off)
-msgid "on or off · default {}"
-msgstr "开或关 · 默认 {}"
-
-#. Organization Skills form placeholder for scope (org or group:<slug>)
-msgid "org or group:sales"
-msgstr "org 或 group:sales"
 
 #. status bar, connection state: a pairing code is being exchanged with the Host (a state)
 msgid "pairing"
@@ -7198,14 +6394,6 @@ msgstr "将使用 {} 运行"
 #. chat, activity cell of a helper agent, tag before its name: the helper has started (a state)
 msgid "started"
 msgstr "已启动"
-
-#. agent profile, phase of a move to another backend (lowercase)
-msgid "starting the new session"
-msgstr "正在启动新会话"
-
-#. chat, activity cell of a helper agent, tag before its name: the row is a sub-agent's activity (noun)
-msgid "sub-agent"
-msgstr "子智能体"
 
 #. agent profile, phase of a move to another backend (lowercase)
 msgid "switching"
@@ -7272,14 +6460,6 @@ msgstr "工作中"
 msgid "working {}"
 msgstr "工作中 {}"
 
-#. processes panel hint: x stops the job (imperative)
-msgid "x stop"
-msgstr "x 停止"
-
-#. processes panel hint line while a stop is asked: y or Enter stops, n or Esc keeps it running
-msgid "y/Enter stop · n/Esc keep running"
-msgstr "y/Enter 停止 · n/Esc 继续运行"
-
 #. Settings file problems and :set errors, shown on the settings page; {0} is the problem (one of the "must be" lines), {1} the reading theme's id; the theme's own value is used instead
 msgid "{0} (theme {1}); using the theme's"
 msgstr "{0}（主题 {1}）；改用主题自带的值"
@@ -7323,10 +6503,6 @@ msgstr "{0} 不是 Host 地址：{1}"
 #. agent terminal window, error: {0} is the machine name, {1} the technical reason
 msgid "{0} is not a Host name: {1}."
 msgstr "{0} 不是 Host 名称：{1}。"
-
-#. Settings > Font, the row's value when the chosen font is missing; {0} the missing font, {1} the font used instead, {2} the size in pixels
-msgid "{0} is not installed · using {1} · {2} px"
-msgstr "{0} 未安装 · 正在使用 {1} · {2} px"
 
 #. settings import error: the file is not JSON; {0} is its path, {1} the parser's reason
 msgid "{0} is not valid JSON: {1}"
@@ -7380,10 +6556,6 @@ msgstr "{0} 至少需要 {1} 个字符。"
 msgid "{0} not saved: {1}"
 msgstr "{0} 未保存：{1}"
 
-#. key-binding editor, the position of the current action in the list; {0} its number, {1} how many actions are listed
-msgid "{0} of {1}"
-msgstr "{0} / {1}"
-
 #. chat list, accessibility label of a chat row that shows which Host the agent runs on; {0} is the agent's name, {1} the Host machine's name (e.g. "Rachel on workstation")
 msgid "{0} on {1}"
 msgstr "{0}，位于 {1}"
@@ -7392,17 +6564,9 @@ msgstr "{0}，位于 {1}"
 msgid "{0} on {1} is Lc {2} / {3}:1; {4} text needs Lc {5} / {6}:1"
 msgstr "{0} 在 {1} 上为 Lc {2} / {3}:1；{4} 文字需要 Lc {5} / {6}:1"
 
-#. Settings > Host status, the TTS queue row's value; {0} jobs waiting, {1} jobs being spoken now
-msgid "{0} pending · {1} in flight"
-msgstr "{0} 个待处理 · {1} 个进行中"
-
 #. form card, chart's spoken summary (accessibility) of a long series: {0} how many points, {1} first x, {2} last x, {3} lowest value, {4} its x, {5} highest value, {6} its x
 msgid "{0} points from {1} to {2}, lowest {3} at {4}, highest {5} at {6}"
 msgstr "{0} 个数据点，从 {1} 到 {2}，最低 {3}（{4}），最高 {5}（{6}）"
-
-#. chat, folded row for a prompt another agent sent into this chat, accessibility label; {0} is the sending agent's name (stays as it is), {1} the prompt's first line
-msgid "{0} prompted · {1}"
-msgstr "{0} 发来提示词 · {1}"
 
 #. font picker, the chosen size and the theme's own; {0} the chosen size, {1} the theme's (pixels)
 msgid "{0} px (theme {1} px)"
@@ -7424,26 +6588,6 @@ msgstr "{0} {1}"
 #. composer meter: how much of the usage limit is used; {0} is the backend's name, {1} the percentage number (without %)
 msgid "{0} {1}% used"
 msgstr "{0} 已用 {1}%"
-
-#. release viewer summary: the revision, then its build; {0} the revision, {1} the build number
-msgid "{0} · build {1}"
-msgstr "{0} · 构建 {1}"
-
-#. Settings > Processes, live processes line: {0} processes in all, {1} working now, {2} waiting
-msgid "{0} · {1} busy · {2} idle"
-msgstr "{0} 个 · {1} 个忙碌 · {2} 个空闲"
-
-#. Settings > Agent picture size, an option; {0} is the size's name (Small, Medium, Large), {1} its size in pixels
-msgid "{0} · {1} px"
-msgstr "{0} · {1} px"
-
-#. Settings > Font, the row's value for the reading theme's own font; {0} the font, {1} its size in pixels
-msgid "{0} · {1} px · theme default"
-msgstr "{0} · {1} px · 主题默认"
-
-#. Settings > Font, the row's value for a font the user chose; {0} the font, {1} its size in pixels
-msgid "{0} · {1} px · your choice"
-msgstr "{0} · {1} px · 你的选择"
 
 #. chat, quiet line about messages between agents, then who they were with; {0} "3 messages between agents", {1} the names ("Arnold and Bella")
 msgid "{0}, with {1}"
@@ -7488,25 +6632,10 @@ msgstr "{0}；改用 {1}"
 msgid "{0}… press it again for {1}"
 msgstr "{0}… 再按一次即为 {1}"
 
-#. All agents overview, line beside the title; {n} is how many agents are running (adjective)
-msgid "{n} active"
-msgid_plural "{n} active"
-msgstr[0] "活跃智能体：{n}"
-
-#. agent row's background-work indicator, part of its accessibility label ("… running"); {n} is how many background jobs (shell commands, watchers) the agent runs
-msgid "{n} background job"
-msgid_plural "{n} background jobs"
-msgstr[0] "{n} 个后台任务"
-
 #. compact explorer, accessibility label of the background-process count mark (opens the list); {n} is how many background processes run
 msgid "{n} background process running"
 msgid_plural "{n} background processes running"
 msgstr[0] "{n} 个后台进程正在运行"
-
-#. Settings disclosure row, collapsed count badge for theme colour overrides; {n} is the count
-msgid "{n} color"
-msgid_plural "{n} colors"
-msgstr[0] "{n} 项颜色"
 
 #. chat, table in a message, accessibility label of the table; {n} is how many columns it has
 #. table viewer summary: rows, then how many columns; {n} is the column count
@@ -7582,11 +6711,6 @@ msgid "{n} more reported by the Host, details not loaded yet."
 msgid_plural "{n} more reported by the Host, details not loaded yet."
 msgstr[0] "Host 还报告了 {n} 个，详情尚未加载。"
 
-#. Updates page, line beside the title; {n} is how many items wait for the user to answer or act
-msgid "{n} needs attention"
-msgid_plural "{n} need attention"
-msgstr[0] "{n} 项需要处理"
-
 #. chat, quiet line about messages between agents: how many more agents beyond the named ones; {n} is the count
 msgid "{n} other"
 msgid_plural "{n} others"
@@ -7598,12 +6722,6 @@ msgstr[0] "另外 {n} 个"
 msgid "{n} queued"
 msgid_plural "{n} queued"
 msgstr[0] "{n} 条排队中"
-
-#. All agents overview, agent card, tag: {n} messages wait in the agent's queue, and the queue is paused
-#. chat list, small warning on a chat row: how many messages wait in its queue, and the queue is paused; {n} is the number of messages
-msgid "{n} queued · paused"
-msgid_plural "{n} queued · paused"
-msgstr[0] "{n} 条排队中 · 已暂停"
 
 #. form card footnote: why Send is held back; {n} is how many answers are missing (always 2 or more)
 msgid "{n} required answer is missing."
@@ -7625,25 +6743,10 @@ msgid "{n} search"
 msgid_plural "{n} searches"
 msgstr[0] "{n} 次搜索"
 
-#. Settings disclosure row, collapsed count badge for advanced settings; {n} is the count
-msgid "{n} setting"
-msgid_plural "{n} settings"
-msgstr[0] "{n} 项设置"
-
 #. settings notice after Reset all: how many settings went back to their defaults; {n} is the count
 msgid "{n} setting back to the default"
 msgid_plural "{n} settings back to the default"
 msgstr[0] "{n} 项设置已恢复默认"
-
-#. artifacts gallery footer: how many are shown while older ones load; {n} is the count
-msgid "{n} shown · loading older…"
-msgid_plural "{n} shown · loading older…"
-msgstr[0] "已显示 {n} 项 · 正在加载更早的…"
-
-#. artifacts gallery footer: how many are shown, more exist (End loads them); {n} is the count
-msgid "{n} shown · older ones not loaded yet"
-msgid_plural "{n} shown · older ones not loaded yet"
-msgstr[0] "已显示 {n} 项 · 更早的尚未加载"
 
 #. research card: how many sources it cites; {n} is the count
 msgid "{n} source"
@@ -7659,16 +6762,6 @@ msgstr[0] "{n} 个步骤"
 msgid "{n} step failed"
 msgid_plural "{n} steps failed"
 msgstr[0] "{n} 个步骤失败"
-
-#. agent row's background-work indicator, part of its accessibility label ("… running"); {n} is how many sub-agents (helper agents) the agent runs
-msgid "{n} sub-agent"
-msgid_plural "{n} sub-agents"
-msgstr[0] "{n} 个子智能体"
-
-#. compact explorer, accessibility label of the sub-agent count mark (opens the list); {n} is how many sub-agents (helper agents) run
-msgid "{n} sub-agent running"
-msgid_plural "{n} sub-agents running"
-msgstr[0] "{n} 个子智能体正在运行"
 
 #. chat, work row of a turn: how many tool calls it folds; {n} is the count
 msgid "{n} tool"
@@ -7847,22 +6940,10 @@ msgstr "{} 的进程"
 msgid "{} prompted"
 msgstr "{} 发来提示词"
 
-#. chat, folded row for a prompt another agent sent into this chat, before the prompt's first line; {} is the sending agent's name (verb, past: "Arnold prompted · …")
-msgid "{} prompted ·"
-msgstr "{} 发来提示词 ·"
-
 #. Settings, a size or distance value; {} is the number, "px" is pixels
 #. font picker, the size in pixels; {} is the number
 msgid "{} px"
 msgstr "{} px"
-
-#. Settings > Font size, the row's value when it is the reading theme's own size; {} is the size in pixels
-msgid "{} px · theme default"
-msgstr "{} px · 主题默认"
-
-#. background-work indicator, accessibility label of the button that opens the process list; {} is what runs, e.g. "2 background jobs, 1 sub-agent"
-msgid "{} running"
-msgstr "{} 正在运行"
 
 #. artifacts gallery video player, shortcut bar label: arrows jump 5 seconds
 #. artifacts gallery video player, shortcut bar label: J/L jump 10 seconds
@@ -7880,18 +6961,6 @@ msgstr "{} 已在 Host 上删除"
 #. warning above the composer: the backend's workspace has no credits left; {} is the backend's name (Codex, Claude)
 msgid "{} workspace is out of credits"
 msgstr "{} 工作区的额度已用完"
-
-#. agent profile, Backend picker title on the model step; {} is the backend's name ("Claude · Model")
-msgid "{} · Model"
-msgstr "{} · 模型"
-
-#. Settings > Kept processes, a fixed limit's value while limits are on Auto; {} is the value; changing it switches the limits to Fixed
-msgid "{} · fixed limit, setting it switches to fixed"
-msgstr "{} · 固定上限，修改后切换为固定"
-
-#. Queued messages dialog, subtitle under the title when the queue is paused; {} is the chat's name
-msgid "{} · paused"
-msgstr "{} · 已暂停"
 
 #. Settings, a percentage value; {} is the number
 msgid "{}%"
@@ -7937,37 +7006,10 @@ msgstr "“{}”"
 msgid "back to the start"
 msgstr "回到开头"
 
-#. process output view, line under the log while scrolled up; {n} is how many lines the view is above the newest; "End" is the keyboard key that jumps back to the newest line (keep the key name as the key is labelled)
-msgid "{n} line back · End for the latest"
-msgid_plural "{n} lines back · End for the latest"
-msgstr[0] "Up 已向上 {n} 行 · 按 End 回到最新"
-
-#. Settings > Keyboard, the keys that move around the settings page; key names stay as they are, "search" and "default" say what / and Delete do
-msgid "Up/Down / Tab · Home / End · / search · Delete default"
-msgstr "Up/Down / Tab · Home / End · / 搜索 · Delete 恢复默认"
-
 #. Settings page, key help beside the title; the arrows, Enter, −+, ⌫, ⇧⌫, / and Esc are keys left as is; each word says what its key does (move, change, adjust, reset, reset the section, search, go back: verbs, "section" short for reset the section)
 msgid ""
 "↑↓ move · Enter change · ←→ / −+ adjust · ⌫ reset · ⇧⌫ section · / search · Esc back"
 msgstr "↑↓ 移动 · Enter 更改 · ←→ / −+ 调整 · ⌫ 重置 · ⇧⌫ 重置本节 · / 搜索 · Esc 返回"
-
-#. Ctrl+K, the key hint line while a setting's options are listed; key names stay, the words say what each key does
-msgid "Up/Down move · Enter chooses · Esc back to everything"
-msgstr "Up/Down 移动 · Enter 选择 · Esc 返回全部"
-
-#. Ctrl+R recent agents list, the key hint line at the bottom; key names stay, the words say what each key does (verbs)
-#. contact picker, hint line: arrows move, Enter opens, Esc closes (keys stay as they are)
-msgid "Up/Down move · Enter open · Esc close"
-msgstr "Up/Down 移动 · Enter 打开 · Esc 关闭"
-
-#. quick switcher, key help under the list; ↑↓, Enter and Esc are key names left as is; move/run/switch/close are verbs
-msgid "Up/Down move · Enter run or switch · Esc close"
-msgstr "Up/Down 移动 · Enter 运行或切换 · Esc 关闭"
-
-#. Ctrl+K command palette, the key hint line at the bottom; key names stay, the words say what each key does
-msgid ""
-"Up/Down move · Enter runs a command, switches a setting or lists its choices · Esc close"
-msgstr "Up/Down 移动 · Enter 运行命令、切换设置或列出选项 · Esc 关闭"
 
 #. chat, wide table, clickable hint above it: scrolls the table sideways to its end; {n} is how many columns it has; the arrow points right
 msgid "→ {n} column"
@@ -8019,12 +7061,6 @@ msgstr "已打开"
 msgctxt "badge"
 msgid "Cancelled"
 msgstr "已取消"
-
-#. artifacts gallery, tiny badge on a table or chart tile (max 4 letters)
-#. context: badge
-msgctxt "badge"
-msgid "DATA"
-msgstr "数据"
 
 #. artifact card, status badge (adjective)
 #. context: badge
@@ -8181,12 +7217,6 @@ msgstr "{time} 重试"
 msgctxt "error.action.sign_in"
 msgid "Sign in again"
 msgstr "重新登录"
-
-#. chat, failed-turn card, button (an action, imperative)
-#. context: error.action.switch_model
-msgctxt "error.action.switch_model"
-msgid "Switch backend or model"
-msgstr "切换后端或模型"
 
 #. chat, failed-turn card, note under the buttons when a button's request was refused
 #. context: error.action_failed
@@ -8792,23 +7822,11 @@ msgctxt "notify.event.helper_report"
 msgid "Helper reports"
 msgstr "助手报告"
 
-#. Settings > Notifications and a contact's profile, label of a switch (noun): a sub-agent reported back to its parent
-#. context: notify.event.helper_report
-msgctxt "notify.event.helper_report"
-msgid "Sub-agent reports"
-msgstr "子智能体报告"
-
 #. Settings > Notifications, line under the Helper reports switch
 #. context: notify.event.helper_report.detail
 msgctxt "notify.event.helper_report.detail"
 msgid "A helper reported to the agent that started it"
 msgstr "助手已向启动它的智能体汇报"
-
-#. Settings > Notifications, line under the Sub-agent reports switch
-#. context: notify.event.helper_report.detail
-msgctxt "notify.event.helper_report.detail"
-msgid "A sub-agent reported back to its parent (synced across devices)"
-msgstr "子智能体已向父智能体汇报结果（跨设备同步）"
 
 #. Settings > Notifications and a contact's profile, label of a switch (noun): an agent's background job ended
 #. context: notify.event.job_done
@@ -9023,12 +8041,6 @@ msgstr[0] "{n} 个附件"
 msgctxt "preview.code"
 msgid "Code"
 msgstr "代码"
-
-#. chat list preview of a resolved decision; {0} is the decision's question, {1} its outcome ("Approved")
-#. context: preview.decision
-msgctxt "preview.decision"
-msgid "{0} · {1}"
-msgstr "{0} · {1}"
 
 #. chat, chip on a resolved decision card: the user approved it (past participle)
 #. context: preview.decision.approved
@@ -9754,10 +8766,6 @@ msgid "Type"
 msgstr "类型"
 
 #. Loaded Skills & Tools detail view item type value (MCP Server vs Skill)
-msgid "MCP Server"
-msgstr "MCP 服务器"
-
-#. Loaded Skills & Tools detail view item type value (MCP Server vs Skill)
 msgid "Skill"
 msgstr "技能"
 
@@ -9786,10 +8794,6 @@ msgstr "自动更新主机"
 msgid "Personal"
 msgstr "个人"
 
-#. Loaded skills and tools, source label, {} is the group name
-msgid "Group · {}"
-msgstr "群组 · {}"
-
 #. Loaded skills and tools, source label
 msgid "Managed by Pod"
 msgstr "由 Pod 托管"
@@ -9815,28 +8819,8 @@ msgid "Overview"
 msgstr "概览"
 
 #. Organization Skills editor
-msgid "Skill scope"
-msgstr "技能范围"
-
-#. Organization Skills editor
 msgid "Enter a skill name, version and Markdown content."
 msgstr "请输入技能名称、版本和 Markdown 内容。"
-
-#. Organization Skills editor, {0} is the title and {1} is the scope
-msgid "Saved skill {0} ({1})."
-msgstr "已保存技能 {0}（{1}）。"
-
-#. Organization Skills editor, {} is the skill identifier
-msgid "Deleted skill {}."
-msgstr "已删除技能 {}。"
-
-#. Organization MCP server inventory and editor
-msgid "Streamable HTTP"
-msgstr "流式 HTTP"
-
-#. Organization MCP server inventory and editor
-msgid "Standard I/O"
-msgstr "标准输入输出"
 
 #. Organization MCP server inventory and editor
 msgid "Bearer token"
@@ -9848,36 +8832,12 @@ msgid "None"
 msgstr "无"
 
 #. Organization MCP server inventory and editor
-msgid "Configured"
-msgstr "已配置"
-
-#. Organization MCP server inventory and editor
-msgid "Allowed tools: {}"
-msgstr "允许的工具：{}"
-
-#. Organization MCP server inventory and editor
 msgid "No MCP servers match these filters."
 msgstr "没有符合这些筛选条件的 MCP 服务器。"
 
 #. Organization MCP server inventory and editor
-msgid "Server name"
-msgstr "服务器名称"
-
-#. Organization MCP server inventory and editor
 msgid "Server ID"
 msgstr "服务器 ID"
-
-#. Organization MCP server inventory and editor
-msgid "Server scope"
-msgstr "服务器范围"
-
-#. Organization MCP server inventory and editor
-msgid "Upstream URL (HTTP)"
-msgstr "上游 URL (HTTP)"
-
-#. Organization MCP server inventory and editor
-msgid "Command (stdio)"
-msgstr "命令 (stdio)"
 
 #. Organization MCP server inventory and editor
 msgid "Enter MCP server ID and display name."
@@ -9887,16 +8847,6 @@ msgstr "请输入 MCP 服务器的 ID 和显示名称。"
 msgctxt "routing.profile"
 msgid "Fast"
 msgstr "快速"
-
-#. Organization model routing, draft profiles and policy editor
-msgctxt "routing.profile"
-msgid "Deep Analysis"
-msgstr "深度分析"
-
-#. Organization model routing, draft profiles and policy editor
-msgctxt "routing.profile"
-msgid "Private (Local)"
-msgstr "私密（本地）"
 
 #. Organization model routing, draft profiles and policy editor
 msgid "Low-latency replies for quick tasks"
@@ -9915,94 +8865,21 @@ msgid "On-premise model for confidential or DLP-rerouted prompts"
 msgstr "用于处理机密请求或由 DLP 重定向的请求的本地模型"
 
 #. Organization model routing, draft profiles and policy editor
-msgid "Group slug"
-msgstr "群组标识"
-
-#. Organization model routing, draft profiles and policy editor
 msgid "AI gateway URL"
 msgstr "AI 网关 URL"
-
-#. Organization model routing, draft profiles and policy editor
-msgid "DLP fallback profile"
-msgstr "DLP 备用配置文件"
 
 #. Organization model routing, draft profiles and policy editor
 msgid "Profile ID"
 msgstr "配置文件 ID"
 
 #. Organization model routing, draft profiles and policy editor
-msgid "Profile name"
-msgstr "配置文件名称"
-
-#. Organization model routing, draft profiles and policy editor
-msgid "No profiles in this draft."
-msgstr "此草稿中没有配置文件。"
-
-#. Organization model routing, draft profiles and policy editor
-msgid "Save the policy to publish changes to these profiles."
-msgstr "保存策略以发布对这些配置文件的更改。"
-
-#. Organization model routing, draft profiles and policy editor
-msgid "Upstream: {}"
-msgstr "上游模型：{}"
-
-#. Organization model routing, draft profiles and policy editor
-msgid "Enter a group slug to load its policy."
-msgstr "输入群组标识以加载其策略。"
-
-#. Organization model routing, draft profiles and policy editor
-msgid "Enter a group slug before saving its policy."
-msgstr "保存策略前请输入群组标识。"
-
-#. Organization model routing, draft profiles and policy editor
 msgid "Enter a profile ID."
 msgstr "请输入配置文件 ID。"
-
-#. Organization model routing, draft profiles and policy editor
-msgid "Model routing policy saved."
-msgstr "模型路由策略已保存。"
-
-#. Organization model routing, policy editor guidance
-msgid "Load the policy for the selected scope before editing."
-msgstr "编辑前请先加载所选范围的策略。"
-
-#. Organization, Managed Hosts registry and registration form
-msgid "User · {}"
-msgstr "用户 · {}"
 
 #. Organization, Managed Hosts registry and registration form
 msgid "Self-hosted"
 msgstr "自托管"
 
 #. Organization, Managed Hosts registry and registration form
-msgid "Registered · {}"
-msgstr "已注册 · {}"
-
-#. Organization, Managed Hosts registry and registration form
-msgid "Updated · {}"
-msgstr "已更新 · {}"
-
-#. Organization, Managed Hosts registry and registration form
-msgid "Host name"
-msgstr "Host 名称"
-
-#. Organization, Managed Hosts registry and registration form
-msgid "Host URL (HTTPS)"
-msgstr "Host URL (HTTPS)"
-
-#. Organization, Managed Hosts registry and registration form
 msgid "Enter a host name and HTTPS URL."
 msgstr "请输入 Host 名称和 HTTPS 地址。"
-
-#. Organization, Managed Hosts registry and registration form
-msgid "Registered managed host {}."
-msgstr "已注册托管 Host {}。"
-
-#. Organization, Managed Hosts registry and registration form
-msgid "Removed managed host {}."
-msgstr "已移除托管 Host {}。"
-
-#. Organization, assignment field on the Managed Hosts form
-msgctxt "managed.assignment"
-msgid "Group slug (optional)"
-msgstr "群组标识（可选）"

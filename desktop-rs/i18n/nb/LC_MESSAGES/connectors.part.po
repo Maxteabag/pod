@@ -1,9 +1,6 @@
 msgid "Connectors"
 msgstr "Koblinger"
 
-msgid "MCP Connectors"
-msgstr "MCP-koblinger"
-
 msgid "Finish signing in using your browser."
 msgstr "Fullfør innloggingen i nettleseren."
 
@@ -24,9 +21,6 @@ msgstr "Ingen koblinger er konfigurert."
 
 msgid "Disconnect"
 msgstr "Koble fra"
-
-msgid "Require approval for writes to {}"
-msgstr "Krev godkjenning for skriving til {}"
 
 msgid "Scopes: {}"
 msgstr "Tilgangsområder: {}"

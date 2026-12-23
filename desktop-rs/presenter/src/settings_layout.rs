@@ -363,6 +363,79 @@ pub fn is_credential_sub_visible(id: &str, backend: &str) -> bool {
     }
 }
 
+/// A scope's categories in the order the page lists them: `(id, label)`.
+/// Pulse Lab and the provider's page appear only while the Host offers them.
+pub fn categories(
+    scope: SettingScope,
+    pulse_lab: bool,
+    provider: bool,
+) -> Vec<(&'static str, String)> {
+    // i18n: Settings page, category listing every setting in the current scope (pronoun)
+    let mut out = vec![("all", tr!("All"))];
+    match scope {
+        SettingScope::Client => out.extend([
+            // i18n: Settings page, category under This computer for chat preferences (noun)
+            ("chats", tr!("Chats")),
+            // i18n: Settings page, category under This computer for theme and visual appearance (noun)
+            ("appearance", tr!("Appearance")),
+            // i18n: Settings page, category under This computer for the shortcuts pinned in the activity bar (noun)
+            ("activity", tr!("Activity bar")),
+            // i18n: Settings page, category under This computer for typography and reading layout (noun)
+            ("reading", tr!("Reading")),
+            // i18n: Settings page, category under This computer for local audio and desktop notifications (noun phrase)
+            ("audio", tr!("Audio and alerts")),
+            // i18n: Settings page, category under This computer for keyboard shortcuts (noun)
+            ("keyboard", tr!("Keyboard")),
+            // i18n: Settings page, category under This computer for app info, credentials, diagnostics and the settings file (noun phrase)
+            ("client", tr!("Client and file")),
+        ]),
+        SettingScope::Host => {
+            out.extend([
+                // i18n: Settings page, category under Connected Host for its connection, skills and kept processes (noun phrase)
+                ("processes", tr!("Host and processes")),
+                // i18n: Settings page, category under Connected Host for chats and notifications (noun phrase)
+                ("chats", tr!("Chats and alerts")),
+                // i18n: Settings page, category under Connected Host for speech recognition and voices (noun phrase)
+                ("speech", tr!("Speech and voice")),
+                // i18n: Settings page, category under Connected Host for its health and version (noun)
+                ("status", tr!("Status")),
+                // i18n: Settings page, category under Connected Host for its installed modules (noun)
+                ("modules", tr!("Modules")),
+            ]);
+            if pulse_lab {
+                // i18n: Settings page, category under Connected Host for the Pulse Lab experiments (product name)
+                out.push(("pulse_lab", tr!("Pulse Lab")));
+            }
+            if provider {
+                // i18n: Settings page, category under Connected Host for privacy checks and connected services (noun phrase)
+                out.push(("provider", tr!("Privacy and connectors")));
+            }
+        }
+    }
+    out
+}
+
+/// Whether a setting's description stays on its row: it names a consequence
+/// or a requirement the label cannot carry. Every other description is the
+/// row's tooltip. Search matches both.
+pub fn essential_description(id: &str) -> bool {
+    id.starts_with("connector:")
+        || matches!(
+            id,
+            "anonymous-agents"
+                | "credentialsbackend"
+                | "credentialscommand"
+                | "credentialsremovecommand"
+                | "credentialsstorecommand"
+                | "oracle-muse-key"
+                | "pause-mobile-push"
+                | "pref-import"
+                | "pref-reset-all"
+                | "scroll-dashcam"
+                | "shared-filesystem"
+        )
+}
+
 /// Maps a Settings section to the top-level category tabs within `scope`.
 pub fn section_in_scope_category(scope: SettingScope, section: &str, category: &str) -> bool {
     match (scope, category) {
@@ -395,20 +468,5 @@ pub fn section_in_category(section: &str, category: &str) -> bool {
             "HOST" | "KEPT PROCESSES" | "HOST STATUS"
         ),
         other => section_in_scope_category(SettingScope::Client, section, other),
-    }
-}
-
-/// Formats the right-hand summary badge of a disclosure row (e.g. `20 colors`, `4 settings`).
-pub fn disclosure_detail(disclosure_id: &str, item_count: usize, expanded: bool) -> String {
-    if expanded {
-        // i18n: Settings disclosure row, status badge when expanded (adjective/verb)
-        return tr!("Hide");
-    }
-    if disclosure_id == DISCLOSURE_THEME_COLORS {
-        // i18n: Settings disclosure row, collapsed count badge for theme colour overrides; {n} is the count
-        tr!("{n} color" | "{n} colors" % item_count as i64)
-    } else {
-        // i18n: Settings disclosure row, collapsed count badge for advanced settings; {n} is the count
-        tr!("{n} setting" | "{n} settings" % item_count as i64)
     }
 }

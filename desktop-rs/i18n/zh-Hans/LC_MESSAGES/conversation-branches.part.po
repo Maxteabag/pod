@@ -46,17 +46,9 @@ msgstr "无法复制简报。{}"
 msgid "Could not load this agent’s conversations."
 msgstr "无法加载此智能体的对话。"
 
-#. active conversation excerpt in a contact's history
-msgid "Current · {}"
-msgstr "当前 · {}"
-
 #. agent needs an answer on a pending card
 msgid "Decision pending"
 msgstr "等待决策"
-
-#. decisions counted by card and messages by queued item
-msgid "Decisions {0} · Queued {1} · Offline {2}"
-msgstr "决策 {0} · 排队 {1} · 离线 {2}"
 
 #. history picker, no messages yet
 msgid "Empty conversation"
@@ -74,10 +66,6 @@ msgstr "从这里分叉"
 msgid "Fork from here · new agent"
 msgstr "从这里分叉 · 新智能体"
 
-#. a fork still holds its copy after the source was removed or changed
-msgid "Fork · Source unavailable"
-msgstr "分叉 · 来源不可用"
-
 #. branch link to an independent chat
 msgid "Fork › {}"
 msgstr "分叉 › {}"
@@ -90,10 +78,6 @@ msgstr "分叉自 {}"
 msgid "Forking…"
 msgstr "正在分叉…"
 
-#. heading of a copied fleet summary with a local timestamp
-msgid "Front desk · {}"
-msgstr "前台 · {}"
-
 #. expand or collapse helpers under an agent in the chat list
 msgid "Hide helpers"
 msgstr "隐藏助手"
@@ -101,10 +85,6 @@ msgstr "隐藏助手"
 #. loading the active contact's list of conversations
 msgid "Loading conversations…"
 msgstr "正在加载对话…"
-
-#. history picker, number of messages followed by an excerpt
-msgid "Messages {0} · {1}"
-msgstr "消息 {0} · {1}"
 
 #. what is copied and what is shared
 msgid "New agent · recent text · same folder"
@@ -125,14 +105,6 @@ msgstr "没有停滞或配额警告"
 #. explains why forking will not start any work
 msgid "Create an agent with recent text through the selected or latest message. It waits for you and shares this folder."
 msgstr "创建新智能体，包含截至所选或最新消息的近期文本。它会等待你的指令并共享此文件夹。"
-
-#. local preference for desktop notifications
-msgid "Popups · Decisions only"
-msgstr "弹窗 · 仅决策"
-
-#. local preference for desktop notifications
-msgid "Popups · Follow settings"
-msgstr "弹窗 · 跟随设置"
 
 #. chat list, provider warns the limit is close
 msgid "Quota low"
@@ -214,22 +186,6 @@ msgstr "关注"
 msgid "Watch stalled and limited agents"
 msgstr "关注停滞和配额"
 
-#. live worker count includes its busy helpers, with unread chats counted separately
-msgid "Total active {0} · Helpers {1} · Unread {2}"
-msgstr "活跃总数 {0} · 助手 {1} · 未读 {2}"
-
-#. [chat.live] The active reply is a temporary fork. The original turn is still working.
-msgid "Temporary fork · Main working"
-msgstr "临时分叉 · 主会话工作中"
-
-#. [chat.live] The active reply is a temporary fork. The original turn is still working.
-msgid "Temporary fork · Main with another agent"
-msgstr "临时分叉 · 主会话正在与其他智能体协作"
-
-#. [chat.live] The active reply is a temporary fork. The original turn is still working.
-msgid "Temporary fork · Main with {}"
-msgstr "临时分叉 · 主会话正在与 {} 协作"
-
 #. last source message included in the selected fork
 msgid "Fork point"
 msgstr "分叉点"
@@ -237,7 +193,3 @@ msgstr "分叉点"
 #. a source link could not find the exact message
 msgid "Source opened. The fork point is unavailable in this view."
 msgstr "已打开源对话。此视图中无法找到分叉点。"
-
-#. chat list, number of independent forks from this conversation
-msgid "Forks · {}"
-msgstr "分叉 · {}"

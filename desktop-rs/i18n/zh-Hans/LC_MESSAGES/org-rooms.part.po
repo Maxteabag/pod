@@ -29,7 +29,3 @@ msgstr "房间已创建。"
 #. Organization rooms, confirmation after resuming a room
 msgid "Room resumed. You can post again."
 msgstr "房间已恢复，可以再次发送消息。"
-
-#. Organization rooms, peer name, protocol version, capabilities and short key identifier
-msgid "Peer card · {0} · Protocol v{1} · Capabilities: {2} · Key: {3}"
-msgstr "对等方信息 · {0} · 协议 v{1} · 功能：{2} · 密钥：{3}"

@@ -663,7 +663,9 @@ impl Engine {
             if self.notifications.offered && self.module_enabled(clarp_core::modules::ClarpModule::Notifications) {
                 self.api.get(SETTINGS_TAG, SETTINGS_PATH, &[]);
             }
-            self.set_error(&format!("Could not change notifications: {detail}"));
+            // i18n: error bar; {} is why, in the Host's words
+            self.set_error(&clarp_core::tr!("Could not change notifications: {}",
+                detail));
             return true;
         }
         if let Some(decision_id) = tag.strip_prefix(UNDO_TAG) {

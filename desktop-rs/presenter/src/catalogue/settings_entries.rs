@@ -92,7 +92,7 @@ pub const PLAN_PREFLIGHT_CONTROLS: Entry = e(
     en::tr!("Plan approval buttons"),
     "chats",
     // i18n: Settings page and Ctrl+K, the line under the setting “Plan approval buttons” saying what it does
-    en::tr!("Show Edit steps, Approve & Run, and Request Changes under plan cards."),
+    en::tr!("Show Edit steps, Approve and run, and Request changes under plan cards."),
     &["plan", "preflight", "approve and run", "edit steps", "request changes", "plan buttons", "confirm plan"],
 );
 
@@ -420,6 +420,24 @@ pub const DESKTOP_NOTIFICATIONS: Entry = e("desktop-notifications", notify_event
 
 pub const NOTIFICATION_SOUND: Entry = e("notification-sound", notify_events::SOUND_LABEL, "notifications", notify_events::SOUND_ABOUT, &["sounds", "chime", "ding", "audio alert", "beep", "notification sound", "notifications", "toggle"]);
 
+pub const DECISION_POPUPS: Entry = e(
+    "decision-popups",
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Replies and finished work stay silent; questions and calls still pop up.
+    en::tr!("Popups for decisions only"),
+    "notifications",
+    // i18n: Settings page and Ctrl+K, the line under the setting “Popups for decisions only” saying what it does
+    en::tr!("Replies and finished work stay silent; questions and calls still pop up."),
+    &[
+        "popups",
+        "notifications",
+        "decisions only",
+        "focus",
+        "quiet",
+        "do not disturb",
+        "toggle",
+    ],
+);
+
 pub const PAUSE_MOBILE_PUSH: Entry = e(
     "pause-mobile-push",
     // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Holds phone notifications while you are using this window.
@@ -566,6 +584,7 @@ pub const ALL: &[Entry] = &[
     LIVE_TRANSCRIPTION,
     DESKTOP_NOTIFICATIONS,
     NOTIFICATION_SOUND,
+    DECISION_POPUPS,
     PAUSE_MOBILE_PUSH,
     CONNECTION,
     ORCHESTRATOR,

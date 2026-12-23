@@ -106,10 +106,6 @@ msgstr "बाहरी अतिथि"
 msgid "Group admin"
 msgstr "समूह व्यवस्थापक"
 
-#. Members, enter short group identifiers separated by commas
-msgid "Group slugs, comma-separated"
-msgstr "समूह स्लग, अल्पविराम से अलग करें"
-
 #. Usage and budgets, group identified by its slug
 msgid "Group: {}"
 msgstr "समूह: {}"
@@ -118,17 +114,9 @@ msgstr "समूह: {}"
 msgid "Groups: {}"
 msgstr "समूह: {}"
 
-#. Usage and budgets, label shows whether the cap blocks or warns
-msgid "Hard"
-msgstr "सख्त"
-
 #. Members, assigned managed Host's name or identifier
 msgid "Host: {}"
 msgstr "Host: {}"
-
-#. Usage, unit counts for input, output and cached input for one service
-msgid "Input {0} · Output {1} · Cached {2}"
-msgstr "इनपुट {0} · आउटपुट {1} · कैश में {2}"
 
 #. Members, confirms the code can no longer be redeemed
 msgid "Invitation revoked"
@@ -266,25 +254,9 @@ msgstr "बजट सहेजें"
 msgid "Search members and invites"
 msgstr "सदस्य और आमंत्रण खोजें"
 
-#. Usage and budgets, confirm a blocking cap for the selected member or group
-msgid "Set a hard monthly limit of {0} USD for {1}?"
-msgstr "क्या {1} के लिए {0} USD की सख्त मासिक सीमा तय करें?"
-
-#. Organization overview, account name, email and localized role
-msgid "Signed in as {0} ({1}) · {2}"
-msgstr "{0} ({1}) के रूप में साइन इन · {2}"
-
 #. Members, heading of the invitation result that is only shown once
 msgid "Single-use invitation"
 msgstr "एक बार का आमंत्रण"
-
-#. Usage and budgets, label shows whether the cap blocks or warns
-msgid "Soft"
-msgstr "चेतावनी"
-
-#. Usage and budgets, a soft cap warns and a hard cap blocks further usage
-msgid "Soft limits warn. Hard limits stop usage. Zero is a limit."
-msgstr "नरम सीमा चेतावनी देती है। सख्त सीमा उपयोग रोकती है। शून्य भी एक सीमा है।"
 
 #. Usage and budgets, directory unavailable but usage and caps are still visible
 msgid "Some groups may be missing. Reload to edit budgets."
@@ -308,10 +280,6 @@ msgstr ""
 msgid "Unknown role"
 msgstr "अज्ञात भूमिका"
 
-#. Organization, tab for service usage and monthly spending caps
-msgid "Usage & Budgets"
-msgstr "उपयोग और बजट"
-
 #. Usage and budgets, breakdown by service over the rolling 30-day window
 msgid "Usage over 30 days"
 msgstr "पिछले 30 दिनों का उपयोग"
@@ -319,11 +287,3 @@ msgstr "पिछले 30 दिनों का उपयोग"
 #. Organization management, progress while waiting for the server
 msgid "Working..."
 msgstr "कार्य जारी है…"
-
-#. Organization navigation, reveal tabs hidden beyond the left edge
-msgid "Scroll tabs left"
-msgstr "टैब बाईं ओर स्क्रॉल करें"
-
-#. Organization navigation, reveal tabs hidden beyond the right edge
-msgid "Scroll tabs right"
-msgstr "टैब दाईं ओर स्क्रॉल करें"

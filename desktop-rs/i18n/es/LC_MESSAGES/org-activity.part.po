@@ -3,10 +3,6 @@ msgctxt "org.activity"
 msgid "Event limit"
 msgstr "Límite de eventos"
 
-#. Organization, button checking the integrity of the activity log.
-msgid "Verify Integrity"
-msgstr "Verificar integridad"
-
 #. Organization, empty activity log.
 msgid "No activity recorded yet."
 msgstr "Aún no se ha registrado actividad."
@@ -15,28 +11,6 @@ msgstr "Aún no se ha registrado actividad."
 msgctxt "org.activity"
 msgid "System"
 msgstr "Sistema"
-
-#. Activity event, member identifier.
-msgctxt "org.activity"
-msgid "Member · {}"
-msgstr "Miembro · {}"
-
-#. Activity event, name or identifier of the affected resource.
-msgctxt "org.activity"
-msgid "Resource · {}"
-msgstr "Recurso · {}"
-
-#. Activity, successful log verification and number of records examined.
-msgid "Log verified · {n} record checked"
-msgid_plural "Log verified · {n} records checked"
-msgstr[0] "Registro verificado · {n} registro comprobado"
-msgstr[1] "Registro verificado · {n} registros comprobados"
-
-#. Activity, verification detected a mismatch in the log.
-msgid "Log mismatch · {n} record checked"
-msgid_plural "Log mismatch · {n} records checked"
-msgstr[0] "Discrepancia en el registro · {n} registro comprobado"
-msgstr[1] "Discrepancia en el registro · {n} registros comprobados"
 
 #. Activity event with a successful result.
 msgctxt "org.activity"

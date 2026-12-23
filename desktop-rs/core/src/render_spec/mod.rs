@@ -225,7 +225,7 @@ pub fn device_decimal_separator() -> char {
 pub fn answered_word(label: Option<&str>) -> String {
     match label.filter(|l| !l.is_empty()) {
         // i18n: chat, compact form card once answered; {} is the label of the button the user pressed
-        Some(label) => tr!("Answered · {}", label),
+        Some(label) => tr!("Answered: {}", label),
         // i18n: chat, compact form card once answered (past participle)
         None => tr!("Answered"),
     }

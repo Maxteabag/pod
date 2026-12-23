@@ -61,7 +61,6 @@ pub struct ProcessOutputVm {
     pub events: Vec<String>,
     pub note: String,
     pub outcome: String,
-    pub stoppable: bool,
     pub owner: String,
 }
 
@@ -106,7 +105,7 @@ pub fn job_title(job: &Object) -> String {
     }
     if text(job, "kind") == "sub-agent" {
         // i18n: chat list and processes, title of a helper agent that has none of its own (noun)
-        tr!("Sub-agent")
+        tr!("Helper")
     } else {
         // i18n: chat list and processes, title of a background job that has none of its own (noun)
         tr!("Background job")
@@ -142,6 +141,14 @@ pub fn format_ago(ms: i64) -> String {
     tr!("{} ago", clarp_core::time_format::compact_duration(ms))
 }
 
+/// A job's last heartbeat and what it reported.
+pub fn heartbeat_line(ago: &str, outcome: &str) -> String {
+    // i18n: processes, a running job's detail; {0} is a time ("8s ago"), {1} what the job reported
+    tr!("Last heard from {0}. {1}", ago, outcome)
+        .trim_end()
+        .to_owned()
+}
+
 /// "running 3m · ♥ 8s ago", "cancelled after 14m".
 pub fn job_timing(job: &Object, now: i64) -> String {
     let status = text(job, "status");
@@ -169,7 +176,7 @@ pub fn job_timing(job: &Object, now: i64) -> String {
     if is_active_job(&status) && heartbeat > 0 {
         parts.push(format!("♥ {}", format_ago(now - heartbeat)));
     }
-    parts.join(" · ")
+    parts.join(clarp_core::text::list_comma())
 }
 
 /// Human-readable reason why a job's log is unavailable.
@@ -226,7 +233,7 @@ pub fn format_timeline(detail: &Object) -> Vec<String> {
             .into_iter()
             .filter(|s| !s.is_empty())
             .collect::<Vec<_>>()
-            .join(" · ");
+            .join(clarp_core::text::list_comma());
             format!("{at}  {what}")
         })
         .collect()
@@ -270,7 +277,7 @@ pub fn project_job_row(
         // i18n: processes panel, a background job that watches other work
         "watcher" => tr!("Watcher"),
         // i18n: processes panel, kind of a helper job
-        "sub-agent" => tr!("Sub-agent"),
+        "sub-agent" => tr!("Helper"),
         other => other.to_owned(),
     };
     let status = text(job, "status");
@@ -292,7 +299,7 @@ pub fn project_job_row(
     let heartbeat = json::integer(job, "heartbeat_at");
     ProcessJobVm {
         title: job_title(job),
-        detail: detail.join(" · "),
+        detail: detail.join(clarp_core::text::list_comma()),
         elapsed: if started > 0 && is_active_job(&status) {
             clarp_core::time_format::compact_duration(now - started)
         } else {
@@ -361,13 +368,13 @@ pub fn project_processes_list(
                 ProcessHelperVm {
                     session: text(helper, "session"),
                     name: text(helper, "name"),
-                    // i18n: processes panel, a helper agent's row detail (noun, lowercase); its status may follow after " · "
+                    // i18n: processes panel, a helper agent's row detail (noun, lowercase); its status may follow after a comma
                     detail: if status.is_empty() {
                         // i18n: Running processes, secondary label identifying a supporting agent
                         tr!("helper")
                     } else {
                         // i18n: Running processes, secondary label identifying a supporting agent alongside its status
-                        format!("{} · {status}", tr!("helper"))
+                        format!("{}, {status}", tr!("helper"))
                     },
                 }
             })
@@ -459,7 +466,6 @@ pub fn project_process_output(
         events: events[shown..].to_vec(),
         note,
         outcome: port.job_outcome(job_id).to_owned(),
-        stoppable: job.as_ref().is_some_and(is_stoppable_job),
         owner: job
             .as_ref()
             .map(|j| port.chat_name(&text(j, "session")))
@@ -482,44 +488,6 @@ pub fn confirm_stop_message(target: Option<&ProcessTarget>) -> String {
         }
         None => String::new(),
     }
-}
-
-/// Formats the bottom hint line for the processes panel.
-pub fn processes_hint_line(
-    confirm: bool,
-    output: bool,
-    direct: bool,
-    output_stoppable: bool,
-    row_count: usize,
-) -> String {
-    if confirm {
-        // i18n: processes panel hint line while a stop is asked: y or Enter stops, n or Esc keeps it running
-        return tr!("y/Enter stop · n/Esc keep running");
-    }
-    // i18n: processes panel hint: Esc closes the panel (imperative)
-    let close = tr!("Esc close");
-    if output {
-        let mut parts = vec![
-            // i18n: process output hint: j/k scroll the log (imperative)
-            tr!("j/k scroll"),
-            // i18n: process output hint: End jumps to the newest lines
-            tr!("End latest"),
-        ];
-        if output_stoppable {
-            // i18n: processes panel hint: x stops the job (imperative)
-            parts.push(tr!("x stop"));
-        }
-        // i18n: process output hint: c opens the job's chat
-        parts.push(tr!("c chat"));
-        // i18n: process output hint: Esc goes back to the list (imperative)
-        parts.push(if direct { close } else { tr!("Esc back") });
-        return parts.join(" · ");
-    }
-    if row_count == 0 {
-        return close;
-    }
-    // i18n: processes panel hint line: j/k move, Enter opens the output, x stops, Esc closes
-    tr!("j/k move · Enter open · x stop · Esc close")
 }
 
 /// Projects shortcut bar pairs for the processes panel.

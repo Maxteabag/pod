@@ -316,7 +316,7 @@ pub fn status_line(view: &LiveView, host_now_ms: i64) -> Option<StatusLine> {
     let activity = view.activity();
     let state = text(activity, "state");
     let headline = text(activity, "headline");
-    let since = |key: Option<i64>| key.map(|start| format!(" · {}", clock(host_now_ms - start))).unwrap_or_default();
+    let since = |key: Option<i64>| key.map(|start| format!(", {}", clock(host_now_ms - start))).unwrap_or_default();
     let turn_started = int(activity, "turn_started_ms");
     let (text, busy) = match state {
         "" | "idle" => return None,

@@ -125,7 +125,7 @@ pub(super) fn project_card(
             .into_iter()
             .filter(|p| !p.is_empty())
             .collect::<Vec<_>>()
-            .join(" · ");
+            .join(clarp_core::text::list_comma());
             if total > 0 {
                 item.progress_value = done.clamp(0, total) as f32 / total as f32;
                 item.progress_count = format!("{done}/{total}");
@@ -192,14 +192,14 @@ pub(super) fn project_card(
                 .into_iter()
                 .filter(|p| !p.is_empty())
                 .collect::<Vec<_>>()
-                .join(" · ");
+                .join(clarp_core::text::list_comma());
             if crate::artifact_panel::artifact_file_url(artifact).and_then(host_path).is_some() {
                 item.file_info = info;
                 // i18n: file card, button (imperative)
                 item.action = tr!("Open file");
             } else {
-                // i18n: file card, note: the file is not on this computer; {} is its kind and size ("PDF · 1.5 MB")
-                item.file_info = tr!("File unavailable · {}", info);
+                // i18n: file card, note: the file is not on this computer; {} is its kind and size ("PDF, 1.5 MB")
+                item.file_info = tr!("File unavailable: {}", info);
             }
         }
         "video" => {
@@ -246,7 +246,7 @@ pub(super) fn project_card(
             item.repo = if branch.is_empty() {
                 repo
             } else {
-                format!("{repo} · {branch}")
+                format!("{repo}, {branch}")
             };
             if artifact.get("files_changed").is_some() {
                 let files = number(artifact, "files_changed");
@@ -420,7 +420,7 @@ fn fill_decision_fields(item: &mut ArtifactCardVm, artifact: &Value) {
             // i18n: decision card: this app is too old for the kind of question asked
             meta.push(tr!("Update Pod to answer this kind of question"));
         }
-        item.meta = meta.join(" · ");
+        item.meta = meta.join(clarp_core::text::list_comma());
         if item.approval {
             item.options = options;
         }
@@ -504,7 +504,7 @@ fn fill_native_preview(item: &mut ArtifactCardVm, row: &Value) {
                     item.preview = if subtitle.is_empty() {
                         title.chars().take(240).collect()
                     } else {
-                        format!("{title} — {subtitle}").chars().take(240).collect()
+                        format!("{title}: {subtitle}").chars().take(240).collect()
                     };
                 }
                 Block::Code { code, .. } => {
@@ -538,7 +538,7 @@ fn fill_native_preview(item: &mut ArtifactCardVm, row: &Value) {
                 }
                 Block::Progress { items } => {
                     item.preview = items.iter().take(2).map(|p|
-                        format!("{}  {:.0}%", p.label, p.ratio()*100.)).collect::<Vec<_>>().join(" · ");
+                        format!("{}  {:.0}%", p.label, p.ratio()*100.)).collect::<Vec<_>>().join(clarp_core::text::list_comma());
                 }
                 Block::Chart { title, items, .. } => {
                     if let Some(last) = items.last() {
@@ -546,7 +546,7 @@ fn fill_native_preview(item: &mut ArtifactCardVm, row: &Value) {
                     }
                 }
                 Block::Pills { items } => {
-                    item.preview = items.iter().take(4).map(|p| p.label.as_str()).collect::<Vec<_>>().join(" · ");
+                    item.preview = items.iter().take(4).map(|p| p.label.as_str()).collect::<Vec<_>>().join(clarp_core::text::list_comma());
                 }
                 _ => continue,
             }
@@ -669,6 +669,6 @@ fn fill_countdown_fields(item: &mut ArtifactCardVm, artifact: &Value, status: &s
     );
     // i18n: countdown card, the target as a date and time ("Nov 26, 2026 at 14:05"); {0} is the date, {1} the time
     let when = tr!("{0} at {1}", day, at);
-    item.countdown_line = format!("{} · {}", when, if zone.is_empty() { "UTC" } else { &zone });
+    item.countdown_line = format!("{}, {}", when, if zone.is_empty() { "UTC" } else { &zone });
 }
 

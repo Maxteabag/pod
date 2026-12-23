@@ -127,7 +127,8 @@ fn time(object: &Object, key: &str) -> Option<i64> {
 }
 
 fn text(object: &Object) -> String {
-    object.get(TEXT).and_then(Value::as_str).unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ")
+    crate::text::dots_as_commas(&crate::text::simplified(
+    object.get(TEXT).and_then(Value::as_str).unwrap_or_default(),))
 }
 
 /// One `availability` value: None for null, `ok` or anything but an
@@ -186,7 +187,7 @@ fn own_words(availability: &Availability) -> Option<String> {
             // i18n: chat list and chat header, the agent is busy (adjective)
             0 => tr!("Busy"),
             // i18n: chat list and chat header, the agent is busy and the user's message waits behind others; {n} is how many
-            ahead => tr!("Busy · {n} message ahead of you" | "Busy · {n} messages ahead of you" % ahead),
+            ahead => tr!("Busy, {n} message ahead of you" | "Busy, {n} messages ahead of you" % ahead),
         },
         // i18n: chat list and chat header, the agent is restarting (verb, ongoing)
         State::Restarting => tr!("Restarting"),
@@ -249,13 +250,13 @@ fn last_alive(alive: i64, clock: Clock) -> String {
 pub fn line(availability: &Availability, clock: Clock) -> Option<String> {
     let mut line = if availability.text.is_empty() { own_words(availability)? } else { availability.text.clone() };
     if let Some(back) = back(availability.back_at_ms, clock) {
-        line.push_str(" · ");
+        line.push_str(crate::text::list_comma());
         line.push_str(&back);
     }
     if availability.state == State::Unresponsive
         && let Some(alive) = availability.last_alive_ms
     {
-        line.push_str(" · ");
+        line.push_str(crate::text::list_comma());
         line.push_str(&last_alive(alive, clock));
     }
     Some(line)
@@ -307,7 +308,7 @@ pub fn header_line(availability: &Availability, working_audience: &str, clock: C
             // i18n: chat header, the agent is busy answering other agents
             0 => tr!("Answering other agents"),
             // i18n: chat header, the agent answers other agents first; {} is how many messages wait ahead of the user's
-            ahead => tr!("Answering other agents · {} ahead of you", ahead),
+            ahead => tr!("Answering other agents, {} ahead of you", ahead),
         },
         // i18n: chat header, the agent moves to another account
         State::SwitchingAccount => tr!("Switching account"),
@@ -322,7 +323,7 @@ pub fn header_line(availability: &Availability, working_audience: &str, clock: C
         _ => own_words(availability)?,
     };
     if let Some(back) = header_back(availability.back_at_ms, clock) {
-        line.push_str(" · ");
+        line.push_str(crate::text::list_comma());
         line.push_str(&back);
     }
     Some(line)
@@ -366,13 +367,13 @@ mod tests {
 
     #[test]
     fn every_field_is_read() {
-        let parsed = of(json!({"state": "busy", "text": " Busy ·\n25 messages ahead of you ", "since_ms": NOW - 5_000, "back_at_ms": null,
+        let parsed = of(json!({"state": "busy", "text": " Busy, \n25 messages ahead of you ", "since_ms": NOW - 5_000, "back_at_ms": null,
             "queue_ahead": 25, "last_alive_ms": NOW - 1_000}));
         assert_eq!(
             parsed,
             Some(Availability {
                 state: State::Busy,
-                text: "Busy · 25 messages ahead of you".into(),
+                text: "Busy, 25 messages ahead of you".into(),
                 since_ms: Some(NOW - 5_000),
                 back_at_ms: None,
                 queue_ahead: 25,
@@ -385,23 +386,23 @@ mod tests {
 
     #[test]
     fn the_hosts_text_shows_as_sent_with_the_time_part_added() {
-        assert_eq!(says(json!({"state": "restarting", "text": "Restarting", "back_at_ms": NOW + 20_000})), "Restarting · back in ~20 s");
+        assert_eq!(says(json!({"state": "restarting", "text": "Restarting", "back_at_ms": NOW + 20_000})), "Restarting, back in ~20 s");
         assert_eq!(says(json!({"state": "switching_account", "text": "Switching account (usage limit)"})), "Switching account (usage limit)");
-        assert_eq!(says(json!({"state": "busy", "text": "Busy · 25 messages ahead of you", "queue_ahead": 25})), "Busy · 25 messages ahead of you");
+        assert_eq!(says(json!({"state": "busy", "text": "Busy, 25 messages ahead of you", "queue_ahead": 25})), "Busy, 25 messages ahead of you");
         assert_eq!(
             says(json!({"state": "unresponsive", "text": "Not responding", "last_alive_ms": NOW - 4 * 60_000 - 10_000})),
-            "Not responding · last sign of life 4 min ago"
+            "Not responding, last sign of life 4 min ago"
         );
-        assert_eq!(says(json!({"state": "unresponsive", "text": "Not responding", "last_alive_ms": NOW - 40_000})), "Not responding · last sign of life just now");
+        assert_eq!(says(json!({"state": "unresponsive", "text": "Not responding", "last_alive_ms": NOW - 40_000})), "Not responding, last sign of life just now");
         assert_eq!(says(json!({"state": "busy", "text": "Busy", "last_alive_ms": NOW - 600_000})), "Busy", "the last sign of life belongs to unresponsive");
     }
 
     #[test]
     fn empty_text_gets_the_desktops_own_words() {
-        assert_eq!(says(json!({"state": "busy", "queue_ahead": 25})), "Busy · 25 messages ahead of you");
-        assert_eq!(says(json!({"state": "busy", "queue_ahead": 1})), "Busy · 1 message ahead of you");
+        assert_eq!(says(json!({"state": "busy", "queue_ahead": 25})), "Busy, 25 messages ahead of you");
+        assert_eq!(says(json!({"state": "busy", "queue_ahead": 1})), "Busy, 1 message ahead of you");
         assert_eq!(says(json!({"state": "busy", "queue_ahead": 0})), "Busy");
-        assert_eq!(says(json!({"state": "restarting", "text": "", "back_at_ms": NOW + 20_000})), "Restarting · back in ~20 s");
+        assert_eq!(says(json!({"state": "restarting", "text": "", "back_at_ms": NOW + 20_000})), "Restarting, back in ~20 s");
         assert_eq!(says(json!({"state": "switching_account"})), "Switching account (usage limit)");
         assert_eq!(says(json!({"state": "usage_limit"})), "Usage limit reached");
         assert_eq!(says(json!({"state": "unresponsive"})), "Not responding");
@@ -413,26 +414,26 @@ mod tests {
         assert_eq!(of(json!({"state": "napping"})).unwrap().state, State::Other("napping".into()));
         assert_eq!(words(json!({"state": "napping"})), None);
         assert_eq!(words(json!({})), None);
-        assert_eq!(says(json!({"state": "napping", "text": "Taking a break", "back_at_ms": NOW + 5_000})), "Taking a break · back in ~5 s");
+        assert_eq!(says(json!({"state": "napping", "text": "Taking a break", "back_at_ms": NOW + 5_000})), "Taking a break, back in ~5 s");
     }
 
     #[test]
     fn the_time_part_is_seconds_then_minutes_then_a_clock_time() {
         let back = |ms: i64| says(json!({"state": "restarting", "text": "Restarting", "back_at_ms": NOW + ms}));
-        assert_eq!(back(19_200), "Restarting · back in ~20 s", "seconds round up");
-        assert_eq!(back(400), "Restarting · back in ~1 s");
-        assert_eq!(back(89_000), "Restarting · back in ~89 s");
-        assert_eq!(back(90_000), "Restarting · back in ~2 min");
-        assert_eq!(back(150_000), "Restarting · back in ~3 min", "minutes round to the nearest");
-        assert_eq!(back(3_599_000), "Restarting · back in ~60 min");
-        assert_eq!(back(3_600_000), format!("Restarting · back at {}", local(NOW + 3_600_000)));
+        assert_eq!(back(19_200), "Restarting, back in ~20 s", "seconds round up");
+        assert_eq!(back(400), "Restarting, back in ~1 s");
+        assert_eq!(back(89_000), "Restarting, back in ~89 s");
+        assert_eq!(back(90_000), "Restarting, back in ~2 min");
+        assert_eq!(back(150_000), "Restarting, back in ~3 min", "minutes round to the nearest");
+        assert_eq!(back(3_599_000), "Restarting, back in ~60 min");
+        assert_eq!(back(3_600_000), format!("Restarting, back at {}", local(NOW + 3_600_000)));
         assert_eq!(back(0), "Restarting", "a time that is past is left out");
         assert_eq!(back(-5_000), "Restarting");
         let limit = says(json!({"state": "usage_limit", "text": "Usage limit reached", "back_at_ms": NOW + 3 * 3_600_000}));
-        assert_eq!(limit, format!("Usage limit reached · back at {}", local(NOW + 3 * 3_600_000)));
+        assert_eq!(limit, format!("Usage limit reached, back at {}", local(NOW + 3 * 3_600_000)));
         let alive = |ms: i64| says(json!({"state": "unresponsive", "last_alive_ms": NOW - ms}));
-        assert_eq!(alive(119_000), "Not responding · last sign of life 1 min ago");
-        assert_eq!(alive(-3_000), "Not responding · last sign of life just now", "a clock ahead never counts below zero");
+        assert_eq!(alive(119_000), "Not responding, last sign of life 1 min ago");
+        assert_eq!(alive(-3_000), "Not responding, last sign of life just now", "a clock ahead never counts below zero");
     }
 
     #[test]
@@ -440,12 +441,12 @@ mod tests {
         // The Host's clock is 30 s ahead of this machine's: back_at_ms 50 s
         // ahead of the Host's now is 50 s away, not 80.
         let restarting = of(json!({"state": "restarting", "back_at_ms": NOW + 30_000 + 50_000})).unwrap();
-        assert_eq!(line(&restarting, Clock { local_now_ms: NOW, host_offset_ms: 30_000 }).unwrap(), "Restarting · back in ~50 s");
-        assert_eq!(line(&restarting, at(NOW)).unwrap(), "Restarting · back in ~80 s", "without an offset the local clock counts");
+        assert_eq!(line(&restarting, Clock { local_now_ms: NOW, host_offset_ms: 30_000 }).unwrap(), "Restarting, back in ~50 s");
+        assert_eq!(line(&restarting, at(NOW)).unwrap(), "Restarting, back in ~80 s", "without an offset the local clock counts");
         // A clock time is this machine's: two minutes earlier than the Host's.
         let later = of(json!({"state": "usage_limit", "back_at_ms": NOW + 7_200_000})).unwrap();
         let skewed = Clock { local_now_ms: NOW, host_offset_ms: 120_000 };
-        assert_eq!(line(&later, skewed).unwrap(), format!("Usage limit reached · back at {}", local(NOW + 7_200_000 - 120_000)));
+        assert_eq!(line(&later, skewed).unwrap(), format!("Usage limit reached, back at {}", local(NOW + 7_200_000 - 120_000)));
     }
 
     #[test]
@@ -453,7 +454,7 @@ mod tests {
         let event = json!({"type": "host-updating", "text": "Host updating", "since_ms": NOW, "back_at_ms": NOW + 40_000});
         let updating = host_updating(event.as_object().unwrap());
         assert_eq!(updating.state, State::HostUpdating);
-        assert_eq!(line(&updating, at(NOW)).unwrap(), "Host updating · back in ~40 s");
+        assert_eq!(line(&updating, at(NOW)).unwrap(), "Host updating, back in ~40 s");
         assert_eq!(line(&updating, at(NOW + 41_000)).unwrap(), "Host updating");
         let bare = host_updating(json!({"type": "host-updating"}).as_object().unwrap());
         assert_eq!(line(&bare, at(NOW)).unwrap(), "Host updating", "no text: the desktop's words");
@@ -503,31 +504,31 @@ mod tests {
         }
         let updating = host_updating(json!({"type": "host-updating"}).as_object().unwrap());
         assert!(blocks_user(&updating, "user"));
-        assert_eq!(header(json!({"state": "busy", "text": "Busy · 1 message ahead of you", "queue_ahead": 1}), "user"), None);
+        assert_eq!(header(json!({"state": "busy", "text": "Busy, 1 message ahead of you", "queue_ahead": 1}), "user"), None);
         assert_eq!(header(json!({"state": "busy", "queue_ahead": 1}), ""), None);
     }
 
     #[test]
     fn the_header_says_it_short() {
         let says = |value: Value| header(value, "agents").expect("a line");
-        assert_eq!(says(json!({"state": "busy", "text": "Busy · 25 messages ahead of you", "queue_ahead": 25})), "Answering other agents · 25 ahead of you");
+        assert_eq!(says(json!({"state": "busy", "text": "Busy, 25 messages ahead of you", "queue_ahead": 25})), "Answering other agents, 25 ahead of you");
         assert_eq!(says(json!({"state": "busy", "text": "Busy", "queue_ahead": 0})), "Answering other agents");
-        assert_eq!(says(json!({"state": "restarting", "text": "Restarting", "back_at_ms": NOW + 19_200})), "Restarting · ~20 s");
-        assert_eq!(says(json!({"state": "restarting", "back_at_ms": NOW + 150_000})), "Restarting · ~3 min");
+        assert_eq!(says(json!({"state": "restarting", "text": "Restarting", "back_at_ms": NOW + 19_200})), "Restarting, ~20 s");
+        assert_eq!(says(json!({"state": "restarting", "back_at_ms": NOW + 150_000})), "Restarting, ~3 min");
         assert_eq!(says(json!({"state": "switching_account", "text": "Switching account (usage limit)"})), "Switching account");
         assert_eq!(says(json!({"state": "switching_account", "text": "Switching account (sign-in)"})), "Switching account");
-        assert_eq!(says(json!({"state": "usage_limit", "text": "Usage limit", "back_at_ms": NOW + 3 * 3_600_000})), format!("Usage limit · until {}", local(NOW + 3 * 3_600_000)));
+        assert_eq!(says(json!({"state": "usage_limit", "text": "Usage limit", "back_at_ms": NOW + 3 * 3_600_000})), format!("Usage limit, until {}", local(NOW + 3 * 3_600_000)));
         assert_eq!(says(json!({"state": "unresponsive", "text": "Not responding", "last_alive_ms": NOW - 4 * 60_000 - 10_000})), "No sign of life for 4 min");
         assert_eq!(says(json!({"state": "unresponsive", "last_alive_ms": NOW + 3_000})), "No sign of life for 1 min", "never zero minutes");
         assert_eq!(says(json!({"state": "unresponsive", "text": "Not responding"})), "No sign of life");
-        assert_eq!(says(json!({"state": "napping", "text": "Taking a break", "back_at_ms": NOW + 5_000})), "Taking a break · ~5 s");
+        assert_eq!(says(json!({"state": "napping", "text": "Taking a break", "back_at_ms": NOW + 5_000})), "Taking a break, ~5 s");
         assert_eq!(header(json!({"state": "napping"}), "agents"), None);
         let updating = host_updating(json!({"type": "host-updating", "text": "Host updating", "back_at_ms": NOW + 40_000}).as_object().unwrap());
-        assert_eq!(header_line(&updating, "user", at(NOW)).unwrap(), "Host updating · ~40 s");
+        assert_eq!(header_line(&updating, "user", at(NOW)).unwrap(), "Host updating, ~40 s");
         // Restarting shows over the user's own turn: the user still waits.
         assert_eq!(header(json!({"state": "restarting", "text": "Restarting"}), "user").as_deref(), Some("Restarting"));
         // The Host's clock 30 s ahead: 50 s away, not 80.
         let restarting = of(json!({"state": "restarting", "back_at_ms": NOW + 80_000})).unwrap();
-        assert_eq!(header_line(&restarting, "", Clock { local_now_ms: NOW, host_offset_ms: 30_000 }).unwrap(), "Restarting · ~50 s");
+        assert_eq!(header_line(&restarting, "", Clock { local_now_ms: NOW, host_offset_ms: 30_000 }).unwrap(), "Restarting, ~50 s");
     }
 }

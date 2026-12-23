@@ -1,7 +1,3 @@
 #. Open the artifact in the Canvas panel.
 msgid "Open canvas"
 msgstr "कैनवस खोलें"
-
-#. Move the selected artifact into a library.
-msgid "Move to Library…"
-msgstr "लाइब्रेरी में ले जाएँ…"

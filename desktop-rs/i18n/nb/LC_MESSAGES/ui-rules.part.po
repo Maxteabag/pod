@@ -1,3 +1,455 @@
+#. settings value editor for a colour: the format and the theme's own colour; {} is that colour (#rrggbb stays)
+msgid "#rrggbb, the theme's {}"
+msgstr "#rrggbb, temaets {}"
+
+#. Settings page, section heading: the app's and the Host's versions
+msgid "About"
+msgstr "Om"
+
+#. Module details, usage of a janitor; {} is a rounded number ("4,000")
+msgid "About {} tokens a day"
+msgstr "Omtrent {} tokens per dag"
+
+#. Organization settings, controls needing action out of total
+msgid "Action needed, {0} of {1}"
+msgstr "Tiltak kreves, {0} av {1}"
+
+#. Organization settings, desk ownership and acceptance
+msgid "Active: {0}. Accepted: {1}"
+msgstr "Aktiv: {0}. Godtatt: {1}"
+
+#. Organization Managed hosts tab, title of the form for a new Host (verb phrase)
+#. Organization Managed Hosts form submit button (verb phrase)
+msgid "Add Host"
+msgstr "Legg til Host"
+
+#. Organization > Managed hosts, button that opens the form for a new Host (verb phrase)
+msgid "Add Host…"
+msgstr "Legg til Host …"
+
+#. Organization MCP tab form title when editing vs adding an MCP server
+msgid "Add MCP server"
+msgstr "Legg til MCP-server"
+
+#. Confirm adding the selected member.
+msgid "Add member"
+msgstr "Legg til medlem"
+
+#. Organization policies, group row button that opens the form for adding someone (verb phrase)
+msgid "Add member…"
+msgstr "Legg til medlem …"
+
+#. Organization Model Routing, button that opens the form for a new profile (verb phrase)
+msgid "Add profile…"
+msgstr "Legg til profil …"
+
+#. Organization MCP form primary save button (verb phrase)
+msgid "Add server"
+msgstr "Legg til server"
+
+#. Organization > MCP servers, button that opens the form for a new server (verb phrase)
+msgid "Add server…"
+msgstr "Legg til server …"
+
+#. Organization Skills tab form title when editing an existing skill vs creating a new skill
+#. Organization Skills form primary save button (verb phrase)
+msgid "Add skill"
+msgstr "Legg til ferdighet"
+
+#. Organization > Skills, button that opens the form for a new skill (verb phrase)
+msgid "Add skill…"
+msgstr "Legg til ferdighet …"
+
+#. Organization directory sync, button submitting a new account to the directory
+msgid "Add user"
+msgstr "Legg til bruker"
+
+#. Organization, a user was added; {} is the name
+#. Organization > Managed hosts, after adding one; {} is its name
+msgid "Added {}."
+msgstr "La til {}."
+
+#. Organization MCP server, label of its web address
+msgid "Address"
+msgstr "Adresse"
+
+#. Module details, tokens a module's instructions add to each turn; {} is the number
+msgid "Adds about {} tokens to each turn"
+msgstr "Legger til omtrent {} tokens i hver runde"
+
+#. Organization > Connection, heading above the steps for administrators (noun)
+msgid "Administrator setup"
+msgstr "Administratoroppsett"
+
+#. Module settings, when a janitor runs
+msgid "After the agent replies"
+msgstr "Etter at agenten svarer"
+
+#. Janitor settings, label of the field: run once the chat has been idle this long
+msgid "After this long idle (seconds)"
+msgstr "Etter så lang inaktivitet (sekunder)"
+
+#. Module settings, when a janitor runs
+msgid "After you send a message"
+msgstr "Etter at du sender en melding"
+
+#. Janitor page, when it runs
+msgid "After you send messages or the agent replies"
+msgstr "Etter at du sender meldinger eller agenten svarer"
+
+#. Settings page, section heading: whether new agents get a contact's name and persona
+msgid "Agent identity"
+msgstr "Agentidentitet"
+
+#. chat list, quiet note: the agent list is old and being read again; {} is the time it was last read ("14:02")
+msgid "Agent list from {}, retrying"
+msgstr "Agentliste fra {}, prøver igjen"
+
+#. chat list, quiet note: the agent list has not loaded and is being read again
+msgid "Agent list not loaded yet, retrying"
+msgstr "Agentlisten er ikke lastet inn ennå, prøver igjen"
+
+#. Artifacts Library, menu of kinds: no filter
+msgid "All kinds"
+msgstr "Alle typer"
+
+#. Artifacts Library, menu choice: show every library
+msgid "All libraries"
+msgstr "Alle biblioteker"
+
+#. Organization settings, passing controls
+msgid "All passing: {}"
+msgstr "Alle godkjent: {}"
+
+#. Organization lists, filter choice: items for everyone and for groups
+msgid "All scopes"
+msgstr "Alle omfang"
+
+#. Settings page, section heading: the settings file and actions on every setting
+msgid "All settings"
+msgstr "Alle innstillinger"
+
+#. Uploads, type filter that shows every file
+msgid "All types"
+msgstr "Alle typer"
+
+#. chat, compact form card once answered; {} is the label of the button the user pressed
+msgid "Answered: {}"
+msgstr "Besvart: {}"
+
+#. chat header, the agent answers other agents first; {} is how many messages wait ahead of the user's
+msgid "Answering other agents, {} ahead of you"
+msgstr "Svarer andre agenter, {} foran deg"
+
+#. error banner when starting an agent (Antigravity is a product name)
+msgid "Antigravity is unavailable for new chats on this Host"
+msgstr "Antigravity er ikke tilgjengelig for nye samtaler på denne Hosten"
+
+#. Organization policy, speech may be recognized by any service
+msgid "Any service"
+msgstr "Alle tjenester"
+
+#. Organization forms, label of the menu that picks everyone or one group (verb phrase, subject is the rule)
+#. Organization forms, accessibility label of the menu that picks everyone or one group (noun phrase)
+msgid "Applies to"
+msgstr "Gjelder for"
+
+#. Organization Model Routing, button (verb phrase): keep the edited profile
+msgid "Apply profile"
+msgstr "Bruk profil"
+
+#. pre-flight plan card primary button to approve and run
+#. Chat plan card, button approving the plan and starting execution
+msgid "Approve and run"
+msgstr "Godkjenn og kjør"
+
+#. Personal Host enrollment, button confirming the code from the other computer
+msgid "Approve code"
+msgstr "Godkjenn kode"
+
+#. Organization, a device code was made and must now be approved
+msgid "Approve the code to connect the Host."
+msgstr "Godkjenn koden for å koble til Hosten."
+
+#. Organization, a device was approved; {} is its Host
+msgid "Approved {}."
+msgstr "Godkjente {}."
+
+#. artifacts gallery, tiny badge on a decision or question tile (a question to the user, max 4 letters)
+msgid "Ask"
+msgstr "Spør"
+
+#. Privacy and connectors page, switch on a connector: the agent asks before it changes anything there
+#. Connectors, switch under one connector: its agents ask before they write to it
+msgid "Ask before changing data"
+msgstr "Spør før data endres"
+
+#. Settings, connector switch, found by search too. {} is the connector name.
+msgid "Ask before changing data in {}"
+msgstr "Spør før data endres i {}"
+
+#. Organization MCP server, label of the tools that ask an administrator first
+msgid "Ask first"
+msgstr "Spør først"
+
+#. Organization shared runners, label for the groups allowed to use this computer
+msgid "Assigned groups"
+msgstr "Tildelte grupper"
+
+#. artifacts gallery, tiny badge on an audio tile (abbreviation, max 4 letters)
+msgid "Aud"
+msgstr "Lyd"
+
+#. Settings page, category under This computer for local audio and desktop notifications (noun phrase)
+msgid "Audio and alerts"
+msgstr "Lyd og varsler"
+
+#. Organization single sign-on, hint for the provider URL that opens the browser sign-in
+msgid "Authorization endpoint"
+msgstr "Autorisasjonsendepunkt"
+
+#. Organization MCP server form, field label; the value is write-only
+msgid "Authorization header (optional)"
+msgstr "Autorisasjonshode (valgfritt)"
+
+#. Settings > Reset font to theme default, the row's value: what the reset goes back to; {0} the theme's font, {1} its size in pixels
+msgid "Back to {0}, {1} px"
+msgstr "Tilbake til {0}, {1} px"
+
+#. Settings page, section heading: how the app behaves (noun)
+msgid "Behaviour"
+msgstr "Atferd"
+
+#. Provider and privacy settings, label of who pays for usage (noun)
+msgid "Billing"
+msgstr "Fakturering"
+
+#. Organization policy, label of the tools nobody may use
+msgid "Blocked tools"
+msgstr "Blokkerte verktøy"
+
+#. Organization policy, label of the websites nobody may use
+msgid "Blocked websites"
+msgstr "Blokkerte nettsteder"
+
+#. Organization navigation, page with service usage and monthly spending caps
+msgid "Budgets"
+msgstr "Budsjetter"
+
+#. Activity bar settings, heading over the features that come with the app
+msgid "Built-in features"
+msgstr "Innebygde funksjoner"
+
+#. chat list and chat header, the agent is busy and the user's message waits behind others; {n} is how many
+msgid "Busy, {n} message ahead of you"
+msgid_plural "Busy, {n} messages ahead of you"
+msgstr[0] "Opptatt, {n} melding foran deg"
+msgstr[1] "Opptatt, {n} meldinger foran deg"
+
+#. Settings page, accessibility label of the menu that picks a group of settings (noun)
+msgid "Category"
+msgstr "Kategori"
+
+#. agent profile, Provider row, button that opens the step for moving the agent to another provider (verb)
+#. agent profile, shortcut bar label: moves the agent to another backend (imperative)
+msgid "Change provider"
+msgstr "Bytt leverandør"
+
+#. agent profile, Voice row, button that opens the list of voices for this agent (verb)
+msgid "Change voice"
+msgstr "Bytt stemme"
+
+#. Settings page, category under Connected Host for chats and notifications (noun phrase)
+msgid "Chats and alerts"
+msgstr "Chatter og varsler"
+
+#. Organization Managed hosts form, menu before a group is picked (verb phrase)
+msgid "Choose a group"
+msgstr "Velg en gruppe"
+
+#. Quick summon, choose a new backend when a saved one has been retired
+#. error banner: the agent's backend can no longer start sessions; the user picks another in the New Session dialog
+msgid "Choose a provider for the new chat"
+msgstr "Velg en leverandør for den nye samtalen"
+
+#. New Session dialog, directory picker heading
+msgid "Choose folder"
+msgstr "Velg mappe"
+
+#. Key bindings editor, action to choose selected backend
+msgid "Choose selected provider"
+msgstr "Bruk valgt leverandør"
+
+#. A group policy needs a group identifier.
+msgid "Choose the group these rules apply to."
+msgstr "Velg gruppen disse reglene gjelder for."
+
+#. Group membership form, no member chosen.
+msgid "Choose the person to add."
+msgstr "Velg personen som skal legges til."
+
+#. Module details, the organization picks the model of a janitor
+msgid "Chosen by your organization"
+msgstr "Valgt av organisasjonen din"
+
+#. sources drawer default header title
+msgid "Cited sources"
+msgstr "Siterte kilder"
+
+#. Settings page, category under This computer for app info, credentials, diagnostics and the settings file (noun phrase)
+msgid "Client and file"
+msgstr "Klient og fil"
+
+#. Shared artifacts, show or hide the draft without submitting it
+msgid "Close form"
+msgstr "Lukk skjema"
+
+#. Settings > Transcription engine, description under "Gemini Transcribe 1 (Smart)"
+msgid "Cloud, cleans filler words and stutters"
+msgstr "Sky, fjerner fyllord og stamming"
+
+#. Settings > Transcription engine, description under "Gemini Transcribe 1"
+msgid "Cloud, verbatim transcription"
+msgstr "Sky, ordrett transkribering"
+
+#. artifact card kind label: a change to code
+msgid "Code change"
+msgstr "Kodeendring"
+
+#. Personal Host enrollment, label of the code shown on the other computer
+msgid "Code from the other computer"
+msgstr "Kode fra den andre datamaskinen"
+
+#. Organization, a device code and how long it works; {0} is the code, {1} minutes
+msgid "Code {0}, works for {1} min"
+msgstr "Koden {0} virker i {1} min"
+
+#. Settings page, section heading: colour settings (noun)
+msgid "Colours"
+msgstr "Farger"
+
+#. Organization MCP server, label of the command that starts it
+msgid "Command"
+msgstr "Kommando"
+
+#. Goals, one that is finished
+msgid "Completed"
+msgstr "Fullført"
+
+#. Organization navigation, page with compliance settings and checks
+msgid "Compliance"
+msgstr "Etterlevelse"
+
+#. quiet org policy badge in composer/header when confidential_local policy is active
+msgid "Confidential, local"
+msgstr "Konfidensielt, lokalt"
+
+#. Organization policy, members' data is confidential and never leaves their own Host
+msgid "Confidential, stays on this Host"
+msgstr "Fortrolig, blir på denne Hosten"
+
+msgid "Connect to a Host first."
+msgstr "Koble til en Host først."
+
+#. Pulse Lab empty state when Host has not returned tiers yet
+msgid "Connect to a Host that offers Pulse Lab."
+msgstr "Koble til en Host som tilbyr Pulse Lab."
+
+#. Organization settings, security of connector and issuer URLs
+msgid "Connector HTTPS: {}"
+msgstr "HTTPS for kobling: {}"
+
+#. Organization settings, approval for connector writes
+msgid "Connector write approval: {}"
+msgstr "Skrivegodkjenning for kobling: {}"
+
+#. Goals, when the agent continues by itself; {} is a date and time
+msgid "Continues {}"
+msgstr "Fortsetter {}"
+
+#. Privacy and connectors page, button: copies the technical proof of the check
+msgid "Copy verification details"
+msgstr "Kopier bekreftelsesdetaljer"
+
+#. error bar; {} is why, in the Host's words
+msgid "Could not change notifications: {}"
+msgstr "Kunne ikke endre varsler: {}"
+
+#. agent profile, Backend picker error: the list of backends could not be read
+msgid "Couldn't read the providers"
+msgstr "Kunne ikke lese leverandørene"
+
+#. artifact card kind label: a countdown to a time
+msgid "Countdown"
+msgstr "Nedtelling"
+
+#. export menu item: ask agent to generate a spoken audio overview of this artifact
+msgid "Create audio overview"
+msgstr "Lag lydoversikt"
+
+#. Button saving the new group.
+msgid "Create group"
+msgstr "Opprett gruppe"
+
+#. Artifacts Library, button that creates the library named beside it (verb phrase)
+msgid "Create library"
+msgstr "Opprett bibliotek"
+
+#. Organization rooms, button creating the selected kind of room
+msgid "Create room"
+msgstr "Opprett rom"
+
+#. Organization shared runners, button that issues the single-use enrollment token
+msgid "Create runner token"
+msgstr "Opprett token for kjøremaskin"
+
+#. Select text page, key help under the title; Ctrl+A, Ctrl+C and Esc are key names left as is; "all" = select all, copy and close are verbs
+msgid "Ctrl+A all, Ctrl+C copy, Esc close"
+msgstr "Ctrl+A alt, Ctrl+C kopier, Esc lukk"
+
+msgid "Current version: {}"
+msgstr "Gjeldende versjon: {}"
+
+#. active conversation excerpt in a contact's history
+msgid "Current: {}"
+msgstr "Nå: {}"
+
+#. Activity bar settings, heading over the dashboards the person has made
+msgid "Custom dashboards"
+msgstr "Egne dashbord"
+
+#. Organization settings, a custom attestation identified by a user-defined ID
+msgid "Custom review: {}"
+msgstr "Egendefinert gjennomgang: {}"
+
+#. Activity bar, tooltip (verb phrase) of the button that opens its settings
+msgid "Customize activity bar"
+msgstr "Tilpass aktivitetslinjen"
+
+#. Module details, where a janitor's data may be processed
+msgid "Data region"
+msgstr "Dataregion"
+
+#. decisions counted by card and messages by queued item
+msgid "Decisions {0}, queued {1}, offline {2}"
+msgstr "Avgjørelser {0}, i kø {1}, frakoblet {2}"
+
+#. composer mode chip: Deep Research mode
+msgid "Deep research"
+msgstr "Grundig undersøkelse"
+
+#. Message composer menu, accessibility label for choosing an in-depth research task
+msgid "Deep research mode"
+msgstr "Dybdeanalysemodus"
+
+#. Module details, the model a janitor uses: the default one of a provider; {} is the provider's name
+msgid "Default of {}"
+msgstr "Standard fra {}"
+
+#. Organization Model Routing profile editor toggle for default profile
+msgid "Default profile"
+msgstr "Standardprofil"
+
 #. Organization > MCP servers, button that deletes the server named in the question (verb phrase)
 msgid "Delete server"
 msgstr "Slett server"
@@ -18,9 +470,820 @@ msgstr "Slette {}?"
 msgid "Delete {}? Everyone in the organization loses access."
 msgstr "Slette {}? Alle i organisasjonen mister tilgangen."
 
+#. Organization MCP tab, row menu action; asks before deleting the server (verb)
+#. Organization Skills tab, row menu action; asks before deleting the skill (verb)
+msgid "Delete…"
+msgstr "Slett …"
+
+#. Organization lists, mark on an item that is blocked by policy and also turned off
+msgid "Denied and disabled"
+msgstr "Avvist og deaktivert"
+
+#. Settings > About, title of the desktop app's software update card.
+msgid "Desktop update"
+msgstr "Oppdatering for Pod Desktop"
+
+#. Organization, label for this computer in the directory
+#. Organization owner setup, label for the name assigned to this installation
+#. Organization owner setup, example name for the desktop being registered
+msgid "Device name"
+msgstr "Enhetsnavn"
+
+#. Organization directory sync, heading for automatic account management via SCIM
+msgid "Directory sync (SCIM)"
+msgstr "Katalogsynkronisering (SCIM)"
+
+#. artifacts gallery, tiny badge on a document tile (abbreviation, max 4 letters)
+msgid "Doc"
+msgstr "Dok"
+
+#. artifact card kind label: a document
+msgid "Document"
+msgstr "Dokument"
+
+#. agent profile, section title (noun phrase): the messages the user sent this agent earlier
+msgid "Earlier prompts"
+msgstr "Tidligere meldinger"
+
+#. Organization MCP tab form title when editing vs adding an MCP server
+msgid "Edit MCP server"
+msgstr "Rediger MCP-server"
+
+#. Recordings, row menu, opens a field for the recording's notes
+msgid "Edit notes"
+msgstr "Rediger notater"
+
+#. Organization policy editor, title of the form (verb phrase)
+msgid "Edit rules"
+msgstr "Rediger regler"
+
+#. Organization policies, button that opens the rules form (verb phrase)
+msgid "Edit rules…"
+msgstr "Rediger regler …"
+
+#. Organization Skills tab form title when editing an existing skill vs creating a new skill
+msgid "Edit skill"
+msgstr "Rediger ferdighet"
+
+#. Recordings, row menu, opens a field for the recording's tags
+msgid "Edit tags"
+msgstr "Rediger etiketter"
+
+#. Ctrl+K command palette, the line under the command “Release agent” saying what it does
+msgid "Ends the open chat and frees its contact."
+msgstr "Avslutter den åpne chatten og frigjør kontakten."
+
+#. New group form, missing name or ID.
+msgid "Enter a name and an ID for the group."
+msgstr "Skriv inn et navn og en ID for gruppen."
+
+#. Organization, creating a shared runner without a name
+msgid "Enter a runner name."
+msgstr "Skriv inn et navn på kjøremaskinen."
+
+#. Shared artifacts, missing publication fields
+msgid "Enter a title, content and who can see it."
+msgstr "Skriv inn tittel, innhold og hvem som kan se det."
+
+#. Shared agents, required fields before sharing
+msgid "Enter an agent name and a group ID."
+msgstr "Skriv inn et agentnavn og en gruppe-ID."
+
+#. Organization policy editor, error when only one of the two is filled in
+msgid "Enter both the rule and its ID, or leave both empty."
+msgstr "Fyll inn både regelen og ID-en, eller la begge stå tomme."
+
+#. quick-summon footer key help; Enter, Tab, Ctrl+Enter and Esc are key names kept as is
+msgid "Enter send, Tab switch agent, Ctrl+Enter open in Pod, Esc close"
+msgstr "Enter send, Tab bytt agent, Ctrl+Enter åpne i Pod, Esc lukk"
+
+#. Organization, adding a user to directory sync
+msgid "Enter the SCIM token and the user’s email."
+msgstr "Skriv inn SCIM-tokenet og brukerens e-post."
+
+#. Organization, approving a device without its code
+msgid "Enter the device code."
+msgstr "Skriv inn enhetskoden."
+
+#. Organization, sign-in without a usable address
+msgid "Enter your organization’s https:// address before signing in."
+msgstr "Skriv inn organisasjonens https://-adresse før du logger på."
+
+#. Organization MCP server, requests sign in with Microsoft Entra as the member who makes them
+msgid "Entra, on behalf of the user"
+msgstr "Entra, på vegne av brukeren"
+
+#. Janitor settings, label of the field for the time between runs
+msgid "Every (seconds)"
+msgstr "Hvert (sekunder)"
+
+#. New Session dialog, contact list: every contact already has a chat; Show all is a toggle in the dialog
+msgid "Every contact is in a chat. Show all to open one"
+msgstr "Alle kontakter er i en chat. Vis alle for å åpne en"
+
+#. Module details, when a janitor runs; {0} is the interval ("5m"), {1} how long the agent must have been idle ("10m")
+msgid "Every {0}, when idle for {1}"
+msgstr "Hver {0}, etter {1} uten aktivitet"
+
+#. Module details, when a janitor runs; {} is the interval ("5m")
+msgid "Every {}"
+msgstr "Hver {}"
+
+#. Janitors, how often one runs, in hours
+msgid "Every {} h"
+msgstr "Hver {}. time"
+
+#. Organization lists, filter choice: items for the whole organization
+#. Organization forms, choice: the rule or item applies to every member
+#. Organization lists, an item every member can use
+msgid "Everyone"
+msgstr "Alle"
+
+#. Organization Managed hosts form, the Host serves everyone who has no other Host
+#. Organization > Managed hosts, the Host serves members who have no other Host
+msgid "Everyone without their own Host"
+msgstr "Alle uten egen Host"
+
+#. Welcome, a sample message asking for an email
+msgid "Example: Draft a friendly reminder to send feedback by Friday."
+msgstr "Eksempel: Skriv en vennlig påminnelse om å gi tilbakemelding innen fredag."
+
+#. Welcome, a sample user request based on fictional meeting notes
+msgid ""
+"Example: Turn these notes into a plan. Mia has the prices. Leo needs to book a room. We meet Friday."
+msgstr ""
+"Eksempel: Lag en plan fra disse notatene. Mia har prisene. Leo må bestille et rom. Vi møtes på fredag."
+
+#. Settings page, section heading: features still being tried (noun)
+msgid "Experiments"
+msgstr "Eksperimenter"
+
+#. file card, note: the file is not on this computer; {} is its kind and size ("PDF, 1.5 MB")
+msgid "File unavailable: {}"
+msgstr "Filen er ikke tilgjengelig: {}"
+
+#. Explorer, the Host has no agents, so no folder can be opened
+msgid "Files need an agent on this Host."
+msgstr "Filer krever en agent på denne Hosten."
+
+#. Artifacts Library, accessibility label for the menu that shows one kind of artifact
+msgid "Filter by kind"
+msgstr "Filtrer etter type"
+
+#. Intentions page, accessibility label of the menu that shows requests in one state
+msgid "Filter by status"
+msgstr "Filtrer etter status"
+
+#. Intentions page, accessibility label of the menu that shows tasks, questions or both
+#. Uploads, accessibility label for the menu that shows one type of file
+msgid "Filter by type"
+msgstr "Filtrer etter type"
+
+#. Organization MCP servers, search field (verb phrase)
+msgid "Filter servers"
+msgstr "Filtrer servere"
+
+#. Organization Skills, search field (verb phrase)
+msgid "Filter skills"
+msgstr "Filtrer ferdigheter"
+
+#. chat menu, view row value: follows Settings, then what that is; {} is "Conversation" or "Session"
+msgid "Follow Settings: {}"
+msgstr "Følg innstillingene: {}"
+
+#. font picker title; {} is the reading theme's name
+msgid "Font for the {} theme"
+msgstr "Skrift for the temaet {}"
+
+#. a fork still holds its copy after the source was removed or changed
+#. the fork's original chat was switched or removed
+msgid "Fork, source unavailable"
+msgstr "Gren, kilden er utilgjengelig"
+
+#. the count of independent forks from the current conversation in the chat list
+msgid "Forks: {}"
+msgstr "Forgreninger: {}"
+
+#. artifact card kind label: a form to fill in (noun)
+#. Native artifact view. Form badge.
+msgid "Form"
+msgstr "Skjema"
+
+#. Organization settings, name of the front_desks.*.owner control with its target ID
+msgid "Front desk ownership: {}"
+msgstr "Eierskap til resepsjon: {}"
+
+#. heading of a copied fleet summary with a local timestamp
+msgid "Front desk, {}"
+msgstr "Resepsjon, {}"
+
+#. Organization directory sync, label of the person's full display name
+msgid "Full name"
+msgstr "Fullt navn"
+
+#. Organization, directory sync without its token
+msgid "Generate or paste a SCIM token first."
+msgstr "Generer eller lim inn et SCIM-token først."
+
+#. Organization directory sync, button issuing a new directory integration credential
+msgid "Generate token"
+msgstr "Generer token"
+
+#. Personal Host enrollment, button to begin device authorization
+msgid "Get a code"
+msgstr "Hent en kode"
+
+msgid "Goals and plans"
+msgstr "Mål og planer"
+
+#. Organization, label of the group's short permanent identifier
+#. Shared agents, short identifier for the group receiving the agent
+#. Shared agents, receiving group identifier
+#. Shared artifacts, short name of the group that sees the publication
+msgid "Group ID"
+msgstr "Gruppe-ID"
+
+#. Members, enter short group identifiers separated by commas
+msgid "Group IDs, comma-separated"
+msgstr "Gruppe-ID-er, skilt med komma"
+
+#. Organization policies, switch: the person being added may manage the group (noun)
+msgid "Group administrator"
+msgstr "Gruppeadministrator"
+
+#. Organization settings, name of the budgets.group.*.enforcement control with its target ID
+#. Organization settings, group budget with a withheld group slug
+msgid "Group budget enforcement: {}"
+msgstr "Håndheving av gruppebudsjett: {}"
+
+#. Organization single sign-on, hint naming the token claim that lists groups, keep groups as a literal key
+msgid "Group claim"
+msgstr "Gruppekrav"
+
+#. Organization settings, name of the groups.*.data_classification control with its target ID
+msgid "Group data classification: {}"
+msgstr "Dataklassifisering for gruppe: {}"
+
+#. Organization single sign-on, example role mapping, preserve the machine-readable role identifiers
+msgid "Group roles"
+msgstr "Grupperoller"
+
+#. Organization settings, the group ID followed by its routing control name
+msgid "Group {0}: {1}"
+msgstr "Gruppe {0}: {1}"
+
+#. Organization overview, label of the groups the member belongs to
+#. Organization lists, filter choice: items for one group
+msgid "Groups"
+msgstr "Grupper"
+
+#. Call page, choice: talk without holding a key (adjective)
+msgid "Hands free"
+msgstr "Håndfri"
+
+#. copied proof of the privacy check: the kind of protected hardware
+msgid "Hardware"
+msgstr "Maskinvare"
+
+#. chat list and processes, title of a helper agent that has none of its own (noun)
+#. processes panel, kind of a helper job
+msgid "Helper"
+msgstr "Hjelper"
+
+#. auxiliary jobs tab subagents section heading
+msgid "Helpers"
+msgstr "Hjelpere"
+
+#. Pulse Lab, how many tokens a tier uses
+msgid "High usage"
+msgstr "Høyt forbruk"
+
+msgid "Home"
+msgstr "Hjem"
+
+#. Settings page, category under Connected Host for its connection, skills and kept processes (noun phrase)
+msgid "Host and processes"
+msgstr "Host og prosesser"
+
+#. Organization > Managed hosts, after removing one
+msgid "Host removed."
+msgstr "Hosten er fjernet."
+
+#. Settings page, section heading: how the Host is doing (its diagnostics); Host is the product noun
+msgid "Host status"
+msgstr "Host-status"
+
+#. Organization Managed Hosts form, label of the optional secret for the Host
+msgid "Host token (optional)"
+msgstr "Host-token (valgfritt)"
+
+#. chat, in place of an image that could not be loaded; {} is the image's description from the message
+msgid "Image unavailable: {}"
+msgstr "Bildet er ikke tilgjengelig: {}"
+
+#. artifacts gallery, tiny badge on a picture tile (abbreviation of image, max 4 letters)
+msgid "Img"
+msgstr "Foto"
+
+#. Usage, unit counts for input, output and cached input for one service
+msgid "Input {0}, output {1}, cached {2}"
+msgstr "Inn {0}, ut {1}, bufret {2}"
+
+#. Organization Skills form label above the markdown content editor
+msgid "Instructions (Markdown)"
+msgstr "Instruksjoner (Markdown)"
+
+#. Modules settings, heading of the inspector for agent instructions and skills
+msgid "Instructions and skills"
+msgstr "Instruksjoner og ferdigheter"
+
+#. Organization single sign-on, label of the identity provider's address
+msgid "Issuer URL"
+msgstr "Utstederens URL"
+
+#. agent profile, error moving an agent: nothing would change
+msgid "It already runs on that provider and model"
+msgstr "Den kjører allerede på den leverandøren og modellen"
+
+#. artifact card kind label: anything else (noun)
+msgid "Item"
+msgstr "Element"
+
+#. Settings page, section heading: the Host's tool processes kept running between messages
+msgid "Kept processes"
+msgstr "Prosesser holdt i gang"
+
+msgid "Key"
+msgstr "Nøkkel"
+
+#. copied proof of the privacy check: identifies the encryption key
+msgid "Key fingerprint"
+msgstr "Nøkkelfingeravtrykk"
+
+#. Settings > Agent picture size, an option: the size's name and its size in pixels
+msgid "Large, 60 px"
+msgstr "Stor, 60 px"
+
+#. processes, a running job's detail; {0} is a time ("8s ago"), {1} what the job reported
+msgid "Last heard from {0}. {1}"
+msgstr "Hørte sist fra den {0}. {1}"
+
+#. Janitors, when it last ran; {} is a date and time
+msgid "Last run: {}"
+msgstr "Sist kjørt: {}"
+
+#. Pulse Lab, facts about a tier; {} are when it last ran, the tokens it used in 24 hours, and "Every 30 min"
+msgid "Last run: {}. {} tokens in 24 hours. {}"
+msgstr "Sist kjørt: {}. {} tokens på 24 timer. {}"
+
+msgid "Latest release: {}"
+msgstr "Siste utgivelse: {}"
+
+#. preview versions window, button: switch to the newest version and turn automatic updates back on
+msgid "Latest, resume updates"
+msgstr "Nyeste, gjenoppta oppdateringer"
+
+#. Settings page, section heading: spacing and placement of the window's parts (noun)
+msgid "Layout"
+msgstr "Oppsett"
+
+#. Module settings, what an empty model field means
+msgid "Leave the model empty to use the Host default."
+msgstr "La modellen stå tom for å bruke Hostens standard."
+
+#. story viewer, keyboard hint line at bottom
+msgid "Left/Right navigate, Space pause, Esc close"
+msgstr "Venstre/høyre bla, Mellomrom pause, Esc lukk"
+
+#. Organization directory sync, button to fetch users from the directory
+msgid "List users"
+msgstr "Vis brukere"
+
+#. Dashboard library, row badge identifying a live data command, the value is its refresh interval
+msgid "Live, {}"
+msgstr "Aktiv, {}"
+
+#. Organization single sign-on, button to fetch the saved sign-in configuration
+msgid "Load settings"
+msgstr "Last inn innstillinger"
+
+#. Organization Model Routing, button (verb phrase): fill the list with the standard profiles
+msgid "Load standard profiles"
+msgstr "Last inn standardprofiler"
+
+#. quiet org policy badge when local STT and external sharing restrictions apply
+msgid "Local STT, internal"
+msgstr "Lokal talegjenkjenning, internt"
+
+#. Organization MCP server form, the server is started with a command
+msgid "Local command"
+msgstr "Lokal kommando"
+
+#. Verify Privacy panel, TEE mode label when running in local Docker dev without hardware enclave
+msgid "Local development, no protected hardware"
+msgstr "Lokal utvikling, ingen beskyttet maskinvare"
+
+#. Activity, integrity mismatch across multiple events.
+#. Activity, verification detected a mismatch in the log.
+msgid "Log mismatch, {n} record checked"
+msgid_plural "Log mismatch, {n} records checked"
+msgstr[0] "Avvik i loggen, {n} oppføring kontrollert"
+msgstr[1] "Avvik i loggen, {n} oppføringer kontrollert"
+
+#. Activity, successful verification of one event.
+#. Activity, successful log verification and number of records examined.
+msgid "Log verified, {n} record checked"
+msgid_plural "Log verified, {n} records checked"
+msgstr[0] "Loggen er verifisert, {n} oppføring kontrollert"
+msgstr[1] "Loggen er verifisert, {n} oppføringer kontrollert"
+
+#. Settings and Organization, heading for MCP connections using browser sign-in.
+msgid "MCP connectors"
+msgstr "MCP-koblinger"
+
+#. Loaded Skills & Tools detail view item type value (MCP Server vs Skill)
+msgid "MCP server"
+msgstr "MCP-server"
+
+#. Organization settings, name of the mcps.*.https control with its target ID
+msgid "MCP server HTTPS: {}"
+msgstr "HTTPS for MCP-server: {}"
+
+#. Organization > MCP servers, after deleting one
+msgid "MCP server deleted."
+msgstr "MCP-serveren er slettet."
+
+#. Organization settings, name of the mcps.*.requires_approval_tools control with its target ID
+msgid "MCP tool approvals: {}"
+msgstr "Godkjenning av MCP-verktøy: {}"
+
+#. Loaded Skills & Tools inspector filter chip for active MCP tool servers; {} is the count
+msgid "MCP tools"
+msgstr "MCP-verktøy"
+
+#. Organization settings, name of the managed_hosts.*.https control with its target ID
+msgid "Managed Host HTTPS: {}"
+msgstr "HTTPS for administrert Host: {}"
+
+#. Organization Managed Hosts tab card title (noun phrase)
+#. Organization navigation, page with the Hosts the organization runs for members (noun phrase)
+msgid "Managed hosts"
+msgstr "Administrerte Hoster"
+
+#. Settings page, section heading: organization-managed Host status and routing profiles
+msgid "Managed organization"
+msgstr "Administrert organisasjon"
+
+#. Organization overview, label of the groups the member administers (verb, he or she manages)
+msgid "Manages"
+msgstr "Administrerer"
+
+#. Intentions list, button confirming completion despite the warning
+msgid "Mark done anyway"
+msgstr "Merk som ferdig likevel"
+
+#. Settings page and Ctrl+K, the line under the preference “Auto-hide input bar when unfocused” saying what it does.
+msgid "Maximizes reading space. Press i or click the bottom edge to type."
+msgstr "Gir mest mulig leseplass. Trykk i eller klikk på nederste kant for å skrive."
+
+#. Settings > Agent picture size, an option: the size's name and its size in pixels
+msgid "Medium, 52 px"
+msgstr "Middels, 52 px"
+
+#. Organization forms, hint when the member list is unavailable
+msgid "Member ID"
+msgstr "Medlems-ID"
+
+#. Organization settings, name of the budgets.user.*.coverage control with its target ID
+msgid "Member budget coverage: {}"
+msgstr "Budsjettdekning for medlem: {}"
+
+#. Organization settings, name of the budgets.user.*.enforcement control with its target ID
+msgid "Member budget enforcement: {}"
+msgstr "Håndheving av medlemsbudsjett: {}"
+
+#. Organization Model Routing, switch: members may pick any provider model instead of a profile
+msgid "Members can choose provider models"
+msgstr "Medlemmer kan velge leverandørenes modeller"
+
+#. Organization single sign-on, switch that lets members sign in through the identity provider
+msgid "Members sign in with SSO"
+msgstr "Medlemmer logger inn med SSO"
+
+#. history picker, number of messages followed by an excerpt
+msgid "Messages {0}, {1}"
+msgstr "Meldinger {0}, {1}"
+
+#. Organization Model Routing profile form, the model that answers; members never see it
+msgid "Model (optional, hidden from members)"
+msgstr "Modell (valgfritt, skjult for medlemmer)"
+
+#. Organization Model Routing tab card title (noun phrase)
+#. Organization navigation, page that decides which models requests use (noun phrase)
+msgid "Model routing"
+msgstr "Modellruting"
+
+#. Organization Model Routing, after saving
+msgid "Model routing saved."
+msgstr "Modellrutingen er lagret."
+
+#. Pulse Lab, how many tokens a tier uses
+msgid "Moderate usage"
+msgstr "Moderat forbruk"
+
+#. composer "+" menu section caption for mode toggle chips
+msgid "Modes"
+msgstr "Moduser"
+
+#. Artifacts Library, the "…" button at the end of a row; {0} is the artifact's title
+#. list row, accessible name of the "…" button; {0} is the row's name
+#. Recordings, the "…" button at the end of a row; {0} is the recording's title
+#. Uploads, the "…" button at the end of a row; {0} is the file name
+msgid "More actions for {0}"
+msgstr "Flere handlinger for {0}"
+
+#. Move the current artifact into a library.
+#. Artifacts Library, row menu (verb phrase): opens a picker of libraries
+msgid "Move to library…"
+msgstr "Flytt til bibliotek…"
+
+#. Organization forms, hint in the field that finds a member
+msgid "Name or email"
+msgstr "Navn eller e-post"
+
+#. New Session dialog, error: a field is empty
+msgid "Name, workspace and provider are required"
+msgstr "Navn, arbeidsområde og leverandør er påkrevd"
+
+#. command palette, detail under a contact row: a new session on a backend in the home folder (~ stays); {} is the backend
+msgid "New chat, {}, ~"
+msgstr "Ny økt, {}, ~"
+
+#. Organization group administration, heading for the new group form.
+msgid "New group"
+msgstr "Ny gruppe"
+
+#. Organization policies, button that opens the form for a new group (noun phrase)
+msgid "New group…"
+msgstr "Ny gruppe …"
+
+#. Artifacts Library, button beside the menu of libraries (noun phrase: add a library)
+msgid "New library"
+msgstr "Nytt bibliotek"
+
+#. Organization rooms, heading for creating a shared conversation
+msgid "New room"
+msgstr "Nytt rom"
+
+#. Key bindings editor, move to the next backend
+msgid "Next provider"
+msgstr "Neste leverandør"
+
+#. Janitors, when it runs again; {} is a date and time
+msgid "Next run: {}"
+msgstr "Neste kjøring: {}"
+
+#. Goals, the work the agent does next; {} is its own words
+msgid "Next: {}"
+msgstr "Neste: {}"
+
+#. auxiliary jobs tab empty state
+msgid "No active jobs or helpers"
+msgstr "Ingen aktive jobber eller hjelpere"
+
+#. Goals, the Host has no agents
+msgid "No agents on this Host"
+msgstr "Ingen agenter på denne Hosten"
+
+#. empty chat pane welcome heading
+msgid "No chat open"
+msgstr "Ingen chat åpen"
+
+#. Organization Managed hosts, empty list
+msgid "No managed hosts yet."
+msgstr "Ingen administrerte Hoster ennå."
+
+#. Organization forms, no member has the typed name or email
+msgid "No members match"
+msgstr "Ingen medlemmer passer"
+
+#. Organization Model Routing, empty list of profiles
+msgid "No profiles yet."
+msgstr "Ingen profiler ennå."
+
+#. Quick summon, a new chat could not be started immediately
+msgid "No provider available for a new chat"
+msgstr "Ingen tilgjengelig leverandør for en ny samtale"
+
+#. Janitors, one that has not run
+msgid "No runs yet"
+msgstr "Ikke kjørt ennå"
+
+#. Organization Skills tab empty state before any skill is shared
+msgid "No shared skills yet."
+msgstr "Ingen delte ferdigheter ennå."
+
+#. Organization Skills tab empty state when no skills match
+msgid "No skills match these filters."
+msgstr "Ingen ferdigheter passer til disse filtrene."
+
+#. Privacy and connectors page, the check has not been made
+msgid "Not verified"
+msgstr "Ikke bekreftet"
+
+#. Organization MCP approvals, field label: a note sent with the decision
+msgid "Note to the member (optional)"
+msgstr "Melding til medlemmet (valgfritt)"
+
+#. Updates page, empty state when nothing needs the user and nothing new was published
+msgid "Nothing needs your attention"
+msgstr "Ingenting trenger oppmerksomheten din"
+
+#. Settings page, section heading: notification settings (noun)
+msgid "Notifications"
+msgstr "Varsler"
+
+#. Module settings, when a janitor runs: again and again at a set interval
+msgid "On a schedule"
+msgstr "Etter en tidsplan"
+
+#. Organization Managed hosts form, the Host serves one group
+msgid "One group"
+msgstr "Én gruppe"
+
+#. Organization Managed hosts form, the Host serves one member
+msgid "One person"
+msgstr "Én person"
+
+#. Module settings, when a janitor runs: only when someone starts it
+msgid "Only when started"
+msgstr "Bare når den startes"
+
+#. Uploads, accessibility label for a row; {0} is the file name
+msgid "Open {0}"
+msgstr "Åpne {0}"
+
+#. Ctrl+K command palette, the line under the command “Agent profile” saying what it does
+msgid ""
+"Opens the open agent's profile: its artifacts and images, files, terminal, voice, plan, prompt history, model and provider."
+msgstr ""
+"Åpner profilen til den åpne agenten: artefakter og bilder, filer, terminal, stemme, plan, prompthistorikk, modell og leverandør."
+
+#. quiet org policy badge when external sharing is restricted
+msgid "Organization internal"
+msgstr "Internt i organisasjonen"
+
+#. Organization rooms, heading above the list of shared conversations
+msgid "Organization rooms"
+msgstr "Rom i organisasjonen"
+
+#. Organization settings, responsible person, completed review and expiry in UTC
+msgid "Owner: {0}. Reviewed: {1}. Expires: {2}"
+msgstr "Eier: {0}. Gjennomgått: {1}. Utløper: {2}"
+
+#. Organization, accessibility label of the menu that picks a page (noun)
+msgid "Page"
+msgstr "Side"
+
+#. Privacy and connectors panel, billing label for organization-managed seat allocation
+msgid "Paid by your organization"
+msgstr "Betales av organisasjonen din"
+
+#. Organization rooms, button changing whether members can post in this room
+msgid "Pause room"
+msgstr "Sett rommet på pause"
+
+#. Privacy and connectors panel, billing label for pay-as-you-go credit billing
+msgid "Pay as you go"
+msgstr "Betal etter forbruk"
+
+#. Organization rooms, peer name, protocol version, capabilities and short key identifier
+msgid "Peer card: {0}. Protocol v{1}. Capabilities: {2}. Key: {3}"
+msgstr "Motpart: {0}. Protokoll v{1}. Funksjoner: {2}. Nøkkel: {3}"
+
+#. Organization MCP tab card title for pending tool approval cards
+msgid "Pending approvals"
+msgstr "Ventende godkjenninger"
+
+#. Organization Managed hosts form, label of the field that finds the member (noun)
+msgid "Person"
+msgstr "Person"
+
+#. Organization policies, label of the field that finds who to add to the group
+msgid "Person to add"
+msgstr "Person som skal legges til"
+
+#. preview versions window, status line: the app is held at one version, so automatic updates are paused
+#. banner over the main window: the app is held at one preview version, so automatic updates are paused
+msgid "Pinned, updates paused"
+msgstr "Låst, oppdateringer satt på pause"
+
+#. chat, plan row title: progress of the agent's to-do plan; {0} steps finished, {1} steps in all
+msgid "Plan: {0} of {1} done"
+msgstr "Plan: {0} av {1} ferdig"
+
+#. Artifacts Library, menu of kinds: plans and interactive forms
+msgid "Plans and forms"
+msgstr "Planer og skjemaer"
+
+msgid "Pod"
+msgstr "Pod"
+
+#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Replies and finished work stay silent; questions and calls still pop up.
+msgid "Popups for decisions only"
+msgstr "Varsler bare for beslutninger"
+
+#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Installs another build of this app, newer or older.
+msgid "Preview versions: update or roll back"
+msgstr "Forhåndsversjoner: oppdater eller rull tilbake"
+
+#. Key bindings editor, move to the previous backend
+msgid "Previous provider"
+msgstr "Forrige leverandør"
+
+#. Privacy and connectors page, heading over whether the Host's privacy was checked
+msgid "Privacy"
+msgstr "Personvern"
+
+#. Settings page, category under Connected Host for privacy checks and connected services (noun phrase)
+msgid "Privacy and connectors"
+msgstr "Personvern og koblinger"
+
+msgid "Privacy and connectors are only active on managed Pod Hosts."
+msgstr "Personvern og koblinger er bare aktive på administrerte Pod Hoster."
+
+#. Privacy and connectors page, result of the check: it failed or found that something was changed
+msgid "Privacy check failed"
+msgstr "Personvernsjekken mislyktes"
+
+#. Organization Model Routing, the profile used when a request holds confidential data
+msgid "Profile for confidential requests"
+msgstr "Profil for fortrolige forespørsler"
+
+#. Organization Model Routing tab card title for abstract routing profiles
+msgid "Profiles"
+msgstr "Profiler"
+
+#. Key-binding editor and Keys help, the name of a key context (where a key works): the agent profile's backend picker
+msgid "Provider picker"
+msgstr "Leverandørvelger"
+
+#. agent profile, accessibility label of the backend row; {} is the backend's name and model
+msgid "Provider, {}"
+msgstr "Leverandør, {}"
+
+#. Shared artifacts, show or hide the draft without submitting it
+msgid "Publish artifact"
+msgstr "Publiser artefakt"
+
+#. Shared artifacts, heading for the publication draft
+msgid "Publish shared artifact"
+msgstr "Publiser delt artefakt"
+
+#. Pulse Lab settings, warning about cost
+msgid ""
+"Pulse Lab reads your whole Pod history with large models and can use up a subscription quickly."
+msgstr ""
+"Pulse Lab leser hele Pod-historikken din med store modeller og kan bruke opp et abonnement raskt."
+
+#. Intentions filter for questions and answers
+msgid "Questions"
+msgstr "Spørsmål"
+
+#. Updates page, section heading over things agents published lately (reports, files, media; noun
+msgid "Recent artifacts"
+msgstr "Nylige artefakter"
+
+#. Privacy and connectors panel, recent usage meter summary (tokens, audio seconds, cost)
+msgid "Recent usage: {0} tokens, {1} audio, {2}"
+msgstr "Nylig bruk: {0} tokens, {1} lyd, {2}"
+
+#. Organization policy, speech must be recognized on the member's own computer
+msgid "Recognized on this computer"
+msgstr "Gjenkjennes på denne datamaskinen"
+
+#. composer, notice above the editor while voice is recorded; the dot stays; "sends" means pressing it sends the recording
+msgid "Recording. Click the mic to send"
+msgstr "Tar opp. Klikk på mikrofonen for å sende"
+
+#. Organization settings, the last fix has not been verified yet
+msgid "Refresh Compliance to verify the change before saving here."
+msgstr "Oppdater Etterlevelse for å bekrefte endringen før du lagrer her."
+
+msgid "Registered {}"
+msgstr "Registrert {}"
+
+#. Organization settings, name of the members.*.remaining_access control with its target ID
+msgid "Remaining member access: {}"
+msgstr "Gjenværende medlemstilgang: {}"
+
 #. Organization > Managed Hosts, button that removes the Host named in the question (verb phrase)
 msgid "Remove Host"
 msgstr "Fjern Host"
+
+#. Message composer, accessibility label for turning off in-depth research
+msgid "Remove deep research mode"
+msgstr "Fjern grundig undersøkelse"
 
 #. Organization > Managed Hosts, question in the row before removing; {0} is the Host's name, {1} the group's
 msgid "Remove {0}? The {1} group loses access."
@@ -33,3 +1296,904 @@ msgstr "Fjerne {0}? {1} mister tilgangen."
 #. Organization > Managed Hosts, question in the row before removing the Host used by everyone without their own; {} is its name
 msgid "Remove {}? Everyone using the organization default loses access."
 msgstr "Fjerne {}? Alle som bruker organisasjonens standard, mister tilgangen."
+
+#. Organization Managed hosts tab, row menu action; asks before removing the Host (verb)
+msgid "Remove…"
+msgstr "Fjern …"
+
+#. Settings page and Ctrl+K, the line under the setting “Popups for decisions only” saying what it does
+msgid "Replies and finished work stay silent; questions and calls still pop up."
+msgstr "Svar og fullført arbeid er stille. Spørsmål og anrop varsles fortsatt."
+
+#. Organization > MCP, after approving a request
+msgid "Request approved."
+msgstr "Forespørselen er godkjent."
+
+#. Canvas confirmation title and button to request an audio overview.
+msgid "Request audio overview?"
+msgstr "Be om en lydoversikt?"
+
+#. pre-flight plan card secondary button to request changes
+#. Chat plan card, button asking the agent to revise its plan
+msgid "Request changes"
+msgstr "Be om endringer"
+
+#. Organization > MCP, after denying a request
+msgid "Request denied."
+msgstr "Forespørselen er avslått."
+
+#. Canvas actions, confirmation that an audio summary was requested
+msgid "Requested audio overview"
+msgstr "Ba om lydoversikt"
+
+#. artifact card kind label: a research brief (noun)
+msgid "Research"
+msgstr "Undersøkelse"
+
+#. Members, final button to let someone back in
+msgid "Restore access"
+msgstr "Gi tilgang igjen"
+
+#. Organization rooms, button changing whether members can post in this room
+msgid "Resume room"
+msgstr "Gjenoppta rommet"
+
+#. Janitors, the review was started by hand
+msgid "Review started."
+msgstr "Gjennomgangen er startet."
+
+#. Organization connection, button to revoke this device's access
+msgid "Revoke device"
+msgstr "Fjern enhetstilgang"
+
+#. Organization overview, label of the member's role (noun)
+msgid "Role"
+msgstr "Rolle"
+
+#. Organization Model Routing, title of the form for one profile (noun)
+msgid "Routing profile"
+msgstr "Rutingprofil"
+
+#. Text of the optional rule.
+msgid "Rule (optional)"
+msgstr "Regel (valgfritt)"
+
+#. Organization policy, label of the rule's short permanent identifier
+msgid "Rule ID"
+msgstr "Regel-ID"
+
+#. Organization policy, label before the written rules members follow (noun, plural)
+msgid "Rules"
+msgstr "Regler"
+
+#. Organization policies, the rules could not be read
+msgid "Rules not loaded."
+msgstr "Reglene er ikke lastet inn."
+
+#. Organization > Policies, after saving
+msgid "Rules saved."
+msgstr "Reglene er lagret."
+
+#. Goal page, button (verb phrase): run the goal at once
+msgid "Run now"
+msgstr "Kjør nå"
+
+#. Organization, what a new shared runner signs in with; {0} is its ID, {1} the token
+msgid ""
+"Runner ID: {0}\n"
+"Token: {1}"
+msgstr ""
+"Kjøremaskin-ID: {0}\n"
+"Token: {1}"
+
+#. Organization shared runners, label for the shared computer's name
+msgid "Runner name"
+msgstr "Navn på kjøremaskin"
+
+#. Organization, a shared runner's token was made
+msgid "Runner token created."
+msgstr "Token for kjøremaskin er opprettet."
+
+#. Organization Model Routing, label of where a profile's model runs (verb)
+msgid "Runs"
+msgstr "Kjører"
+
+#. Organization MCP server form, label of the choice between a web address and a local command
+msgid "Runs as"
+msgstr "Kjører som"
+
+#. Organization directory sync, label of the directory synchronization credential
+msgid "SCIM bearer token"
+msgstr "SCIM-token"
+
+#. Organization, directory sync token was made
+msgid "SCIM token created."
+msgstr "SCIM-token er opprettet."
+
+#. Native artifact canvas. Button to reuse the layout as a named type.
+msgid "Save as type"
+msgstr "Lagre som type"
+
+#. Organization policy editor, button applying rules at the selected scope
+msgid "Save rules"
+msgstr "Lagre regler"
+
+#. Organization single sign-on, button applying edits to OpenID Connect settings
+msgid "Save sign-in settings"
+msgstr "Lagre påloggingsinnstillinger"
+
+#. Recordings, prefix of the notice shown when an upload fails
+#. Recordings, clip kept for automatic retry. {} is the error from the Host.
+msgid "Saved locally. Retrying: {}"
+msgstr "Lagret lokalt. Prøver igjen: {}"
+
+#. Organization > Skills, after saving; {} is the skill's name
+#. Organization > MCP servers, after saving; {} is the server's name
+msgid "Saved {}."
+msgstr "Lagret {}."
+
+#. Organization policy editor, saving overwrites everything set earlier for the chosen audience
+msgid "Saving replaces all rules set earlier for this choice."
+msgstr "Når du lagrer, erstattes alle regler som tidligere er satt for dette valget."
+
+#. agent profile, section title (noun phrase): tasks set to run for this agent at set times, each with a switch
+msgid "Scheduled tasks"
+msgstr "Planlagte oppgaver"
+
+#. Privacy and connectors panel, org seat remaining budget
+msgid "Seat allocation: {} remaining"
+msgstr "Lisenstildeling: {} gjenstår"
+
+#. chat, working indicator of a turn with no progress; {} is a number of minutes
+msgid "Seems stuck, no progress for {} min"
+msgstr "Ser ut til å henge, ingen fremdrift på {} min"
+
+#. Explorer, adding a file to a message without a chat
+msgid "Select a chat on this Host first."
+msgstr "Velg en chat på denne Hosten først."
+
+#. select-text page title; {} is the chat's name
+msgid "Select text: {}"
+msgstr "Marker tekst: {}"
+
+#. Organization Model Routing, switch: members' requests go through the organization's gateway
+msgid "Send requests through the organization"
+msgstr "Send forespørsler gjennom organisasjonen"
+
+#. Meetings, button (verb phrase) on a saved meeting: send it to an agent
+msgid "Send to agent"
+msgstr "Send til agent"
+
+#. Organization policy, hint in the fields for blocked tools and websites
+msgid "Separate with commas"
+msgstr "Skill med komma"
+
+#. Workspaces, name of the page with a shell on the Host (noun)
+msgid "Server terminal"
+msgstr "Serverterminal"
+
+#. Privacy and connectors page, label of the address of the service the Host runs on
+msgid "Service address"
+msgstr "Tjenesteadresse"
+
+#. Module settings, tooltip of the lock on a field the user cannot change
+msgid "Set by your organization"
+msgstr "Bestemt av organisasjonen din"
+
+#. Organization owner setup, heading for creation of the first owner account
+msgid "Set up organization owner"
+msgstr "Konfigurer organisasjonseier"
+
+#. Settings page, section heading: problems found in the settings file and the result of an export or import
+msgid "Settings file"
+msgstr "Innstillingsfil"
+
+#. Settings page, accessibility label of the menu that picks whose settings are listed (noun phrase)
+msgid "Settings for"
+msgstr "Innstillinger for"
+
+#. Activity bar, tooltip of the settings button while the Host has an update
+msgid "Settings, Host update available"
+msgstr "Innstillinger, Host-oppdatering tilgjengelig"
+
+#. navigation rail, tooltip shown when a desktop update is staged and Settings opens its update card.
+msgid "Settings, desktop update ready"
+msgstr "Innstillinger, oppdatering for Pod Desktop er klar"
+
+#. Organization shared agents, button publishing the agent to the selected group
+msgid "Share agent"
+msgstr "Del agent"
+
+#. Organization shared agents, heading for giving teammates access to a local agent
+msgid "Share local agent"
+msgstr "Del en lokal agent"
+
+#. Native artifact canvas. Button to share a type with the organization.
+msgid "Share with organization"
+msgstr "Del med organisasjonen"
+
+msgid "Shared"
+msgstr "Delt"
+
+#. Settings > Experiments, tool explanations status: they come from the Host, shared by every client, written by the Codex Spark model at low effort (keep Codex Spark)
+msgid "Shared Host, Codex Spark, low"
+msgstr "Delt Host, Codex Spark, lav"
+
+#. Organization, heading above shared agents
+msgid "Shared agents"
+msgstr "Delte agenter"
+
+#. Organization shared runners, heading for computers that run tasks for groups
+msgid "Shared runners"
+msgstr "Delte kjøremaskiner"
+
+#. Organization settings, template digest compared with the last recorded publication
+msgid "Shared template integrity: {}"
+msgstr "Integritet for delt mal: {}"
+
+#. Native artifact view. Confirmation after sharing within the organization.
+msgid "Shared with organization"
+msgstr "Delt med organisasjonen"
+
+#. Settings page and Ctrl+K, the line under the setting “Plan approval buttons” saying what it does
+msgid "Show Edit steps, Approve and run, and Request changes under plan cards."
+msgstr "Vis Rediger trinn, Godkjenn og kjør og Be om endringer under plankort."
+
+#. button under a long list, adds the next rows
+msgid "Show more"
+msgstr "Vis flere"
+
+#. Organization policies, the member must sign in to see their rules
+msgid "Sign in to see your organization’s rules."
+msgstr "Logg inn for å se reglene i organisasjonen."
+
+#. Organization MCP server, label of how requests sign in to it
+msgid "Sign-in"
+msgstr "Innlogging"
+
+#. Organization, single sign-on settings were read
+msgid "Sign-in settings loaded."
+msgstr "Påloggingsinnstillinger er lastet inn."
+
+#. Organization, single sign-on settings were saved
+msgid "Sign-in settings saved."
+msgstr "Påloggingsinnstillinger er lagret."
+
+#. Organization, after signing out
+msgid "Signed out."
+msgstr "Logget av."
+
+#. Organization single sign-on, heading for configuring the identity provider
+msgid "Single sign-on (SSO)"
+msgstr "Engangspålogging (SSO)"
+
+#. Organization settings, name of the skills.*.digest_matches control with its target ID
+msgid "Skill content integrity: {}"
+msgstr "Innholdsintegritet for ferdighet: {}"
+
+#. Organization > Skills, after deleting one
+msgid "Skill deleted."
+msgstr "Ferdigheten er slettet."
+
+#. Settings page, section heading: active skills and MCP tools loaded on the connected Host
+msgid "Skills and tools"
+msgstr "Ferdigheter og verktøy"
+
+#. Settings > Agent picture size, an option: the size's name and its size in pixels
+msgid "Small, 36 px"
+msgstr "Liten, 36 px"
+
+msgid "Software measurement"
+msgstr "Programvaremåling"
+
+#. Settings, category name (noun)
+msgid "Software update"
+msgstr "Programvareoppdatering"
+
+#. Explorer, the Host listed only part of a folder
+msgid "Some files aren’t shown."
+msgstr "Noen filer vises ikke."
+
+#. Organization policy, label of where speech is turned into text (noun)
+msgid "Speech"
+msgstr "Tale"
+
+#. Settings page, category under Connected Host for speech recognition and voices (noun phrase)
+msgid "Speech and voice"
+msgstr "Tale og stemme"
+
+#. Settings > Workspace mode, an option: Chats, Updates and Notifications
+msgid "Standard (Chats and Updates)"
+msgstr "Standard (Samtaler og oppdateringer)"
+
+#. Chat, status while the managed workspace starts
+msgid "Starting the agent…"
+msgstr "Starter agenten …"
+
+#. Janitors, the review is being started by hand
+msgid "Starting the review…"
+msgstr "Starter gjennomgangen…"
+
+#. Ctrl+K command palette, the line under the command “Start an idle contact” saying what it does
+msgid "Starts one of your idle contacts in a new chat."
+msgstr "Starter en av de ledige kontaktene dine i en ny samtale."
+
+#. Settings page, section heading: what happens when the app opens (noun)
+msgid "Startup"
+msgstr "Oppstart"
+
+#. Usage and budgets, select a blocking spending limit
+#. Usage and budgets, whether the limit stops usage or only warns
+msgid "Stop at limit"
+msgstr "Stopp ved grensen"
+
+#. Usage and budgets, confirm a blocking cap for the selected member or group
+msgid "Stop usage for {1} at {0} USD a month?"
+msgstr "Stoppe bruken for {1} ved {0} USD i måneden?"
+
+#. Updates page, section heading over agents with recent Stories (noun, plural)
+msgid "Stories"
+msgstr "Historier"
+
+#. artifact card kind label: a story
+msgid "Story"
+msgstr "Historie"
+
+#. Intention cards, status of a suggested item that is not being tracked yet
+msgid "Suggested"
+msgstr "Foreslått"
+
+#. Running box, second line: the agent's own turn also runs, with an unnamed agent
+msgid "Temporary fork, Main with another agent"
+msgstr "Midlertidig gren, Hovedøkten med en annen agent"
+
+#. Running box, second line: the agent's own turn also runs; {} is the other agent's name
+msgid "Temporary fork, Main with {}"
+msgstr "Midlertidig gren, Hovedøkten med {}"
+
+#. Running box, second line: the agent's own turn also runs while a fork answers
+msgid "Temporary fork, Main working"
+msgstr "Midlertidig gren, Hovedøkten jobber"
+
+#. error banner after starting an agent: the Host's answer lacked the new session
+msgid "The Host did not return the new chat."
+msgstr "Hosten returnerte ikke den nye samtalen."
+
+#. confirmation message before releasing an agent
+msgid "The chat ends and its contact is free again."
+msgstr "Chatten avsluttes, og kontakten blir ledig igjen."
+
+#. Server terminal, pasting failed
+msgid "The clipboard isn’t available."
+msgstr "Utklippstavlen er ikke tilgjengelig."
+
+#. Organization, after its first owner is set up
+msgid "The organization has an owner."
+msgstr "Organisasjonen har en eier."
+
+#. chat, header over the agent's folded steps while it works
+msgid "Thinking, {n} step"
+msgid_plural "Thinking, {n} steps"
+msgstr[0] "Tenker, {n} trinn"
+msgstr[1] "Tenker, {n} trinn"
+
+#. agent profile, error moving an agent
+msgid "This Host doesn't offer that provider"
+msgstr "Denne Hosten tilbyr ikke den leverandøren"
+
+#. agent profile, section title (noun phrase): facts about the chat the profile was opened from, and actions on it
+msgid "This chat"
+msgstr "Denne chatten"
+
+#. Goals and Janitors, its chat cannot be opened
+msgid "This chat isn’t on this Host."
+msgstr "Denne chatten finnes ikke på denne Hosten."
+
+#. Settings page, menu choice (noun phrase): settings saved locally on this desktop computer
+msgid "This computer"
+msgstr "Denne datamaskinen"
+
+#. Organization, revoking this computer when it has no membership
+msgid "This computer isn’t signed in to the organization."
+msgstr "Denne datamaskinen er ikke logget på organisasjonen."
+
+#. Organization, after revoking this computer
+msgid "This computer no longer has access."
+msgstr "Denne datamaskinen har ikke lenger tilgang."
+
+#. Personal Host enrollment, label of the name of the computer that asks for a code
+msgid "This computer’s name"
+msgstr "Navnet på denne datamaskinen"
+
+#. Explorer, a picture could not be read
+msgid "This image can’t be shown."
+msgstr "Dette bildet kan ikke vises."
+
+#. composer warning and meter, in place of a backend's name when the Host names none
+msgid "This provider"
+msgstr "Denne leverandøren"
+
+#. chat, header over the agent's folded steps when it is done
+msgid "Thought: {n} step"
+msgid_plural "Thought: {n} steps"
+msgstr[0] "Tenkte: {n} trinn"
+msgstr[1] "Tenkte: {n} trinn"
+
+#. Chat transcript, expandable heading for reasoning, the value describes the activity
+msgid "Thought: {}"
+msgstr "Tenkte: {}"
+
+#. Organization single sign-on, hint for the provider's token exchange URL
+msgid "Token endpoint"
+msgstr "Tokenendepunkt"
+
+#. copied brief, the working agents (helpers included), the helpers among them and the unread chats
+msgid "Total active {0}, helpers {1}, unread {2}"
+msgstr "Totalt aktive {0}, hjelpere {1}, ulest {2}"
+
+#. Intention details, button (verb phrase): start tracking this live activity
+msgid "Track as intention"
+msgstr "Følg som intensjon"
+
+#. Settings > Experiments, tool explanations status: explanations being written; {} is how many
+msgid "Translating {}"
+msgstr "Oversetter {}"
+
+#. Settings > Experiments, tool explanations status: explanations waiting their turn; {} is how many
+msgid "Translating, {} queued"
+msgstr "Oversetter, {} i kø"
+
+#. copied proof of the privacy check: address of the public log
+msgid "Transparency log"
+msgstr "Åpenhetslogg"
+
+#. Settings page, section heading: fonts and text sizes (noun)
+msgid "Typography"
+msgstr "Typografi"
+
+#. Settings > Host & About, heading for the Slint Royalty-Free 2.0 attribution badge
+msgid "UI toolkit attribution"
+msgstr "Kreditering for brukergrensesnitt"
+
+#. Intentions list, heading for recent activity without a linked intention
+msgid "Unlinked live activity"
+msgstr "Pågående aktivitet uten kobling"
+
+#. Intention cards, a quick chat message no agent was chosen for
+msgid "Unrouted quick chat"
+msgstr "Hurtigchat uten mottaker"
+
+#. Settings > Keyboard, the keys that move around the settings page; key names stay as they are, "search" and "default" say what / and Delete do
+msgid "Up/Down / Tab, Home / End, / search, Delete default"
+msgstr "Up/Down / Tab, Home / End, / søk, Delete standard"
+
+#. Ctrl+K, the key hint line while a setting's options are listed
+msgid "Up/Down move, Enter chooses, Esc back to everything"
+msgstr "Up/Down flytt, Enter velger, Esc tilbake til alt"
+
+#. Settings theme picker, the keys below the list
+msgid "Up/Down move, Enter chooses, Esc close"
+msgstr "Opp/Ned flytter, Enter velger, Esc lukker"
+
+#. Ctrl+R recent agents list, the key hint line at the bottom; key names stay, the words say what each key does (verbs)
+#. contact picker, hint line: arrows move, Enter opens, Esc closes (keys stay as they are)
+msgid "Up/Down move, Enter open, Esc close"
+msgstr "Up/Down flytt, Enter åpne, Esc lukk"
+
+#. quick switcher, key help under the list; ↑↓, Enter and Esc are key names left as is; move/run/switch/close are verbs
+msgid "Up/Down move, Enter run or switch, Esc close"
+msgstr "Up/Down flytt, Enter kjør eller bytt, Esc lukk"
+
+#. Ctrl+K command palette, the key hint line at the bottom; key names stay, the words say what each key does
+msgid ""
+"Up/Down move, Enter runs a command, switches a setting or lists its choices, Esc close"
+msgstr "Up/Down bla, Enter kjør, bytt eller vis valg, Esc lukk"
+
+msgid "Update available: {}"
+msgstr "Oppdatering tilgjengelig: {}"
+
+#. Settings > About, an update is verified and can be installed by restarting.
+msgid "Update ready, restart Pod"
+msgstr "Oppdateringen er klar — start Pod på nytt"
+
+#. Organization MCP form primary save button (verb phrase)
+msgid "Update server"
+msgstr "Oppdater server"
+
+#. Organization Skills form primary save button (verb phrase)
+msgid "Update skill"
+msgstr "Oppdater ferdighet"
+
+#. banner over the main window, button (verb): update to the new preview version; {} is its version label; Ctrl+Alt+U is the shortcut, key names left as is
+msgid "Update {} (Ctrl+Alt+U)"
+msgstr "Oppdater til {} (Ctrl+Alt+U)"
+
+msgid "Updated {}"
+msgstr "Oppdatert {}"
+
+#. Recordings, uploads still in the queue including the current clip
+msgid "Uploading, {n} recording pending"
+msgid_plural "Uploading, {n} recordings pending"
+msgstr[0] "Laster opp, {n} opptak venter"
+msgstr[1] "Laster opp, {n} opptak venter"
+
+#. Module details, how many tokens a janitor uses
+msgid "Usage"
+msgstr "Forbruk"
+
+#. Provider and privacy settings, button (verb phrase): copy the suggested address into the field
+msgid "Use this address"
+msgstr "Bruk denne adressen"
+
+#. font picker, apply/done button
+msgid "Use this font"
+msgstr "Bruk denne skriften"
+
+#. voice picker dialog, tooltip of the check button on a voice row (verb): use this voice for the agent
+msgid "Use this voice"
+msgstr "Bruk denne stemmen"
+
+#. Organization MCP server, label of who can use it
+#. Organization lists, accessibility label of the menu that filters by who can use an item (noun phrase)
+#. Organization skill, label of who can use it
+msgid "Used by"
+msgstr "Brukes av"
+
+#. Module details, usage of a janitor that calls no model
+msgid "Uses no tokens"
+msgstr "Bruker ingen tokens"
+
+msgid "Uses the configured {} provider."
+msgstr "Bruker den konfigurerte leverandøren {}."
+
+#. copied proof of the privacy check: when it was made
+msgid "Verified at"
+msgstr "Bekreftet"
+
+#. Privacy and connectors page, result of the check: the Host runs on protected hardware and holds the user's own key
+msgid "Verified private"
+msgstr "Bekreftet privat"
+
+#. Organization, button checking the integrity of the activity log.
+#. Activity toolbar, verify log integrity.
+msgid "Verify integrity"
+msgstr "Kontroller integritet"
+
+#. Privacy and connectors page, button: checks the Host's privacy now
+msgid "Verify privacy"
+msgstr "Bekreft personvern"
+
+#. Pulse Lab, how many tokens a tier uses
+msgid "Very high usage"
+msgstr "Svært høyt forbruk"
+
+#. artifacts gallery, tiny badge on a video tile (abbreviation, max 4 letters)
+msgid "Vid"
+msgstr "Vid"
+
+#. Settings page, section heading: spoken replies and voice settings
+msgid "Voice & audio"
+msgstr "Stemme og lyd"
+
+#. video overlay, badge when an agent voice clip is paused and clips wait; {} is how many
+msgid "Voice paused, {} waiting"
+msgstr "Tale på pause, {} venter"
+
+#. video overlay, badge when an agent voice clip is playing and 1 clip waits
+msgid "Voice playing, 1 waiting"
+msgstr "Tale spilles av, 1 venter"
+
+#. video overlay, badge when an agent voice clip is playing and several clips wait; {} is how many
+msgid "Voice playing, {} waiting"
+msgstr "Tale spilles av, {} venter"
+
+#. Janitor settings, label of the field for the pause before a run
+msgid "Wait before running (seconds)"
+msgstr "Vent før kjøring (sekunder)"
+
+#. Chat, status after the workspace puts a turn in its own queue
+msgid "Waiting for its turn"
+msgstr "Venter på tur"
+
+#. Goals, a criterion the user dropped; {} is the reason
+msgid "Waived: {}"
+msgstr "Frafalt: {}"
+
+#. Usage and budgets, select a warning-only spending limit
+#. Usage and budgets, whether the limit stops usage or only warns
+msgid "Warn at limit"
+msgstr "Varsle ved grensen"
+
+#. sources tab, where a source is: a file on disk, or the web
+msgid "Web"
+msgstr "Nett"
+
+#. Organization MCP server form, the server is reached at a web address
+msgid "Web address"
+msgstr "Nettadresse"
+
+#. Settings > About, disclosure that shows the release history.
+msgid "What’s new"
+msgstr "Nyheter"
+
+#. Janitor settings, label of the field that picks what starts a run
+msgid "When it runs"
+msgstr "Når den kjører"
+
+#. Module settings, when a janitor runs
+msgid "When the agent and its helpers are idle"
+msgstr "Når agenten og hjelperne er inaktive"
+
+#. Module details, heading over the places in the app a module adds something
+msgid "Where it appears"
+msgstr "Hvor det vises"
+
+#. Quick summon, attached screenshot with width and height in pixels
+#. quick-summon attached screenshot chip label with pixel dimensions
+msgid "Window screenshot, {}×{}"
+msgstr "Vindusbilde, {}×{}"
+
+#. chat, work row title of a finished turn; {0} is how long it worked ("11s"), {1} the tool count ("3 tools")
+msgid "Worked for {0}, {1}"
+msgstr "Jobbet i {0}, {1}"
+
+#. artifact card kind label: a CI workflow run
+msgid "Workflow run"
+msgstr "Workflow-kjøring"
+
+#. agent profile, above the title of the plan the agent is working through now
+msgid "Working on"
+msgstr "Jobber med"
+
+#. chat, work row title while the turn runs; {} is the tool count ("3 tools")
+msgid "Working, {}"
+msgstr "Jobber, {}"
+
+#. Organization policies, the signed-in member belongs to this group
+msgid "You are a member"
+msgstr "Du er medlem"
+
+#. Module settings, the organization decides the model of this janitor
+msgid "Your organization chooses the model and the data region."
+msgstr "Organisasjonen din velger modellen og dataregionen."
+
+#. Organization overview, heading above the member's own details while their name is unknown
+msgid "Your profile"
+msgstr "Profilen din"
+
+#. settings value editor for a switch: it is on or off, and its default; {} is the default (on or off)
+msgid "on or off, default {}"
+msgstr "på eller av, standard {}"
+
+#. agent profile, phase of a move to another backend (lowercase)
+msgid "starting the new chat"
+msgstr "starter den nye samtalen"
+
+#. Artifacts Library, menu choice: {0} is a kind of artifact or a library, {1} how many it holds
+msgid "{0} ({1})"
+msgstr "{0} ({1})"
+
+#. Settings > Font, the row's value when the chosen font is missing; {0} the missing font, {1} the font used instead, {2} the size in pixels
+msgid "{0} is not installed. Using {1}, {2} px"
+msgstr "{0} er ikke installert. Bruker {1}, {2} px"
+
+#. Goals, finished steps of a plan, for example "2 of 5 steps"
+msgid "{0} of {1} steps"
+msgstr "{0} av {1} trinn"
+
+#. Settings > Host status, jobs waiting and jobs being spoken
+msgid "{0} pending, {1} in flight"
+msgstr "{0} venter, {1} pågår"
+
+#. chat, folded row for a prompt another agent sent into this chat, accessibility label; {0} is the sending agent's name (stays as it is), {1} the prompt's first line
+msgid "{0} prompted: {1}"
+msgstr "{0} sendte en prompt: {1}"
+
+#. Artifact details, version label with the revision first and the build number second
+msgid "{0}, build {1}"
+msgstr "{0}, bygg {1}"
+
+#. Organization lists, who uses an item they cannot turn off; {0} is a group or "Everyone"
+msgid "{0}, required"
+msgstr "{0}, påkrevd"
+
+#. Settings > Processes, live processes line: {0} processes in all, {1} working now, {2} waiting
+msgid "{0}, {1} busy, {2} idle"
+msgstr "{0}, {1} opptatt, {2} inaktive"
+
+#. Settings > Agent picture size, an option; {0} is the size's name (Small, Medium, Large), {1} its size in pixels
+msgid "{0}, {1} px"
+msgstr "{0}, {1} px"
+
+#. Settings > Font, the row's value for the reading theme's own font; {0} the font, {1} its size in pixels
+msgid "{0}, {1} px, theme default"
+msgstr "{0}, {1} px, temaets standard"
+
+#. Settings > Font, the row's value for a font the user chose; {0} the font, {1} its size in pixels
+msgid "{0}, {1} px, your choice"
+msgstr "{0}, {1} px, ditt valg"
+
+#. Module details, one run of a janitor; {0} is when, {1} how it went, {2} the number of tokens it used
+msgid "{0}, {1}, {2} tokens"
+msgstr "{0}, {1}, {2} tokens"
+
+#. video overlay, working progress with step count; {0} agent name, {1} status, {2} done, {3} total
+msgid "{0}: {1}, {2}/{3}"
+msgstr "{0}: {1}, {2}/{3}"
+
+#. chat list, line above the chats while agents work; {n} is how many, helpers included
+msgid "{n} agent working"
+msgid_plural "{n} agents working"
+msgstr[0] "{n} agent jobber"
+msgstr[1] "{n} agenter jobber"
+
+#. compact explorer, accessibility label of the sub-agent count mark (opens the list); {n} is how many sub-agents (helper agents) run
+msgid "{n} helper running"
+msgid_plural "{n} helpers running"
+msgstr[0] "{n} hjelper kjører"
+msgstr[1] "{n} hjelpere kjører"
+
+#. process output view, line under the log while scrolled up; {n} is how many lines the view is above the newest; "End" is the keyboard key that jumps back to the newest line (keep the key name as the key is labelled)
+msgid "{n} line back, End for the latest"
+msgid_plural "{n} lines back, End for the latest"
+msgstr[0] "{n} linje tilbake, End for nyeste"
+msgstr[1] "{n} linjer tilbake, End for nyeste"
+
+#. chat list, small warning on a chat row: how many messages wait in its queue, and the queue is paused; {n} is the number of messages
+msgid "{n} queued, paused"
+msgid_plural "{n} queued, paused"
+msgstr[0] "{n} i kø, satt på pause"
+msgstr[1] "{n} i kø, satt på pause"
+
+#. artifacts gallery footer: how many are shown while older ones load; {n} is the count
+msgid "{n} shown, loading older…"
+msgid_plural "{n} shown, loading older…"
+msgstr[0] "{n} vises, laster inn eldre …"
+msgstr[1] "{n} vises, laster inn eldre …"
+
+#. artifacts gallery footer: how many are shown, more exist (End loads them); {n} is the count
+msgid "{n} shown, older ones not loaded yet"
+msgid_plural "{n} shown, older ones not loaded yet"
+msgstr[0] "{n} vises, eldre er ikke lastet inn ennå"
+msgstr[1] "{n} vises, eldre er ikke lastet inn ennå"
+
+#. chat, how many of the folded steps were thoughts
+msgid "{n} thought"
+msgid_plural "{n} thoughts"
+msgstr[0] "{n} tanke"
+msgstr[1] "{n} tanker"
+
+#. Organization > Policies, a written rule that also needs an administrator's approval; {} is the rule
+msgid "{} (requires approval)"
+msgstr "{} (krever godkjenning)"
+
+#. Organization, a user was let back in; {} is the name
+msgid "{} has access again."
+msgstr "{} har tilgang igjen."
+
+#. Organization, a user was shut out; {} is the name
+msgid "{} no longer has access."
+msgstr "{} har ikke lenger tilgang."
+
+#. chat, folded row for a prompt another agent sent into this chat, before the prompt's first line; {} is the sending agent's name (verb, past: "Arnold prompted: …")
+msgid "{} prompted:"
+msgstr "{} sendte en prompt:"
+
+#. Settings > Font size, the row's value when it is the reading theme's own size; {} is the size in pixels
+msgid "{} px, theme default"
+msgstr "{} px, temaets standard"
+
+#. Module details, size of an instruction file; {} is the number of tokens
+msgid "{} tokens"
+msgstr "{} tokens"
+
+#. Settings > Kept processes, a fixed limit's value while limits are on Auto; {} is the value; changing it switches the limits to Fixed
+msgid "{}, fixed limit, setting it switches to fixed"
+msgstr "{}, fast grense, endring bytter til Fast"
+
+#. Queued messages dialog, subtitle under the title when the queue is paused; {} is the chat's name
+msgid "{}, paused"
+msgstr "{}, satt på pause"
+
+#. agent profile, Backend picker title on the model step; {} is the backend's name ("Claude: Model")
+msgid "{}: Model"
+msgstr "{}: Modell"
+
+#. artifacts gallery, tiny badge on a table or chart tile (max 4 letters)
+msgctxt "badge"
+msgid "Data"
+msgstr "Data"
+
+#. Uploads, column heading over the agent each file was sent to
+msgctxt "column"
+msgid "Agent"
+msgstr "Agent"
+
+#. Uploads, column heading over the file names
+msgctxt "column"
+msgid "Name"
+msgstr "Navn"
+
+#. Uploads, column heading over the file sizes
+msgctxt "column"
+msgid "Size"
+msgstr "Størrelse"
+
+#. chat, failed-turn card, button (an action, imperative)
+msgctxt "error.action.switch_model"
+msgid "Switch provider or model"
+msgstr "Bytt leverandør eller modell"
+
+#. chat list, quiet row for a Host that does not answer (opens its panel); {0} is the Host's name, {1} a relative time such as '2 hours ago'
+msgctxt "host_down.list_row"
+msgid "{0} isn't answering, {1}"
+msgstr "{0} svarer ikke, {1}"
+
+#. Module details, when a janitor starts; the value is like "After the agent replies"
+msgctxt "janitor"
+msgid "Runs"
+msgstr "Kjører"
+
+#. Settings > Notifications, line under the Sub-agent reports switch
+msgctxt "notify.event.helper_report.detail"
+msgid "A helper reported back to the agent that started it (synced across devices)"
+msgstr ""
+"En hjelper rapporterte tilbake til agenten som startet den (synkronisert på tvers av enheter)"
+
+#. Activity event, member identifier.
+msgctxt "org.activity"
+msgid "Member: {}"
+msgstr "Medlem: {}"
+
+#. Activity event, name or identifier of the affected resource.
+msgctxt "org.activity"
+msgid "Resource: {}"
+msgstr "Ressurs: {}"
+
+#. Organization navigation, page with the server address and ways to sign in (noun)
+msgctxt "org.navigation"
+msgid "Connection"
+msgstr "Tilkobling"
+
+#. Organization, heading above the pages about members and spending (noun)
+msgctxt "org.navigation"
+msgid "People"
+msgstr "Personer"
+
+#. Organization, heading above the pages that set rules for members (noun)
+msgctxt "org.navigation"
+msgid "Rules"
+msgstr "Regler"
+
+#. Organization, heading above the pages about servers and sign-in (noun)
+msgctxt "org.navigation"
+msgid "Setup"
+msgstr "Oppsett"
+
+#. Organization, heading above the pages members work in (noun)
+msgctxt "org.navigation"
+msgid "Work"
+msgstr "Arbeid"
+
+#. chat list preview of a resolved decision; {0} is the decision's question, {1} its outcome ("Approved")
+msgctxt "preview.decision"
+msgid "{0} ({1})"
+msgstr "{0} ({1})"
+
+#. agent profile, beside an earlier prompt: it was typed in the chat (noun)
+msgctxt "prompt channel"
+msgid "Chat"
+msgstr "Chat"
+
+#. agent profile, beside an earlier prompt: it was spoken (noun)
+msgctxt "prompt channel"
+msgid "Voice"
+msgstr "Tale"
+
+msgctxt "routing.profile"
+msgid "Deep analysis"
+msgstr "Dybdeanalyse"
+
+msgctxt "routing.profile"
+msgid "Private (local)"
+msgstr "Privat (lokal)"

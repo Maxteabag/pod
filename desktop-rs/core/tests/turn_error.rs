@@ -32,7 +32,7 @@ fn failure_rows_decode_and_user_rows_do_not() {
     assert_eq!(first.sentence_in("en", 0), "Codex rejected the conversation history. Start a fresh session with the same conversation and try again.", "the catalog's words, filled");
     assert_eq!(first.actions.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(), ["fresh_retry", "switch_model", "copy_details"]);
     assert_eq!(first.actions[0].label_in("en", 0), "New session, try again");
-    assert_eq!(first.meta(), "codex · gpt-6.1 · t1");
+    assert_eq!(first.meta(), "codex, gpt-6.1, t1");
     assert!(first.clipboard().starts_with("A Clarp agent turn failed."));
     let usage = rows.iter().find(|r| r.id == "marker-u4").unwrap().turn_error.clone().unwrap();
     assert_eq!((usage.severity.as_str(), usage.actions[0].at_ms), ("warning", Some(1_795_850_820_000)));

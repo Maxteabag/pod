@@ -73,11 +73,11 @@ pub(super) const CREDENTIAL_BACKENDS: &[(&str, &str)] = &[
 /// The avatar view's sizes (slint-app `avatar_view::CHOICES`).
 pub(super) const AVATARS: &[(&str, &str)] = &[
     // i18n: Settings > Agent picture size, an option: the size's name and its size in pixels
-    ("small", en::tr!("Small · 36 px")),
+    ("small", en::tr!("Small, 36 px")),
     // i18n: Settings > Agent picture size, an option: the size's name and its size in pixels
-    ("medium", en::tr!("Medium · 52 px")),
+    ("medium", en::tr!("Medium, 52 px")),
     // i18n: Settings > Agent picture size, an option: the size's name and its size in pixels
-    ("large", en::tr!("Large · 60 px")),
+    ("large", en::tr!("Large, 60 px")),
 ];
 pub(super) const SCROLLBARS: &[(&str, &str)] = &[
     // i18n: Settings > Scrollbar, an option: when scroll bars show
@@ -105,7 +105,7 @@ pub(super) const ATTENTION_NUMBERS_MODES: &[(&str, &str)] = &[
 ];
 pub(super) const MODULE_PRESETS: &[(&str, &str)] = &[
     // i18n: Settings > Workspace mode, an option: Chats, Updates and Notifications
-    ("standard", en::tr!("Standard (Chats & Updates)")),
+    ("standard", en::tr!("Standard (Chats and Updates)")),
     // i18n: Settings > Workspace mode, an option: lightest footprint with Chats only
     ("minimal", en::tr!("Simple (Chats only)")),
     // i18n: Settings > Workspace mode, an option: all desktop feature modules enabled
@@ -506,7 +506,7 @@ const SPECS_A: &[Spec] = &[
         // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Maximizes reading space — press i or click the bottom edge to type
         label: en::tr!("Auto-hide input bar when unfocused"),
         // i18n: Settings page and Ctrl+K, the line under the preference “Auto-hide input bar when unfocused” saying what it does.
-        description: en::tr!("Maximizes reading space — press i or click the bottom edge to type"),
+        description: en::tr!("Maximizes reading space. Press i or click the bottom edge to type."),
         aliases: &["auto_hide_composer", "auto hide composer", "hide composer", "hide input bar", "collapse composer", "maximize reading", "focus mode"],
         section: CHAT,
         kind: toggle(false),

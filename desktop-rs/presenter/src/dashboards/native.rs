@@ -114,7 +114,7 @@ pub fn project_with_state(
     for (index, section) in spec.sections.iter().enumerate() {
         if !section.title.is_empty() || !section.subtitle.is_empty() {
             let mut b = DashBlockVm::empty("section-header");
-            b.title = section.title.to_uppercase();
+            b.title = section.title.clone();
             b.subtitle = section.subtitle.clone();
             out.push(b);
         }

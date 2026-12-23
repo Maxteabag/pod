@@ -288,7 +288,7 @@ impl Engine {
             });
             if let Err(e) = removed {
                 // i18n: Recordings, clip kept for automatic retry. {} is the error from the Host.
-                self.recordings.notice = clarp_core::tr!("Saved locally · Retrying: {}", e);
+                self.recordings.notice = clarp_core::tr!("Saved locally. Retrying: {}", e);
                 if let Some((id, _)) = name.split_once('_') {
                     self.recordings
                         .retries

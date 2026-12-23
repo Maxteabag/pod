@@ -29,7 +29,3 @@ msgstr "Salon créé."
 #. Organization rooms, confirmation after resuming a room
 msgid "Room resumed. You can post again."
 msgstr "Salon réactivé. Vous pouvez à nouveau envoyer des messages."
-
-#. Organization rooms, peer name, protocol version, capabilities and short key identifier
-msgid "Peer card · {0} · Protocol v{1} · Capabilities: {2} · Key: {3}"
-msgstr "Fiche du pair · {0} · Protocole v{1} · Fonctionnalités : {2} · Clé : {3}"

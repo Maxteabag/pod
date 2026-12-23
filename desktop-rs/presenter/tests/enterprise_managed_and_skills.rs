@@ -100,7 +100,7 @@ fn self_hosted_model_picker_is_completely_untouched() {
     assert!(vm.can_switch_backend);
     assert_eq!(vm.backend_labels, vec!["Claude", "Codex"]);
     assert_eq!(vm.model_labels, vec!["Default", "Opus 4.6"]);
-    assert_eq!(vm.pill_label, "Opus 4.6 · High");
+    assert_eq!(vm.pill_label, "Opus 4.6, High");
 }
 
 #[test]
@@ -203,9 +203,10 @@ fn org_governance_view_models_and_role_gating() {
         }],
         "org",
         "contract",
+        &Default::default(),
     );
     assert_eq!(skills.len(), 1);
-    assert!(skills[0].locked);
+    assert_eq!(skills[0].used_by, "Everyone, required");
 
     let servers = project_governance_mcp_servers(
         &[OrgMcpServer {
@@ -223,9 +224,10 @@ fn org_governance_view_models_and_role_gating() {
         }],
         "all",
         "sharepoint",
+        &Default::default(),
     );
     assert_eq!(servers.len(), 1);
-    assert_eq!(servers[0].auth_mode, "obo_entra");
+    assert_eq!(servers[0].sign_in, "Entra, on behalf of the user");
 
     let profiles = project_routing_profiles(&default_routing_profiles());
     assert_eq!(profiles.len(), 4);

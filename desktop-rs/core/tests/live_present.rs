@@ -52,11 +52,11 @@ fn the_status_line_names_the_tool_with_its_elapsed_time_from_the_host_clock() {
     let view = turn_full(after(10));
     // Grep started at …4750, Read at …4700 and is still running: +1.
     let line = status_line(&view, 1759480004750 + 12_000).expect("busy");
-    assert_eq!(line.text, "Searching tokenize · 0:12 +1");
+    assert_eq!(line.text, "Searching tokenize, 0:12 +1");
     assert!(line.busy);
     let line = status_line(&turn_full(after(4)), 1759480000000 + 3_400).unwrap();
-    assert_eq!(line.text, "Thinking: Finding the flaky test · 0:03", "thinking ticks from turn_started_ms");
-    assert_eq!(status_line(&turn_full(after(6)), 1759480004300).unwrap().text, "Responding · 0:04");
+    assert_eq!(line.text, "Thinking: Finding the flaky test, 0:03", "thinking ticks from turn_started_ms");
+    assert_eq!(status_line(&turn_full(after(6)), 1759480004300).unwrap().text, "Responding, 0:04");
     let ended = status_line(&turn_full(after(23)), 1759480099999).unwrap();
     assert_eq!(ended.text, "Interrupted");
     assert!(!ended.busy);
@@ -78,7 +78,7 @@ fn items_read_as_rows_in_ordinal_order() {
     assert_eq!(message.key, "live:cl:msg_01:1");
     let tool = &p.entries[3];
     assert_eq!(tool.status, "failed");
-    assert_eq!(tool.meta, "exit 1 · 3.2s");
+    assert_eq!(tool.meta, "exit 1, 3.2s");
     assert_eq!(tool.secondary, "Runs the parser tests", "the explanation under the label");
     assert_eq!(tool.lines, ["line 809", "line 810", "line 811", "line 812"], "a failed command keeps its tail");
     assert_eq!(tool.more, "+808 lines");
@@ -101,7 +101,7 @@ fn a_running_turn_folds_into_one_working_row_when_grouped() {
 
     let kinds: Vec<Kind> = presented.entries.iter().map(|e| e.kind).collect();
     assert_eq!(kinds, [Kind::Fold, Kind::Tool], "{:?}", titles(&presented));
-    assert_eq!(presented.entries[0].title, "Working · 2 tools", "the calls it folds so far: the explore group's two; the failed command keeps its row");
+    assert_eq!(presented.entries[0].title, "Working, 2 tools", "the calls it folds so far: the explore group's two; the failed command keeps its row");
     assert_eq!(presented.entries[0].status, "running");
     assert!(presented.entries[0].items.contains(&"cl:msg_01:1".to_owned()), "the commentary folds into it");
     assert_eq!(presented.entries[1].status, "failed", "a failed tool stays in view");
@@ -126,7 +126,7 @@ fn hide_when_done_shows_the_work_row_only_while_the_turn_runs() {
     opts.fold_running = true;
     opts.hide_settled = true;
     let running = present(&turn_full(after(17)), &[], &opts);
-    assert_eq!(running.entries[0].title, "Working · 2 tools");
+    assert_eq!(running.entries[0].title, "Working, 2 tools");
     let settled = present(&turn_full(after(23)), &[], &opts);
     assert!(settled.entries.iter().all(|e| e.kind != Kind::Fold), "{:?}", titles(&settled));
     assert_eq!(titles(&settled), ["Ran npm test", "", "Stopped npm test"], "the reply and what failed or stopped; the commentary went with the row");
@@ -180,14 +180,14 @@ fn a_new_turns_work_clock_ignores_older_items_and_expansion() {
 #[test]
 fn the_work_row_says_worked_time_and_tools_in_the_spec_s_words() {
     let title = |running, worked, calls| work_title(running, worked, calls);
-    assert_eq!(title(false, Some(11_000), 3).as_deref(), Some("Worked for 11s · 3 tools"));
+    assert_eq!(title(false, Some(11_000), 3).as_deref(), Some("Worked for 11s, 3 tools"));
     assert_eq!(title(false, None, 3).as_deref(), Some("3 tools"));
     assert_eq!(title(false, None, 1).as_deref(), Some("1 tool"));
-    assert_eq!(title(false, Some(11_000), 1).as_deref(), Some("Worked for 11s · 1 tool"));
+    assert_eq!(title(false, Some(11_000), 1).as_deref(), Some("Worked for 11s, 1 tool"));
     assert_eq!(title(false, Some(11_000), 0).as_deref(), Some("Worked for 11s"), "no folded call: the time alone");
     assert_eq!(title(false, None, 0), None, "neither a time nor a folded call: no work row");
-    assert_eq!(title(true, None, 2).as_deref(), Some("Working · 2 tools"));
-    assert_eq!(title(true, None, 1).as_deref(), Some("Working · 1 tool"));
+    assert_eq!(title(true, None, 2).as_deref(), Some("Working, 2 tools"));
+    assert_eq!(title(true, None, 1).as_deref(), Some("Working, 1 tool"));
 }
 
 #[test]
@@ -240,7 +240,7 @@ fn a_settled_turn_folds_its_work_and_keeps_what_failed_or_stopped_in_view() {
     let p = present(&view, &[], &options(&[], 1759480012000));
     // The commentary (not spoken) folds with the reasoning and the tools (#653); the
     // row counts the calls it opens to, never the summary's tool count.
-    assert_eq!(titles(&p), ["Worked for 12s · 3 tools", "Ran npm test", "", "Stopped npm test"]);
+    assert_eq!(titles(&p), ["Worked for 12s, 3 tools", "Ran npm test", "", "Stopped npm test"]);
     assert_eq!(p.entries[0].kind, Kind::Fold);
     assert_eq!(p.entries[0].key, "live:fold:tr-1");
     assert_eq!(p.entries[0].items, ["cl:msg_01:0", "cl:msg_01:1", "cl:toolu_01", "cl:toolu_02", "cl:toolu_04"], "the reasoning, the commentary and the tools fold");
@@ -290,7 +290,7 @@ fn a_settled_turn_that_landed_in_the_log_keeps_its_fold() {
     let p = present(&view, &[durable], &options(&[], 0));
     // The row carries both messages, the answer among them: it shows once, in the
     // answer's place, and never folds.
-    assert_eq!(titles(&p), ["Worked for 12s · 3 tools", "Ran npm test", "", "Stopped npm test"]);
+    assert_eq!(titles(&p), ["Worked for 12s, 3 tools", "Ran npm test", "", "Stopped npm test"]);
     assert_eq!(p.entries[2].row, "live-abc", "the row that holds the answer stays in view, where the answer was");
     assert_eq!(p.entries[0].items, ["cl:msg_01:0", "cl:toolu_01", "cl:toolu_02", "cl:toolu_04"], "the reasoning and the tools fold");
     assert_eq!(p.stripped_calls.len(), 5);
@@ -334,14 +334,14 @@ fn commentary_between_tools_folds_into_the_work_row_and_opens_in_place() {
     let view = commentary_turn();
     let p = present(&view, &[], &options(&[], 0));
     let read = |p: &Presented| p.entries.iter().map(|e| if e.kind == Kind::Message { e.text.clone() } else { e.title.clone() }).collect::<Vec<_>>();
-    assert_eq!(read(&p), ["Worked for 12s · 3 tools", "All green."], "the commentary folds; the answer never does");
+    assert_eq!(read(&p), ["Worked for 12s, 3 tools", "All green."], "the commentary folds; the answer never does");
     assert_eq!(p.entries[0].items, ["cl:m:0", "cl:c1", "cl:c2", "cl:m:1", "cl:c3"]);
     let open = present(&view, &[], &options(&["live:fold:tr-c"], 0));
-    assert_eq!(read(&open), ["Worked for 12s · 3 tools", "Building it first.", "Ran make build", "Ran make lint", "Built. Now the tests.", "Ran make test", "All green."]);
+    assert_eq!(read(&open), ["Worked for 12s, 3 tools", "Building it first.", "Ran make build", "Ran make lint", "Built. Now the tests.", "Ran make test", "All green."]);
     let hidden = present(&view, &[], &Options { hide_settled: true, ..options(&[], 0) });
     assert_eq!(read(&hidden), ["All green."], "Hide when done: the folded commentary goes with the work row");
     let always = present(&view, &[], &Options { show_commentary: true, ..options(&[], 0) });
-    assert_eq!(read(&always), ["Building it first.", "Worked for 12s · 3 tools", "Built. Now the tests.", "All green."], "Always visible keeps the commentary in its place");
+    assert_eq!(read(&always), ["Building it first.", "Worked for 12s, 3 tools", "Built. Now the tests.", "All green."], "Always visible keeps the commentary in its place");
 }
 
 /// The real Host's settled turn (tests/fixtures/live-real-settled-turn.json):
@@ -362,7 +362,7 @@ const REAL_ANSWER_ROW: &str = "live-783d39d132789c798a9a";
 fn the_real_hosts_settled_turn_folds_after_its_rows_take_over() {
     let (view, rows) = real_turn();
     let p = present(&view, &rows, &options(&[], 0));
-    assert_eq!(titles(&p), ["Worked for 16s · 1 tool", "Ran sleep 60", ""], "the folded calls: the failed one stays out");
+    assert_eq!(titles(&p), ["Worked for 16s, 1 tool", "Ran sleep 60", ""], "the folded calls: the failed one stays out");
     let kinds: Vec<Kind> = p.entries.iter().map(|e| e.kind).collect();
     assert_eq!(kinds, [Kind::Fold, Kind::Tool, Kind::Message]);
     let fold = &p.entries[0];
@@ -375,7 +375,7 @@ fn the_real_hosts_settled_turn_folds_after_its_rows_take_over() {
     let failed = &p.entries[1];
     assert_eq!(failed.key, format!("live:{REAL_FAILED}"));
     assert_eq!(failed.status, "failed", "the failed tool stays in view");
-    assert_eq!(failed.meta, "exit 1 · 0.0s");
+    assert_eq!(failed.meta, "exit 1, 0.0s");
     assert_eq!(p.entries[2].row, REAL_ANSWER_ROW, "the answer is its durable row, outside the fold");
     // The tool rows are shown by the item rows, so they are not shown again.
     let mut absorbed = p.absorbed_rows.clone();
@@ -387,7 +387,7 @@ fn the_real_hosts_settled_turn_folds_after_its_rows_take_over() {
     assert_eq!(
         titles(&open),
         [
-            "Worked for 16s · 1 tool",
+            "Worked for 16s, 1 tool",
             "Thought for 4s: There's a tension here: the task explicitly says not to report to anyone, but th",
             "Ran sleep 60",
             "Thought for 2s: Since foreground sleep is blocked, I'll run this in the background instead to sa",
@@ -496,7 +496,7 @@ fn a_running_tool_whose_log_row_landed_at_its_start_keeps_its_live_row() {
     view.apply_event(done.as_object().unwrap());
     let p = present(&view, &rows, &options(&[], started + 20_000));
     let tool = &p.entries[0];
-    assert_eq!((tool.title.as_str(), tool.status.as_str(), tool.meta.as_str()), ("Ran python3 -c 'import time; time.sleep(120)'", "failed", "exit 1 · 19.9s"));
+    assert_eq!((tool.title.as_str(), tool.status.as_str(), tool.meta.as_str()), ("Ran python3 -c 'import time; time.sleep(120)'", "failed", "exit 1, 19.9s"));
     assert_eq!(tool.lines, ["Exit code 137"], "the failed tool keeps its tail");
     assert_eq!(p.absorbed_rows, ["msg-e60c25b9161ac8b660ca"]);
     assert!(tool.explaining, "the turn still running, the explanation still pending");
@@ -686,7 +686,7 @@ fn a_stale_turn_splits_at_the_newer_prompts() {
     assert_eq!(answer.row, "msg-b4");
     // The status line keeps working.
     let line = status_line(&view, now).expect("busy");
-    assert_eq!((line.text.as_str(), line.busy), ("git push · 0:14", true));
+    assert_eq!((line.text.as_str(), line.busy), ("git push, 0:14", true));
 }
 
 #[test]
@@ -766,14 +766,14 @@ fn a_spoken_acknowledgment_stays_above_the_work_row() {
     let read = |p: &Presented| p.entries.iter().map(|e| if e.kind == Kind::Message { e.text.clone() } else { e.title.clone() }).collect::<Vec<_>>();
     let mut opts = options(&[], 0);
     let p = present(&heard_turn(), &[], &opts);
-    assert_eq!(read(&p), ["On it, checking the build.", "Worked for 8s · 3 tools", "All green."], "the words heard, the work row, the reply");
+    assert_eq!(read(&p), ["On it, checking the build.", "Worked for 8s, 3 tools", "All green."], "the words heard, the work row, the reply");
     assert!(p.entries[0].spoken);
     opts.hide_settled = true;
     assert_eq!(read(&present(&heard_turn(), &[], &opts)), ["On it, checking the build.", "All green."], "Hide when done keeps it");
     opts.hide_settled = false;
     opts.expanded.insert("live:fold:tr-h".to_owned());
     let open = present(&heard_turn(), &[], &opts);
-    assert_eq!(read(&open), ["On it, checking the build.", "Worked for 8s · 3 tools", "Ran git status", "Ran make build", "Looking at the build log now.", "Ran make test", "All green."], "opened, the rest in place");
+    assert_eq!(read(&open), ["On it, checking the build.", "Worked for 8s, 3 tools", "Ran git status", "Ran make build", "Looking at the build log now.", "Ran make test", "All green."], "opened, the rest in place");
     assert!(clarp_core::text::has_speech("Sure. <speak>On it.</speak>") && !clarp_core::text::has_speech("<speak> </speak>") && !clarp_core::text::has_speech("speak plainly"));
 }
 

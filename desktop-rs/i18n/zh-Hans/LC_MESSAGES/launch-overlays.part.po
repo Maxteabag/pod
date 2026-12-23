@@ -16,14 +16,8 @@ msgstr "正在截图…"
 msgid "Attach window screenshot"
 msgstr "附加窗口截图"
 
-msgid "Enter send · Tab switch agent · Ctrl+Enter open in Pod · Esc close"
-msgstr "Enter 发送 · Tab 切换智能体 · Ctrl+Enter 在 Pod 中打开 · Esc 关闭"
-
 msgid "Reply to {}…"
 msgstr "回复 {}…"
-
-msgid "Left/Right Navigate  ·  Space Pause  ·  Esc Close"
-msgstr "左右键切换  ·  空格暂停  ·  Esc 关闭"
 
 msgid "Ask an agent anything…"
 msgstr "向智能体提问…"
@@ -57,9 +51,6 @@ msgstr "移除截图"
 
 msgid "Resume story"
 msgstr "继续播放动态"
-
-msgid "STORY"
-msgstr "动态"
 
 msgid "Part {0}/{1}"
 msgstr "第 {0}/{1} 部分"

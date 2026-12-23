@@ -22,17 +22,8 @@ msgstr "Kunne ikke starte installeringen av oppdateringen for Pod Desktop."
 msgid "Download update"
 msgstr "Last ned oppdateringen"
 
-msgid "Desktop Update"
-msgstr "Oppdatering for Pod Desktop"
-
 msgid "Pod Desktop is up to date"
 msgstr "Pod Desktop er oppdatert"
 
 msgid "Restart to update"
 msgstr "Start på nytt for å oppdatere"
-
-msgid "Settings · Desktop update ready"
-msgstr "Innstillinger · Oppdatering for Pod Desktop er klar"
-
-msgid "Update ready — Restart Pod"
-msgstr "Oppdateringen er klar — start Pod på nytt"

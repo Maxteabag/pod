@@ -72,7 +72,7 @@ fn elapsed_or_duration(item: &Object, options: &Options) -> String {
 }
 
 pub(super) fn join_meta(parts: &[String]) -> String {
-    parts.iter().filter(|p| !p.is_empty()).cloned().collect::<Vec<_>>().join(" · ")
+    parts.iter().filter(|p| !p.is_empty()).cloned().collect::<Vec<_>>().join(crate::text::list_comma())
 }
 
 pub(crate) fn item_entry(item: &Object, options: &Options) -> Entry {
@@ -135,7 +135,7 @@ pub(crate) fn item_entry(item: &Object, options: &Options) -> Entry {
             let steps: Vec<&Object> = object(item, "plan").and_then(|p| p.get("steps")).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_object).collect();
             let done = steps.iter().filter(|s| text(s, "status") == "completed").count();
             // i18n: chat, plan row title: progress of the agent's to-do plan; {0} steps finished, {1} steps in all
-            entry.title = tr!("Plan · {0} of {1} done", done, steps.len());
+            entry.title = tr!("Plan: {0} of {1} done", done, steps.len());
             entry.lines = steps
                 .iter()
                 .map(|s| {

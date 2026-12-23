@@ -15,10 +15,6 @@ msgid "Filter key bindings"
 msgstr "Filtrer hurtigtaster"
 
 #. Key bindings editor
-msgid "Click to rebind"
-msgstr "Klikk for å endre hurtigtast"
-
-#. Key bindings editor
 msgid "Profile JSON (import / export)"
 msgstr "Profil-JSON (import og eksport)"
 
@@ -81,18 +77,6 @@ msgstr "Forrige profilvalg"
 #. Keyboard shortcut action
 msgid "Next profile option"
 msgstr "Neste profilvalg"
-
-#. Keyboard shortcut action
-msgid "Next backend"
-msgstr "Neste backend"
-
-#. Keyboard shortcut action
-msgid "Previous backend"
-msgstr "Forrige backend"
-
-#. Keyboard shortcut action
-msgid "Choose selected backend"
-msgstr "Bruk valgt backend"
 
 #. Keyboard shortcut action
 msgid "Update preview build"

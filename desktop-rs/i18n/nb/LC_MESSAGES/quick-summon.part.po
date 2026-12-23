@@ -1,9 +1,6 @@
 msgid "Another chat is starting. Try again shortly."
 msgstr "En annen chat starter. Prøv igjen om litt."
 
-msgid "Window screenshot · {}×{}"
-msgstr "Vindusbilde · {}×{}"
-
 msgid "Window screenshot"
 msgstr "Vindusbilde"
 
@@ -18,9 +15,6 @@ msgstr "Koble til en Host før du sender"
 
 msgid "Type a prompt or attach a screenshot"
 msgstr "Skriv en melding eller legg ved et skjermbilde"
-
-msgid "No backend available for a new chat"
-msgstr "Ingen tilgjengelig modelltilbyder for en ny chat"
 
 msgid "Starting new chat…"
 msgstr "Starter ny chat …"

@@ -1,8 +1,4 @@
 #. Desktop uploads and audio recordings library
-msgid "Send to Agent"
-msgstr "Send til agent"
-
-#. Desktop uploads and audio recordings library
 msgid "Permanently delete file"
 msgstr "Slett filen permanent"
 
@@ -29,10 +25,6 @@ msgstr "Laster inn opplastinger …"
 #. Desktop uploads and audio recordings library
 msgid "Notes"
 msgstr "Notater"
-
-#. Desktop uploads and audio recordings library
-msgid "Tags"
-msgstr "Etiketter"
 
 #. Desktop uploads and audio recordings library
 msgid "Recording title"
@@ -79,10 +71,6 @@ msgid "Microphone stopped"
 msgstr "Mikrofonen stoppet"
 
 #. Desktop uploads and audio recordings library
-msgid "Saved locally · Retrying: {}"
-msgstr "Lagret lokalt · Prøver igjen: {}"
-
-#. Desktop uploads and audio recordings library
 msgid "Reconnect to the Host. If Uploads is still unavailable, update the Host."
 msgstr "Koble til Hosten på nytt. Oppdater Hosten hvis Opplastinger fortsatt er utilgjengelig."
 
@@ -123,19 +111,7 @@ msgid "Wait for uploads to finish loading"
 msgstr "Vent til opplastingene er lastet inn"
 
 #. Desktop recordings library, number of clips
-msgid "{n} recording"
-msgid_plural "{n} recordings"
-msgstr[0] "{n} opptak"
-msgstr[1] "{n} opptak"
-
-#. Desktop recordings library, number of clips
 msgid "{n} recording saved locally"
 msgid_plural "{n} recordings saved locally"
 msgstr[0] "{n} opptak lagret lokalt"
 msgstr[1] "{n} opptak lagret lokalt"
-
-#. Desktop recordings library, number of clips
-msgid "Uploading · {n} recording pending"
-msgid_plural "Uploading · {n} recordings pending"
-msgstr[0] "Laster opp · {n} opptak venter"
-msgstr[1] "Laster opp · {n} opptak venter"

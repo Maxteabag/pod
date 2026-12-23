@@ -52,7 +52,7 @@ fn a_verified_agent_names_itself_its_reason_and_the_effects() {
     let receipt = StopReceipt::from_response(&object(response.clone()));
     assert_eq!(receipt.actor.as_deref(), Some("agent:theo-97e5"));
     assert_eq!((receipt.actor_verified, receipt.queue_paused, receipt.goals_paused), (Some(true), Some(true), Some(1)));
-    assert_eq!(said(response), line("Stopped by Theo: Pebble busy with no process · queue paused · 1 goal paused"));
+    assert_eq!(said(response), line("Stopped by Theo: Pebble busy with no process, queue paused, 1 goal paused"));
 }
 
 #[test]
@@ -72,8 +72,8 @@ fn no_goals_paused_is_left_out_and_paused_goals_are_said() {
 
 #[test]
 fn an_older_host_says_its_effects_are_unknown() {
-    assert_eq!(said(json!({"ok": true, "terminated": 1})), line("Stopped · effects unknown"));
-    assert_eq!(said(json!({"ok": true, "terminated": 0})), line("Stop sent · effects unknown"));
+    assert_eq!(said(json!({"ok": true, "terminated": 1})), line("Stopped, effects unknown"));
+    assert_eq!(said(json!({"ok": true, "terminated": 0})), line("Stop sent, effects unknown"));
 }
 
 #[test]
@@ -88,7 +88,7 @@ fn an_unknown_agent_or_other_actor_reads_as_given_and_effects_unknown_once_termi
     let response = json!({"ok": true, "terminated": 2, "stop_actor": "agent:nora-1", "stop_actor_verified": false});
     assert_eq!(said(response), line("Stopped by nora-1 (unverified)"));
     let response = json!({"ok": true, "terminated": 1, "stop_actor": "ops-script", "queue_paused": false, "goals_paused": 3});
-    assert_eq!(said(response), line("Stopped by ops-script · queue not paused · 3 goals paused"));
+    assert_eq!(said(response), line("Stopped by ops-script, queue not paused, 3 goals paused"));
 }
 
 #[test]
@@ -140,7 +140,7 @@ fn without_the_feature_the_desktop_keeps_its_own_line() {
     let answer = json!({"ok": true, "terminated": 1, "stop_actor": "agent:theo-97e5", "stop_actor_verified": true,
         "stop_reason": "Pebble busy", "queue_paused": true, "goals_paused": 1, "text": "Stopped. 1 message waits; send one to go on."});
     let receipt = StopReceipt::from_response(&object(answer)).without_host_text();
-    assert_eq!(receipt.said(&names, true), line("Stopped by Theo: Pebble busy · queue paused · 1 goal paused"));
+    assert_eq!(receipt.said(&names, true), line("Stopped by Theo: Pebble busy, queue paused, 1 goal paused"));
 }
 
 #[test]

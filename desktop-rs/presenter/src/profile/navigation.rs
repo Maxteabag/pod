@@ -109,36 +109,14 @@ pub fn initial_transit_cursor(choices: &[TransitChoiceVm]) -> i32 {
 pub fn stops(shown: &Shown) -> Vec<Stop> {
     let mut out = Vec::new();
     let mut add = |id: String, card: &'static str| out.push(Stop { id, card });
-    for id in ["files", "terminal", "voice"] {
+    for id in ["files", "terminal"] {
         add(id.into(), "chat");
-    }
-    if shown.saved_chats {
-        add("saved-chats".into(), "chat");
-    }
-    for (on, id) in [
-        (shown.chat_view, "chat-view"),
-        (shown.agent_messages, "agent-messages"),
-        (shown.tool_activity, "tool-activity"),
-    ] {
-        if on {
-            add(id.into(), "chat");
-        }
-    }
-    if shown.backend {
-        add("backend".into(), "backend");
     }
     if shown.plan {
         add("plan".into(), "plan");
     }
-    if shown.prompts_shown {
-        for index in 0..shown.prompts {
-            add(format!("prompt:{index}"), "history");
-        }
-        if shown.prompts_more {
-            add("history-more".into(), "history");
-        } else if shown.prompts == 0 {
-            add("history".into(), "history");
-        }
+    if shown.backend {
+        add("backend".into(), "backend");
     }
     for id in ["model", "effort"] {
         add(id.into(), "model");
@@ -155,16 +133,39 @@ pub fn stops(shown: &Shown) -> Vec<Stop> {
     for index in 0..shown.notify {
         add(format!("notify:{index}"), "autonomy");
     }
-    for index in 0..shown.mcp {
-        add(format!("mcp:{index}"), "mcp");
+    add("voice".into(), "view");
+    for (on, id) in [
+        (shown.chat_view, "chat-view"),
+        (shown.agent_messages, "agent-messages"),
+        (shown.tool_activity, "tool-activity"),
+    ] {
+        if on {
+            add(id.into(), "view");
+        }
     }
     add("compact".into(), "context");
     for id in ["publications", "images"] {
         add(id.into(), "publications");
     }
     add("queue".into(), "queue");
+    if shown.saved_chats {
+        add("saved-chats".into(), "queue");
+    }
+    for index in 0..shown.mcp {
+        add(format!("mcp:{index}"), "mcp");
+    }
     for index in 0..shown.schedules {
         add(format!("schedule:{index}"), "schedules");
+    }
+    if shown.prompts_shown {
+        for index in 0..shown.prompts {
+            add(format!("prompt:{index}"), "history");
+        }
+        if shown.prompts_more {
+            add("history-more".into(), "history");
+        } else if shown.prompts == 0 {
+            add("history".into(), "history");
+        }
     }
     for id in ["relaunch", "release"] {
         add(id.into(), "actions");

@@ -1,9 +1,6 @@
 msgid "Connectors"
 msgstr "कनेक्टर"
 
-msgid "MCP Connectors"
-msgstr "MCP कनेक्टर"
-
 msgid "Finish signing in using your browser."
 msgstr "अपने ब्राउज़र में साइन इन पूरा करें।"
 
@@ -24,9 +21,6 @@ msgstr "कोई कनेक्टर कॉन्फ़िगर नहीं
 
 msgid "Disconnect"
 msgstr "डिस्कनेक्ट करें"
-
-msgid "Require approval for writes to {}"
-msgstr "{} में लिखने के लिए मंज़ूरी ज़रूरी है"
 
 msgid "Scopes: {}"
 msgstr "अनुमति के दायरे: {}"

@@ -83,10 +83,6 @@ msgid "Send revision request?"
 msgstr "Sende forespørsel om endringer?"
 
 #. Document and media controls
-msgid "Request Audio Overview?"
-msgstr "Be om en lydoversikt?"
-
-#. Document and media controls
 msgid "PDF file is not available from this Host."
 msgstr "PDF-filen er ikke tilgjengelig fra denne verten."
 

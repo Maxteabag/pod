@@ -177,7 +177,7 @@ pub fn describe_agent_processes(roster: &Roster, jobs: &JobTracker, session: &st
                 if title.is_empty() {
                     title = if sub_agent {
                         // i18n: chat list and processes, title of a helper agent that has none of its own (noun)
-                        tr!("Sub-agent")
+                        tr!("Helper")
                     } else {
                         // i18n: chat list and processes, title of a background job that has none of its own (noun)
                         tr!("Background job")

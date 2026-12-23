@@ -534,7 +534,7 @@ pub fn event_label(id: &str) -> String {
         // i18n: Settings > Notifications and a contact's profile, label of a switch (noun): an agent's background job finished
         "job_done" => tr!("notify.event.job_done" => "Finished jobs"),
         // i18n: Settings > Notifications and a contact's profile, label of a switch (noun): a sub-agent reported back to its parent
-        "helper_report" => tr!("notify.event.helper_report" => "Sub-agent reports"),
+        "helper_report" => tr!("notify.event.helper_report" => "Helper reports"),
         // i18n: Settings > Notifications and a contact's profile, label of a switch (noun): an agent rings the user
         "call" => tr!("notify.event.call" => "Calls"),
         // i18n: Settings > Notifications and a contact's profile, label of a switch (noun): sign-in and usage-limit alerts
@@ -558,7 +558,7 @@ pub fn event_about(id: &str) -> String {
         // i18n: Settings > Notifications, line under the Finished jobs switch
         "job_done" => tr!("notify.event.job_done.detail" => "A background job finished (synced across devices)"),
         // i18n: Settings > Notifications, line under the Sub-agent reports switch
-        "helper_report" => tr!("notify.event.helper_report.detail" => "A sub-agent reported back to its parent (synced across devices)"),
+        "helper_report" => tr!("notify.event.helper_report.detail" => "A helper reported back to the agent that started it (synced across devices)"),
         // i18n: Settings > Notifications, line under the Calls switch
         "call" => tr!("notify.event.call.detail" => "An agent rings you for a voice call (synced across devices)"),
         // i18n: Settings > Notifications, line under the Login & usage alerts switch
@@ -581,7 +581,7 @@ pub fn text(key: &str) -> String {
         "notify.settings.sound" => tr!("notify.settings.sound" => "Sound"),
         // i18n: Settings > Notifications, line under the Sound switch
         "notify.settings.sound.detail" => tr!("notify.settings.sound.detail" => "Play the desktop's message sound when an agent asks you something or rings"),
-        // i18n: contact profile > Notifications, choice meaning "as set for everyone", shown as "Default · On"
+        // i18n: contact profile > Notifications, choice meaning "as set for everyone", shown as "Default (on)"
         "notify.settings.default" => tr!("notify.settings.default" => "Default"),
         // i18n: contact profile > Notifications, choice (adjective): this event notifies
         "notify.settings.on" => tr!("notify.settings.on" => "On"),

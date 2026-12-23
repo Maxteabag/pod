@@ -28,7 +28,7 @@ impl Agent {
             tr!("{} is out of quota", name)
         };
         if let Some(wait) = reset_wait(quota, now) {
-            text += "  ·  ";
+            text += crate::text::list_comma();
             text += &if credits {
                 // i18n: warning above the composer, after "out of credits": when the included usage comes back; {} is a duration ("2h 5m")
                 tr!("included usage resets in {}", wait)
@@ -38,7 +38,7 @@ impl Agent {
             };
         }
         let fallback = json::string(quota, "fallback_model");
-        text += "  ·  ";
+        text += crate::text::list_comma();
         if fallback.is_empty() {
             // i18n: warning above the composer: a message sent now will probably not get an answer
             text += &tr!("a message will likely fail");
@@ -92,7 +92,7 @@ impl Agent {
             }
         };
         if let Some(wait) = reset_wait(quota, now) {
-            text += " · ";
+            text += crate::text::list_comma();
             // i18n: composer meter, after the limit: when the quota comes back; {} is a duration ("2h 5m")
             text += &tr!("resets in {}", wait);
         }
@@ -104,7 +104,7 @@ impl Agent {
 fn provider_name(provider: &str) -> String {
     if provider.is_empty() {
         // i18n: composer warning and meter, in place of a backend's name when the Host names none
-        tr!("This backend")
+        tr!("This provider")
     } else {
         backend_name(provider).to_owned()
     }

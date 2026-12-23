@@ -152,7 +152,7 @@ fn a_preview_line_never_shows_voice_markup_or_the_decision_envelope() {
     assert_eq!(preview_line("<speak>Done <break time=\"350ms\"/> pushed it</speak>"), "Done, pushed it");
     assert_eq!(preview_line("<vox>um</vox> **Fixed** the `parser`"), "Fixed the parser");
     let whole = prompt("Deploy?", "", "The user approved this exact action: Deploy? Proceed with exactly that action and scope after revalidating the target and payload.");
-    assert_eq!(preview_line(&whole), "Deploy? · Approved");
+    assert_eq!(preview_line(&whole), "Deploy? (Approved)");
     // The Host's own preview: one line, "You: ", cut at 80 characters.
     assert_eq!(preview_line("You: [Clarp decision resolved] Decision ID: dec_01 Artifact ID: art_02 Resolved by: user Question: Dep…"), "You: Resolved a decision");
     assert_eq!(preview_line("You: please deploy"), "You: please deploy");

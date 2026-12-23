@@ -141,48 +141,48 @@ pub const SECTIONS: &[&str] = &[
 /// A section's title as the settings page shows it, in the app's language.
 pub fn section_title(section: &str) -> String {
     match section {
-        // i18n: Settings page, section heading in capitals: chat settings (noun)
-        "CHATS" => tr!("CHATS"),
-        // i18n: Settings page, section heading in capitals: features still being tried (noun)
-        "EXPERIMENTS" => tr!("EXPERIMENTS"),
-        // i18n: Settings page, section heading in capitals: what happens when the app opens (noun)
-        "STARTUP" => tr!("STARTUP"),
-        // i18n: Settings page, section heading in capitals: whether new agents get a contact's name and persona
-        "AGENT IDENTITY" => tr!("AGENT IDENTITY"),
-        // i18n: Settings page, section heading in capitals: how the app looks (noun)
-        "APPEARANCE" => tr!("APPEARANCE"),
-        // i18n: Settings page, section heading in capitals: fonts and text sizes (noun)
-        "TYPOGRAPHY" => tr!("TYPOGRAPHY"),
-        // i18n: Settings page, section heading in capitals: spacing and placement of the window's parts (noun)
-        "LAYOUT" => tr!("LAYOUT"),
-        // i18n: Settings page, section heading in capitals: colour settings (noun)
-        "COLOURS" => tr!("COLOURS"),
-        // i18n: Settings page, section heading in capitals: spoken replies and voice settings
-        "VOICE & AUDIO" => tr!("VOICE & AUDIO"),
-        // i18n: Settings page, section heading in capitals: notification settings (noun)
-        "NOTIFICATIONS" => tr!("NOTIFICATIONS"),
-        // i18n: Settings page, section heading in capitals: how the app behaves (noun)
-        "BEHAVIOUR" => tr!("BEHAVIOUR"),
-        // i18n: Settings page, section heading in capitals: the Clarp Host this window talks to; Host is the product noun
-        "HOST" => tr!("HOST"),
-        // i18n: Settings page, section heading in capitals: active skills and MCP tools loaded on the connected Host
-        "SKILLS & TOOLS" => tr!("SKILLS & TOOLS"),
-        // i18n: Settings page, section heading in capitals: organization-managed Host status and routing profiles
-        "MANAGED ORGANIZATION" => tr!("MANAGED ORGANIZATION"),
-        // i18n: Settings page, section heading in capitals: the Host's tool processes kept running between messages
-        "KEPT PROCESSES" => tr!("KEPT PROCESSES"),
-        // i18n: Settings page, section heading in capitals: how the Host is doing (its diagnostics); Host is the product noun
-        "HOST STATUS" => tr!("HOST STATUS"),
-        // i18n: Settings page, section heading in capitals: keyboard settings and key bindings (noun)
-        "KEYBOARD" => tr!("KEYBOARD"),
-        // i18n: Settings page, section heading in capitals: the settings file and actions on every setting
-        "ALL SETTINGS" => tr!("ALL SETTINGS"),
-        // i18n: Settings page, section heading in capitals: the app's and the Host's versions
-        "ABOUT" => tr!("ABOUT"),
-        // i18n: Settings page, section heading in capitals: diagnostic recorders for reporting bugs (noun)
-        "DIAGNOSTICS" => tr!("DIAGNOSTICS"),
-        // i18n: Settings page, section heading in capitals: problems found in the settings file and the result of an export or import
-        "SETTINGS FILE" => tr!("SETTINGS FILE"),
+        // i18n: Settings page, section heading: chat settings (noun)
+        "CHATS" => tr!("Chats"),
+        // i18n: Settings page, section heading: features still being tried (noun)
+        "EXPERIMENTS" => tr!("Experiments"),
+        // i18n: Settings page, section heading: what happens when the app opens (noun)
+        "STARTUP" => tr!("Startup"),
+        // i18n: Settings page, section heading: whether new agents get a contact's name and persona
+        "AGENT IDENTITY" => tr!("Agent identity"),
+        // i18n: Settings page, section heading: how the app looks (noun)
+        "APPEARANCE" => tr!("Appearance"),
+        // i18n: Settings page, section heading: fonts and text sizes (noun)
+        "TYPOGRAPHY" => tr!("Typography"),
+        // i18n: Settings page, section heading: spacing and placement of the window's parts (noun)
+        "LAYOUT" => tr!("Layout"),
+        // i18n: Settings page, section heading: colour settings (noun)
+        "COLOURS" => tr!("Colours"),
+        // i18n: Settings page, section heading: spoken replies and voice settings
+        "VOICE & AUDIO" => tr!("Voice & audio"),
+        // i18n: Settings page, section heading: notification settings (noun)
+        "NOTIFICATIONS" => tr!("Notifications"),
+        // i18n: Settings page, section heading: how the app behaves (noun)
+        "BEHAVIOUR" => tr!("Behaviour"),
+        // i18n: Settings page, section heading: the Clarp Host this window talks to; Host is the product noun
+        "HOST" => tr!("Host"),
+        // i18n: Settings page, section heading: active skills and MCP tools loaded on the connected Host
+        "SKILLS & TOOLS" => tr!("Skills and tools"),
+        // i18n: Settings page, section heading: organization-managed Host status and routing profiles
+        "MANAGED ORGANIZATION" => tr!("Managed organization"),
+        // i18n: Settings page, section heading: the Host's tool processes kept running between messages
+        "KEPT PROCESSES" => tr!("Kept processes"),
+        // i18n: Settings page, section heading: how the Host is doing (its diagnostics); Host is the product noun
+        "HOST STATUS" => tr!("Host status"),
+        // i18n: Settings page, section heading: keyboard settings and key bindings (noun)
+        "KEYBOARD" => tr!("Keyboard"),
+        // i18n: Settings page, section heading: the settings file and actions on every setting
+        "ALL SETTINGS" => tr!("All settings"),
+        // i18n: Settings page, section heading: the app's and the Host's versions
+        "ABOUT" => tr!("About"),
+        // i18n: Settings page, section heading: diagnostic recorders for reporting bugs (noun)
+        "DIAGNOSTICS" => tr!("Diagnostics"),
+        // i18n: Settings page, section heading: problems found in the settings file and the result of an export or import
+        "SETTINGS FILE" => tr!("Settings file"),
         other => local(other),
     }
 }
@@ -293,15 +293,15 @@ pub fn format_font_detail(chosen: Option<&FontOverride>, font: &ResolvedFont) ->
     match (chosen, &font.missing) {
         // i18n: Settings > Font, the row's value when the chosen font is missing; {0} the missing font, {1} the font used instead, {2} the size in pixels
         (_, Some(missing)) => tr!(
-            "{0} is not installed · using {1} · {2} px",
+            "{0} is not installed. Using {1}, {2} px",
             missing,
             font.family,
             font.size
         ),
         // i18n: Settings > Font, the row's value for a font the user chose; {0} the font, {1} its size in pixels
-        (Some(_), None) => tr!("{0} · {1} px · your choice", font.family, font.size),
+        (Some(_), None) => tr!("{0}, {1} px, your choice", font.family, font.size),
         // i18n: Settings > Font, the row's value for the reading theme's own font; {0} the font, {1} its size in pixels
-        (None, None) => tr!("{0} · {1} px · theme default", font.family, font.size),
+        (None, None) => tr!("{0}, {1} px, theme default", font.family, font.size),
     }
 }
 
@@ -310,7 +310,7 @@ pub fn format_font_size_detail(chosen: Option<&FontOverride>, theme_size: f64) -
     match chosen.and_then(|c| c.size) {
         Some(size) => shown_number(size, 1.0, "px"),
         // i18n: Settings > Font size, the row's value when it is the reading theme's own size; {} is the size in pixels
-        None => tr!("{} px · theme default", theme_size),
+        None => tr!("{} px, theme default", theme_size),
     }
 }
 
@@ -322,7 +322,7 @@ pub fn format_reset_font_detail(
 ) -> String {
     if has_override {
         // i18n: Settings > Reset font to theme default, the row's value: what the reset goes back to; {0} the theme's font, {1} its size in pixels
-        tr!("Back to {0} · {1} px", theme_font, theme_size)
+        tr!("Back to {0}, {1} px", theme_font, theme_size)
     } else {
         // i18n: Settings > Reset font to theme default, the row's value when nothing is changed
         tr!("Already the theme default")
@@ -378,9 +378,9 @@ pub fn format_tts_provider_detail(tts: &Object) -> String {
 fn transcription_engine_about(id: &str, weight: &str) -> String {
     match id {
         // i18n: Settings > Transcription engine, description under "Gemini Transcribe 1"
-        ENGINE_GEMINI_VERBATIM => tr!("Cloud · verbatim transcription"),
+        ENGINE_GEMINI_VERBATIM => tr!("Cloud, verbatim transcription"),
         // i18n: Settings > Transcription engine, description under "Gemini Transcribe 1 (Smart)"
-        ENGINE_GEMINI_SMART => tr!("Cloud · cleans filler words and stutters"),
+        ENGINE_GEMINI_SMART => tr!("Cloud, cleans filler words and stutters"),
         _ if weight == "cloud" => {
             // i18n: Settings > Transcription engine, description under a cloud speech-to-text engine
             tr!("Cloud speech-to-text")
@@ -536,16 +536,16 @@ impl<'a> HostUpdateCard<'a> {
         let current = if state.current_version.is_empty() {
             tr!("Current version unknown")
         } else {
-            tr!("Current version · {}", state.current_version)
+            tr!("Current version: {}", state.current_version)
         };
         let release = if state.updating {
             String::new()
         } else if state.update_available {
-            tr!("Update available · {}", state.latest_version)
+            tr!("Update available: {}", state.latest_version)
         } else if state.latest_version.is_empty() {
             String::new()
         } else {
-            tr!("Latest release · {}", state.latest_version)
+            tr!("Latest release: {}", state.latest_version)
         };
         let show_update = state.updating || (state.update_available && state.can_update_in_app);
         Self {

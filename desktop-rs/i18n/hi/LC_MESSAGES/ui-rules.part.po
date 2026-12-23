@@ -1,3 +1,455 @@
+#. settings value editor for a colour: the format and the theme's own colour; {} is that colour (#rrggbb stays)
+msgid "#rrggbb, the theme's {}"
+msgstr "#rrggbb, थीम का {}"
+
+#. Settings page, section heading: the app's and the Host's versions
+msgid "About"
+msgstr "इसके बारे में"
+
+#. Module details, usage of a janitor; {} is a rounded number ("4,000")
+msgid "About {} tokens a day"
+msgstr "लगभग {} टोकन रोज़"
+
+#. Organization settings, controls needing action out of total
+msgid "Action needed, {0} of {1}"
+msgstr "कार्रवाई आवश्यक, {1} में से {0}"
+
+#. Organization settings, desk ownership and acceptance
+msgid "Active: {0}. Accepted: {1}"
+msgstr "सक्रिय: {0}। स्वीकृत: {1}"
+
+#. Organization Managed hosts tab, title of the form for a new Host (verb phrase)
+#. Organization Managed Hosts form submit button (verb phrase)
+msgid "Add Host"
+msgstr "Host जोड़ें"
+
+#. Organization > Managed hosts, button that opens the form for a new Host (verb phrase)
+msgid "Add Host…"
+msgstr "Host जोड़ें…"
+
+#. Organization MCP tab form title when editing vs adding an MCP server
+msgid "Add MCP server"
+msgstr "MCP सर्वर जोड़ें"
+
+#. Confirm adding the selected member.
+msgid "Add member"
+msgstr "सदस्य जोड़ें"
+
+#. Organization policies, group row button that opens the form for adding someone (verb phrase)
+msgid "Add member…"
+msgstr "सदस्य जोड़ें…"
+
+#. Organization Model Routing, button that opens the form for a new profile (verb phrase)
+msgid "Add profile…"
+msgstr "प्रोफ़ाइल जोड़ें…"
+
+#. Organization MCP form primary save button (verb phrase)
+msgid "Add server"
+msgstr "सर्वर जोड़ें"
+
+#. Organization > MCP servers, button that opens the form for a new server (verb phrase)
+msgid "Add server…"
+msgstr "सर्वर जोड़ें…"
+
+#. Organization Skills tab form title when editing an existing skill vs creating a new skill
+#. Organization Skills form primary save button (verb phrase)
+msgid "Add skill"
+msgstr "कौशल जोड़ें"
+
+#. Organization > Skills, button that opens the form for a new skill (verb phrase)
+msgid "Add skill…"
+msgstr "कौशल जोड़ें…"
+
+#. Organization directory sync, button submitting a new account to the directory
+msgid "Add user"
+msgstr "उपयोगकर्ता जोड़ें"
+
+#. Organization, a user was added; {} is the name
+#. Organization > Managed hosts, after adding one; {} is its name
+msgid "Added {}."
+msgstr "{} को जोड़ा गया।"
+
+#. Organization MCP server, label of its web address
+msgid "Address"
+msgstr "पता"
+
+#. Module details, tokens a module's instructions add to each turn; {} is the number
+msgid "Adds about {} tokens to each turn"
+msgstr "हर टर्न में लगभग {} टोकन जोड़ता है"
+
+#. Organization > Connection, heading above the steps for administrators (noun)
+msgid "Administrator setup"
+msgstr "व्यवस्थापक सेटअप"
+
+#. Module settings, when a janitor runs
+msgid "After the agent replies"
+msgstr "एजेंट के जवाब देने के बाद"
+
+#. Janitor settings, label of the field: run once the chat has been idle this long
+msgid "After this long idle (seconds)"
+msgstr "इतनी देर निष्क्रिय रहने के बाद (सेकंड)"
+
+#. Module settings, when a janitor runs
+msgid "After you send a message"
+msgstr "आपके मैसेज भेजने के बाद"
+
+#. Janitor page, when it runs
+msgid "After you send messages or the agent replies"
+msgstr "आपके मैसेज भेजने या एजेंट के जवाब देने के बाद"
+
+#. Settings page, section heading: whether new agents get a contact's name and persona
+msgid "Agent identity"
+msgstr "एजेंट की पहचान"
+
+#. chat list, quiet note: the agent list is old and being read again; {} is the time it was last read ("14:02")
+msgid "Agent list from {}, retrying"
+msgstr "{} की एजेंट सूची, फिर से कोशिश हो रही है"
+
+#. chat list, quiet note: the agent list has not loaded and is being read again
+msgid "Agent list not loaded yet, retrying"
+msgstr "एजेंट सूची अभी लोड नहीं हुई, फिर से कोशिश हो रही है"
+
+#. Artifacts Library, menu of kinds: no filter
+msgid "All kinds"
+msgstr "सभी प्रकार"
+
+#. Artifacts Library, menu choice: show every library
+msgid "All libraries"
+msgstr "सभी लाइब्रेरी"
+
+#. Organization settings, passing controls
+msgid "All passing: {}"
+msgstr "सभी सफल: {}"
+
+#. Organization lists, filter choice: items for everyone and for groups
+msgid "All scopes"
+msgstr "सभी दायरे"
+
+#. Settings page, section heading: the settings file and actions on every setting
+msgid "All settings"
+msgstr "सभी सेटिंग्स"
+
+#. Uploads, type filter that shows every file
+msgid "All types"
+msgstr "सभी प्रकार"
+
+#. chat, compact form card once answered; {} is the label of the button the user pressed
+msgid "Answered: {}"
+msgstr "जवाब दिया गया: {}"
+
+#. chat header, the agent answers other agents first; {} is how many messages wait ahead of the user's
+msgid "Answering other agents, {} ahead of you"
+msgstr "दूसरे एजेंटों को जवाब दे रहा है, आपसे पहले {}"
+
+#. error banner when starting an agent (Antigravity is a product name)
+msgid "Antigravity is unavailable for new chats on this Host"
+msgstr "इस Host पर नई चैट के लिए Antigravity उपलब्ध नहीं है"
+
+#. Organization policy, speech may be recognized by any service
+msgid "Any service"
+msgstr "कोई भी सेवा"
+
+#. Organization forms, label of the menu that picks everyone or one group (verb phrase, subject is the rule)
+#. Organization forms, accessibility label of the menu that picks everyone or one group (noun phrase)
+msgid "Applies to"
+msgstr "किस पर लागू"
+
+#. Organization Model Routing, button (verb phrase): keep the edited profile
+msgid "Apply profile"
+msgstr "प्रोफ़ाइल लागू करें"
+
+#. pre-flight plan card primary button to approve and run
+#. Chat plan card, button approving the plan and starting execution
+msgid "Approve and run"
+msgstr "स्वीकृत करें और चलाएँ"
+
+#. Personal Host enrollment, button confirming the code from the other computer
+msgid "Approve code"
+msgstr "कोड स्वीकृत करें"
+
+#. Organization, a device code was made and must now be approved
+msgid "Approve the code to connect the Host."
+msgstr "Host कनेक्ट करने के लिए कोड स्वीकृत करें।"
+
+#. Organization, a device was approved; {} is its Host
+msgid "Approved {}."
+msgstr "{} स्वीकृत।"
+
+#. artifacts gallery, tiny badge on a decision or question tile (a question to the user, max 4 letters)
+msgid "Ask"
+msgstr "सवाल"
+
+#. Privacy and connectors page, switch on a connector: the agent asks before it changes anything there
+#. Connectors, switch under one connector: its agents ask before they write to it
+msgid "Ask before changing data"
+msgstr "डेटा बदलने से पहले पूछें"
+
+#. Settings, connector switch, found by search too. {} is the connector name.
+msgid "Ask before changing data in {}"
+msgstr "{} में डेटा बदलने से पहले पूछें"
+
+#. Organization MCP server, label of the tools that ask an administrator first
+msgid "Ask first"
+msgstr "पहले पूछें"
+
+#. Organization shared runners, label for the groups allowed to use this computer
+msgid "Assigned groups"
+msgstr "असाइन किए गए समूह"
+
+#. artifacts gallery, tiny badge on an audio tile (abbreviation, max 4 letters)
+msgid "Aud"
+msgstr "ऑडियो"
+
+#. Settings page, category under This computer for local audio and desktop notifications (noun phrase)
+msgid "Audio and alerts"
+msgstr "ऑडियो और अलर्ट"
+
+#. Organization single sign-on, hint for the provider URL that opens the browser sign-in
+msgid "Authorization endpoint"
+msgstr "ऑथराइज़ेशन एंडपॉइंट"
+
+#. Organization MCP server form, field label; the value is write-only
+msgid "Authorization header (optional)"
+msgstr "ऑथराइज़ेशन हेडर (वैकल्पिक)"
+
+#. Settings > Reset font to theme default, the row's value: what the reset goes back to; {0} the theme's font, {1} its size in pixels
+msgid "Back to {0}, {1} px"
+msgstr "वापस {0}, {1} px"
+
+#. Settings page, section heading: how the app behaves (noun)
+msgid "Behaviour"
+msgstr "व्यवहार"
+
+#. Provider and privacy settings, label of who pays for usage (noun)
+msgid "Billing"
+msgstr "बिलिंग"
+
+#. Organization policy, label of the tools nobody may use
+msgid "Blocked tools"
+msgstr "ब्लॉक किए गए टूल"
+
+#. Organization policy, label of the websites nobody may use
+msgid "Blocked websites"
+msgstr "ब्लॉक की गई वेबसाइटें"
+
+#. Organization navigation, page with service usage and monthly spending caps
+msgid "Budgets"
+msgstr "बजट"
+
+#. Activity bar settings, heading over the features that come with the app
+msgid "Built-in features"
+msgstr "अंतर्निहित सुविधाएँ"
+
+#. chat list and chat header, the agent is busy and the user's message waits behind others; {n} is how many
+msgid "Busy, {n} message ahead of you"
+msgid_plural "Busy, {n} messages ahead of you"
+msgstr[0] "व्यस्त, आपसे पहले {n} मैसेज"
+msgstr[1] "व्यस्त, आपसे पहले {n} मैसेज"
+
+#. Settings page, accessibility label of the menu that picks a group of settings (noun)
+msgid "Category"
+msgstr "श्रेणी"
+
+#. agent profile, Provider row, button that opens the step for moving the agent to another provider (verb)
+#. agent profile, shortcut bar label: moves the agent to another backend (imperative)
+msgid "Change provider"
+msgstr "प्रोवाइडर बदलें"
+
+#. agent profile, Voice row, button that opens the list of voices for this agent (verb)
+msgid "Change voice"
+msgstr "आवाज़ बदलें"
+
+#. Settings page, category under Connected Host for chats and notifications (noun phrase)
+msgid "Chats and alerts"
+msgstr "चैट और अलर्ट"
+
+#. Organization Managed hosts form, menu before a group is picked (verb phrase)
+msgid "Choose a group"
+msgstr "समूह चुनें"
+
+#. Quick summon, choose a new backend when a saved one has been retired
+#. error banner: the agent's backend can no longer start sessions; the user picks another in the New Session dialog
+msgid "Choose a provider for the new chat"
+msgstr "नई चैट के लिए कोई प्रोवाइडर चुनें"
+
+#. New Session dialog, directory picker heading
+msgid "Choose folder"
+msgstr "डायरेक्टरी चुनें"
+
+#. Key bindings editor, action to choose selected backend
+msgid "Choose selected provider"
+msgstr "चुना हुआ प्रोवाइडर इस्तेमाल करें"
+
+#. A group policy needs a group identifier.
+msgid "Choose the group these rules apply to."
+msgstr "वह समूह चुनें जिस पर ये नियम लागू होते हैं।"
+
+#. Group membership form, no member chosen.
+msgid "Choose the person to add."
+msgstr "जोड़ने के लिए व्यक्ति चुनें।"
+
+#. Module details, the organization picks the model of a janitor
+msgid "Chosen by your organization"
+msgstr "आपके संगठन ने चुना"
+
+#. sources drawer default header title
+msgid "Cited sources"
+msgstr "उद्धृत स्रोत"
+
+#. Settings page, category under This computer for app info, credentials, diagnostics and the settings file (noun phrase)
+msgid "Client and file"
+msgstr "क्लाइंट और फ़ाइल"
+
+#. Shared artifacts, show or hide the draft without submitting it
+msgid "Close form"
+msgstr "फ़ॉर्म बंद करें"
+
+#. Settings > Transcription engine, description under "Gemini Transcribe 1 (Smart)"
+msgid "Cloud, cleans filler words and stutters"
+msgstr "क्लाउड, फिलर शब्द और हकलाना हटाता है"
+
+#. Settings > Transcription engine, description under "Gemini Transcribe 1"
+msgid "Cloud, verbatim transcription"
+msgstr "क्लाउड, शब्दशः ट्रांसक्रिप्शन"
+
+#. artifact card kind label: a change to code
+msgid "Code change"
+msgstr "कोड बदलाव"
+
+#. Personal Host enrollment, label of the code shown on the other computer
+msgid "Code from the other computer"
+msgstr "दूसरे कंप्यूटर का कोड"
+
+#. Organization, a device code and how long it works; {0} is the code, {1} minutes
+msgid "Code {0}, works for {1} min"
+msgstr "कोड {0}, {1} मिनट तक मान्य"
+
+#. Settings page, section heading: colour settings (noun)
+msgid "Colours"
+msgstr "रंग"
+
+#. Organization MCP server, label of the command that starts it
+msgid "Command"
+msgstr "कमांड"
+
+#. Goals, one that is finished
+msgid "Completed"
+msgstr "पूरा हुआ"
+
+#. Organization navigation, page with compliance settings and checks
+msgid "Compliance"
+msgstr "अनुपालन"
+
+#. quiet org policy badge in composer/header when confidential_local policy is active
+msgid "Confidential, local"
+msgstr "गोपनीय, लोकल"
+
+#. Organization policy, members' data is confidential and never leaves their own Host
+msgid "Confidential, stays on this Host"
+msgstr "गोपनीय, इसी Host पर रहता है"
+
+msgid "Connect to a Host first."
+msgstr "पहले Host से कनेक्ट करें।"
+
+#. Pulse Lab empty state when Host has not returned tiers yet
+msgid "Connect to a Host that offers Pulse Lab."
+msgstr "Pulse Lab देने वाले Host से कनेक्ट करें।"
+
+#. Organization settings, security of connector and issuer URLs
+msgid "Connector HTTPS: {}"
+msgstr "कनेक्टर का HTTPS: {}"
+
+#. Organization settings, approval for connector writes
+msgid "Connector write approval: {}"
+msgstr "कनेक्टर में लिखने की मंज़ूरी: {}"
+
+#. Goals, when the agent continues by itself; {} is a date and time
+msgid "Continues {}"
+msgstr "{} को जारी रहेगा"
+
+#. Privacy and connectors page, button: copies the technical proof of the check
+msgid "Copy verification details"
+msgstr "सत्यापन विवरण कॉपी करें"
+
+#. error bar; {} is why, in the Host's words
+msgid "Could not change notifications: {}"
+msgstr "सूचनाएँ नहीं बदली जा सकीं: {}"
+
+#. agent profile, Backend picker error: the list of backends could not be read
+msgid "Couldn't read the providers"
+msgstr "प्रोवाइडर की सूची पढ़ी नहीं जा सकी"
+
+#. artifact card kind label: a countdown to a time
+msgid "Countdown"
+msgstr "काउंटडाउन"
+
+#. export menu item: ask agent to generate a spoken audio overview of this artifact
+msgid "Create audio overview"
+msgstr "ऑडियो ओवरव्यू बनाएँ"
+
+#. Button saving the new group.
+msgid "Create group"
+msgstr "समूह बनाएँ"
+
+#. Artifacts Library, button that creates the library named beside it (verb phrase)
+msgid "Create library"
+msgstr "लाइब्रेरी बनाएँ"
+
+#. Organization rooms, button creating the selected kind of room
+msgid "Create room"
+msgstr "कमरा बनाएँ"
+
+#. Organization shared runners, button that issues the single-use enrollment token
+msgid "Create runner token"
+msgstr "रनर टोकन बनाएँ"
+
+#. Select text page, key help under the title; Ctrl+A, Ctrl+C and Esc are key names left as is; "all" = select all, copy and close are verbs
+msgid "Ctrl+A all, Ctrl+C copy, Esc close"
+msgstr "Ctrl+A सब चुनें, Ctrl+C कॉपी करें, Esc बंद करें"
+
+msgid "Current version: {}"
+msgstr "मौजूदा वर्शन: {}"
+
+#. active conversation excerpt in a contact's history
+msgid "Current: {}"
+msgstr "मौजूदा: {}"
+
+#. Activity bar settings, heading over the dashboards the person has made
+msgid "Custom dashboards"
+msgstr "कस्टम डैशबोर्ड"
+
+#. Organization settings, a custom attestation identified by a user-defined ID
+msgid "Custom review: {}"
+msgstr "कस्टम समीक्षा: {}"
+
+#. Activity bar, tooltip (verb phrase) of the button that opens its settings
+msgid "Customize activity bar"
+msgstr "एक्टिविटी बार अनुकूलित करें"
+
+#. Module details, where a janitor's data may be processed
+msgid "Data region"
+msgstr "डेटा क्षेत्र"
+
+#. decisions counted by card and messages by queued item
+msgid "Decisions {0}, queued {1}, offline {2}"
+msgstr "फ़ैसले {0}, कतार में {1}, ऑफ़लाइन {2}"
+
+#. composer mode chip: Deep Research mode
+msgid "Deep research"
+msgstr "गहन शोध"
+
+#. Message composer menu, accessibility label for choosing an in-depth research task
+msgid "Deep research mode"
+msgstr "गहन शोध मोड"
+
+#. Module details, the model a janitor uses: the default one of a provider; {} is the provider's name
+msgid "Default of {}"
+msgstr "{} का डिफ़ॉल्ट"
+
+#. Organization Model Routing profile editor toggle for default profile
+msgid "Default profile"
+msgstr "डिफ़ॉल्ट प्रोफ़ाइल"
+
 #. Organization > MCP servers, button that deletes the server named in the question (verb phrase)
 msgid "Delete server"
 msgstr "सर्वर हटाएँ"
@@ -18,9 +470,816 @@ msgstr "{} हटाएँ?"
 msgid "Delete {}? Everyone in the organization loses access."
 msgstr "{} हटाएँ? संगठन के सभी लोग पहुँच खो देंगे।"
 
+#. Organization MCP tab, row menu action; asks before deleting the server (verb)
+#. Organization Skills tab, row menu action; asks before deleting the skill (verb)
+msgid "Delete…"
+msgstr "हटाएँ…"
+
+#. Organization lists, mark on an item that is blocked by policy and also turned off
+msgid "Denied and disabled"
+msgstr "अस्वीकृत और बंद"
+
+#. Settings > About, title of the desktop app's software update card.
+msgid "Desktop update"
+msgstr "Pod Desktop अपडेट"
+
+#. Organization, label for this computer in the directory
+#. Organization owner setup, label for the name assigned to this installation
+#. Organization owner setup, example name for the desktop being registered
+msgid "Device name"
+msgstr "डिवाइस का नाम"
+
+#. Organization directory sync, heading for automatic account management via SCIM
+msgid "Directory sync (SCIM)"
+msgstr "डायरेक्टरी सिंक (SCIM)"
+
+#. artifacts gallery, tiny badge on a document tile (abbreviation, max 4 letters)
+msgid "Doc"
+msgstr "डॉक"
+
+#. artifact card kind label: a document
+msgid "Document"
+msgstr "दस्तावेज़"
+
+#. agent profile, section title (noun phrase): the messages the user sent this agent earlier
+msgid "Earlier prompts"
+msgstr "पिछले प्रॉम्प्ट"
+
+#. Organization MCP tab form title when editing vs adding an MCP server
+msgid "Edit MCP server"
+msgstr "MCP सर्वर संपादित करें"
+
+#. Recordings, row menu, opens a field for the recording's notes
+msgid "Edit notes"
+msgstr "नोट्स संपादित करें"
+
+#. Organization policy editor, title of the form (verb phrase)
+msgid "Edit rules"
+msgstr "नियम संपादित करें"
+
+#. Organization policies, button that opens the rules form (verb phrase)
+msgid "Edit rules…"
+msgstr "नियम संपादित करें…"
+
+#. Organization Skills tab form title when editing an existing skill vs creating a new skill
+msgid "Edit skill"
+msgstr "कौशल संपादित करें"
+
+#. Recordings, row menu, opens a field for the recording's tags
+msgid "Edit tags"
+msgstr "टैग संपादित करें"
+
+#. Ctrl+K command palette, the line under the command “Release agent” saying what it does
+msgid "Ends the open chat and frees its contact."
+msgstr "खुली चैट खत्म करता है और उसके संपर्क को खाली करता है।"
+
+#. New group form, missing name or ID.
+msgid "Enter a name and an ID for the group."
+msgstr "समूह का नाम और ID दर्ज करें।"
+
+#. Organization, creating a shared runner without a name
+msgid "Enter a runner name."
+msgstr "रनर का नाम डालें।"
+
+#. Shared artifacts, missing publication fields
+msgid "Enter a title, content and who can see it."
+msgstr "शीर्षक, सामग्री और कौन देख सकता है, यह डालें।"
+
+#. Shared agents, required fields before sharing
+msgid "Enter an agent name and a group ID."
+msgstr "एजेंट का नाम और समूह ID दर्ज करें।"
+
+#. Organization policy editor, error when only one of the two is filled in
+msgid "Enter both the rule and its ID, or leave both empty."
+msgstr "नियम और उसका ID दोनों दर्ज करें, या दोनों खाली छोड़ें।"
+
+#. quick-summon footer key help; Enter, Tab, Ctrl+Enter and Esc are key names kept as is
+msgid "Enter send, Tab switch agent, Ctrl+Enter open in Pod, Esc close"
+msgstr "Enter भेजें, Tab एजेंट बदलें, Ctrl+Enter Pod में खोलें, Esc बंद करें"
+
+#. Organization, adding a user to directory sync
+msgid "Enter the SCIM token and the user’s email."
+msgstr "SCIM टोकन और उपयोगकर्ता का ईमेल डालें।"
+
+#. Organization, approving a device without its code
+msgid "Enter the device code."
+msgstr "डिवाइस कोड डालें।"
+
+#. Organization, sign-in without a usable address
+msgid "Enter your organization’s https:// address before signing in."
+msgstr "साइन इन करने से पहले संगठन का https:// पता डालें।"
+
+#. Organization MCP server, requests sign in with Microsoft Entra as the member who makes them
+msgid "Entra, on behalf of the user"
+msgstr "Entra, उपयोगकर्ता की ओर से"
+
+#. Janitor settings, label of the field for the time between runs
+msgid "Every (seconds)"
+msgstr "हर (सेकंड)"
+
+#. New Session dialog, contact list: every contact already has a chat; Show all is a toggle in the dialog
+msgid "Every contact is in a chat. Show all to open one"
+msgstr "हर संपर्क की चैट खुली है। कोई खोलने के लिए 'सभी दिखाएं' चुनें"
+
+#. Module details, when a janitor runs; {0} is the interval ("5m"), {1} how long the agent must have been idle ("10m")
+msgid "Every {0}, when idle for {1}"
+msgstr "हर {0}, {1} निष्क्रिय रहने पर"
+
+#. Module details, when a janitor runs; {} is the interval ("5m")
+msgid "Every {}"
+msgstr "हर {}"
+
+#. Janitors, how often one runs, in hours
+msgid "Every {} h"
+msgstr "हर {} घंटे"
+
+#. Organization lists, filter choice: items for the whole organization
+#. Organization forms, choice: the rule or item applies to every member
+#. Organization lists, an item every member can use
+msgid "Everyone"
+msgstr "सभी"
+
+#. Organization Managed hosts form, the Host serves everyone who has no other Host
+#. Organization > Managed hosts, the Host serves members who have no other Host
+msgid "Everyone without their own Host"
+msgstr "वे सभी जिनका अपना Host नहीं है"
+
+#. Welcome, a sample message asking for an email
+msgid "Example: Draft a friendly reminder to send feedback by Friday."
+msgstr "उदाहरण: शुक्रवार तक फ़ीडबैक भेजने की याद दिलाने के लिए एक विनम्र संदेश लिखो।"
+
+#. Welcome, a sample user request based on fictional meeting notes
+msgid ""
+"Example: Turn these notes into a plan. Mia has the prices. Leo needs to book a room. We meet Friday."
+msgstr ""
+"उदाहरण: इन नोट्स से एक योजना बनाओ। Mia के पास कीमतें हैं। Leo को कमरा बुक करना है। शुक्रवार को हमारी बैठक है।"
+
+#. Settings page, section heading: features still being tried (noun)
+msgid "Experiments"
+msgstr "प्रयोग"
+
+#. file card, note: the file is not on this computer; {} is its kind and size ("PDF, 1.5 MB")
+msgid "File unavailable: {}"
+msgstr "फ़ाइल उपलब्ध नहीं है: {}"
+
+#. Explorer, the Host has no agents, so no folder can be opened
+msgid "Files need an agent on this Host."
+msgstr "फ़ाइलों के लिए इस Host पर एजेंट चाहिए।"
+
+#. Artifacts Library, accessibility label for the menu that shows one kind of artifact
+msgid "Filter by kind"
+msgstr "प्रकार के अनुसार फ़िल्टर करें"
+
+#. Intentions page, accessibility label of the menu that shows requests in one state
+msgid "Filter by status"
+msgstr "स्थिति के अनुसार फ़िल्टर करें"
+
+#. Intentions page, accessibility label of the menu that shows tasks, questions or both
+#. Uploads, accessibility label for the menu that shows one type of file
+msgid "Filter by type"
+msgstr "प्रकार के अनुसार फ़िल्टर करें"
+
+#. Organization MCP servers, search field (verb phrase)
+msgid "Filter servers"
+msgstr "सर्वर फ़िल्टर करें"
+
+#. Organization Skills, search field (verb phrase)
+msgid "Filter skills"
+msgstr "कौशल फ़िल्टर करें"
+
+#. chat menu, view row value: follows Settings, then what that is; {} is "Conversation" or "Session"
+msgid "Follow Settings: {}"
+msgstr "सेटिंग्स के अनुसार: {}"
+
+#. font picker title; {} is the reading theme's name
+msgid "Font for the {} theme"
+msgstr "फ़ॉन्ट for the {} थीम"
+
+#. a fork still holds its copy after the source was removed or changed
+#. the fork's original chat was switched or removed
+msgid "Fork, source unavailable"
+msgstr "फ़ोर्क, स्रोत उपलब्ध नहीं"
+
+#. the count of independent forks from the current conversation in the chat list
+msgid "Forks: {}"
+msgstr "फ़ोर्क: {}"
+
+#. artifact card kind label: a form to fill in (noun)
+#. Native artifact view. Form badge.
+msgid "Form"
+msgstr "फ़ॉर्म"
+
+#. Organization settings, name of the front_desks.*.owner control with its target ID
+msgid "Front desk ownership: {}"
+msgstr "फ़्रंट डेस्क का स्वामित्व: {}"
+
+#. heading of a copied fleet summary with a local timestamp
+msgid "Front desk, {}"
+msgstr "फ़्रंट डेस्क, {}"
+
+#. Organization directory sync, label of the person's full display name
+msgid "Full name"
+msgstr "पूरा नाम"
+
+#. Organization, directory sync without its token
+msgid "Generate or paste a SCIM token first."
+msgstr "पहले SCIM टोकन बनाएँ या पेस्ट करें।"
+
+#. Organization directory sync, button issuing a new directory integration credential
+msgid "Generate token"
+msgstr "टोकन बनाएँ"
+
+#. Personal Host enrollment, button to begin device authorization
+msgid "Get a code"
+msgstr "कोड पाएँ"
+
+msgid "Goals and plans"
+msgstr "लक्ष्य और योजनाएँ"
+
+#. Organization, label of the group's short permanent identifier
+#. Shared agents, short identifier for the group receiving the agent
+#. Shared agents, receiving group identifier
+#. Shared artifacts, short name of the group that sees the publication
+msgid "Group ID"
+msgstr "समूह ID"
+
+#. Members, enter short group identifiers separated by commas
+msgid "Group IDs, comma-separated"
+msgstr "समूह ID, अल्पविराम से अलग"
+
+#. Organization policies, switch: the person being added may manage the group (noun)
+msgid "Group administrator"
+msgstr "समूह व्यवस्थापक"
+
+#. Organization settings, name of the budgets.group.*.enforcement control with its target ID
+#. Organization settings, group budget with a withheld group slug
+msgid "Group budget enforcement: {}"
+msgstr "समूह बजट लागू करना: {}"
+
+#. Organization single sign-on, hint naming the token claim that lists groups, keep groups as a literal key
+msgid "Group claim"
+msgstr "ग्रुप क्लेम"
+
+#. Organization settings, name of the groups.*.data_classification control with its target ID
+msgid "Group data classification: {}"
+msgstr "समूह डेटा वर्गीकरण: {}"
+
+#. Organization single sign-on, example role mapping, preserve the machine-readable role identifiers
+msgid "Group roles"
+msgstr "समूह की भूमिकाएँ"
+
+#. Organization settings, the group ID followed by its routing control name
+msgid "Group {0}: {1}"
+msgstr "समूह {0}: {1}"
+
+#. Organization overview, label of the groups the member belongs to
+#. Organization lists, filter choice: items for one group
+msgid "Groups"
+msgstr "समूह"
+
+#. Call page, choice: talk without holding a key (adjective)
+msgid "Hands free"
+msgstr "हैंड्स-फ़्री"
+
+#. copied proof of the privacy check: the kind of protected hardware
+msgid "Hardware"
+msgstr "हार्डवेयर"
+
+#. chat list and processes, title of a helper agent that has none of its own (noun)
+#. processes panel, kind of a helper job
+msgid "Helper"
+msgstr "सहायक"
+
+#. auxiliary jobs tab subagents section heading
+msgid "Helpers"
+msgstr "सहायक"
+
+#. Pulse Lab, how many tokens a tier uses
+msgid "High usage"
+msgstr "ज़्यादा इस्तेमाल"
+
+msgid "Home"
+msgstr "होम"
+
+#. Settings page, category under Connected Host for its connection, skills and kept processes (noun phrase)
+msgid "Host and processes"
+msgstr "Host और प्रक्रियाएँ"
+
+#. Organization > Managed hosts, after removing one
+msgid "Host removed."
+msgstr "Host हटाया गया।"
+
+#. Settings page, section heading: how the Host is doing (its diagnostics); Host is the product noun
+msgid "Host status"
+msgstr "Host की स्थिति"
+
+#. Organization Managed Hosts form, label of the optional secret for the Host
+msgid "Host token (optional)"
+msgstr "Host टोकन (वैकल्पिक)"
+
+#. chat, in place of an image that could not be loaded; {} is the image's description from the message
+msgid "Image unavailable: {}"
+msgstr "इमेज उपलब्ध नहीं है: {}"
+
+#. artifacts gallery, tiny badge on a picture tile (abbreviation of image, max 4 letters)
+msgid "Img"
+msgstr "इमेज"
+
+#. Usage, unit counts for input, output and cached input for one service
+msgid "Input {0}, output {1}, cached {2}"
+msgstr "इनपुट {0}, आउटपुट {1}, कैश में {2}"
+
+#. Organization Skills form label above the markdown content editor
+msgid "Instructions (Markdown)"
+msgstr "निर्देश (Markdown)"
+
+#. Modules settings, heading of the inspector for agent instructions and skills
+msgid "Instructions and skills"
+msgstr "निर्देश और स्किल"
+
+#. Organization single sign-on, label of the identity provider's address
+msgid "Issuer URL"
+msgstr "जारीकर्ता का URL"
+
+#. agent profile, error moving an agent: nothing would change
+msgid "It already runs on that provider and model"
+msgstr "यह पहले से उसी प्रोवाइडर और मॉडल पर चल रहा है"
+
+#. artifact card kind label: anything else (noun)
+msgid "Item"
+msgstr "आइटम"
+
+#. Settings page, section heading: the Host's tool processes kept running between messages
+msgid "Kept processes"
+msgstr "चालू रखी गई प्रोसेस"
+
+msgid "Key"
+msgstr "कुंजी"
+
+#. copied proof of the privacy check: identifies the encryption key
+msgid "Key fingerprint"
+msgstr "कुंजी फ़िंगरप्रिंट"
+
+#. Settings > Agent picture size, an option: the size's name and its size in pixels
+msgid "Large, 60 px"
+msgstr "बड़ा, 60 px"
+
+#. processes, a running job's detail; {0} is a time ("8s ago"), {1} what the job reported
+msgid "Last heard from {0}. {1}"
+msgstr "आखिरी संपर्क {0}। {1}"
+
+#. Janitors, when it last ran; {} is a date and time
+msgid "Last run: {}"
+msgstr "पिछला रन: {}"
+
+#. Pulse Lab, facts about a tier; {} are when it last ran, the tokens it used in 24 hours, and "Every 30 min"
+msgid "Last run: {}. {} tokens in 24 hours. {}"
+msgstr "पिछला रन: {}। 24 घंटे में {} टोकन। {}"
+
+msgid "Latest release: {}"
+msgstr "नवीनतम रिलीज़: {}"
+
+#. preview versions window, button: switch to the newest version and turn automatic updates back on
+msgid "Latest, resume updates"
+msgstr "नवीनतम, अपडेट फिर से चालू करें"
+
+#. Settings page, section heading: spacing and placement of the window's parts (noun)
+msgid "Layout"
+msgstr "लेआउट"
+
+#. Module settings, what an empty model field means
+msgid "Leave the model empty to use the Host default."
+msgstr "Host का डिफ़ॉल्ट इस्तेमाल करने के लिए मॉडल खाली छोड़ें।"
+
+#. story viewer, keyboard hint line at bottom
+msgid "Left/Right navigate, Space pause, Esc close"
+msgstr "बाएँ/दाएँ नेविगेट करें, स्पेस रोकें, Esc बंद करें"
+
+#. Organization directory sync, button to fetch users from the directory
+msgid "List users"
+msgstr "उपयोगकर्ता दिखाएँ"
+
+#. Dashboard library, row badge identifying a live data command, the value is its refresh interval
+msgid "Live, {}"
+msgstr "लाइव, {}"
+
+#. Organization single sign-on, button to fetch the saved sign-in configuration
+msgid "Load settings"
+msgstr "सेटिंग लोड करें"
+
+#. Organization Model Routing, button (verb phrase): fill the list with the standard profiles
+msgid "Load standard profiles"
+msgstr "मानक प्रोफ़ाइल लोड करें"
+
+#. quiet org policy badge when local STT and external sharing restrictions apply
+msgid "Local STT, internal"
+msgstr "लोकल स्पीच पहचान, आंतरिक"
+
+#. Organization MCP server form, the server is started with a command
+msgid "Local command"
+msgstr "लोकल कमांड"
+
+#. Verify Privacy panel, TEE mode label when running in local Docker dev without hardware enclave
+msgid "Local development, no protected hardware"
+msgstr "लोकल डेवलपमेंट, सुरक्षित हार्डवेयर नहीं"
+
+#. Activity, integrity mismatch across multiple events.
+#. Activity, verification detected a mismatch in the log.
+msgid "Log mismatch, {n} record checked"
+msgid_plural "Log mismatch, {n} records checked"
+msgstr[0] "लॉग में विसंगति, {n} रिकॉर्ड जाँचा गया"
+msgstr[1] "लॉग में विसंगति, {n} रिकॉर्ड जाँचे गए"
+
+#. Activity, successful verification of one event.
+#. Activity, successful log verification and number of records examined.
+msgid "Log verified, {n} record checked"
+msgid_plural "Log verified, {n} records checked"
+msgstr[0] "लॉग सत्यापित, {n} रिकॉर्ड जाँचा गया"
+msgstr[1] "लॉग सत्यापित, {n} रिकॉर्ड जाँचे गए"
+
+#. Settings and Organization, heading for MCP connections using browser sign-in.
+msgid "MCP connectors"
+msgstr "MCP कनेक्टर"
+
+#. Loaded Skills & Tools detail view item type value (MCP Server vs Skill)
+msgid "MCP server"
+msgstr "MCP सर्वर"
+
+#. Organization settings, name of the mcps.*.https control with its target ID
+msgid "MCP server HTTPS: {}"
+msgstr "MCP सर्वर HTTPS: {}"
+
+#. Organization > MCP servers, after deleting one
+msgid "MCP server deleted."
+msgstr "MCP सर्वर हटाया गया।"
+
+#. Organization settings, name of the mcps.*.requires_approval_tools control with its target ID
+msgid "MCP tool approvals: {}"
+msgstr "MCP टूल की मंज़ूरियाँ: {}"
+
+#. Loaded Skills & Tools inspector filter chip for active MCP tool servers; {} is the count
+msgid "MCP tools"
+msgstr "MCP टूल"
+
+#. Organization settings, name of the managed_hosts.*.https control with its target ID
+msgid "Managed Host HTTPS: {}"
+msgstr "प्रबंधित Host HTTPS: {}"
+
+#. Organization Managed Hosts tab card title (noun phrase)
+#. Organization navigation, page with the Hosts the organization runs for members (noun phrase)
+msgid "Managed hosts"
+msgstr "प्रबंधित Host"
+
+#. Settings page, section heading: organization-managed Host status and routing profiles
+msgid "Managed organization"
+msgstr "प्रबंधित संगठन"
+
+#. Organization overview, label of the groups the member administers (verb, he or she manages)
+msgid "Manages"
+msgstr "प्रबंधित करते हैं"
+
+#. Intentions list, button confirming completion despite the warning
+msgid "Mark done anyway"
+msgstr "फिर भी पूरा चिह्नित करें"
+
+#. Settings page and Ctrl+K, the line under the preference “Auto-hide input bar when unfocused” saying what it does.
+msgid "Maximizes reading space. Press i or click the bottom edge to type."
+msgstr "पढ़ने की जगह बढ़ाता है। लिखने के लिए i दबाएँ या निचले किनारे पर क्लिक करें।"
+
+#. Settings > Agent picture size, an option: the size's name and its size in pixels
+msgid "Medium, 52 px"
+msgstr "मध्यम, 52 px"
+
+#. Organization forms, hint when the member list is unavailable
+msgid "Member ID"
+msgstr "सदस्य ID"
+
+#. Organization settings, name of the budgets.user.*.coverage control with its target ID
+msgid "Member budget coverage: {}"
+msgstr "सदस्य का बजट कवरेज: {}"
+
+#. Organization settings, name of the budgets.user.*.enforcement control with its target ID
+msgid "Member budget enforcement: {}"
+msgstr "सदस्य बजट लागू करना: {}"
+
+#. Organization Model Routing, switch: members may pick any provider model instead of a profile
+msgid "Members can choose provider models"
+msgstr "सदस्य प्रोवाइडर के मॉडल चुन सकते हैं"
+
+#. Organization single sign-on, switch that lets members sign in through the identity provider
+msgid "Members sign in with SSO"
+msgstr "सदस्य SSO से साइन इन करते हैं"
+
+#. history picker, number of messages followed by an excerpt
+msgid "Messages {0}, {1}"
+msgstr "संदेश {0}, {1}"
+
+#. Organization Model Routing profile form, the model that answers; members never see it
+msgid "Model (optional, hidden from members)"
+msgstr "मॉडल (वैकल्पिक, सदस्यों से छिपा हुआ)"
+
+#. Organization Model Routing tab card title (noun phrase)
+#. Organization navigation, page that decides which models requests use (noun phrase)
+msgid "Model routing"
+msgstr "मॉडल रूटिंग"
+
+#. Organization Model Routing, after saving
+msgid "Model routing saved."
+msgstr "मॉडल रूटिंग सहेजी गई।"
+
+#. Pulse Lab, how many tokens a tier uses
+msgid "Moderate usage"
+msgstr "मध्यम इस्तेमाल"
+
+#. composer "+" menu section caption for mode toggle chips
+msgid "Modes"
+msgstr "मोड"
+
+#. Artifacts Library, the "…" button at the end of a row; {0} is the artifact's title
+#. list row, accessible name of the "…" button; {0} is the row's name
+#. Recordings, the "…" button at the end of a row; {0} is the recording's title
+#. Uploads, the "…" button at the end of a row; {0} is the file name
+msgid "More actions for {0}"
+msgstr "{0} के लिए और क्रियाएँ"
+
+#. Move the current artifact into a library.
+#. Artifacts Library, row menu (verb phrase): opens a picker of libraries
+msgid "Move to library…"
+msgstr "लाइब्रेरी में ले जाएँ…"
+
+#. Organization forms, hint in the field that finds a member
+msgid "Name or email"
+msgstr "नाम या ईमेल"
+
+#. New Session dialog, error: a field is empty
+msgid "Name, workspace and provider are required"
+msgstr "नाम, वर्कस्पेस और प्रोवाइडर ज़रूरी हैं"
+
+#. command palette, detail under a contact row: a new session on a backend in the home folder (~ stays); {} is the backend
+msgid "New chat, {}, ~"
+msgstr "नया सेशन, {}, ~"
+
+#. Organization group administration, heading for the new group form.
+msgid "New group"
+msgstr "नया समूह"
+
+#. Organization policies, button that opens the form for a new group (noun phrase)
+msgid "New group…"
+msgstr "नया समूह…"
+
+#. Artifacts Library, button beside the menu of libraries (noun phrase: add a library)
+msgid "New library"
+msgstr "नई लाइब्रेरी"
+
+#. Organization rooms, heading for creating a shared conversation
+msgid "New room"
+msgstr "नया कमरा"
+
+#. Key bindings editor, move to the next backend
+msgid "Next provider"
+msgstr "अगला प्रोवाइडर"
+
+#. Janitors, when it runs again; {} is a date and time
+msgid "Next run: {}"
+msgstr "अगला रन: {}"
+
+#. Goals, the work the agent does next; {} is its own words
+msgid "Next: {}"
+msgstr "आगे: {}"
+
+#. auxiliary jobs tab empty state
+msgid "No active jobs or helpers"
+msgstr "कोई सक्रिय जॉब या सहायक नहीं"
+
+#. Goals, the Host has no agents
+msgid "No agents on this Host"
+msgstr "इस Host पर कोई एजेंट नहीं"
+
+#. empty chat pane welcome heading
+msgid "No chat open"
+msgstr "कोई चैट खुली नहीं है"
+
+#. Organization Managed hosts, empty list
+msgid "No managed hosts yet."
+msgstr "अभी कोई प्रबंधित Host नहीं है।"
+
+#. Organization forms, no member has the typed name or email
+msgid "No members match"
+msgstr "कोई सदस्य मेल नहीं खाता"
+
+#. Organization Model Routing, empty list of profiles
+msgid "No profiles yet."
+msgstr "अभी कोई प्रोफ़ाइल नहीं है।"
+
+#. Quick summon, a new chat could not be started immediately
+msgid "No provider available for a new chat"
+msgstr "नई चैट के लिए कोई प्रोवाइडर उपलब्ध नहीं है"
+
+#. Janitors, one that has not run
+msgid "No runs yet"
+msgstr "अभी तक नहीं चला"
+
+#. Organization Skills tab empty state before any skill is shared
+msgid "No shared skills yet."
+msgstr "अभी कोई साझा कौशल नहीं है।"
+
+#. Organization Skills tab empty state when no skills match
+msgid "No skills match these filters."
+msgstr "इन फ़िल्टर से कोई कौशल मेल नहीं खाता।"
+
+#. Privacy and connectors page, the check has not been made
+msgid "Not verified"
+msgstr "सत्यापित नहीं"
+
+#. Organization MCP approvals, field label: a note sent with the decision
+msgid "Note to the member (optional)"
+msgstr "सदस्य के लिए नोट (वैकल्पिक)"
+
+#. Updates page, empty state when nothing needs the user and nothing new was published
+msgid "Nothing needs your attention"
+msgstr "आपके ध्यान के लिए कुछ नहीं है"
+
+#. Settings page, section heading: notification settings (noun)
+msgid "Notifications"
+msgstr "सूचनाएं"
+
+#. Module settings, when a janitor runs: again and again at a set interval
+msgid "On a schedule"
+msgstr "तय समय पर"
+
+#. Organization Managed hosts form, the Host serves one group
+msgid "One group"
+msgstr "एक समूह"
+
+#. Organization Managed hosts form, the Host serves one member
+msgid "One person"
+msgstr "एक व्यक्ति"
+
+#. Module settings, when a janitor runs: only when someone starts it
+msgid "Only when started"
+msgstr "केवल शुरू करने पर"
+
+#. Uploads, accessibility label for a row; {0} is the file name
+msgid "Open {0}"
+msgstr "{0} खोलें"
+
+#. Ctrl+K command palette, the line under the command “Agent profile” saying what it does
+msgid ""
+"Opens the open agent's profile: its artifacts and images, files, terminal, voice, plan, prompt history, model and provider."
+msgstr ""
+"खुले एजेंट की प्रोफ़ाइल खोलता है: उसके आर्टिफ़ैक्ट और इमेज, फ़ाइलें, टर्मिनल, आवाज़, प्लान, प्रॉम्प्ट हिस्ट्री, मॉडल और प्रोवाइडर।"
+
+#. quiet org policy badge when external sharing is restricted
+msgid "Organization internal"
+msgstr "संगठन के अंदर"
+
+#. Organization rooms, heading above the list of shared conversations
+msgid "Organization rooms"
+msgstr "संगठन के कमरे"
+
+#. Organization settings, responsible person, completed review and expiry in UTC
+msgid "Owner: {0}. Reviewed: {1}. Expires: {2}"
+msgstr "स्वामी: {0}। समीक्षा: {1}। समाप्ति: {2}"
+
+#. Organization, accessibility label of the menu that picks a page (noun)
+msgid "Page"
+msgstr "पेज"
+
+#. Privacy and connectors panel, billing label for organization-managed seat allocation
+msgid "Paid by your organization"
+msgstr "आपका संगठन भुगतान करता है"
+
+#. Organization rooms, button changing whether members can post in this room
+msgid "Pause room"
+msgstr "कमरा रोकें"
+
+#. Privacy and connectors panel, billing label for pay-as-you-go credit billing
+msgid "Pay as you go"
+msgstr "इस्तेमाल के अनुसार भुगतान"
+
+#. Organization rooms, peer name, protocol version, capabilities and short key identifier
+msgid "Peer card: {0}. Protocol v{1}. Capabilities: {2}. Key: {3}"
+msgstr "पीयर कार्ड: {0}। प्रोटोकॉल v{1}। क्षमताएँ: {2}। कुंजी: {3}"
+
+#. Organization MCP tab card title for pending tool approval cards
+msgid "Pending approvals"
+msgstr "लंबित स्वीकृतियाँ"
+
+#. Organization Managed hosts form, label of the field that finds the member (noun)
+msgid "Person"
+msgstr "व्यक्ति"
+
+#. Organization policies, label of the field that finds who to add to the group
+msgid "Person to add"
+msgstr "जोड़ा जाने वाला व्यक्ति"
+
+#. preview versions window, status line: the app is held at one version, so automatic updates are paused
+#. banner over the main window: the app is held at one preview version, so automatic updates are paused
+msgid "Pinned, updates paused"
+msgstr "पिन किया गया, अपडेट रुके हुए हैं"
+
+#. chat, plan row title: progress of the agent's to-do plan; {0} steps finished, {1} steps in all
+msgid "Plan: {0} of {1} done"
+msgstr "प्लान: {1} में से {0} पूरे"
+
+#. Artifacts Library, menu of kinds: plans and interactive forms
+msgid "Plans and forms"
+msgstr "योजनाएं और फ़ॉर्म"
+
+msgid "Pod"
+msgstr "Pod"
+
+#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Replies and finished work stay silent; questions and calls still pop up.
+msgid "Popups for decisions only"
+msgstr "सिर्फ़ फ़ैसलों के लिए पॉपअप"
+
+#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Installs another build of this app, newer or older.
+msgid "Preview versions: update or roll back"
+msgstr "प्रीव्यू वर्शन: अपडेट करें या पिछले पर लौटें"
+
+#. Key bindings editor, move to the previous backend
+msgid "Previous provider"
+msgstr "पिछला प्रोवाइडर"
+
+#. Privacy and connectors page, heading over whether the Host's privacy was checked
+msgid "Privacy"
+msgstr "गोपनीयता"
+
+#. Settings page, category under Connected Host for privacy checks and connected services (noun phrase)
+msgid "Privacy and connectors"
+msgstr "गोपनीयता और कनेक्टर"
+
+msgid "Privacy and connectors are only active on managed Pod Hosts."
+msgstr "गोपनीयता और कनेक्टर केवल प्रबंधित Pod Host पर सक्रिय हैं।"
+
+#. Privacy and connectors page, result of the check: it failed or found that something was changed
+msgid "Privacy check failed"
+msgstr "गोपनीयता जाँच विफल रही"
+
+#. Organization Model Routing, the profile used when a request holds confidential data
+msgid "Profile for confidential requests"
+msgstr "गोपनीय अनुरोधों के लिए प्रोफ़ाइल"
+
+#. Organization Model Routing tab card title for abstract routing profiles
+msgid "Profiles"
+msgstr "प्रोफ़ाइल"
+
+#. Key-binding editor and Keys help, the name of a key context (where a key works): the agent profile's backend picker
+msgid "Provider picker"
+msgstr "प्रोवाइडर पिकर"
+
+#. agent profile, accessibility label of the backend row; {} is the backend's name and model
+msgid "Provider, {}"
+msgstr "प्रोवाइडर, {}"
+
+#. Shared artifacts, show or hide the draft without submitting it
+msgid "Publish artifact"
+msgstr "आर्टिफ़ैक्ट प्रकाशित करें"
+
+#. Shared artifacts, heading for the publication draft
+msgid "Publish shared artifact"
+msgstr "साझा आर्टिफ़ैक्ट प्रकाशित करें"
+
+#. Pulse Lab settings, warning about cost
+msgid ""
+"Pulse Lab reads your whole Pod history with large models and can use up a subscription quickly."
+msgstr ""
+"Pulse Lab बड़े मॉडल से आपका पूरा Pod इतिहास पढ़ता है और सदस्यता की सीमा जल्दी खत्म कर सकता है।"
+
+#. Intentions filter for questions and answers
+msgid "Questions"
+msgstr "प्रश्न"
+
+#. Updates page, section heading over things agents published lately (reports, files, media; noun
+msgid "Recent artifacts"
+msgstr "हाल के आर्टिफ़ैक्ट"
+
+#. Organization policy, speech must be recognized on the member's own computer
+msgid "Recognized on this computer"
+msgstr "इसी कंप्यूटर पर पहचानी जाती है"
+
+#. composer, notice above the editor while voice is recorded; the dot stays; "sends" means pressing it sends the recording
+msgid "Recording. Click the mic to send"
+msgstr "रिकॉर्डिंग जारी है। भेजने के लिए माइक पर क्लिक करें"
+
+#. Organization settings, the last fix has not been verified yet
+msgid "Refresh Compliance to verify the change before saving here."
+msgstr "यहाँ सेव करने से पहले बदलाव की पुष्टि के लिए अनुपालन को रीफ़्रेश करें।"
+
+msgid "Registered {}"
+msgstr "पंजीकृत {}"
+
+#. Organization settings, name of the members.*.remaining_access control with its target ID
+msgid "Remaining member access: {}"
+msgstr "सदस्य का शेष ऐक्सेस: {}"
+
 #. Organization > Managed Hosts, button that removes the Host named in the question (verb phrase)
 msgid "Remove Host"
 msgstr "Host हटाएँ"
+
+#. Message composer, accessibility label for turning off in-depth research
+msgid "Remove deep research mode"
+msgstr "गहन शोध मोड हटाएँ"
 
 #. Organization > Managed Hosts, question in the row before removing; {0} is the Host's name, {1} the group's
 msgid "Remove {0}? The {1} group loses access."
@@ -33,3 +1292,901 @@ msgstr "{0} हटाएँ? {1} पहुँच खो देंगे।"
 #. Organization > Managed Hosts, question in the row before removing the Host used by everyone without their own; {} is its name
 msgid "Remove {}? Everyone using the organization default loses access."
 msgstr "{} हटाएँ? संगठन का डिफ़ॉल्ट इस्तेमाल करने वाले सभी लोग पहुँच खो देंगे।"
+
+#. Organization Managed hosts tab, row menu action; asks before removing the Host (verb)
+msgid "Remove…"
+msgstr "हटाएँ…"
+
+#. Settings page and Ctrl+K, the line under the setting “Popups for decisions only” saying what it does
+msgid "Replies and finished work stay silent; questions and calls still pop up."
+msgstr "जवाब और पूरे हुए काम चुप रहते हैं; प्रश्न और कॉल फिर भी पॉपअप होते हैं।"
+
+#. Organization > MCP, after approving a request
+msgid "Request approved."
+msgstr "अनुरोध स्वीकृत।"
+
+#. Canvas confirmation title and button to request an audio overview.
+msgid "Request audio overview?"
+msgstr "ऑडियो सारांश का अनुरोध करें?"
+
+#. pre-flight plan card secondary button to request changes
+#. Chat plan card, button asking the agent to revise its plan
+msgid "Request changes"
+msgstr "बदलाव माँगें"
+
+#. Organization > MCP, after denying a request
+msgid "Request denied."
+msgstr "अनुरोध अस्वीकृत।"
+
+#. Canvas actions, confirmation that an audio summary was requested
+msgid "Requested audio overview"
+msgstr "ऑडियो ओवरव्यू माँगा गया"
+
+#. artifact card kind label: a research brief (noun)
+msgid "Research"
+msgstr "रिसर्च"
+
+#. Members, final button to let someone back in
+msgid "Restore access"
+msgstr "पहुँच वापस दें"
+
+#. Organization rooms, button changing whether members can post in this room
+msgid "Resume room"
+msgstr "कमरा फिर शुरू करें"
+
+#. Janitors, the review was started by hand
+msgid "Review started."
+msgstr "समीक्षा शुरू हो गई।"
+
+#. Organization connection, button to revoke this device's access
+msgid "Revoke device"
+msgstr "डिवाइस का ऐक्सेस हटाएँ"
+
+#. Organization overview, label of the member's role (noun)
+msgid "Role"
+msgstr "भूमिका"
+
+#. Organization Model Routing, title of the form for one profile (noun)
+msgid "Routing profile"
+msgstr "रूटिंग प्रोफ़ाइल"
+
+#. Text of the optional rule.
+msgid "Rule (optional)"
+msgstr "नियम (वैकल्पिक)"
+
+#. Organization policy, label of the rule's short permanent identifier
+msgid "Rule ID"
+msgstr "नियम ID"
+
+#. Organization policy, label before the written rules members follow (noun, plural)
+msgid "Rules"
+msgstr "नियम"
+
+#. Organization policies, the rules could not be read
+msgid "Rules not loaded."
+msgstr "नियम लोड नहीं हुए।"
+
+#. Organization > Policies, after saving
+msgid "Rules saved."
+msgstr "नियम सहेजे गए।"
+
+#. Goal page, button (verb phrase): run the goal at once
+msgid "Run now"
+msgstr "अभी चलाएँ"
+
+#. Organization, what a new shared runner signs in with; {0} is its ID, {1} the token
+msgid ""
+"Runner ID: {0}\n"
+"Token: {1}"
+msgstr ""
+"रनर ID: {0}\n"
+"टोकन: {1}"
+
+#. Organization shared runners, label for the shared computer's name
+msgid "Runner name"
+msgstr "रनर का नाम"
+
+#. Organization, a shared runner's token was made
+msgid "Runner token created."
+msgstr "रनर टोकन बना दिया गया।"
+
+#. Organization Model Routing, label of where a profile's model runs (verb)
+msgid "Runs"
+msgstr "कहाँ चलता है"
+
+#. Organization MCP server form, label of the choice between a web address and a local command
+msgid "Runs as"
+msgstr "किस रूप में चलता है"
+
+#. Organization directory sync, label of the directory synchronization credential
+msgid "SCIM bearer token"
+msgstr "SCIM टोकन"
+
+#. Organization, directory sync token was made
+msgid "SCIM token created."
+msgstr "SCIM टोकन बना दिया गया।"
+
+#. Native artifact canvas. Button to reuse the layout as a named type.
+msgid "Save as type"
+msgstr "इस प्रकार में सेव करें"
+
+#. Organization policy editor, button applying rules at the selected scope
+msgid "Save rules"
+msgstr "नियम सहेजें"
+
+#. Organization single sign-on, button applying edits to OpenID Connect settings
+msgid "Save sign-in settings"
+msgstr "साइन-इन सेटिंग सेव करें"
+
+#. Recordings, prefix of the notice shown when an upload fails
+#. Recordings, clip kept for automatic retry. {} is the error from the Host.
+msgid "Saved locally. Retrying: {}"
+msgstr "डिवाइस पर सेव किया गया। फिर से कोशिश जारी है: {}"
+
+#. Organization > Skills, after saving; {} is the skill's name
+#. Organization > MCP servers, after saving; {} is the server's name
+msgid "Saved {}."
+msgstr "{} सेव किया गया।"
+
+#. Organization policy editor, saving overwrites everything set earlier for the chosen audience
+msgid "Saving replaces all rules set earlier for this choice."
+msgstr "सहेजने पर इस विकल्प के लिए पहले से तय सभी नियम बदल जाएँगे।"
+
+#. agent profile, section title (noun phrase): tasks set to run for this agent at set times, each with a switch
+msgid "Scheduled tasks"
+msgstr "शेड्यूल किए गए काम"
+
+#. chat, working indicator of a turn with no progress; {} is a number of minutes
+msgid "Seems stuck, no progress for {} min"
+msgstr "अटका हुआ लगता है, {} मिनट से कोई प्रगति नहीं"
+
+#. Explorer, adding a file to a message without a chat
+msgid "Select a chat on this Host first."
+msgstr "पहले इस Host पर कोई चैट चुनें।"
+
+#. select-text page title; {} is the chat's name
+msgid "Select text: {}"
+msgstr "टेक्स्ट चुनें: {}"
+
+#. Organization Model Routing, switch: members' requests go through the organization's gateway
+msgid "Send requests through the organization"
+msgstr "अनुरोध संगठन के ज़रिए भेजें"
+
+#. Meetings, button (verb phrase) on a saved meeting: send it to an agent
+msgid "Send to agent"
+msgstr "एजेंट को भेजें"
+
+#. Organization policy, hint in the fields for blocked tools and websites
+msgid "Separate with commas"
+msgstr "अल्पविराम से अलग करें"
+
+#. Workspaces, name of the page with a shell on the Host (noun)
+msgid "Server terminal"
+msgstr "सर्वर टर्मिनल"
+
+#. Privacy and connectors page, label of the address of the service the Host runs on
+msgid "Service address"
+msgstr "सेवा का पता"
+
+#. Module settings, tooltip of the lock on a field the user cannot change
+msgid "Set by your organization"
+msgstr "आपके संगठन ने तय किया है"
+
+#. Organization owner setup, heading for creation of the first owner account
+msgid "Set up organization owner"
+msgstr "संगठन का मालिक सेट करें"
+
+#. Settings page, section heading: problems found in the settings file and the result of an export or import
+msgid "Settings file"
+msgstr "सेटिंग्स फ़ाइल"
+
+#. Settings page, accessibility label of the menu that picks whose settings are listed (noun phrase)
+msgid "Settings for"
+msgstr "किसकी सेटिंग"
+
+#. Activity bar, tooltip of the settings button while the Host has an update
+msgid "Settings, Host update available"
+msgstr "सेटिंग, Host अपडेट उपलब्ध"
+
+#. navigation rail, tooltip shown when a desktop update is staged and Settings opens its update card.
+msgid "Settings, desktop update ready"
+msgstr "सेटिंग्स, Pod Desktop अपडेट तैयार है"
+
+#. Organization shared agents, button publishing the agent to the selected group
+msgid "Share agent"
+msgstr "एजेंट साझा करें"
+
+#. Organization shared agents, heading for giving teammates access to a local agent
+msgid "Share local agent"
+msgstr "स्थानीय एजेंट साझा करें"
+
+#. Native artifact canvas. Button to share a type with the organization.
+msgid "Share with organization"
+msgstr "संगठन के साथ साझा करें"
+
+msgid "Shared"
+msgstr "साझा"
+
+#. Settings > Experiments, tool explanations status: they come from the Host, shared by every client, written by the Codex Spark model at low effort (keep Codex Spark)
+msgid "Shared Host, Codex Spark, low"
+msgstr "शेयर किया गया Host, Codex Spark, low"
+
+#. Organization, heading above shared agents
+msgid "Shared agents"
+msgstr "साझा एजेंट"
+
+#. Organization shared runners, heading for computers that run tasks for groups
+msgid "Shared runners"
+msgstr "साझा रनर"
+
+#. Organization settings, template digest compared with the last recorded publication
+msgid "Shared template integrity: {}"
+msgstr "साझा टेम्पलेट की अखंडता: {}"
+
+#. Native artifact view. Confirmation after sharing within the organization.
+msgid "Shared with organization"
+msgstr "संगठन के साथ साझा"
+
+#. Settings page and Ctrl+K, the line under the setting “Plan approval buttons” saying what it does
+msgid "Show Edit steps, Approve and run, and Request changes under plan cards."
+msgstr ""
+"प्लान कार्ड के नीचे चरण संपादित करें, स्वीकृत करें और चलाएँ, और बदलाव माँगें दिखाएँ।"
+
+#. button under a long list, adds the next rows
+msgid "Show more"
+msgstr "और दिखाएँ"
+
+#. Organization policies, the member must sign in to see their rules
+msgid "Sign in to see your organization’s rules."
+msgstr "अपने संगठन के नियम देखने के लिए साइन इन करें।"
+
+#. Organization MCP server, label of how requests sign in to it
+msgid "Sign-in"
+msgstr "साइन-इन"
+
+#. Organization, single sign-on settings were read
+msgid "Sign-in settings loaded."
+msgstr "साइन-इन सेटिंग लोड हो गई।"
+
+#. Organization, single sign-on settings were saved
+msgid "Sign-in settings saved."
+msgstr "साइन-इन सेटिंग सेव हो गई।"
+
+#. Organization, after signing out
+msgid "Signed out."
+msgstr "साइन आउट हो गया।"
+
+#. Organization single sign-on, heading for configuring the identity provider
+msgid "Single sign-on (SSO)"
+msgstr "सिंगल साइन-ऑन (SSO)"
+
+#. Organization settings, name of the skills.*.digest_matches control with its target ID
+msgid "Skill content integrity: {}"
+msgstr "स्किल सामग्री की अखंडता: {}"
+
+#. Organization > Skills, after deleting one
+msgid "Skill deleted."
+msgstr "कौशल हटाया गया।"
+
+#. Settings page, section heading: active skills and MCP tools loaded on the connected Host
+msgid "Skills and tools"
+msgstr "कौशल और टूल"
+
+#. Settings > Agent picture size, an option: the size's name and its size in pixels
+msgid "Small, 36 px"
+msgstr "छोटा, 36 px"
+
+msgid "Software measurement"
+msgstr "सॉफ़्टवेयर मेज़रमेंट"
+
+#. Settings, category name (noun)
+msgid "Software update"
+msgstr "सॉफ़्टवेयर अपडेट"
+
+#. Explorer, the Host listed only part of a folder
+msgid "Some files aren’t shown."
+msgstr "कुछ फ़ाइलें नहीं दिख रहीं।"
+
+#. Organization policy, label of where speech is turned into text (noun)
+msgid "Speech"
+msgstr "वाणी"
+
+#. Settings page, category under Connected Host for speech recognition and voices (noun phrase)
+msgid "Speech and voice"
+msgstr "बोलना और आवाज़"
+
+#. Settings > Workspace mode, an option: Chats, Updates and Notifications
+msgid "Standard (Chats and Updates)"
+msgstr "स्टैंडर्ड (चैट और अपडेट)"
+
+#. Chat, status while the managed workspace starts
+msgid "Starting the agent…"
+msgstr "एजेंट शुरू हो रहा है…"
+
+#. Janitors, the review is being started by hand
+msgid "Starting the review…"
+msgstr "समीक्षा शुरू हो रही है…"
+
+#. Ctrl+K command palette, the line under the command “Start an idle contact” saying what it does
+msgid "Starts one of your idle contacts in a new chat."
+msgstr "आपके किसी निष्क्रिय संपर्क को नई चैट में शुरू करता है।"
+
+#. Settings page, section heading: what happens when the app opens (noun)
+msgid "Startup"
+msgstr "स्टार्टअप"
+
+#. Usage and budgets, select a blocking spending limit
+#. Usage and budgets, whether the limit stops usage or only warns
+msgid "Stop at limit"
+msgstr "सीमा पर रोकें"
+
+#. Usage and budgets, confirm a blocking cap for the selected member or group
+msgid "Stop usage for {1} at {0} USD a month?"
+msgstr "{1} का इस्तेमाल {0} USD प्रति माह पर रोकें?"
+
+#. Updates page, section heading over agents with recent Stories (noun, plural)
+msgid "Stories"
+msgstr "स्टोरी"
+
+#. artifact card kind label: a story
+msgid "Story"
+msgstr "स्टोरी"
+
+#. Intention cards, status of a suggested item that is not being tracked yet
+msgid "Suggested"
+msgstr "सुझाया गया"
+
+#. Running box, second line: the agent's own turn also runs, with an unnamed agent
+msgid "Temporary fork, Main with another agent"
+msgstr "अस्थायी फ़ोर्क, मुख्य सेशन दूसरे एजेंट के साथ"
+
+#. Running box, second line: the agent's own turn also runs; {} is the other agent's name
+msgid "Temporary fork, Main with {}"
+msgstr "अस्थायी फ़ोर्क, मुख्य सेशन {} के साथ"
+
+#. Running box, second line: the agent's own turn also runs while a fork answers
+msgid "Temporary fork, Main working"
+msgstr "अस्थायी फ़ोर्क, मुख्य सेशन सक्रिय"
+
+#. error banner after starting an agent: the Host's answer lacked the new session
+msgid "The Host did not return the new chat."
+msgstr "Host ने नई चैट नहीं लौटाई।"
+
+#. confirmation message before releasing an agent
+msgid "The chat ends and its contact is free again."
+msgstr "चैट खत्म हो जाती है और उसका संपर्क फिर से खाली हो जाता है।"
+
+#. Server terminal, pasting failed
+msgid "The clipboard isn’t available."
+msgstr "क्लिपबोर्ड उपलब्ध नहीं है।"
+
+#. Organization, after its first owner is set up
+msgid "The organization has an owner."
+msgstr "संगठन का मालिक सेट हो गया।"
+
+#. chat, header over the agent's folded steps while it works
+msgid "Thinking, {n} step"
+msgid_plural "Thinking, {n} steps"
+msgstr[0] "सोच रहा है, {n} चरण"
+msgstr[1] "सोच रहा है, {n} चरण"
+
+#. agent profile, error moving an agent
+msgid "This Host doesn't offer that provider"
+msgstr "यह Host वह प्रोवाइडर नहीं देता"
+
+#. agent profile, section title (noun phrase): facts about the chat the profile was opened from, and actions on it
+msgid "This chat"
+msgstr "यह चैट"
+
+#. Goals and Janitors, its chat cannot be opened
+msgid "This chat isn’t on this Host."
+msgstr "यह चैट इस Host पर नहीं है।"
+
+#. Settings page, menu choice (noun phrase): settings saved locally on this desktop computer
+msgid "This computer"
+msgstr "यह कंप्यूटर"
+
+#. Organization, revoking this computer when it has no membership
+msgid "This computer isn’t signed in to the organization."
+msgstr "यह कंप्यूटर संगठन में साइन इन नहीं है।"
+
+#. Organization, after revoking this computer
+msgid "This computer no longer has access."
+msgstr "इस कंप्यूटर की पहुँच हटा दी गई है।"
+
+#. Personal Host enrollment, label of the name of the computer that asks for a code
+msgid "This computer’s name"
+msgstr "इस कंप्यूटर का नाम"
+
+#. Explorer, a picture could not be read
+msgid "This image can’t be shown."
+msgstr "यह तस्वीर नहीं दिखाई जा सकती।"
+
+#. composer warning and meter, in place of a backend's name when the Host names none
+msgid "This provider"
+msgstr "यह प्रोवाइडर"
+
+#. chat, header over the agent's folded steps when it is done
+msgid "Thought: {n} step"
+msgid_plural "Thought: {n} steps"
+msgstr[0] "सोचा: {n} चरण"
+msgstr[1] "सोचा: {n} चरण"
+
+#. Chat transcript, expandable heading for reasoning, the value describes the activity
+msgid "Thought: {}"
+msgstr "सोचा: {}"
+
+#. Organization single sign-on, hint for the provider's token exchange URL
+msgid "Token endpoint"
+msgstr "टोकन एंडपॉइंट"
+
+#. copied brief, the working agents (helpers included), the helpers among them and the unread chats
+msgid "Total active {0}, helpers {1}, unread {2}"
+msgstr "कुल सक्रिय {0}, सहायक {1}, अपठित {2}"
+
+#. Intention details, button (verb phrase): start tracking this live activity
+msgid "Track as intention"
+msgstr "इरादे के रूप में ट्रैक करें"
+
+#. Settings > Experiments, tool explanations status: explanations being written; {} is how many
+msgid "Translating {}"
+msgstr "व्याख्या लिखी जा रही है {}"
+
+#. Settings > Experiments, tool explanations status: explanations waiting their turn; {} is how many
+msgid "Translating, {} queued"
+msgstr "व्याख्या लिखी जा रही है, {} कतार में"
+
+#. copied proof of the privacy check: address of the public log
+msgid "Transparency log"
+msgstr "पारदर्शिता लॉग"
+
+#. Settings page, section heading: fonts and text sizes (noun)
+msgid "Typography"
+msgstr "टाइपोग्राफ़ी"
+
+#. Settings > Host & About, heading for the Slint Royalty-Free 2.0 attribution badge
+msgid "UI toolkit attribution"
+msgstr "UI टूलकिट श्रेय"
+
+#. Intentions list, heading for recent activity without a linked intention
+msgid "Unlinked live activity"
+msgstr "बिना लिंक की लाइव गतिविधि"
+
+#. Intention cards, a quick chat message no agent was chosen for
+msgid "Unrouted quick chat"
+msgstr "बिना एजेंट की क्विक चैट"
+
+#. Settings > Keyboard, the keys that move around the settings page; key names stay as they are, "search" and "default" say what / and Delete do
+msgid "Up/Down / Tab, Home / End, / search, Delete default"
+msgstr "Up/Down / Tab, Home / End, / खोजें, Delete डिफ़ॉल्ट"
+
+#. Ctrl+K, the key hint line while a setting's options are listed
+msgid "Up/Down move, Enter chooses, Esc back to everything"
+msgstr "Up/Down ऊपर-नीचे, Enter चुनता है, Esc सब पर वापस"
+
+#. Settings theme picker, the keys below the list
+msgid "Up/Down move, Enter chooses, Esc close"
+msgstr "ऊपर/नीचे ले जाएँ, Enter चुनता है, Esc बंद करता है"
+
+#. Ctrl+R recent agents list, the key hint line at the bottom; key names stay, the words say what each key does (verbs)
+#. contact picker, hint line: arrows move, Enter opens, Esc closes (keys stay as they are)
+msgid "Up/Down move, Enter open, Esc close"
+msgstr "Up/Down ऊपर-नीचे, Enter खोलें, Esc बंद करें"
+
+#. quick switcher, key help under the list; ↑↓, Enter and Esc are key names left as is; move/run/switch/close are verbs
+msgid "Up/Down move, Enter run or switch, Esc close"
+msgstr "Up/Down ऊपर-नीचे, Enter चलाएं या स्विच करें, Esc बंद करें"
+
+#. Ctrl+K command palette, the key hint line at the bottom; key names stay, the words say what each key does
+msgid ""
+"Up/Down move, Enter runs a command, switches a setting or lists its choices, Esc close"
+msgstr ""
+"Up/Down ऊपर-नीचे, Enter कमांड चलाता है, सेटिंग बदलता है या उसके विकल्प दिखाता है, Esc बंद करें"
+
+msgid "Update available: {}"
+msgstr "अपडेट उपलब्ध: {}"
+
+#. Settings > About, an update is verified and can be installed by restarting.
+msgid "Update ready, restart Pod"
+msgstr "अपडेट तैयार है — Pod फिर से शुरू करें"
+
+#. Organization MCP form primary save button (verb phrase)
+msgid "Update server"
+msgstr "सर्वर अपडेट करें"
+
+#. Organization Skills form primary save button (verb phrase)
+msgid "Update skill"
+msgstr "कौशल अपडेट करें"
+
+#. banner over the main window, button (verb): update to the new preview version; {} is its version label; Ctrl+Alt+U is the shortcut, key names left as is
+msgid "Update {} (Ctrl+Alt+U)"
+msgstr "{} पर अपडेट करें (Ctrl+Alt+U)"
+
+msgid "Updated {}"
+msgstr "अपडेट किया गया {}"
+
+#. Recordings, uploads still in the queue including the current clip
+msgid "Uploading, {n} recording pending"
+msgid_plural "Uploading, {n} recordings pending"
+msgstr[0] "अपलोड जारी है, {n} रिकॉर्डिंग बाकी है"
+msgstr[1] "अपलोड जारी है, {n} रिकॉर्डिंग बाकी हैं"
+
+#. Module details, how many tokens a janitor uses
+msgid "Usage"
+msgstr "इस्तेमाल"
+
+#. Provider and privacy settings, button (verb phrase): copy the suggested address into the field
+msgid "Use this address"
+msgstr "यह पता इस्तेमाल करें"
+
+#. font picker, apply/done button
+msgid "Use this font"
+msgstr "यह फ़ॉन्ट इस्तेमाल करें"
+
+#. voice picker dialog, tooltip of the check button on a voice row (verb): use this voice for the agent
+msgid "Use this voice"
+msgstr "यह आवाज़ इस्तेमाल करें"
+
+#. Organization MCP server, label of who can use it
+#. Organization lists, accessibility label of the menu that filters by who can use an item (noun phrase)
+#. Organization skill, label of who can use it
+msgid "Used by"
+msgstr "उपयोगकर्ता"
+
+#. Module details, usage of a janitor that calls no model
+msgid "Uses no tokens"
+msgstr "कोई टोकन इस्तेमाल नहीं करता"
+
+msgid "Uses the configured {} provider."
+msgstr "कॉन्फ़िगर किया गया प्रोवाइडर {} इस्तेमाल करता है।"
+
+#. copied proof of the privacy check: when it was made
+msgid "Verified at"
+msgstr "सत्यापन का समय"
+
+#. Privacy and connectors page, result of the check: the Host runs on protected hardware and holds the user's own key
+msgid "Verified private"
+msgstr "निजी होने की पुष्टि हुई"
+
+#. Organization, button checking the integrity of the activity log.
+#. Activity toolbar, verify log integrity.
+msgid "Verify integrity"
+msgstr "अखंडता जाँचें"
+
+#. Privacy and connectors page, button: checks the Host's privacy now
+msgid "Verify privacy"
+msgstr "गोपनीयता सत्यापित करें"
+
+#. Pulse Lab, how many tokens a tier uses
+msgid "Very high usage"
+msgstr "बहुत ज़्यादा इस्तेमाल"
+
+#. artifacts gallery, tiny badge on a video tile (abbreviation, max 4 letters)
+msgid "Vid"
+msgstr "वीडियो"
+
+#. Settings page, section heading: spoken replies and voice settings
+msgid "Voice & audio"
+msgstr "आवाज़ और ऑडियो"
+
+#. video overlay, badge when an agent voice clip is paused and clips wait; {} is how many
+msgid "Voice paused, {} waiting"
+msgstr "आवाज़ रुकी है, {} बाकी"
+
+#. video overlay, badge when an agent voice clip is playing and 1 clip waits
+msgid "Voice playing, 1 waiting"
+msgstr "आवाज़ चल रही है, 1 बाकी"
+
+#. video overlay, badge when an agent voice clip is playing and several clips wait; {} is how many
+msgid "Voice playing, {} waiting"
+msgstr "आवाज़ चल रही है, {} बाकी"
+
+#. Janitor settings, label of the field for the pause before a run
+msgid "Wait before running (seconds)"
+msgstr "चलाने से पहले रुकें (सेकंड)"
+
+#. Chat, status after the workspace puts a turn in its own queue
+msgid "Waiting for its turn"
+msgstr "अपनी बारी का इंतज़ार"
+
+#. Goals, a criterion the user dropped; {} is the reason
+msgid "Waived: {}"
+msgstr "छोड़ा गया: {}"
+
+#. Usage and budgets, select a warning-only spending limit
+#. Usage and budgets, whether the limit stops usage or only warns
+msgid "Warn at limit"
+msgstr "सीमा पर चेतावनी दें"
+
+#. sources tab, where a source is: a file on disk, or the web
+msgid "Web"
+msgstr "वेब"
+
+#. Organization MCP server form, the server is reached at a web address
+msgid "Web address"
+msgstr "वेब पता"
+
+#. Settings > About, disclosure that shows the release history.
+msgid "What’s new"
+msgstr "नया क्या है"
+
+#. Janitor settings, label of the field that picks what starts a run
+msgid "When it runs"
+msgstr "कब चलता है"
+
+#. Module settings, when a janitor runs
+msgid "When the agent and its helpers are idle"
+msgstr "जब एजेंट और उसके सहायक निष्क्रिय हों"
+
+#. Module details, heading over the places in the app a module adds something
+msgid "Where it appears"
+msgstr "यह कहाँ दिखता है"
+
+#. Quick summon, attached screenshot with width and height in pixels
+#. quick-summon attached screenshot chip label with pixel dimensions
+msgid "Window screenshot, {}×{}"
+msgstr "विंडो का स्क्रीनशॉट, {}×{}"
+
+#. chat, work row title of a finished turn; {0} is how long it worked ("11s"), {1} the tool count ("3 tools")
+msgid "Worked for {0}, {1}"
+msgstr "{0} काम किया, {1}"
+
+#. artifact card kind label: a CI workflow run
+msgid "Workflow run"
+msgstr "वर्कफ़्लो रन"
+
+#. agent profile, above the title of the plan the agent is working through now
+msgid "Working on"
+msgstr "इस पर काम जारी"
+
+#. chat, work row title while the turn runs; {} is the tool count ("3 tools")
+msgid "Working, {}"
+msgstr "काम कर रहा है, {}"
+
+#. Organization policies, the signed-in member belongs to this group
+msgid "You are a member"
+msgstr "आप सदस्य हैं"
+
+#. Module settings, the organization decides the model of this janitor
+msgid "Your organization chooses the model and the data region."
+msgstr "आपका संगठन मॉडल और डेटा क्षेत्र चुनता है।"
+
+#. Organization overview, heading above the member's own details while their name is unknown
+msgid "Your profile"
+msgstr "आपकी प्रोफ़ाइल"
+
+#. settings value editor for a switch: it is on or off, and its default; {} is the default (on or off)
+msgid "on or off, default {}"
+msgstr "चालू या बंद, डिफ़ॉल्ट {}"
+
+#. agent profile, phase of a move to another backend (lowercase)
+msgid "starting the new chat"
+msgstr "नई चैट शुरू हो रही है"
+
+#. Artifacts Library, menu choice: {0} is a kind of artifact or a library, {1} how many it holds
+msgid "{0} ({1})"
+msgstr "{0} ({1})"
+
+#. Settings > Font, the row's value when the chosen font is missing; {0} the missing font, {1} the font used instead, {2} the size in pixels
+msgid "{0} is not installed. Using {1}, {2} px"
+msgstr "{0} इंस्टॉल नहीं है। {1} इस्तेमाल हो रहा है, {2} px"
+
+#. Goals, finished steps of a plan, for example "2 of 5 steps"
+msgid "{0} of {1} steps"
+msgstr "{1} में से {0} चरण"
+
+#. Settings > Host status, jobs waiting and jobs being spoken
+msgid "{0} pending, {1} in flight"
+msgstr "{0} बाकी, {1} चल रहे हैं"
+
+#. chat, folded row for a prompt another agent sent into this chat, accessibility label; {0} is the sending agent's name (stays as it is), {1} the prompt's first line
+msgid "{0} prompted: {1}"
+msgstr "{0} ने प्रॉम्प्ट भेजा: {1}"
+
+#. Artifact details, version label with the revision first and the build number second
+msgid "{0}, build {1}"
+msgstr "{0}, बिल्ड {1}"
+
+#. Organization lists, who uses an item they cannot turn off; {0} is a group or "Everyone"
+msgid "{0}, required"
+msgstr "{0}, ज़रूरी"
+
+#. Settings > Processes, live processes line: {0} processes in all, {1} working now, {2} waiting
+msgid "{0}, {1} busy, {2} idle"
+msgstr "{0}, {1} व्यस्त, {2} निष्क्रिय"
+
+#. Settings > Agent picture size, an option; {0} is the size's name (Small, Medium, Large), {1} its size in pixels
+msgid "{0}, {1} px"
+msgstr "{0}, {1} px"
+
+#. Settings > Font, the row's value for the reading theme's own font; {0} the font, {1} its size in pixels
+msgid "{0}, {1} px, theme default"
+msgstr "{0}, {1} px, थीम डिफ़ॉल्ट"
+
+#. Settings > Font, the row's value for a font the user chose; {0} the font, {1} its size in pixels
+msgid "{0}, {1} px, your choice"
+msgstr "{0}, {1} px, आपकी पसंद"
+
+#. Module details, one run of a janitor; {0} is when, {1} how it went, {2} the number of tokens it used
+msgid "{0}, {1}, {2} tokens"
+msgstr "{0}, {1}, {2} टोकन"
+
+#. video overlay, working progress with step count; {0} agent name, {1} status, {2} done, {3} total
+msgid "{0}: {1}, {2}/{3}"
+msgstr "{0}: {1}, {2}/{3}"
+
+#. chat list, line above the chats while agents work; {n} is how many, helpers included
+msgid "{n} agent working"
+msgid_plural "{n} agents working"
+msgstr[0] "{n} एजेंट काम कर रहा है"
+msgstr[1] "{n} एजेंट काम कर रहे हैं"
+
+#. compact explorer, accessibility label of the sub-agent count mark (opens the list); {n} is how many sub-agents (helper agents) run
+msgid "{n} helper running"
+msgid_plural "{n} helpers running"
+msgstr[0] "{n} सहायक चल रहा है"
+msgstr[1] "{n} सहायक चल रहे हैं"
+
+#. process output view, line under the log while scrolled up; {n} is how many lines the view is above the newest; "End" is the keyboard key that jumps back to the newest line (keep the key name as the key is labelled)
+msgid "{n} line back, End for the latest"
+msgid_plural "{n} lines back, End for the latest"
+msgstr[0] "{n} लाइन ऊपर, नवीनतम के लिए End"
+msgstr[1] "{n} लाइनें ऊपर, नवीनतम के लिए End"
+
+#. chat list, small warning on a chat row: how many messages wait in its queue, and the queue is paused; {n} is the number of messages
+msgid "{n} queued, paused"
+msgid_plural "{n} queued, paused"
+msgstr[0] "{n} कतार में, पॉज़ है"
+msgstr[1] "{n} कतार में, पॉज़ है"
+
+#. artifacts gallery footer: how many are shown while older ones load; {n} is the count
+msgid "{n} shown, loading older…"
+msgid_plural "{n} shown, loading older…"
+msgstr[0] "{n} दिख रहा है, पुराने लोड हो रहे हैं…"
+msgstr[1] "{n} दिख रहे हैं, पुराने लोड हो रहे हैं…"
+
+#. artifacts gallery footer: how many are shown, more exist (End loads them); {n} is the count
+msgid "{n} shown, older ones not loaded yet"
+msgid_plural "{n} shown, older ones not loaded yet"
+msgstr[0] "{n} दिख रहा है, पुराने अभी लोड नहीं हुए"
+msgstr[1] "{n} दिख रहे हैं, पुराने अभी लोड नहीं हुए"
+
+#. chat, how many of the folded steps were thoughts
+msgid "{n} thought"
+msgid_plural "{n} thoughts"
+msgstr[0] "{n} विचार"
+msgstr[1] "{n} विचार"
+
+#. Organization > Policies, a written rule that also needs an administrator's approval; {} is the rule
+msgid "{} (requires approval)"
+msgstr "{} (स्वीकृति ज़रूरी)"
+
+#. Organization, a user was let back in; {} is the name
+msgid "{} has access again."
+msgstr "{} को फिर से पहुँच मिल गई।"
+
+#. Organization, a user was shut out; {} is the name
+msgid "{} no longer has access."
+msgstr "{} की पहुँच हटा दी गई।"
+
+#. chat, folded row for a prompt another agent sent into this chat, before the prompt's first line; {} is the sending agent's name (verb, past: "Arnold prompted: …")
+msgid "{} prompted:"
+msgstr "{} ने प्रॉम्प्ट भेजा:"
+
+#. Settings > Font size, the row's value when it is the reading theme's own size; {} is the size in pixels
+msgid "{} px, theme default"
+msgstr "{} px, थीम डिफ़ॉल्ट"
+
+#. Module details, size of an instruction file; {} is the number of tokens
+msgid "{} tokens"
+msgstr "{} टोकन"
+
+#. Settings > Kept processes, a fixed limit's value while limits are on Auto; {} is the value; changing it switches the limits to Fixed
+msgid "{}, fixed limit, setting it switches to fixed"
+msgstr "{}, तय सीमा, इसे बदलने पर तय सीमाएं लागू होंगी"
+
+#. Queued messages dialog, subtitle under the title when the queue is paused; {} is the chat's name
+msgid "{}, paused"
+msgstr "{}, पॉज़ है"
+
+#. agent profile, Backend picker title on the model step; {} is the backend's name ("Claude: Model")
+msgid "{}: Model"
+msgstr "{}: मॉडल"
+
+#. artifacts gallery, tiny badge on a table or chart tile (max 4 letters)
+msgctxt "badge"
+msgid "Data"
+msgstr "डेटा"
+
+#. Uploads, column heading over the agent each file was sent to
+msgctxt "column"
+msgid "Agent"
+msgstr "एजेंट"
+
+#. Uploads, column heading over the file names
+msgctxt "column"
+msgid "Name"
+msgstr "नाम"
+
+#. Uploads, column heading over the file sizes
+msgctxt "column"
+msgid "Size"
+msgstr "आकार"
+
+#. chat, failed-turn card, button (an action, imperative)
+msgctxt "error.action.switch_model"
+msgid "Switch provider or model"
+msgstr "प्रोवाइडर या मॉडल बदलें"
+
+#. chat list, quiet row for a Host that does not answer (opens its panel); {0} is the Host's name, {1} a relative time such as '2 hours ago'
+msgctxt "host_down.list_row"
+msgid "{0} isn't answering, {1}"
+msgstr "{0} जवाब नहीं दे रहा, {1}"
+
+#. Module details, when a janitor starts; the value is like "After the agent replies"
+msgctxt "janitor"
+msgid "Runs"
+msgstr "कब चलता है"
+
+#. Settings > Notifications, line under the Sub-agent reports switch
+msgctxt "notify.event.helper_report.detail"
+msgid "A helper reported back to the agent that started it (synced across devices)"
+msgstr "एक सहायक ने उसे शुरू करने वाले एजेंट को रिपोर्ट दी (सभी डिवाइस पर सिंक)"
+
+#. Activity event, member identifier.
+msgctxt "org.activity"
+msgid "Member: {}"
+msgstr "सदस्य: {}"
+
+#. Activity event, name or identifier of the affected resource.
+msgctxt "org.activity"
+msgid "Resource: {}"
+msgstr "संसाधन: {}"
+
+#. Organization navigation, page with the server address and ways to sign in (noun)
+msgctxt "org.navigation"
+msgid "Connection"
+msgstr "कनेक्शन"
+
+#. Organization, heading above the pages about members and spending (noun)
+msgctxt "org.navigation"
+msgid "People"
+msgstr "लोग"
+
+#. Organization, heading above the pages that set rules for members (noun)
+msgctxt "org.navigation"
+msgid "Rules"
+msgstr "नियम"
+
+#. Organization, heading above the pages about servers and sign-in (noun)
+msgctxt "org.navigation"
+msgid "Setup"
+msgstr "सेटअप"
+
+#. Organization, heading above the pages members work in (noun)
+msgctxt "org.navigation"
+msgid "Work"
+msgstr "काम"
+
+#. chat list preview of a resolved decision; {0} is the decision's question, {1} its outcome ("Approved")
+msgctxt "preview.decision"
+msgid "{0} ({1})"
+msgstr "{0} ({1})"
+
+#. agent profile, beside an earlier prompt: it was typed in the chat (noun)
+msgctxt "prompt channel"
+msgid "Chat"
+msgstr "चैट"
+
+#. agent profile, beside an earlier prompt: it was spoken (noun)
+msgctxt "prompt channel"
+msgid "Voice"
+msgstr "आवाज़"
+
+msgctxt "routing.profile"
+msgid "Deep analysis"
+msgstr "गहन विश्लेषण"
+
+msgctxt "routing.profile"
+msgid "Private (local)"
+msgstr "निजी (लोकल)"

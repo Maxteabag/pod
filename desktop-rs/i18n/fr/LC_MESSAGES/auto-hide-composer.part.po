@@ -2,10 +2,6 @@
 msgid "Auto-hide input bar when unfocused"
 msgstr "Masquer automatiquement la barre de saisie hors focus"
 
-#. Settings page and Ctrl+K, description of Auto-hide input bar when unfocused
-msgid "Maximizes reading space — press i or click the bottom edge to type"
-msgstr "Maximise l’espace de lecture — appuyez sur i ou cliquez sur le bord inférieur pour écrire"
-
 #. Chat pane, accessibility label of the bottom edge strip that reveals the auto-hidden composer
 msgid "Show message input"
 msgstr "Afficher la zone de saisie"

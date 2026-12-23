@@ -1,5 +1,2 @@
-msgid "What’s New"
-msgstr "Novedades"
-
 msgid "Current build"
 msgstr "Compilación actual"

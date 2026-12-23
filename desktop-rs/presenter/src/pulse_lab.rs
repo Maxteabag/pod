@@ -3,25 +3,16 @@
 use clarp_core::tr;
 use clarp_engine::pulse_lab_api::PulseLabTier;
 
-/// Localized usage-intensity pill label for a Pulse Lab tier.
+/// How much a Pulse Lab tier uses.
 pub fn usage_tier_label(usage_tier: &str) -> String {
     match usage_tier {
-        "moderate" => tr!("Moderate"),
-        "high" => tr!("High"),
-        "very_high" => tr!("Very High"),
+        // i18n: Pulse Lab, how many tokens a tier uses
+        "moderate" => tr!("Moderate usage"),
+        // i18n: Pulse Lab, how many tokens a tier uses
+        "high" => tr!("High usage"),
+        // i18n: Pulse Lab, how many tokens a tier uses
+        "very_high" => tr!("Very high usage"),
         other => other.replace('_', " "),
-    }
-}
-
-/// Localized status label for a Pulse Lab tier.
-pub fn status_label(status: &str, enabled: bool) -> String {
-    match status {
-        "running" => tr!("Running…"),
-        "error" => tr!("Error"),
-        "ready" => tr!("Active"),
-        "disabled" => tr!("Off"),
-        _ if enabled => tr!("Active"),
-        _ => tr!("Off"),
     }
 }
 
@@ -33,18 +24,6 @@ pub fn format_tokens(tokens: u64) -> String {
         format!("{}K", (tokens + 500) / 1_000)
     } else {
         tokens.to_string()
-    }
-}
-
-/// Active backend + model badge label (`agy · gemini-4-neon`).
-pub fn runtime_badge(backend: &str, model: &str) -> String {
-    let backend = backend.trim();
-    let model = model.trim();
-    match (backend.is_empty(), model.is_empty()) {
-        (false, false) => format!("{backend} · {model}"),
-        (false, true) => backend.to_owned(),
-        (true, false) => model.to_owned(),
-        (true, true) => tr!("Host default"),
     }
 }
 
@@ -73,8 +52,9 @@ pub fn telemetry_line(tier: &PulseLabTier, now_ms: i64) -> String {
     let last = format_last_run(tier.last_run_at_ms, now_ms);
     let tokens = format_tokens(tier.tokens_24h);
     let cadence = tr!("Every {} min", tier.interval_mins);
+    // i18n: Pulse Lab, facts about a tier; {} are when it last ran, the tokens it used in 24 hours, and "Every 30 min"
     tr!(
-        "Last run: {} · {} tokens (24h) · {}",
+        "Last run: {}. {} tokens in 24 hours. {}",
         last,
         tokens,
         cadence
@@ -86,13 +66,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn formats_tokens_and_runtime_cleanly() {
+    fn formats_tokens() {
         assert_eq!(format_tokens(0), "0");
         assert_eq!(format_tokens(950), "950");
         assert_eq!(format_tokens(124_285), "124K");
         assert_eq!(format_tokens(1_420_000), "1.4M");
-        assert_eq!(runtime_badge("agy", "gemini-4-neon"), "agy · gemini-4-neon");
-        assert_eq!(runtime_badge("codex", ""), "codex");
     }
 
     #[test]

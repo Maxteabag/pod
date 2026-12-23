@@ -22,17 +22,8 @@ msgstr "无法启动 Pod Desktop 更新安装程序。"
 msgid "Download update"
 msgstr "下载更新"
 
-msgid "Desktop Update"
-msgstr "Pod Desktop 更新"
-
 msgid "Pod Desktop is up to date"
 msgstr "Pod Desktop 已是最新版本"
 
 msgid "Restart to update"
 msgstr "重启以更新"
-
-msgid "Settings · Desktop update ready"
-msgstr "设置 · Pod Desktop 更新已就绪"
-
-msgid "Update ready — Restart Pod"
-msgstr "更新已就绪 — 重启 Pod"

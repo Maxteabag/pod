@@ -108,9 +108,9 @@ impl State {
     pub fn note(&self, clock: impl Fn(SystemTime) -> String) -> String {
         match self {
             // i18n: chat list, quiet note: the agent list is old and being read again; {} is the time it was last read ("14:02")
-            State::Stale { since: Some(since), .. } => tr!("Agent list from {} · retrying", clock(*since)),
+            State::Stale { since: Some(since), .. } => tr!("Agent list from {}, retrying", clock(*since)),
             // i18n: chat list, quiet note: the agent list has not loaded and is being read again
-            State::Stale { since: None, .. } => tr!("Agent list not loaded yet · retrying"),
+            State::Stale { since: None, .. } => tr!("Agent list not loaded yet, retrying"),
             _ => String::new(),
         }
     }
@@ -176,10 +176,10 @@ mod tests {
     fn the_note_names_when_the_list_is_from() {
         let at = SystemTime::UNIX_EPOCH;
         let stale = State::Stale { since: Some(at), reason: "x".into(), failures: 1 };
-        assert_eq!(stale.note(|_| "14:02".into()), "Agent list from 14:02 · retrying");
+        assert_eq!(stale.note(|_| "14:02".into()), "Agent list from 14:02, retrying");
         assert_eq!(stale.detail(), "Refreshing the agent list failed once: x");
         let never = State::Stale { since: None, reason: "x".into(), failures: 3 };
-        assert_eq!(never.note(|_| unreachable!()), "Agent list not loaded yet · retrying");
+        assert_eq!(never.note(|_| unreachable!()), "Agent list not loaded yet, retrying");
         assert_eq!(State::Refreshing.note(|_| unreachable!()), "");
     }
 

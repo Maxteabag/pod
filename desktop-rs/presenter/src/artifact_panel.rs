@@ -78,48 +78,44 @@ pub fn kind_badge(artifact: &Value) -> String {
 fn badge_text(artifact: &Value) -> std::borrow::Cow<'static, str> {
     match file_route(artifact, FileCheck::Panel) {
         Some(PanelRoute::Pdf) => return "PDF".into(),
-        Some(PanelRoute::ImageFile) => return "IMAGE".into(),
+        Some(PanelRoute::ImageFile) => return crate::artifacts::card_label("image").into(),
         _ => {}
     }
     let raw = artifact.get("type").and_then(Value::as_str).unwrap_or_default();
+    let kind =
     match raw {
         "html_form" => {
-            if artifact.get("mode").and_then(Value::as_str) == Some("report")
-                || artifact
+            let mode = |v: &Value| v.get("mode").and_then(Value::as_str) == Some("report")
+                ;
+            if !mode(artifact) && ! artifact
                     .get("payload")
-                    .and_then(|p| p.get("mode"))
-                    .and_then(Value::as_str)
-                    == Some("report")
+                    .is_some_and(mode)
             {
-                "REPORT".into()
-            } else {
+                return
                 "HTML".into()
-            }
+            ;
         }
-        "report" | "document" => "REPORT".into(),
-        "plan" => "PLAN".into(),
-        "research" => "RESEARCH".into(),
-        "code_change" => "DIFF".into(),
-        "data" => "TABLE".into(),
-        "native_ui" => "NATIVE".into(),
-        "release" => "RELEASE".into(),
-        "file" => "FILE".into(),
-        "media" | "image" => "IMAGE".into(),
-        "video" => "VIDEO".into(),
-        "audio" => "AUDIO".into(),
-        "decision" => "DECISION".into(),
-        "question" => "QUESTION".into(),
-        "" => "ARTIFACT".into(),
-        other => other.to_ascii_uppercase().into(),
-    }
+        "report" } "document" => "report",
+        "media" => "image",
+        "" => "item",
+        raw => raw,
+    };
+    crate::artifacts::card_label(kind).into()
 }
 
 fn summary_source(artifact: &Value) -> &str {
-    ["summary", "subtitle", "description", "status"]
+    written_summary(artifact).unwrap_or_else(|| status_of(artifact))
+}
+
+fn written_summary(artifact: &Value) -> Option<&str> {
+    ["summary", "subtitle", "description"]
         .into_iter()
         .filter_map(|key| artifact.get(key).and_then(Value::as_str))
         .find(|s| !s.trim().is_empty())
-        .unwrap_or_default()
+}
+
+fn status_of(artifact: &Value) -> &str {
+    artifact.get("status").and_then(Value::as_str).unwrap_or_default()
 }
 
 /// The Host projects chapters after checking their media links during publication.
@@ -137,7 +133,10 @@ pub fn audio_author(row: &serde_json::Map<String, Value>) -> &str {
 }
 
 pub fn artifact_summary(artifact: &Value) -> String {
-    one_line(summary_source(artifact))
+    match written_summary(artifact) {
+        Some(text) => one_line(text),
+        None => crate::artifacts_library::outcome_label(status_of(artifact)),
+    }
 }
 
 fn stamp_source(artifact: &Value) -> &str {

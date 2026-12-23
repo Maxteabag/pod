@@ -60,7 +60,7 @@ fn title(value: &Value) -> String {
         return tr!("Empty conversation");
     }
     // i18n: history picker, number of messages followed by an excerpt
-    tr!("Messages {0} · {1}", count, name)
+    tr!("Messages {0}, {1}", count, name)
 }
 
 impl Engine {

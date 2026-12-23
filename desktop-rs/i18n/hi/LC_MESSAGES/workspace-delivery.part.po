@@ -1,15 +1,3 @@
-#. Chat delivery. Waiting for the workspace to start.
-msgid "Waking workspace…"
-msgstr "वर्कस्पेस शुरू हो रहा है…"
-
-#. Chat delivery. The organization saved a message before Host delivery.
-msgid "Queued at edge"
-msgstr "एज सर्वर पर कतार में है"
-
-#. Chat delivery. The workspace has yet to confirm the send.
-msgid "Waiting for workspace confirmation…"
-msgstr "वर्कस्पेस की पुष्टि का इंतज़ार है…"
-
 #. Chat delivery. Host accepted the buffered chat turn.
 msgid "Delivered to agent"
 msgstr "एजेंट को पहुँचा दिया गया"
@@ -17,7 +5,3 @@ msgstr "एजेंट को पहुँचा दिया गया"
 #. Chat delivery. The workspace has not confirmed message delivery.
 msgid "Delivery unconfirmed"
 msgstr "डिलीवरी की पुष्टि नहीं हुई"
-
-#. Chat delivery. The workspace accepted this turn into its queue.
-msgid "Queued on workspace"
-msgstr "वर्कस्पेस में कतार में है"

@@ -46,17 +46,9 @@ msgstr "Impossible de copier le bilan. {}"
 msgid "Could not load this agent’s conversations."
 msgstr "Impossible de charger les conversations de cet agent."
 
-#. active conversation excerpt in a contact's history
-msgid "Current · {}"
-msgstr "En cours · {}"
-
 #. agent needs an answer on a pending card
 msgid "Decision pending"
 msgstr "Décision en attente"
-
-#. decisions counted by card and messages by queued item
-msgid "Decisions {0} · Queued {1} · Offline {2}"
-msgstr "Décisions {0} · En attente {1} · Hors ligne {2}"
 
 #. history picker, no messages yet
 msgid "Empty conversation"
@@ -74,10 +66,6 @@ msgstr "Dupliquer à partir d’ici"
 msgid "Fork from here · new agent"
 msgstr "Dupliquer à partir d’ici · nouvel agent"
 
-#. a fork still holds its copy after the source was removed or changed
-msgid "Fork · Source unavailable"
-msgstr "Copie · Source indisponible"
-
 #. branch link to an independent chat
 msgid "Fork › {}"
 msgstr "Copie › {}"
@@ -90,10 +78,6 @@ msgstr "Copie de {}"
 msgid "Forking…"
 msgstr "Duplication…"
 
-#. heading of a copied fleet summary with a local timestamp
-msgid "Front desk · {}"
-msgstr "Accueil · {}"
-
 #. expand or collapse helpers under an agent in the chat list
 msgid "Hide helpers"
 msgstr "Masquer les assistants"
@@ -101,10 +85,6 @@ msgstr "Masquer les assistants"
 #. loading the active contact's list of conversations
 msgid "Loading conversations…"
 msgstr "Chargement des conversations…"
-
-#. history picker, number of messages followed by an excerpt
-msgid "Messages {0} · {1}"
-msgstr "Messages {0} · {1}"
 
 #. what is copied and what is shared
 msgid "New agent · recent text · same folder"
@@ -125,14 +105,6 @@ msgstr "Aucun blocage ni alerte de quota"
 #. explains why forking will not start any work
 msgid "Create an agent with recent text through the selected or latest message. It waits for you and shares this folder."
 msgstr "Crée un agent avec le texte récent jusqu’au message choisi ou au dernier message. Il attend vos instructions et partage ce dossier."
-
-#. local preference for desktop notifications
-msgid "Popups · Decisions only"
-msgstr "Alertes · Décisions seules"
-
-#. local preference for desktop notifications
-msgid "Popups · Follow settings"
-msgstr "Alertes · Selon les réglages"
 
 #. chat list, provider warns the limit is close
 msgid "Quota low"
@@ -214,22 +186,6 @@ msgstr "Surveiller"
 msgid "Watch stalled and limited agents"
 msgstr "Surveiller les blocages et les quotas"
 
-#. live worker count includes its busy helpers, with unread chats counted separately
-msgid "Total active {0} · Helpers {1} · Unread {2}"
-msgstr "Actifs au total {0} · Assistants {1} · Non lus {2}"
-
-#. [chat.live] The active reply is a temporary fork. The original turn is still working.
-msgid "Temporary fork · Main working"
-msgstr "Copie temporaire · Session principale active"
-
-#. [chat.live] The active reply is a temporary fork. The original turn is still working.
-msgid "Temporary fork · Main with another agent"
-msgstr "Copie temporaire · Session avec un autre agent"
-
-#. [chat.live] The active reply is a temporary fork. The original turn is still working.
-msgid "Temporary fork · Main with {}"
-msgstr "Copie temporaire · Session avec {}"
-
 #. last source message included in the selected fork
 msgid "Fork point"
 msgstr "Point de bifurcation"
@@ -237,7 +193,3 @@ msgstr "Point de bifurcation"
 #. a source link could not find the exact message
 msgid "Source opened. The fork point is unavailable in this view."
 msgstr "Source ouverte. Le point de bifurcation est indisponible dans cette vue."
-
-#. chat list, number of independent forks from this conversation
-msgid "Forks · {}"
-msgstr "Branches · {}"

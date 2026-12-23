@@ -108,48 +108,50 @@ pub fn badge(status: &str) -> String {
     }
 }
 
-/// The small capitals over a card: its kind ("CODE CHANGE"), in the app's language.
+/// The label over a card: its kind ("Code change"), in the app's language.
 pub fn card_label(kind: &str) -> String {
     match kind {
-        // i18n: artifact card kind label, small capitals: a story
-        "story" => tr!("STORY"),
-        // i18n: artifact card kind label, small capitals: a plan
-        "plan" => tr!("PLAN"),
-        // i18n: artifact card kind label, small capitals: a CI workflow run
-        "workflow_run" => tr!("WORKFLOW RUN"),
-        // i18n: artifact card kind label, small capitals: a software release (noun)
-        "release" => tr!("RELEASE"),
-        // i18n: artifact card kind label, small capitals: a file (noun)
-        "file" => tr!("FILE"),
-        // i18n: artifact card kind label, small capitals: a video
-        "video" => tr!("VIDEO"),
-        // i18n: artifact card kind label, small capitals: an audio recording
-        "audio" => tr!("AUDIO"),
-        // i18n: artifact card kind label, small capitals: a table or chart (noun)
-        "data" => tr!("DATA"),
-        // i18n: artifact card kind label, small capitals: a change to code
-        "code_change" => tr!("CODE CHANGE"),
-        // i18n: artifact card kind label, small capitals: a document
-        "document" => tr!("DOCUMENT"),
-        // i18n: artifact card kind label, small capitals: a research brief (noun)
-        "research" => tr!("RESEARCH"),
-        // i18n: artifact card kind label, small capitals: a form to fill in (noun)
-        "native_ui" => tr!("NATIVE"),
-        // i18n: Native artifact view. Uppercase form badge.
-        "render_spec" | "html_form" => tr!("FORM"),
-        // i18n: artifact card kind label, small capitals: a report (noun)
-        "report" => tr!("REPORT"),
-        // i18n: artifact card kind label, small capitals: a countdown to a time
-        "countdown" => tr!("COUNTDOWN"),
-        // i18n: artifact card kind label, small capitals: a decision to make (noun)
-        "decision" => tr!("DECISION"),
-        // i18n: artifact card kind label, small capitals: a question to answer (noun)
-        "question" => tr!("QUESTION"),
-        // i18n: artifact card kind label, small capitals: a folder
-        "directory" => tr!("DIRECTORY"),
-        // i18n: artifact card kind label, small capitals: anything else (noun)
-        "item" => tr!("ITEM"),
-        other => other.replace('_', " ").to_uppercase(),
+        // i18n: artifact card kind label: a story
+        "story" => tr!("Story"),
+        // i18n: artifact card kind label: a plan
+        "plan" => tr!("Plan"),
+        // i18n: artifact card kind label: a CI workflow run
+        "workflow_run" => tr!("Workflow run"),
+        // i18n: artifact card kind label: a software release (noun)
+        "release" => tr!("Release"),
+        // i18n: artifact card kind label: a file (noun)
+        "file" => tr!("File"),
+        // i18n: artifact card kind label: a video
+        "video" => tr!("Video"),
+        // i18n: artifact card kind label: a picture
+        "image" => tr!("Image"),
+        // i18n: artifact card kind label: an audio recording
+        "audio" => tr!("Audio"),
+        // i18n: artifact card kind label: a table or chart (noun)
+        "data" => tr!("Data"),
+        // i18n: artifact card kind label: a change to code
+        "code_change" => tr!("Code change"),
+        // i18n: artifact card kind label: a document
+        "document" => tr!("Document"),
+        // i18n: artifact card kind label: a research brief (noun)
+        "research" => tr!("Research"),
+        // i18n: artifact card kind label: a form to fill in (noun)
+        "native_ui" => tr!("Form"),
+        // i18n: Native artifact view. Form badge.
+        "render_spec" | "html_form" => tr!("Form"),
+        // i18n: artifact card kind label: a report (noun)
+        "report" => tr!("Report"),
+        // i18n: artifact card kind label: a countdown to a time
+        "countdown" => tr!("Countdown"),
+        // i18n: artifact card kind label: a decision to make (noun)
+        "decision" => tr!("Decision"),
+        // i18n: artifact card kind label: a question to answer (noun)
+        "question" => tr!("Question"),
+        // i18n: artifact card kind label: a folder
+        "directory" => tr!("Directory"),
+        // i18n: artifact card kind label: anything else (noun)
+        "item" => tr!("Item"),
+        other => clarp_core::text::sentence_case(&other.replace('_', " ")),
     }
 }
 
@@ -195,7 +197,7 @@ pub(super) fn preview_prefix(markdown: &str, mut remaining: usize) -> String {
             };
             current.clear();
             if !plain.is_empty() {
-                let separator = if out.is_empty() { "" } else { " · " };
+                let separator = if out.is_empty() { "" } else { ", " };
                 for part in [separator, plain.as_str()] {
                     if part.len() > remaining
                         && let Some((end, _)) = part.char_indices().nth(remaining)

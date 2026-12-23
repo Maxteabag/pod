@@ -97,10 +97,10 @@ fn the_running_box_says_what_runs() {
 #[test]
 fn the_main_turn_line_names_who_and_the_kind_of_step_never_its_text() {
     let main = object(json!({"turn_id": "t-m", "audience": "agents", "status": "running", "activity": {"state": "tool", "tool": {"name": "Bash"}}}));
-    assert_eq!(chat_view::main_turn_line(&main, "").as_deref(), Some("Temporary fork · Main with another agent · Running a command"));
-    assert_eq!(chat_view::main_turn_line(&main, " Bella ").as_deref(), Some("Temporary fork · Main with Bella · Running a command"), "named as iOS names it");
+    assert_eq!(chat_view::main_turn_line(&main, "").as_deref(), Some("Temporary fork, Main with another agent, Running a command"));
+    assert_eq!(chat_view::main_turn_line(&main, " Bella ").as_deref(), Some("Temporary fork, Main with Bella, Running a command"), "named as iOS names it");
     let own = object(json!({"audience": "user", "status": "running", "activity": {"state": "thinking"}}));
-    assert_eq!(chat_view::main_turn_line(&own, "Bella").as_deref(), Some("Temporary fork · Main working · Thinking"), "a turn for the user names no one");
+    assert_eq!(chat_view::main_turn_line(&own, "Bella").as_deref(), Some("Temporary fork, Main working, Thinking"), "a turn for the user names no one");
     assert_eq!(chat_view::main_turn_line(&object(json!({"status": "completed"})), ""), None);
 }
 
@@ -145,7 +145,7 @@ fn a_stalled_turn_says_so_in_the_box_and_holds_stop() {
     let words = clarp_core::stall::indicator(0, 12 * 60_000, true);
     let look = chat_view::BoxLook { title: "Running npm test…".into(), meta: "14:02".into(), stall: Some(words.clone()), stop_key: "Ctrl+.".into(), ..Default::default() };
     let boxed = chat_view::running_box(std::slice::from_ref(&fold), "t-2", &look);
-    assert_eq!(boxed[0].title, "Seems stuck · no progress for 12 min · Your message is waiting", "the desktop's own words");
+    assert_eq!(boxed[0].title, "Seems stuck, no progress for 12 min, Your message is waiting", "the desktop's own words");
     assert_eq!((boxed[0].status.as_str(), boxed[0].stop.as_str(), boxed[0].meta.as_str()), (chat_view::STALLED, "Ctrl+.", "14:02"));
     assert!(boxed[0].expandable, "it still opens to its steps");
     // With no key bound, Stop still shows.
@@ -175,8 +175,8 @@ fn a_turn_between_agents_says_only_who_and_the_kind_of_step() {
     assert_eq!(boxed[0].secondary, "Running a command");
     assert!(!boxed[0].expandable);
     // Stuck wins over who: a stalled agent is never hidden.
-    let stuck = chat_view::running_box(&steps, "t-a", &chat_view::BoxLook { stall: Some("Seems stuck · no progress for 10 min".into()), ..look });
-    assert_eq!((stuck[0].title.as_str(), stuck[0].status.as_str()), ("Seems stuck · no progress for 10 min", chat_view::STALLED));
+    let stuck = chat_view::running_box(&steps, "t-a", &chat_view::BoxLook { stall: Some("Seems stuck, no progress for 10 min".into()), ..look });
+    assert_eq!((stuck[0].title.as_str(), stuck[0].status.as_str()), ("Seems stuck, no progress for 10 min", chat_view::STALLED));
 }
 
 #[test]

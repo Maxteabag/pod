@@ -181,9 +181,12 @@ async fn group_choices_use_scoped_directory_slugs_and_tolerate_older_servers() {
             Err(Failure::Invalid)
         ));
     }
+    let directory = client.group_directory("a").await.unwrap();
+    assert_eq!(directory.slugs, ["upcoming", "design lab"]);
+    // A group without a name keeps its slug.
     assert_eq!(
-        client.group_directory("a").await.unwrap().slugs,
-        ["upcoming", "design lab"]
+        directory.names.into_iter().collect::<Vec<_>>(),
+        [("upcoming".to_owned(), "Future projects".to_owned())]
     );
     for _ in 0..3 {
         assert!(client.group_directory("a").await.unwrap().slugs.is_empty());

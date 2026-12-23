@@ -18,8 +18,8 @@ fn each_kind_reads_as_the_hosts_english_line() {
     assert_eq!(said(json!({"kind": "files", "count": 2})).as_deref(), Some("2 files"));
     assert_eq!(said(json!({"kind": "attachments", "count": 2})).as_deref(), Some("2 attachments"));
     assert_eq!(said(json!({"kind": "code"})).as_deref(), Some("Code"));
-    assert_eq!(said(json!({"kind": "decision", "question": "Ship build 42?", "outcome": "approved"})).as_deref(), Some("Ship build 42? · Approved"));
-    assert_eq!(said(json!({"kind": "decision", "question": "Which?", "outcome": "answered", "answer": "Review first"})).as_deref(), Some("Which? · Review first"));
+    assert_eq!(said(json!({"kind": "decision", "question": "Ship build 42?", "outcome": "approved"})).as_deref(), Some("Ship build 42? (Approved)"));
+    assert_eq!(said(json!({"kind": "decision", "question": "Which?", "outcome": "answered", "answer": "Review first"})).as_deref(), Some("Which? (Review first)"));
     assert_eq!(said(json!({"kind": "tool", "category": "exec", "name": "Bash", "label": "cargo build"})).as_deref(), Some("Ran cargo build"));
     assert_eq!(said(json!({"kind": "tool", "category": "todo", "name": "TodoWrite", "label": ""})).as_deref(), Some("Updated the plan"));
     assert_eq!(said(json!({"kind": "tool", "category": "other", "name": "image_generation", "label": ""})).as_deref(), Some("Used image_generation"));

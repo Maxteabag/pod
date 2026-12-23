@@ -143,7 +143,7 @@ pub fn unreachable_note(labels: &[&str]) -> String {
 /// What a chat's header says with several Hosts in the list: its name and
 /// its Host ("Alex · host-b"); the name alone otherwise.
 pub fn titled(name: &str, host: &str) -> String {
-    if host.is_empty() { name.to_owned() } else { format!("{name} · {host}") }
+    if host.is_empty() { name.to_owned() } else { format!("{name} ({host})") }
 }
 
 #[cfg(test)]
@@ -198,7 +198,7 @@ mod tests {
         let hidden = merge(&hosts, false);
         assert!(hidden.iter().all(|a| a.host.is_empty()), "badges off: no row names its Host");
         assert_eq!(hidden[1].session, "@two/nova", "but the chats are still each Host's");
-        assert_eq!(titled("Nova", &merged[1].host), "Nova · host-a Rust");
+        assert_eq!(titled("Nova", &merged[1].host), "Nova (host-a Rust)");
         assert_eq!(titled("Rachel", ""), "Rachel");
     }
 

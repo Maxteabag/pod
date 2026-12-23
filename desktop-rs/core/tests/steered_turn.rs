@@ -250,11 +250,11 @@ fn grouped_the_work_before_a_steered_message_stays_above_it_while_running_settle
     let settled = present(&live(false, true), &rows, &live_options(Mode::Grouped));
     let drawn = live_order(&settled, &rows);
     assert_eq!(drawn, [S1, before().as_str(), S2, ANSWER, S3], "settled: the work above the message, the answer below it");
-    assert_eq!(title(&settled, before().as_str()), "Worked for 26s · 1 tool");
+    assert_eq!(title(&settled, before().as_str()), "Worked for 26s, 1 tool");
 
     let folded = history(&rows, Mode::Grouped);
     assert_eq!(history_order(&rows, &folded), drawn, "history draws it as live did");
-    assert_eq!(fold_title(&folded, before().as_str()), "Worked for 26s · 1 tool");
+    assert_eq!(fold_title(&folded, before().as_str()), "Worked for 26s, 1 tool");
 }
 
 #[test]
@@ -262,17 +262,17 @@ fn grouped_work_after_the_steered_message_goes_below_it_in_every_state() {
     let running = present(&live(true, false), &log_rows(true, false), &live_options(Mode::Grouped));
     assert_eq!(live_order(&running, &log_rows(true, false)), [S1, before().as_str(), S2, working().as_str()]);
     assert_eq!(title(&running, before().as_str()), "1 tool");
-    assert_eq!(title(&running, working().as_str()), "Working · 1 tool", "Working holds what runs after the message");
+    assert_eq!(title(&running, working().as_str()), "Working, 1 tool", "Working holds what runs after the message");
 
     let rows = log_rows(true, true);
     let settled = present(&live(true, true), &rows, &live_options(Mode::Grouped));
     let drawn = live_order(&settled, &rows);
     assert_eq!(drawn, [S1, before().as_str(), S2, working().as_str(), ANSWER, S3]);
-    assert_eq!((title(&settled, before().as_str()), title(&settled, working().as_str())), ("1 tool".to_owned(), "Worked for 26s · 1 tool".to_owned()), "the worked time on the last work row");
+    assert_eq!((title(&settled, before().as_str()), title(&settled, working().as_str())), ("1 tool".to_owned(), "Worked for 26s, 1 tool".to_owned()), "the worked time on the last work row");
 
     let folded = history(&rows, Mode::Grouped);
     assert_eq!(history_order(&rows, &folded), drawn);
-    assert_eq!((fold_title(&folded, before().as_str()), fold_title(&folded, working().as_str())), ("1 tool".to_owned(), "Worked for 26s · 1 tool".to_owned()));
+    assert_eq!((fold_title(&folded, before().as_str()), fold_title(&folded, working().as_str())), ("1 tool".to_owned(), "Worked for 26s, 1 tool".to_owned()));
 }
 
 #[test]
@@ -323,7 +323,7 @@ fn always_visible_each_step_keeps_its_time_place_against_the_steered_message() {
 fn conversation_view_keeps_the_turn_whole_below_the_steered_message() {
     let running = present(&live(true, false), &log_rows(true, false), &live_options(Mode::Conversation));
     assert_eq!(live_order(&running, &log_rows(true, false)), [S1, S2, before().as_str()], "one Running box below the message");
-    assert_eq!(title(&running, before().as_str()), "Working · 2 tools");
+    assert_eq!(title(&running, before().as_str()), "Working, 2 tools");
 
     let rows = log_rows(true, true);
     let folded = history(&rows, Mode::Conversation);

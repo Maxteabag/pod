@@ -90,8 +90,8 @@ impl PreviewVersions {
         if fixture {
             state.running_hash = "old".into();
             state.catalog = json!({"current": "new", "latest": "new", "pinned": "", "versions": [
-                {"hash": "new", "label": "v1.1.3 · abcd1234"},
-                {"hash": "old", "label": "v1.1.2 · 1234abcd"}]});
+                {"hash": "new", "label": "v1.1.3, abcd1234"},
+                {"hash": "old", "label": "v1.1.2, 1234abcd"}]});
         }
         state
     }

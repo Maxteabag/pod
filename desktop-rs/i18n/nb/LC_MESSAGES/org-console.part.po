@@ -106,10 +106,6 @@ msgstr "Ekstern gjest"
 msgid "Group admin"
 msgstr "Gruppeadministrator"
 
-#. Members, enter short group identifiers separated by commas
-msgid "Group slugs, comma-separated"
-msgstr "Gruppe-ID-er, skilt med komma"
-
 #. Usage and budgets, group identified by its slug
 msgid "Group: {}"
 msgstr "Gruppe: {}"
@@ -118,17 +114,9 @@ msgstr "Gruppe: {}"
 msgid "Groups: {}"
 msgstr "Grupper: {}"
 
-#. Usage and budgets, label shows whether the cap blocks or warns
-msgid "Hard"
-msgstr "Absolutt"
-
 #. Members, assigned managed Host's name or identifier
 msgid "Host: {}"
 msgstr "Host: {}"
-
-#. Usage, unit counts for input, output and cached input for one service
-msgid "Input {0} · Output {1} · Cached {2}"
-msgstr "Inn {0} · Ut {1} · Bufret {2}"
 
 #. Members, confirms the code can no longer be redeemed
 msgid "Invitation revoked"
@@ -267,26 +255,9 @@ msgstr "Lagre budsjett"
 msgid "Search members and invites"
 msgstr "Søk i medlemmer og invitasjoner"
 
-#. Usage and budgets, confirm a blocking cap for the selected member or group
-msgid "Set a hard monthly limit of {0} USD for {1}?"
-msgstr "Vil du sette en absolutt månedsgrense på {0} USD for {1}?"
-
-#. Organization overview, account name, email and localized role
-msgid "Signed in as {0} ({1}) · {2}"
-msgstr "Logget inn som {0} ({1}) · {2}"
-
 #. Members, heading of the invitation result that is only shown once
 msgid "Single-use invitation"
 msgstr "Engangsinvitasjon"
-
-#. Usage and budgets, label shows whether the cap blocks or warns
-msgid "Soft"
-msgstr "Veiledende"
-
-#. Usage and budgets, a soft cap warns and a hard cap blocks further usage
-msgid "Soft limits warn. Hard limits stop usage. Zero is a limit."
-msgstr ""
-"Veiledende grenser varsler. Absolutte grenser stopper bruken. Null er en grense."
 
 #. Usage and budgets, directory unavailable but usage and caps are still visible
 msgid "Some groups may be missing. Reload to edit budgets."
@@ -310,10 +281,6 @@ msgstr ""
 msgid "Unknown role"
 msgstr "Ukjent rolle"
 
-#. Organization, tab for service usage and monthly spending caps
-msgid "Usage & Budgets"
-msgstr "Bruk og budsjetter"
-
 #. Usage and budgets, breakdown by service over the rolling 30-day window
 msgid "Usage over 30 days"
 msgstr "Bruk siste 30 dager"
@@ -321,11 +288,3 @@ msgstr "Bruk siste 30 dager"
 #. Organization management, progress while waiting for the server
 msgid "Working..."
 msgstr "Jobber …"
-
-#. Organization navigation, reveal tabs hidden beyond the left edge
-msgid "Scroll tabs left"
-msgstr "Rull fanene mot venstre"
-
-#. Organization navigation, reveal tabs hidden beyond the right edge
-msgid "Scroll tabs right"
-msgstr "Rull fanene mot høyre"

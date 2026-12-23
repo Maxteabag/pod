@@ -94,7 +94,7 @@ fn template(language: &str, key: &str) -> Option<String> {
         // i18n: chat, failed-turn card, button (an action, imperative): compacts the conversation, then sends the message again
         "error.action.compact_retry" => tr!("error.action.compact_retry" => "Compact and continue"),
         // i18n: chat, failed-turn card, button (an action, imperative)
-        "error.action.switch_model" => tr!("error.action.switch_model" => "Switch backend or model"),
+        "error.action.switch_model" => tr!("error.action.switch_model" => "Switch provider or model"),
         // i18n: chat, failed-turn card, button (an action, imperative)
         "error.action.sign_in" => tr!("error.action.sign_in" => "Sign in again"),
         // i18n: chat, failed-turn card, button (an action, imperative): copies a diagnostic text for an agent; Norwegian per owner: "Kopier diagnose"

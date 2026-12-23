@@ -9,7 +9,7 @@ use clarp_core::tr;
 use serde_json::Value;
 
 use crate::artifact_panel::{audio_author, audio_chapters, is_image_file_artifact, is_pdf_artifact};
-use crate::artifacts::{card_label, is_report};
+use crate::artifacts::{badge, card_label, is_report};
 use crate::intentions::format_relative_stamp;
 use crate::ports::{ArtifactsLibraryDataPort, Presenter};
 use crate::processes::status_word;
@@ -62,7 +62,6 @@ pub struct ArtifactLibraryItemVm {
     pub kind: String,
     pub raw_kind: String,
     pub category: String,
-    pub tone: String,
     pub title: String,
     pub summary: String,
     pub agent_name: String,
@@ -220,26 +219,13 @@ fn kind_display(artifact: &Object, raw_kind: &str) -> String {
         return "PDF".to_owned();
     }
     if is_image_file_artifact(&val) {
-        // i18n: Artifacts Library, card kind pill for an image file (small capitals)
-        return tr!("IMAGE");
+        // i18n: Artifacts Library, card kind pill for an image file
+        return tr!("Image");
     }
     if raw_kind == "html_form" && html_form_is_report(artifact) {
         return card_label("report");
     }
     card_label(raw_kind)
-}
-
-fn category_tone(category: ArtifactFilter, failed: bool) -> &'static str {
-    if failed {
-        return "danger";
-    }
-    match category {
-        ArtifactFilter::Reports => "accent",
-        ArtifactFilter::Plans => "success",
-        ArtifactFilter::Decisions => "warning",
-        ArtifactFilter::Media => "accent",
-        ArtifactFilter::Files | ArtifactFilter::All => "muted",
-    }
 }
 
 fn resolve_agent_name(port: &(impl ArtifactsLibraryDataPort + ?Sized), artifact: &Object, session: &str) -> String {
@@ -277,6 +263,21 @@ fn matches_query(item: &ArtifactLibraryItemVm, file_name: &str, author: &str, to
         .all(|tok| haystacks.iter().any(|field| field.contains(tok.as_str())))
 }
 
+/// An artifact state worth showing, in words. The ordinary ones say nothing.
+pub(crate) fn outcome_label(raw: &str) -> String {
+    match raw {
+        "" | "active" | "ready" | "completed" | "published" | "unknown" => String::new(),
+        // i18n: Artifacts Library, successful artifact outcome label
+        "success" => tr!("Successful"),
+        // i18n: Artifacts Library, failed artifact outcome label
+        "failure" => tr!("Failed"),
+        other => match badge(other) {
+            word if word.is_empty() => clarp_core::text::sentence_case(&status_word(other)),
+            word => word,
+        },
+    }
+}
+
 fn project_item(
     port: &(impl ArtifactsLibraryDataPort + ?Sized),
     artifact: &Object,
@@ -290,14 +291,7 @@ fn project_item(
         outcome_raw.as_str(),
         "failed" | "failure" | "timed_out" | "action_required"
     );
-    let outcome = match outcome_raw.as_str() {
-        "" | "ready" | "completed" | "published" | "unknown" => String::new(),
-        // i18n: Artifacts Library, successful artifact outcome label
-        "success" => tr!("Successful"),
-        // i18n: Artifacts Library, failed artifact outcome label
-        "failure" => tr!("Failed"),
-        other => status_word(other),
-    };
+    let outcome = outcome_label(&outcome_raw);
     let plan = json::object(artifact, "plan");
     let count = |obj: &Object, key: &str| json::js_number(obj.get(key)).max(0.0) as i64;
     let (total, completed) = if raw_kind == "plan" {
@@ -365,7 +359,6 @@ fn project_item(
         kind: kind_display(artifact, &raw_kind),
         raw_kind,
         category: category.as_str().to_owned(),
-        tone: category_tone(category, failed).to_owned(),
         title,
         summary,
         agent_name,

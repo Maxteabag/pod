@@ -1,8 +1,4 @@
 #. Desktop uploads and audio recordings library
-msgid "Send to Agent"
-msgstr "एजेंट को भेजें"
-
-#. Desktop uploads and audio recordings library
 msgid "Permanently delete file"
 msgstr "फ़ाइल हमेशा के लिए मिटाएं"
 
@@ -29,10 +25,6 @@ msgstr "अपलोड की गई फ़ाइलें लोड हो र
 #. Desktop uploads and audio recordings library
 msgid "Notes"
 msgstr "नोट्स"
-
-#. Desktop uploads and audio recordings library
-msgid "Tags"
-msgstr "टैग"
 
 #. Desktop uploads and audio recordings library
 msgid "Recording title"
@@ -79,10 +71,6 @@ msgid "Microphone stopped"
 msgstr "माइक्रोफ़ोन बंद हो गया"
 
 #. Desktop uploads and audio recordings library
-msgid "Saved locally · Retrying: {}"
-msgstr "डिवाइस पर सेव किया गया · फिर से कोशिश जारी है: {}"
-
-#. Desktop uploads and audio recordings library
 msgid "Reconnect to the Host. If Uploads is still unavailable, update the Host."
 msgstr "Host से फिर से कनेक्ट करें। अगर अपलोड अब भी उपलब्ध नहीं हैं, तो Host को अपडेट करें।"
 
@@ -123,19 +111,7 @@ msgid "Wait for uploads to finish loading"
 msgstr "फ़ाइलों की सूची लोड होने दें"
 
 #. Desktop recordings library, number of clips
-msgid "{n} recording"
-msgid_plural "{n} recordings"
-msgstr[0] "{n} रिकॉर्डिंग"
-msgstr[1] "{n} रिकॉर्डिंग"
-
-#. Desktop recordings library, number of clips
 msgid "{n} recording saved locally"
 msgid_plural "{n} recordings saved locally"
 msgstr[0] "डिवाइस पर {n} रिकॉर्डिंग सेव की गई"
 msgstr[1] "डिवाइस पर {n} रिकॉर्डिंग सेव की गईं"
-
-#. Desktop recordings library, number of clips
-msgid "Uploading · {n} recording pending"
-msgid_plural "Uploading · {n} recordings pending"
-msgstr[0] "अपलोड जारी है · {n} रिकॉर्डिंग बाकी है"
-msgstr[1] "अपलोड जारी है · {n} रिकॉर्डिंग बाकी हैं"

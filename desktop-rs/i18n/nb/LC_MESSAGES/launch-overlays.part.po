@@ -16,14 +16,8 @@ msgstr "Tar skjermbilde …"
 msgid "Attach window screenshot"
 msgstr "Legg ved bilde av vinduet"
 
-msgid "Enter send · Tab switch agent · Ctrl+Enter open in Pod · Esc close"
-msgstr "Enter send · Tab bytt agent · Ctrl+Enter åpne i Pod · Esc lukk"
-
 msgid "Reply to {}…"
 msgstr "Svar {} …"
-
-msgid "Left/Right Navigate  ·  Space Pause  ·  Esc Close"
-msgstr "Venstre/høyre bla  ·  Mellomrom pause  ·  Esc lukk"
 
 msgid "Ask an agent anything…"
 msgstr "Spør en agent om noe …"
@@ -57,9 +51,6 @@ msgstr "Fjern skjermbilde"
 
 msgid "Resume story"
 msgstr "Fortsett historien"
-
-msgid "STORY"
-msgstr "HISTORIE"
 
 msgid "Part {0}/{1}"
 msgstr "Del {0}/{1}"

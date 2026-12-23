@@ -90,7 +90,7 @@ pub fn tier_status(text: &str, backend: &str, model: &str) -> Option<String> {
         }
         fields.push(line);
     }
-    Some(fields.join(" · "))
+    Some(fields.join(crate::text::list_comma()))
 }
 
 pub fn tiers(values: &[Value]) -> Vec<Tier> {

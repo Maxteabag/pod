@@ -44,10 +44,6 @@ msgstr "Guardar marcos"
 msgid "Organizational attestations"
 msgstr "Declaraciones de la organización"
 
-#. Organization, admin settings and compliance profile
-msgid "Org Settings"
-msgstr "Configuración de la organización"
-
 #. Organization settings, confirm applying the proposed change
 msgid "Remediate"
 msgstr "Aplicar corrección"
@@ -225,46 +221,6 @@ msgid "Access review"
 msgstr "Revisión de accesos"
 
 #. Organization settings, compliance checks and owner reviews
-msgid "MCP tool approvals · {}"
-msgstr "Aprobación de herramientas MCP · {}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "MCP server HTTPS · {}"
-msgstr "HTTPS del servidor MCP · {}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Member budget enforcement · {}"
-msgstr "Aplicación del presupuesto del miembro · {}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Group budget enforcement · {}"
-msgstr "Aplicación del presupuesto del grupo · {}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Member budget coverage · {}"
-msgstr "Cobertura presupuestaria del miembro · {}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Managed Host HTTPS · {}"
-msgstr "HTTPS del Host administrado · {}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Remaining member access · {}"
-msgstr "Acceso restante del miembro · {}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Skill content integrity · {}"
-msgstr "Integridad del contenido de la habilidad · {}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Front desk ownership · {}"
-msgstr "Responsabilidad de recepción · {}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Group data classification · {}"
-msgstr "Clasificación de datos del grupo · {}"
-
-#. Organization settings, compliance checks and owner reviews
 msgid "Custom rules"
 msgstr "Reglas personalizadas"
 
@@ -281,18 +237,6 @@ msgid "No attestation recorded"
 msgstr "No hay ninguna declaración registrada"
 
 #. Organization settings, compliance checks and owner reviews
-msgid "Owner: {0} · Reviewed: {1} · Expires: {2}"
-msgstr "Responsable: {0} · Revisión: {1} · Vencimiento: {2}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Group {0} · {1}"
-msgstr "Grupo {0} · {1}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Custom review · {}"
-msgstr "Revisión personalizada · {}"
-
-#. Organization settings, compliance checks and owner reviews
 msgid "Protected identifier"
 msgstr "Identificador protegido"
 
@@ -304,29 +248,9 @@ msgstr "{0} de {1} con avisos"
 msgid "Remove these frameworks and delete their recorded reviews?"
 msgstr "¿Quitar estos marcos y eliminar sus revisiones registradas?"
 
-#. Organization settings, verification of a setting or shared template
-msgid "Refresh Org Settings to verify the change before saving here."
-msgstr "Actualiza los ajustes de la organización para verificar el cambio antes de guardar aquí."
-
-#. Organization settings, verification of a setting or shared template
-msgid "Shared template integrity · {}"
-msgstr "Integridad de la plantilla compartida · {}"
-
-#. Organization settings, policy and server editors
-msgid "Choose local speech policy"
-msgstr "Elegir política de reconocimiento de voz local"
-
 #. Organization settings, policy and server editors
 msgid "Server ID already in use. Edit the listed server or choose another ID."
 msgstr "El ID del servidor ya está en uso. Edita el servidor de la lista o elige otro ID."
-
-#. Organization settings, connector policy and endpoint controls
-msgid "Connector write approval · {}"
-msgstr "Aprobación de escritura del conector · {}"
-
-#. Organization settings, connector policy and endpoint controls
-msgid "Connector HTTPS · {}"
-msgstr "HTTPS del conector · {}"
 
 #. Organization settings, compliance dashboard
 msgid "Without it: {}"
@@ -373,16 +297,8 @@ msgid "Where: {}"
 msgstr "Dónde: {}"
 
 #. Organization settings, compliance dashboard
-msgid "All passing · {}"
-msgstr "Todos superados · {}"
-
-#. Organization settings, compliance dashboard
 msgid "{} to fix"
 msgstr "{} por corregir"
-
-#. Organization settings, compliance dashboard
-msgid "Action needed · {0} of {1}"
-msgstr "Requieren acción · {0} de {1}"
 
 #. Organization settings, compliance dashboard
 msgid "All clear"
@@ -395,10 +311,6 @@ msgstr "Sin controles registrados"
 #. Organization settings, compliance dashboard
 msgid "Unrestricted"
 msgstr "Sin restricciones"
-
-#. Organization settings, compliance dashboard
-msgid "Active: {0} · Accepted: {1}"
-msgstr "Activo: {0} · Aceptado: {1}"
 
 #. Organization settings, compliance dashboard
 msgid "Missing approvals: {}"

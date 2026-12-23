@@ -9,10 +9,6 @@ msgstr ""
 msgid " (or 0: {})"
 msgstr " (या 0: {})"
 
-#. settings value editor for a colour: the format and the theme's own colour; {} is that colour (#rrggbb stays)
-msgid "#rrggbb · the theme's {}"
-msgstr "#rrggbb · थीम का {}"
-
 #. chat, opened tool output: how many earlier lines are not shown; {n} is the count
 msgid "+{n} earlier line"
 msgid_plural "+{n} earlier lines"
@@ -85,14 +81,6 @@ msgstr ""
 msgid "A text"
 msgstr "टेक्स्ट"
 
-#. Settings page, section heading in capitals: the app's and the Host's versions
-msgid "ABOUT"
-msgstr "इसके बारे में"
-
-#. Settings page, section heading in capitals: whether new agents get a contact's name and persona
-msgid "AGENT IDENTITY"
-msgstr "एजेंट की पहचान"
-
 #. All agents overview, title at the top (noun, plural; written in capitals where the script has them)
 msgid "AGENTS"
 msgstr "एजेंट"
@@ -106,38 +94,9 @@ msgstr "AI गेटवे URL (उदा. https://gateway.company.com/v1)"
 msgid "AI routing"
 msgstr "AI रूटिंग"
 
-#. Settings page, section heading in capitals: the settings file and actions on every setting
-msgid "ALL SETTINGS"
-msgstr "सभी सेटिंग्स"
-
-#. Settings page, section heading in capitals: how the app looks (noun)
-msgid "APPEARANCE"
-msgstr "दिखावट"
-
 #. All agents overview, heading over archived agents (adjective used as a noun; written in capitals where the script has them)
 msgid "ARCHIVED"
 msgstr "संग्रहित"
-
-#. agent profile, section title in capitals (noun): what the agent has published (files, images, reports, cards)
-#. Artifacts Library page, title at the top (noun, plural)
-msgid "ARTIFACTS"
-msgstr "आर्टिफ़ैक्ट"
-
-#. artifacts gallery, tiny badge on a decision or question tile (a question to the user, max 4 letters)
-msgid "ASK"
-msgstr "सवाल"
-
-#. artifacts gallery, tiny badge on an audio tile (abbreviation, max 4 letters)
-msgid "AUD"
-msgstr "ऑडियो"
-
-#. artifact card kind label, small capitals: an audio recording
-msgid "AUDIO"
-msgstr "ऑडियो"
-
-#. agent profile, section title in capitals: what the agent does by itself and when it notifies the user
-msgid "AUTONOMY & NOTIFICATIONS"
-msgstr "स्वायत्तता और सूचनाएं"
 
 #. Settings > Host & About, accessibility label for the Slint GUI toolkit license attribution section
 msgid "About Slint"
@@ -199,10 +158,6 @@ msgstr "प्रबंधित Host जोड़ें (संगठन)"
 msgid "Add key"
 msgstr "की जोड़ें"
 
-#. Organization Model Routing tab sub-heading above the add/edit profile inputs
-msgid "Add or Update Profile"
-msgstr "प्रोफ़ाइल जोड़ें या अपडेट करें"
-
 #. Settings > Audio & Alerts, collapsible disclosure row for backup voice provider
 msgid "Advanced audio…"
 msgstr "उन्नत ऑडियो…"
@@ -256,25 +211,9 @@ msgstr "एजेंटों की बातचीत"
 msgid "Agent conversations (agent to agent)"
 msgstr "एजेंटों की बातचीत (एजेंट से एजेंट)"
 
-#. chat list, accessibility label of the row that opens the agent-to-agent conversations, when there are none yet
-msgid "Agent conversations, none yet"
-msgstr "एजेंटों की बातचीत, अभी कोई नहीं"
-
-#. chat list, accessibility label of the row that opens the agent-to-agent conversations; {} is how many there are
-msgid "Agent conversations, {}"
-msgstr "एजेंटों की बातचीत, {}"
-
 #. chat, accessibility label of the "Working…" indicator under the last message while the agent works
 msgid "Agent is working"
 msgstr "एजेंट काम कर रहा है"
-
-#. chat list, quiet note: the agent list is old and being read again; {} is the time it was last read ("14:02")
-msgid "Agent list from {} · retrying"
-msgstr "{} की एजेंट सूची · फिर से कोशिश हो रही है"
-
-#. chat list, quiet note: the agent list has not loaded and is being read again
-msgid "Agent list not loaded yet · retrying"
-msgstr "एजेंट सूची अभी लोड नहीं हुई · फिर से कोशिश हो रही है"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Shows every agent and what it is doing.
 msgid "Agent overview"
@@ -454,10 +393,6 @@ msgstr "{} जवाब दिया गया। एजेंट के अग�
 msgid "Answered {}. The agent has it."
 msgstr "{} जवाब दिया गया। एजेंट को मिल गया है।"
 
-#. chat, compact form card once answered; {} is the label of the button the user pressed
-msgid "Answered · {}"
-msgstr "जवाब दिया गया · {}"
-
 #. form card footnote after the answer was sent; the agent receives it when its session next runs
 msgid "Answered. The agent gets it when it is next awake."
 msgstr "जवाब दिया गया। एजेंट के अगली बार सक्रिय होने पर उसे मिलेगा।"
@@ -470,17 +405,9 @@ msgstr "जवाब दिया गया। एजेंट को मिल 
 msgid "Answering other agents"
 msgstr "दूसरे एजेंटों को जवाब दे रहा है"
 
-#. chat header, the agent answers other agents first; {} is how many messages wait ahead of the user's
-msgid "Answering other agents · {} ahead of you"
-msgstr "दूसरे एजेंटों को जवाब दे रहा है · आपसे पहले {}"
-
 #. card status after sending answers: the Host took them
 msgid "Answers accepted"
 msgstr "जवाब स्वीकार किए गए"
-
-#. error banner when starting an agent (Antigravity is a product name)
-msgid "Antigravity is unavailable for new sessions on this Host"
-msgstr "इस Host पर नए सेशन के लिए Antigravity उपलब्ध नहीं है"
 
 msgid "Appearance"
 msgstr "रूप-रंग"
@@ -495,17 +422,9 @@ msgid ""
 msgstr ""
 "Pod से एक्सपोर्ट की गई सेटिंग्स फ़ाइल की सही सेटिंग्स लागू करता है और बाकी के बारे में बताता है।"
 
-#. Organization Model Routing profile editor button to apply profile to list (verb phrase)
-msgid "Apply Profile"
-msgstr "प्रोफ़ाइल लागू करें"
-
 #. Organization MCP approval card Approve button (verb)
 msgid "Approve"
 msgstr "स्वीकृत करें"
-
-#. Organization MCP tab card subtitle for pending approvals
-msgid "Approve or deny gated tool requests."
-msgstr "नियंत्रित टूल अनुरोधों को स्वीकृत या अस्वीकृत करें।"
 
 #. All agents overview, agent card menu item (verb): archive the agent
 msgid "Archive"
@@ -560,12 +479,6 @@ msgstr "असाइन करें"
 msgid "Assign contact"
 msgstr "संपर्क असाइन करें"
 
-#. Organization Managed Hosts tab card subtitle
-msgid ""
-"Assign managed Pod Hosts per user, per group, or as the organization default."
-msgstr ""
-"प्रति उपयोगकर्ता, प्रति समूह या संगठन डिफ़ॉल्ट के रूप में प्रबंधित Pod Host असाइन करें।"
-
 #. Assign contact dialog, primary button text while the contact is being assigned (in progress)
 msgid "Assigning…"
 msgstr "असाइन किया जा रहा है…"
@@ -618,9 +531,6 @@ msgstr "फ़ाइलें अटैच करें"
 msgid "Audio"
 msgstr "ऑडियो"
 
-msgid "Audio & Alerts"
-msgstr "ऑडियो और अलर्ट"
-
 #. media player, accessibility label of the player; {} is the audio clip's title
 msgid "Audio player: {}"
 msgstr "ऑडियो प्लेयर: {}"
@@ -628,10 +538,6 @@ msgstr "ऑडियो प्लेयर: {}"
 #. audio card, note: the audio is not on this computer
 msgid "Audio unavailable"
 msgstr "ऑडियो उपलब्ध नहीं है"
-
-#. Organization MCP form label for auth mode chips (noun)
-msgid "Auth:"
-msgstr "प्रमाणीकरण:"
 
 msgid "Auto"
 msgstr "ऑटो"
@@ -669,19 +575,6 @@ msgstr "संदेशों को स्वचालित रूप से �
 msgid "Available"
 msgstr "उपलब्ध है"
 
-#. New Session dialog, section caption above the backend choices (noun: the agent CLI that runs the agent), written in capitals where the script has them
-#. agent profile, section title in capitals (noun): the AI command-line tool the agent runs on (Claude, Codex, ...); the value below names it
-msgid "BACKEND"
-msgstr "बैकएंड"
-
-#. Updates page, section heading over long-running jobs agents started (noun, written in capitals where the script has them)
-msgid "BACKGROUND JOBS"
-msgstr "बैकग्राउंड जॉब"
-
-#. Settings page, section heading in capitals: how the app behaves (noun)
-msgid "BEHAVIOUR"
-msgstr "व्यवहार"
-
 #. backend picker, tooltip of the close icon on a later step: goes back one step (verb)
 msgid "Back"
 msgstr "वापस जाएं"
@@ -694,25 +587,6 @@ msgstr "चैट पर वापस जाएं"
 #. key-binding editor, shortcut bar while the profile JSON is edited: Esc goes back to the list of actions
 msgid "Back to the actions"
 msgstr "कार्रवाइयों पर वापस जाएं"
-
-#. Settings > Reset font to theme default, the row's value: what the reset goes back to; {0} the theme's font, {1} its size in pixels
-msgid "Back to {0} · {1} px"
-msgstr "वापस {0} · {1} px"
-
-#. Start agent dialog, label above the drop-down that picks the backend (noun: the agent CLI that runs the agent)
-#. Start agent dialog, accessibility label of the drop-down that picks the backend (noun: the agent CLI that runs the agent)
-#. Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: picks the backend (Claude, Codex, ...)
-#. agent profile, row title and picker title: the AI tool the agent runs on (Claude, Codex) (noun)
-msgid "Backend"
-msgstr "बैकएंड"
-
-#. Key-binding editor and Keys help, the name of a key context (where a key works): the agent profile's backend picker
-msgid "Backend picker"
-msgstr "बैकएंड पिकर"
-
-#. agent profile, accessibility label of the backend row; {} is the backend's name and model
-msgid "Backend, {}"
-msgstr "बैकएंड, {}"
 
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of the chat's and panes' background
 msgid "Background"
@@ -782,44 +656,6 @@ msgstr "बबल की चौड़ाई"
 msgid "Busy"
 msgstr "व्यस्त"
 
-#. chat list and chat header, the agent is busy and the user's message waits behind others; {n} is how many
-msgid "Busy · {n} message ahead of you"
-msgid_plural "Busy · {n} messages ahead of you"
-msgstr[0] "व्यस्त · आपसे पहले {n} मैसेज"
-msgstr[1] "व्यस्त · आपसे पहले {n} मैसेज"
-
-#. agent profile, section title in capitals (noun phrase): actions on this chat (relaunch, release)
-msgid "CHAT ACTIONS"
-msgstr "चैट की कार्रवाइयां"
-
-#. Settings page, section heading in capitals: chat settings (noun)
-msgid "CHATS"
-msgstr "चैट"
-
-#. artifact card kind label, small capitals: a change to code
-msgid "CODE CHANGE"
-msgstr "कोड बदलाव"
-
-#. Settings page, section heading in capitals: colour settings (noun)
-msgid "COLOURS"
-msgstr "रंग"
-
-#. New Session dialog, section caption above the contact cards (noun: the agent contact to start), written in capitals where the script has them
-msgid "CONTACT"
-msgstr "संपर्क"
-
-#. agent profile, section title in capitals (noun): the AI model's context window, how much of it the conversation fills
-msgid "CONTEXT"
-msgstr "कॉन्टेक्स्ट"
-
-#. artifact card kind label, small capitals: a countdown to a time
-msgid "COUNTDOWN"
-msgstr "काउंटडाउन"
-
-#. agent profile, section title in capitals (noun phrase): the task plan the agent is working through now
-msgid "CURRENT PLAN"
-msgstr "मौजूदा प्लान"
-
 #. agent profile, Backend picker: why a backend is dimmed (the Host cannot move a conversation to it)
 msgid "Can't carry a conversation there yet"
 msgstr "अभी वहां बातचीत नहीं ले जाई जा सकती"
@@ -844,11 +680,6 @@ msgstr "इस टर्न को दिशा नहीं दी जा स�
 #. Keys (key context “Link numbers”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It hides the link numbers
 msgid "Cancel"
 msgstr "रद्द करें"
-
-#. Organization MCP form button to cancel editing (verb phrase)
-#. Organization Skills form button to cancel editing and clear the form (verb)
-msgid "Cancel Edit"
-msgstr "संपादन रद्द करें"
 
 #. Updates page, background job row, button (verb phrase): stop the job
 msgid "Cancel background job"
@@ -883,11 +714,6 @@ msgstr "कार्ड"
 #. profile, confirmation of moving an agent to another backend: what the move takes along
 msgid "Carries messages, tool results and attachments."
 msgstr "मैसेज, टूल के नतीजे और अटैचमेंट साथ ले जाता है।"
-
-#. agent profile, Backend section, tooltip of the icon button that opens the picker to move the agent to another backend (verb)
-#. agent profile, shortcut bar label: moves the agent to another backend (imperative)
-msgid "Change backend"
-msgstr "बैकएंड बदलें"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Starts a new chat in another folder.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It starts a new chat in another folder.
@@ -955,10 +781,6 @@ msgstr "चैट ज़ूम"
 msgid "Chats"
 msgstr "चैट"
 
-#. Settings page, category tab under Connected Host for Host-wide chat and notification settings
-msgid "Chats & Alerts"
-msgstr "चैट और अलर्ट"
-
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It picks an answer on the card by its number
 #. Keys (key context “Backend picker”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It chooses the backend under the cursor
 msgid "Choose"
@@ -967,10 +789,6 @@ msgstr "चुनें"
 #. Settings > Chats > Chat view, 1-line summary in Ctrl+K search
 msgid "Choose Session (full tool activity) or Conversation (clean replies & forks)."
 msgstr "सेशन (पूरी टूल गतिविधि) या बातचीत (साफ़ जवाब और फ़ॉर्क) चुनें।"
-
-#. error banner: the agent's backend can no longer start sessions; the user picks another in the New Session dialog
-msgid "Choose a backend in New Session"
-msgstr "नया सेशन में कोई बैकएंड चुनें"
 
 #. New Session dialog, button while the new-contact name field shows (an action: go back to picking an existing contact)
 msgid "Choose a contact"
@@ -1025,10 +843,6 @@ msgid ""
 msgstr ""
 "साफ़ जवाब और प्रगति; टूल की भीड़ छिपाता है और व्यस्त एजेंटों को तुरंत जवाब देने के लिए फ़ॉर्क करता है।"
 
-#. Settings page, category tab under This Computer for client info, credentials, diagnostics, and settings file
-msgid "Client & File"
-msgstr "क्लाइंट और फ़ाइल"
-
 #. composer, error banner: the pasted image is empty or too big
 msgid "Clipboard image is empty or too large"
 msgstr "क्लिपबोर्ड की इमेज खाली है या बहुत बड़ी है"
@@ -1062,10 +876,6 @@ msgstr "पेन बंद करें"
 msgid "Close tab"
 msgstr "टैब बंद करें"
 
-#. preview versions window, button (verb): close the window; "Esc" is the key that does the same, a key name left as is
-msgid "Close · Esc"
-msgstr "बंद करें · Esc"
-
 #. decision card: the user's chat message answered it instead
 msgid "Closed by your reply"
 msgstr "आपके जवाब से बंद हो गया"
@@ -1089,14 +899,6 @@ msgstr "यह वर्कस्पेस टैब बंद करता ह�
 #. Settings > Transcription engine, description under a cloud speech-to-text engine
 msgid "Cloud speech-to-text"
 msgstr "क्लाउड स्पीच-टू-टेक्स्ट"
-
-#. Settings > Transcription engine, description under "Gemini Transcribe 1 (Smart)"
-msgid "Cloud · cleans filler words and stutters"
-msgstr "क्लाउड · फिलर शब्द और हकलाना हटाता है"
-
-#. Settings > Transcription engine, description under "Gemini Transcribe 1"
-msgid "Cloud · verbatim transcription"
-msgstr "क्लाउड · शब्दशः ट्रांसक्रिप्शन"
 
 #. full-screen viewer, accessibility label of the whole view (nouns): "Code" for a code block, "Table" for a table
 #. chat, code block header, left label when the code names no language (noun: a block of program code)
@@ -1124,10 +926,6 @@ msgstr "कोल्ड स्टार्ट, पिछला घंटा"
 #. chat, key hint on a selected item (imperative verb): fold or unfold it
 msgid "Collapse"
 msgstr "छोटा करें"
-
-#. chat side panel, accessibility label of the +/− button that folds the media gallery away (action)
-msgid "Collapse media"
-msgstr "मीडिया छोटा करें"
 
 #. Settings > Colours, the line under the colour setting “Sunken surface” saying what it colours
 msgid "Colour behind code blocks and fields"
@@ -1294,9 +1092,6 @@ msgid ""
 "Configure managed mode, AI gateway endpoint, DLP fallback profile, and abstract profiles."
 msgstr ""
 "प्रबंधित मोड, AI गेटवे एंडपॉइंट, DLP फ़ॉलबैक प्रोफ़ाइल और अमूर्त प्रोफ़ाइल कॉन्फ़िगर करें।"
-
-msgid "Confirm"
-msgstr "पुष्टि करें"
 
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Ask for confirmation before stopping (Ctrl+.) or closing an agent
 msgid "Confirm before stopping or closing an agent"
@@ -1537,10 +1332,6 @@ msgstr "Host तक नहीं पहुंचा जा सका। फि�
 msgid "Couldn't read its output: {}"
 msgstr "इसका आउटपुट पढ़ा नहीं जा सका: {}"
 
-#. agent profile, Backend picker error: the list of backends could not be read
-msgid "Couldn't read the backends"
-msgstr "बैकएंड की सूची पढ़ी नहीं जा सकी"
-
 #. agent profile, error moving an agent, for any other reason
 msgid "Couldn't start the move"
 msgstr "ट्रांसफ़र शुरू नहीं किया जा सका"
@@ -1563,10 +1354,6 @@ msgstr "काउंटडाउन उपलब्ध नहीं है"
 
 msgid "Create"
 msgstr "बनाएं"
-
-#. Organization Skills tab form title when editing an existing skill vs creating a new skill
-msgid "Create Skill"
-msgstr "कौशल बनाएँ"
 
 #. New Session dialog, confirm button: start a new agent session (imperative)
 msgid "Create session"
@@ -1602,10 +1389,6 @@ msgstr "क्रेडेंशियल स्टोर"
 msgid "Credential store command"
 msgstr "क्रेडेंशियल सेव करने की कमांड"
 
-#. Select text page, key help under the title; Ctrl+A, Ctrl+C and Esc are key names left as is; "all" = select all, copy and close are verbs
-msgid "Ctrl+A all · Ctrl+C copy · Esc close"
-msgstr "Ctrl+A सब चुनें · Ctrl+C कॉपी करें · Esc बंद करें"
-
 #. command palette (Ctrl+K), note under the results pointing to message search; "Ctrl+Shift+F" is a key name
 msgid "Ctrl+Shift+F searches the messages of every chat."
 msgstr "Ctrl+Shift+F से सभी चैट के मैसेज खोजें।"
@@ -1632,34 +1415,9 @@ msgstr "कीबोर्ड शॉर्टकट बदलें"
 msgid "Customize theme colors…"
 msgstr "थीम के रंग कस्टमाइज़ करें…"
 
-#. artifact card kind label, small capitals: a table or chart (noun)
-msgid "DATA"
-msgstr "डेटा"
-
-#. artifact card kind label, small capitals: a decision to make (noun)
-msgid "DECISION"
-msgstr "फ़ैसला"
-
-#. Settings page, section heading in capitals: diagnostic recorders for reporting bugs (noun)
-msgid "DIAGNOSTICS"
-msgstr "डायग्नोस्टिक्स"
-
-#. New Session dialog, section caption above the folder the agent starts in (noun), written in capitals where the script has them
-#. artifact card kind label, small capitals: a folder
-msgid "DIRECTORY"
-msgstr "डायरेक्टरी"
-
 #. Organization Model Routing tab placeholder for DLP fallback routing profile ID
 msgid "DLP fallback profile (pod-private)"
 msgstr "DLP फ़ॉलबैक प्रोफ़ाइल (pod-private)"
-
-#. artifacts gallery, tiny badge on a document tile (abbreviation, max 4 letters)
-msgid "DOC"
-msgstr "डॉक"
-
-#. artifact card kind label, small capitals: a document
-msgid "DOCUMENT"
-msgstr "दस्तावेज़"
 
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of errors and failed messages
 msgid "Danger"
@@ -1854,21 +1612,9 @@ msgstr "{0}, {1} तक"
 msgid "Dusk"
 msgstr "सांझ"
 
-#. Settings page, section heading in capitals: features still being tried (noun)
-msgid "EXPERIMENTS"
-msgstr "प्रयोग"
-
 #. New Session dialog, button beside the model summary (verb: open the model and effort editor)
 msgid "Edit"
 msgstr "बदलाव करें"
-
-#. Organization MCP tab form title when editing vs adding an MCP server
-msgid "Edit MCP Server"
-msgstr "MCP सर्वर संपादित करें"
-
-#. Organization Skills tab form title when editing an existing skill vs creating a new skill
-msgid "Edit Skill"
-msgstr "कौशल संपादित करें"
 
 #. Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: Opens settings.json in your editor, with its schema and reference beside it; saved changes apply at once.
 msgid "Edit the settings file"
@@ -1918,10 +1664,6 @@ msgstr "पुश सूचनाएं चालू करें"
 msgid "Enabled"
 msgstr "सक्षम"
 
-#. process output hint: End jumps to the newest lines
-msgid "End latest"
-msgstr "End नवीनतम"
-
 #. Organization Model Routing tab card subtitle explaining abstract profiles
 msgid ""
 "End users on Managed Hosts choose these profiles instead of raw provider or CLI names."
@@ -1932,10 +1674,6 @@ msgstr ""
 msgid "Ends the chat's snooze: it is back in Needs you if it waits for you."
 msgstr ""
 "चैट का स्नूज़ खत्म करता है: अगर वह आपका इंतज़ार कर रही है, तो 'आपके लिए' में वापस आ जाती है।"
-
-#. Ctrl+K command palette, the line under the command “Release agent” saying what it does
-msgid "Ends the open agent's session and frees its contact."
-msgstr "खुले एजेंट का सेशन खत्म करता है और उसका संपर्क खाली करता है।"
 
 #. chat, image in a message, keyboard hint beside the key O (verb): shows the image large; keep it short, the tile is narrow
 #. chat, key hint on a selected picture: show it large (imperative verb)
@@ -1964,14 +1702,6 @@ msgstr "गड़बड़ी का बैकग्राउंड"
 msgid "Error banner"
 msgstr "गड़बड़ी का बैनर"
 
-#. process output hint: Esc goes back to the list (imperative)
-msgid "Esc back"
-msgstr "Esc वापस जाएं"
-
-#. processes panel hint: Esc closes the panel (imperative)
-msgid "Esc close"
-msgstr "Esc बंद करें"
-
 #. form card status: the form's recorded events reached the Host again
 msgid "Event log synced"
 msgstr "इवेंट लॉग सिंक हो गया"
@@ -1983,10 +1713,6 @@ msgstr "इवेंट लॉग: {0} सिंक होने बाकी ({
 #. form card status: the form's event recording failed; {} is the error
 msgid "Event log: {}"
 msgstr "इवेंट लॉग: {}"
-
-#. New Session dialog, contact list: every contact already has a chat; Show all is a toggle in the dialog
-msgid "Every contact is in a chat · Show all to open one"
-msgstr "हर संपर्क की चैट खुली है · कोई खोलने के लिए 'सभी दिखाएं' चुनें"
 
 #. Settings > Reset every setting, confirmation dialog message
 msgid ""
@@ -2105,14 +1831,6 @@ msgstr "बाहरी कनेक्शन ब्लॉक हैं"
 msgid "Extra high"
 msgstr "बहुत ज़्यादा"
 
-#. artifact card kind label, small capitals: a file (noun)
-msgid "FILE"
-msgstr "फ़ाइल"
-
-#. artifact card kind label, small capitals: a form to fill in (noun)
-msgid "FORM"
-msgstr "फ़ॉर्म"
-
 #. release card in the chat, state after the revision: the release failed (past tense)
 msgid "Failed"
 msgstr "नहीं हो सका"
@@ -2144,10 +1862,6 @@ msgstr "{} फ़ेच कर रहा है"
 msgid "File"
 msgstr "फ़ाइल"
 
-#. file card, note: the file is not on this computer; {} is its kind and size ("PDF · 1.5 MB")
-msgid "File unavailable · {}"
-msgstr "फ़ाइल उपलब्ध नहीं है · {}"
-
 #. Artifacts Library, filter chip for PDFs, downloadable files, and folders
 msgid "Files"
 msgstr "फ़ाइलें"
@@ -2155,14 +1869,6 @@ msgstr "फ़ाइलें"
 #. Ctrl+K command palette, the line under the command “Zoom pane” saying what it does
 msgid "Fills the window with the active pane, or restores the split."
 msgstr "सक्रिय पेन को पूरी विंडो में दिखाता है, या बंटा हुआ लेआउट वापस लाता है।"
-
-#. Organization MCP tab search field placeholder
-msgid "Filter MCP servers…"
-msgstr "MCP सर्वर फ़िल्टर करें…"
-
-#. Organization Skills tab search input placeholder
-msgid "Filter skills…"
-msgstr "कौशल फ़िल्टर करें…"
 
 #. Ctrl+K command palette, the line under the command “Search messages” saying what it does
 msgid ""
@@ -2214,10 +1920,6 @@ msgstr "फ़ोल्डर उपलब्ध नहीं है"
 msgid "Follow Settings"
 msgstr "सेटिंग्स के अनुसार"
 
-#. chat menu, view row value: follows Settings, then what that is; {} is "Conversation" or "Session"
-msgid "Follow Settings · {}"
-msgstr "सेटिंग्स के अनुसार · {}"
-
 #. Settings > Kept processes > Limits, the line under the option "Auto"
 msgid "Follow free memory"
 msgstr "खाली मेमोरी के हिसाब से"
@@ -2242,10 +1944,6 @@ msgstr "कोड ब्लॉक, कमांड और टूल आउटप
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Size of message text in the chat, for the current reading theme
 msgid "Font size"
 msgstr "फ़ॉन्ट साइज़"
-
-#. font picker title; {} is the reading theme's name
-msgid "Font · {} theme"
-msgstr "फ़ॉन्ट · {} थीम"
 
 #. chat menu, Snooze choice: quiet for one hour
 msgid "For an hour"
@@ -2315,10 +2013,6 @@ msgstr "समूह"
 msgid "Group ({})"
 msgstr "समूह ({})"
 
-#. Organization Model Routing tab scope chip for group-level routing
-msgid "Group Routing"
-msgstr "समूह रूटिंग"
-
 #. agent profile, "Tool activity" drop-down, option: older tool steps are folded into a group, recent ones stay shown
 #. Settings > Tool activity, option (imperative-like name): older tool calls are grouped, recent ones shown
 #. Settings > Tool activity, an option: how tool calls show in the chat
@@ -2329,12 +2023,6 @@ msgstr "पुराने ग्रुप करें"
 #. Organization Model Routing tab placeholder for target group slug
 msgid "Group slug (e.g. sales)"
 msgstr "समूह स्लग (उदा. sales)"
-
-#. Organization Managed Hosts form placeholder for optional Group slug assignment
-#. Organization MCP tab placeholder to filter by group slug
-#. Organization Skills tab input placeholder to narrow by a specific group slug
-msgid "Group slug (optional)"
-msgstr "समूह स्लग (वैकल्पिक)"
 
 #. agent profile, "Tool activity" drop-down, option (adjective): the agent's tool steps are folded into groups
 #. Settings > Tool activity, option (adjective): every turn's tool calls folded into one row
@@ -2350,14 +2038,6 @@ msgstr "वर्तमान उत्तर को निर्देश द�
 #. description under the Guide current reply choice: the message guides the active reply
 msgid "Guides the active reply, or restarts if unsupported."
 msgstr "सक्रिय उत्तर को निर्देशित करता है, या समर्थित न होने पर पुनः शुरू करता है।"
-
-#. Settings page, section heading in capitals: the Clarp Host this window talks to; Host is the product noun
-msgid "HOST"
-msgstr "Host"
-
-#. Settings page, section heading in capitals: how the Host is doing (its diagnostics); Host is the product noun
-msgid "HOST STATUS"
-msgstr "HOST की स्थिति"
 
 #. Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
 msgid "Hacker"
@@ -2464,10 +2144,6 @@ msgstr "जब आप यह विंडो इस्तेमाल कर र
 msgid "Host & About"
 msgstr "Host और जानकारी"
 
-#. Settings page, category tab under Connected Host for Host connection, auto-routing, and kept processes
-msgid "Host & Processes"
-msgstr "Host और प्रक्रियाएँ"
-
 #. Organization Managed Hosts form placeholder for HTTPS URL
 msgid "Host URL (https://pod-eu.company.com)"
 msgstr "Host URL (https://pod-eu.company.com)"
@@ -2494,10 +2170,6 @@ msgstr "Host मोड"
 #. Organization Managed Hosts form placeholder for display name
 msgid "Host name (e.g. EU Managed Host)"
 msgstr "Host नाम (उदा. EU Managed Host)"
-
-#. Organization Managed Hosts form placeholder for optional host token
-msgid "Host token / scoped secret (optional)"
-msgstr "Host टोकन / स्कोप किया गया सीक्रेट (वैकल्पिक)"
 
 #. chat list and chat header, the Host is installing an update (Host is the product name)
 msgid "Host updating"
@@ -2579,18 +2251,6 @@ msgstr ""
 msgid "Hyperlegible"
 msgstr "Hyperlegible"
 
-#. Artifacts Library, card kind pill for an image file (small capitals)
-msgid "IMAGE"
-msgstr "छवि"
-
-#. artifacts gallery, tiny badge on a picture tile (abbreviation of image, max 4 letters)
-msgid "IMG"
-msgstr "इमेज"
-
-#. artifact card kind label, small capitals: anything else (noun)
-msgid "ITEM"
-msgstr "आइटम"
-
 #. Settings > Kept processes, a setting's name, the row label (a number). What it does: How long unused processes stay warm.
 msgid "Idle timeout"
 msgstr "निष्क्रिय टाइमआउट"
@@ -2604,10 +2264,6 @@ msgstr "इमेज"
 #. chat, in place of an image that could not be loaded (no description)
 msgid "Image unavailable"
 msgstr "इमेज उपलब्ध नहीं है"
-
-#. chat, in place of an image that could not be loaded; {} is the image's description from the message
-msgid "Image unavailable · {}"
-msgstr "इमेज उपलब्ध नहीं है · {}"
 
 #. agent profile, Artifacts section, button that opens only the images this agent has published (noun)
 #. artifacts gallery, filter chip: pictures (plural noun)
@@ -2716,10 +2372,6 @@ msgstr "Host से व्याख्या का जवाब सही न�
 msgid "Invalid Host explanation text."
 msgstr "Host की व्याख्या का टेक्स्ट सही नहीं है।"
 
-#. agent profile, error moving an agent: nothing would change
-msgid "It already runs on that backend and model"
-msgstr "यह पहले से उसी बैकएंड और मॉडल पर चल रहा है"
-
 #. confirmation message before stopping an agent's turn
 msgid "It stops what it is doing now; the chat stays."
 msgstr "अभी जो कर रहा है, वह रुक जाएगा; चैट बनी रहेगी।"
@@ -2782,14 +2434,6 @@ msgstr "नवीनतम पर जाएं, नीचे नए मैसे
 #. relative time for something under a minute ago, shown alone as a timestamp
 msgid "Just now"
 msgstr "अभी-अभी"
-
-#. Settings page, section heading in capitals: the Host's tool processes kept running between messages
-msgid "KEPT PROCESSES"
-msgstr "चालू रखी गई प्रोसेस"
-
-#. Settings page, section heading in capitals: keyboard settings and key bindings (noun)
-msgid "KEYBOARD"
-msgstr "कीबोर्ड"
 
 #. decision card, key hint label: Esc leaves the typed answer kept as a draft (imperative)
 msgid "Keep draft"
@@ -2885,17 +2529,9 @@ msgstr "कार्ड पर कीज़"
 msgid "Kind"
 msgstr "किस्म"
 
-#. Settings page, section heading in capitals: spacing and placement of the window's parts (noun)
-msgid "LAYOUT"
-msgstr "लेआउट"
-
 #. Settings > Appearance, row label (noun): the setting that picks the app's language
 msgid "Language"
 msgstr "भाषा"
-
-#. Settings > Agent picture size, an option: the size's name and its size in pixels
-msgid "Large · 60 px"
-msgstr "बड़ा · 60 px"
 
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It draws the whole window one step larger, the chats included.
 msgid "Larger"
@@ -2914,10 +2550,6 @@ msgstr "पिछला फ़ैसला: {}"
 msgid "Latest"
 msgstr "नवीनतम"
 
-#. preview versions window, button: switch to the newest version and turn automatic updates back on
-msgid "Latest · resume updates"
-msgstr "नवीनतम · अपडेट फिर से चालू करें"
-
 #. chat, tooltip of the round button that scrolls to the newest message; {} is its key binding, e.g. Ctrl+End
 msgid "Latest · {}"
 msgstr "नवीनतम · {}"
@@ -2929,12 +2561,6 @@ msgstr "शुरुआती डायरेक्टरी"
 #. Settings > Appearance, collapsible disclosure row for optional window bars and avatar sizes
 msgid "Layout bars & sidebar options…"
 msgstr "लेआउट बार और साइडबार विकल्प…"
-
-#. Organization Managed Hosts tab form subtitle explaining assignment precedence
-msgid ""
-"Leave User ID and Group slug blank to set the organization default managed host."
-msgstr ""
-"संगठन का डिफ़ॉल्ट प्रबंधित Host सेट करने के लिए उपयोगकर्ता ID और समूह स्लग खाली छोड़ दें।"
 
 #. media player, tooltip of the fullscreen button while in fullscreen (verb phrase); F and Esc are its keys, key names left as is
 msgid "Leave fullscreen (F or Esc)"
@@ -3035,14 +2661,6 @@ msgstr "लाइव स्ट्रीमिंग ट्रांसक्र�
 msgid "Live transcription"
 msgstr "लाइव ट्रांसक्रिप्शन"
 
-#. Organization Model Routing tab button to load routing policy from server (verb)
-msgid "Load"
-msgstr "लोड करें"
-
-#. Organization Model Routing tab button to populate the 4 standard default profiles
-msgid "Load Standard Profiles"
-msgstr "मानक प्रोफ़ाइल लोड करें"
-
 #. agent profile, Prompt history section, button under the list that loads earlier prompts (verb)
 #. publications panel, key hint beside End at the end of the list (verb phrase): load older publications
 #. agent profile, shortcut bar label: loads older prompts (imperative)
@@ -3116,38 +2734,9 @@ msgstr "कम"
 msgid "Lower pane"
 msgstr "नीचे वाला पेन"
 
-#. Settings page, section heading in capitals: organization-managed Host status and routing profiles
-msgid "MANAGED ORGANIZATION"
-msgstr "प्रबंधित संगठन"
-
-#. agent profile, section title in capitals: the agent's MCP tool servers, each with a switch; "MCP" stays as is
-msgid "MCP SERVERS"
-msgstr "MCP सर्वर"
-
-#. Organization MCP tab card title for managed MCP servers
-#. Organization navigation tab for Org & Group MCP Servers governance (noun phrase)
-msgid "MCP Servers"
-msgstr "MCP सर्वर"
-
-#. Loaded Skills & Tools inspector filter chip for active MCP tool servers; {} is the count
-msgid "MCP Tools ({})"
-msgstr "MCP टूल ({})"
-
 #. Start agent dialog, label above the checkboxes of MCP servers the agent gets (noun); MCP stays untranslated
 msgid "MCP servers"
 msgstr "MCP सर्वर"
-
-#. chat side panel, header of the media gallery (noun, written in capitals where the script has them); {} is how many images the chat holds
-msgid "MEDIA  {}"
-msgstr "मीडिया  {}"
-
-#. New Session dialog, section caption above the AI model summary (noun), written in capitals where the script has them
-msgid "MODEL"
-msgstr "मॉडल"
-
-#. agent profile, section title in capitals: the AI model the agent uses and how much reasoning effort it spends
-msgid "MODEL & EFFORT"
-msgstr "मॉडल और प्रयास स्तर"
 
 #. Ctrl+K command palette, the line under the command “Balance panes” saying what it does
 msgid "Makes every pane the same size."
@@ -3157,18 +2746,6 @@ msgstr "हर पेन को एक जैसे साइज़ का ब�
 #. agent profile, Queued messages section, tooltip of the icon button that opens the queue to edit, send or remove messages (verb)
 msgid "Manage"
 msgstr "मैनेज करें"
-
-#. Organization MCP tab card subtitle for org and group MCP servers
-msgid ""
-"Manage org-wide and group-scoped MCP servers, authentication modes, and allowed tools."
-msgstr ""
-"संगठन-व्यापी और समूह-स्तरीय MCP सर्वर, प्रमाणीकरण मोड और अनुमत टूल प्रबंधित करें।"
-
-#. Organization Skills governance tab card subtitle
-msgid ""
-"Manage org-wide and group-scoped skills with required, approved, or denied policies."
-msgstr ""
-"अनिवार्य, स्वीकृत या अस्वीकृत नीतियों के साथ संगठन-व्यापी और समूह-स्तरीय कौशल प्रबंधित करें।"
 
 #. agent profile, shortcut bar label: opens the waiting messages (imperative)
 msgid "Manage queue"
@@ -3183,18 +2760,6 @@ msgstr "इंतज़ार कर रहे मैसेज मैनेज �
 #. Settings > Connected Host, information row label for the Host's operating mode (noun phrase)
 msgid "Managed"
 msgstr "प्रबंधित"
-
-#. Organization navigation tab for Managed Hosts registry (noun phrase)
-msgid "Managed Hosts"
-msgstr "प्रबंधित Host"
-
-#. Organization Model Routing tab toggle for managed mode
-msgid "Managed Mode: Off"
-msgstr "प्रबंधित मोड: बंद"
-
-#. Organization Model Routing tab toggle for managed mode
-msgid "Managed Mode: On"
-msgstr "प्रबंधित मोड: चालू"
 
 #. Settings > Kept processes, the line under the setting “Most kept processes” saying what it does
 msgid "Maximum kept processes across all tools."
@@ -3218,10 +2783,6 @@ msgstr "मीडिया"
 #. Settings > Text weight, an option (adjective): a font weight
 msgid "Medium"
 msgstr "मध्यम"
-
-#. Settings > Agent picture size, an option: the size's name and its size in pixels
-msgid "Medium · 52 px"
-msgstr "मध्यम · 52 px"
 
 #. Settings > Kept processes, a setting's name, the row label (a number). What it does: Minimum free memory kept in auto mode.
 msgid "Memory kept free"
@@ -3304,14 +2865,6 @@ msgstr "माइनस या प्लस से बदलें"
 msgid "Model"
 msgstr "मॉडल"
 
-#. Organization navigation tab for Org & Group Model Routing governance (noun phrase)
-msgid "Model Routing"
-msgstr "मॉडल रूटिंग"
-
-#. Organization Model Routing tab card title (noun phrase)
-msgid "Model Routing Policy"
-msgstr "मॉडल रूटिंग नीति"
-
 #. Orchestrator dialog, label over the field that names a model to use instead of the provider's default (noun)
 #. Orchestrator dialog, accessibility label of the model override field (noun)
 msgid "Model override"
@@ -3371,14 +2924,6 @@ msgstr "पुश सूचनाएं म्यूट करें"
 msgid "Mute voice replies"
 msgstr "आवाज़ में जवाब म्यूट करें"
 
-#. Updates page, section heading over the items waiting for the user (written in capitals where the script has them)
-msgid "NEEDS ATTENTION"
-msgstr "ध्यान चाहिए"
-
-#. Settings page, section heading in capitals: notification settings (noun)
-msgid "NOTIFICATIONS"
-msgstr "सूचनाएं"
-
 #. Rename contact dialog, placeholder of the text field where the contact's new name is typed (noun)
 #. Rename contact dialog, accessibility label of the field for the contact's new name (noun)
 #. Assign contact dialog, placeholder of the text field for the new contact's name (noun)
@@ -3386,10 +2931,6 @@ msgstr "सूचनाएं"
 #. Start agent dialog, accessibility label of the field for the agent's name (noun)
 msgid "Name"
 msgstr "नाम"
-
-#. New Session dialog, error: a field is empty
-msgid "Name, workspace, and backend are required"
-msgstr "नाम, वर्कस्पेस और बैकएंड ज़रूरी हैं"
 
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It leaves where the keyboard is, back to the place this label names
 msgid "Navigate"
@@ -3472,14 +3013,6 @@ msgstr "नई लाइन"
 #. chat, accessibility label of the dot on the jump-to-latest button: new messages arrived below the view
 msgid "New messages below"
 msgstr "नीचे नए मैसेज हैं"
-
-#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens the hub to start a new agent.
-msgid "New session"
-msgstr "नया सेशन"
-
-#. command palette, detail under a contact row: a new session on a backend in the home folder (~ stays); {} is the backend
-msgid "New session · {} · ~"
-msgstr "नया सेशन · {} · ~"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens a new workspace tab with its own pane layout.
 #. Keys help (?), in the chat: what a key does, beside the keys of `new-workspace`
@@ -3648,10 +3181,6 @@ msgstr "स्क्रीन पर कोई लिंक नहीं"
 msgid "No log available ({})."
 msgstr "कोई लॉग उपलब्ध नहीं ({})।"
 
-#. Organization Managed Hosts tab empty state
-msgid "No managed hosts registered yet."
-msgstr "अभी तक कोई प्रबंधित Host पंजीकृत नहीं है।"
-
 #. quick switcher, empty state when nothing matches the typed text
 #. Ctrl+K command palette, shown when nothing matches the search
 msgid "No matching command, setting or Host"
@@ -3673,10 +3202,6 @@ msgstr "कोई मेल खाने वाला कौशल या MCP �
 msgid "No microphone is available"
 msgstr "कोई माइक्रोफ़ोन उपलब्ध नहीं है"
 
-#. Organization Skills tab empty state when no skills match
-msgid "No organization or group skills found."
-msgstr "कोई संगठन या समूह कौशल नहीं मिला।"
-
 #. Ctrl+R recent agents list, shown when there is no other agent to go back to
 msgid "No other recent agents"
 msgstr "हाल का कोई अन्य एजेंट नहीं है"
@@ -3684,10 +3209,6 @@ msgstr "हाल का कोई अन्य एजेंट नहीं ह
 #. artifacts gallery, empty state under the Other filter
 msgid "No other from this agent"
 msgstr "इस एजेंट का और कुछ नहीं"
-
-#. Organization MCP tab empty state when no approvals are pending
-msgid "No pending approvals."
-msgstr "कोई लंबित स्वीकृति नहीं।"
 
 #. agent profile, Prompt history section, empty state when the user has sent this agent nothing yet
 msgid "No prompts yet"
@@ -3829,10 +3350,6 @@ msgstr "कुछ भी बाकी नहीं"
 #. artifacts gallery, empty state: the agent has published nothing
 msgid "Nothing published by this agent yet"
 msgstr "इस एजेंट ने अभी तक कुछ पब्लिश नहीं किया"
-
-#. background-work indicator, accessibility label when nothing runs in the background
-msgid "Nothing running"
-msgstr "कुछ नहीं चल रहा"
 
 #. processes panel, empty state of an agent with no jobs or helpers
 msgid "Nothing running."
@@ -4134,12 +3651,6 @@ msgstr "सूची में अगला एजेंट खोलता ह�
 msgid "Opens the next agent that is waiting for you."
 msgstr "अगला एजेंट खोलता है जो आपका इंतज़ार कर रहा है।"
 
-#. Ctrl+K command palette, the line under the command “Agent profile” saying what it does
-msgid ""
-"Opens the open agent's profile: its artifacts and images, files, terminal, voice, plan, prompt history, model and backend."
-msgstr ""
-"खुले एजेंट की प्रोफ़ाइल खोलता है: उसके आर्टिफ़ैक्ट और इमेज, फ़ाइलें, टर्मिनल, आवाज़, प्लान, प्रॉम्प्ट हिस्ट्री, मॉडल और बैकएंड।"
-
 #. Ctrl+K command palette, the line under the command “Settings” saying what it does
 msgid "Opens the settings page."
 msgstr "सेटिंग्स पेज खोलता है।"
@@ -4152,10 +3663,6 @@ msgstr "पेयर किए गए Host का डिवाइस टोक�
 msgid "Optional command run when pairing to save a device token from standard input"
 msgstr ""
 "पेयरिंग के समय मानक इनपुट से डिवाइस टोकन सहेजने के लिए चलाया जाने वाला वैकल्पिक कमांड"
-
-#. Organization MCP tab placeholder for optional approval note
-msgid "Optional note"
-msgstr "वैकल्पिक टिप्पणी"
 
 #. Settings page and Ctrl+K, the line under the preference “Credential file path” saying what it does.
 msgid ""
@@ -4200,22 +3707,9 @@ msgstr "ऑर्केस्ट्रेटर सेटिंग्स"
 msgid "Org"
 msgstr "संगठन"
 
-#. Organization Model Routing tab scope chip for organization-level routing
-msgid "Org Routing"
-msgstr "संगठन रूटिंग"
-
-#. Organization Skills tab form subtitle explaining scope and policy enforcement
-msgid "Org-wide required or denied policies take precedence over group overrides."
-msgstr ""
-"संगठन-व्यापी अनिवार्य या अस्वीकृत नीतियाँ समूह ओवरराइड पर प्राथमिकता रखती हैं।"
-
 #. Workspace menu / NavRail / command palette label for Organization
 msgid "Organization"
 msgstr "संगठन"
-
-#. Organization Skills governance tab card title (noun phrase)
-msgid "Organization & Group Skills"
-msgstr "संगठन और समूह कौशल"
 
 #. Loaded Skills & Tools inspector filter chip for Organization-wide skills; {} is the count
 msgid "Organization ({})"
@@ -4246,14 +3740,6 @@ msgstr "वर्तमान थीम के लिए अलग-अलग ट
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows every agent and what it is doing.
 msgid "Overview"
 msgstr "ओवरव्यू"
-
-#. artifact card kind label, small capitals: a plan
-msgid "PLAN"
-msgstr "प्लान"
-
-#. agent profile, section title in capitals (noun phrase): the messages the user sent this agent earlier
-msgid "PROMPT HISTORY"
-msgstr "प्रॉम्प्ट हिस्ट्री"
 
 #. Connection page, button (verb): pair with the Host using the one-time code
 msgid "Pair"
@@ -4307,10 +3793,6 @@ msgstr "डेस्कटॉप पर सक्रिय रहते सम�
 msgid "Paused"
 msgstr "पॉज़ है"
 
-#. Organization MCP tab card title for pending tool approval cards
-msgid "Pending Approvals"
-msgstr "लंबित स्वीकृतियाँ"
-
 #. Loaded Skills & Tools inspector filter chip for Personal, Workspace, and Managed skills; {} is the count
 msgid "Personal ({})"
 msgstr "व्यक्तिगत ({})"
@@ -4331,11 +3813,6 @@ msgstr ""
 msgid "Pie chart"
 msgstr "पाई चार्ट"
 
-#. preview versions window, status line: the app is held at one version, so automatic updates are paused
-#. banner over the main window: the app is held at one preview version, so automatic updates are paused
-msgid "Pinned · updates paused"
-msgstr "पिन किया गया · अपडेट रुके हुए हैं"
-
 #. Settings > Tool detail, level 4 of 5: everyday language, no code or paths
 #. Settings > Tool detail, an option: how much detail tool explanations have
 msgid "Plain English"
@@ -4353,14 +3830,6 @@ msgstr "आसान भाषा में टूल"
 #. plan card, note: the plan's steps could not be read
 msgid "Plan details unavailable"
 msgstr "प्लान की जानकारी उपलब्ध नहीं है"
-
-#. chat, plan row title: progress of the agent's to-do plan; {0} steps finished, {1} steps in all
-msgid "Plan · {0} of {1} done"
-msgstr "प्लान · {1} में से {0} पूरे"
-
-#. Artifacts Library, filter chip for plans and interactive forms
-msgid "Plans & Forms"
-msgstr "योजनाएं और फ़ॉर्म"
 
 #. media player, tooltip of the play/pause button while paused (verb); Space is its key, a key name left as is
 msgid "Play (Space)"
@@ -4404,11 +3873,6 @@ msgstr "Pod प्रीव्यू वर्शन"
 msgid "Pod voice reply"
 msgstr "Pod का आवाज़ में जवाब"
 
-#. Organization MCP form label for policy chips (noun)
-#. Organization Skills form label for policy chips (noun)
-msgid "Policy:"
-msgstr "नीति:"
-
 #. media player, accessibility label of the seek bar (noun: where in the clip playback is)
 msgid "Position"
 msgstr "पोज़िशन"
@@ -4450,10 +3914,6 @@ msgstr "आगे बढ़ते ही प्रीव्यू"
 #. preview versions window (pick which preview build of the app to run), title
 msgid "Preview versions"
 msgstr "प्रीव्यू वर्शन"
-
-#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Installs another build of this app, newer or older.
-msgid "Preview versions · update or roll back"
-msgstr "प्रीव्यू वर्शन · अपडेट करें या पिछले पर लौटें"
 
 #. shortcut bar, the explorer's live preview key while the preview is off
 msgid "Preview: off"
@@ -4516,10 +3976,6 @@ msgstr "प्रोसेस"
 msgid "Profile JSON"
 msgstr "प्रोफ़ाइल JSON"
 
-#. Organization Model Routing profile editor placeholder for profile description
-msgid "Profile description"
-msgstr "प्रोफ़ाइल विवरण"
-
 #. Orchestrator dialog, label over the list of AI providers (noun)
 #. Orchestrator dialog, accessibility label of the AI provider list (noun)
 msgid "Provider"
@@ -4536,15 +3992,6 @@ msgstr "पुश सूचनाएं"
 #. Settings page and Ctrl+K, the line under the setting “Reset every setting” saying what it does
 msgid "Puts every preference back to its default; key bindings and chats stay."
 msgstr "हर सेटिंग को डिफ़ॉल्ट पर वापस लाता है; कीबोर्ड शॉर्टकट और चैट बने रहते हैं।"
-
-#. artifact card kind label, small capitals: a question to answer (noun)
-msgid "QUESTION"
-msgstr "सवाल"
-
-#. Queued messages dialog, title at the top, written in capitals (noun: the messages waiting to be sent to the agent)
-#. agent profile, section title in capitals (noun: the messages waiting to be sent to the agent)
-msgid "QUEUED MESSAGES"
-msgstr "कतार में मैसेज"
 
 #. artifacts gallery, a tile's kind: a question to the user (noun)
 msgid "Question"
@@ -4567,22 +4014,6 @@ msgstr "शांत साइडबार"
 msgid "READY CONTACTS"
 msgstr "तैयार संपर्क"
 
-#. Updates page, section heading over things agents published lately (reports, files, media; noun, written in capitals where the script has them)
-msgid "RECENT ARTIFACTS"
-msgstr "हाल के आर्टिफ़ैक्ट"
-
-#. artifact card kind label, small capitals: a software release (noun)
-msgid "RELEASE"
-msgstr "रिलीज़"
-
-#. artifact card kind label, small capitals: a report (noun)
-msgid "REPORT"
-msgstr "रिपोर्ट"
-
-#. artifact card kind label, small capitals: a research brief (noun)
-msgid "RESEARCH"
-msgstr "रिसर्च"
-
 #. composer model popover caption: abstract routing profile list on a Managed Host, else AI model list
 msgid "ROUTING PROFILE"
 msgstr "रूटिंग प्रोफ़ाइल"
@@ -4602,14 +4033,6 @@ msgstr "{} चलाया"
 #. Settings > Tool detail, an option: how much detail tool explanations have
 msgid "Raw (no AI)"
 msgstr "मूल (AI के बिना)"
-
-#. Organization Model Routing tab toggle for allowing raw provider models
-msgid "Raw Models: Allowed"
-msgstr "कच्चे मॉडल: अनुमत"
-
-#. Organization Model Routing tab toggle for allowing raw provider models
-msgid "Raw Models: Hidden"
-msgstr "कच्चे मॉडल: छिपे हुए"
 
 #. Updates page, artifact card, button (verb, imperative): open the artifact to read it
 msgid "Read"
@@ -4721,10 +4144,6 @@ msgstr "रीफ़्रेश करें"
 msgid "Refresh agents"
 msgstr "एजेंट रीफ़्रेश करें"
 
-#. Artifacts Library page, refresh button (verb phrase)
-msgid "Refresh artifacts"
-msgstr "आर्टिफैक्ट्स रीफ़्रेश करें"
-
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Loads the open chat again from the Host.
 msgid "Refresh conversation"
 msgstr "बातचीत रीफ़्रेश करें"
@@ -4740,23 +4159,6 @@ msgstr "एजेंट सूची एक बार रीफ़्रेश �
 #. chat list, tooltip of the stale-list note: how many refreshes failed; {0} is the count (2 or more), {1} the reason
 msgid "Refreshing the agent list failed {0} times: {1}"
 msgstr "एजेंट सूची {0} बार रीफ़्रेश नहीं हो सकी: {1}"
-
-#. Organization MCP tab form title when editing vs adding an MCP server
-msgid "Register MCP Server"
-msgstr "MCP सर्वर पंजीकृत करें"
-
-#. Organization Managed Hosts tab form card title (verb phrase)
-#. Organization Managed Hosts form submit button (verb phrase)
-msgid "Register Managed Host"
-msgstr "प्रबंधित Host पंजीकृत करें"
-
-#. Organization MCP form primary save button (verb phrase)
-msgid "Register Server"
-msgstr "सर्वर पंजीकृत करें"
-
-#. Organization Managed Hosts tab card title (noun phrase)
-msgid "Registered Managed Hosts"
-msgstr "पंजीकृत प्रबंधित Host"
 
 #. Settings > Text weight, an option (adjective): a font weight
 msgid "Regular"
@@ -4981,40 +4383,15 @@ msgstr "कमांड चला रहा है"
 msgid "Running {}"
 msgstr "{} चला रहा है"
 
-#. All agents overview, agent card, heading over the agent's scheduled tasks (noun, written in capitals where the script has them)
-#. agent profile, section title in capitals (noun phrase): tasks set to run for this agent at set times, each with a switch
-msgid "SCHEDULED TASKS"
-msgstr "शेड्यूल किए गए काम"
-
 #. Settings page, title at the top (noun), written in capitals where the script has them
 msgid "SETTINGS"
 msgstr "सेटिंग्स"
-
-#. Settings page, section heading in capitals: problems found in the settings file and the result of an export or import
-msgid "SETTINGS FILE"
-msgstr "सेटिंग्स फ़ाइल"
-
-#. Settings page, section heading in capitals: active skills and MCP tools loaded on the connected Host
-msgid "SKILLS & TOOLS"
-msgstr "कौशल और टूल"
-
-#. Settings page, section heading in capitals: what happens when the app opens (noun)
-msgid "STARTUP"
-msgstr "स्टार्टअप"
 
 #. Queued messages dialog, one message's icon button: saves the edited text of the queued message (verb)
 #. Orchestrator dialog, tooltip of the save button (verb)
 #. Edit team dialog, check icon button tooltip (verb): saves the changes
 msgid "Save"
 msgstr "सेव करें"
-
-#. Organization Model Routing tab button to save routing policy (verb phrase)
-msgid "Save Routing Policy"
-msgstr "रूटिंग नीति सहेजें"
-
-#. Organization Skills form primary save button (verb phrase)
-msgid "Save Skill"
-msgstr "कौशल सहेजें"
 
 #. Connection page, accessibility label of a saved Host this app is not connected to now; {} is its name
 msgid "Saved Host {}"
@@ -5023,10 +4400,6 @@ msgstr "सेव किया गया Host {}"
 #. Connection page, heading over the Hosts this app has connected to before (Host is the product noun, keep capitalised)
 msgid "Saved Hosts"
 msgstr "सेव किए गए Host"
-
-#. Settings page, subtitle beside the scope tabs when viewing This Computer settings
-msgid "Saved locally on this computer"
-msgstr "इस कंप्यूटर पर स्थानीय रूप से सहेजा गया"
 
 #. chat, quiet note after the Host refused to save the chat's view choice
 msgid "Saved on this device only."
@@ -5098,14 +4471,6 @@ msgstr "खोजें"
 msgid "Search agents · /"
 msgstr "एजेंट खोजें · /"
 
-#. Artifacts Library, search box accessibility label
-msgid "Search artifacts across all agents"
-msgstr "सभी एजेंट्स में आर्टिफैक्ट्स खोजें"
-
-#. Artifacts Library, search box placeholder
-msgid "Search artifacts across all agents…"
-msgstr "सभी एजेंट्स में आर्टिफैक्ट्स खोजें…"
-
 #. New Session dialog, placeholder of the field that filters the contact cards (an action: search the contacts)
 #. New Session dialog, accessibility label of the field that filters the contact cards (an action: search the contacts)
 msgid "Search contacts"
@@ -5148,10 +4513,6 @@ msgstr "{} खोजा"
 msgid "Searching the web"
 msgstr "वेब पर खोज रहा है"
 
-#. Settings page, subtitle beside the scope tabs while searching across both scopes
-msgid "Searching this computer & connected Host"
-msgstr "इस कंप्यूटर और कनेक्ट किए गए Host में खोजा जा रहा है"
-
 #. chat, tool row title: what the agent is searching for now
 msgid "Searching {}"
 msgstr "{} खोज रहा है"
@@ -5173,10 +4534,6 @@ msgstr "आगे-पीछे करें"
 msgid "Seems stuck"
 msgstr "अटका हुआ लगता है"
 
-#. chat, working indicator of a turn with no progress; {} is a number of minutes
-msgid "Seems stuck · no progress for {} min"
-msgstr "अटका हुआ लगता है · {} मिनट से कोई प्रगति नहीं"
-
 #. composer, error banner: an image was pasted with no chat open
 msgid "Select a conversation before pasting an image"
 msgstr "इमेज पेस्ट करने से पहले कोई बातचीत चुनें"
@@ -5190,10 +4547,6 @@ msgstr "व्याख्या के लिए कोई एजेंट च�
 #. Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows the open chat as plain text to select from with the mouse or Shift+arrows and copy with Ctrl+C; a message's own select icon shows just that message.
 msgid "Select text"
 msgstr "टेक्स्ट चुनें"
-
-#. select-text page title; {} is the chat's name
-msgid "Select text · {}"
-msgstr "टेक्स्ट चुनें · {}"
 
 #. Select text page, accessibility label of the text box the user selects from
 msgid "Selectable text"
@@ -5283,10 +4636,6 @@ msgstr ""
 msgid "Settings search"
 msgstr "सेटिंग्स में खोज"
 
-#. Settings > Experiments, tool explanations status: they come from the Host, shared by every client, written by the Codex Spark model at low effort (keep Codex Spark)
-msgid "Shared Host · Codex Spark · low"
-msgstr "शेयर किया गया Host · Codex Spark · low"
-
 #. voice replies error: playback cannot be shared between windows without the desktop's session bus (D-Bus)
 msgid "Shared audio requires a desktop session bus"
 msgstr "शेयर किए गए ऑडियो के लिए डेस्कटॉप सेशन बस ज़रूरी है"
@@ -5306,10 +4655,6 @@ msgid ""
 "Shell command that prints the device token when Credential store is Custom command (uses {url}, {host}, CLARP_SERVER_URL, CLARP_SERVER_HOST)"
 msgstr ""
 "शेल कमांड जो क्रेडेंशियल स्टोर 'कस्टम कमांड' होने पर डिवाइस टोकन प्रिंट करती है ({url}, {host}, CLARP_SERVER_URL, CLARP_SERVER_HOST इस्तेमाल करती है)"
-
-#. Organization Skills form placeholder for 1-line skill description
-msgid "Short description of what this skill provides"
-msgstr "यह कौशल क्या प्रदान करता है इसका संक्षिप्त विवरण"
 
 msgid "Show keyboard hints"
 msgstr "कीबोर्ड संकेत दिखाएँ"
@@ -5423,10 +4768,6 @@ msgstr "दूसरे एजेंटों के प्रॉम्प्ट
 #. command palette: show the waiting messages (imperative)
 msgid "Show queue"
 msgstr "कतार दिखाएं"
-
-#. chat side panel, accessibility label of the +/− button that unfolds the media gallery (action)
-msgid "Show recent media"
-msgstr "हाल का मीडिया दिखाएं"
 
 #. Settings page and Ctrl+K, the line under the setting “Show when ready” saying what it does
 msgid "Show replies once complete."
@@ -5598,14 +4939,6 @@ msgstr "मौजूदा रीडिंग थीम के लिए चै�
 msgid "Size of the agents' portraits in the explorer, compact rows and cards"
 msgstr "एक्सप्लोरर, कॉम्पैक्ट लाइनों और कार्ड में एजेंटों के पोर्ट्रेट का साइज़"
 
-#. Organization Skills form label above the markdown content editor
-msgid "Skill Markdown (SKILL.md)"
-msgstr "कौशल मार्कडाउन (SKILL.md)"
-
-#. Organization Skills form placeholder for skill name
-msgid "Skill name (e.g. sales-rfp)"
-msgstr "कौशल नाम (उदा. sales-rfp)"
-
 #. composer, accessibility label of the autocomplete list while typing @ (agents) or / (skills)
 #. Organization navigation tab for Org & Group Skills governance (noun)
 #. chat header, compact label for the Loaded Skills & Tools button (noun)
@@ -5616,10 +4949,6 @@ msgstr "कौशल"
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Start new agents as plain unnamed assistants instead of picking a character
 msgid "Skip personas for new agents"
 msgstr "नए एजेंटों के लिए पर्सोना छोड़ें"
-
-#. Settings > Agent picture size, an option: the size's name and its size in pixels
-msgid "Small · 36 px"
-msgstr "छोटा · 36 px"
 
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It draws the whole window one step smaller, the chats included.
 msgid "Smaller"
@@ -5697,10 +5026,6 @@ msgstr "बंटे हुए पेन के बीच जगह"
 msgid "Spacious"
 msgstr "खुला-खुला"
 
-#. Settings page, category tab under Connected Host for Host voice and transcription engines
-msgid "Speech & Voice"
-msgstr "बोलना और आवाज़"
-
 #. Settings > Host status, information row label (noun): the Host's speech recognition
 msgid "Speech to text"
 msgstr "स्पीच टू टेक्स्ट"
@@ -5729,10 +5054,6 @@ msgstr "बोलकर जवाब"
 
 msgid "Standard"
 msgstr "स्टैंडर्ड"
-
-#. Settings > Workspace mode, an option: Chats, Updates and Notifications
-msgid "Standard (Chats & Updates)"
-msgstr "स्टैंडर्ड (चैट और अपडेट)"
 
 #. Start agent dialog, main button (verb: start the agent)
 #. All agents overview, ready contact, button (verb): start this contact as an agent
@@ -5792,10 +5113,6 @@ msgstr "शुरू हो रहा है…"
 #. Ctrl+K command palette, the line under the command “Change directory” saying what it does
 msgid "Starts a new chat in another folder."
 msgstr "किसी दूसरे फ़ोल्डर में नई चैट शुरू करता है।"
-
-#. Ctrl+K command palette, the line under the command “Start an idle contact” saying what it does
-msgid "Starts one of your idle contacts in a new session."
-msgstr "आपके किसी निष्क्रिय संपर्क को नए सेशन में शुरू करता है।"
 
 #. Settings page, category tab under Connected Host for live Host diagnostics and version
 msgid "Status"
@@ -5935,10 +5252,6 @@ msgstr "स्ट्रक्चर्ड डेटा उपलब्ध नह
 msgid "Studio"
 msgstr "स्टूडियो"
 
-#. chat list and processes, title of a helper agent that has none of its own (noun)
-msgid "Sub-agent"
-msgstr "सब-एजेंट"
-
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of working agents and things that went well
 msgid "Success"
 msgstr "सफलता"
@@ -5987,10 +5300,6 @@ msgstr "खाता बदल रहा है (इस्तेमाल की
 msgid "Switching to {}…"
 msgstr "{} पर स्विच हो रहा है…"
 
-#. Settings page, subtitle beside the scope tabs when viewing Connected Host settings
-msgid "Synced on the connected Host across all devices"
-msgstr "सभी डिवाइस पर कनेक्ट किए गए Host के साथ सिंक किया गया"
-
 #. Settings > Language picker, first option (noun): use the language the computer is set to
 msgid "System"
 msgstr "सिस्टम"
@@ -5999,17 +5308,9 @@ msgstr "सिस्टम"
 msgid "System ({})"
 msgstr "सिस्टम ({})"
 
-#. agent profile, section title in capitals (noun phrase): settings and facts about the chat the profile was opened from
-msgid "THIS CHAT"
-msgstr "यह चैट"
-
 #. Settings > Host status, information row label (noun): the Host's queue of text-to-speech jobs; TTS is text to speech
 msgid "TTS queue"
 msgstr "TTS कतार"
-
-#. Settings page, section heading in capitals: fonts and text sizes (noun)
-msgid "TYPOGRAPHY"
-msgstr "टाइपोग्राफ़ी"
 
 #. full-screen viewer, accessibility label of the whole view (nouns): "Code" for a code block, "Table" for a table
 msgid "Table"
@@ -6098,10 +5399,6 @@ msgstr "Host ने टर्मिनल बंद कर दिया ({})।"
 msgid "The Host did not answer within {} s"
 msgstr "Host ने {} सेकंड में जवाब नहीं दिया"
 
-#. error banner after starting an agent: the Host's answer lacked the new session
-msgid "The Host did not return the new agent's session."
-msgstr "Host ने नए एजेंट का सेशन नहीं लौटाया।"
-
 #. form card, note above Send: an answer is not valid
 msgid "The Host did not take these answers. Check them and send again."
 msgstr "Host ने ये जवाब स्वीकार नहीं किए। इन्हें जांचें और फिर से भेजें।"
@@ -6149,10 +5446,6 @@ msgstr "यह विंडो जिस Pod Host से बात करती 
 #. agent profile, error banner: the agent's working folder is on another machine
 msgid "The agent directory is not available on this desktop"
 msgstr "एजेंट की डायरेक्टरी इस डेस्कटॉप पर उपलब्ध नहीं है"
-
-#. confirmation message before releasing an agent
-msgid "The agent's session ends and its contact is free again."
-msgstr "एजेंट का सेशन खत्म हो जाएगा और उसका संपर्क फिर से खाली हो जाएगा।"
 
 #. agent terminal window, closing line when the terminal ended normally
 msgid "The agent's terminal closed."
@@ -6300,10 +5593,6 @@ msgstr "सोच रहा है"
 msgid "Thinking: {}"
 msgstr "सोच रहा है: {}"
 
-#. Settings page, scope tab label (noun phrase): settings saved locally on this desktop computer
-msgid "This Computer"
-msgstr "यह कंप्यूटर"
-
 #. agent profile, error moving an agent: the Host is too old to move agents
 msgid "This Host cannot move agents"
 msgstr "यह Host एजेंटों को दूसरी जगह नहीं ले जा सकता"
@@ -6317,20 +5606,12 @@ msgid "This Host does not take form answers from the desktop yet."
 msgstr "यह Host अभी डेस्कटॉप से फ़ॉर्म के जवाब नहीं लेता।"
 
 #. agent profile, error moving an agent
-msgid "This Host doesn't offer that backend"
-msgstr "यह Host वह बैकएंड नहीं देता"
-
-#. agent profile, error moving an agent
 msgid "This Host doesn't offer that model"
 msgstr "यह Host वह मॉडल नहीं देता"
 
 #. error banner, the artifact meant when it has no title; or its title in quotation marks (use the language's own quotation marks)
 msgid "This artifact"
 msgstr "यह आर्टिफ़ैक्ट"
-
-#. composer warning and meter, in place of a backend's name when the Host names none
-msgid "This backend"
-msgstr "इस बैकएंड"
 
 #. error banner: the contact already has a running chat
 msgid "This contact is no longer idle; choose its existing chat"
@@ -6466,18 +5747,6 @@ msgid ""
 "Translate technical tool actions into simple English (shared across devices)."
 msgstr "तकनीकी टूल क्रियाओं को सरल भाषा में समझाएं (सभी डिवाइस पर सिंक)।"
 
-#. Settings > Experiments, tool explanations status: explanations being written; {} is how many
-msgid "Translating · {}"
-msgstr "व्याख्या लिखी जा रही है · {}"
-
-#. Settings > Experiments, tool explanations status: explanations waiting their turn; {} is how many
-msgid "Translating · {} queued"
-msgstr "व्याख्या लिखी जा रही है · {} कतार में"
-
-#. Organization MCP form label for transport chips (noun)
-msgid "Transport:"
-msgstr "ट्रांसपोर्ट:"
-
 #. form card in the chat, button after "The form could not be loaded.": loads the form again (verb)
 msgid "Try again"
 msgstr "फिर से कोशिश करें"
@@ -6497,10 +5766,6 @@ msgstr "चालू करें"
 #. font picker, placeholder of the search field at the top
 msgid "Type to find a font"
 msgstr "फ़ॉन्ट खोजने के लिए टाइप करें"
-
-#. Settings > Host & About, heading for the Slint Royalty-Free 2.0 attribution badge
-msgid "UI Toolkit Attribution"
-msgstr "UI टूलकिट श्रेय"
 
 #. Updates page, title at the top (noun, plural; written in capitals where the script has them)
 msgid "UPDATES"
@@ -6572,14 +5837,6 @@ msgstr "ऊर्ध्वाधर: {}"
 msgid "Update Pod to answer this kind of question"
 msgstr "इस तरह के सवाल का जवाब देने के लिए Pod अपडेट करें"
 
-#. Organization MCP form primary save button (verb phrase)
-msgid "Update Server"
-msgstr "सर्वर अपडेट करें"
-
-#. Organization Skills form primary save button (verb phrase)
-msgid "Update Skill"
-msgstr "कौशल अपडेट करें"
-
 #. banner over the main window when a newer preview build is installed (noun phrase)
 msgid "Update available"
 msgstr "अपडेट उपलब्ध है"
@@ -6587,10 +5844,6 @@ msgstr "अपडेट उपलब्ध है"
 #. tool explanations, error: the Host is too old to explain tool calls
 msgid "Update this Host to enable shared explanations."
 msgstr "शेयर की गई व्याख्या चालू करने के लिए यह Host अपडेट करें।"
-
-#. banner over the main window, button (verb): update to the new preview version; {} is its version label; Ctrl+Alt+U is the shortcut, key names left as is
-msgid "Update {} · Ctrl+Alt+U"
-msgstr "{} पर अपडेट करें · Ctrl+Alt+U"
 
 #. chat, tool row title: the agent updated its to-do plan (past tense)
 msgid "Updated the plan {}"
@@ -6620,38 +5873,18 @@ msgstr "अपलोड पूरा हुआ, लेकिन फ़ाइल 
 msgid "Upper pane"
 msgstr "ऊपर वाला पेन"
 
-#. Organization MCP form placeholder for write-only Authorization header
-msgid "Upstream Authorization header (write-only)"
-msgstr "अपस्ट्रीम Authorization हेडर (केवल लेखन)"
-
-#. Organization Model Routing profile editor placeholder for optional upstream model name
-msgid "Upstream model (optional, hidden from users)"
-msgstr "अपस्ट्रीम मॉडल (वैकल्पिक, उपयोगकर्ताओं से छिपा हुआ)"
-
 #. chat list and chat header, the agent's account hit its usage limit
 msgid "Usage limit reached"
 msgstr "इस्तेमाल की सीमा पूरी हो गई"
-
-#. voice picker dialog, tooltip of the check button on a voice row (verb): use this voice for the agent
-msgid "Use"
-msgstr "इस्तेमाल करें"
 
 msgid ""
 "Use the window without Ctrl: Esc for Normal mode, then j/k, gg, /, : and Space for every action"
 msgstr ""
 "विंडो को Ctrl के बिना इस्तेमाल करें: Normal मोड के लिए Esc, फिर j/k, gg, /, : और हर कार्रवाई के लिए Space"
 
-#. agent profile, Context section, row label: how much of the context window is used; the amount follows (adjective/past participle)
-msgid "Used"
-msgstr "इस्तेमाल हुआ"
-
 #. voice picker, a voice another agent has; {} is that agent's name
 msgid "Used by {}"
 msgstr "{} इस्तेमाल कर रहा है"
-
-#. Organization Managed Hosts form placeholder for optional User ID assignment
-msgid "User ID (optional)"
-msgstr "उपयोगकर्ता ID (वैकल्पिक)"
 
 #. Settings > Tool detail, the line beside the other levels: an AI model writes the explanations
 msgid "Uses AI"
@@ -6660,18 +5893,6 @@ msgstr "AI इस्तेमाल होता है"
 #. chat list and Running box, the kind of step running now
 msgid "Using a tool"
 msgstr "टूल इस्तेमाल कर रहा है"
-
-#. artifacts gallery, tiny badge on a video tile (abbreviation, max 4 letters)
-msgid "VID"
-msgstr "वीडियो"
-
-#. artifact card kind label, small capitals: a video
-msgid "VIDEO"
-msgstr "वीडियो"
-
-#. Settings page, section heading in capitals: spoken replies and voice settings
-msgid "VOICE & AUDIO"
-msgstr "आवाज़ और ऑडियो"
 
 #. release viewer, table row label (noun)
 msgid "Version"
@@ -6746,10 +5967,6 @@ msgstr "आवाज़ में जवाब चालू हैं (Ctrl+M)"
 #. media player, accessibility label of the volume slider (noun)
 msgid "Volume"
 msgstr "आवाज़ का स्तर"
-
-#. artifact card kind label, small capitals: a CI workflow run
-msgid "WORKFLOW RUN"
-msgstr "वर्कफ़्लो रन"
 
 #. composer, error banner on Send while attachments still upload
 msgid "Wait for attachments to finish uploading or remove them"
@@ -6884,10 +6101,6 @@ msgstr "काम"
 msgid "Work between agents"
 msgstr "एजेंटों के बीच काम"
 
-#. chat, work row title of a finished turn; {0} is how long it worked ("11s"), {1} the tool count ("3 tools")
-msgid "Worked for {0} · {1}"
-msgstr "{0} काम किया · {1}"
-
 #. chat, work row title of a finished turn; {} is how long it worked ("11s")
 msgid "Worked for {}"
 msgstr "{} काम किया"
@@ -6915,10 +6128,6 @@ msgstr "दूसरे एजेंट के साथ काम कर रह
 #. Running box, a turn another agent's message started; {} is that agent's name
 msgid "Working with {}"
 msgstr "{} के साथ काम कर रहा है"
-
-#. chat, work row title while the turn runs; {} is the tool count ("3 tools")
-msgid "Working · {}"
-msgstr "काम कर रहा है · {}"
 
 #. chat, indicator under the last message while the agent works and its reply is not shown yet (a state)
 msgid "Working…"
@@ -7041,10 +6250,6 @@ msgstr "~{} मिनट में वापस"
 #. chat list, when the agent is expected back; {} is a number of seconds (about)
 msgid "back in ~{} s"
 msgstr "~{} सेकंड में वापस"
-
-#. process output hint: c opens the job's chat
-msgid "c chat"
-msgstr "c चैट"
 
 #. settings import error: the file could not be read; {0} is its path, {1} the reason
 msgid "cannot read {0}: {1}"
@@ -7179,14 +6384,6 @@ msgstr "रोका गया"
 msgid "its content does not match the Host's hash"
 msgstr "इसका कंटेंट Host के हैश से मेल नहीं खाता"
 
-#. processes panel hint line: j/k move, Enter opens the output, x stops, Esc closes
-msgid "j/k move · Enter open · x stop · Esc close"
-msgstr "j/k ऊपर-नीचे · Enter खोलें · x रोकें · Esc बंद करें"
-
-#. process output hint: j/k scroll the log (imperative)
-msgid "j/k scroll"
-msgstr "j/k स्क्रॉल करें"
-
 #. Settings > Processes, memory line part: the kept-free amount could not be read
 msgid "kept free: not known"
 msgstr "खाली रखी गई: पता नहीं"
@@ -7229,14 +6426,6 @@ msgstr "कुछ नहीं चल रहा"
 #. Connection page, state pill: the Host cannot be reached (adjective)
 msgid "offline"
 msgstr "ऑफ़लाइन"
-
-#. settings value editor for a switch: it is on or off, and its default; {} is the default (on or off)
-msgid "on or off · default {}"
-msgstr "चालू या बंद · डिफ़ॉल्ट {}"
-
-#. Organization Skills form placeholder for scope (org or group:<slug>)
-msgid "org or group:sales"
-msgstr "org या group:sales"
 
 #. status bar, connection state: a pairing code is being exchanged with the Host (a state)
 msgid "pairing"
@@ -7292,14 +6481,6 @@ msgstr "{} पर चलेगा"
 #. chat, activity cell of a helper agent, tag before its name: the helper has started (a state)
 msgid "started"
 msgstr "शुरू हुआ"
-
-#. agent profile, phase of a move to another backend (lowercase)
-msgid "starting the new session"
-msgstr "नया सेशन शुरू हो रहा है"
-
-#. chat, activity cell of a helper agent, tag before its name: the row is a sub-agent's activity (noun)
-msgid "sub-agent"
-msgstr "सब-एजेंट"
 
 #. agent profile, phase of a move to another backend (lowercase)
 msgid "switching"
@@ -7366,14 +6547,6 @@ msgstr "काम कर रहा है"
 msgid "working {}"
 msgstr "{} से काम कर रहा है"
 
-#. processes panel hint: x stops the job (imperative)
-msgid "x stop"
-msgstr "x रोकें"
-
-#. processes panel hint line while a stop is asked: y or Enter stops, n or Esc keeps it running
-msgid "y/Enter stop · n/Esc keep running"
-msgstr "y/Enter रोकें · n/Esc चलने दें"
-
 #. Settings file problems and :set errors, shown on the settings page; {0} is the problem (one of the "must be" lines), {1} the reading theme's id; the theme's own value is used instead
 msgid "{0} (theme {1}); using the theme's"
 msgstr "{0} (थीम {1}); थीम का अपना मान इस्तेमाल हो रहा है"
@@ -7417,10 +6590,6 @@ msgstr "{0} Host का पता नहीं है: {1}"
 #. agent terminal window, error: {0} is the machine name, {1} the technical reason
 msgid "{0} is not a Host name: {1}."
 msgstr "{0} Host का नाम नहीं है: {1}।"
-
-#. Settings > Font, the row's value when the chosen font is missing; {0} the missing font, {1} the font used instead, {2} the size in pixels
-msgid "{0} is not installed · using {1} · {2} px"
-msgstr "{0} इंस्टॉल नहीं है · {1} इस्तेमाल हो रहा है · {2} px"
 
 #. settings import error: the file is not JSON; {0} is its path, {1} the parser's reason
 msgid "{0} is not valid JSON: {1}"
@@ -7474,10 +6643,6 @@ msgstr "{0} में कम से कम {1} अक्षर होने च�
 msgid "{0} not saved: {1}"
 msgstr "{0} सेव नहीं हुआ: {1}"
 
-#. key-binding editor, the position of the current action in the list; {0} its number, {1} how many actions are listed
-msgid "{0} of {1}"
-msgstr "{1} में से {0}"
-
 #. chat list, accessibility label of a chat row that shows which Host the agent runs on; {0} is the agent's name, {1} the Host machine's name (e.g. "Rachel on workstation")
 msgid "{0} on {1}"
 msgstr "{1} पर {0}"
@@ -7486,17 +6651,9 @@ msgstr "{1} पर {0}"
 msgid "{0} on {1} is Lc {2} / {3}:1; {4} text needs Lc {5} / {6}:1"
 msgstr "{1} पर {0}: Lc {2} / {3}:1; {4} टेक्स्ट के लिए Lc {5} / {6}:1 चाहिए"
 
-#. Settings > Host status, the TTS queue row's value; {0} jobs waiting, {1} jobs being spoken now
-msgid "{0} pending · {1} in flight"
-msgstr "{0} बाकी · {1} चल रहे हैं"
-
 #. form card, chart's spoken summary (accessibility) of a long series: {0} how many points, {1} first x, {2} last x, {3} lowest value, {4} its x, {5} highest value, {6} its x
 msgid "{0} points from {1} to {2}, lowest {3} at {4}, highest {5} at {6}"
 msgstr "{0} पॉइंट, {1} से {2} तक, सबसे कम {3} ({4} पर), सबसे ज़्यादा {5} ({6} पर)"
-
-#. chat, folded row for a prompt another agent sent into this chat, accessibility label; {0} is the sending agent's name (stays as it is), {1} the prompt's first line
-msgid "{0} prompted · {1}"
-msgstr "{0} ने प्रॉम्प्ट भेजा · {1}"
 
 #. font picker, the chosen size and the theme's own; {0} the chosen size, {1} the theme's (pixels)
 msgid "{0} px (theme {1} px)"
@@ -7518,26 +6675,6 @@ msgstr "{0} {1}"
 #. composer meter: how much of the usage limit is used; {0} is the backend's name, {1} the percentage number (without %)
 msgid "{0} {1}% used"
 msgstr "{0} का {1}% इस्तेमाल हुआ"
-
-#. release viewer summary: the revision, then its build; {0} the revision, {1} the build number
-msgid "{0} · build {1}"
-msgstr "{0} · बिल्ड {1}"
-
-#. Settings > Processes, live processes line: {0} processes in all, {1} working now, {2} waiting
-msgid "{0} · {1} busy · {2} idle"
-msgstr "{0} · {1} व्यस्त · {2} निष्क्रिय"
-
-#. Settings > Agent picture size, an option; {0} is the size's name (Small, Medium, Large), {1} its size in pixels
-msgid "{0} · {1} px"
-msgstr "{0} · {1} px"
-
-#. Settings > Font, the row's value for the reading theme's own font; {0} the font, {1} its size in pixels
-msgid "{0} · {1} px · theme default"
-msgstr "{0} · {1} px · थीम डिफ़ॉल्ट"
-
-#. Settings > Font, the row's value for a font the user chose; {0} the font, {1} its size in pixels
-msgid "{0} · {1} px · your choice"
-msgstr "{0} · {1} px · आपकी पसंद"
 
 #. chat, quiet line about messages between agents, then who they were with; {0} "3 messages between agents", {1} the names ("Arnold and Bella")
 msgid "{0}, with {1}"
@@ -7582,29 +6719,11 @@ msgstr "{0}; {1} इस्तेमाल हो रहा है"
 msgid "{0}… press it again for {1}"
 msgstr "{0}… {1} के लिए फिर से दबाएं"
 
-#. All agents overview, line beside the title; {n} is how many agents are running (adjective)
-msgid "{n} active"
-msgid_plural "{n} active"
-msgstr[0] "{n} सक्रिय"
-msgstr[1] "{n} सक्रिय"
-
-#. agent row's background-work indicator, part of its accessibility label ("… running"); {n} is how many background jobs (shell commands, watchers) the agent runs
-msgid "{n} background job"
-msgid_plural "{n} background jobs"
-msgstr[0] "{n} बैकग्राउंड जॉब"
-msgstr[1] "{n} बैकग्राउंड जॉब"
-
 #. compact explorer, accessibility label of the background-process count mark (opens the list); {n} is how many background processes run
 msgid "{n} background process running"
 msgid_plural "{n} background processes running"
 msgstr[0] "{n} बैकग्राउंड प्रोसेस चल रही है"
 msgstr[1] "{n} बैकग्राउंड प्रोसेस चल रही हैं"
-
-#. Settings disclosure row, collapsed count badge for theme colour overrides; {n} is the count
-msgid "{n} color"
-msgid_plural "{n} colors"
-msgstr[0] "{n} रंग"
-msgstr[1] "{n} रंग"
 
 #. chat, table in a message, accessibility label of the table; {n} is how many columns it has
 #. table viewer summary: rows, then how many columns; {n} is the column count
@@ -7694,12 +6813,6 @@ msgid_plural "{n} more reported by the Host, details not loaded yet."
 msgstr[0] "Host ने {n} और बताया है, उसकी जानकारी अभी लोड नहीं हुई।"
 msgstr[1] "Host ने {n} और बताए हैं, उनकी जानकारी अभी लोड नहीं हुई।"
 
-#. Updates page, line beside the title; {n} is how many items wait for the user to answer or act
-msgid "{n} needs attention"
-msgid_plural "{n} need attention"
-msgstr[0] "{n} पर ध्यान देना है"
-msgstr[1] "{n} पर ध्यान देना है"
-
 #. chat, quiet line about messages between agents: how many more agents beyond the named ones; {n} is the count
 msgid "{n} other"
 msgid_plural "{n} others"
@@ -7713,13 +6826,6 @@ msgid "{n} queued"
 msgid_plural "{n} queued"
 msgstr[0] "{n} कतार में"
 msgstr[1] "{n} कतार में"
-
-#. All agents overview, agent card, tag: {n} messages wait in the agent's queue, and the queue is paused
-#. chat list, small warning on a chat row: how many messages wait in its queue, and the queue is paused; {n} is the number of messages
-msgid "{n} queued · paused"
-msgid_plural "{n} queued · paused"
-msgstr[0] "{n} कतार में · पॉज़ है"
-msgstr[1] "{n} कतार में · पॉज़ है"
 
 #. form card footnote: why Send is held back; {n} is how many answers are missing (always 2 or more)
 msgid "{n} required answer is missing."
@@ -7745,29 +6851,11 @@ msgid_plural "{n} searches"
 msgstr[0] "{n} खोज"
 msgstr[1] "{n} खोजें"
 
-#. Settings disclosure row, collapsed count badge for advanced settings; {n} is the count
-msgid "{n} setting"
-msgid_plural "{n} settings"
-msgstr[0] "{n} सेटिंग"
-msgstr[1] "{n} सेटिंग्स"
-
 #. settings notice after Reset all: how many settings went back to their defaults; {n} is the count
 msgid "{n} setting back to the default"
 msgid_plural "{n} settings back to the default"
 msgstr[0] "{n} सेटिंग डिफ़ॉल्ट पर वापस आ गई"
 msgstr[1] "{n} सेटिंग्स डिफ़ॉल्ट पर वापस आ गईं"
-
-#. artifacts gallery footer: how many are shown while older ones load; {n} is the count
-msgid "{n} shown · loading older…"
-msgid_plural "{n} shown · loading older…"
-msgstr[0] "{n} दिख रहा है · पुराने लोड हो रहे हैं…"
-msgstr[1] "{n} दिख रहे हैं · पुराने लोड हो रहे हैं…"
-
-#. artifacts gallery footer: how many are shown, more exist (End loads them); {n} is the count
-msgid "{n} shown · older ones not loaded yet"
-msgid_plural "{n} shown · older ones not loaded yet"
-msgstr[0] "{n} दिख रहा है · पुराने अभी लोड नहीं हुए"
-msgstr[1] "{n} दिख रहे हैं · पुराने अभी लोड नहीं हुए"
 
 #. research card: how many sources it cites; {n} is the count
 msgid "{n} source"
@@ -7786,18 +6874,6 @@ msgid "{n} step failed"
 msgid_plural "{n} steps failed"
 msgstr[0] "{n} चरण नहीं हो सका"
 msgstr[1] "{n} चरण नहीं हो सके"
-
-#. agent row's background-work indicator, part of its accessibility label ("… running"); {n} is how many sub-agents (helper agents) the agent runs
-msgid "{n} sub-agent"
-msgid_plural "{n} sub-agents"
-msgstr[0] "{n} सब-एजेंट"
-msgstr[1] "{n} सब-एजेंट"
-
-#. compact explorer, accessibility label of the sub-agent count mark (opens the list); {n} is how many sub-agents (helper agents) run
-msgid "{n} sub-agent running"
-msgid_plural "{n} sub-agents running"
-msgstr[0] "{n} सब-एजेंट चल रहा है"
-msgstr[1] "{n} सब-एजेंट चल रहे हैं"
 
 #. chat, work row of a turn: how many tool calls it folds; {n} is the count
 msgid "{n} tool"
@@ -7982,22 +7058,10 @@ msgstr "{} की प्रोसेस"
 msgid "{} prompted"
 msgstr "{} ने प्रॉम्प्ट भेजा"
 
-#. chat, folded row for a prompt another agent sent into this chat, before the prompt's first line; {} is the sending agent's name (verb, past: "Arnold prompted · …")
-msgid "{} prompted ·"
-msgstr "{} ने प्रॉम्प्ट भेजा ·"
-
 #. Settings, a size or distance value; {} is the number, "px" is pixels
 #. font picker, the size in pixels; {} is the number
 msgid "{} px"
 msgstr "{} px"
-
-#. Settings > Font size, the row's value when it is the reading theme's own size; {} is the size in pixels
-msgid "{} px · theme default"
-msgstr "{} px · थीम डिफ़ॉल्ट"
-
-#. background-work indicator, accessibility label of the button that opens the process list; {} is what runs, e.g. "2 background jobs, 1 sub-agent"
-msgid "{} running"
-msgstr "{} चल रहे हैं"
 
 #. artifacts gallery video player, shortcut bar label: arrows jump 5 seconds
 #. artifacts gallery video player, shortcut bar label: J/L jump 10 seconds
@@ -8015,18 +7079,6 @@ msgstr "{} Host पर मिटा दिया गया"
 #. warning above the composer: the backend's workspace has no credits left; {} is the backend's name (Codex, Claude)
 msgid "{} workspace is out of credits"
 msgstr "{} वर्कस्पेस में क्रेडिट खत्म हो गए हैं"
-
-#. agent profile, Backend picker title on the model step; {} is the backend's name ("Claude · Model")
-msgid "{} · Model"
-msgstr "{} · मॉडल"
-
-#. Settings > Kept processes, a fixed limit's value while limits are on Auto; {} is the value; changing it switches the limits to Fixed
-msgid "{} · fixed limit, setting it switches to fixed"
-msgstr "{} · तय सीमा, इसे बदलने पर तय सीमाएं लागू होंगी"
-
-#. Queued messages dialog, subtitle under the title when the queue is paused; {} is the chat's name
-msgid "{} · paused"
-msgstr "{} · पॉज़ है"
 
 #. Settings, a percentage value; {} is the number
 msgid "{}%"
@@ -8072,40 +7124,11 @@ msgstr "“{}”"
 msgid "back to the start"
 msgstr "शुरुआत पर वापस जाएं"
 
-#. process output view, line under the log while scrolled up; {n} is how many lines the view is above the newest; "End" is the keyboard key that jumps back to the newest line (keep the key name as the key is labelled)
-msgid "{n} line back · End for the latest"
-msgid_plural "{n} lines back · End for the latest"
-msgstr[0] "{n} लाइन ऊपर · नवीनतम के लिए End"
-msgstr[1] "{n} लाइनें ऊपर · नवीनतम के लिए End"
-
-#. Settings > Keyboard, the keys that move around the settings page; key names stay as they are, "search" and "default" say what / and Delete do
-msgid "Up/Down / Tab · Home / End · / search · Delete default"
-msgstr "Up/Down / Tab · Home / End · / खोजें · Delete डिफ़ॉल्ट"
-
 #. Settings page, key help beside the title; the arrows, Enter, −+, ⌫, ⇧⌫, / and Esc are keys left as is; each word says what its key does (move, change, adjust, reset, reset the section, search, go back: verbs, "section" short for reset the section)
 msgid ""
 "↑↓ move · Enter change · ←→ / −+ adjust · ⌫ reset · ⇧⌫ section · / search · Esc back"
 msgstr ""
 "↑↓ ऊपर-नीचे · Enter बदलें · ←→ / −+ घटाएं-बढ़ाएं · ⌫ रीसेट करें · ⇧⌫ सेक्शन रीसेट करें · / खोजें · Esc वापस जाएं"
-
-#. Ctrl+K, the key hint line while a setting's options are listed; key names stay, the words say what each key does
-msgid "Up/Down move · Enter chooses · Esc back to everything"
-msgstr "Up/Down ऊपर-नीचे · Enter चुनता है · Esc सब पर वापस"
-
-#. Ctrl+R recent agents list, the key hint line at the bottom; key names stay, the words say what each key does (verbs)
-#. contact picker, hint line: arrows move, Enter opens, Esc closes (keys stay as they are)
-msgid "Up/Down move · Enter open · Esc close"
-msgstr "Up/Down ऊपर-नीचे · Enter खोलें · Esc बंद करें"
-
-#. quick switcher, key help under the list; ↑↓, Enter and Esc are key names left as is; move/run/switch/close are verbs
-msgid "Up/Down move · Enter run or switch · Esc close"
-msgstr "Up/Down ऊपर-नीचे · Enter चलाएं या स्विच करें · Esc बंद करें"
-
-#. Ctrl+K command palette, the key hint line at the bottom; key names stay, the words say what each key does
-msgid ""
-"Up/Down move · Enter runs a command, switches a setting or lists its choices · Esc close"
-msgstr ""
-"Up/Down ऊपर-नीचे · Enter कमांड चलाता है, सेटिंग बदलता है या उसके विकल्प दिखाता है · Esc बंद करें"
 
 #. chat, wide table, clickable hint above it: scrolls the table sideways to its end; {n} is how many columns it has; the arrow points right
 msgid "→ {n} column"
@@ -8158,12 +7181,6 @@ msgstr "खोला गया"
 msgctxt "badge"
 msgid "Cancelled"
 msgstr "रद्द किया गया"
-
-#. artifacts gallery, tiny badge on a table or chart tile (max 4 letters)
-#. context: badge
-msgctxt "badge"
-msgid "DATA"
-msgstr "डेटा"
 
 #. artifact card, status badge (adjective)
 #. context: badge
@@ -8320,12 +7337,6 @@ msgstr "{time} पर फिर से कोशिश करें"
 msgctxt "error.action.sign_in"
 msgid "Sign in again"
 msgstr "फिर से साइन इन करें"
-
-#. chat, failed-turn card, button (an action, imperative)
-#. context: error.action.switch_model
-msgctxt "error.action.switch_model"
-msgid "Switch backend or model"
-msgstr "बैकएंड या मॉडल बदलें"
 
 #. chat, failed-turn card, note under the buttons when a button's request was refused
 #. context: error.action_failed
@@ -8948,23 +7959,11 @@ msgctxt "notify.event.helper_report"
 msgid "Helper reports"
 msgstr "सहायकों की रिपोर्ट"
 
-#. Settings > Notifications and a contact's profile, label of a switch (noun): a sub-agent reported back to its parent
-#. context: notify.event.helper_report
-msgctxt "notify.event.helper_report"
-msgid "Sub-agent reports"
-msgstr "सब-एजेंट रिपोर्ट"
-
 #. Settings > Notifications, line under the Helper reports switch
 #. context: notify.event.helper_report.detail
 msgctxt "notify.event.helper_report.detail"
 msgid "A helper reported to the agent that started it"
 msgstr "सहायक ने उसे शुरू करने वाले एजेंट को रिपोर्ट भेजी है"
-
-#. Settings > Notifications, line under the Sub-agent reports switch
-#. context: notify.event.helper_report.detail
-msgctxt "notify.event.helper_report.detail"
-msgid "A sub-agent reported back to its parent (synced across devices)"
-msgstr "एक सब-एजेंट ने अपने मुख्य एजेंट को रिपोर्ट दी (सभी डिवाइस पर सिंक)"
 
 #. Settings > Notifications and a contact's profile, label of a switch (noun): an agent's background job ended
 #. context: notify.event.job_done
@@ -9180,12 +8179,6 @@ msgstr[1] "{n} अटैचमेंट"
 msgctxt "preview.code"
 msgid "Code"
 msgstr "कोड"
-
-#. chat list preview of a resolved decision; {0} is the decision's question, {1} its outcome ("Approved")
-#. context: preview.decision
-msgctxt "preview.decision"
-msgid "{0} · {1}"
-msgstr "{0} · {1}"
 
 #. chat, chip on a resolved decision card: the user approved it (past participle)
 #. context: preview.decision.approved
@@ -9914,10 +8907,6 @@ msgid "Type"
 msgstr "प्रकार"
 
 #. Loaded Skills & Tools detail view item type value (MCP Server vs Skill)
-msgid "MCP Server"
-msgstr "MCP सर्वर"
-
-#. Loaded Skills & Tools detail view item type value (MCP Server vs Skill)
 msgid "Skill"
 msgstr "कौशल"
 
@@ -9946,10 +8935,6 @@ msgstr "होस्ट को अपने आप अपडेट करें"
 msgid "Personal"
 msgstr "व्यक्तिगत"
 
-#. Loaded skills and tools, source label, {} is the group name
-msgid "Group · {}"
-msgstr "समूह · {}"
-
 #. Loaded skills and tools, source label
 msgid "Managed by Pod"
 msgstr "Pod द्वारा प्रबंधित"
@@ -9975,28 +8960,8 @@ msgid "Overview"
 msgstr "अवलोकन"
 
 #. Organization Skills editor
-msgid "Skill scope"
-msgstr "कौशल का दायरा"
-
-#. Organization Skills editor
 msgid "Enter a skill name, version and Markdown content."
 msgstr "कौशल का नाम, संस्करण और Markdown सामग्री दर्ज करें।"
-
-#. Organization Skills editor, {0} is the title and {1} is the scope
-msgid "Saved skill {0} ({1})."
-msgstr "कौशल {0} ({1}) सहेजा गया।"
-
-#. Organization Skills editor, {} is the skill identifier
-msgid "Deleted skill {}."
-msgstr "कौशल {} हटाया गया।"
-
-#. Organization MCP server inventory and editor
-msgid "Streamable HTTP"
-msgstr "स्ट्रीमिंग HTTP"
-
-#. Organization MCP server inventory and editor
-msgid "Standard I/O"
-msgstr "मानक I/O"
 
 #. Organization MCP server inventory and editor
 msgid "Bearer token"
@@ -10008,36 +8973,12 @@ msgid "None"
 msgstr "कोई नहीं"
 
 #. Organization MCP server inventory and editor
-msgid "Configured"
-msgstr "कॉन्फ़िगर किया गया"
-
-#. Organization MCP server inventory and editor
-msgid "Allowed tools: {}"
-msgstr "अनुमत टूल: {}"
-
-#. Organization MCP server inventory and editor
 msgid "No MCP servers match these filters."
 msgstr "इन फ़िल्टर से कोई MCP सर्वर मेल नहीं खाता।"
 
 #. Organization MCP server inventory and editor
-msgid "Server name"
-msgstr "सर्वर का नाम"
-
-#. Organization MCP server inventory and editor
 msgid "Server ID"
 msgstr "सर्वर आईडी"
-
-#. Organization MCP server inventory and editor
-msgid "Server scope"
-msgstr "सर्वर का दायरा"
-
-#. Organization MCP server inventory and editor
-msgid "Upstream URL (HTTP)"
-msgstr "अपस्ट्रीम URL (HTTP)"
-
-#. Organization MCP server inventory and editor
-msgid "Command (stdio)"
-msgstr "कमांड (stdio)"
 
 #. Organization MCP server inventory and editor
 msgid "Enter MCP server ID and display name."
@@ -10047,16 +8988,6 @@ msgstr "MCP सर्वर की आईडी और दिखाई देन
 msgctxt "routing.profile"
 msgid "Fast"
 msgstr "तेज़"
-
-#. Organization model routing, draft profiles and policy editor
-msgctxt "routing.profile"
-msgid "Deep Analysis"
-msgstr "गहन विश्लेषण"
-
-#. Organization model routing, draft profiles and policy editor
-msgctxt "routing.profile"
-msgid "Private (Local)"
-msgstr "निजी (स्थानीय)"
 
 #. Organization model routing, draft profiles and policy editor
 msgid "Low-latency replies for quick tasks"
@@ -10075,94 +9006,21 @@ msgid "On-premise model for confidential or DLP-rerouted prompts"
 msgstr "गोपनीय या DLP से रीडायरेक्ट किए गए अनुरोधों के लिए स्थानीय मॉडल"
 
 #. Organization model routing, draft profiles and policy editor
-msgid "Group slug"
-msgstr "समूह स्लग"
-
-#. Organization model routing, draft profiles and policy editor
 msgid "AI gateway URL"
 msgstr "AI गेटवे का URL"
-
-#. Organization model routing, draft profiles and policy editor
-msgid "DLP fallback profile"
-msgstr "DLP फ़ॉलबैक प्रोफ़ाइल"
 
 #. Organization model routing, draft profiles and policy editor
 msgid "Profile ID"
 msgstr "प्रोफ़ाइल आईडी"
 
 #. Organization model routing, draft profiles and policy editor
-msgid "Profile name"
-msgstr "प्रोफ़ाइल का नाम"
-
-#. Organization model routing, draft profiles and policy editor
-msgid "No profiles in this draft."
-msgstr "इस ड्राफ़्ट में कोई प्रोफ़ाइल नहीं है।"
-
-#. Organization model routing, draft profiles and policy editor
-msgid "Save the policy to publish changes to these profiles."
-msgstr "प्रोफ़ाइल में बदलाव प्रकाशित करने के लिए नीति सहेजें।"
-
-#. Organization model routing, draft profiles and policy editor
-msgid "Upstream: {}"
-msgstr "अपस्ट्रीम मॉडल: {}"
-
-#. Organization model routing, draft profiles and policy editor
-msgid "Enter a group slug to load its policy."
-msgstr "नीति लोड करने के लिए समूह स्लग डालें।"
-
-#. Organization model routing, draft profiles and policy editor
-msgid "Enter a group slug before saving its policy."
-msgstr "नीति सहेजने से पहले समूह स्लग डालें।"
-
-#. Organization model routing, draft profiles and policy editor
 msgid "Enter a profile ID."
 msgstr "प्रोफ़ाइल आईडी डालें।"
-
-#. Organization model routing, draft profiles and policy editor
-msgid "Model routing policy saved."
-msgstr "मॉडल रूटिंग नीति सहेजी गई।"
-
-#. Organization model routing, policy editor guidance
-msgid "Load the policy for the selected scope before editing."
-msgstr "संपादन से पहले चुने गए दायरे की नीति लोड करें।"
-
-#. Organization, Managed Hosts registry and registration form
-msgid "User · {}"
-msgstr "उपयोगकर्ता · {}"
 
 #. Organization, Managed Hosts registry and registration form
 msgid "Self-hosted"
 msgstr "स्व-होस्टेड"
 
 #. Organization, Managed Hosts registry and registration form
-msgid "Registered · {}"
-msgstr "पंजीकृत · {}"
-
-#. Organization, Managed Hosts registry and registration form
-msgid "Updated · {}"
-msgstr "अपडेट किया गया · {}"
-
-#. Organization, Managed Hosts registry and registration form
-msgid "Host name"
-msgstr "Host का नाम"
-
-#. Organization, Managed Hosts registry and registration form
-msgid "Host URL (HTTPS)"
-msgstr "Host का URL (HTTPS)"
-
-#. Organization, Managed Hosts registry and registration form
 msgid "Enter a host name and HTTPS URL."
 msgstr "Host का नाम और HTTPS URL डालें।"
-
-#. Organization, Managed Hosts registry and registration form
-msgid "Registered managed host {}."
-msgstr "प्रबंधित Host {} पंजीकृत किया गया।"
-
-#. Organization, Managed Hosts registry and registration form
-msgid "Removed managed host {}."
-msgstr "प्रबंधित Host {} हटाया गया।"
-
-#. Organization, assignment field on the Managed Hosts form
-msgctxt "managed.assignment"
-msgid "Group slug (optional)"
-msgstr "समूह स्लग (वैकल्पिक)"

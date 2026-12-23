@@ -145,7 +145,7 @@ pub fn progress_parts(item: &IntentionItem) -> (f32, String) {
     };
     let pct = (p * 100.0).round() as i32;
     let label = if item.total_steps > 0 {
-        format!("{}/{} · {pct}%", item.completed_steps, item.total_steps)
+        format!("{}/{}, {pct}%", item.completed_steps, item.total_steps)
     } else {
         format!("{pct}%")
     };

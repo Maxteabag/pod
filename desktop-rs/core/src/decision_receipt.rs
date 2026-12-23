@@ -62,7 +62,7 @@ impl Outcome {
         match self {
             Self::Approved => "check",
             Self::Declined => "close",
-            Self::Answered(_) => "send",
+            Self::Answered(_) => "check",
             Self::Discarded => "discard",
             Self::Expired => "clock",
             Self::Resolved => "dot",
@@ -166,7 +166,7 @@ fn answer_words(json: &str) -> Option<String> {
 pub fn preview_line(text: &str) -> String {
     if let Some(receipt) = parse(text) {
         // i18n: chat list preview of a resolved decision; {0} is the decision's question, {1} its outcome ("Approved")
-        return tr!("preview.decision" => "{0} · {1}", receipt.question, receipt.outcome.label());
+        return tr!("preview.decision" => "{0} ({1})", receipt.question, receipt.outcome.label());
     }
     if let Some(rest) = text.strip_prefix("You: ")
         && rest.starts_with("[Clarp decision resolved]")

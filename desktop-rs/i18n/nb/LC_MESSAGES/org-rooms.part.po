@@ -29,7 +29,3 @@ msgstr "Rommet er opprettet."
 #. Organization rooms, confirmation after resuming a room
 msgid "Room resumed. You can post again."
 msgstr "Rommet er aktivt igjen. Du kan sende meldinger."
-
-#. Organization rooms, peer name, protocol version, capabilities and short key identifier
-msgid "Peer card · {0} · Protocol v{1} · Capabilities: {2} · Key: {3}"
-msgstr "Motpart · {0} · Protokoll v{1} · Funksjoner: {2} · Nøkkel: {3}"
