@@ -385,8 +385,9 @@ it is updated. To move an agent to another Host instead, use
 
 ## An agent stays busy with no process
 
-Repair the slot; do not Stop the agent. Stop pauses its queue and goals until
-someone resumes them, while a repair interrupts nothing and changes no pause:
+Repair the slot; do not Stop the agent. Stop ends its running turn and holds its
+queue until the user writes or someone resumes it, while a repair interrupts nothing
+and changes no pause:
 
 ```bash
 pod-admin repair --session pebble-2596 --from "$CLAUDE_PWA_SESSION" \
@@ -398,6 +399,10 @@ still owns the slot; then the agent is not stuck. Stop only when the work
 itself must end: `pod-admin stop --session X --from "$CLAUDE_PWA_SESSION"
 --reason "..."` records you as the actor. On a Rust Host whose `GET /server-info` lists
 `stop_receipt_text`, its answer's `text` says the Stop in one sentence ("Stopped."); tell the user that line, not the fields.
+Stop ends only that agent's current turn. Its goals stay active and can wake it again from
+two minutes later, and its helpers go on. When a goal must halt too, pause it with
+`pod-goal pause`. Rust Hosts from before 23 Dec 2026 paused the goals as well: there the
+answer's `goals_paused` is above 0, and each goal needs `pod-goal resume`.
 
 To resume an existing terminal conversation as a Pod agent, use the
 `pod-adopt` skill.

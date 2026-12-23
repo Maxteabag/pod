@@ -203,6 +203,17 @@ fn exercise(source_kind: Source, take_back: bool) {
         matches!(source_kind, Source::Legacy | Source::Rejects)
     );
     if take_back {
+        // The copy left here is held, and the source goes on with the same goals.
+        let commitment = json!({
+            "outcome": "Finish work", "criteria": ["Done"], "limits": "Disposable Host only",
+        })
+        .to_string();
+        let plan = goal(
+            &host,
+            &place.root,
+            &["create", "mover", "keep", "Keep it", "[]", &commitment],
+        );
+        let plan_id = plan["plan_id"].as_str().unwrap();
         let report = run(&["--back"]);
         assert!(
             report.contains("mover is held here. What it did here since the move stays here."),
@@ -215,6 +226,10 @@ fn exercise(source_kind: Source, take_back: bool) {
             "{report}"
         );
         assert_eq!(host.get(QUEUE)["paused"], true);
+        assert_eq!(
+            goal(&host, &place.root, &["get", plan_id])["status"],
+            "paused"
+        );
         assert!(moved.lock().unwrap().is_null());
         assert_eq!(
             host.conversation("mover"),

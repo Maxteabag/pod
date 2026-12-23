@@ -1847,6 +1847,13 @@ fn ledger_actor(
     event.clone()
 }
 
+fn never_paused(host: &Host, id: &str) {
+    let page = host.get(&format!("/goal-ledger?plan_id={id}&limit=500"));
+    let events = page["events"].as_array().unwrap();
+    assert!(!events.is_empty(), "{page}");
+    assert!(events.iter().all(|row| row["kind"] != "pause"), "{page}");
+}
+
 fn enable_test_keeper(host: &Host, owner: &str) {
     let path = "/janitors/clarp-goal-keeper";
     let keeper = host.get(path)["janitor"].clone();
@@ -2070,8 +2077,7 @@ fn the_goal_ledger_attributes_each_host_door_to_its_actual_caller() {
         );
         check("abandon", &id, "dependency");
     }
-    // Each Stop pauses a fresh active goal. The reference records the user as its
-    // author even when the caller has presented another agent's signed turn token.
+    // No Stop, whoever asks it, pauses a goal or writes in its ledger.
     for case in vectors["stop_calls"].as_array().unwrap() {
         let id = create(&owner, None);
         let mut headers = vec![("Content-Type", "application/json")];
@@ -2091,17 +2097,8 @@ fn the_goal_ledger_attributes_each_host_door_to_its_actual_caller() {
         let stopped: Value = serde_json::from_slice(&response.body).unwrap();
         assert_eq!(stopped["stop_actor"], case["actor"]);
         assert_eq!(stopped["stop_actor_verified"], case["verified"]);
-        let expected = &case["event"];
-        let row = ledger_actor(
-            &host,
-            &id,
-            "pause",
-            expected["actor_kind"].as_str().unwrap(),
-            expected["actor_agent_id"].as_str().unwrap(),
-            Value::Null,
-        );
-        assert_eq!(row["reason"], expected["reason"]);
-        assert_eq!(row["new"], expected["new"]);
+        assert_eq!(stopped["goals_paused"], 0);
+        never_paused(&host, &id);
     }
     host.post("/turn-queue/resume", json!({"session":owner}));
     std::fs::remove_file(store.join(format!("{native}.db"))).unwrap();
@@ -2178,10 +2175,7 @@ fn the_goal_ledger_attributes_each_host_door_to_its_actual_caller() {
         assert_eq!(status, 200, "{answer}");
         true
     });
-    assert_eq!(
-        ledger_actor(&host, &work, "pause", "user", "", Value::Null)["reason"],
-        "Stopped by janitor (unverified)"
-    );
+    never_paused(&host, &work);
 }
 
 #[test]
@@ -4411,7 +4405,7 @@ fn now_ms() -> i64 {
 }
 
 #[test]
-fn an_agent_is_woken_for_a_goal_that_is_due_and_a_stop_holds_its_goals_too() {
+fn an_agent_is_woken_for_a_goal_that_is_due_and_a_stop_leaves_its_goals_active() {
     let place = Place::new("wake");
     let host = place.start();
     let session = host.new_agent("Keeper");
@@ -4490,28 +4484,16 @@ fn an_agent_is_woken_for_a_goal_that_is_due_and_a_stop_holds_its_goals_too() {
         "it is not woken again before the goal is due again"
     );
 
-    // A Stop holds the agent's goals too: nothing wakes an agent its user has just stopped.
+    // A Stop leaves the agent's goals as they were.
     let stopped = host.post("/stop", json!({ "session": session }));
-    assert_eq!(stopped["goals_paused"], 1);
-    let plan = state_of(&host, &plan_id);
-    assert_eq!(plan["status"], "paused");
+    assert_eq!(stopped["goals_paused"], 0);
+    let after = state_of(&host, &plan_id);
     assert_eq!(
-        plan["goal"]["continuation"]["reason"],
-        "User stopped this agent"
+        (&after["status"], &after["revision"]),
+        (&json!("active"), &plan["revision"])
     );
 
-    // Resumed, the goal waits for a background job, and its owner is woken when the job ends.
-    let revision = plan["revision"].to_string();
-    let plan = goal(
-        &host,
-        &dir,
-        &[
-            "resume",
-            &plan_id,
-            &revision,
-            r#"{"reason": "The user said go on"}"#,
-        ],
-    );
+    // The goal waits for a background job, and its owner is woken when the job ends.
     let handle = tool(
         &host,
         &dir,

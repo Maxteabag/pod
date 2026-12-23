@@ -34,9 +34,9 @@ import, under the same id, so the first turn resumes it.
 1. **Survey and hold.** The agent must be idle on the source. Read its row in the
    source's snapshot: `backend`, `model`, `backend_session_id`, `cwd`, and
    `last_turn_end`. The `cwd` must exist on the target. Pause its queue on the
-   source with `POST /stop {"session": ...}`, so nothing queued or automatic starts
-   there. A fresh message from the user still would, so do steps 2 and 3 back to
-   back. Just before step 3, check that `last_turn_end` has not moved; if it has, a
+   source with `POST /stop {"session": ...}`, so nothing queued starts there. A fresh
+   message from the user or a goal that comes due still would (a Stop pauses no goal),
+   so do steps 2 and 3 back to back. Just before step 3, check that `last_turn_end` has not moved; if it has, a
    turn ran after the export, and you export again.
 2. **Carry the tool's own session** (per backend):
    - OpenCode and DeepSeek (OpenCode pinned to 1.18.33 by `~/.local/bin/opencode`,

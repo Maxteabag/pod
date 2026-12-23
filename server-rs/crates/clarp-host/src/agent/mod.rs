@@ -144,8 +144,6 @@ pub struct RotatedSession {
 pub struct Stopped {
     /// How many turns were told to end.
     pub told: u32,
-    /// How many goals that were being worked are paused now.
-    pub goals_paused: usize,
     /// Whether the agent's queue is held as the Stop left it, read in the same step. A Stop
     /// of the conversation fork's turn leaves the agent's own turn and its queue as they were.
     pub paused: bool,

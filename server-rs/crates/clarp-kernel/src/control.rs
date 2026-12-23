@@ -5,8 +5,8 @@
 //! presented its token, and the user where a paired device asks; anything else is the caller's
 //! claim, and is told as unverified. What was said is kept on the state the Stop or the repair
 //! leaves, and an app reads it on that state's activity while it is the latest. The Python Host's
-//! `Handler._control_actor`, the reason as its handlers read it, `_stop_agent_session`'s reason
-//! for the goals it pauses, and `activity._control_provenance`; held to them by
+//! `Handler._control_actor`, the reason as its handlers read it, and
+//! `activity._control_provenance`; held to them by
 //! `tests/turn_slot_repair_vectors.rs`.
 
 use serde::{Deserialize, Serialize};
@@ -109,21 +109,6 @@ pub fn acting(claimed: &str, turn_of: Option<&str>, device: bool) -> (String, bo
         Some(session) => (format!("agent:{session}"), true),
         None if device && claimed == USER => (USER.to_string(), true),
         None => (claimed.to_string(), false),
-    }
-}
-
-/// Why a Stop paused the agent's goals, as their pause says it.
-pub fn paused_by(control: &Control) -> String {
-    let by = if control.actor == USER {
-        "User stopped this agent".to_string()
-    } else if control.verified {
-        format!("Stopped by {}", control.actor)
-    } else {
-        format!("Stopped by {} (unverified)", control.actor)
-    };
-    match control.reason.as_str() {
-        "" => by,
-        reason => format!("{by}: {reason}"),
     }
 }
 

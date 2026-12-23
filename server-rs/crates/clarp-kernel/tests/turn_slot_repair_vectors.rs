@@ -102,7 +102,7 @@ fn a_repair_says_who_and_why_and_leaves_a_note_as_the_python_host_does() {
 }
 
 #[test]
-fn a_stop_says_who_and_why_and_pauses_the_goals_in_those_words() {
+fn a_stop_says_who_and_why() {
     let vectors = vectors();
     let cases = vectors["stops"].as_array().unwrap();
     for case in cases {
@@ -123,11 +123,6 @@ fn a_stop_says_who_and_why_and_pauses_the_goals_in_those_words() {
             "{case}"
         );
         assert_eq!(answer["stop_reason"], json(&control.reason), "{case}");
-        assert_eq!(
-            case["goals_paused_with"][0],
-            json(&control::paused_by(&control)),
-            "{case}"
-        );
         let marked = control::marked(STOPPED, &control, "");
         let state = &case["state"];
         assert_eq!(state["kind"], "interrupted");

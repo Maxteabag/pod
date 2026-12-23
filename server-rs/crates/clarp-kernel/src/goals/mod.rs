@@ -37,7 +37,7 @@ pub mod listener;
 pub mod subgoals;
 mod wake;
 
-pub use wake::{Looked, Seen, TurnSeen, WAKE_PREFIX};
+pub use wake::{Looked, Seen, TurnSeen, WAKE_PREFIX, quiet_until};
 
 mod actions;
 mod helpers;

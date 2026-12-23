@@ -1914,8 +1914,9 @@ Rules:
   older held messages. A Send Now of a held item, another
   agent's message, a goal wake or a schedule does not end it, and a Stop with
   nothing after it stays in force, across restarts too.
-  A peer message, a queued user or Oracle send, and a goal wake the user
-  resumed also run past it, but they go through the queue, so when nothing
+  A peer message, a queued user or Oracle send, and a goal wake (from two
+  minutes after the stopped turn) also run past it, but they go through the
+  queue, so when nothing
   else is held each ends the pause as it starts (logged as
   `queuePauseEndedByDrain` with its origin). Every other `queue_if_busy`
   send, including an agent send that asks for the queue, waits for
@@ -2013,6 +2014,15 @@ nor `/log` (it was deleted).
 `interrupted` state, pauses the queue (until the user's next fresh message or a
 resume), and broadcasts `agent-state` and `queue-updated`. Response:
 `{"ok": true, "terminated": n}`.
+
+A Stop ends the current turn of that one agent and nothing more. On the Rust Host the
+agent's goals stay `active` (`goals_paused` is always `0`; it was a count on older Hosts), and
+its helpers and background jobs go on. A goal still wakes its agent at its time, past the
+queue's pause, but not within two minutes of the stopped turn's end, so that a goal
+already due does not start the agent again at once. The user's next message or a resume
+ends that wait. To halt a goal, pause the goal itself (`POST /task-plan/action`, action
+`pause`). A Codex native goal (`/agent-goal`) is the exception: its turns are the goal's
+own, so a Stop pauses it.
 
 On the Rust Host (issue 747) the user's Stop lets the user's messages that were
 already waiting run, oldest first, and they do not end the pause: after they ran,
