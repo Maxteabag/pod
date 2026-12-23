@@ -6,15 +6,16 @@ use clarp_core::org_client::{OrgManagedHost, OrgMcpServer, OrgSkill};
 use std::cell::{Cell, RefCell};
 
 #[derive(Default)]
-pub(super) struct Editors {
+pub(in crate::org_view) struct Editors {
     pub gov_skills: Vec<OrgSkill>,
     pub gov_mcp_servers: Vec<OrgMcpServer>,
     pub routing_profiles: Vec<RoutingProfile>,
     pub managed_hosts: Vec<OrgManagedHost>,
+    pub policy: Option<super::super::policy_editor::Editing>,
 }
 
 thread_local! {
-    pub(super) static EDITORS: RefCell<Editors> = RefCell::new(Editors::default());
+    pub(in crate::org_view) static EDITORS: RefCell<Editors> = RefCell::new(Editors::default());
     static NEXT: Cell<u64> = const { Cell::new(0) };
     static READING: Cell<Option<u64>> = const { Cell::new(None) };
 }
@@ -40,7 +41,7 @@ pub(in crate::org_view) fn invalidate_read(w: &AppWindow) {
 
 /// A late callback must never overwrite a newer load, a different group
 /// editor or a setting reconciled by a completed remediation.
-pub(super) struct Read {
+pub(in crate::org_view) struct Read {
     number: u64,
     tab: &'static str,
     epoch: u64,
@@ -133,6 +134,7 @@ pub(in crate::org_view) fn clear(w: &AppWindow) {
     b.set_approvals(Default::default());
     b.set_bundle_revision("".into());
     b.set_policy_form(false);
+    super::super::policy_editor::forget(w);
     b.set_group_form(false);
     b.set_member_group_slug("".into());
     b.set_member_user_id("".into());

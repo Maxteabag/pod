@@ -5,12 +5,11 @@
 //! - Managed Hosts Admin Registry (`GET/POST/DELETE /v1/managed-hosts`)
 
 use crate::control::bindings::*;
-use std::collections::BTreeMap;
 
 use clarp_core::host_mode::RoutingProfile;
 use clarp_core::tr;
 use clarp_core::org_client::{
-    OrgCreateManagedHost, OrgRegisterMcpServer, OrgRoutingPolicy, OrgUpsertSkill,
+    OrgCreateManagedHost, OrgRegisterMcpServer, OrgRoutingPolicy, OrgUpsertSkill, replaced_headers,
 };
 use clarp_presenter::org_governance as gov_presenter;
 use slint::{ComponentHandle, Model, SharedString};
@@ -23,8 +22,9 @@ use crate::{
 use super::{current_client, set_busy, set_error, set_status, split_csv};
 
 mod session;
-use session::{EDITORS, Read};
-pub(super) use session::{allowed, clear, invalidate_read, replace_servers, restricted};
+pub(super) use session::{
+    EDITORS, Read, allowed, clear, invalidate_read, replace_servers, restricted,
+};
 
 /// The general busy indicator can change when another tab loads. Keep
 /// this write visible to remediation until its own response arrives.
@@ -471,6 +471,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
             g.set_mcp_allowed_tools(srv.allowed_tools.join(", ").into());
             g.set_mcp_approval_tools(srv.requires_approval_tools.join(", ").into());
             g.set_mcp_auth_header(SharedString::new());
+            g.set_mcp_remove_headers(false);
             g.set_mcp_form(true);
         }
     });
@@ -492,6 +493,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
             g.set_mcp_allowed_tools(SharedString::new());
             g.set_mcp_approval_tools(SharedString::new());
             g.set_mcp_auth_header(SharedString::new());
+            g.set_mcp_remove_headers(false);
         }
     });
     gov.bind_save_gov_mcp(|| {
@@ -518,11 +520,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
             set_error(&window, tr!("Enter MCP server ID and display name."));
             return;
         }
-        let mut upstream_headers = BTreeMap::new();
-        let auth_hdr = g.get_mcp_auth_header().to_string();
-        if !auth_hdr.trim().is_empty() {
-            upstream_headers.insert("Authorization".to_owned(), auth_hdr.trim().to_owned());
-        }
+        let removing = !edit_id.is_empty() && g.get_mcp_remove_headers();
         let req = OrgRegisterMcpServer {
             id: id.clone(),
             name,
@@ -543,7 +541,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
             enabled: g.get_mcp_enabled(),
             allowed_tools: split_csv(&g.get_mcp_allowed_tools()),
             requires_approval_tools: split_csv(&g.get_mcp_approval_tools()),
-            upstream_headers,
+            upstream_headers: replaced_headers(&g.get_mcp_auth_header(), removing),
         };
         set_busy(&window, true);
         let generation = super::console::epoch();

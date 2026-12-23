@@ -4,7 +4,7 @@
    "label": "Claude",
    "detail": "Runs on Claude Code.",
    "badge": "BackendClaude",
-   "symbol": "sparkles",
+   "symbol": "asterisk",
    "brand": {
     "field_top": "#e08b6a",
     "field_bottom": "#c9603d",
@@ -877,7 +877,7 @@
    "label": "Muse Code",
    "detail": "Runs on Meta Muse Code.",
    "badge": "BackendMuse",
-   "symbol": "sparkles",
+   "symbol": "infinity",
    "brand": {
     "field_top": "#1c2b4a",
     "field_bottom": "#0d1526",

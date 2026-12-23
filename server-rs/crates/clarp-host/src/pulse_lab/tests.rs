@@ -56,6 +56,15 @@ fn temp_dir(label: &str) -> PathBuf {
 }
 
 #[test]
+fn every_tier_carries_the_lab_flask() {
+    let snapshot = build_snapshot(&temp_dir("icons"), 0, false);
+    assert_eq!(snapshot.tiers.len(), 4);
+    for tier in snapshot.tiers {
+        assert_eq!(tier.icon, "flask", "{}", tier.id);
+    }
+}
+
+#[test]
 fn fresh_install_defaults_all_four_tiers_to_disabled() {
     let dir = temp_dir("fresh");
     let snap = build_snapshot(&dir, 1_800_000_000_000, false);

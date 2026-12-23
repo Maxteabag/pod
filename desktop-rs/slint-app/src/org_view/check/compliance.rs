@@ -1,6 +1,15 @@
 //! End-to-end checks of warnings, confirmed changes, reviews and role loss.
 use super::*;
 
+/// The open rules form, as the server's answer for its scope would fill it.
+pub(crate) fn gallery_policy(
+    w: &AppWindow,
+    group: Option<&str>,
+    stored: clarp_core::org_client::StoredPolicy,
+) {
+    crate::org_view::policy_editor::show(w, group.map(str::to_owned), stored);
+}
+
 impl Check {
     pub(super) fn check_compliance(&mut self) -> bool {
         let w = crate::window().unwrap();
@@ -284,8 +293,20 @@ impl Check {
                 if !b.get_policy_stt_known() {
                     return false;
                 }
+                if !b.get_policy_loaded() {
+                    if !b.get_policy_form() {
+                        b.invoke_save_policy();
+                        assert!(!w.global::<OrgCompliance>().get_editor_saving());
+                        b.invoke_edit_policy();
+                    }
+                    return false;
+                }
                 assert!(b.get_policy_require_local_stt());
+                assert_eq!(b.get_policy_rules().row_count(), 1);
+                assert_eq!(b.get_policy_denied_tools(), "shell");
                 b.set_policy_denied_domains("example.test".into());
+                b.set_policy_rule_id("new".into());
+                b.set_policy_rule_text("Added".into());
                 b.invoke_save_policy();
                 assert!(w.global::<OrgCompliance>().get_editor_saving());
                 b.invoke_select_tab("compliance".into());

@@ -1,0 +1,27 @@
+#. Organization MCP server form, note under the Authorization header while editing; the saved headers are never shown
+msgid "Leave empty to keep the saved headers. A new value replaces all of them."
+msgstr "Déjalo vacío para conservar las cabeceras guardadas. Un valor nuevo las reemplaza todas."
+
+#. Organization MCP server form, switch: saving deletes the sign-in headers the server has stored (verb phrase)
+msgid "Remove saved headers"
+msgstr "Eliminar las cabeceras guardadas"
+
+#. Organization policy editor, button after Save rules when part of what it overwrites could not be shown (verb phrase)
+msgid "Replace rules"
+msgstr "Reemplazar reglas"
+
+#. Organization policy editor, saving was refused because another administrator saved first; Cancel is the form's button
+msgid "The rules changed while you were editing. Cancel, then open them again."
+msgstr "Las reglas cambiaron mientras las editabas. Cancela y vuelve a abrirlas."
+
+#. Organization policy editor, note when an older server shows one group's rules mixed with other limits
+msgid "These rules include limits from the organization and your other groups. The group’s required skills can’t be shown, and saving removes them."
+msgstr "Estas reglas incluyen límites de la organización y de tus otros grupos. Las habilidades obligatorias del grupo no se pueden mostrar y se eliminarán al guardar."
+
+#. Organization policy editor, note when an older server mixes the reader's own groups into the organization's rules
+msgid "These rules include limits from your own groups. Saving applies them to everyone."
+msgstr "Estas reglas incluyen límites de tus propios grupos. Al guardar, se aplicarán a todos."
+
+#. Organization policy editor, note when an older server shows nothing of a group's rules
+msgid "This group’s saved rules can’t be shown because you aren’t in the group."
+msgstr "Las reglas guardadas de este grupo no se pueden mostrar porque no perteneces a él."

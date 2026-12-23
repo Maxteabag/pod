@@ -13,7 +13,8 @@ use clarp_core::org_client::{
     OrgMcpServer, OrgOidcConfig, OrgOidcStart, OrgPeerCard, OrgPolicyInput, OrgPublishArtifact,
     OrgRefreshResult, OrgRegisterMcpServer, OrgRoomMessage, OrgRoomStreamEvent, OrgRoomSummary,
     OrgRunnerCreated, OrgRunnerEnrolled, OrgScimGroup, OrgScimToken, OrgScimUser,
-    OrgSendRoomMessage, OrgSharedAgent, OrgSkill, OrgTransferAgent, OrgUserProfile,
+    OrgSendRoomMessage, OrgSharedAgent, OrgSkill, OrgTransferAgent, OrgUserProfile, PolicyDraft,
+    StoredPolicy,
 };
 use clarp_core::sse::SseParser;
 use reqwest::Method;
@@ -38,6 +39,14 @@ pub struct OrgHttpClient {
     stream_http: reqwest::Client,
     pub(crate) api: OrgApiBuilder,
     editor_etag: Option<String>,
+}
+
+/// Why a policy was not saved.
+#[derive(Debug, PartialEq, Eq)]
+pub enum PolicySaveError {
+    /// It is no longer the policy the editor started from.
+    Changed,
+    Failed(String),
 }
 
 impl OrgHttpClient {
@@ -374,6 +383,70 @@ impl OrgHttpClient {
             .send_object(self.api.add_group_member(slug, user_id, is_group_admin))
             .await?;
         Ok(())
+    }
+
+    /// The policy an editor starts from: the organization's own, or a group's.
+    /// Servers without that read answer 405; the member's bundle then says
+    /// what it can, and the result names what is missing.
+    pub async fn stored_policy(&self, group: Option<&str>) -> Result<StoredPolicy, String> {
+        let (status, etag, body) = self.send_raw(self.api.stored_policy(group)).await?;
+        if status == 405 {
+            return self.bundled_policy(group).await;
+        }
+        let (_, etag, obj) = Self::decode_object(status, etag, body)?;
+        StoredPolicy::parse(&obj, etag).ok_or_else(|| "Unexpected policy format".to_owned())
+    }
+
+    async fn bundled_policy(&self, group: Option<&str>) -> Result<StoredPolicy, String> {
+        match self.get_bundle(None).await? {
+            OrgBundleFetch::Updated(bundle) => Ok(StoredPolicy::from_bundle(&bundle, group)),
+            OrgBundleFetch::NotModified { .. } => {
+                Err("Unexpected policy bundle structure".to_owned())
+            }
+        }
+    }
+
+    /// Saves the editor's draft over the policy it was filled in from. That
+    /// policy is read again first, and the write is tied to the revision read,
+    /// so what another administrator saved meanwhile is never replaced.
+    pub async fn save_policy(
+        self,
+        group: Option<&str>,
+        from: &StoredPolicy,
+        draft: &PolicyDraft,
+    ) -> Result<u64, PolicySaveError> {
+        let latest = self
+            .stored_policy(group)
+            .await
+            .map_err(PolicySaveError::Failed)?;
+        // An unrelated change also moves the revision; only the policy counts.
+        let tag = latest.etag.clone();
+        if (StoredPolicy {
+            etag: from.etag.clone(),
+            ..latest
+        }) != *from
+        {
+            return Err(PolicySaveError::Changed);
+        }
+        let client = match tag {
+            Some(tag) => self.for_editor(&tag),
+            None => self,
+        };
+        let saved = match group {
+            Some(slug) => {
+                client
+                    .set_group_policy(slug, &from.group_input(draft))
+                    .await
+            }
+            None => client.set_org_policy(&from.org_input(draft)).await,
+        };
+        saved.map_err(|err| {
+            if err.contains("stale_revision") {
+                PolicySaveError::Changed
+            } else {
+                PolicySaveError::Failed(err)
+            }
+        })
     }
 
     pub async fn set_org_policy(&self, policy: &OrgPolicyInput) -> Result<u64, String> {

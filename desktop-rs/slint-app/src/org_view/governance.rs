@@ -2,7 +2,7 @@
 
 use crate::control::bindings::*;
 
-use clarp_core::org_client::{OrgBundleFetch, OrgGroupPolicyInput, OrgPolicyInput, OrgPolicyRule};
+use clarp_core::org_client::OrgBundleFetch;
 use clarp_core::tr;
 use slint::{ComponentHandle, SharedString};
 
@@ -10,7 +10,7 @@ use crate::{AppWindow, OrgApprovalItem, OrgAuditRow, OrgBridge, OrgDirectoryUser
 
 use super::{
     apply_bundle_to_bridge, apply_profile_to_bridge, current_client, set_busy, set_error,
-    set_status, split_csv,
+    set_status,
 };
 
 pub(super) fn directory_item(user: clarp_core::org_client::OrgUserProfile) -> OrgDirectoryUserItem {
@@ -200,13 +200,7 @@ pub(super) fn run_refresh_audit(window: &AppWindow) {
 }
 
 pub(super) fn wire(bridge: &OrgBridge<'_>) {
-    // ---- Policies and groups
-    bridge.bind_choose_policy_scope(|scope| {
-        if let Some(window) = crate::window() {
-            super::groups::choose_policy(&window, &scope);
-        }
-    });
-
+    // ---- Groups
     bridge.bind_create_group(|| {
         let Some(window) = crate::window() else {
             return;
@@ -300,109 +294,6 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                             &window,
                             tr!("Added member to group {}.", names.group(&slug)),
                         );
-                        run_refresh_policies(&window);
-                    }
-                    Err(err) => set_error(&window, err),
-                }
-            });
-        });
-    });
-
-    bridge.bind_save_policy(|| {
-        let Some(window) = crate::window() else {
-            return;
-        };
-        if window.global::<OrgBridge>().get_busy()
-            || window.global::<crate::OrgCompliance>().get_editor_saving()
-            || window.global::<crate::OrgCompliance>().get_protected_tab() == "policies"
-        {
-            return;
-        }
-        let Some((runtime, client, _)) = current_client(&window) else {
-            return;
-        };
-        let b = window.global::<OrgBridge>();
-        let target = b.get_policy_target().to_string();
-        if target != "group" && !b.get_policy_stt_known() {
-            return;
-        }
-        let group_slug = b.get_policy_group_slug().to_string();
-        let classification = b.get_policy_classification().to_string();
-        let local_stt = if target == "group" {
-            b.get_group_policy_require_local_stt()
-        } else {
-            b.get_policy_require_local_stt()
-        };
-        let denied_tools = split_csv(&b.get_policy_denied_tools());
-        let denied_domains = split_csv(&b.get_policy_denied_domains());
-        let rule_id = b.get_policy_rule_id().to_string();
-        let rule_text = b.get_policy_rule_text().to_string();
-        let enforcement = b.get_policy_rule_enforcement().to_string();
-        if rule_id.trim().is_empty() != rule_text.trim().is_empty() {
-            // i18n: Organization > Policies, a rule needs both its text and its ID before it can be saved
-            set_error(
-                &window,
-                // i18n: Organization policy editor, error when only one of the two is filled in
-                tr!("Enter both the rule and its ID, or leave both empty."),
-            );
-            return;
-        }
-        let mut rules = Vec::new();
-        if !rule_id.trim().is_empty() {
-            rules.push(OrgPolicyRule {
-                id: rule_id.trim().to_owned(),
-                text: rule_text.trim().to_owned(),
-                enforcement: enforcement.trim().to_owned(),
-                group_slug: None,
-            });
-        }
-        if target == "group" && group_slug.trim().is_empty() {
-            // i18n: A group policy needs a group identifier.
-            set_error(&window, tr!("Choose the group these rules apply to."));
-            return;
-        }
-        let generation = super::console::epoch();
-        set_busy(&window, true);
-        let client = super::enterprise_gov::editor_client(&window, client);
-        runtime.spawn(async move {
-            let res = if target == "group" {
-                let input = OrgGroupPolicyInput {
-                    rules,
-                    skills: Vec::new(),
-                    denied_tools,
-                    denied_domains,
-                    data_classification: Some(classification),
-                    require_local_stt: Some(local_stt),
-                };
-                client.set_group_policy(&group_slug, &input).await
-            } else {
-                let input = OrgPolicyInput {
-                    rules,
-                    denied_tools,
-                    denied_domains,
-                    data_classification: classification,
-                    require_local_stt: local_stt,
-                };
-                client.set_org_policy(&input).await
-            };
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(window) = crate::window() else {
-                    return;
-                };
-                if generation != super::console::epoch() {
-                    return;
-                }
-                window
-                    .global::<crate::OrgCompliance>()
-                    .set_editor_saving(false);
-                match res {
-                    Ok(_) => {
-                        if target == "org" {
-                            window.global::<OrgBridge>().set_policy_stt_edited(false);
-                        }
-                        window.global::<OrgBridge>().set_policy_form(false);
-                        // i18n: Organization > Policies, after saving
-                        set_status(&window, tr!("Rules saved."));
                         run_refresh_policies(&window);
                     }
                     Err(err) => set_error(&window, err),

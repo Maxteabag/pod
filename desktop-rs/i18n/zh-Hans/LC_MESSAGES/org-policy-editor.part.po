@@ -1,0 +1,27 @@
+#. Organization MCP server form, note under the Authorization header while editing; the saved headers are never shown
+msgid "Leave empty to keep the saved headers. A new value replaces all of them."
+msgstr "留空可保留已保存的标头。输入新值将替换全部标头。"
+
+#. Organization MCP server form, switch: saving deletes the sign-in headers the server has stored (verb phrase)
+msgid "Remove saved headers"
+msgstr "移除已保存的标头"
+
+#. Organization policy editor, button after Save rules when part of what it overwrites could not be shown (verb phrase)
+msgid "Replace rules"
+msgstr "替换规则"
+
+#. Organization policy editor, saving was refused because another administrator saved first; Cancel is the form's button
+msgid "The rules changed while you were editing. Cancel, then open them again."
+msgstr "您编辑期间规则已更改。请取消，然后重新打开。"
+
+#. Organization policy editor, note when an older server shows one group's rules mixed with other limits
+msgid "These rules include limits from the organization and your other groups. The group’s required skills can’t be shown, and saving removes them."
+msgstr "这些规则包含组织和您其他群组的限制。该群组的必需技能无法显示，保存后将被移除。"
+
+#. Organization policy editor, note when an older server mixes the reader's own groups into the organization's rules
+msgid "These rules include limits from your own groups. Saving applies them to everyone."
+msgstr "这些规则包含您所在群组的限制。保存后将对所有人生效。"
+
+#. Organization policy editor, note when an older server shows nothing of a group's rules
+msgid "This group’s saved rules can’t be shown because you aren’t in the group."
+msgstr "您不在该群组中，因此无法显示其已保存的规则。"

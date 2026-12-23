@@ -12,6 +12,7 @@ mod http;
 mod http_rooms;
 mod models;
 mod parse;
+mod policy_form;
 #[cfg(test)]
 mod tests;
 
@@ -19,6 +20,7 @@ pub use enterprise::*;
 pub use http::OrgApiBuilder;
 pub use models::*;
 pub use parse::*;
+pub use policy_form::*;
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};

@@ -50,7 +50,7 @@ WALKS = {
     "org-policies": ["policies-" + name for name in (
         "01-unloaded", "02-plain", "03-rules", "04-groups",
         "05-member", "06-matches", "07-person", "08-group",
-        "09-form", "10-speech", "11-rule", "12-closed",
+        "09-form", "09-stored", "10-speech", "11-rule", "12-closed",
     )],
     "org-activity": ["activity-" + name for name in (
         "01-empty", "02-list", "03-system", "04-denied",
