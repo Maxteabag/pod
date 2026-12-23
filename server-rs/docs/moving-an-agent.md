@@ -125,7 +125,7 @@ CLARP_SOURCE_TOKEN=<the Python Host's token> CLARP_HOST_TOKEN=<the Rust Host's t
 ```
 
 Run this when the agent is idle here. The command verifies that the source mark points to this
-Host, holds the imported agent's mailbox, then clears the source mark. The source goes on from
+Host, holds the imported agent's mailbox, pauses its goals here, then clears the source mark. The source goes on from
 where it was and releases its queued items in order. Work since the move stays on the Rust Host.
 Send new messages to the source after the return.
 

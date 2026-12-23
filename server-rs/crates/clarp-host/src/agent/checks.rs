@@ -1,10 +1,19 @@
 //! The timed checks of the thread: goals, jobs, previews and stalls.
 
+use clarp_kernel::goals::quiet_until;
+
 use super::*;
 
 impl Worker {
-    /// Looks whether somebody still runs the agent's running jobs, and ends the ones nobody
-    /// does. A job whose process is gone drops out here at once, not a timeout later.
+    /// When the agent's goals are to be looked at next: when the first is due, and not while
+    /// a Stop keeps them quiet.
+    pub(super) fn goals_due_at(&self) -> Option<i64> {
+        let actor = self.actor.as_ref().filter(|a| a.moved().is_none())?;
+        let due = actor.goals().next_due()?;
+        let status = actor.status();
+        Some(quiet_until(status.paused, status.last.as_ref()).map_or(due, |quiet| due.max(quiet)))
+    }
+
     /// Looks at the agent's goals: notes what happened around them, and wakes the agent for
     /// one that is due while it rests.
     pub(super) fn check_goals(&mut self) -> Result<(), ActorError> {
@@ -26,7 +35,7 @@ impl Worker {
             // Read anew for every goal: a wake for one makes the agent busy for the next.
             let status = actor.status();
             // What a Stop left held is not work the agent still has: nothing runs it until
-            // someone resumes it, and a goal that is being worked was resumed after that Stop.
+            // someone resumes it, and the agent's goals go on meanwhile.
             let resting = status.live.is_none() && (status.waiting.is_empty() || status.paused);
             // An agent that waits for an answer it said it cannot go on without is not woken
             // to go on. A card asked without that does not hold it: the agent goes on with
@@ -34,7 +43,9 @@ impl Worker {
             let busy = if actor.artifacts().has_blocking_decision(now) {
                 Some(("approval", "Waiting for an answer or approval"))
             } else if resting {
-                None
+                quiet_until(status.paused, status.last.as_ref())
+                    .filter(|until| *until > now)
+                    .map(|_| ("stopped", "Owner's turn was just stopped"))
             } else {
                 Some(("working", "Owner has live or queued work"))
             };
@@ -89,8 +100,7 @@ impl Worker {
                     };
                     // Left for the agent, as the Python Host leaves it: it goes through the
                     // queue, where an app shows it while it waits. A hold that was placed
-                    // before does not hold it: a goal that is being worked was resumed or made
-                    // after the last Stop.
+                    // before does not hold it: a Stop ends a turn, not the agent's goals.
                     let woken = actor.keep_with(
                         &kept_goal(&change),
                         &message,
@@ -108,6 +118,8 @@ impl Worker {
         Ok(())
     }
 
+    /// Looks whether somebody still runs the agent's running jobs, and ends the ones nobody
+    /// does. A job whose process is gone drops out here at once, not a timeout later.
     pub(super) fn check_jobs(&mut self) -> Result<(), ActorError> {
         let checked = Instant::now();
         let now = self.now_ms();

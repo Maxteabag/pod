@@ -162,11 +162,9 @@ impl Worker {
             return true;
         };
         let has_jobs = actor.jobs().active().next().is_some();
-        let has_goals = actor.moved().is_none()
-            && actor
-                .goals()
-                .next_due()
-                .is_some_and(|due| due > self.goals_looked_at);
+        let has_goals = self
+            .goals_due_at()
+            .is_some_and(|due| due > self.goals_looked_at);
         let has_requests = actor.artifacts().next_decision_deadline().is_some()
             || (actor.moved().is_none() && actor.artifacts().next_hold().is_some());
         let has_provider_final = self.setup.record.backend == "claude"
@@ -259,10 +257,7 @@ impl Worker {
             let jobs_due = has_jobs.then(|| self.jobs_checked + self.setup.jobs_checked_every);
             // And an agent with a goal that is due later wakes for that.
             let goals_due = self
-                .actor
-                .as_ref()
-                .filter(|actor| actor.moved().is_none())
-                .and_then(|actor| actor.goals().next_due())
+                .goals_due_at()
                 .filter(|due| *due > self.goals_looked_at)
                 .map(|due| {
                     let wait = u64::try_from(due - self.now_ms()).unwrap_or(0);

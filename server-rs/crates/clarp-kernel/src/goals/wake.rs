@@ -14,9 +14,10 @@
 
 use serde_json::{Map, Value, json};
 
-use super::{Change, Goal, GoalBook, Plan, World, generation, plain, remember, set, truthy};
+use super::{Change, Goal, GoalBook, Plan, generation, plain, remember, set, truthy};
 use crate::jobs::{Job, parse_handle};
 use crate::python::dumps as python_json;
+use crate::turn::{Outcome, Settled};
 
 /// What the id of a wake begins with: of the message it is sent as, and of its trace.
 pub const WAKE_PREFIX: &str = "task-goal-";
@@ -26,6 +27,9 @@ const CAPACITY_CODES: [&str; 1] = ["usage_limit"];
 /// A goal none of whose wakes has completed for this long goes to attention whatever the
 /// reason. Eight days, because a usage window lasts up to a week.
 const WAKE_COMPLETION_CEILING_MS: i64 = 8 * 24 * 3_600_000;
+/// How long the goals of an agent whose turn was stopped wait before one wakes it: as long as
+/// a goal waits for its first wake.
+const QUIET_AFTER_STOP_MS: i64 = 120_000;
 /// The states in which a goal is left alone.
 const AT_REST: [&str; 3] = ["blocked", "attention", "not_enrolled"];
 const TRUNCATED: &str = " [preview truncated; read the current goal]";
@@ -89,6 +93,15 @@ pub enum Looked {
         request_id: String,
         prompt: String,
     },
+}
+
+/// Until when no goal wakes an agent whose last turn was stopped. A Stop leaves the goals
+/// active, and one that came due during the turn would otherwise start the agent again the
+/// moment it was stopped. It ends early with the Stop's hold: when the user writes again or
+/// resumes the queue.
+pub fn quiet_until(held: bool, last: Option<&Settled>) -> Option<i64> {
+    last.filter(|last| held && matches!(last.outcome, Outcome::Stopped { .. }))
+        .map(|last| last.ended_at_ms.saturating_add(QUIET_AFTER_STOP_MS))
 }
 
 /// A wake that was sent and did not run to its end.
@@ -303,23 +316,6 @@ impl GoalBook {
             result = preview(&python_json(result), 512),
             index = python_json(&Value::Array(index)),
         )
-    }
-
-    /// A Stop holds the agent's goals too: every one that is being worked is paused, for
-    /// this reason, until someone resumes it.
-    pub fn stopped(&self, reason: &str, world: &mut World<'_>) -> Vec<Change> {
-        let active: Vec<(&str, i64)> = self
-            .plans()
-            .filter(|plan| plan.status == "active" && plan.goal.is_some())
-            .map(|plan| (plan.plan_id.as_str(), plan.revision))
-            .collect();
-        let data = json!({ "reason": reason });
-        active
-            .into_iter()
-            .filter_map(|(plan_id, revision)| {
-                self.act(plan_id, revision, "pause", &data, world).ok()
-            })
-            .collect()
     }
 
     /// Looks at a goal: notes what happened around it since it was last looked at, and says

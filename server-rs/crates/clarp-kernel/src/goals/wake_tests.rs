@@ -1,6 +1,7 @@
-use super::super::Owner;
+use super::super::{Owner, World};
 use super::*;
 use crate::jobs::{JobBook, JobCommand, Worker};
+use crate::turn::{Origin, TurnId};
 
 const VERA: Owner<'static> = Owner {
     agent_id: "a1",
@@ -386,19 +387,30 @@ fn a_dependency_that_is_not_met_by_its_deadline_wakes_the_owner_to_look() {
 }
 
 #[test]
-fn a_stop_pauses_every_goal_that_is_being_worked() {
-    let mut d = Driven::new();
-    let changes = d.with_world(T0 + 5_000, |book, world| {
-        book.stopped("User stopped this agent", world)
+fn a_stopped_turn_keeps_the_goals_quiet_for_two_minutes_while_its_hold_lasts() {
+    let ended = |outcome| Settled {
+        id: TurnId(1),
+        message_seq: 1,
+        origin: Origin::User,
+        outcome,
+        accepted_at_ms: T0,
+        started_at_ms: Some(T0),
+        ended_at_ms: T0 + 5_000,
+        tool_count: 0,
+        attempts: 1,
+        account_waits: 0,
+        never_ran: false,
+    };
+    let stopped = ended(Outcome::Stopped {
+        by: "user".to_string(),
+        verified: true,
+        reason: String::new(),
     });
-    assert_eq!(changes.len(), 1);
-    d.keep(&changes[0], T0 + 5_000);
-    assert_eq!(d.book.plan(&d.plan_id).unwrap().status, "paused");
-    assert_eq!(d.state()["reason"], "User stopped this agent");
-    assert_eq!(d.look(T0 + 120_000), None, "a paused goal wakes nobody");
-    assert_eq!(d.book.next_due(), None);
-    let again = d.with_world(T0 + 6_000, |book, world| book.stopped("again", world));
-    assert!(again.is_empty(), "what is paused is not paused again");
+    assert_eq!(quiet_until(true, Some(&stopped)), Some(T0 + 125_000));
+    assert_eq!(quiet_until(false, Some(&stopped)), None, "the hold is over");
+    let completed = ended(Outcome::Completed);
+    assert_eq!(quiet_until(true, Some(&completed)), None);
+    assert_eq!(quiet_until(true, None), None);
 }
 
 #[test]

@@ -347,8 +347,8 @@ clears the source mark. The source releases its queue and the work done here sta
 with the Python Host's rules and words (`crates/clarp-kernel/src/goals.rs`, held to
 `scripts/agent_tasks.py` by 75 recorded steps), kept in the agent's own log as what each change set, and the
 wakes (`goals/wake.rs`): a goal that is due wakes its owner when the owner rests, a goal that waits for a job
-is woken when the job ends, a wake no checkpoint follows is tried again later each time, a Stop pauses the
-agent's goals. The message is the Python Host's word for word (55 recorded cases). The apps have their side of
+is woken when the job ends, a wake no checkpoint follows is tried again later each time. A Stop leaves the
+agent's goals active (since 23 Dec 2026); a due one wakes it no sooner than two minutes after the stopped turn. The message is the Python Host's word for word (55 recorded cases). The apps have their side of
 it (`plans.rs`): the plan a session works, its plans, a goal's documents, and what the user does to a goal,
 which is what its owner may do and one thing more, setting a criterion aside (101 recorded steps in all, 13
 of them the user's). Not there of goals: the ledger and subgoals (`ledger`, `subgoal` and `bookkeeping`
@@ -2491,8 +2491,7 @@ is one function of that value, `Control::is_the_users`, for every reader of the 
 what the agent had yet to say aloud, as on the Python Host: an agent stopping another orchestrates, and what was about
 to be said is still the user's to hear (the lead's decision of 19 Nov; held by
 `only_the_users_stop_silences_what_an_agent_had_yet_to_say`, in rows: the administrator's Stop, a paired phone's, an
-unverified claim to be an agent, and an agent's own turn's). A Stop's answer says it, its
-goals are paused in its words, and the interrupted state and its activity carry it
+unverified claim to be an agent, and an agent's own turn's). A Stop's answer says it, and the interrupted state and its activity carry it
 while it is the latest, through a restart: the log's `Stopped`, `StopRequested` and `Paused` keep `verified` and
 `reason` beside `by` (`Paused` is the one line an idle agent's Stop leaves, where a reader asks whose Stop it was), written only where they say something, so a user's Stop with no reason is written as before and a line
 of an older log is read as it was (the journal's own tests hold both directions with literal lines, and that an older

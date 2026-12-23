@@ -409,7 +409,6 @@ impl Worker {
                 let queue = actor.queue_state();
                 let stopped = Stopped {
                     told: 1,
-                    goals_paused: 0,
                     paused: queue.paused,
                     waiting: queue.listed,
                 };
@@ -426,35 +425,17 @@ impl Worker {
                 if let (Some(pool), Some(_)) = (self.setup.pool(), self.pooled) {
                     pool.disowned(&self.setup.record.agent_id);
                 }
-                // A Stop holds the agent's goals too: each one that is being worked is paused
-                // until someone resumes it, so that none wakes the agent the user just stopped.
-                let reason = clarp_kernel::control::paused_by(&by);
+                // A Stop ends this turn and nothing more: the agent's goals stay as they are
+                // (pausing one is asked of the goal itself), and so do its helpers.
                 let stopped = if start_waiting {
                     actor.stop_and_start_waiting(by, now)
                 } else {
                     actor.stop_as(by, now)
                 };
-                let stopped = stopped.and_then(|(told, mut out)| {
-                    let paused = with_goals(actor, now, |book, world| book.stopped(&reason, world));
-                    for change in &paused {
-                        let kept = keep_goal(
-                            actor,
-                            &self.setup.record,
-                            change,
-                            None,
-                            clarp_kernel::goals::ledger::Author::User,
-                            now,
-                        )?;
-                        out.changed.goals |= kept.changed.goals;
-                        out.changed.artifacts |= kept.changed.artifacts;
-                    }
-                    Ok(((told, paused.len()), out))
-                });
                 let queue = actor.queue_state();
-                let stopped = stopped.map(|((told, goals_paused), out)| {
+                let stopped = stopped.map(|(told, out)| {
                     let stopped = Stopped {
                         told,
-                        goals_paused,
                         paused: queue.paused,
                         waiting: queue.listed,
                     };

@@ -215,8 +215,9 @@ start, and the command exits 1.
    helper survives restarts on its own; starting it again with the same name
    reuses the same helper agent and re-sends the prompt.
    On the Rust Host, if you stopped a Pod helper, let its held queue go with
-   `pod-admin resume --session HELPER --from YOUR_SESSION`. Resume any
-   separately paused goal through `pod-goal`.
+   `pod-admin resume --session HELPER --from YOUR_SESSION`. A Stop leaves the
+   helper's goals active, and one that is due wakes it again from two minutes
+   later: to keep it stopped, pause its goal through `pod-goal` too.
 6. **Collect.** Read the report file and `git log` in the worktree, merge
    into your branch, then close out the worktree. For a Pod helper, mark
    it done when you have taken its result, and it archives itself after the

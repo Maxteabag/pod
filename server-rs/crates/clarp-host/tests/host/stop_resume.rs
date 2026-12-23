@@ -42,10 +42,10 @@ fn stop_resume_issue_308_admin_resume_releases_a_held_queue() {
     );
     assert_eq!(code, 0, "{err}");
     let stopped: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(stopped["goals_paused"], 1);
+    assert_eq!(stopped["goals_paused"], 0);
     assert_eq!(
         goal(&host, &place.root, &["get", plan_id])["status"],
-        "paused"
+        "active"
     );
     let queued = host.post(
         "/send",
@@ -92,7 +92,7 @@ fn stop_resume_issue_308_admin_resume_releases_a_held_queue() {
     assert_eq!(host.conversation(&session)[2], said("user", "wait here"));
     assert_eq!(
         goal(&host, &place.root, &["get", plan_id])["status"],
-        "paused"
+        "active"
     );
 }
 
@@ -198,4 +198,74 @@ fn a_turn_stopped_while_it_waits_for_an_account_ends_under_its_message() {
         tried
     );
     assert_eq!(host.turns(&agent).len(), rows.len());
+}
+
+#[test]
+fn a_stop_ends_only_its_agents_turn_and_a_due_goal_does_not_undo_it() {
+    let place = Place::new("stop-one-turn");
+    let host = place.start();
+    let session = host.new_agent("Leader");
+    host.send(&session, r#"{"session": "s1"}"#, "bind");
+    wait_for("the first turn to end", || host.state(&session) == "done");
+    let commitment = json!({
+        "outcome": "It is kept", "criteria": ["It runs"], "limits": "None", "enroll": true,
+    })
+    .to_string();
+    let plan = goal(
+        &host,
+        &place.root,
+        &["create", &session, "keep", "Keep it", "[]", &commitment],
+    );
+    let plan_id = plan["plan_id"].as_str().unwrap();
+    let wakes = || {
+        let all = host.conversation(&session);
+        all.iter()
+            .filter(|(role, text)| role == "user" && text == "Goal check-in")
+            .count()
+    };
+
+    // The goal comes due while its agent works. From when a helper is made until it is done,
+    // an agent that rests reads `background`.
+    let made = host.post(
+        "/agents",
+        json!({"name": "Hand", "backend": "scripted", "parent": session, "role": "helper"}),
+    );
+    let helper = made["session"].as_str().unwrap().to_owned();
+    host.send(&helper, "sleep 60", "helper-works");
+    host.send(&session, "sleep 60", "long");
+    wait_for("both turns to run", || {
+        host.state(&session) == "thinking" && host.state(&helper) == "thinking"
+    });
+    let due = now_ms() + 300;
+    let checkpoint = json!({
+        "progress": "Started", "next_work": "Go on",
+        "continuation": {"kind": "timer", "due_at": due, "reason": "Go on in a moment"},
+    })
+    .to_string();
+    goal(
+        &host,
+        &place.root,
+        &["checkpoint", plan_id, "0", &checkpoint],
+    );
+    wait_for("the goal to be due", || now_ms() > due);
+
+    let stopped = host.post("/stop", json!({ "session": session }));
+    assert_eq!(
+        (&stopped["terminated"], &stopped["goals_paused"]),
+        (&json!(1), &json!(0)),
+        "{stopped}"
+    );
+    wait_for("the turn to end", || host.state(&session) != "thinking");
+    std::thread::sleep(Duration::from_millis(1_000));
+    let plan = goal(&host, &place.root, &["get", plan_id]);
+    assert_eq!(plan["status"], "active");
+    assert_eq!(plan["goal"]["continuation"]["observed_state"], "stopped");
+    assert_ne!(host.state(&session), "thinking");
+    assert_eq!(wakes(), 0, "the due goal does not undo the Stop");
+    assert_eq!(host.state(&helper), "thinking", "its helper works on");
+
+    // Resumed by the user, the goal goes on without being resumed itself.
+    host.post("/turn-queue/resume", json!({ "session": session }));
+    wait_for("the goal to wake its agent", || wakes() == 1);
+    assert_eq!(host.state(&helper), "thinking");
 }

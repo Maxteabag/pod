@@ -125,6 +125,7 @@ pub(crate) async fn control_of(
 }
 
 /// `POST /stop`: end the turn and pause the queue. A user's Stop lets their waiting sends run.
+/// The agent's goals and its helpers are left as they are.
 /// `main`: the agent's own turn whatever runs. Otherwise, while the agent's conversation fork
 /// runs a turn (issue 718), that turn is stopped instead, alone: the agent's own turn and its
 /// queue go on.
@@ -162,7 +163,8 @@ pub(crate) async fn stop(
         // after it until the user sends again or resumes it. A fork's Stop holds nothing and
         // leaves the queue as it was.
         queue_paused: Some(stopped.paused),
-        goals_paused: Some(stopped.goals_paused as u64),
+        // A Stop pauses no goal. The field stays for the apps that read it.
+        goals_paused: Some(0),
         ..answer
     })
 }

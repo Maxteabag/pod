@@ -131,6 +131,11 @@ Completion requires evidence for every criterion and resolution of required work
 a final answer or all-terminal checklist is insufficient. Preserve the original
 goal when answering side questions. Respect explicit stops and pending approvals;
 never self-approve or resume user-paused work without renewed authorization.
+The Stop button ends your current turn, not your goals: they stay active, and one that
+is due wakes you no sooner than two minutes after the stopped turn, or once the user
+writes or resumes your queue. When such a wake comes, do not just repeat what the user
+stopped: read what they said since and reassess. Only `pause`, `cancel` or a
+`blocked` continuation halts a goal.
 Recovery uses bounded backoff and stops for attention when its configured attempt
 budget is exhausted. Choose explicit blockers or agent-authored timer/event waits
 when appropriate; no fixed self-prompt cadence is required.

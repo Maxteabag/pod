@@ -228,6 +228,29 @@ fn files_handoff_status(way: &Way<'_>, there: &Value) -> Result<Option<String>, 
     Ok(None)
 }
 
+/// Pauses the goals the agent works at on this Host: a held mailbox does not keep a due goal
+/// from waking it, and the source takes the same goals up again.
+fn pause_goals_here(way: &Way<'_>) -> Result<(), String> {
+    let path = format!("/task-plans?session={}", ids::in_a_link(way.session));
+    let listed = get(way.host, &path, way.token)?;
+    let plans = listed["plans"].as_array().ok_or("no list of its goals")?;
+    for plan in plans
+        .iter()
+        .filter(|plan| plan["status"] == "active" && plan["goal"].is_object())
+    {
+        let pause = json!({
+            "plan_id": plan["plan_id"], "revision": plan["revision"], "action": "pause",
+            "data": {"reason": "The move here was taken back"},
+        });
+        let (status, answer) = post(way.host, "/task-plan/action", way.token, &pause)?;
+        if status != 200 {
+            let why = answer["error"].as_str().unwrap_or("no error received");
+            return Err(format!("goal {}: {status}: {why}", plan["plan_id"]));
+        }
+    }
+    Ok(())
+}
+
 fn take_move_back(way: &Way<'_>) -> Result<String, String> {
     let source = get(way.from, "/agents/snapshot", way.source_token)?;
     let there = snapshot_agent(&source, way.session, way.from)?;
@@ -269,6 +292,11 @@ fn take_move_back(way: &Way<'_>) -> Result<String, String> {
     {
         return Err("this Host no longer confirms an idle, held copy of the agent; the source stays marked moved".into());
     }
+    pause_goals_here(way).map_err(|why| {
+        format!(
+            "could not pause this Host's goals of the agent: {why}; the source stays marked moved"
+        )
+    })?;
     move_request(way, &Value::Null).map_err(|why| {
         format!("this Host's copy stays held; the return could not be confirmed: {why}")
     })?;
