@@ -37,9 +37,9 @@ pub fn row_status() -> String {
 pub fn indicator(stalled_since: i64, now_ms: i64, queued: bool) -> String {
     let minutes = (now_ms - stalled_since).max(0) / 60_000;
     // i18n: chat, working indicator of a turn with no progress; {} is a number of minutes
-    let mut text = tr!("Seems stuck · no progress for {} min", minutes);
+    let mut text = tr!("Seems stuck, no progress for {} min", minutes);
     if queued {
-        text.push_str(" · ");
+        text.push_str(crate::text::list_comma());
         // i18n: chat, after "Seems stuck": the user's message waits behind the stuck turn
         text.push_str(&tr!("Your message is waiting"));
     }

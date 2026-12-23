@@ -165,7 +165,7 @@ fn artifact_card_handles_file_video_audio_directory_and_code_change_edge_cases()
         &json!({"artifact_id": "4", "type": "code_change", "repository": "pod", "branch": "arch/desktop-w1", "files_changed": 3, "additions": 100, "deletions": 20, "diff": "+hi"}),
         |_| false,
     );
-    assert_eq!(change.repo, "pod · arch/desktop-w1");
+    assert_eq!(change.repo, "pod, arch/desktop-w1");
     assert_eq!(change.files, "3 files");
     assert_eq!(change.additions, "+100");
     assert_eq!(change.deletions, "−20");
@@ -184,7 +184,7 @@ fn artifact_panel_large_diff_fast_path_and_edge_case_routing() {
 
     assert_eq!(one_line("hello\n\t  world\n"), "hello world");
     assert_eq!(artifact_summary(&json!({"subtitle": "Line 1\nLine 2"})), "Line 1 Line 2");
-    assert_eq!(kind_badge(&json!({"type": "html_form", "mode": "report"})), "REPORT");
+    assert_eq!(kind_badge(&json!({"type": "html_form", "mode": "report"})), "Report");
     assert_eq!(kind_badge(&json!({"type": "html_form"})), "HTML");
     assert_eq!(format_file_size(0), "");
     assert_eq!(format_file_size(1536), "1.5 KB");
@@ -239,7 +239,7 @@ fn processes_helpers_and_status_words() {
     assert!(is_stoppable_job(json!({"status": "running"}).as_object().unwrap()));
     assert!(!is_stoppable_job(json!({"status": "running", "can_cancel": false}).as_object().unwrap()));
     assert!(!is_stoppable_job(json!({"status": "completed"}).as_object().unwrap()));
-    assert_eq!(job_title(json!({"kind": "sub-agent"}).as_object().unwrap()), "Sub-agent");
+    assert_eq!(job_title(json!({"kind": "sub-agent"}).as_object().unwrap()), "Helper");
     assert_eq!(job_title(json!({}).as_object().unwrap()), "Background job");
     assert_eq!(status_word(""), "unknown");
     assert_eq!(status_word("custom_state"), "custom_state");

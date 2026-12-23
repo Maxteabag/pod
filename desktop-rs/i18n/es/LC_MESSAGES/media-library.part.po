@@ -1,8 +1,4 @@
 #. Desktop uploads and audio recordings library
-msgid "Send to Agent"
-msgstr "Enviar al agente"
-
-#. Desktop uploads and audio recordings library
 msgid "Permanently delete file"
 msgstr "Eliminar el archivo definitivamente"
 
@@ -29,10 +25,6 @@ msgstr "Cargando archivos…"
 #. Desktop uploads and audio recordings library
 msgid "Notes"
 msgstr "Notas"
-
-#. Desktop uploads and audio recordings library
-msgid "Tags"
-msgstr "Etiquetas"
 
 #. Desktop uploads and audio recordings library
 msgid "Recording title"
@@ -79,10 +71,6 @@ msgid "Microphone stopped"
 msgstr "El micrófono se detuvo"
 
 #. Desktop uploads and audio recordings library
-msgid "Saved locally · Retrying: {}"
-msgstr "Guardado localmente · Reintentando: {}"
-
-#. Desktop uploads and audio recordings library
 msgid "Reconnect to the Host. If Uploads is still unavailable, update the Host."
 msgstr "Vuelve a conectarte al Host. Si sigues sin poder acceder a los archivos subidos, actualiza el Host."
 
@@ -123,19 +111,7 @@ msgid "Wait for uploads to finish loading"
 msgstr "Espera a que se cargue la lista de archivos"
 
 #. Desktop recordings library, number of clips
-msgid "{n} recording"
-msgid_plural "{n} recordings"
-msgstr[0] "{n} grabación"
-msgstr[1] "{n} grabaciones"
-
-#. Desktop recordings library, number of clips
 msgid "{n} recording saved locally"
 msgid_plural "{n} recordings saved locally"
 msgstr[0] "{n} grabación guardada localmente"
 msgstr[1] "{n} grabaciones guardadas localmente"
-
-#. Desktop recordings library, number of clips
-msgid "Uploading · {n} recording pending"
-msgid_plural "Uploading · {n} recordings pending"
-msgstr[0] "Subiendo · {n} grabación pendiente"
-msgstr[1] "Subiendo · {n} grabaciones pendientes"

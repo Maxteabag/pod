@@ -1,3 +1,455 @@
+#. settings value editor for a colour: the format and the theme's own colour; {} is that colour (#rrggbb stays)
+msgid "#rrggbb, the theme's {}"
+msgstr "#rrggbb, couleur du thème : {}"
+
+#. Settings page, section heading: the app's and the Host's versions
+msgid "About"
+msgstr "À propos"
+
+#. Module details, usage of a janitor; {} is a rounded number ("4,000")
+msgid "About {} tokens a day"
+msgstr "Environ {} jetons par jour"
+
+#. Organization settings, controls needing action out of total
+msgid "Action needed, {0} of {1}"
+msgstr "Action requise, {0} sur {1}"
+
+#. Organization settings, desk ownership and acceptance
+msgid "Active: {0}. Accepted: {1}"
+msgstr "Actif : {0}. Accepté : {1}"
+
+#. Organization Managed hosts tab, title of the form for a new Host (verb phrase)
+#. Organization Managed Hosts form submit button (verb phrase)
+msgid "Add Host"
+msgstr "Ajouter un Host"
+
+#. Organization > Managed hosts, button that opens the form for a new Host (verb phrase)
+msgid "Add Host…"
+msgstr "Ajouter un Host…"
+
+#. Organization MCP tab form title when editing vs adding an MCP server
+msgid "Add MCP server"
+msgstr "Ajouter un serveur MCP"
+
+#. Confirm adding the selected member.
+msgid "Add member"
+msgstr "Ajouter un membre"
+
+#. Organization policies, group row button that opens the form for adding someone (verb phrase)
+msgid "Add member…"
+msgstr "Ajouter un membre…"
+
+#. Organization Model Routing, button that opens the form for a new profile (verb phrase)
+msgid "Add profile…"
+msgstr "Ajouter un profil…"
+
+#. Organization MCP form primary save button (verb phrase)
+msgid "Add server"
+msgstr "Ajouter un serveur"
+
+#. Organization > MCP servers, button that opens the form for a new server (verb phrase)
+msgid "Add server…"
+msgstr "Ajouter un serveur…"
+
+#. Organization Skills tab form title when editing an existing skill vs creating a new skill
+#. Organization Skills form primary save button (verb phrase)
+msgid "Add skill"
+msgstr "Ajouter une compétence"
+
+#. Organization > Skills, button that opens the form for a new skill (verb phrase)
+msgid "Add skill…"
+msgstr "Ajouter une compétence…"
+
+#. Organization directory sync, button submitting a new account to the directory
+msgid "Add user"
+msgstr "Ajouter un utilisateur"
+
+#. Organization, a user was added; {} is the name
+#. Organization > Managed hosts, after adding one; {} is its name
+msgid "Added {}."
+msgstr "{} ajouté."
+
+#. Organization MCP server, label of its web address
+msgid "Address"
+msgstr "Adresse"
+
+#. Module details, tokens a module's instructions add to each turn; {} is the number
+msgid "Adds about {} tokens to each turn"
+msgstr "Ajoute environ {} jetons à chaque tour"
+
+#. Organization > Connection, heading above the steps for administrators (noun)
+msgid "Administrator setup"
+msgstr "Configuration administrateur"
+
+#. Module settings, when a janitor runs
+msgid "After the agent replies"
+msgstr "Après la réponse de l’agent"
+
+#. Janitor settings, label of the field: run once the chat has been idle this long
+msgid "After this long idle (seconds)"
+msgstr "Après cette durée d’inactivité (secondes)"
+
+#. Module settings, when a janitor runs
+msgid "After you send a message"
+msgstr "Après l’envoi d’un message"
+
+#. Janitor page, when it runs
+msgid "After you send messages or the agent replies"
+msgstr "Après l’envoi de messages ou la réponse de l’agent"
+
+#. Settings page, section heading: whether new agents get a contact's name and persona
+msgid "Agent identity"
+msgstr "Identité des agents"
+
+#. chat list, quiet note: the agent list is old and being read again; {} is the time it was last read ("14:02")
+msgid "Agent list from {}, retrying"
+msgstr "Liste des agents de {}, nouvelle tentative"
+
+#. chat list, quiet note: the agent list has not loaded and is being read again
+msgid "Agent list not loaded yet, retrying"
+msgstr "Liste des agents pas encore chargée, nouvelle tentative"
+
+#. Artifacts Library, menu of kinds: no filter
+msgid "All kinds"
+msgstr "Tous les types"
+
+#. Artifacts Library, menu choice: show every library
+msgid "All libraries"
+msgstr "Toutes les bibliothèques"
+
+#. Organization settings, passing controls
+msgid "All passing: {}"
+msgstr "Tous validés : {}"
+
+#. Organization lists, filter choice: items for everyone and for groups
+msgid "All scopes"
+msgstr "Toutes les portées"
+
+#. Settings page, section heading: the settings file and actions on every setting
+msgid "All settings"
+msgstr "Tous les paramètres"
+
+#. Uploads, type filter that shows every file
+msgid "All types"
+msgstr "Tous les types"
+
+#. chat, compact form card once answered; {} is the label of the button the user pressed
+msgid "Answered: {}"
+msgstr "Répondu : {}"
+
+#. chat header, the agent answers other agents first; {} is how many messages wait ahead of the user's
+msgid "Answering other agents, {} ahead of you"
+msgstr "Répond à d’autres agents, {} avant vous"
+
+#. error banner when starting an agent (Antigravity is a product name)
+msgid "Antigravity is unavailable for new chats on this Host"
+msgstr "Antigravity n’est pas disponible pour les nouvelles discussions sur ce Host"
+
+#. Organization policy, speech may be recognized by any service
+msgid "Any service"
+msgstr "N’importe quel service"
+
+#. Organization forms, label of the menu that picks everyone or one group (verb phrase, subject is the rule)
+#. Organization forms, accessibility label of the menu that picks everyone or one group (noun phrase)
+msgid "Applies to"
+msgstr "S’applique à"
+
+#. Organization Model Routing, button (verb phrase): keep the edited profile
+msgid "Apply profile"
+msgstr "Appliquer le profil"
+
+#. pre-flight plan card primary button to approve and run
+#. Chat plan card, button approving the plan and starting execution
+msgid "Approve and run"
+msgstr "Approuver et exécuter"
+
+#. Personal Host enrollment, button confirming the code from the other computer
+msgid "Approve code"
+msgstr "Approuver le code"
+
+#. Organization, a device code was made and must now be approved
+msgid "Approve the code to connect the Host."
+msgstr "Approuvez le code pour connecter le Host."
+
+#. Organization, a device was approved; {} is its Host
+msgid "Approved {}."
+msgstr "{} approuvé."
+
+#. artifacts gallery, tiny badge on a decision or question tile (a question to the user, max 4 letters)
+msgid "Ask"
+msgstr "Ques"
+
+#. Privacy and connectors page, switch on a connector: the agent asks before it changes anything there
+#. Connectors, switch under one connector: its agents ask before they write to it
+msgid "Ask before changing data"
+msgstr "Demander avant de modifier des données"
+
+#. Settings, connector switch, found by search too. {} is the connector name.
+msgid "Ask before changing data in {}"
+msgstr "Demander avant de modifier des données dans {}"
+
+#. Organization MCP server, label of the tools that ask an administrator first
+msgid "Ask first"
+msgstr "Demander d’abord"
+
+#. Organization shared runners, label for the groups allowed to use this computer
+msgid "Assigned groups"
+msgstr "Groupes attribués"
+
+#. artifacts gallery, tiny badge on an audio tile (abbreviation, max 4 letters)
+msgid "Aud"
+msgstr "Aud"
+
+#. Settings page, category under This computer for local audio and desktop notifications (noun phrase)
+msgid "Audio and alerts"
+msgstr "Audio et alertes"
+
+#. Organization single sign-on, hint for the provider URL that opens the browser sign-in
+msgid "Authorization endpoint"
+msgstr "Point d’autorisation"
+
+#. Organization MCP server form, field label; the value is write-only
+msgid "Authorization header (optional)"
+msgstr "En-tête d’autorisation (facultatif)"
+
+#. Settings > Reset font to theme default, the row's value: what the reset goes back to; {0} the theme's font, {1} its size in pixels
+msgid "Back to {0}, {1} px"
+msgstr "Retour à {0}, {1} px"
+
+#. Settings page, section heading: how the app behaves (noun)
+msgid "Behaviour"
+msgstr "Comportement"
+
+#. Provider and privacy settings, label of who pays for usage (noun)
+msgid "Billing"
+msgstr "Facturation"
+
+#. Organization policy, label of the tools nobody may use
+msgid "Blocked tools"
+msgstr "Outils bloqués"
+
+#. Organization policy, label of the websites nobody may use
+msgid "Blocked websites"
+msgstr "Sites web bloqués"
+
+#. Organization navigation, page with service usage and monthly spending caps
+msgid "Budgets"
+msgstr "Budgets"
+
+#. Activity bar settings, heading over the features that come with the app
+msgid "Built-in features"
+msgstr "Fonctions intégrées"
+
+#. chat list and chat header, the agent is busy and the user's message waits behind others; {n} is how many
+msgid "Busy, {n} message ahead of you"
+msgid_plural "Busy, {n} messages ahead of you"
+msgstr[0] "Occupé, {n} message avant le vôtre"
+msgstr[1] "Occupé, {n} messages avant le vôtre"
+
+#. Settings page, accessibility label of the menu that picks a group of settings (noun)
+msgid "Category"
+msgstr "Catégorie"
+
+#. agent profile, Provider row, button that opens the step for moving the agent to another provider (verb)
+#. agent profile, shortcut bar label: moves the agent to another backend (imperative)
+msgid "Change provider"
+msgstr "Changer de fournisseur"
+
+#. agent profile, Voice row, button that opens the list of voices for this agent (verb)
+msgid "Change voice"
+msgstr "Changer de voix"
+
+#. Settings page, category under Connected Host for chats and notifications (noun phrase)
+msgid "Chats and alerts"
+msgstr "Discussions et alertes"
+
+#. Organization Managed hosts form, menu before a group is picked (verb phrase)
+msgid "Choose a group"
+msgstr "Choisissez un groupe"
+
+#. Quick summon, choose a new backend when a saved one has been retired
+#. error banner: the agent's backend can no longer start sessions; the user picks another in the New Session dialog
+msgid "Choose a provider for the new chat"
+msgstr "Choisissez un fournisseur pour la nouvelle discussion"
+
+#. New Session dialog, directory picker heading
+msgid "Choose folder"
+msgstr "Choisir un dossier"
+
+#. Key bindings editor, action to choose selected backend
+msgid "Choose selected provider"
+msgstr "Utiliser le fournisseur sélectionné"
+
+#. A group policy needs a group identifier.
+msgid "Choose the group these rules apply to."
+msgstr "Choisissez le groupe auquel ces règles s’appliquent."
+
+#. Group membership form, no member chosen.
+msgid "Choose the person to add."
+msgstr "Choisissez la personne à ajouter."
+
+#. Module details, the organization picks the model of a janitor
+msgid "Chosen by your organization"
+msgstr "Choisi par votre organisation"
+
+#. sources drawer default header title
+msgid "Cited sources"
+msgstr "Sources citées"
+
+#. Settings page, category under This computer for app info, credentials, diagnostics and the settings file (noun phrase)
+msgid "Client and file"
+msgstr "Client et fichier"
+
+#. Shared artifacts, show or hide the draft without submitting it
+msgid "Close form"
+msgstr "Fermer le formulaire"
+
+#. Settings > Transcription engine, description under "Gemini Transcribe 1 (Smart)"
+msgid "Cloud, cleans filler words and stutters"
+msgstr "Cloud, nettoie les tics de langage et hésitations"
+
+#. Settings > Transcription engine, description under "Gemini Transcribe 1"
+msgid "Cloud, verbatim transcription"
+msgstr "Cloud, transcription mot à mot"
+
+#. artifact card kind label: a change to code
+msgid "Code change"
+msgstr "Modification de code"
+
+#. Personal Host enrollment, label of the code shown on the other computer
+msgid "Code from the other computer"
+msgstr "Code de l’autre ordinateur"
+
+#. Organization, a device code and how long it works; {0} is the code, {1} minutes
+msgid "Code {0}, works for {1} min"
+msgstr "Code {0}, valable {1} min"
+
+#. Settings page, section heading: colour settings (noun)
+msgid "Colours"
+msgstr "Couleurs"
+
+#. Organization MCP server, label of the command that starts it
+msgid "Command"
+msgstr "Commande"
+
+#. Goals, one that is finished
+msgid "Completed"
+msgstr "Terminé"
+
+#. Organization navigation, page with compliance settings and checks
+msgid "Compliance"
+msgstr "Conformité"
+
+#. quiet org policy badge in composer/header when confidential_local policy is active
+msgid "Confidential, local"
+msgstr "Confidentiel, local"
+
+#. Organization policy, members' data is confidential and never leaves their own Host
+msgid "Confidential, stays on this Host"
+msgstr "Confidentiel, reste sur ce Host"
+
+msgid "Connect to a Host first."
+msgstr "Connectez-vous d’abord à un Host."
+
+#. Pulse Lab empty state when Host has not returned tiers yet
+msgid "Connect to a Host that offers Pulse Lab."
+msgstr "Connectez-vous à un Host qui propose Pulse Lab."
+
+#. Organization settings, security of connector and issuer URLs
+msgid "Connector HTTPS: {}"
+msgstr "HTTPS du connecteur : {}"
+
+#. Organization settings, approval for connector writes
+msgid "Connector write approval: {}"
+msgstr "Approbation des écritures du connecteur : {}"
+
+#. Goals, when the agent continues by itself; {} is a date and time
+msgid "Continues {}"
+msgstr "Reprend le {}"
+
+#. Privacy and connectors page, button: copies the technical proof of the check
+msgid "Copy verification details"
+msgstr "Copier les détails de la vérification"
+
+#. error bar; {} is why, in the Host's words
+msgid "Could not change notifications: {}"
+msgstr "Impossible de modifier les notifications : {}"
+
+#. agent profile, Backend picker error: the list of backends could not be read
+msgid "Couldn't read the providers"
+msgstr "Impossible de lire les fournisseurs"
+
+#. artifact card kind label: a countdown to a time
+msgid "Countdown"
+msgstr "Compte à rebours"
+
+#. export menu item: ask agent to generate a spoken audio overview of this artifact
+msgid "Create audio overview"
+msgstr "Créer un résumé audio"
+
+#. Button saving the new group.
+msgid "Create group"
+msgstr "Créer un groupe"
+
+#. Artifacts Library, button that creates the library named beside it (verb phrase)
+msgid "Create library"
+msgstr "Créer la bibliothèque"
+
+#. Organization rooms, button creating the selected kind of room
+msgid "Create room"
+msgstr "Créer un salon"
+
+#. Organization shared runners, button that issues the single-use enrollment token
+msgid "Create runner token"
+msgstr "Créer un jeton d’exécuteur"
+
+#. Select text page, key help under the title; Ctrl+A, Ctrl+C and Esc are key names left as is; "all" = select all, copy and close are verbs
+msgid "Ctrl+A all, Ctrl+C copy, Esc close"
+msgstr "Ctrl+A tout, Ctrl+C copier, Esc fermer"
+
+msgid "Current version: {}"
+msgstr "Version actuelle : {}"
+
+#. active conversation excerpt in a contact's history
+msgid "Current: {}"
+msgstr "En cours : {}"
+
+#. Activity bar settings, heading over the dashboards the person has made
+msgid "Custom dashboards"
+msgstr "Tableaux de bord personnalisés"
+
+#. Organization settings, a custom attestation identified by a user-defined ID
+msgid "Custom review: {}"
+msgstr "Revue personnalisée : {}"
+
+#. Activity bar, tooltip (verb phrase) of the button that opens its settings
+msgid "Customize activity bar"
+msgstr "Personnaliser la barre d’activité"
+
+#. Module details, where a janitor's data may be processed
+msgid "Data region"
+msgstr "Région des données"
+
+#. decisions counted by card and messages by queued item
+msgid "Decisions {0}, queued {1}, offline {2}"
+msgstr "Décisions {0}, en attente {1}, hors ligne {2}"
+
+#. composer mode chip: Deep Research mode
+msgid "Deep research"
+msgstr "Recherche approfondie"
+
+#. Message composer menu, accessibility label for choosing an in-depth research task
+msgid "Deep research mode"
+msgstr "Mode recherche approfondie"
+
+#. Module details, the model a janitor uses: the default one of a provider; {} is the provider's name
+msgid "Default of {}"
+msgstr "Valeur par défaut de {}"
+
+#. Organization Model Routing profile editor toggle for default profile
+msgid "Default profile"
+msgstr "Profil par défaut"
+
 #. Organization > MCP servers, button that deletes the server named in the question (verb phrase)
 msgid "Delete server"
 msgstr "Supprimer le serveur"
@@ -18,9 +470,820 @@ msgstr "Supprimer {} ?"
 msgid "Delete {}? Everyone in the organization loses access."
 msgstr "Supprimer {} ? Toute l’organisation perdra l’accès."
 
+#. Organization MCP tab, row menu action; asks before deleting the server (verb)
+#. Organization Skills tab, row menu action; asks before deleting the skill (verb)
+msgid "Delete…"
+msgstr "Supprimer…"
+
+#. Organization lists, mark on an item that is blocked by policy and also turned off
+msgid "Denied and disabled"
+msgstr "Refusé et désactivé"
+
+#. Settings > About, title of the desktop app's software update card.
+msgid "Desktop update"
+msgstr "Mise à jour de Pod Desktop"
+
+#. Organization, label for this computer in the directory
+#. Organization owner setup, label for the name assigned to this installation
+#. Organization owner setup, example name for the desktop being registered
+msgid "Device name"
+msgstr "Nom de l’appareil"
+
+#. Organization directory sync, heading for automatic account management via SCIM
+msgid "Directory sync (SCIM)"
+msgstr "Synchronisation d’annuaire (SCIM)"
+
+#. artifacts gallery, tiny badge on a document tile (abbreviation, max 4 letters)
+msgid "Doc"
+msgstr "Doc"
+
+#. artifact card kind label: a document
+msgid "Document"
+msgstr "Document"
+
+#. agent profile, section title (noun phrase): the messages the user sent this agent earlier
+msgid "Earlier prompts"
+msgstr "Messages précédents"
+
+#. Organization MCP tab form title when editing vs adding an MCP server
+msgid "Edit MCP server"
+msgstr "Modifier le serveur MCP"
+
+#. Recordings, row menu, opens a field for the recording's notes
+msgid "Edit notes"
+msgstr "Modifier les notes"
+
+#. Organization policy editor, title of the form (verb phrase)
+msgid "Edit rules"
+msgstr "Modifier les règles"
+
+#. Organization policies, button that opens the rules form (verb phrase)
+msgid "Edit rules…"
+msgstr "Modifier les règles…"
+
+#. Organization Skills tab form title when editing an existing skill vs creating a new skill
+msgid "Edit skill"
+msgstr "Modifier la compétence"
+
+#. Recordings, row menu, opens a field for the recording's tags
+msgid "Edit tags"
+msgstr "Modifier les étiquettes"
+
+#. Ctrl+K command palette, the line under the command “Release agent” saying what it does
+msgid "Ends the open chat and frees its contact."
+msgstr "Termine la discussion ouverte et libère son contact."
+
+#. New group form, missing name or ID.
+msgid "Enter a name and an ID for the group."
+msgstr "Saisissez un nom et un ID pour le groupe."
+
+#. Organization, creating a shared runner without a name
+msgid "Enter a runner name."
+msgstr "Saisissez un nom d’exécuteur."
+
+#. Shared artifacts, missing publication fields
+msgid "Enter a title, content and who can see it."
+msgstr "Saisissez un titre, le contenu et qui peut le voir."
+
+#. Shared agents, required fields before sharing
+msgid "Enter an agent name and a group ID."
+msgstr "Saisissez un nom d’agent et un ID de groupe."
+
+#. Organization policy editor, error when only one of the two is filled in
+msgid "Enter both the rule and its ID, or leave both empty."
+msgstr "Saisissez la règle et son ID, ou laissez les deux vides."
+
+#. quick-summon footer key help; Enter, Tab, Ctrl+Enter and Esc are key names kept as is
+msgid "Enter send, Tab switch agent, Ctrl+Enter open in Pod, Esc close"
+msgstr ""
+"Entrée envoyer, Tab changer d’agent, Ctrl+Entrée ouvrir dans Pod, Échap fermer"
+
+#. Organization, adding a user to directory sync
+msgid "Enter the SCIM token and the user’s email."
+msgstr "Saisissez le jeton SCIM et l’e-mail de l’utilisateur."
+
+#. Organization, approving a device without its code
+msgid "Enter the device code."
+msgstr "Saisissez le code de l’appareil."
+
+#. Organization, sign-in without a usable address
+msgid "Enter your organization’s https:// address before signing in."
+msgstr "Saisissez l’adresse https:// de votre organisation avant de vous connecter."
+
+#. Organization MCP server, requests sign in with Microsoft Entra as the member who makes them
+msgid "Entra, on behalf of the user"
+msgstr "Entra, au nom de l’utilisateur"
+
+#. Janitor settings, label of the field for the time between runs
+msgid "Every (seconds)"
+msgstr "Toutes les (secondes)"
+
+#. New Session dialog, contact list: every contact already has a chat; Show all is a toggle in the dialog
+msgid "Every contact is in a chat. Show all to open one"
+msgstr ""
+"Chaque contact a déjà une discussion. Activez Tout afficher pour en ouvrir un"
+
+#. Module details, when a janitor runs; {0} is the interval ("5m"), {1} how long the agent must have been idle ("10m")
+msgid "Every {0}, when idle for {1}"
+msgstr "Toutes les {0}, après {1} d’inactivité"
+
+#. Module details, when a janitor runs; {} is the interval ("5m")
+msgid "Every {}"
+msgstr "Toutes les {}"
+
+#. Janitors, how often one runs, in hours
+msgid "Every {} h"
+msgstr "Toutes les {} h"
+
+#. Organization lists, filter choice: items for the whole organization
+#. Organization forms, choice: the rule or item applies to every member
+#. Organization lists, an item every member can use
+msgid "Everyone"
+msgstr "Tout le monde"
+
+#. Organization Managed hosts form, the Host serves everyone who has no other Host
+#. Organization > Managed hosts, the Host serves members who have no other Host
+msgid "Everyone without their own Host"
+msgstr "Toutes les personnes sans Host dédié"
+
+#. Welcome, a sample message asking for an email
+msgid "Example: Draft a friendly reminder to send feedback by Friday."
+msgstr "Exemple : Rédige un rappel cordial pour demander des retours d’ici vendredi."
+
+#. Welcome, a sample user request based on fictional meeting notes
+msgid ""
+"Example: Turn these notes into a plan. Mia has the prices. Leo needs to book a room. We meet Friday."
+msgstr ""
+"Exemple : Fais un plan à partir de ces notes. Mia a les tarifs. Leo doit réserver une salle. On se voit vendredi."
+
+#. Settings page, section heading: features still being tried (noun)
+msgid "Experiments"
+msgstr "Expérimentations"
+
+#. file card, note: the file is not on this computer; {} is its kind and size ("PDF, 1.5 MB")
+msgid "File unavailable: {}"
+msgstr "Fichier indisponible : {}"
+
+#. Explorer, the Host has no agents, so no folder can be opened
+msgid "Files need an agent on this Host."
+msgstr "Les fichiers nécessitent un agent sur ce Host."
+
+#. Artifacts Library, accessibility label for the menu that shows one kind of artifact
+msgid "Filter by kind"
+msgstr "Filtrer par type"
+
+#. Intentions page, accessibility label of the menu that shows requests in one state
+msgid "Filter by status"
+msgstr "Filtrer par état"
+
+#. Intentions page, accessibility label of the menu that shows tasks, questions or both
+#. Uploads, accessibility label for the menu that shows one type of file
+msgid "Filter by type"
+msgstr "Filtrer par type"
+
+#. Organization MCP servers, search field (verb phrase)
+msgid "Filter servers"
+msgstr "Filtrer les serveurs"
+
+#. Organization Skills, search field (verb phrase)
+msgid "Filter skills"
+msgstr "Filtrer les compétences"
+
+#. chat menu, view row value: follows Settings, then what that is; {} is "Conversation" or "Session"
+msgid "Follow Settings: {}"
+msgstr "Suivre les paramètres : {}"
+
+#. font picker title; {} is the reading theme's name
+msgid "Font for the {} theme"
+msgstr "Police for the thème {}"
+
+#. a fork still holds its copy after the source was removed or changed
+#. the fork's original chat was switched or removed
+msgid "Fork, source unavailable"
+msgstr "Copie, source indisponible"
+
+#. the count of independent forks from the current conversation in the chat list
+msgid "Forks: {}"
+msgstr "Branches : {}"
+
+#. artifact card kind label: a form to fill in (noun)
+#. Native artifact view. Form badge.
+msgid "Form"
+msgstr "Formulaire"
+
+#. Organization settings, name of the front_desks.*.owner control with its target ID
+msgid "Front desk ownership: {}"
+msgstr "Responsabilité de l’accueil : {}"
+
+#. heading of a copied fleet summary with a local timestamp
+msgid "Front desk, {}"
+msgstr "Accueil, {}"
+
+#. Organization directory sync, label of the person's full display name
+msgid "Full name"
+msgstr "Nom complet"
+
+#. Organization, directory sync without its token
+msgid "Generate or paste a SCIM token first."
+msgstr "Générez ou collez d’abord un jeton SCIM."
+
+#. Organization directory sync, button issuing a new directory integration credential
+msgid "Generate token"
+msgstr "Générer un jeton"
+
+#. Personal Host enrollment, button to begin device authorization
+msgid "Get a code"
+msgstr "Obtenir un code"
+
+msgid "Goals and plans"
+msgstr "Objectifs et plans"
+
+#. Organization, label of the group's short permanent identifier
+#. Shared agents, short identifier for the group receiving the agent
+#. Shared agents, receiving group identifier
+#. Shared artifacts, short name of the group that sees the publication
+msgid "Group ID"
+msgstr "ID du groupe"
+
+#. Members, enter short group identifiers separated by commas
+msgid "Group IDs, comma-separated"
+msgstr "ID de groupe, séparés par des virgules"
+
+#. Organization policies, switch: the person being added may manage the group (noun)
+msgid "Group administrator"
+msgstr "Administrateur du groupe"
+
+#. Organization settings, name of the budgets.group.*.enforcement control with its target ID
+#. Organization settings, group budget with a withheld group slug
+msgid "Group budget enforcement: {}"
+msgstr "Application du budget du groupe : {}"
+
+#. Organization single sign-on, hint naming the token claim that lists groups, keep groups as a literal key
+msgid "Group claim"
+msgstr "Attribut de groupe"
+
+#. Organization settings, name of the groups.*.data_classification control with its target ID
+msgid "Group data classification: {}"
+msgstr "Classification des données du groupe : {}"
+
+#. Organization single sign-on, example role mapping, preserve the machine-readable role identifiers
+msgid "Group roles"
+msgstr "Rôles des groupes"
+
+#. Organization settings, the group ID followed by its routing control name
+msgid "Group {0}: {1}"
+msgstr "Groupe {0} : {1}"
+
+#. Organization overview, label of the groups the member belongs to
+#. Organization lists, filter choice: items for one group
+msgid "Groups"
+msgstr "Groupes"
+
+#. Call page, choice: talk without holding a key (adjective)
+msgid "Hands free"
+msgstr "Mains libres"
+
+#. copied proof of the privacy check: the kind of protected hardware
+msgid "Hardware"
+msgstr "Matériel"
+
+#. chat list and processes, title of a helper agent that has none of its own (noun)
+#. processes panel, kind of a helper job
+msgid "Helper"
+msgstr "Assistant"
+
+#. auxiliary jobs tab subagents section heading
+msgid "Helpers"
+msgstr "Assistants"
+
+#. Pulse Lab, how many tokens a tier uses
+msgid "High usage"
+msgstr "Utilisation élevée"
+
+msgid "Home"
+msgstr "Accueil"
+
+#. Settings page, category under Connected Host for its connection, skills and kept processes (noun phrase)
+msgid "Host and processes"
+msgstr "Host et processus"
+
+#. Organization > Managed hosts, after removing one
+msgid "Host removed."
+msgstr "Host retiré."
+
+#. Settings page, section heading: how the Host is doing (its diagnostics); Host is the product noun
+msgid "Host status"
+msgstr "État du Host"
+
+#. Organization Managed Hosts form, label of the optional secret for the Host
+msgid "Host token (optional)"
+msgstr "Jeton du Host (facultatif)"
+
+#. chat, in place of an image that could not be loaded; {} is the image's description from the message
+msgid "Image unavailable: {}"
+msgstr "Image indisponible : {}"
+
+#. artifacts gallery, tiny badge on a picture tile (abbreviation of image, max 4 letters)
+msgid "Img"
+msgstr "Img"
+
+#. Usage, unit counts for input, output and cached input for one service
+msgid "Input {0}, output {1}, cached {2}"
+msgstr "Entrée {0}, sortie {1}, en cache {2}"
+
+#. Organization Skills form label above the markdown content editor
+msgid "Instructions (Markdown)"
+msgstr "Instructions (Markdown)"
+
+#. Modules settings, heading of the inspector for agent instructions and skills
+msgid "Instructions and skills"
+msgstr "Instructions et compétences"
+
+#. Organization single sign-on, label of the identity provider's address
+msgid "Issuer URL"
+msgstr "URL de l’émetteur"
+
+#. agent profile, error moving an agent: nothing would change
+msgid "It already runs on that provider and model"
+msgstr "Il utilise déjà ce fournisseur et ce modèle"
+
+#. artifact card kind label: anything else (noun)
+msgid "Item"
+msgstr "Élément"
+
+#. Settings page, section heading: the Host's tool processes kept running between messages
+msgid "Kept processes"
+msgstr "Processus persistants"
+
+msgid "Key"
+msgstr "Clé"
+
+#. copied proof of the privacy check: identifies the encryption key
+msgid "Key fingerprint"
+msgstr "Empreinte de la clé"
+
+#. Settings > Agent picture size, an option: the size's name and its size in pixels
+msgid "Large, 60 px"
+msgstr "Grande, 60 px"
+
+#. processes, a running job's detail; {0} is a time ("8s ago"), {1} what the job reported
+msgid "Last heard from {0}. {1}"
+msgstr "Dernier signe : {0}. {1}"
+
+#. Janitors, when it last ran; {} is a date and time
+msgid "Last run: {}"
+msgstr "Dernière exécution : {}"
+
+#. Pulse Lab, facts about a tier; {} are when it last ran, the tokens it used in 24 hours, and "Every 30 min"
+msgid "Last run: {}. {} tokens in 24 hours. {}"
+msgstr "Dernière exécution : {}. {} jetons en 24 heures. {}"
+
+msgid "Latest release: {}"
+msgstr "Dernière version : {}"
+
+#. preview versions window, button: switch to the newest version and turn automatic updates back on
+msgid "Latest, resume updates"
+msgstr "Dernière, reprendre les mises à jour"
+
+#. Settings page, section heading: spacing and placement of the window's parts (noun)
+msgid "Layout"
+msgstr "Disposition"
+
+#. Module settings, what an empty model field means
+msgid "Leave the model empty to use the Host default."
+msgstr "Laissez le modèle vide pour utiliser celui du Host par défaut."
+
+#. story viewer, keyboard hint line at bottom
+msgid "Left/Right navigate, Space pause, Esc close"
+msgstr "Gauche/droite naviguer, Espace pause, Échap fermer"
+
+#. Organization directory sync, button to fetch users from the directory
+msgid "List users"
+msgstr "Afficher les utilisateurs"
+
+#. Dashboard library, row badge identifying a live data command, the value is its refresh interval
+msgid "Live, {}"
+msgstr "En direct, {}"
+
+#. Organization single sign-on, button to fetch the saved sign-in configuration
+msgid "Load settings"
+msgstr "Charger les réglages"
+
+#. Organization Model Routing, button (verb phrase): fill the list with the standard profiles
+msgid "Load standard profiles"
+msgstr "Charger les profils standard"
+
+#. quiet org policy badge when local STT and external sharing restrictions apply
+msgid "Local STT, internal"
+msgstr "Transcription locale, interne"
+
+#. Organization MCP server form, the server is started with a command
+msgid "Local command"
+msgstr "Commande locale"
+
+#. Verify Privacy panel, TEE mode label when running in local Docker dev without hardware enclave
+msgid "Local development, no protected hardware"
+msgstr "Développement local, sans matériel protégé"
+
+#. Activity, integrity mismatch across multiple events.
+#. Activity, verification detected a mismatch in the log.
+msgid "Log mismatch, {n} record checked"
+msgid_plural "Log mismatch, {n} records checked"
+msgstr[0] "Incohérence du journal, {n} entrée contrôlée"
+msgstr[1] "Incohérence du journal, {n} entrées contrôlées"
+
+#. Activity, successful verification of one event.
+#. Activity, successful log verification and number of records examined.
+msgid "Log verified, {n} record checked"
+msgid_plural "Log verified, {n} records checked"
+msgstr[0] "Journal vérifié, {n} entrée contrôlée"
+msgstr[1] "Journal vérifié, {n} entrées contrôlées"
+
+#. Settings and Organization, heading for MCP connections using browser sign-in.
+msgid "MCP connectors"
+msgstr "Connecteurs MCP"
+
+#. Loaded Skills & Tools detail view item type value (MCP Server vs Skill)
+msgid "MCP server"
+msgstr "Serveur MCP"
+
+#. Organization settings, name of the mcps.*.https control with its target ID
+msgid "MCP server HTTPS: {}"
+msgstr "HTTPS du serveur MCP : {}"
+
+#. Organization > MCP servers, after deleting one
+msgid "MCP server deleted."
+msgstr "Serveur MCP supprimé."
+
+#. Organization settings, name of the mcps.*.requires_approval_tools control with its target ID
+msgid "MCP tool approvals: {}"
+msgstr "Approbations des outils MCP : {}"
+
+#. Loaded Skills & Tools inspector filter chip for active MCP tool servers; {} is the count
+msgid "MCP tools"
+msgstr "Outils MCP"
+
+#. Organization settings, name of the managed_hosts.*.https control with its target ID
+msgid "Managed Host HTTPS: {}"
+msgstr "HTTPS du Host géré : {}"
+
+#. Organization Managed Hosts tab card title (noun phrase)
+#. Organization navigation, page with the Hosts the organization runs for members (noun phrase)
+msgid "Managed hosts"
+msgstr "Hosts gérés"
+
+#. Settings page, section heading: organization-managed Host status and routing profiles
+msgid "Managed organization"
+msgstr "Organisation gérée"
+
+#. Organization overview, label of the groups the member administers (verb, he or she manages)
+msgid "Manages"
+msgstr "Administre"
+
+#. Intentions list, button confirming completion despite the warning
+msgid "Mark done anyway"
+msgstr "Marquer comme terminé quand même"
+
+#. Settings page and Ctrl+K, the line under the preference “Auto-hide input bar when unfocused” saying what it does.
+msgid "Maximizes reading space. Press i or click the bottom edge to type."
+msgstr ""
+"Maximise l’espace de lecture. Appuyez sur i ou cliquez sur le bord inférieur pour écrire."
+
+#. Settings > Agent picture size, an option: the size's name and its size in pixels
+msgid "Medium, 52 px"
+msgstr "Moyenne, 52 px"
+
+#. Organization forms, hint when the member list is unavailable
+msgid "Member ID"
+msgstr "ID du membre"
+
+#. Organization settings, name of the budgets.user.*.coverage control with its target ID
+msgid "Member budget coverage: {}"
+msgstr "Couverture budgétaire du membre : {}"
+
+#. Organization settings, name of the budgets.user.*.enforcement control with its target ID
+msgid "Member budget enforcement: {}"
+msgstr "Application du budget du membre : {}"
+
+#. Organization Model Routing, switch: members may pick any provider model instead of a profile
+msgid "Members can choose provider models"
+msgstr "Les membres peuvent choisir les modèles des fournisseurs"
+
+#. Organization single sign-on, switch that lets members sign in through the identity provider
+msgid "Members sign in with SSO"
+msgstr "Les membres se connectent avec SSO"
+
+#. history picker, number of messages followed by an excerpt
+msgid "Messages {0}, {1}"
+msgstr "Messages {0}, {1}"
+
+#. Organization Model Routing profile form, the model that answers; members never see it
+msgid "Model (optional, hidden from members)"
+msgstr "Modèle (facultatif, masqué aux membres)"
+
+#. Organization Model Routing tab card title (noun phrase)
+#. Organization navigation, page that decides which models requests use (noun phrase)
+msgid "Model routing"
+msgstr "Routage de modèles"
+
+#. Organization Model Routing, after saving
+msgid "Model routing saved."
+msgstr "Routage de modèles enregistré."
+
+#. Pulse Lab, how many tokens a tier uses
+msgid "Moderate usage"
+msgstr "Utilisation modérée"
+
+#. composer "+" menu section caption for mode toggle chips
+msgid "Modes"
+msgstr "Modes"
+
+#. Artifacts Library, the "…" button at the end of a row; {0} is the artifact's title
+#. list row, accessible name of the "…" button; {0} is the row's name
+#. Recordings, the "…" button at the end of a row; {0} is the recording's title
+#. Uploads, the "…" button at the end of a row; {0} is the file name
+msgid "More actions for {0}"
+msgstr "Plus d’actions pour {0}"
+
+#. Move the current artifact into a library.
+#. Artifacts Library, row menu (verb phrase): opens a picker of libraries
+msgid "Move to library…"
+msgstr "Déplacer vers la bibliothèque…"
+
+#. Organization forms, hint in the field that finds a member
+msgid "Name or email"
+msgstr "Nom ou e-mail"
+
+#. New Session dialog, error: a field is empty
+msgid "Name, workspace and provider are required"
+msgstr "Le nom, l’espace de travail et le fournisseur sont obligatoires"
+
+#. command palette, detail under a contact row: a new session on a backend in the home folder (~ stays); {} is the backend
+msgid "New chat, {}, ~"
+msgstr "Nouvelle session, {}, ~"
+
+#. Organization group administration, heading for the new group form.
+msgid "New group"
+msgstr "Nouveau groupe"
+
+#. Organization policies, button that opens the form for a new group (noun phrase)
+msgid "New group…"
+msgstr "Nouveau groupe…"
+
+#. Artifacts Library, button beside the menu of libraries (noun phrase: add a library)
+msgid "New library"
+msgstr "Nouvelle bibliothèque"
+
+#. Organization rooms, heading for creating a shared conversation
+msgid "New room"
+msgstr "Nouveau salon"
+
+#. Key bindings editor, move to the next backend
+msgid "Next provider"
+msgstr "Fournisseur suivant"
+
+#. Janitors, when it runs again; {} is a date and time
+msgid "Next run: {}"
+msgstr "Prochaine exécution : {}"
+
+#. Goals, the work the agent does next; {} is its own words
+msgid "Next: {}"
+msgstr "Ensuite : {}"
+
+#. auxiliary jobs tab empty state
+msgid "No active jobs or helpers"
+msgstr "Aucune tâche ni aucun assistant actif"
+
+#. Goals, the Host has no agents
+msgid "No agents on this Host"
+msgstr "Aucun agent sur ce Host"
+
+#. empty chat pane welcome heading
+msgid "No chat open"
+msgstr "Aucune discussion ouverte"
+
+#. Organization Managed hosts, empty list
+msgid "No managed hosts yet."
+msgstr "Aucun Host géré pour le moment."
+
+#. Organization forms, no member has the typed name or email
+msgid "No members match"
+msgstr "Aucun membre ne correspond"
+
+#. Organization Model Routing, empty list of profiles
+msgid "No profiles yet."
+msgstr "Aucun profil pour le moment."
+
+#. Quick summon, a new chat could not be started immediately
+msgid "No provider available for a new chat"
+msgstr "Aucun fournisseur disponible pour une nouvelle discussion"
+
+#. Janitors, one that has not run
+msgid "No runs yet"
+msgstr "Aucune exécution"
+
+#. Organization Skills tab empty state before any skill is shared
+msgid "No shared skills yet."
+msgstr "Aucune compétence partagée pour le moment."
+
+#. Organization Skills tab empty state when no skills match
+msgid "No skills match these filters."
+msgstr "Aucune compétence ne correspond à ces filtres."
+
+#. Privacy and connectors page, the check has not been made
+msgid "Not verified"
+msgstr "Non vérifié"
+
+#. Organization MCP approvals, field label: a note sent with the decision
+msgid "Note to the member (optional)"
+msgstr "Note au membre (facultatif)"
+
+#. Updates page, empty state when nothing needs the user and nothing new was published
+msgid "Nothing needs your attention"
+msgstr "Rien ne demande votre attention"
+
+#. Settings page, section heading: notification settings (noun)
+msgid "Notifications"
+msgstr "Notifications"
+
+#. Module settings, when a janitor runs: again and again at a set interval
+msgid "On a schedule"
+msgstr "Selon un calendrier"
+
+#. Organization Managed hosts form, the Host serves one group
+msgid "One group"
+msgstr "Un groupe"
+
+#. Organization Managed hosts form, the Host serves one member
+msgid "One person"
+msgstr "Une personne"
+
+#. Module settings, when a janitor runs: only when someone starts it
+msgid "Only when started"
+msgstr "Uniquement au démarrage manuel"
+
+#. Uploads, accessibility label for a row; {0} is the file name
+msgid "Open {0}"
+msgstr "Ouvrir {0}"
+
+#. Ctrl+K command palette, the line under the command “Agent profile” saying what it does
+msgid ""
+"Opens the open agent's profile: its artifacts and images, files, terminal, voice, plan, prompt history, model and provider."
+msgstr ""
+"Ouvre le profil de l’agent ouvert : ses artefacts et images, fichiers, terminal, voix, plan, historique des prompts, modèle et fournisseur."
+
+#. quiet org policy badge when external sharing is restricted
+msgid "Organization internal"
+msgstr "Interne à l’organisation"
+
+#. Organization rooms, heading above the list of shared conversations
+msgid "Organization rooms"
+msgstr "Salons de l’organisation"
+
+#. Organization settings, responsible person, completed review and expiry in UTC
+msgid "Owner: {0}. Reviewed: {1}. Expires: {2}"
+msgstr "Responsable : {0}. Révision : {1}. Expiration : {2}"
+
+#. Organization, accessibility label of the menu that picks a page (noun)
+msgid "Page"
+msgstr "Page"
+
+#. Privacy and connectors panel, billing label for organization-managed seat allocation
+msgid "Paid by your organization"
+msgstr "Payé par votre organisation"
+
+#. Organization rooms, button changing whether members can post in this room
+msgid "Pause room"
+msgstr "Suspendre le salon"
+
+#. Privacy and connectors panel, billing label for pay-as-you-go credit billing
+msgid "Pay as you go"
+msgstr "Paiement à l’usage"
+
+#. Organization rooms, peer name, protocol version, capabilities and short key identifier
+msgid "Peer card: {0}. Protocol v{1}. Capabilities: {2}. Key: {3}"
+msgstr "Fiche du pair : {0}. Protocole v{1}. Fonctionnalités : {2}. Clé : {3}"
+
+#. Organization MCP tab card title for pending tool approval cards
+msgid "Pending approvals"
+msgstr "Approbations en attente"
+
+#. Organization Managed hosts form, label of the field that finds the member (noun)
+msgid "Person"
+msgstr "Personne"
+
+#. Organization policies, label of the field that finds who to add to the group
+msgid "Person to add"
+msgstr "Personne à ajouter"
+
+#. preview versions window, status line: the app is held at one version, so automatic updates are paused
+#. banner over the main window: the app is held at one preview version, so automatic updates are paused
+msgid "Pinned, updates paused"
+msgstr "Épinglée, mises à jour suspendues"
+
+#. chat, plan row title: progress of the agent's to-do plan; {0} steps finished, {1} steps in all
+msgid "Plan: {0} of {1} done"
+msgstr "Plan : {0} sur {1} terminées"
+
+#. Artifacts Library, menu of kinds: plans and interactive forms
+msgid "Plans and forms"
+msgstr "Plans et formulaires"
+
+msgid "Pod"
+msgstr "Pod"
+
+#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Replies and finished work stay silent; questions and calls still pop up.
+msgid "Popups for decisions only"
+msgstr "Notifications pour les décisions uniquement"
+
+#. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Installs another build of this app, newer or older.
+msgid "Preview versions: update or roll back"
+msgstr "Versions préliminaires : mettre à jour ou revenir en arrière"
+
+#. Key bindings editor, move to the previous backend
+msgid "Previous provider"
+msgstr "Fournisseur précédent"
+
+#. Privacy and connectors page, heading over whether the Host's privacy was checked
+msgid "Privacy"
+msgstr "Confidentialité"
+
+#. Settings page, category under Connected Host for privacy checks and connected services (noun phrase)
+msgid "Privacy and connectors"
+msgstr "Confidentialité et connecteurs"
+
+msgid "Privacy and connectors are only active on managed Pod Hosts."
+msgstr ""
+"La confidentialité et les connecteurs ne sont actifs que sur les Hosts Pod gérés."
+
+#. Privacy and connectors page, result of the check: it failed or found that something was changed
+msgid "Privacy check failed"
+msgstr "Échec de la vérification de confidentialité"
+
+#. Organization Model Routing, the profile used when a request holds confidential data
+msgid "Profile for confidential requests"
+msgstr "Profil pour les requêtes confidentielles"
+
+#. Organization Model Routing tab card title for abstract routing profiles
+msgid "Profiles"
+msgstr "Profils"
+
+#. Key-binding editor and Keys help, the name of a key context (where a key works): the agent profile's backend picker
+msgid "Provider picker"
+msgstr "Sélecteur de fournisseur"
+
+#. agent profile, accessibility label of the backend row; {} is the backend's name and model
+msgid "Provider, {}"
+msgstr "Fournisseur, {}"
+
+#. Shared artifacts, show or hide the draft without submitting it
+msgid "Publish artifact"
+msgstr "Publier un artefact"
+
+#. Shared artifacts, heading for the publication draft
+msgid "Publish shared artifact"
+msgstr "Publier un artefact partagé"
+
+#. Pulse Lab settings, warning about cost
+msgid ""
+"Pulse Lab reads your whole Pod history with large models and can use up a subscription quickly."
+msgstr ""
+"Pulse Lab lit tout votre historique Pod avec de grands modèles et peut vite épuiser un abonnement."
+
+#. Intentions filter for questions and answers
+msgid "Questions"
+msgstr "Questions"
+
+#. Updates page, section heading over things agents published lately (reports, files, media; noun
+msgid "Recent artifacts"
+msgstr "Artefacts récents"
+
+#. Organization policy, speech must be recognized on the member's own computer
+msgid "Recognized on this computer"
+msgstr "Reconnue sur cet ordinateur"
+
+#. composer, notice above the editor while voice is recorded; the dot stays; "sends" means pressing it sends the recording
+msgid "Recording. Click the mic to send"
+msgstr "Enregistrement. Cliquez sur le micro pour envoyer"
+
+#. Organization settings, the last fix has not been verified yet
+msgid "Refresh Compliance to verify the change before saving here."
+msgstr "Actualisez Conformité pour vérifier la modification avant d’enregistrer ici."
+
+msgid "Registered {}"
+msgstr "Enregistré {}"
+
+#. Organization settings, name of the members.*.remaining_access control with its target ID
+msgid "Remaining member access: {}"
+msgstr "Accès restants du membre : {}"
+
 #. Organization > Managed Hosts, button that removes the Host named in the question (verb phrase)
 msgid "Remove Host"
 msgstr "Retirer le Host"
+
+#. Message composer, accessibility label for turning off in-depth research
+msgid "Remove deep research mode"
+msgstr "Retirer le mode recherche approfondie"
 
 #. Organization > Managed Hosts, question in the row before removing; {0} is the Host's name, {1} the group's
 msgid "Remove {0}? The {1} group loses access."
@@ -34,3 +1297,903 @@ msgstr "Retirer {0} ? {1} perdra l’accès."
 msgid "Remove {}? Everyone using the organization default loses access."
 msgstr ""
 "Retirer {} ? Tous ceux qui utilisent l’hôte par défaut de l’organisation perdront l’accès."
+
+#. Organization Managed hosts tab, row menu action; asks before removing the Host (verb)
+msgid "Remove…"
+msgstr "Retirer…"
+
+#. Settings page and Ctrl+K, the line under the setting “Popups for decisions only” saying what it does
+msgid "Replies and finished work stay silent; questions and calls still pop up."
+msgstr ""
+"Les réponses et le travail terminé restent silencieux ; les questions et les appels s’affichent toujours."
+
+#. Organization > MCP, after approving a request
+msgid "Request approved."
+msgstr "Demande approuvée."
+
+#. Canvas confirmation title and button to request an audio overview.
+msgid "Request audio overview?"
+msgstr "Demander un résumé audio ?"
+
+#. pre-flight plan card secondary button to request changes
+#. Chat plan card, button asking the agent to revise its plan
+msgid "Request changes"
+msgstr "Demander des modifications"
+
+#. Organization > MCP, after denying a request
+msgid "Request denied."
+msgstr "Demande refusée."
+
+#. Canvas actions, confirmation that an audio summary was requested
+msgid "Requested audio overview"
+msgstr "Résumé audio demandé"
+
+#. artifact card kind label: a research brief (noun)
+msgid "Research"
+msgstr "Recherche"
+
+#. Members, final button to let someone back in
+msgid "Restore access"
+msgstr "Rétablir l’accès"
+
+#. Organization rooms, button changing whether members can post in this room
+msgid "Resume room"
+msgstr "Réactiver le salon"
+
+#. Janitors, the review was started by hand
+msgid "Review started."
+msgstr "Vérification lancée."
+
+#. Organization connection, button to revoke this device's access
+msgid "Revoke device"
+msgstr "Révoquer l’accès"
+
+#. Organization overview, label of the member's role (noun)
+msgid "Role"
+msgstr "Rôle"
+
+#. Organization Model Routing, title of the form for one profile (noun)
+msgid "Routing profile"
+msgstr "Profil de routage"
+
+#. Text of the optional rule.
+msgid "Rule (optional)"
+msgstr "Règle (facultatif)"
+
+#. Organization policy, label of the rule's short permanent identifier
+msgid "Rule ID"
+msgstr "ID de la règle"
+
+#. Organization policy, label before the written rules members follow (noun, plural)
+msgid "Rules"
+msgstr "Règles"
+
+#. Organization policies, the rules could not be read
+msgid "Rules not loaded."
+msgstr "Règles non chargées."
+
+#. Organization > Policies, after saving
+msgid "Rules saved."
+msgstr "Règles enregistrées."
+
+#. Goal page, button (verb phrase): run the goal at once
+msgid "Run now"
+msgstr "Exécuter maintenant"
+
+#. Organization, what a new shared runner signs in with; {0} is its ID, {1} the token
+msgid ""
+"Runner ID: {0}\n"
+"Token: {1}"
+msgstr ""
+"ID de l’exécuteur : {0}\n"
+"Jeton : {1}"
+
+#. Organization shared runners, label for the shared computer's name
+msgid "Runner name"
+msgstr "Nom de l’exécuteur"
+
+#. Organization, a shared runner's token was made
+msgid "Runner token created."
+msgstr "Jeton d’exécuteur créé."
+
+#. Organization Model Routing, label of where a profile's model runs (verb)
+msgid "Runs"
+msgstr "Exécution"
+
+#. Organization MCP server form, label of the choice between a web address and a local command
+msgid "Runs as"
+msgstr "Type d’exécution"
+
+#. Organization directory sync, label of the directory synchronization credential
+msgid "SCIM bearer token"
+msgstr "Jeton SCIM"
+
+#. Organization, directory sync token was made
+msgid "SCIM token created."
+msgstr "Jeton SCIM créé."
+
+#. Native artifact canvas. Button to reuse the layout as a named type.
+msgid "Save as type"
+msgstr "Enregistrer comme type"
+
+#. Organization policy editor, button applying rules at the selected scope
+msgid "Save rules"
+msgstr "Enregistrer les règles"
+
+#. Organization single sign-on, button applying edits to OpenID Connect settings
+msgid "Save sign-in settings"
+msgstr "Enregistrer les réglages de connexion"
+
+#. Recordings, prefix of the notice shown when an upload fails
+#. Recordings, clip kept for automatic retry. {} is the error from the Host.
+msgid "Saved locally. Retrying: {}"
+msgstr "Enregistré sur cet appareil. Nouvelle tentative : {}"
+
+#. Organization > Skills, after saving; {} is the skill's name
+#. Organization > MCP servers, after saving; {} is the server's name
+msgid "Saved {}."
+msgstr "{} enregistré."
+
+#. Organization policy editor, saving overwrites everything set earlier for the chosen audience
+msgid "Saving replaces all rules set earlier for this choice."
+msgstr ""
+"L’enregistrement remplace toutes les règles définies auparavant pour ce choix."
+
+#. agent profile, section title (noun phrase): tasks set to run for this agent at set times, each with a switch
+msgid "Scheduled tasks"
+msgstr "Tâches planifiées"
+
+#. chat, working indicator of a turn with no progress; {} is a number of minutes
+msgid "Seems stuck, no progress for {} min"
+msgstr "Semble bloqué, aucun progrès depuis {} min"
+
+#. Explorer, adding a file to a message without a chat
+msgid "Select a chat on this Host first."
+msgstr "Sélectionnez d’abord une discussion sur ce Host."
+
+#. select-text page title; {} is the chat's name
+msgid "Select text: {}"
+msgstr "Sélectionner du texte : {}"
+
+#. Organization Model Routing, switch: members' requests go through the organization's gateway
+msgid "Send requests through the organization"
+msgstr "Faire passer les requêtes par l’organisation"
+
+#. Meetings, button (verb phrase) on a saved meeting: send it to an agent
+msgid "Send to agent"
+msgstr "Envoyer à l’agent"
+
+#. Organization policy, hint in the fields for blocked tools and websites
+msgid "Separate with commas"
+msgstr "Séparez par des virgules"
+
+#. Workspaces, name of the page with a shell on the Host (noun)
+msgid "Server terminal"
+msgstr "Terminal du serveur"
+
+#. Privacy and connectors page, label of the address of the service the Host runs on
+msgid "Service address"
+msgstr "Adresse du service"
+
+#. Module settings, tooltip of the lock on a field the user cannot change
+msgid "Set by your organization"
+msgstr "Défini par votre organisation"
+
+#. Organization owner setup, heading for creation of the first owner account
+msgid "Set up organization owner"
+msgstr "Configurer le propriétaire de l’organisation"
+
+#. Settings page, section heading: problems found in the settings file and the result of an export or import
+msgid "Settings file"
+msgstr "Fichier de paramètres"
+
+#. Settings page, accessibility label of the menu that picks whose settings are listed (noun phrase)
+msgid "Settings for"
+msgstr "Réglages de"
+
+#. Activity bar, tooltip of the settings button while the Host has an update
+msgid "Settings, Host update available"
+msgstr "Réglages, mise à jour du Host disponible"
+
+#. navigation rail, tooltip shown when a desktop update is staged and Settings opens its update card.
+msgid "Settings, desktop update ready"
+msgstr "Paramètres, mise à jour de Pod Desktop prête"
+
+#. Organization shared agents, button publishing the agent to the selected group
+msgid "Share agent"
+msgstr "Partager l’agent"
+
+#. Organization shared agents, heading for giving teammates access to a local agent
+msgid "Share local agent"
+msgstr "Partager un agent local"
+
+#. Native artifact canvas. Button to share a type with the organization.
+msgid "Share with organization"
+msgstr "Partager avec l’organisation"
+
+msgid "Shared"
+msgstr "Partagé"
+
+#. Settings > Experiments, tool explanations status: they come from the Host, shared by every client, written by the Codex Spark model at low effort (keep Codex Spark)
+msgid "Shared Host, Codex Spark, low"
+msgstr "Host partagé, Codex Spark, faible"
+
+#. Organization, heading above shared agents
+msgid "Shared agents"
+msgstr "Agents partagés"
+
+#. Organization shared runners, heading for computers that run tasks for groups
+msgid "Shared runners"
+msgstr "Exécuteurs partagés"
+
+#. Organization settings, template digest compared with the last recorded publication
+msgid "Shared template integrity: {}"
+msgstr "Intégrité du modèle partagé : {}"
+
+#. Native artifact view. Confirmation after sharing within the organization.
+msgid "Shared with organization"
+msgstr "Partagé avec l’organisation"
+
+#. Settings page and Ctrl+K, the line under the setting “Plan approval buttons” saying what it does
+msgid "Show Edit steps, Approve and run, and Request changes under plan cards."
+msgstr ""
+"Affiche Modifier les étapes, Approuver et exécuter et Demander des modifications sous les cartes de plan."
+
+#. button under a long list, adds the next rows
+msgid "Show more"
+msgstr "Afficher plus"
+
+#. Organization policies, the member must sign in to see their rules
+msgid "Sign in to see your organization’s rules."
+msgstr "Connectez-vous pour voir les règles de votre organisation."
+
+#. Organization MCP server, label of how requests sign in to it
+msgid "Sign-in"
+msgstr "Connexion"
+
+#. Organization, single sign-on settings were read
+msgid "Sign-in settings loaded."
+msgstr "Réglages de connexion chargés."
+
+#. Organization, single sign-on settings were saved
+msgid "Sign-in settings saved."
+msgstr "Réglages de connexion enregistrés."
+
+#. Organization, after signing out
+msgid "Signed out."
+msgstr "Déconnecté."
+
+#. Organization single sign-on, heading for configuring the identity provider
+msgid "Single sign-on (SSO)"
+msgstr "Authentification unique (SSO)"
+
+#. Organization settings, name of the skills.*.digest_matches control with its target ID
+msgid "Skill content integrity: {}"
+msgstr "Intégrité de la compétence : {}"
+
+#. Organization > Skills, after deleting one
+msgid "Skill deleted."
+msgstr "Compétence supprimée."
+
+#. Settings page, section heading: active skills and MCP tools loaded on the connected Host
+msgid "Skills and tools"
+msgstr "Compétences et outils"
+
+#. Settings > Agent picture size, an option: the size's name and its size in pixels
+msgid "Small, 36 px"
+msgstr "Petite, 36 px"
+
+msgid "Software measurement"
+msgstr "Mesure du logiciel"
+
+#. Settings, category name (noun)
+msgid "Software update"
+msgstr "Mise à jour logicielle"
+
+#. Explorer, the Host listed only part of a folder
+msgid "Some files aren’t shown."
+msgstr "Certains fichiers ne sont pas affichés."
+
+#. Organization policy, label of where speech is turned into text (noun)
+msgid "Speech"
+msgstr "Parole"
+
+#. Settings page, category under Connected Host for speech recognition and voices (noun phrase)
+msgid "Speech and voice"
+msgstr "Voix et dictée"
+
+#. Settings > Workspace mode, an option: Chats, Updates and Notifications
+msgid "Standard (Chats and Updates)"
+msgstr "Standard (Discussions et mises à jour)"
+
+#. Chat, status while the managed workspace starts
+msgid "Starting the agent…"
+msgstr "Démarrage de l’agent…"
+
+#. Janitors, the review is being started by hand
+msgid "Starting the review…"
+msgstr "Lancement de la vérification…"
+
+#. Ctrl+K command palette, the line under the command “Start an idle contact” saying what it does
+msgid "Starts one of your idle contacts in a new chat."
+msgstr "Démarre l’un de vos contacts inactifs dans une nouvelle discussion."
+
+#. Settings page, section heading: what happens when the app opens (noun)
+msgid "Startup"
+msgstr "Démarrage"
+
+#. Usage and budgets, select a blocking spending limit
+#. Usage and budgets, whether the limit stops usage or only warns
+msgid "Stop at limit"
+msgstr "Arrêter à la limite"
+
+#. Usage and budgets, confirm a blocking cap for the selected member or group
+msgid "Stop usage for {1} at {0} USD a month?"
+msgstr "Arrêter l’utilisation de {1} à {0} USD par mois ?"
+
+#. Updates page, section heading over agents with recent Stories (noun, plural)
+msgid "Stories"
+msgstr "Stories"
+
+#. artifact card kind label: a story
+msgid "Story"
+msgstr "Story"
+
+#. Intention cards, status of a suggested item that is not being tracked yet
+msgid "Suggested"
+msgstr "Suggéré"
+
+#. Running box, second line: the agent's own turn also runs, with an unnamed agent
+msgid "Temporary fork, Main with another agent"
+msgstr "Copie temporaire, Session avec un autre agent"
+
+#. Running box, second line: the agent's own turn also runs; {} is the other agent's name
+msgid "Temporary fork, Main with {}"
+msgstr "Copie temporaire, Session avec {}"
+
+#. Running box, second line: the agent's own turn also runs while a fork answers
+msgid "Temporary fork, Main working"
+msgstr "Copie temporaire, Session principale active"
+
+#. error banner after starting an agent: the Host's answer lacked the new session
+msgid "The Host did not return the new chat."
+msgstr "Le Host n’a pas renvoyé la nouvelle discussion."
+
+#. confirmation message before releasing an agent
+msgid "The chat ends and its contact is free again."
+msgstr "La discussion se termine et son contact redevient libre."
+
+#. Server terminal, pasting failed
+msgid "The clipboard isn’t available."
+msgstr "Le presse-papiers n’est pas disponible."
+
+#. Organization, after its first owner is set up
+msgid "The organization has an owner."
+msgstr "L’organisation a un propriétaire."
+
+#. chat, header over the agent's folded steps while it works
+msgid "Thinking, {n} step"
+msgid_plural "Thinking, {n} steps"
+msgstr[0] "Réflexion, {n} étape"
+msgstr[1] "Réflexion, {n} étapes"
+
+#. agent profile, error moving an agent
+msgid "This Host doesn't offer that provider"
+msgstr "Ce Host ne propose pas ce fournisseur"
+
+#. agent profile, section title (noun phrase): facts about the chat the profile was opened from, and actions on it
+msgid "This chat"
+msgstr "Cette discussion"
+
+#. Goals and Janitors, its chat cannot be opened
+msgid "This chat isn’t on this Host."
+msgstr "Cette discussion n’est pas sur ce Host."
+
+#. Settings page, menu choice (noun phrase): settings saved locally on this desktop computer
+msgid "This computer"
+msgstr "Cet ordinateur"
+
+#. Organization, revoking this computer when it has no membership
+msgid "This computer isn’t signed in to the organization."
+msgstr "Cet ordinateur n’est pas connecté à l’organisation."
+
+#. Organization, after revoking this computer
+msgid "This computer no longer has access."
+msgstr "Cet ordinateur n’a plus accès."
+
+#. Personal Host enrollment, label of the name of the computer that asks for a code
+msgid "This computer’s name"
+msgstr "Nom de cet ordinateur"
+
+#. Explorer, a picture could not be read
+msgid "This image can’t be shown."
+msgstr "Impossible d’afficher cette image."
+
+#. composer warning and meter, in place of a backend's name when the Host names none
+msgid "This provider"
+msgstr "Ce fournisseur"
+
+#. chat, header over the agent's folded steps when it is done
+msgid "Thought: {n} step"
+msgid_plural "Thought: {n} steps"
+msgstr[0] "Réflexion : {n} étape"
+msgstr[1] "Réflexion : {n} étapes"
+
+#. Chat transcript, expandable heading for reasoning, the value describes the activity
+msgid "Thought: {}"
+msgstr "Réflexion : {}"
+
+#. Organization single sign-on, hint for the provider's token exchange URL
+msgid "Token endpoint"
+msgstr "Point de jeton"
+
+#. copied brief, the working agents (helpers included), the helpers among them and the unread chats
+msgid "Total active {0}, helpers {1}, unread {2}"
+msgstr "Actifs au total {0}, assistants {1}, non lus {2}"
+
+#. Intention details, button (verb phrase): start tracking this live activity
+msgid "Track as intention"
+msgstr "Suivre comme intention"
+
+#. Settings > Experiments, tool explanations status: explanations being written; {} is how many
+msgid "Translating {}"
+msgstr "Traduction {}"
+
+#. Settings > Experiments, tool explanations status: explanations waiting their turn; {} is how many
+msgid "Translating, {} queued"
+msgstr "Traduction, {} en attente"
+
+#. copied proof of the privacy check: address of the public log
+msgid "Transparency log"
+msgstr "Journal de transparence"
+
+#. Settings page, section heading: fonts and text sizes (noun)
+msgid "Typography"
+msgstr "Typographie"
+
+#. Settings > Host & About, heading for the Slint Royalty-Free 2.0 attribution badge
+msgid "UI toolkit attribution"
+msgstr "Attribution de la boîte à outils UI"
+
+#. Intentions list, heading for recent activity without a linked intention
+msgid "Unlinked live activity"
+msgstr "Activité en cours non liée"
+
+#. Intention cards, a quick chat message no agent was chosen for
+msgid "Unrouted quick chat"
+msgstr "Discussion rapide sans destinataire"
+
+#. Settings > Keyboard, the keys that move around the settings page; key names stay as they are, "search" and "default" say what / and Delete do
+msgid "Up/Down / Tab, Home / End, / search, Delete default"
+msgstr "Up/Down / Tab, Home / End, / rechercher, Delete par défaut"
+
+#. Ctrl+K, the key hint line while a setting's options are listed
+msgid "Up/Down move, Enter chooses, Esc back to everything"
+msgstr "Up/Down naviguer, Enter choisit, Esc retour à tout"
+
+#. Settings theme picker, the keys below the list
+msgid "Up/Down move, Enter chooses, Esc close"
+msgstr "Haut/Bas déplace, Entrée choisit, Échap ferme"
+
+#. Ctrl+R recent agents list, the key hint line at the bottom; key names stay, the words say what each key does (verbs)
+#. contact picker, hint line: arrows move, Enter opens, Esc closes (keys stay as they are)
+msgid "Up/Down move, Enter open, Esc close"
+msgstr "Up/Down naviguer, Enter ouvrir, Esc fermer"
+
+#. quick switcher, key help under the list; ↑↓, Enter and Esc are key names left as is; move/run/switch/close are verbs
+msgid "Up/Down move, Enter run or switch, Esc close"
+msgstr "Up/Down naviguer, Enter exécuter ou ouvrir, Esc fermer"
+
+#. Ctrl+K command palette, the key hint line at the bottom; key names stay, the words say what each key does
+msgid ""
+"Up/Down move, Enter runs a command, switches a setting or lists its choices, Esc close"
+msgstr "Up/Down naviguer, Enter exécuter, activer/désactiver ou choisir, Esc fermer"
+
+msgid "Update available: {}"
+msgstr "Mise à jour disponible : {}"
+
+#. Settings > About, an update is verified and can be installed by restarting.
+msgid "Update ready, restart Pod"
+msgstr "Mise à jour prête — redémarrer Pod"
+
+#. Organization MCP form primary save button (verb phrase)
+msgid "Update server"
+msgstr "Mettre à jour le serveur"
+
+#. Organization Skills form primary save button (verb phrase)
+msgid "Update skill"
+msgstr "Mettre à jour la compétence"
+
+#. banner over the main window, button (verb): update to the new preview version; {} is its version label; Ctrl+Alt+U is the shortcut, key names left as is
+msgid "Update {} (Ctrl+Alt+U)"
+msgstr "Mettre à jour vers {} (Ctrl+Alt+U)"
+
+msgid "Updated {}"
+msgstr "Mis à jour {}"
+
+#. Recordings, uploads still in the queue including the current clip
+msgid "Uploading, {n} recording pending"
+msgid_plural "Uploading, {n} recordings pending"
+msgstr[0] "Envoi en cours, {n} enregistrement en attente"
+msgstr[1] "Envoi en cours, {n} enregistrements en attente"
+
+#. Module details, how many tokens a janitor uses
+msgid "Usage"
+msgstr "Utilisation"
+
+#. Provider and privacy settings, button (verb phrase): copy the suggested address into the field
+msgid "Use this address"
+msgstr "Utiliser cette adresse"
+
+#. font picker, apply/done button
+msgid "Use this font"
+msgstr "Utiliser cette police"
+
+#. voice picker dialog, tooltip of the check button on a voice row (verb): use this voice for the agent
+msgid "Use this voice"
+msgstr "Utiliser cette voix"
+
+#. Organization MCP server, label of who can use it
+#. Organization lists, accessibility label of the menu that filters by who can use an item (noun phrase)
+#. Organization skill, label of who can use it
+msgid "Used by"
+msgstr "Utilisé par"
+
+#. Module details, usage of a janitor that calls no model
+msgid "Uses no tokens"
+msgstr "N’utilise aucun jeton"
+
+msgid "Uses the configured {} provider."
+msgstr "Utilise le fournisseur configuré {}."
+
+#. copied proof of the privacy check: when it was made
+msgid "Verified at"
+msgstr "Vérifié le"
+
+#. Privacy and connectors page, result of the check: the Host runs on protected hardware and holds the user's own key
+msgid "Verified private"
+msgstr "Confidentialité vérifiée"
+
+#. Organization, button checking the integrity of the activity log.
+#. Activity toolbar, verify log integrity.
+msgid "Verify integrity"
+msgstr "Vérifier l’intégrité"
+
+#. Privacy and connectors page, button: checks the Host's privacy now
+msgid "Verify privacy"
+msgstr "Vérifier la confidentialité"
+
+#. Pulse Lab, how many tokens a tier uses
+msgid "Very high usage"
+msgstr "Utilisation très élevée"
+
+#. artifacts gallery, tiny badge on a video tile (abbreviation, max 4 letters)
+msgid "Vid"
+msgstr "Vid"
+
+#. Settings page, section heading: spoken replies and voice settings
+msgid "Voice & audio"
+msgstr "Voix et audio"
+
+#. video overlay, badge when an agent voice clip is paused and clips wait; {} is how many
+msgid "Voice paused, {} waiting"
+msgstr "Voix en pause, {} en attente"
+
+#. video overlay, badge when an agent voice clip is playing and 1 clip waits
+msgid "Voice playing, 1 waiting"
+msgstr "Lecture vocale, 1 en attente"
+
+#. video overlay, badge when an agent voice clip is playing and several clips wait; {} is how many
+msgid "Voice playing, {} waiting"
+msgstr "Lecture vocale, {} en attente"
+
+#. Janitor settings, label of the field for the pause before a run
+msgid "Wait before running (seconds)"
+msgstr "Attendre avant l’exécution (secondes)"
+
+#. Chat, status after the workspace puts a turn in its own queue
+msgid "Waiting for its turn"
+msgstr "En attente de son tour"
+
+#. Goals, a criterion the user dropped; {} is the reason
+msgid "Waived: {}"
+msgstr "Abandonné : {}"
+
+#. Usage and budgets, select a warning-only spending limit
+#. Usage and budgets, whether the limit stops usage or only warns
+msgid "Warn at limit"
+msgstr "Avertir à la limite"
+
+#. sources tab, where a source is: a file on disk, or the web
+msgid "Web"
+msgstr "Web"
+
+#. Organization MCP server form, the server is reached at a web address
+msgid "Web address"
+msgstr "Adresse web"
+
+#. Settings > About, disclosure that shows the release history.
+msgid "What’s new"
+msgstr "Nouveautés"
+
+#. Janitor settings, label of the field that picks what starts a run
+msgid "When it runs"
+msgstr "Quand il s’exécute"
+
+#. Module settings, when a janitor runs
+msgid "When the agent and its helpers are idle"
+msgstr "Quand l’agent et ses assistants sont inactifs"
+
+#. Module details, heading over the places in the app a module adds something
+msgid "Where it appears"
+msgstr "Où cela apparaît"
+
+#. Quick summon, attached screenshot with width and height in pixels
+#. quick-summon attached screenshot chip label with pixel dimensions
+msgid "Window screenshot, {}×{}"
+msgstr "Capture de fenêtre, {}×{}"
+
+#. chat, work row title of a finished turn; {0} is how long it worked ("11s"), {1} the tool count ("3 tools")
+msgid "Worked for {0}, {1}"
+msgstr "A travaillé pendant {0}, {1}"
+
+#. artifact card kind label: a CI workflow run
+msgid "Workflow run"
+msgstr "Exécution de workflow"
+
+#. agent profile, above the title of the plan the agent is working through now
+msgid "Working on"
+msgstr "Travaille sur"
+
+#. chat, work row title while the turn runs; {} is the tool count ("3 tools")
+msgid "Working, {}"
+msgstr "En cours, {}"
+
+#. Organization policies, the signed-in member belongs to this group
+msgid "You are a member"
+msgstr "Vous êtes membre"
+
+#. Module settings, the organization decides the model of this janitor
+msgid "Your organization chooses the model and the data region."
+msgstr "Votre organisation choisit le modèle et la région des données."
+
+#. Organization overview, heading above the member's own details while their name is unknown
+msgid "Your profile"
+msgstr "Votre profil"
+
+#. settings value editor for a switch: it is on or off, and its default; {} is the default (on or off)
+msgid "on or off, default {}"
+msgstr "on ou off, par défaut : {}"
+
+#. agent profile, phase of a move to another backend (lowercase)
+msgid "starting the new chat"
+msgstr "démarrage de la nouvelle discussion"
+
+#. Artifacts Library, menu choice: {0} is a kind of artifact or a library, {1} how many it holds
+msgid "{0} ({1})"
+msgstr "{0} ({1})"
+
+#. Settings > Font, the row's value when the chosen font is missing; {0} the missing font, {1} the font used instead, {2} the size in pixels
+msgid "{0} is not installed. Using {1}, {2} px"
+msgstr "{0} n’est pas installée. {1} utilisée, {2} px"
+
+#. Goals, finished steps of a plan, for example "2 of 5 steps"
+msgid "{0} of {1} steps"
+msgstr "{0} étapes sur {1}"
+
+#. Settings > Host status, jobs waiting and jobs being spoken
+msgid "{0} pending, {1} in flight"
+msgstr "{0} en attente, {1} en cours"
+
+#. chat, folded row for a prompt another agent sent into this chat, accessibility label; {0} is the sending agent's name (stays as it is), {1} the prompt's first line
+msgid "{0} prompted: {1}"
+msgstr "Prompt de {0} : {1}"
+
+#. Artifact details, version label with the revision first and the build number second
+msgid "{0}, build {1}"
+msgstr "{0}, build {1}"
+
+#. Organization lists, who uses an item they cannot turn off; {0} is a group or "Everyone"
+msgid "{0}, required"
+msgstr "{0}, obligatoire"
+
+#. Settings > Processes, live processes line: {0} processes in all, {1} working now, {2} waiting
+msgid "{0}, {1} busy, {2} idle"
+msgstr "{0}, {1} occupés, {2} inactifs"
+
+#. Settings > Agent picture size, an option; {0} is the size's name (Small, Medium, Large), {1} its size in pixels
+msgid "{0}, {1} px"
+msgstr "{0}, {1} px"
+
+#. Settings > Font, the row's value for the reading theme's own font; {0} the font, {1} its size in pixels
+msgid "{0}, {1} px, theme default"
+msgstr "{0}, {1} px, par défaut du thème"
+
+#. Settings > Font, the row's value for a font the user chose; {0} the font, {1} its size in pixels
+msgid "{0}, {1} px, your choice"
+msgstr "{0}, {1} px, votre choix"
+
+#. Module details, one run of a janitor; {0} is when, {1} how it went, {2} the number of tokens it used
+msgid "{0}, {1}, {2} tokens"
+msgstr "{0}, {1}, {2} jetons"
+
+#. video overlay, working progress with step count; {0} agent name, {1} status, {2} done, {3} total
+msgid "{0}: {1}, {2}/{3}"
+msgstr "{0} : {1}, {2}/{3}"
+
+#. chat list, line above the chats while agents work; {n} is how many, helpers included
+msgid "{n} agent working"
+msgid_plural "{n} agents working"
+msgstr[0] "{n} agent au travail"
+msgstr[1] "{n} agents au travail"
+
+#. compact explorer, accessibility label of the sub-agent count mark (opens the list); {n} is how many sub-agents (helper agents) run
+msgid "{n} helper running"
+msgid_plural "{n} helpers running"
+msgstr[0] "{n} assistant en cours"
+msgstr[1] "{n} assistants en cours"
+
+#. process output view, line under the log while scrolled up; {n} is how many lines the view is above the newest; "End" is the keyboard key that jumps back to the newest line (keep the key name as the key is labelled)
+msgid "{n} line back, End for the latest"
+msgid_plural "{n} lines back, End for the latest"
+msgstr[0] "{n} ligne plus haut, End pour la plus récente"
+msgstr[1] "{n} lignes plus haut, End pour la plus récente"
+
+#. chat list, small warning on a chat row: how many messages wait in its queue, and the queue is paused; {n} is the number of messages
+msgid "{n} queued, paused"
+msgid_plural "{n} queued, paused"
+msgstr[0] "{n} en file d’attente, en pause"
+msgstr[1] "{n} en file d’attente, en pause"
+
+#. artifacts gallery footer: how many are shown while older ones load; {n} is the count
+msgid "{n} shown, loading older…"
+msgid_plural "{n} shown, loading older…"
+msgstr[0] "{n} affiché, chargement des plus anciens…"
+msgstr[1] "{n} affichés, chargement des plus anciens…"
+
+#. artifacts gallery footer: how many are shown, more exist (End loads them); {n} is the count
+msgid "{n} shown, older ones not loaded yet"
+msgid_plural "{n} shown, older ones not loaded yet"
+msgstr[0] "{n} affiché, plus anciens pas encore chargés"
+msgstr[1] "{n} affichés, plus anciens pas encore chargés"
+
+#. chat, how many of the folded steps were thoughts
+msgid "{n} thought"
+msgid_plural "{n} thoughts"
+msgstr[0] "{n} réflexion"
+msgstr[1] "{n} réflexions"
+
+#. Organization > Policies, a written rule that also needs an administrator's approval; {} is the rule
+msgid "{} (requires approval)"
+msgstr "{} (approbation requise)"
+
+#. Organization, a user was let back in; {} is the name
+msgid "{} has access again."
+msgstr "{} a de nouveau accès."
+
+#. Organization, a user was shut out; {} is the name
+msgid "{} no longer has access."
+msgstr "{} n’a plus accès."
+
+#. chat, folded row for a prompt another agent sent into this chat, before the prompt's first line; {} is the sending agent's name (verb, past: "Arnold prompted: …")
+msgid "{} prompted:"
+msgstr "Prompt de {} :"
+
+#. Settings > Font size, the row's value when it is the reading theme's own size; {} is the size in pixels
+msgid "{} px, theme default"
+msgstr "{} px, par défaut du thème"
+
+#. Module details, size of an instruction file; {} is the number of tokens
+msgid "{} tokens"
+msgstr "{} jetons"
+
+#. Settings > Kept processes, a fixed limit's value while limits are on Auto; {} is the value; changing it switches the limits to Fixed
+msgid "{}, fixed limit, setting it switches to fixed"
+msgstr "{}, limite fixe, la modifier passe en mode fixe"
+
+#. Queued messages dialog, subtitle under the title when the queue is paused; {} is the chat's name
+msgid "{}, paused"
+msgstr "{}, en pause"
+
+#. agent profile, Backend picker title on the model step; {} is the backend's name ("Claude: Model")
+msgid "{}: Model"
+msgstr "{} : Modèle"
+
+#. artifacts gallery, tiny badge on a table or chart tile (max 4 letters)
+msgctxt "badge"
+msgid "Data"
+msgstr "Data"
+
+#. Uploads, column heading over the agent each file was sent to
+msgctxt "column"
+msgid "Agent"
+msgstr "Agent"
+
+#. Uploads, column heading over the file names
+msgctxt "column"
+msgid "Name"
+msgstr "Nom"
+
+#. Uploads, column heading over the file sizes
+msgctxt "column"
+msgid "Size"
+msgstr "Taille"
+
+#. chat, failed-turn card, button (an action, imperative)
+msgctxt "error.action.switch_model"
+msgid "Switch provider or model"
+msgstr "Changer de fournisseur ou de modèle"
+
+#. chat list, quiet row for a Host that does not answer (opens its panel); {0} is the Host's name, {1} a relative time such as '2 hours ago'
+msgctxt "host_down.list_row"
+msgid "{0} isn't answering, {1}"
+msgstr "{0} ne répond pas, {1}"
+
+#. Module details, when a janitor starts; the value is like "After the agent replies"
+msgctxt "janitor"
+msgid "Runs"
+msgstr "Exécution"
+
+#. Settings > Notifications, line under the Sub-agent reports switch
+msgctxt "notify.event.helper_report.detail"
+msgid "A helper reported back to the agent that started it (synced across devices)"
+msgstr ""
+"Un assistant a rendu compte à l’agent qui l’a lancé (synchronisé entre appareils)"
+
+#. Activity event, member identifier.
+msgctxt "org.activity"
+msgid "Member: {}"
+msgstr "Membre : {}"
+
+#. Activity event, name or identifier of the affected resource.
+msgctxt "org.activity"
+msgid "Resource: {}"
+msgstr "Ressource : {}"
+
+#. Organization navigation, page with the server address and ways to sign in (noun)
+msgctxt "org.navigation"
+msgid "Connection"
+msgstr "Connexion"
+
+#. Organization, heading above the pages about members and spending (noun)
+msgctxt "org.navigation"
+msgid "People"
+msgstr "Personnes"
+
+#. Organization, heading above the pages that set rules for members (noun)
+msgctxt "org.navigation"
+msgid "Rules"
+msgstr "Règles"
+
+#. Organization, heading above the pages about servers and sign-in (noun)
+msgctxt "org.navigation"
+msgid "Setup"
+msgstr "Configuration"
+
+#. Organization, heading above the pages members work in (noun)
+msgctxt "org.navigation"
+msgid "Work"
+msgstr "Travail"
+
+#. chat list preview of a resolved decision; {0} is the decision's question, {1} its outcome ("Approved")
+msgctxt "preview.decision"
+msgid "{0} ({1})"
+msgstr "{0} ({1})"
+
+#. agent profile, beside an earlier prompt: it was typed in the chat (noun)
+msgctxt "prompt channel"
+msgid "Chat"
+msgstr "Discussion"
+
+#. agent profile, beside an earlier prompt: it was spoken (noun)
+msgctxt "prompt channel"
+msgid "Voice"
+msgstr "Voix"
+
+msgctxt "routing.profile"
+msgid "Deep analysis"
+msgstr "Analyse approfondie"
+
+msgctxt "routing.profile"
+msgid "Private (local)"
+msgstr "Privé (local)"

@@ -232,7 +232,7 @@ fn category_ticks(categories: &[X], band: f64) -> Vec<Tick> {
 fn pie(chart: &Chart, separator: char, drawn: &mut Drawn) {
     let Some(series) = chart.series.first() else { return };
     let total: f64 = series.points.iter().map(|p| p.y as f64).sum();
-    drawn.keys = series.points.iter().enumerate().map(|(i, p)| Key { label: format!("{} · {}", p.x.words(), chart.value_text(p.y, separator)), color: i as i32 % PALETTE }).collect();
+    drawn.keys = series.points.iter().enumerate().map(|(i, p)| Key { label: format!("{}: {}", p.x.words(), chart.value_text(p.y, separator)), color: i as i32 % PALETTE }).collect();
     if total <= 0.0 {
         return;
     }
@@ -331,7 +331,7 @@ mod tests {
         assert_eq!(drawn.marks.len(), 2, "a zero slice is not drawn");
         assert_eq!(drawn.marks[0].commands, "M 100 100 L 100 4 A 96 96 0 0 1 196 100 Z", "a quarter from the top, clockwise");
         assert!(drawn.marks[1].commands.contains(" 0 1 1 "), "three quarters take the large arc");
-        assert_eq!(drawn.keys.iter().map(|k| k.label.as_str()).collect::<Vec<_>>(), ["a · 1", "b · 3", "c · 0"]);
+        assert_eq!(drawn.keys.iter().map(|k| k.label.as_str()).collect::<Vec<_>>(), ["a: 1", "b: 3", "c: 0"]);
         let whole = draw(&chart(ChartKind::Pie, vec![("share", vec![(cat("a"), 5)])]), ',');
         assert_eq!(whole.marks[0].commands, "M 4 100 A 96 96 0 1 1 196 100 A 96 96 0 1 1 4 100 Z");
         assert!(draw(&chart(ChartKind::Pie, vec![("share", vec![(cat("a"), 0)])]), ',').marks.is_empty());

@@ -1,9 +1,6 @@
 msgid "Connectors"
 msgstr "连接器"
 
-msgid "MCP Connectors"
-msgstr "MCP 连接器"
-
 msgid "Finish signing in using your browser."
 msgstr "请在浏览器中完成登录。"
 
@@ -24,9 +21,6 @@ msgstr "尚未配置连接器。"
 
 msgid "Disconnect"
 msgstr "断开连接"
-
-msgid "Require approval for writes to {}"
-msgstr "向 {} 写入时需要审批"
 
 msgid "Scopes: {}"
 msgstr "权限范围：{}"

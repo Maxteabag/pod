@@ -111,14 +111,14 @@ fn quiet_policy_badge_covers_all_restriction_combinations() {
     let mut both = Settings::in_memory();
     both.set("org/requireLocalStt", true);
     both.set("org/restrictExternalSharing", true);
-    assert_eq!(evaluate_policy_badge(None, &both, None).0, "Local STT · Internal");
+    assert_eq!(evaluate_policy_badge(None, &both, None).0, "Local STT, internal");
 
     let mut local_only = Settings::in_memory();
     local_only.set("org/requireLocalStt", true);
     assert_eq!(evaluate_policy_badge(None, &local_only, None).0, "Local STT");
 
     let deny_bundle = json!({"allow_external_sharing": false});
-    assert_eq!(evaluate_policy_badge(Some(&deny_bundle), &empty, None).0, "Org Internal");
+    assert_eq!(evaluate_policy_badge(Some(&deny_bundle), &empty, None).0, "Organization internal");
 }
 
 #[test]
@@ -163,7 +163,7 @@ fn model_popover_projects_indices_default_row_and_effort_retention() {
     assert_eq!(vm.model_index, 1);
     assert_eq!(vm.effort_index, 1);
     assert_eq!(vm.model_labels[0], "Default");
-    assert_eq!(vm.pill_label, "Opus 4.6 · High");
+    assert_eq!(vm.pill_label, "Opus 4.6, High");
     assert_eq!(resolve_effort_for_model(&port, "claude", "opus", "high"), "high");
     assert_eq!(resolve_effort_for_model(&port, "claude", "opus", "nonexistent"), "");
 }
@@ -172,12 +172,12 @@ fn model_popover_projects_indices_default_row_and_effort_retention() {
 fn missing_effort_catalog_does_not_expose_known_wire_names() {
     let mut port = FakeMentionPort::default();
     for (effort, expected) in [("high", "High"), ("xhigh", "Extra high"), ("New-ID", "New-ID")] {
-        let label = format!("opus · {expected}");
+        let label = format!("opus, {expected}");
         assert_eq!(short_model_label(&port, "claude", "opus", effort), label);
         assert_eq!(crate::launch::format_model_summary(&[], &[], "opus", effort), label);
     }
     port.efforts = vec![json!({"id":"high", "label":"Detailed"})];
-    assert_eq!(short_model_label(&port, "claude", "opus", "high"), "opus · Detailed");
+    assert_eq!(short_model_label(&port, "claude", "opus", "high"), "opus, Detailed");
 }
 
 #[test]

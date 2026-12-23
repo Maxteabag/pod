@@ -1,11 +1,5 @@
-msgid "CHOOSE DIRECTORY"
-msgstr "VELG MAPPE"
-
 msgid "Create chat"
 msgstr "Opprett chat"
-
-msgid "Edit…"
-msgstr "Rediger …"
 
 msgid "New contact…"
 msgstr "Ny kontakt …"

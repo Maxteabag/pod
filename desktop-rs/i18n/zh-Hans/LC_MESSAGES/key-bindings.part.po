@@ -15,10 +15,6 @@ msgid "Filter key bindings"
 msgstr "筛选按键绑定"
 
 #. Key bindings editor
-msgid "Click to rebind"
-msgstr "点击更改快捷键"
-
-#. Key bindings editor
 msgid "Profile JSON (import / export)"
 msgstr "按键方案 JSON（导入或导出）"
 
@@ -81,18 +77,6 @@ msgstr "上一个资料选项"
 #. Keyboard shortcut action
 msgid "Next profile option"
 msgstr "下一个资料选项"
-
-#. Keyboard shortcut action
-msgid "Next backend"
-msgstr "下一个后端"
-
-#. Keyboard shortcut action
-msgid "Previous backend"
-msgstr "上一个后端"
-
-#. Keyboard shortcut action
-msgid "Choose selected backend"
-msgstr "使用所选后端"
 
 #. Keyboard shortcut action
 msgid "Update preview build"

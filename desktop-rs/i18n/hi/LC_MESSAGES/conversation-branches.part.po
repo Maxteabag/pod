@@ -46,17 +46,9 @@ msgstr "सारांश कॉपी नहीं हुआ। {}"
 msgid "Could not load this agent’s conversations."
 msgstr "इस एजेंट की बातचीत लोड नहीं हुईं।"
 
-#. active conversation excerpt in a contact's history
-msgid "Current · {}"
-msgstr "मौजूदा · {}"
-
 #. agent needs an answer on a pending card
 msgid "Decision pending"
 msgstr "फ़ैसला लंबित है"
-
-#. decisions counted by card and messages by queued item
-msgid "Decisions {0} · Queued {1} · Offline {2}"
-msgstr "फ़ैसले {0} · कतार में {1} · ऑफ़लाइन {2}"
 
 #. history picker, no messages yet
 msgid "Empty conversation"
@@ -74,10 +66,6 @@ msgstr "यहाँ से फ़ोर्क करें"
 msgid "Fork from here · new agent"
 msgstr "यहाँ से फ़ोर्क करें · नया एजेंट"
 
-#. a fork still holds its copy after the source was removed or changed
-msgid "Fork · Source unavailable"
-msgstr "फ़ोर्क · स्रोत उपलब्ध नहीं"
-
 #. branch link to an independent chat
 msgid "Fork › {}"
 msgstr "फ़ोर्क › {}"
@@ -90,10 +78,6 @@ msgstr "{} से फ़ोर्क किया गया"
 msgid "Forking…"
 msgstr "फ़ोर्क हो रहा है…"
 
-#. heading of a copied fleet summary with a local timestamp
-msgid "Front desk · {}"
-msgstr "फ़्रंट डेस्क · {}"
-
 #. expand or collapse helpers under an agent in the chat list
 msgid "Hide helpers"
 msgstr "सहायक छिपाएँ"
@@ -101,10 +85,6 @@ msgstr "सहायक छिपाएँ"
 #. loading the active contact's list of conversations
 msgid "Loading conversations…"
 msgstr "बातचीत लोड हो रही हैं…"
-
-#. history picker, number of messages followed by an excerpt
-msgid "Messages {0} · {1}"
-msgstr "संदेश {0} · {1}"
 
 #. what is copied and what is shared
 msgid "New agent · recent text · same folder"
@@ -125,14 +105,6 @@ msgstr "कोई रुकावट या कोटा चेतावनी �
 #. explains why forking will not start any work
 msgid "Create an agent with recent text through the selected or latest message. It waits for you and shares this folder."
 msgstr "चुने हुए या आखिरी संदेश तक के हाल के टेक्स्ट से नया एजेंट बनाएँ। वह आपके निर्देश का इंतज़ार करेगा और इसी फ़ोल्डर का उपयोग करेगा।"
-
-#. local preference for desktop notifications
-msgid "Popups · Decisions only"
-msgstr "सूचनाएँ · सिर्फ़ फ़ैसले"
-
-#. local preference for desktop notifications
-msgid "Popups · Follow settings"
-msgstr "सूचनाएँ · सेटिंग के अनुसार"
 
 #. chat list, provider warns the limit is close
 msgid "Quota low"
@@ -214,22 +186,6 @@ msgstr "निगरानी"
 msgid "Watch stalled and limited agents"
 msgstr "रुकावट और कोटा देखें"
 
-#. live worker count includes its busy helpers, with unread chats counted separately
-msgid "Total active {0} · Helpers {1} · Unread {2}"
-msgstr "कुल सक्रिय {0} · सहायक {1} · अपठित {2}"
-
-#. [chat.live] The active reply is a temporary fork. The original turn is still working.
-msgid "Temporary fork · Main working"
-msgstr "अस्थायी फ़ोर्क · मुख्य सेशन सक्रिय"
-
-#. [chat.live] The active reply is a temporary fork. The original turn is still working.
-msgid "Temporary fork · Main with another agent"
-msgstr "अस्थायी फ़ोर्क · मुख्य सेशन दूसरे एजेंट के साथ"
-
-#. [chat.live] The active reply is a temporary fork. The original turn is still working.
-msgid "Temporary fork · Main with {}"
-msgstr "अस्थायी फ़ोर्क · मुख्य सेशन {} के साथ"
-
 #. last source message included in the selected fork
 msgid "Fork point"
 msgstr "फ़ोर्क बिंदु"
@@ -237,7 +193,3 @@ msgstr "फ़ोर्क बिंदु"
 #. a source link could not find the exact message
 msgid "Source opened. The fork point is unavailable in this view."
 msgstr "मूल चैट खुल गई है। इस दृश्य में फ़ोर्क बिंदु उपलब्ध नहीं है।"
-
-#. chat list, number of independent forks from this conversation
-msgid "Forks · {}"
-msgstr "फ़ोर्क · {}"

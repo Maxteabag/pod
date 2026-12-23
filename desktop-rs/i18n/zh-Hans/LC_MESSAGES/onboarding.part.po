@@ -30,10 +30,6 @@ msgstr "请在下方输入团队的完整地址，包括 https://。"
 msgid "Record a voice message"
 msgstr "录制语音消息"
 
-#. composer, notice above the editor while voice is recorded; the dot stays; "sends" means pressing it sends the recording
-msgid "Recording · Click the mic to send"
-msgstr "正在录音 · 点击麦克风发送"
-
 #. composer, short label at the left of the live transcript preview while voice is recorded; the dot stays
 msgid "Mic to send"
 msgstr "点击麦克风发送"
@@ -102,10 +98,6 @@ msgstr "关闭演示"
 msgid "Try the demo"
 msgstr "体验演示"
 
-#. Welcome, a sample user request based on fictional meeting notes
-msgid "Example · Turn these notes into a plan. Mia has the prices. Leo needs to book a room. We meet Friday."
-msgstr "示例 · 把这些笔记整理成计划。Mia 有报价。Leo 需要订会议室。我们周五开会。"
-
 #. Welcome, sample reply showing how a chat can turn notes into tasks
 msgid "Before Friday\n1. Mia, share the prices.\n2. Leo, book a room.\nOn Friday, compare prices and pick an option."
 msgstr "周五之前\n1. Mia 分享报价。\n2. Leo 预订会议室。\n周五比较报价并选定方案。"
@@ -138,10 +130,6 @@ msgstr "请粘贴邀请链接。如果只有邀请码，还需在下方输入团
 msgid "Invite link or code"
 msgstr "邀请链接或邀请码"
 
-#. Organization connection, help for entering the organization's server address
-msgid "Enter the address your team sent with your code."
-msgstr "请输入团队随邀请码发来的地址。"
-
 #. Organization connection, button to check whether the server responds
 msgid "Check connection"
 msgstr "检查连接"
@@ -169,10 +157,6 @@ msgstr "创建所有者账号"
 #. Personal computer setup, heading above approval controls
 msgid "Connect a personal computer"
 msgstr "连接个人电脑"
-
-#. empty chat pane welcome heading
-msgid "Ready to chat?"
-msgstr "准备好聊天了吗？"
 
 #. empty chat welcome prompt; {} is the agent's name
 msgid "Ask {} to draft a meeting agenda. Type below or click the mic to record and click again to send."
@@ -254,14 +238,6 @@ msgstr "设置此电脑"
 msgid "Rooms"
 msgstr "房间"
 
-#. Organization Overview tab card subtitle explaining discovery and provisioning
-msgid "Use your company address to connect automatically."
-msgstr "使用公司地址自动连接。"
-
-#. Organization, disclose optional administrator tools
-msgid "Setup and administration"
-msgstr "设置与管理"
-
 #. Organization rooms, guidance before selection or empty history message after selection
 msgid "Loading messages…"
 msgstr "正在加载消息…"
@@ -282,25 +258,13 @@ msgstr "打个招呼，聊聊你正在做的事。"
 msgid "Try asking for a meeting agenda in the message box below."
 msgstr "试着在下方的消息框中请对方拟一份会议议程。"
 
-#. Organization, label for this computer in the directory
-msgid "Device Name"
-msgstr "设备名称"
-
 #. Organization, confirm the invitation
 msgid "Join Organization"
 msgstr "加入组织"
 
-#. Organization connection, button to revoke this device's access
-msgid "Revoke Device"
-msgstr "撤销设备访问权限"
-
 #. Organization rooms, transient status while opening the live message stream
 msgid "Connecting"
 msgstr "正在连接"
-
-#. Organization rooms, button creating the selected kind of room
-msgid "Create Room"
-msgstr "创建房间"
 
 #. Organization rooms, room type option for a direct conversation
 msgid "Direct"
@@ -314,25 +278,9 @@ msgstr "外部"
 msgid "Message"
 msgstr "消息"
 
-#. Organization rooms, heading for creating a shared conversation
-msgid "New Room"
-msgstr "新建房间"
-
 #. Organization rooms, empty state pointing to the room creation form below
 msgid "No rooms yet. Create one below."
 msgstr "还没有房间。在下方创建一个吧。"
-
-#. Organization rooms, heading above the list of shared conversations
-msgid "Organization Rooms"
-msgstr "组织房间"
-
-#. Organization rooms, button changing whether members can post in this room
-msgid "Pause Room"
-msgstr "暂停房间"
-
-#. Organization rooms, button changing whether members can post in this room
-msgid "Resume Room"
-msgstr "恢复房间"
 
 #. Organization rooms, message field hint for the paused or writable state
 msgid "Room is paused"
@@ -402,10 +350,6 @@ msgstr "已连接"
 msgid "Policies"
 msgstr "策略"
 
-#. Organization header, badge for the most recent server connection check
-msgid "Reachable"
-msgstr "可访问"
-
 #. Organization header, button ending this device's organization session
 msgid "Sign out"
 msgstr "退出登录"
@@ -418,10 +362,6 @@ msgstr "取消转写"
 msgid "Canvas"
 msgstr "画布"
 
-#. Message composer, badge showing that in-depth research is selected
-msgid "Deep Research"
-msgstr "深度研究"
-
 #. Message composer, badge showing that planning mode is selected
 msgid "Plan"
 msgstr "计划"
@@ -429,10 +369,6 @@ msgstr "计划"
 #. Message composer, accessibility label for clearing the Canvas mode selection
 msgid "Remove Canvas mode"
 msgstr "移除画布模式"
-
-#. Message composer, accessibility label for turning off in-depth research
-msgid "Remove Deep Research mode"
-msgstr "移除深度研究模式"
 
 #. Message composer, accessibility label for removing planning mode from the next message
 msgid "Remove Plan mode"
@@ -453,10 +389,6 @@ msgstr "请在上方输入电脑地址，或粘贴完整的配对链接。"
 #. Quick chat setup, fallback error when session creation fails
 msgid "Couldn’t start the chat. Try again."
 msgstr "无法开始对话，请重试。"
-
-#. Welcome, a sample message asking for an email
-msgid "Example · Draft a friendly reminder to send feedback by Friday."
-msgstr "示例 · 帮我写一条友好提醒，请大家在周五之前反馈。"
 
 #. Welcome, sample email reply. No message is sent.
 msgid "Hi everyone, could you share your feedback by Friday? A few bullet points are plenty. Thanks for taking a look!"

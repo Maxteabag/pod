@@ -501,7 +501,7 @@ fn context_name_returns_known_labels_and_falls_back_for_unknown() {
     assert_eq!(context_name("main"), "Everywhere");
     assert_eq!(context_name("pane"), "Chat");
     assert_eq!(context_name("sidebar"), "Explorer");
-    assert_eq!(context_name("transit"), "Backend picker");
+    assert_eq!(context_name("transit"), "Provider picker");
     assert_eq!(context_name("custom-unknown"), "custom-unknown");
 }
 

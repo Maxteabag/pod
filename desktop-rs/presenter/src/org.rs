@@ -5,36 +5,16 @@ use std::collections::BTreeMap;
 
 use chrono::{Local, TimeZone};
 use clarp_core::org_client::{
-    OrgApprovalCard, OrgAuditEntry, OrgMcpServer, OrgSignedBundle, OrgSkill,
-};
+    OrgApprovalCard, OrgAuditEntry, OrgSignedBundle};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OrgBundleVm {
     pub revision: String,
     pub classification: String,
-    pub local_stt_label: String,
-    pub signature: String,
-    pub etag: String,
-    pub summary: String,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct OrgSkillVm {
-    pub name: String,
-    pub version: String,
-    pub scope: String,
-    pub sha_short: String,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct OrgMcpServerVm {
-    pub id: String,
-    pub name: String,
-    pub transport: String,
-    pub endpoint_label: String,
-    pub scope: String,
-    pub policy: String,
-    pub approval_tools: String,
+    pub local_stt: bool,
+    pub tools: String,
+    pub domains: String,
+    pub rules: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -110,72 +90,32 @@ pub fn format_ts_ms(ts_ms: i64) -> String {
 }
 
 pub fn project_bundle(bundle: &OrgSignedBundle) -> OrgBundleVm {
-    use clarp_core::tr;
-    let list = |items: &[String]| {
-        if items.is_empty() {
-            // i18n: Policy summary, empty list of blocked tools or domains.
-            tr!("org.policy" => "None")
-        } else {
-            items.join(", ")
-        }
-    };
-    let summary = [
-        // i18n: Active policy counts, organization rules followed by group rules.
-        tr!("Organization rules · {0}   Group rules · {1}", bundle.org_rules.len(), bundle.group_rules.len()),
-        // i18n: Active policy counts, shared skills followed by MCP servers.
-        tr!("Skills · {0}   MCP servers · {1}", bundle.skills.len(), bundle.mcp_servers.len()),
-        // i18n: Active policy summary, tools denied by the organization.
-        tr!("Denied tools: {}", list(&bundle.denied_tools)),
-        // i18n: Active policy summary, domain names denied by the organization.
-        tr!("Denied domains: {}", list(&bundle.denied_domains)),
-    ].join("\n");
+    let rules = bundle
+        .org_rules
+        .iter()
+        .chain(&bundle.group_rules)
+        .map(|rule| {
+            let text = if rule.text.trim().is_empty() {
+                rule.id.clone()
+            } else {
+                rule.text.trim().to_owned()
+            };
+            if rule.enforcement == "approval_required" {
+                // i18n: Organization > Policies, a written rule that also needs an administrator's approval; {} is the rule
+                clarp_core::tr!("{} (requires approval)", text)
+            } else {
+                text
+            }
+        })
+        .collect();
     OrgBundleVm {
         revision: bundle.revision.to_string(),
         classification: bundle.effective_classification.clone(),
-        local_stt_label: if bundle.require_local_stt {
-            // i18n: Active policy requires speech recognition on this device.
-            tr!("Local speech recognition required")
-        } else {
-            // i18n: Active policy permits speech recognition elsewhere.
-            tr!("Local speech recognition optional")
-        },
-        signature: bundle.signature.clone(),
-        etag: bundle.etag.clone().unwrap_or_default(),
-        summary,
+        local_stt: bundle.require_local_stt,
+        tools: bundle.denied_tools.join(", "),
+            domains: bundle.denied_domains.join(", "),
+        rules,
     }
-}
-
-pub fn project_skills(skills: Vec<OrgSkill>) -> Vec<OrgSkillVm> {
-    skills
-        .into_iter()
-        .map(|sk| OrgSkillVm {
-            name: sk.name,
-            version: sk.version,
-            scope: sk.scope,
-            sha_short: short_hash(&sk.sha256),
-        })
-        .collect()
-}
-
-pub fn project_mcp_servers(servers: Vec<OrgMcpServer>) -> Vec<OrgMcpServerVm> {
-    servers
-        .into_iter()
-        .map(|s| {
-            let endpoint = s
-                .url
-                .or(s.command)
-                .unwrap_or_else(|| "configured".to_owned());
-            OrgMcpServerVm {
-                id: s.id,
-                name: s.name,
-                transport: s.transport,
-                endpoint_label: endpoint,
-                scope: s.scope,
-                policy: s.policy,
-                approval_tools: s.requires_approval_tools.join(", "),
-            }
-        })
-        .collect()
 }
 
 pub fn project_approvals(approvals: Vec<OrgApprovalCard>) -> Vec<OrgApprovalVm> {
@@ -233,7 +173,7 @@ pub fn activity_outcome(raw: &str) -> (String, &'static str) {
         "pending" => (tr!("org.activity" => "Pending"), "warn"),
         // i18n: Activity event with a missing outcome.
         _ if raw.trim().is_empty() => (tr!("org.activity" => "No outcome recorded"), "muted"),
-        _ => (raw.to_owned(), "muted"),
+        _ => (clarp_core::text::sentence_case(&raw.trim().replace('_', " ")), "muted"),
     }
 }
 
@@ -252,12 +192,36 @@ mod tests {
         let view = project_bundle(&bundle);
         assert_eq!(view.revision, "0");
         assert_eq!(view.classification, bundle.effective_classification);
-        assert_eq!(view.summary.lines().count(), 4);
-        for item in bundle.denied_tools.iter().chain(&bundle.denied_domains) {
-            assert!(view.summary.contains(item));
+        assert_eq!(view.tools, "publish-announcement, share-document");
+        assert_eq!(view.domains, "preview.invalid");
+        assert!(!view.local_stt && view.rules.is_empty());
         }
-        let required = project_bundle(&OrgSignedBundle { require_local_stt: true, ..bundle });
-        assert_ne!(view.local_stt_label, required.local_stt_label);
+
+    #[test]
+    fn policy_rules_read_as_their_text_and_name_the_ones_that_need_approval() {
+        let rule =
+            |id: &str, text: &str, enforcement: &str| clarp_core::org_client::OrgPolicyRule {
+                id: id.into(),
+                text: text.into(),
+                enforcement: enforcement.into(),
+                group_slug: None,
+            };
+        let view = project_bundle(&OrgSignedBundle {
+            org_rules: vec![
+                rule("a", " Cite the timetable. ", "instruction"),
+                rule("no-text", "", "deny"),
+            ],
+            group_rules: vec![rule("b", "Publish notices.", "approval_required")],
+            ..Default::default()
+        });
+        assert_eq!(
+            view.rules,
+            [
+                "Cite the timetable.",
+                "no-text",
+                "Publish notices. (requires approval)"
+            ]
+        );
     }
 
     #[test]
@@ -301,7 +265,7 @@ mod tests {
             assert_eq!(activity_outcome(code).1, "warn");
         }
         assert_eq!(activity_outcome("ok").1, "good");
-        assert_eq!(activity_outcome("awaiting_review"), ("awaiting_review".to_owned(), "muted"));
+        assert_eq!(activity_outcome("awaiting_review"), ("Awaiting review".to_owned(), "muted"));
         assert_eq!(activity_outcome("").1, "muted");
         assert!(!activity_outcome("").0.is_empty());
     }

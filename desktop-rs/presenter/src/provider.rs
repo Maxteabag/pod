@@ -5,9 +5,7 @@
 //! `PodProviderManifest` and live `/e2e/device-key` state.
 
 use chrono::{DateTime, Local};
-use clarp_core::provider::{
-    AuthMethod, BillingMode, TeeMode, VerificationStatus, format_micros_usd,
-};
+use clarp_core::provider::{BillingMode, TeeMode, VerificationStatus, format_micros_usd};
 use clarp_core::tr;
 use clarp_engine::provider::ProviderState;
 
@@ -17,26 +15,15 @@ use clarp_engine::provider::ProviderState;
 pub struct ProviderViewModel {
     pub offered: bool,
     pub provider_name: String,
-    pub provider_id: String,
     pub provider_url: String,
     pub billing_mode: String,
     pub billing_badge: String,
     pub show_purchase_ui: bool,
     pub balance_label: String,
     pub usage_summary: String,
-    pub auth_summary: String,
     pub privacy_status: String,
     pub privacy_badge: String,
     pub privacy_detail: String,
-    pub tee_mode_label: String,
-    pub measurement_short: String,
-    pub vault_alias: String,
-    pub vault_fingerprint: String,
-    pub vault_generation: String,
-    pub vault_unlocked: bool,
-    pub vault_hydrated: bool,
-    pub verified_timestamp: String,
-    pub transparency_log_url: String,
     pub has_connector_catalog: bool,
 }
 
@@ -51,15 +38,15 @@ pub fn billing_mode_wire(mode: Option<BillingMode>) -> &'static str {
 pub fn billing_badge_label(mode: Option<BillingMode>) -> String {
     match mode {
         Some(BillingMode::UserPayg | BillingMode::InAppPurchase) => {
-            // i18n: Provider & Privacy panel, billing badge for pay-as-you-go credit billing
-            tr!("PAYG Credits")
+            // i18n: Privacy and connectors panel, billing label for pay-as-you-go credit billing
+            tr!("Pay as you go")
         }
         Some(BillingMode::OrgManagedSeat) => {
-            // i18n: Provider & Privacy panel, billing badge for organization-managed seat allocation
-            tr!("Org Managed Seat")
+            // i18n: Privacy and connectors panel, billing label for organization-managed seat allocation
+            tr!("Paid by your organization")
         }
         None => {
-            // i18n: Provider & Privacy panel, fallback badge before provider manifest is loaded
+            // i18n: Privacy and connectors panel, fallback badge before provider manifest is loaded
             tr!("Managed Pod")
         }
     }
@@ -71,17 +58,8 @@ pub fn tee_mode_label(mode: TeeMode) -> String {
         TeeMode::AzureMaa => "Azure MAA".to_owned(),
         TeeMode::LocalDockerDev => {
             // i18n: Verify Privacy panel, TEE mode label when running in local Docker dev without hardware enclave
-            tr!("Local Docker Dev")
+            tr!("Local development, no protected hardware")
         }
-    }
-}
-
-fn auth_method_label(method: AuthMethod) -> &'static str {
-    match method {
-        AuthMethod::Apple => "Apple",
-        AuthMethod::Google => "Google",
-        AuthMethod::Passkey => "Passkey",
-        AuthMethod::OidcSso => "OIDC SSO",
     }
 }
 
@@ -94,15 +72,42 @@ fn format_timestamp(ms: Option<i64>) -> String {
         .unwrap_or_default()
 }
 
-fn short_measurement(measurement: Option<&str>) -> String {
-    let Some(hex) = measurement.filter(|s| !s.is_empty()) else {
-        return String::new();
-    };
-    if hex.len() <= 20 {
-        hex.to_owned()
-    } else {
-        format!("{}…{}", &hex[..10], &hex[hex.len() - 8..])
-    }
+/// The technical proof behind the privacy check, one fact to a line, for the
+/// clipboard: whoever asks for it needs it whole.
+pub fn verification_details(state: &ProviderState) -> String {
+    let privacy = &state.privacy;
+    let key = privacy.device_key.as_ref();
+    let log = state
+        .manifest
+        .as_ref()
+        .and_then(|m| m.attestation.transparency_log_url.clone());
+    let facts = [
+        // i18n: copied proof of the privacy check: the kind of protected hardware
+        (tr!("Hardware"), tee_mode_label(privacy.tee_mode)),
+        // i18n: copied proof of the privacy check: identifies the encryption key
+        (tr!("Key fingerprint"), privacy.key_fingerprint.clone()),
+        // i18n: copied proof of the privacy check: the encryption key's name and generation
+        (
+            tr!("Key"),
+            key.map(|k| format!("{} v{}", k.alias, k.generation))
+                .unwrap_or_default(),
+        ),
+        // i18n: copied proof of the privacy check: a hash of the software that runs
+        (
+            tr!("Software measurement"),
+            privacy.measurement.clone().unwrap_or_default(),
+        ),
+        // i18n: copied proof of the privacy check: when it was made
+        (tr!("Verified at"), format_timestamp(privacy.verified_at_ms)),
+        // i18n: copied proof of the privacy check: address of the public log
+        (tr!("Transparency log"), log.unwrap_or_default()),
+    ];
+    facts
+        .into_iter()
+        .filter(|(_, value)| !value.is_empty())
+        .map(|(label, value)| format!("{label}: {value}"))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 pub fn project(state: &ProviderState, host_name: &str) -> ProviderViewModel {
@@ -117,32 +122,19 @@ pub fn project(state: &ProviderState, host_name: &str) -> ProviderViewModel {
         .map(|m| m.display_name.clone())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| host_name.to_owned());
-    let provider_id = manifest.map(|m| m.provider_id.clone()).unwrap_or_default();
-
-    let auth_summary = manifest
-        .map(|m| {
-            m.auth
-                .methods
-                .iter()
-                .map(|method| auth_method_label(*method))
-                .collect::<Vec<_>>()
-                .join(" · ")
-        })
-        .unwrap_or_default();
-
     let (balance_label, usage_summary) = match (billing, &state.balance) {
         (Some(BillingMode::OrgManagedSeat), Some(bal)) => {
             let remaining = format_micros_usd(bal.balance_micros);
             let tokens = bal.total_recent_tokens();
             let audio_s = bal.total_recent_audio_seconds();
             (
-                // i18n: Provider & Privacy panel, org seat remaining budget
-                tr!("Seat allocation · {} remaining", remaining),
+                // i18n: Privacy and connectors panel, org seat remaining budget
+                tr!("Seat allocation: {} remaining", remaining),
                 format_usage_line(tokens, audio_s, bal.total_recent_cost_micros()),
             )
         }
         (Some(BillingMode::OrgManagedSeat), None) => (
-            // i18n: Provider & Privacy panel, org seat allocation status without consumer purchase UI
+            // i18n: Privacy and connectors panel, org seat allocation status without consumer purchase UI
             tr!("Managed by your organization"),
             String::new(),
         ),
@@ -151,13 +143,13 @@ pub fn project(state: &ProviderState, host_name: &str) -> ProviderViewModel {
             let tokens = bal.total_recent_tokens();
             let audio_s = bal.total_recent_audio_seconds();
             (
-                // i18n: Provider & Privacy panel, PAYG credit balance display
+                // i18n: Privacy and connectors panel, PAYG credit balance display
                 tr!("Balance: {}", balance),
                 format_usage_line(tokens, audio_s, bal.total_recent_cost_micros()),
             )
         }
         (_, None) => (
-            // i18n: Provider & Privacy panel, placeholder before credit balance is fetched
+            // i18n: Privacy and connectors panel, placeholder before credit balance is fetched
             tr!("Balance unavailable"),
             String::new(),
         ),
@@ -166,63 +158,36 @@ pub fn project(state: &ProviderState, host_name: &str) -> ProviderViewModel {
     let (privacy_status, privacy_badge, privacy_detail) = match &state.privacy.status {
         VerificationStatus::Verified => (
             "verified".to_owned(),
-            // i18n: Verify Privacy panel, green badge when hardware attestation and device key are verified
-            tr!("Verified"),
-            // i18n: Verify Privacy panel, detail text when vault key custody is verified
-            tr!("Device-wrapped vault key unlocked inside attested session."),
+            // i18n: Privacy and connectors page, result of the check: the Host runs on protected hardware and holds the user's own key
+            tr!("Verified private"),
+            String::new(),
         ),
         VerificationStatus::Tampered(reason) => (
             "tampered".to_owned(),
-            // i18n: Verify Privacy panel, warning badge when attestation verification fails or detects tampering
-            tr!("Tamper Warning"),
+            // i18n: Privacy and connectors page, result of the check: it failed or found that something was changed
+            tr!("Privacy check failed"),
             reason.clone(),
         ),
         VerificationStatus::Unverified => (
             "unverified".to_owned(),
-            // i18n: Verify Privacy panel, neutral badge before privacy verification has completed
-            tr!("Not Verified"),
-            if !state.privacy_error.is_empty() {
-                state.privacy_error.clone()
-            } else {
-                // i18n: Verify Privacy panel, prompt to run live attestation check
-                tr!("Run Verify Privacy to inspect live enclave attestation and device-wrapped vault key status.")
-            },
+            // i18n: Privacy and connectors page, the check has not been made
+            tr!("Not verified"),
+                state.privacy_error.clone(),
         ),
     };
-
-    let device_key = state.privacy.device_key.as_ref();
-    let vault_alias = device_key.map(|k| k.alias.clone()).unwrap_or_default();
-    let vault_generation = device_key
-        .map(|k| format!("v{}", k.generation))
-        .unwrap_or_default();
-    let vault_unlocked = device_key.is_some_and(|k| k.unlocked);
-    let vault_hydrated = device_key.is_some_and(|k| k.hydrated);
 
     ProviderViewModel {
         offered: true,
         provider_name,
-        provider_id,
         provider_url: state.provider_url.clone(),
         billing_mode: billing_mode_wire(billing).to_owned(),
         billing_badge: billing_badge_label(billing),
         show_purchase_ui,
         balance_label,
         usage_summary,
-        auth_summary,
         privacy_status,
         privacy_badge,
         privacy_detail,
-        tee_mode_label: tee_mode_label(state.privacy.tee_mode),
-        measurement_short: short_measurement(state.privacy.measurement.as_deref()),
-        vault_alias,
-        vault_fingerprint: state.privacy.key_fingerprint.clone(),
-        vault_generation,
-        vault_unlocked,
-        vault_hydrated,
-        verified_timestamp: format_timestamp(state.privacy.verified_at_ms),
-        transparency_log_url: manifest
-            .and_then(|m| m.attestation.transparency_log_url.clone())
-            .unwrap_or_default(),
         has_connector_catalog: manifest.is_some_and(|m| m.connector_catalog_url.is_some()),
     }
 }
@@ -234,8 +199,8 @@ fn format_usage_line(tokens: u64, audio_seconds: u64, cost_micros: i64) -> Strin
     let spend = format_micros_usd(cost_micros);
     let tok = tokens.to_string();
     let audio = format!("{audio_seconds}s");
-    // i18n: Provider & Privacy panel, recent usage meter summary (tokens, audio seconds, cost)
-    tr!("Recent usage: {0} tokens · {1} audio · {2}", tok, audio, spend)
+    // i18n: Privacy and connectors panel, recent usage meter summary (tokens, audio seconds, cost)
+    tr!("Recent usage: {0} tokens, {1} audio, {2}", tok, audio, spend)
 }
 
 #[cfg(test)]
@@ -340,11 +305,10 @@ mod tests {
         );
         let verified_vm = project(&verified_state, "Host");
         assert_eq!(verified_vm.privacy_status, "verified");
-        assert_eq!(verified_vm.tee_mode_label, "AMD SEV-SNP");
-        assert_eq!(verified_vm.vault_generation, "v4");
-        assert!(verified_vm.vault_unlocked);
-        assert!(!verified_vm.vault_fingerprint.is_empty());
-        assert!(!verified_vm.verified_timestamp.is_empty());
+        assert!(verified_vm.privacy_detail.is_empty());
+        let proof = verification_details(&verified_state);
+        assert!(proof.contains("AMD SEV-SNP") && proof.contains("pod-user-vault v4"));
+        assert!(proof.contains(&good) && proof.contains("https://log.provider.example"));
 
         let mut tampered_state = ProviderState::default();
         tampered_state.offered = true;
@@ -359,6 +323,6 @@ mod tests {
         let tampered_vm = project(&tampered_state, "Host");
         assert_eq!(tampered_vm.privacy_status, "tampered");
         assert!(tampered_vm.privacy_detail.contains("does not match"));
-        assert!(tampered_vm.verified_timestamp.is_empty());
+        assert!(!verification_details(&tampered_state).contains("Verified at"));
     }
 }

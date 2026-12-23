@@ -106,7 +106,7 @@ fn a_saved_legacy_antigravity_default_needs_an_explicit_launch_choice() {
     let mut d = Driver::with_settings(&host.base, settings);
     d.connect();
     assert!(!d.engine.quick_start_contact("Paula", "", "", ""));
-    assert!(d.engine.error().contains("Choose a backend"));
+    assert!(d.engine.error().contains("Choose a provider"));
     assert_eq!(d.engine.last_backend(), "agy");
     assert!(host.requests("POST", "/agents").is_empty());
 }
@@ -117,7 +117,7 @@ fn create_agent_opens_the_created_row_or_waits_for_the_roster() {
     let mut d = Driver::new(&host.base);
     d.connect();
     d.engine.create_agent("Nova", "  ", "codex", "", "", "", "", "", vec![]);
-    assert_eq!(d.engine.error(), "Name, workspace, and backend are required");
+    assert_eq!(d.engine.error(), "Name, workspace and provider are required");
     d.engine.clear_error();
 
     // A modern Host answers with the agent's row.

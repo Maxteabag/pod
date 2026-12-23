@@ -310,12 +310,12 @@ impl Engine {
         }
         if backend == LEGACY_ANTIGRAVITY {
             // i18n: error banner: the agent's backend can no longer start sessions; the user picks another in the New Session dialog
-            self.set_error(&tr!("Choose a backend in New Session"));
+            self.set_error(&tr!("Choose a provider for the new chat"));
             return false;
         }
         if backend == ANTIGRAVITY_ACP && !self.backend_options().iter().any(|choice| choice["id"] == backend) {
             // i18n: error banner when starting an agent (Antigravity is a product name)
-            self.set_error(&tr!("Antigravity is unavailable for new sessions on this Host"));
+            self.set_error(&tr!("Antigravity is unavailable for new chats on this Host"));
             return false;
         }
         true
@@ -644,7 +644,7 @@ impl Engine {
         let (name, directory, backend) = (name.trim(), working_directory.trim(), backend.trim());
         if name.is_empty() || directory.is_empty() || backend.is_empty() {
             // i18n: New Session dialog, error: a field is empty
-            self.set_error(&tr!("Name, workspace, and backend are required"));
+            self.set_error(&tr!("Name, workspace and provider are required"));
             return;
         }
         if !self.check_launch_backend(backend) {
@@ -701,7 +701,7 @@ impl Engine {
             self.launch.starting_contact.clear();
             self.changes.push(Change::Launch);
             // i18n: error banner after starting an agent: the Host's answer lacked the new session
-            self.set_error(&tr!("The Host did not return the new agent's session."));
+            self.set_error(&tr!("The Host did not return the new chat."));
             return;
         }
         let created = json::object(object, "agent");

@@ -106,10 +106,6 @@ msgstr "外部访客"
 msgid "Group admin"
 msgstr "群组管理员"
 
-#. Members, enter short group identifiers separated by commas
-msgid "Group slugs, comma-separated"
-msgstr "群组短标识，用英文逗号分隔"
-
 #. Usage and budgets, group identified by its slug
 msgid "Group: {}"
 msgstr "群组：{}"
@@ -118,17 +114,9 @@ msgstr "群组：{}"
 msgid "Groups: {}"
 msgstr "群组：{}"
 
-#. Usage and budgets, label shows whether the cap blocks or warns
-msgid "Hard"
-msgstr "硬限制"
-
 #. Members, assigned managed Host's name or identifier
 msgid "Host: {}"
 msgstr "Host：{}"
-
-#. Usage, unit counts for input, output and cached input for one service
-msgid "Input {0} · Output {1} · Cached {2}"
-msgstr "输入 {0} · 输出 {1} · 已缓存 {2}"
 
 #. Members, confirms the code can no longer be redeemed
 msgid "Invitation revoked"
@@ -266,25 +254,9 @@ msgstr "保存预算"
 msgid "Search members and invites"
 msgstr "搜索成员和邀请"
 
-#. Usage and budgets, confirm a blocking cap for the selected member or group
-msgid "Set a hard monthly limit of {0} USD for {1}?"
-msgstr "为 {1} 设置 {0} USD 的月度硬限制？"
-
-#. Organization overview, account name, email and localized role
-msgid "Signed in as {0} ({1}) · {2}"
-msgstr "当前登录身份为 {0} ({1}) · {2}"
-
 #. Members, heading of the invitation result that is only shown once
 msgid "Single-use invitation"
 msgstr "一次性邀请"
-
-#. Usage and budgets, label shows whether the cap blocks or warns
-msgid "Soft"
-msgstr "软限制"
-
-#. Usage and budgets, a soft cap warns and a hard cap blocks further usage
-msgid "Soft limits warn. Hard limits stop usage. Zero is a limit."
-msgstr "软限制只发出警告，硬限制会停止使用。零也是有效限额。"
 
 #. Usage and budgets, directory unavailable but usage and caps are still visible
 msgid "Some groups may be missing. Reload to edit budgets."
@@ -307,10 +279,6 @@ msgstr "此操作会将该成员登出，撤销其邀请和访问权限，并暂
 msgid "Unknown role"
 msgstr "未知角色"
 
-#. Organization, tab for service usage and monthly spending caps
-msgid "Usage & Budgets"
-msgstr "用量与预算"
-
 #. Usage and budgets, breakdown by service over the rolling 30-day window
 msgid "Usage over 30 days"
 msgstr "近 30 天用量"
@@ -318,11 +286,3 @@ msgstr "近 30 天用量"
 #. Organization management, progress while waiting for the server
 msgid "Working..."
 msgstr "处理中…"
-
-#. Organization navigation, reveal tabs hidden beyond the left edge
-msgid "Scroll tabs left"
-msgstr "向左滚动标签页"
-
-#. Organization navigation, reveal tabs hidden beyond the right edge
-msgid "Scroll tabs right"
-msgstr "向右滚动标签页"

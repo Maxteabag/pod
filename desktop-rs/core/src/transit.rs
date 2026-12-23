@@ -43,7 +43,7 @@ pub const OPTIONS_FAILED: &str = "Couldn't read the backends";
 /// `ROW_TITLE`.
 pub fn row_title() -> String {
     // i18n: agent profile, row title and picker title: the AI tool the agent runs on (Claude, Codex) (noun)
-    tr!("Backend")
+    tr!("Provider")
 }
 
 /// `TURN_BLOCKED`.
@@ -73,7 +73,7 @@ pub fn no_answer() -> String {
 /// `OPTIONS_FAILED`.
 pub fn options_failed() -> String {
     // i18n: agent profile, Backend picker error: the list of backends could not be read
-    tr!("Couldn't read the backends")
+    tr!("Couldn't read the providers")
 }
 
 /// Whether a `/server-info` answer offers the feature.
@@ -93,13 +93,13 @@ fn has_feature(info: &Object, feature: &str) -> bool {
         .is_some_and(|features| features.iter().any(|f| f.as_str() == Some(feature)))
 }
 
-/// The row's value: "Claude · Opus 5.5" (the backend alone without a model).
+/// The row's value: "Claude Opus 5.5" (the backend alone without a model).
 pub fn value(backend: &str, model: &str) -> String {
-    if model.is_empty() { backend.to_owned() } else { format!("{backend} · {model}") }
+    if model.is_empty() { backend.to_owned() } else { format!("{backend}, {model}") }
 }
 
 pub fn confirm_title(agent: &str, backend: &str, model: &str) -> String {
-    // i18n: agent profile, confirmation title: move the agent to another backend; {0} is the agent's name, {1} the backend (and model, "Claude · Opus 5.5")
+    // i18n: agent profile, confirmation title: move the agent to another backend; {0} is the agent's name, {1} the backend (and model, "Claude Opus 5.5")
     tr!("Move {0} to {1}?", agent, value(backend, model))
 }
 
@@ -139,7 +139,7 @@ impl Phase {
             // i18n: agent profile, phase of a move to another backend: the conversation is converted for the new backend (lowercase)
             Self::Translating => tr!("translating"),
             // i18n: agent profile, phase of a move to another backend (lowercase)
-            Self::Registering => tr!("starting the new session"),
+            Self::Registering => tr!("starting the new chat"),
             // i18n: agent profile, phase of a move to another backend (lowercase)
             Self::Switching => tr!("switching"),
             Self::Done | Self::Failed => String::new(),
@@ -306,11 +306,11 @@ pub fn refusal(status: u16, code: &str, unavailable: &str) -> String {
         // i18n: agent profile, error moving an agent: another move runs
         "transit_running" => tr!("A move is already running"),
         // i18n: agent profile, error moving an agent
-        "unknown_backend" => tr!("This Host doesn't offer that backend"),
+        "unknown_backend" => tr!("This Host doesn't offer that provider"),
         // i18n: agent profile, error moving an agent
         "unknown_model" => tr!("This Host doesn't offer that model"),
         // i18n: agent profile, error moving an agent: nothing would change
-        "same_backend_and_model" => tr!("It already runs on that backend and model"),
+        "same_backend_and_model" => tr!("It already runs on that provider and model"),
         // i18n: agent profile, Backend picker: why a backend is dimmed (the Host cannot move a conversation to it)
         "not_supported" => tr!("Can't carry a conversation there yet"),
         "backend_unavailable" if !unavailable.is_empty() => unavailable.into(),
@@ -574,7 +574,7 @@ mod tests {
     fn refusals_read_as_people_say_them() {
         assert_eq!(refusal(409, "turn_running", ""), TURN_BLOCKED);
         assert_eq!(refusal(400, "backend_unavailable", "Not signed in"), "Not signed in");
-        assert_eq!(refusal(400, "same_backend_and_model", ""), "It already runs on that backend and model");
+        assert_eq!(refusal(400, "same_backend_and_model", ""), "It already runs on that provider and model");
         assert_eq!(refusal(0, "", ""), NO_ANSWER);
         assert_eq!(refusal_code("transit_running"), "transit_running");
         assert_eq!(refusal_code("HTTP 500 Internal Server Error"), "");

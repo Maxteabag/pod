@@ -152,7 +152,7 @@ fn settings_numeric_stepping_and_detail_formatters() {
 
     assert_eq!(detail_level_name(0, "Dev"), "Developer");
     assert_eq!(detail_level_name(4, "G"), "Simple");
-    assert_eq!(section_title("VOICE & AUDIO"), "VOICE & AUDIO");
+    assert_eq!(section_title("VOICE & AUDIO"), "Voice & audio");
     assert_eq!(event_setting_id("needs_you"), "notify-needs-you");
     assert_eq!(event_setting_id("future"), "notify-event");
 
@@ -161,13 +161,13 @@ fn settings_numeric_stepping_and_detail_formatters() {
         size: 15.0,
         missing: None,
     };
-    assert_eq!(format_font_detail(None, &resolved), "Inter · 15 px · theme default");
+    assert_eq!(format_font_detail(None, &resolved), "Inter, 15 px, theme default");
     let chosen = FontOverride { family: "JetBrains Mono".into(), size: Some(16.0) };
-    assert_eq!(format_font_detail(Some(&chosen), &resolved), "Inter · 15 px · your choice");
+    assert_eq!(format_font_detail(Some(&chosen), &resolved), "Inter, 15 px, your choice");
     assert_eq!(format_font_size_detail(Some(&chosen), 15.0), "16 px");
-    assert_eq!(format_font_size_detail(None, 15.0), "15 px · theme default");
+    assert_eq!(format_font_size_detail(None, 15.0), "15 px, theme default");
     assert_eq!(format_reset_font_detail(false, "Inter", 15.0), "Already the theme default");
-    assert_eq!(format_reset_font_detail(true, "Inter", 15.0), "Back to Inter · 15 px");
+    assert_eq!(format_reset_font_detail(true, "Inter", 15.0), "Back to Inter, 15 px");
 
     let tts = json!({
         "provider": "kokoro",
@@ -186,7 +186,7 @@ fn settings_clutter_cut_collapses_theme_colors_and_advanced() {
         DISCLOSURE_APPEARANCE_LAYOUT, DISCLOSURE_AUDIO_ADVANCED, DISCLOSURE_CHATS_ADVANCED,
         DISCLOSURE_CLIENT_ADVANCED, DISCLOSURE_HOST_ADVANCED, DISCLOSURE_KEYBOARD_ADVANCED,
         DISCLOSURE_READING_ADVANCED, DISCLOSURE_THEME_COLORS, SettingPlacement, disclosure_copy,
-        disclosure_detail, is_credential_sub_visible, placement_for, section_in_category,
+        is_credential_sub_visible, placement_for, section_in_category,
     };
 
     clarp_core::i18n::set_current("en");
@@ -257,10 +257,6 @@ fn settings_clutter_cut_collapses_theme_colors_and_advanced() {
     let (title, desc) = disclosure_copy(DISCLOSURE_THEME_COLORS);
     assert_eq!(title, "Customize theme colors…");
     assert!(!desc.is_empty());
-    assert_eq!(disclosure_detail(DISCLOSURE_THEME_COLORS, 20, false), "20 colors");
-    assert_eq!(disclosure_detail(DISCLOSURE_THEME_COLORS, 20, true), "Hide");
-    assert_eq!(disclosure_detail(DISCLOSURE_CLIENT_ADVANCED, 8, false), "8 settings");
-    assert_eq!(disclosure_detail(DISCLOSURE_HOST_ADVANCED, 5, false), "5 settings");
 }
 
 #[test]
@@ -555,4 +551,38 @@ fn compact_minimum_keeps_a_one_letter_chat_visible_beside_both_job_counts() {
             assert_eq!(queued - width, 22.);
         }
     }
+}
+
+#[test]
+fn settings_categories_follow_the_scope_and_the_host() {
+    use clarp_presenter::settings_layout::{SettingScope, categories, essential_description};
+
+    clarp_core::i18n::set_current("en");
+    let ids = |scope, pulse, provider| {
+        categories(scope, pulse, provider)
+            .into_iter()
+            .map(|c| c.0)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        ids(SettingScope::Client, true, true),
+        [
+            "all",
+            "chats",
+            "appearance",
+            "activity",
+            "reading",
+            "audio",
+            "keyboard",
+            "client"
+        ]
+    );
+    assert_eq!(
+        ids(SettingScope::Host, false, false),
+        ["all", "processes", "chats", "speech", "status", "modules"]
+    );
+    assert!(ids(SettingScope::Host, true, true).ends_with(&["modules", "pulse_lab", "provider"]));
+    // A warning about what a reset keeps stays readable; a restated label does not.
+    assert!(essential_description("pref-reset-all"));
+    assert!(!essential_description("timestamps"));
 }

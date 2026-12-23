@@ -78,7 +78,6 @@ fn tier_fragments_load_in_every_shipped_language() {
             translate("Agent profile…"),
             format!("{}…", translate("Agent profile"))
         );
-        assert_eq!(translate("EFFORT"), translate("Effort").to_uppercase());
         assert_ne!(
             translate_in(lang, "", "No tiers available", "", None, &[]),
             "No tiers available"
@@ -99,7 +98,7 @@ fn quota_warnings_preserve_the_reason_but_only_name_tiers() {
     let choices = tiers(&[json!({"id":"other-id","label":"Reserve"})]);
     assert_eq!(
         agent.quota_notice_for(now, Some("Atelier"), &choices),
-        "Atelier is out of quota  ·  runs on Reserve"
+        "Atelier is out of quota, runs on Reserve"
     );
     assert_eq!(
         agent.quota_meter_for(now, Some("Atelier")),
@@ -123,7 +122,7 @@ fn managed_status_retains_availability_and_ordinary_words() {
     );
     assert_eq!(
         status("Gateway unavailable · 20 s").as_deref(),
-        Some("Tier unavailable · 20 s")
+        Some("Tier unavailable, 20 s")
     );
 }
 

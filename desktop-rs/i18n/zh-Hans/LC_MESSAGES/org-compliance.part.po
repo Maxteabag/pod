@@ -44,10 +44,6 @@ msgstr "保存框架"
 msgid "Organizational attestations"
 msgstr "组织证明"
 
-#. Organization, admin settings and compliance profile
-msgid "Org Settings"
-msgstr "组织设置"
-
 #. Organization settings, confirm applying the proposed change
 msgid "Remediate"
 msgstr "应用修复"
@@ -225,46 +221,6 @@ msgid "Access review"
 msgstr "访问权限审核"
 
 #. Organization settings, compliance checks and owner reviews
-msgid "MCP tool approvals · {}"
-msgstr "MCP 工具审批 · {}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "MCP server HTTPS · {}"
-msgstr "MCP 服务器 HTTPS · {}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Member budget enforcement · {}"
-msgstr "成员预算执行 · {}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Group budget enforcement · {}"
-msgstr "组预算执行 · {}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Member budget coverage · {}"
-msgstr "成员预算覆盖 · {}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Managed Host HTTPS · {}"
-msgstr "受管 Host HTTPS · {}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Remaining member access · {}"
-msgstr "成员剩余权限 · {}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Skill content integrity · {}"
-msgstr "技能内容完整性 · {}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Front desk ownership · {}"
-msgstr "前台负责人 · {}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Group data classification · {}"
-msgstr "组数据分类 · {}"
-
-#. Organization settings, compliance checks and owner reviews
 msgid "Custom rules"
 msgstr "自定义规则"
 
@@ -281,18 +237,6 @@ msgid "No attestation recorded"
 msgstr "尚未记录证明"
 
 #. Organization settings, compliance checks and owner reviews
-msgid "Owner: {0} · Reviewed: {1} · Expires: {2}"
-msgstr "负责人：{0} · 审核日期：{1} · 到期日期：{2}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Group {0} · {1}"
-msgstr "组 {0} · {1}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Custom review · {}"
-msgstr "自定义审核 · {}"
-
-#. Organization settings, compliance checks and owner reviews
 msgid "Protected identifier"
 msgstr "受保护的标识符"
 
@@ -304,29 +248,9 @@ msgstr "共 {1} 项，{0} 项需关注"
 msgid "Remove these frameworks and delete their recorded reviews?"
 msgstr "移除这些框架并删除其已记录的审核吗？"
 
-#. Organization settings, verification of a setting or shared template
-msgid "Refresh Org Settings to verify the change before saving here."
-msgstr "请刷新组织设置，验证更改后再在此处保存。"
-
-#. Organization settings, verification of a setting or shared template
-msgid "Shared template integrity · {}"
-msgstr "共享模板完整性 · {}"
-
-#. Organization settings, policy and server editors
-msgid "Choose local speech policy"
-msgstr "选择本地语音识别策略"
-
 #. Organization settings, policy and server editors
 msgid "Server ID already in use. Edit the listed server or choose another ID."
 msgstr "此服务器 ID 已被使用。请编辑列表中的服务器或选择其他 ID。"
-
-#. Organization settings, connector policy and endpoint controls
-msgid "Connector write approval · {}"
-msgstr "连接器写入审批 · {}"
-
-#. Organization settings, connector policy and endpoint controls
-msgid "Connector HTTPS · {}"
-msgstr "连接器 HTTPS · {}"
 
 #. Organization settings, compliance dashboard
 msgid "Without it: {}"
@@ -373,16 +297,8 @@ msgid "Where: {}"
 msgstr "位置：{}"
 
 #. Organization settings, compliance dashboard
-msgid "All passing · {}"
-msgstr "全部通过 · {}"
-
-#. Organization settings, compliance dashboard
 msgid "{} to fix"
 msgstr "{} 项待修复"
-
-#. Organization settings, compliance dashboard
-msgid "Action needed · {0} of {1}"
-msgstr "需要处理 · {0} / {1}"
 
 #. Organization settings, compliance dashboard
 msgid "All clear"
@@ -395,10 +311,6 @@ msgstr "未报告控制项"
 #. Organization settings, compliance dashboard
 msgid "Unrestricted"
 msgstr "不受限"
-
-#. Organization settings, compliance dashboard
-msgid "Active: {0} · Accepted: {1}"
-msgstr "活跃：{0} · 已接受：{1}"
 
 #. Organization settings, compliance dashboard
 msgid "Missing approvals: {}"

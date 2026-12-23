@@ -10,7 +10,7 @@ use clarp_core::intentions::{
 };
 use clarp_core::json::Object;
 use clarp_core::org_client::{
-    OrgAuditEntry, OrgMcpServer, OrgSignedBundle,
+    OrgAuditEntry, OrgSignedBundle,
 };
 use clarp_core::stories::AgentStoryGroup;
 use clarp_engine::Hydration;
@@ -27,7 +27,7 @@ use clarp_presenter::artifacts::{
 use clarp_presenter::dashboards::{format_number, format_refresh_label, project_native_blocks};
 use clarp_presenter::intentions::{IntentionsPresenter, format_relative_stamp, progress_parts};
 use clarp_presenter::org::{
-    format_role_map, parse_role_map, project_audit_rows, project_bundle, project_mcp_servers,
+    format_role_map, parse_role_map, project_audit_rows, project_bundle,
     short_hash, split_csv,
 };
 use clarp_presenter::ports::{
@@ -35,7 +35,7 @@ use clarp_presenter::ports::{
 };
 use clarp_presenter::processes::{
     OUTPUT_LINES, ProcessTarget, ProcessesPresenter, confirm_stop_message, job_timing,
-    log_unavailable_message, processes_hint_line, processes_shortcut_hints,
+    log_unavailable_message, processes_shortcut_hints,
     project_process_output, tail_log,
 };
 use clarp_presenter::updates::{
@@ -128,7 +128,7 @@ fn updates_presenter_filters_ci_runs_and_projects_armed_delete() {
     let vm = UpdatesPresenter.project((&port, Some(("doc-1", ""))));
     assert_eq!(vm.attention_count, 1);
     assert!(vm.attention[0].pending);
-    assert_eq!(vm.attention[0].meta, "Ada  ·  host-a");
+    assert_eq!(vm.attention[0].meta, "Ada (host-a)");
     assert_eq!(vm.jobs[0].status, "Running");
     assert!(vm.jobs[0].active);
     assert_eq!(vm.artifacts.len(), 2);
@@ -176,7 +176,7 @@ fn updates_presenter_shows_a_distinct_session_or_host_without_echoing_the_name()
     };
     let vm = UpdatesPresenter.project((&port, None));
     let labels: Vec<_> = vm.attention.iter().map(|a| a.meta.as_str()).collect();
-    assert_eq!(labels, ["Mike", "Mike  ·  mike-2", "Mike", "Mike  ·  Office", "rachel"]);
+    assert_eq!(labels, ["Mike", "Mike (mike-2)", "Mike", "Mike (Office)", "rachel"]);
 }
 
 #[test]
@@ -262,7 +262,7 @@ fn processes_tail_timing_log_reasons_and_presenter() {
     assert!(tail_log("", 0).0.is_empty());
 
     let running = json!({"status": "running", "started_at": 1_000, "heartbeat_at": 61_000});
-    assert_eq!(job_timing(running.as_object().unwrap(), 181_000), "running 3m · ♥ 2m ago");
+    assert_eq!(job_timing(running.as_object().unwrap(), 181_000), "running 3m, ♥ 2m ago");
     let done = json!({"status": "cancelled", "started_at": 1_000, "updated_at": 841_000});
     assert_eq!(job_timing(done.as_object().unwrap(), 2_000_000), "cancelled after 14m");
     assert_eq!(log_unavailable_message("forbidden"), "This device may not read process logs.");
@@ -289,7 +289,6 @@ fn processes_tail_timing_log_reasons_and_presenter() {
     assert_eq!(out.lines, vec!["ok"]);
     assert_eq!(out.owner, "Chat:s1");
     assert!(confirm_stop_message(Some(&ProcessTarget::Job { id: "j1".into(), title: "Indexer".into(), generation: Some(2) })).contains("Indexer"));
-    assert!(processes_hint_line(true, false, false, false, 1).contains("y/Enter"));
     assert_eq!(processes_shortcut_hints(false, true).len(), 2);
 }
 
@@ -365,8 +364,8 @@ fn artifacts_countdown_decisions_plans_tables_and_detail_projection() {
     assert!(relative_ok("src/main.rs"));
     assert!(!relative_ok("../etc/passwd"));
     assert!(!relative_ok("/abs/path"));
-    assert_eq!(card_label("code_change"), "CODE CHANGE");
-    assert_eq!(card_label("custom_kind"), "CUSTOM KIND");
+    assert_eq!(card_label("code_change"), "Code change");
+    assert_eq!(card_label("custom_kind"), "Custom kind");
 
     for (choice, expected) in [
         ("withdrawn", "Withdrawn by agent"),
@@ -629,7 +628,7 @@ fn dashboards_presenter_chunks_metrics_and_indexes_actions() {
 
     let (blocks, actions) = project_native_blocks(&spec);
     assert_eq!(blocks[0].kind, "section-header");
-    assert_eq!(blocks[0].title, "OVERVIEW");
+    assert_eq!(blocks[0].title, "Overview");
     // 3 metrics in 2 columns -> 2 metric row blocks.
     assert_eq!(blocks[1].metrics.len(), 2);
     assert_eq!(blocks[2].metrics.len(), 1);
@@ -736,7 +735,7 @@ fn intentions_and_org_presenters_format_stamps_progress_and_governance() {
     };
     let (p, lbl) = progress_parts(&item);
     assert!((p - 0.5).abs() < 1e-5);
-    assert_eq!(lbl, "2/4 · 50%");
+    assert_eq!(lbl, "2/4, 50%");
 
     let port = FakeIntentionsPort {
         items: vec![item],
@@ -778,8 +777,8 @@ fn intentions_and_org_presenters_format_stamps_progress_and_governance() {
     };
     let bvm = project_bundle(&bundle);
     assert_eq!(bvm.revision, "7");
-    assert_eq!(bvm.local_stt_label, "Local speech recognition required");
-    assert!(bvm.summary.contains("Denied tools: shell"));
+    assert!(bvm.local_stt);
+    assert_eq!(bvm.tools, "shell");
 
     let audit = project_audit_rows(vec![
         OrgAuditEntry { seq: 1, actor_user_id: String::new(), action: "boot".into(), entry_hash: "abcdef0123456789".into(), ..Default::default() },
@@ -788,16 +787,4 @@ fn intentions_and_org_presenters_format_stamps_progress_and_governance() {
     assert_eq!(audit[0].seq, 2);
     assert_eq!(audit[1].member, "system");
     assert_eq!(audit[1].hash_short, "abcdef012345");
-
-    let servers = project_mcp_servers(vec![OrgMcpServer {
-        id: "m1".into(),
-        name: "Docs".into(),
-        transport: "http".into(),
-        scope: "org".into(),
-        policy: "allow".into(),
-        requires_approval_tools: vec!["delete".into(), "push".into()],
-        ..OrgMcpServer::default()
-    }]);
-    assert_eq!(servers[0].endpoint_label, "configured");
-    assert_eq!(servers[0].approval_tools, "delete, push");
 }

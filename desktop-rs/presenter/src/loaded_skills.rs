@@ -59,7 +59,7 @@ pub fn provenance_badge(source: &str, scope_label: &str, group_slug: Option<&str
         "org" | "organization" => ("Organization".to_owned(), "accent"),
         "group" => {
             let label = match group_slug.map(str::trim).filter(|s| !s.is_empty()) {
-                Some(slug) => format!("Group · {slug}"),
+                Some(slug) => format!("Group: {slug}"),
                 None if !scope_label.trim().is_empty() => scope_label.trim().to_owned(),
                 None => "Group".to_owned(),
             };
@@ -113,7 +113,7 @@ fn project_mcp(srv: &LoadedMcpServer) -> InspectorRowVm {
         other => other,
     };
     let meta = match (transport.is_empty(), srv.auth_mode.is_empty()) {
-        (false, false) => format!("{transport} · {}", srv.auth_mode),
+        (false, false) => format!("{transport}, {}", srv.auth_mode),
         (false, true) => transport.to_owned(),
         (true, false) => srv.auth_mode.clone(),
         (true, true) => String::new(),
@@ -144,9 +144,9 @@ fn source_label(source: &str, label: &str) -> String {
     match (source, label) {
         ("org" | "organization", "Organization") => tr!("Organization"),
         ("group", "Group") => tr!("Group"),
-        ("group", text) => match text.strip_prefix("Group · ").or_else(|| text.strip_prefix("Group: ")) {
+        ("group", text) => match text.strip_prefix("Group: ") {
             // i18n: Source badge. {} is the group name.
-            Some(group) => tr!("Group · {}", group),
+            Some(group) => tr!("Group: {}", group),
             None => text.to_owned(),
         },
         ("managed", "Managed") => tr!("Managed"),
@@ -359,27 +359,27 @@ mod tests {
         assert_eq!(vm.rows[0].badge_tone, "accent");
         assert!(vm.rows[0].locked);
         assert_eq!(vm.rows[1].badge_tone, "indigo");
-        assert_eq!(vm.rows[1].badge_label, "Group · sales");
+        assert_eq!(vm.rows[1].badge_label, "Group: sales");
         assert_eq!(vm.rows[2].badge_tone, "emerald");
         assert_eq!(vm.rows[3].badge_tone, "amber");
         assert_eq!(vm.rows[4].badge_tone, "muted");
         assert_eq!(vm.rows[5].kind, "mcp");
-        assert_eq!(vm.rows[5].meta, "streamable_http · obo_entra");
+        assert_eq!(vm.rows[5].meta, "streamable_http, obo_entra");
     }
 
     #[test]
     fn source_search_preserves_group_names_and_custom_host_labels() {
         let mut skills = sample_skills();
         let group = skills.iter_mut().find(|s| s.source == "group").unwrap();
-        group.scope_label = "North · Équipe".into();
+        group.scope_label = "North, Équipe".into();
         group.group_slug = Some("East-Team".into());
-        for query in [" ÉQUIPE ", "group · east-team", "approved"] {
+        for query in [" ÉQUIPE ", "group: east-team", "approved"] {
             let vm = project_loaded_inspector(&skills, &[], FILTER_GROUP, query);
             assert_eq!(vm.rows.len(), 1);
             let row = &vm.rows[0];
             assert_eq!(row.id, "sk_grp");
-            assert_eq!(row.badge_label, "Group · East-Team");
-            assert_eq!(row.scope_label, "North · Équipe");
+            assert_eq!(row.badge_label, "Group: East-Team");
+            assert_eq!(row.scope_label, "North, Équipe");
             assert_eq!(row.policy, "Approved");
             assert!(!row.locked);
         }
@@ -399,7 +399,7 @@ mod tests {
         assert_eq!(vm.rows[0].policy, "Required");
         let tool = project_loaded_inspector(&skills, &tools, FILTER_MCP, "http");
         assert_eq!(tool.rows.len(), 1);
-        assert_eq!(tool.rows[0].meta, "HTTP · obo_entra");
+        assert_eq!(tool.rows[0].meta, "HTTP, obo_entra");
         assert_eq!(tool.rows[0].id, "hubspot");
         assert_eq!(policy_label("denied", false), "Denied");
         assert_eq!(policy_label("other", false), "other");

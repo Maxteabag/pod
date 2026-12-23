@@ -491,19 +491,19 @@ pub fn main_turn_line(main: &Object, name: &str) -> Option<String> {
     }
     let mut line = if text(main, "audience") != "agents" {
         // i18n: Running box, second line: the agent's own turn also runs while a fork answers
-        tr!("Temporary fork · Main working")
+        tr!("Temporary fork, Main working")
     } else if name.trim().is_empty() {
         // i18n: Running box, second line: the agent's own turn also runs, with an unnamed agent
-        tr!("Temporary fork · Main with another agent")
+        tr!("Temporary fork, Main with another agent")
     } else {
         // i18n: Running box, second line: the agent's own turn also runs; {} is the other agent's name
-        tr!("Temporary fork · Main with {}", name.trim())
+        tr!("Temporary fork, Main with {}", name.trim())
     };
     let activity = main.get("activity").and_then(Value::as_object);
     let state = activity.map(|a| text(a, "state")).unwrap_or_default();
     let tool = activity.and_then(|a| a.get("tool")).and_then(Value::as_object).map(|t| text(t, "name")).unwrap_or_default();
     if let Some(step) = step_words(&state, &tool) {
-        line.push_str(" · ");
+        line.push_str(crate::text::list_comma());
         line.push_str(&step);
     }
     Some(line)
@@ -584,7 +584,7 @@ pub fn running_box(entries: &[Entry], turn_id: &str, look: &BoxLook) -> Vec<Entr
     if look.with.is_some()
         && let Some(step) = look.step.as_deref().filter(|s| !s.is_empty())
     {
-        second = if second.is_empty() { step.to_owned() } else { format!("{step} · {second}") };
+        second = if second.is_empty() { step.to_owned() } else { format!("{step}, {second}") };
     }
     let boxed = Entry {
         key: fold_key,

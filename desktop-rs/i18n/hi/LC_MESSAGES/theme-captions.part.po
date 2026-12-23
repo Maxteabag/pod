@@ -83,10 +83,6 @@ msgid "Send revision request?"
 msgstr "बदलाव का अनुरोध भेजें?"
 
 #. Document and media controls
-msgid "Request Audio Overview?"
-msgstr "ऑडियो सारांश का अनुरोध करें?"
-
-#. Document and media controls
 msgid "PDF file is not available from this Host."
 msgstr "इस होस्ट पर PDF फ़ाइल उपलब्ध नहीं है।"
 

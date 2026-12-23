@@ -30,10 +30,6 @@ msgstr "Skriv inn hele adressen til teamet nedenfor, inkludert https://."
 msgid "Record a voice message"
 msgstr "Spill inn en talemelding"
 
-#. composer, notice above the editor while voice is recorded; the dot stays; "sends" means pressing it sends the recording
-msgid "Recording · Click the mic to send"
-msgstr "Tar opp · Klikk på mikrofonen for å sende"
-
 #. composer, short label at the left of the live transcript preview while voice is recorded; the dot stays
 msgid "Mic to send"
 msgstr "Klikk på mikrofonen for å sende"
@@ -102,10 +98,6 @@ msgstr "Lukk demo"
 msgid "Try the demo"
 msgstr "Prøv demoen"
 
-#. Welcome, a sample user request based on fictional meeting notes
-msgid "Example · Turn these notes into a plan. Mia has the prices. Leo needs to book a room. We meet Friday."
-msgstr "Eksempel · Lag en plan fra disse notatene. Mia har prisene. Leo må bestille et rom. Vi møtes på fredag."
-
 #. Welcome, sample reply showing how a chat can turn notes into tasks
 msgid "Before Friday\n1. Mia, share the prices.\n2. Leo, book a room.\nOn Friday, compare prices and pick an option."
 msgstr "Før fredag\n1. Mia deler prisene.\n2. Leo bestiller et rom.\nPå fredag sammenligner vi prisene og velger et alternativ."
@@ -138,10 +130,6 @@ msgstr "Lim inn invitasjonslenken. Har du bare en kode, må du også skrive inn 
 msgid "Invite link or code"
 msgstr "Invitasjonslenke eller kode"
 
-#. Organization connection, help for entering the organization's server address
-msgid "Enter the address your team sent with your code."
-msgstr "Skriv inn adressen du fikk sammen med koden."
-
 #. Organization connection, button to check whether the server responds
 msgid "Check connection"
 msgstr "Sjekk tilkoblingen"
@@ -169,10 +157,6 @@ msgstr "Opprett eierkonto"
 #. Personal computer setup, heading above approval controls
 msgid "Connect a personal computer"
 msgstr "Koble til en privat datamaskin"
-
-#. empty chat pane welcome heading
-msgid "Ready to chat?"
-msgstr "Klar for en prat?"
 
 #. empty chat welcome prompt; {} is the agent's name
 msgid "Ask {} to draft a meeting agenda. Type below or click the mic to record and click again to send."
@@ -254,14 +238,6 @@ msgstr "Sett opp denne maskinen"
 msgid "Rooms"
 msgstr "Rom"
 
-#. Organization Overview tab card subtitle explaining discovery and provisioning
-msgid "Use your company address to connect automatically."
-msgstr "Bruk adressen til bedriften for å koble til automatisk."
-
-#. Organization, disclose optional administrator tools
-msgid "Setup and administration"
-msgstr "Oppsett og administrasjon"
-
 #. Organization rooms, guidance before selection or empty history message after selection
 msgid "Loading messages…"
 msgstr "Laster inn meldinger…"
@@ -282,25 +258,13 @@ msgstr "Si hei og fortell hva du jobber med."
 msgid "Try asking for a meeting agenda in the message box below."
 msgstr "Prøv å be om en møteagenda i meldingsfeltet nedenfor."
 
-#. Organization, label for this computer in the directory
-msgid "Device Name"
-msgstr "Enhetsnavn"
-
 #. Organization, confirm the invitation
 msgid "Join Organization"
 msgstr "Bli med i organisasjonen"
 
-#. Organization connection, button to revoke this device's access
-msgid "Revoke Device"
-msgstr "Fjern enhetstilgang"
-
 #. Organization rooms, transient status while opening the live message stream
 msgid "Connecting"
 msgstr "Kobler til"
-
-#. Organization rooms, button creating the selected kind of room
-msgid "Create Room"
-msgstr "Opprett rom"
 
 #. Organization rooms, room type option for a direct conversation
 msgid "Direct"
@@ -314,25 +278,9 @@ msgstr "Ekstern"
 msgid "Message"
 msgstr "Melding"
 
-#. Organization rooms, heading for creating a shared conversation
-msgid "New Room"
-msgstr "Nytt rom"
-
 #. Organization rooms, empty state pointing to the room creation form below
 msgid "No rooms yet. Create one below."
 msgstr "Ingen rom ennå. Opprett et nedenfor."
-
-#. Organization rooms, heading above the list of shared conversations
-msgid "Organization Rooms"
-msgstr "Rom i organisasjonen"
-
-#. Organization rooms, button changing whether members can post in this room
-msgid "Pause Room"
-msgstr "Sett rommet på pause"
-
-#. Organization rooms, button changing whether members can post in this room
-msgid "Resume Room"
-msgstr "Gjenoppta rommet"
 
 #. Organization rooms, message field hint for the paused or writable state
 msgid "Room is paused"
@@ -402,10 +350,6 @@ msgstr "Tilkoblet"
 msgid "Policies"
 msgstr "Retningslinjer"
 
-#. Organization header, badge for the most recent server connection check
-msgid "Reachable"
-msgstr "Tilgjengelig"
-
 #. Organization header, button ending this device's organization session
 msgid "Sign out"
 msgstr "Logg ut"
@@ -418,10 +362,6 @@ msgstr "Avbryt transkribering"
 msgid "Canvas"
 msgstr "Lerret"
 
-#. Message composer, badge showing that in-depth research is selected
-msgid "Deep Research"
-msgstr "Grundig undersøkelse"
-
 #. Message composer, badge showing that planning mode is selected
 msgid "Plan"
 msgstr "Plan"
@@ -429,10 +369,6 @@ msgstr "Plan"
 #. Message composer, accessibility label for clearing the Canvas mode selection
 msgid "Remove Canvas mode"
 msgstr "Fjern lerretsmodus"
-
-#. Message composer, accessibility label for turning off in-depth research
-msgid "Remove Deep Research mode"
-msgstr "Fjern grundig undersøkelse"
 
 #. Message composer, accessibility label for removing planning mode from the next message
 msgid "Remove Plan mode"
@@ -453,10 +389,6 @@ msgstr "Skriv inn adressen til datamaskinen ovenfor eller lim inn hele sammenkob
 #. Quick chat setup, fallback error when session creation fails
 msgid "Couldn’t start the chat. Try again."
 msgstr "Kunne ikke starte samtalen. Prøv igjen."
-
-#. Welcome, a sample message asking for an email
-msgid "Example · Draft a friendly reminder to send feedback by Friday."
-msgstr "Eksempel · Skriv en vennlig påminnelse om å gi tilbakemelding innen fredag."
 
 #. Welcome, sample email reply. No message is sent.
 msgid "Hi everyone, could you share your feedback by Friday? A few bullet points are plenty. Thanks for taking a look!"

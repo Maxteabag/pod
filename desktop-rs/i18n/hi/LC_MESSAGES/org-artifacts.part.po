@@ -2,14 +2,6 @@
 msgid "Search artifacts"
 msgstr "आर्टिफ़ैक्ट खोजें"
 
-#. Shared artifacts, show or hide the draft without submitting it
-msgid "Close Form"
-msgstr "फ़ॉर्म बंद करें"
-
-#. Shared artifacts, show or hide the draft without submitting it
-msgid "Publish Artifact"
-msgstr "आर्टिफ़ैक्ट प्रकाशित करें"
-
 #. Shared artifacts, show all visible artifacts
 msgctxt "artifacts.all"
 msgid "All"
@@ -18,10 +10,6 @@ msgstr "सभी"
 #. Shared artifacts, search by group, keep the group:sales example literal
 msgid "Group filter (group:sales)"
 msgstr "समूह फ़िल्टर (group:sales)"
-
-#. Shared artifacts, heading for the publication draft
-msgid "Publish Shared Artifact"
-msgstr "साझा आर्टिफ़ैक्ट प्रकाशित करें"
 
 #. Shared artifacts, accessible name of the draft title
 msgid "Artifact title"
@@ -58,14 +46,6 @@ msgstr "देखने के लिए आर्टिफ़ैक्ट च�
 #. Shared artifacts, selected item without a text preview
 msgid "No content to display."
 msgstr "दिखाने के लिए कोई सामग्री नहीं है।"
-
-#. Shared artifacts, show the selected item in the workspace side panel
-msgid "Open in Side Panel"
-msgstr "साइड पैनल में खोलें"
-
-#. Shared artifacts, missing publication fields
-msgid "Enter a title and content."
-msgstr "शीर्षक और सामग्री दर्ज करें।"
 
 #. Shared artifacts, publication confirmation with identifier
 msgid "Published artifact {}."

@@ -519,7 +519,7 @@ impl Engine {
                     c.error = tr!("Sharing failed");
                 } else {
                     // i18n: Native artifact view. Confirmation after sharing within the organization.
-                    c.message = tr!("Shared with Org");
+                    c.message = tr!("Shared with organization");
                 }
             }
             Ok(obj) => {

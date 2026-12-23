@@ -16,14 +16,8 @@ msgstr "Capturando…"
 msgid "Attach window screenshot"
 msgstr "Adjuntar captura de la ventana"
 
-msgid "Enter send · Tab switch agent · Ctrl+Enter open in Pod · Esc close"
-msgstr "Enter enviar · Tab cambiar de agente · Ctrl+Enter abrir en Pod · Esc cerrar"
-
 msgid "Reply to {}…"
 msgstr "Responder a {}…"
-
-msgid "Left/Right Navigate  ·  Space Pause  ·  Esc Close"
-msgstr "Izquierda/derecha navegar  ·  Espacio pausar  ·  Esc cerrar"
 
 msgid "Ask an agent anything…"
 msgstr "Pregúntale algo a un agente…"
@@ -57,9 +51,6 @@ msgstr "Quitar captura"
 
 msgid "Resume story"
 msgstr "Reanudar historia"
-
-msgid "STORY"
-msgstr "HISTORIA"
 
 msgid "Part {0}/{1}"
 msgstr "Parte {0}/{1}"

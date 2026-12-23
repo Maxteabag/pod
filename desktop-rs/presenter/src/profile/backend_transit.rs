@@ -126,8 +126,8 @@ pub fn project_backend_row(
         }
         Step::Model { backend: chosen } => {
             picker.step = "models";
-            // i18n: agent profile, Backend picker title on the model step; {} is the backend's name ("Claude · Model")
-            picker.title = tr!("{} · Model", backend_label(chosen));
+            // i18n: agent profile, Backend picker title on the model step; {} is the backend's name ("Claude: Model")
+            picker.title = tr!("{}: Model", backend_label(chosen));
             let models = options
                 .backends
                 .iter()

@@ -176,16 +176,16 @@ impl StopReceipt {
         }
         if waiting {
             match self.queue_paused {
-                // i18n: chat, part of the line after a Stop: the waiting messages were held (lowercase, joined with " · "; the line's first letter is capitalised)
+                // i18n: chat, part of the line after a Stop: the waiting messages were held (lowercase, joined with commas; the line's first letter is capitalised)
                 Some(true) => parts.push(tr!("queue paused")),
-                // i18n: chat, part of the line after a Stop: the waiting messages were not held (lowercase, joined with " · ")
+                // i18n: chat, part of the line after a Stop: the waiting messages were not held (lowercase, joined with commas)
                 Some(false) => parts.push(tr!("queue not paused")),
                 None => {}
             }
         }
         match self.goals_paused {
             Some(0) | None => {}
-            // i18n: chat, part of the line after a Stop: how many of the agent's goals were paused (lowercase, joined with " · "); {n} is the count
+            // i18n: chat, part of the line after a Stop: how many of the agent's goals were paused (lowercase, joined with commas); {n} is the count
             Some(n) => parts.push(tr!("{n} goal paused" | "{n} goals paused" % n)),
         }
         if self.origin == Origin::Response && !self.effects_known() && self.actor.is_none() {
@@ -193,11 +193,11 @@ impl StopReceipt {
                 // i18n: chat, line after a Stop to an older Host: the stop request was sent
                 parts[0] = tr!("Stop sent");
             }
-            // i18n: chat, part of the line after a Stop: the Host did not say what the stop did (lowercase, joined with " · ")
+            // i18n: chat, part of the line after a Stop: the Host did not say what the stop did (lowercase, joined with commas)
             parts.push(tr!("effects unknown"));
         }
         // A line that starts with an effect ("Queue paused") reads as a sentence.
-        let line = parts.join(" · ");
+        let line = parts.join(crate::text::list_comma());
         let mut chars = line.chars();
         Said::Line(chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default())
     }

@@ -106,10 +106,6 @@ msgstr "Invité externe"
 msgid "Group admin"
 msgstr "Admin du groupe"
 
-#. Members, enter short group identifiers separated by commas
-msgid "Group slugs, comma-separated"
-msgstr "Identifiants de groupe séparés par des virgules"
-
 #. Usage and budgets, group identified by its slug
 msgid "Group: {}"
 msgstr "Groupe : {}"
@@ -118,17 +114,9 @@ msgstr "Groupe : {}"
 msgid "Groups: {}"
 msgstr "Groupes : {}"
 
-#. Usage and budgets, label shows whether the cap blocks or warns
-msgid "Hard"
-msgstr "Bloquant"
-
 #. Members, assigned managed Host's name or identifier
 msgid "Host: {}"
 msgstr "Host : {}"
-
-#. Usage, unit counts for input, output and cached input for one service
-msgid "Input {0} · Output {1} · Cached {2}"
-msgstr "Entrée {0} · Sortie {1} · En cache {2}"
 
 #. Members, confirms the code can no longer be redeemed
 msgid "Invitation revoked"
@@ -266,26 +254,9 @@ msgstr "Enregistrer le budget"
 msgid "Search members and invites"
 msgstr "Rechercher des membres et des invitations"
 
-#. Usage and budgets, confirm a blocking cap for the selected member or group
-msgid "Set a hard monthly limit of {0} USD for {1}?"
-msgstr "Fixer un plafond mensuel bloquant de {0} USD pour {1} ?"
-
-#. Organization overview, account name, email and localized role
-msgid "Signed in as {0} ({1}) · {2}"
-msgstr "Connecté en tant que {0} ({1}) · {2}"
-
 #. Members, heading of the invitation result that is only shown once
 msgid "Single-use invitation"
 msgstr "Invitation à usage unique"
-
-#. Usage and budgets, label shows whether the cap blocks or warns
-msgid "Soft"
-msgstr "Indicatif"
-
-#. Usage and budgets, a soft cap warns and a hard cap blocks further usage
-msgid "Soft limits warn. Hard limits stop usage. Zero is a limit."
-msgstr ""
-"Un plafond indicatif avertit. Un plafond bloquant arrête l’utilisation. Zéro est un plafond."
 
 #. Usage and budgets, directory unavailable but usage and caps are still visible
 msgid "Some groups may be missing. Reload to edit budgets."
@@ -309,10 +280,6 @@ msgstr ""
 msgid "Unknown role"
 msgstr "Rôle inconnu"
 
-#. Organization, tab for service usage and monthly spending caps
-msgid "Usage & Budgets"
-msgstr "Utilisation et budgets"
-
 #. Usage and budgets, breakdown by service over the rolling 30-day window
 msgid "Usage over 30 days"
 msgstr "Utilisation sur 30 jours"
@@ -320,11 +287,3 @@ msgstr "Utilisation sur 30 jours"
 #. Organization management, progress while waiting for the server
 msgid "Working..."
 msgstr "Traitement…"
-
-#. Organization navigation, reveal tabs hidden beyond the left edge
-msgid "Scroll tabs left"
-msgstr "Faire défiler les onglets vers la gauche"
-
-#. Organization navigation, reveal tabs hidden beyond the right edge
-msgid "Scroll tabs right"
-msgstr "Faire défiler les onglets vers la droite"

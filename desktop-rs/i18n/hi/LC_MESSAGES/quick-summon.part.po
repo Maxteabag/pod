@@ -1,9 +1,6 @@
 msgid "Another chat is starting. Try again shortly."
 msgstr "दूसरी चैट शुरू हो रही है। थोड़ी देर में फिर कोशिश करें।"
 
-msgid "Window screenshot · {}×{}"
-msgstr "विंडो का स्क्रीनशॉट · {}×{}"
-
 msgid "Window screenshot"
 msgstr "विंडो का स्क्रीनशॉट"
 
@@ -18,9 +15,6 @@ msgstr "भेजने से पहले किसी Host से जुड�
 
 msgid "Type a prompt or attach a screenshot"
 msgstr "संदेश लिखें या स्क्रीनशॉट जोड़ें"
-
-msgid "No backend available for a new chat"
-msgstr "नई चैट के लिए कोई प्रदाता उपलब्ध नहीं है"
 
 msgid "Starting new chat…"
 msgstr "नई चैट शुरू हो रही है…"

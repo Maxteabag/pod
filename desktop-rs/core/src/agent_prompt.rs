@@ -22,7 +22,7 @@ pub struct AgentPrompt {
 impl AgentPrompt {
     /// "Rachel prompted · Run the build" ("Rachel prompted" when empty).
     pub fn label(&self) -> String {
-        if self.line.is_empty() { format!("{} prompted", self.sender) } else { format!("{} prompted · {}", self.sender, self.line) }
+        if self.line.is_empty() { format!("{} prompted", self.sender) } else { format!("{} prompted: {}", self.sender, self.line) }
     }
 }
 

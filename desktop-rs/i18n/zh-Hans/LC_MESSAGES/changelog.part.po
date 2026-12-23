@@ -1,5 +1,2 @@
-msgid "What’s New"
-msgstr "更新内容"
-
 msgid "Current build"
 msgstr "当前构建"

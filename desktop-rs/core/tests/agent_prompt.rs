@@ -21,7 +21,7 @@ fn an_agents_message_is_a_prompt_with_its_sender_first_line_and_key() {
     assert_eq!(shown.line, "Run the build");
     assert_eq!(shown.key, "a2a:u7");
     assert_eq!(shown.key, agent_prompt::key("u7"));
-    assert_eq!(shown.label(), "Rachel prompted · Run the build");
+    assert_eq!(shown.label(), "Rachel prompted: Run the build");
 }
 
 #[test]

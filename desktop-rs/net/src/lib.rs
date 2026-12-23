@@ -48,7 +48,7 @@ pub async fn fetch_public_https_bytes(raw_url: &str, max_bytes: usize) -> Result
         .await
         .map_err(|e| format!("request failed: {e}"))?;
     if !resp.status().is_success() {
-        return Err(format!("HTTP {}", resp.status().as_u16()));
+        return Err(format!("the server answered with status {}", resp.status().as_u16()));
     }
     if let Some(len) = resp.content_length()
         && len as usize > max_bytes

@@ -24,11 +24,11 @@ pub fn work_title(running: bool, worked_ms: Option<i64>, calls: usize) -> Option
     let count = (calls > 0).then(|| tr!("{n} tool" | "{n} tools" % calls));
     Some(match (running, worked_ms, count) {
         // i18n: chat, work row title while the turn runs; {} is the tool count ("3 tools")
-        (true, _, Some(count)) => tr!("Working · {}", count),
+        (true, _, Some(count)) => tr!("Working, {}", count),
         // i18n: chat, work row title while the turn runs (verb, ongoing)
         (true, _, None) => tr!("Working"),
         // i18n: chat, work row title of a finished turn; {0} is how long it worked ("11s"), {1} the tool count ("3 tools")
-        (false, Some(ms), Some(count)) => tr!("Worked for {0} · {1}", worked(ms), count),
+        (false, Some(ms), Some(count)) => tr!("Worked for {0}, {1}", worked(ms), count),
         // i18n: chat, work row title of a finished turn; {} is how long it worked ("11s")
         (false, Some(ms), None) => tr!("Worked for {}", worked(ms)),
         (false, None, Some(count)) => count,

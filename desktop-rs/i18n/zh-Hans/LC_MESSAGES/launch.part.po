@@ -1,11 +1,5 @@
-msgid "CHOOSE DIRECTORY"
-msgstr "选择目录"
-
 msgid "Create chat"
 msgstr "创建聊天"
-
-msgid "Edit…"
-msgstr "编辑…"
 
 msgid "New contact…"
 msgstr "新建联系人…"

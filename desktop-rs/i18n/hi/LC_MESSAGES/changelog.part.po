@@ -1,5 +1,2 @@
-msgid "What’s New"
-msgstr "नया क्या है"
-
 msgid "Current build"
 msgstr "मौजूदा बिल्ड"

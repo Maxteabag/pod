@@ -287,7 +287,7 @@ pub fn format_dlp_redaction_summary(redactions_count: usize, redacted_fields: &[
     if fields.is_empty() {
         count
     } else {
-        format!("{count} · {}", fields.join(", "))
+        format!("{count}, {}", fields.join(", "))
     }
 }
 

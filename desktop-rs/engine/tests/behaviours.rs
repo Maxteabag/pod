@@ -149,7 +149,7 @@ fn a_stop_says_what_the_host_committed_and_who_stopped_it() {
         "stop_actor_verified": true, "stop_reason": "Pebble busy with no process", "queue_paused": true, "goals_paused": 1}}));
     d.engine.stop_session("rachel");
     d.until("the receipt", |e| !e.stop_notice("rachel").is_empty());
-    assert_eq!(d.engine.stop_notice("rachel"), "Stopped by Theo: Pebble busy with no process · 1 goal paused", "nothing waits: the queue is not named");
+    assert_eq!(d.engine.stop_notice("rachel"), "Stopped by Theo: Pebble busy with no process, 1 goal paused", "nothing waits: the queue is not named");
     // Its own state row, trailing the answer, does not replace the effects.
     let detail = json!({"source": "user_stop", "message": "Turn stopped", "stop_actor": "agent:theo-97e5", "stop_actor_verified": true, "stop_reason": "Pebble busy with no process"});
     host.control("/__control/event", json!({"type": "agent-state", "session": "rachel", "kind": "interrupted", "ts": chrono_now(), "detail": detail}));
@@ -167,7 +167,7 @@ fn a_stop_says_what_the_host_committed_and_who_stopped_it() {
     host.control("/__control/stop", json!({"respond": {"ok": true, "terminated": 1}}));
     d.engine.stop_session("rachel");
     d.until("the older receipt", |e| !e.stop_notice("rachel").is_empty());
-    assert_eq!(d.engine.stop_notice("rachel"), "Stopped · effects unknown");
+    assert_eq!(d.engine.stop_notice("rachel"), "Stopped, effects unknown");
     // The runtime refused: no line, only the error.
     host.control("/__control/event", json!({"type": "agent-state", "session": "rachel", "kind": "thinking", "ts": chrono_now() + 3}));
     d.until("cleared once more", |e| e.stop_notice("rachel").is_empty());

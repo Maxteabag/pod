@@ -35,6 +35,36 @@ pub fn name_order(left: &str, right: &str) -> std::cmp::Ordering {
     }
 }
 
+/// What separates the facts of one line ("Host, model, 3 min") in the app's
+/// language.
+pub fn list_comma() -> &'static str {
+    if crate::i18n::current() == "zh-Hans" {
+        "，"
+    } else {
+        ", "
+    }
+}
+
+/// The text with its first letter as a capital; the rest stays as it is.
+pub fn sentence_case(text: &str) -> String {
+    let mut letters = text.chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(letters).collect()
+    })
+}
+
+/// A line the Host wrote with dots between its facts, with commas instead.
+pub fn dots_as_commas(text: &str) -> String {
+    if !text.contains('·') {
+        return text.to_owned();
+    }
+    text.split('·')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(list_comma())
+}
+
 /// Qt's QString::simplified: trim, then collapse inner whitespace runs.
 pub fn simplified(text: &str) -> String {
     let mut out = String::with_capacity(text.len());

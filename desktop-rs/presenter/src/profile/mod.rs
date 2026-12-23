@@ -37,7 +37,7 @@ pub const SECTIONS: &[(&str, &str)] = &[
     ("plan", "Plan"),
     ("history", "History"),
     ("model", "Model"),
-    ("backend", "Backend"),
+    ("backend", "Provider"),
 ];
 
 /// A row the keyboard can be on: its id and its card.
@@ -238,7 +238,7 @@ pub fn notify_choices(port: &(impl ProfileDataPort + ?Sized), session: &str) -> 
         .iter()
         .map(|event| {
             let default = format!(
-                "{} · {}",
+                "{}, {}",
                 text("notify.settings.default"),
                 if event.on { &on } else { &off }
             );
@@ -323,6 +323,13 @@ pub fn project_profile(
                     .unwrap_or_default()],
                 "chat",
             );
+            let channel = match channel.as_str() {
+                // i18n: agent profile, beside an earlier prompt: it was typed in the chat (noun)
+                "chat" => tr!("prompt channel" => "Chat"),
+                // i18n: agent profile, beside an earlier prompt: it was spoken (noun)
+                "voice" => tr!("prompt channel" => "Voice"),
+                other => clarp_core::text::sentence_case(other),
+            };
             let stamp = clarp_core::time_format::epoch_ms(&text_value(p, "created_at"))
                 .and_then(chrono::DateTime::from_timestamp_millis)
                 .map(|t| {
@@ -344,7 +351,7 @@ pub fn project_profile(
                 meta: if stamp.is_empty() {
                     channel
                 } else {
-                    format!("{stamp}  ·  {channel}")
+                    format!("{stamp}, {channel}")
                 },
             }
         })
@@ -413,7 +420,7 @@ pub fn project_profile(
         .map(|a| ProfileArtifactVm {
             // i18n: artifact card title when it has none (noun: something an agent published)
             title: first_non_empty(&[text_value(a, "title")], &tr!("Artifact")),
-            kind: first_non_empty(&[text_value(a, "type")], "item").to_uppercase(),
+            kind: crate::artifacts::card_label(&first_non_empty(&[text_value(a, "type")], "item")),
             summary: text_value(a, "summary"),
         })
         .collect();
@@ -603,7 +610,7 @@ pub fn profile_hints(
             // i18n: agent profile, shortcut bar label: opens the voice choice (noun)
             "voice" => Some(tr!("Voice")),
             // i18n: agent profile, shortcut bar label: moves the agent to another backend (imperative)
-            "backend" if input.backend_enabled => Some(tr!("Change backend")),
+            "backend" if input.backend_enabled => Some(tr!("Change provider")),
             // i18n: agent profile, shortcut bar label: loads older prompts (imperative)
             "history-more" if !input.prompts_loading => Some(tr!("Load older")),
             "heartbeat" => Some(on(input.heartbeat)),

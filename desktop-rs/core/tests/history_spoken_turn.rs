@@ -109,6 +109,6 @@ fn speech_is_recognised_in_any_letter_case() {
                         "worked_ms": 4_000, "tool_count": 1}}),
     ].iter().map(row).collect();
     let folded = present(&rows, None, &options(&[]));
-    assert_eq!(read(&folded.folds[0]), ["row a-ack", "Worked for 4s · 1 tool", "row a-done"]);
+    assert_eq!(read(&folded.folds[0]), ["row a-ack", "Worked for 4s, 1 tool", "row a-done"]);
     assert!(!folded.hidden_rows.contains("a-ack"));
 }

@@ -235,7 +235,7 @@ impl<'a, M: AsMessage> Pass<'a, M> {
                     format::span(tag, format::Span::Seconds, &n(seconds), "")
                 };
                 // i18n: chat, after the tool-call count of a group: how long the calls took; {} is a duration ("1m 5s")
-                label += &format!(" · {}", tr!("{} elapsed", elapsed));
+                label += &format!(", {}", tr!("{} elapsed", elapsed));
             }
         }
         label

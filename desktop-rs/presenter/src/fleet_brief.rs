@@ -107,23 +107,29 @@ impl<'a> Brief<'a> {
         brief
     }
 
-    pub fn line(&self) -> String {
-        // i18n: live worker count includes its busy helpers, with unread chats counted separately
-        tr!(
-            "Total active {0} · Helpers {1} · Unread {2}",
-            self.working,
-            self.helpers,
-            self.unread
-        )
+    /// One line above the chats while agents work; nothing while they rest.
+    pub fn status(&self) -> String {
+        if self.working == 0 {
+            return String::new();
+        }
+        // i18n: chat list, line above the chats while agents work; {n} is how many, helpers included
+        tr!("{n} agent working" | "{n} agents working" % self.working as i64)
     }
 
     /// A user-requested copy. Leave conversation text and workspace paths out.
     pub fn copy_text(&self, roster: &Roster, timestamp: &str, stale: bool) -> String {
         // i18n: heading of a copied fleet summary with a local timestamp
-        let mut lines = vec![tr!("Front desk · {}", timestamp), self.line()];
+        let mut lines = vec![tr!("Front desk, {}", timestamp)];
+        // i18n: copied brief, the working agents (helpers included), the helpers among them and the unread chats
+        lines.push(tr!(
+            "Total active {0}, helpers {1}, unread {2}",
+            self.working,
+            self.helpers,
+            self.unread
+        ));
         // i18n: decisions counted by card and messages by queued item
         lines.push(tr!(
-            "Decisions {0} · Queued {1} · Offline {2}",
+            "Decisions {0}, queued {1}, offline {2}",
             self.decisions,
             self.queued,
             self.offline
@@ -151,7 +157,10 @@ impl<'a> Brief<'a> {
             if let Some(issue) = issue {
                 facts.push(issue.label());
             }
-            lines.push(format!("• {name} ({session}) · {}", facts.join(" · ")));
+            lines.push(format!(
+                "• {name} ({session}), {}",
+                facts.join(clarp_core::text::list_comma())
+            ));
         }
         lines.join("\n")
     }

@@ -171,7 +171,7 @@ impl TurnError {
 
     /// `backend · model · trace_id`, each where known: Details' last line.
     pub fn meta(&self) -> String {
-        [&self.backend, &self.model, &self.trace_id].iter().filter(|s| !s.is_empty()).map(|s| s.as_str()).collect::<Vec<_>>().join(" · ")
+        [&self.backend, &self.model, &self.trace_id].iter().filter(|s| !s.is_empty()).map(|s| s.as_str()).collect::<Vec<_>>().join(crate::text::list_comma())
     }
 
     /// What Copy puts on the clipboard: the Host's prompt, or failing that

@@ -160,11 +160,11 @@ pub fn editor_label(action: &str) -> Option<String> {
         // i18n: Key bindings editor, move to the next profile option
         "profile-right" => tr!("Next profile option"),
         // i18n: Key bindings editor, move to the next backend
-        "transit-down" => tr!("Next backend"),
+        "transit-down" => tr!("Next provider"),
         // i18n: Key bindings editor, move to the previous backend
-        "transit-up" => tr!("Previous backend"),
+        "transit-up" => tr!("Previous provider"),
         // i18n: Key bindings editor, action to choose selected backend
-        "transit-enter" => tr!("Choose selected backend"),
+        "transit-enter" => tr!("Choose selected provider"),
         // i18n: Key bindings editor, action to update preview build
         "update-preview" => tr!("Update preview build"),
         // i18n: Key bindings editor, action to focus chat pane

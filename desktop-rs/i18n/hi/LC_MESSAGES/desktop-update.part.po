@@ -22,17 +22,8 @@ msgstr "Pod Desktop का अपडेट इंस्टॉलर शुरू
 msgid "Download update"
 msgstr "अपडेट डाउनलोड करें"
 
-msgid "Desktop Update"
-msgstr "Pod Desktop अपडेट"
-
 msgid "Pod Desktop is up to date"
 msgstr "Pod Desktop अप टू डेट है"
 
 msgid "Restart to update"
 msgstr "अपडेट करने के लिए फिर से शुरू करें"
-
-msgid "Settings · Desktop update ready"
-msgstr "सेटिंग्स · Pod Desktop अपडेट तैयार है"
-
-msgid "Update ready — Restart Pod"
-msgstr "अपडेट तैयार है — Pod फिर से शुरू करें"

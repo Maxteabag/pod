@@ -510,9 +510,9 @@ fn a_stalled_turn_follows_the_host() {
 #[test]
 fn a_stalled_turn_reads_in_whole_minutes_with_waiting_words() {
     use clarp_core::stall::{ROW_STATUS, indicator, offered_by};
-    assert_eq!(indicator(0, 12 * 60_000 + 59_000, false), "Seems stuck · no progress for 12 min");
-    assert_eq!(indicator(0, 3 * 60_000, true), "Seems stuck · no progress for 3 min · Your message is waiting");
-    assert_eq!(indicator(10_000, 0, false), "Seems stuck · no progress for 0 min", "a stall ahead of the local clock never reads negative");
+    assert_eq!(indicator(0, 12 * 60_000 + 59_000, false), "Seems stuck, no progress for 12 min");
+    assert_eq!(indicator(0, 3 * 60_000, true), "Seems stuck, no progress for 3 min, Your message is waiting");
+    assert_eq!(indicator(10_000, 0, false), "Seems stuck, no progress for 0 min", "a stall ahead of the local clock never reads negative");
     assert_eq!(ROW_STATUS, "Seems stuck");
     assert!(offered_by(&obj(json!({"capabilities": {"features": ["live_items", "stalled_turn"]}}))));
     assert!(!offered_by(&obj(json!({"capabilities": {"features": ["live_items"]}}))));
@@ -642,7 +642,7 @@ fn why_an_agent_cannot_answer_follows_the_host() {
     h.snapshot(json!([roster_row("sam", "sam-id", 10, json!({"availability": restarting.clone()}))]));
     let shown = h.row("sam").availability.clone().expect("a snapshot carries it");
     assert_eq!(shown.state, State::Restarting);
-    assert_eq!(line(&shown, clock).as_deref(), Some("Restarting · back in ~20 s"));
+    assert_eq!(line(&shown, clock).as_deref(), Some("Restarting, back in ~20 s"));
     assert_eq!(h.roster.availability("sam"), Some(&shown));
 
     h.with(|r| r.apply_state_event(&obj(json!({"session": "sam", "kind": "thinking", "ts": 13}))));
@@ -650,7 +650,7 @@ fn why_an_agent_cannot_answer_follows_the_host() {
     h.with(|r| {
         r.patch_row("sam", &obj(json!({"availability": {"state": "busy", "queue_ahead": 25}})));
     });
-    assert_eq!(h.row("sam").availability.as_ref().and_then(|a| line(a, clock)).as_deref(), Some("Busy · 25 messages ahead of you"), "a roster patch sets it");
+    assert_eq!(h.row("sam").availability.as_ref().and_then(|a| line(a, clock)).as_deref(), Some("Busy, 25 messages ahead of you"), "a roster patch sets it");
     h.with(|r| {
         r.patch_row("sam", &obj(json!({"availability": {"state": "ok", "queue_ahead": 0}})));
     });

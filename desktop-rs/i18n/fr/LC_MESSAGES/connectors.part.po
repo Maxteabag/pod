@@ -1,9 +1,6 @@
 msgid "Connectors"
 msgstr "Connecteurs"
 
-msgid "MCP Connectors"
-msgstr "Connecteurs MCP"
-
 msgid "Finish signing in using your browser."
 msgstr "Terminez la connexion dans votre navigateur."
 
@@ -24,9 +21,6 @@ msgstr "Aucun connecteur configuré."
 
 msgid "Disconnect"
 msgstr "Déconnecter"
-
-msgid "Require approval for writes to {}"
-msgstr "Exiger une approbation pour écrire dans {}"
 
 msgid "Scopes: {}"
 msgstr "Autorisations : {}"

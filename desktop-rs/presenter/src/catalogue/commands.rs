@@ -85,7 +85,7 @@ pub const ENTRIES: &[Entry] = &[
     e(
         "new",
         // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens the hub to start a new agent.
-        en::tr!("New session"),
+        en::tr!("New chat"),
         "agent",
         // i18n: Ctrl+K command palette, the line under the command “New session” saying what it does
         en::tr!("Opens the hub to start a new agent."),
@@ -94,9 +94,9 @@ pub const ENTRIES: &[Entry] = &[
     e(
         "preview-versions",
         // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Installs another build of this app, newer or older.
-        en::tr!("Preview versions · update or roll back"),
+        en::tr!("Preview versions: update or roll back"),
         "settings",
-        // i18n: Ctrl+K command palette, the line under the command “Preview versions · update or roll back” saying what it does
+        // i18n: Ctrl+K command palette, the line under the command “Preview versions: update or roll back” saying what it does
         en::tr!("Installs another build of this app, newer or older."),
         &["previous installs", "rollback", "downgrade", "upgrade", "update", "version"],
     ),
@@ -106,7 +106,7 @@ pub const ENTRIES: &[Entry] = &[
         en::tr!("Start an idle contact"),
         "agent",
         // i18n: Ctrl+K command palette, the line under the command “Start an idle contact” saying what it does
-        en::tr!("Starts one of your idle contacts in a new session."),
+        en::tr!("Starts one of your idle contacts in a new chat."),
         &["new session", "hub", "contact", "wake", "resume"],
     ),
     e(
@@ -610,7 +610,7 @@ pub const ENTRIES: &[Entry] = &[
         en::tr!("Agent profile"),
         "agent",
         // i18n: Ctrl+K command palette, the line under the command “Agent profile” saying what it does
-        en::tr!("Opens the open agent's profile: its artifacts and images, files, terminal, voice, plan, prompt history, model and backend."),
+        en::tr!("Opens the open agent's profile: its artifacts and images, files, terminal, voice, plan, prompt history, model and provider."),
         &["profile", "agent info", "details", "about agent", "artifacts", "media", "images", "agent model", "backend"],
     ),
     e(
@@ -745,7 +745,7 @@ pub const ENTRIES: &[Entry] = &[
         en::tr!("Release agent"),
         "agent",
         // i18n: Ctrl+K command palette, the line under the command “Release agent” saying what it does
-        en::tr!("Ends the open agent's session and frees its contact."),
+        en::tr!("Ends the open chat and frees its contact."),
         &["end", "free", "finish", "close agent", "dismiss"],
     ),
     e(

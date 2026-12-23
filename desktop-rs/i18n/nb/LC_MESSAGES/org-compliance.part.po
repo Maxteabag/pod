@@ -44,10 +44,6 @@ msgstr "Lagre rammeverk"
 msgid "Organizational attestations"
 msgstr "Organisatoriske bekreftelser"
 
-#. Organization, admin settings and compliance profile
-msgid "Org Settings"
-msgstr "Organisasjonsinnstillinger"
-
 #. Organization settings, confirm applying the proposed change
 msgid "Remediate"
 msgstr "Gjennomfør retting"
@@ -225,46 +221,6 @@ msgid "Access review"
 msgstr "Tilgangsgjennomgang"
 
 #. Organization settings, compliance checks and owner reviews
-msgid "MCP tool approvals · {}"
-msgstr "Godkjenning av MCP-verktøy · {}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "MCP server HTTPS · {}"
-msgstr "HTTPS for MCP-server · {}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Member budget enforcement · {}"
-msgstr "Håndheving av medlemsbudsjett · {}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Group budget enforcement · {}"
-msgstr "Håndheving av gruppebudsjett · {}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Member budget coverage · {}"
-msgstr "Budsjettdekning for medlem · {}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Managed Host HTTPS · {}"
-msgstr "HTTPS for administrert Host · {}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Remaining member access · {}"
-msgstr "Gjenværende medlemstilgang · {}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Skill content integrity · {}"
-msgstr "Innholdsintegritet for ferdighet · {}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Front desk ownership · {}"
-msgstr "Eierskap til resepsjon · {}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Group data classification · {}"
-msgstr "Dataklassifisering for gruppe · {}"
-
-#. Organization settings, compliance checks and owner reviews
 msgid "Custom rules"
 msgstr "Egendefinerte regler"
 
@@ -281,18 +237,6 @@ msgid "No attestation recorded"
 msgstr "Ingen bekreftelse registrert"
 
 #. Organization settings, compliance checks and owner reviews
-msgid "Owner: {0} · Reviewed: {1} · Expires: {2}"
-msgstr "Eier: {0} · Gjennomgått: {1} · Utløper: {2}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Group {0} · {1}"
-msgstr "Gruppe {0} · {1}"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Custom review · {}"
-msgstr "Egendefinert gjennomgang · {}"
-
-#. Organization settings, compliance checks and owner reviews
 msgid "Protected identifier"
 msgstr "Skjermet identifikator"
 
@@ -304,29 +248,9 @@ msgstr "{0} av {1} merket"
 msgid "Remove these frameworks and delete their recorded reviews?"
 msgstr "Fjerne disse rammeverkene og slette de registrerte gjennomgangene?"
 
-#. Organization settings, verification of a setting or shared template
-msgid "Refresh Org Settings to verify the change before saving here."
-msgstr "Oppdater organisasjonsinnstillingene for å bekrefte endringen før du lagrer her."
-
-#. Organization settings, verification of a setting or shared template
-msgid "Shared template integrity · {}"
-msgstr "Integritet for delt mal · {}"
-
-#. Organization settings, policy and server editors
-msgid "Choose local speech policy"
-msgstr "Velg retningslinje for lokal talegjenkjenning"
-
 #. Organization settings, policy and server editors
 msgid "Server ID already in use. Edit the listed server or choose another ID."
 msgstr "Server-ID-en er allerede i bruk. Rediger serveren i listen eller velg en annen ID."
-
-#. Organization settings, connector policy and endpoint controls
-msgid "Connector write approval · {}"
-msgstr "Skrivegodkjenning for kobling · {}"
-
-#. Organization settings, connector policy and endpoint controls
-msgid "Connector HTTPS · {}"
-msgstr "HTTPS for kobling · {}"
 
 #. Organization settings, compliance dashboard
 msgid "Without it: {}"
@@ -373,16 +297,8 @@ msgid "Where: {}"
 msgstr "Sted: {}"
 
 #. Organization settings, compliance dashboard
-msgid "All passing · {}"
-msgstr "Alle godkjent · {}"
-
-#. Organization settings, compliance dashboard
 msgid "{} to fix"
 msgstr "{} å rette"
-
-#. Organization settings, compliance dashboard
-msgid "Action needed · {0} of {1}"
-msgstr "Tiltak kreves · {0} av {1}"
 
 #. Organization settings, compliance dashboard
 msgid "All clear"
@@ -395,10 +311,6 @@ msgstr "Ingen kontroller rapportert"
 #. Organization settings, compliance dashboard
 msgid "Unrestricted"
 msgstr "Ubegrenset"
-
-#. Organization settings, compliance dashboard
-msgid "Active: {0} · Accepted: {1}"
-msgstr "Aktiv: {0} · Godtatt: {1}"
 
 #. Organization settings, compliance dashboard
 msgid "Missing approvals: {}"

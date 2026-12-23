@@ -2,14 +2,6 @@
 msgid "Search artifacts"
 msgstr "Søk i artefakter"
 
-#. Shared artifacts, show or hide the draft without submitting it
-msgid "Close Form"
-msgstr "Lukk skjema"
-
-#. Shared artifacts, show or hide the draft without submitting it
-msgid "Publish Artifact"
-msgstr "Publiser artefakt"
-
 #. Shared artifacts, show all visible artifacts
 msgctxt "artifacts.all"
 msgid "All"
@@ -18,10 +10,6 @@ msgstr "Alle"
 #. Shared artifacts, search by group, keep the group:sales example literal
 msgid "Group filter (group:sales)"
 msgstr "Gruppefilter (group:sales)"
-
-#. Shared artifacts, heading for the publication draft
-msgid "Publish Shared Artifact"
-msgstr "Publiser delt artefakt"
 
 #. Shared artifacts, accessible name of the draft title
 msgid "Artifact title"
@@ -58,14 +46,6 @@ msgstr "Velg et artefakt for å se innholdet"
 #. Shared artifacts, selected item without a text preview
 msgid "No content to display."
 msgstr "Ikke noe innhold å vise."
-
-#. Shared artifacts, show the selected item in the workspace side panel
-msgid "Open in Side Panel"
-msgstr "Åpne i sidepanelet"
-
-#. Shared artifacts, missing publication fields
-msgid "Enter a title and content."
-msgstr "Skriv inn tittel og innhold."
 
 #. Shared artifacts, publication confirmation with identifier
 msgid "Published artifact {}."

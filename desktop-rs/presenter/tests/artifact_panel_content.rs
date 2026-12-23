@@ -87,7 +87,7 @@ fn switcher_is_scoped_and_skips_missing_ids_for_navigation() {
     let vm = project_panel_artifacts(session_artifacts(&rows, "@peer/s"), "a");
     assert_eq!(vm.ids, ["a", "b"]);
     assert_eq!(vm.items[0].title, "peer");
-    assert_eq!(vm.items[1].kind, "FILE");
+    assert_eq!(vm.items[1].kind, "File");
     assert_eq!(vm.current_index, 0);
     assert!(vm.items[vm.current_index as usize].active);
     assert_eq!(session_artifacts(&rows, "").count(), 0);
@@ -202,7 +202,7 @@ fn document_preview_clips_the_finished_markdown_and_separator_by_character() {
     for size in [0, 596, 597, 598, 599, 600, 601] {
         let body = format!("{}\n\n# [Link](https://example.org)\n\n```\nignored", "😀".repeat(size));
         let card = project_artifact_card(&json!({"type":"document","content":body}), |_| false);
-        let expected = if size == 0 { "Link".into() } else { format!("{} · Link", "😀".repeat(size)) };
+        let expected = if size == 0 { "Link".into() } else { format!("{}, Link", "😀".repeat(size)) };
         assert_eq!(preview_text(&body), expected);
         assert_eq!(card.preview, expected.chars().take(600).collect::<String>());
     }
@@ -249,7 +249,7 @@ fn file_badges_check_the_first_query_boundary_and_keep_pdf_priority() {
     use clarp_presenter::artifact_panel::{is_image_file_artifact, is_pdf_artifact, kind_badge};
     for n in [0, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 4096, 65536] {
         let row = json!({"type":"file","url":format!("/{}🎵.JpG?download=1?.pdf","a".repeat(n))});
-        assert_eq!(kind_badge(&row), "IMAGE");
+        assert_eq!(kind_badge(&row), "Image");
         let other = json!({"type":"file","url":format!("/{}ø.PDF?token=x.jpg","a".repeat(n)),
                            "mime_type":"IMAGE/JPEG"});
         assert!(is_image_file_artifact(&other) && is_pdf_artifact(&other));

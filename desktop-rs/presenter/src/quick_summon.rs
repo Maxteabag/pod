@@ -6,7 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use clarp_core::protocol::display_name;
+use clarp_core::protocol::{backend_name, display_name};
 use clarp_core::tr;
 use serde_json::{Value, json};
 
@@ -107,7 +107,7 @@ impl ActiveWindow {
                 if title.eq_ignore_ascii_case(app) {
                     app.to_owned()
                 } else {
-                    format!("{app} · {title}")
+                    format!("{title} ({app})")
                 }
             }
         }
@@ -405,7 +405,7 @@ pub fn build_targets(port: &dyn QuickSummonDataPort, recent: &[String]) -> Vec<T
             // i18n: quick-summon target selector subtitle when an agent is busy
             tr!("Working")
         } else {
-            port.session_tier_label(agent).unwrap_or_else(|| agent.backend.clone())
+            port.session_tier_label(agent).unwrap_or_else(|| backend_name(&agent.backend).to_owned())
         };
         entries.push(TargetEntry {
             session: agent.session.clone(),
@@ -435,7 +435,7 @@ pub fn build_targets(port: &dyn QuickSummonDataPort, recent: &[String]) -> Vec<T
         // i18n: quick-summon target option that starts a fresh quick chat
         name: tr!("New quick chat"),
         // i18n: quick-summon subtitle for starting a new quick chat
-        detail: tr!("New session"),
+        detail: tr!("New chat"),
         is_new: true,
         busy: false,
     });
@@ -600,11 +600,11 @@ mod tests {
     #[test]
     fn parse_hyprland_and_macos_active_windows_and_format_prompt() {
         let hypr = parse_hyprland_activewindow(r#"{"class":"Code","title":"main.rs","at":[1,2],"size":[100,200]}"#).unwrap();
-        assert_eq!(hypr.summary(), "Code · main.rs");
+        assert_eq!(hypr.summary(), "main.rs (Code)");
         assert_eq!(hypr.grim_geometry().as_deref(), Some("1,2 100x200"));
         assert_eq!(
             format_prompt_with_context("Explain", Some(&hypr), true),
-            "[Active window: Code · main.rs]\n\nExplain"
+            "[Active window: main.rs (Code)]\n\nExplain"
         );
         assert_eq!(format_prompt_with_context("Explain", Some(&hypr), false), "Explain");
 

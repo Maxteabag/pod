@@ -1,32 +1,11 @@
 msgid "Pulse Lab"
 msgstr "Pulse Lab"
 
-msgid "Frontier runtime"
-msgstr "Frontier-modell"
-
-msgid "Experimental high-compute modes (OFF by default)"
-msgstr "Eksperimentelle høyforbruksmoduser (AV som standard)"
-
-msgid "Pulse Lab runs frontier models periodically over your full Pod history. Designed for heavy-usage or flat-rate subscription users."
-msgstr "Pulse Lab kjører frontier-modeller jevnlig over hele Pod-historikken din. Laget for brukere med raus eller fastpris-abonnement."
-
-msgid "Connect to a Host supporting Pulse Lab to configure experimental Pulse tiers."
-msgstr "Koble til en Host som støtter Pulse Lab for å konfigurere eksperimentelle Pulse-nivåer."
-
-msgid "Moderate"
-msgstr "Moderat"
-
 msgid "High"
 msgstr "Høy"
 
-msgid "Very High"
-msgstr "Svært høy"
-
 msgid "Running…"
 msgstr "Kjører…"
-
-msgid "Error"
-msgstr "Feil"
 
 msgid "Active"
 msgstr "Aktiv"
@@ -54,9 +33,6 @@ msgstr "{} d siden"
 
 msgid "Every {} min"
 msgstr "Hvert {}. min"
-
-msgid "Last run: {} · {} tokens (24h) · {}"
-msgstr "Sist kjørt: {} · {} tokens (24t) · {}"
 
 msgid "Open"
 msgstr "Åpne"

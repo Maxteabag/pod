@@ -29,7 +29,3 @@ msgstr "कमरा बन गया है।"
 #. Organization rooms, confirmation after resuming a room
 msgid "Room resumed. You can post again."
 msgstr "कमरा फिर से चालू है। आप अब संदेश भेज सकते हैं।"
-
-#. Organization rooms, peer name, protocol version, capabilities and short key identifier
-msgid "Peer card · {0} · Protocol v{1} · Capabilities: {2} · Key: {3}"
-msgstr "पीयर कार्ड · {0} · प्रोटोकॉल v{1} · क्षमताएँ: {2} · कुंजी: {3}"

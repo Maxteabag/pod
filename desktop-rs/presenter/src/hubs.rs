@@ -1,6 +1,10 @@
 //! Active Host workspace projections. Identities and revisions stay with the displayed rows.
 use chrono::{DateTime, Local};
+use clarp_core::tr;
 use serde_json::{Value, json};
+
+/// The marker of a line that is finished; the page draws it as a tick.
+const DONE: &str = "done";
 
 #[derive(Default, Clone, Debug)]
 pub struct Row {
@@ -31,7 +35,7 @@ pub fn array<'a>(v: &'a Value, k: &str) -> impl Iterator<Item = &'a Value> {
 }
 fn stamp(ms: i64) -> String {
     DateTime::from_timestamp_millis(ms)
-        .map(|d| d.with_timezone(&Local).format("%d %b · %H:%M").to_string())
+        .map(|d| d.with_timezone(&Local).format("%d %b %H:%M").to_string())
         .unwrap_or_default()
 }
 fn join(parts: &[&str]) -> String {
@@ -40,7 +44,7 @@ fn join(parts: &[&str]) -> String {
         .copied()
         .filter(|x| !x.is_empty())
         .collect::<Vec<_>>()
-        .join(" · ")
+        .join(clarp_core::text::list_comma())
 }
 impl Row {
     pub fn matches(&self, filter: &str, query: &str) -> bool {
@@ -114,7 +118,9 @@ pub fn goal(session: &str, v: &Value) -> Option<Row> {
     let next = field(cp, "next_work");
     let mut checkpoint = field(cp, "progress").to_string();
     if !next.is_empty() {
-        checkpoint.push_str(&format!("\nNext · {next}"));
+        checkpoint.push('\n');
+        // i18n: Goals, the work the agent does next; {} is its own words
+        checkpoint.push_str(&tr!("Next: {}", next));
     }
     if status == "Blocked" && !field(c, "reason").is_empty() {
         checkpoint = join(&[field(c, "reason"), &checkpoint]);
@@ -135,19 +141,22 @@ pub fn goal(session: &str, v: &Value) -> Option<Row> {
         wake: c["due_at"]
             .as_i64()
             .filter(|t| *t > 0 && !operation.is_empty())
-            .map(|t| format!("Wake · {}", stamp(t)))
+            // i18n: Goals, when the agent continues by itself; {} is a date and time
+            .map(|t| tr!("Continues {}", stamp(t)))
             .unwrap_or_default(),
         progress: done as f32 / total.max(1) as f32,
-        meta: format!("{done} of {total} steps"),
+        // i18n: Goals, finished steps of a plan, for example "2 of 5 steps"
+        meta: tr!("{0} of {1} steps", done, total),
         first: array(g, "criteria")
             .map(|x| {
                 let proof = field(x, "evidence");
                 let (marker, note) = if x["waived"].is_object() {
-                    ("–", format!("Waived · {}", field(&x["waived"], "reason")))
+                    // i18n: Goals, a criterion the user dropped; {} is the reason
+                    ("–", tr!("Waived: {}", field(&x["waived"], "reason")))
                 } else if proof.is_empty() {
                     ("○", String::new())
                 } else {
-                    ("✓", proof.into())
+                    (DONE, proof.into())
                 };
                 (field(x, "text").into(), note, marker.into())
             })
@@ -156,9 +165,9 @@ pub fn goal(session: &str, v: &Value) -> Option<Row> {
             .enumerate()
             .map(|(i, x)| {
                 let marker = match field(x, "status") {
-                    "completed" | "done" => "✓".into(),
+                    "completed" | "done" => DONE.into(),
                     "in_progress" => "→".into(),
-                    _ => format!("{:02}", i + 1),
+                    _ => (i + 1).to_string(),
                 };
                 (
                     field(x, "title").into(),
@@ -170,12 +179,37 @@ pub fn goal(session: &str, v: &Value) -> Option<Row> {
     })
 }
 
+/// The words for a status, filter or operation; an unknown one as it came.
+pub fn state_label(code: &str) -> String {
+    match code {
+        "All" => tr!("All"),
+        // i18n: Goals and Janitors, one that is running
+        "Active" => tr!("Active"),
+        // i18n: Goals, one that cannot continue
+        "Blocked" => tr!("Blocked"),
+        // i18n: Goals and Janitors, one that is paused
+        "Paused" => tr!("Paused"),
+        // i18n: Goals, one that is finished
+        "Completed" => tr!("Completed"),
+        // i18n: Goals and Janitors, button that pauses one
+        "Pause" => tr!("Pause"),
+        // i18n: Goals and Janitors, button that continues a paused one
+        "Resume" => tr!("Resume"),
+        "Home" => tr!("Home"),
+        "Shared" => tr!("Shared"),
+        other => clarp_core::text::sentence_case(&other.replace('_', " ")),
+    }
+}
+
 fn cadence(seconds: u64) -> String {
     match seconds {
         0 => String::new(),
-        n if n.is_multiple_of(3600) => format!("Every {} h", n / 3600),
-        n if n.is_multiple_of(60) => format!("Every {} min", n / 60),
-        n => format!("Every {n} s"),
+        // i18n: Janitors, how often one runs, in hours
+        n if n.is_multiple_of(3600) => tr!("Every {} h", n / 3600),
+        // i18n: Janitors, how often one runs, in minutes
+        n if n.is_multiple_of(60) => tr!("Every {} min", n / 60),
+        // i18n: Janitors, how often one runs, in seconds
+        n => tr!("Every {} s", n),
     }
 }
 
@@ -206,7 +240,7 @@ pub fn workers(module: &Value) -> Vec<Row> {
                     let t = stamp(log["timestamp_ms"].as_i64().unwrap_or_default());
                     (
                         join(&[field(log, "outcome"), &t]),
-                        join(&[field(log, "reason"), &format!("{} ms", log["latency_ms"])]),
+                        field(log, "reason").into(),
                         "·".into(),
                     )
                 })
@@ -215,7 +249,7 @@ pub fn workers(module: &Value) -> Vec<Row> {
                 key: format!("module/{id}/{worker}"),
                 kind: "worker",
                 title: field(j, "name").into(),
-                subtitle: join(&["Intentions", &cadence]),
+                subtitle: join(&[&tr!("Intentions"), &cadence]),
                 status: if active { "Active" } else { "Paused" }.into(),
                 tone: if active { "good" } else { "quiet" }.into(),
                 operation: if !editable {
@@ -229,7 +263,8 @@ pub fn workers(module: &Value) -> Vec<Row> {
                 meta: logs
                     .first()
                     .map(|l| l.0.clone())
-                    .unwrap_or_else(|| "No runs yet".into()),
+                    // i18n: Janitors, one that has not run
+                    .unwrap_or_else(|| tr!("No runs yet")),
                 first: vec![(cadence, field(&j["hook"], "description").into(), "↻".into())],
                 second: logs,
                 ..Default::default()
@@ -250,7 +285,8 @@ pub fn janitor(v: &Value) -> Row {
                 .unwrap_or_default();
             let next = a["next_run_at"]
                 .as_i64()
-                .map(|t| format!("Next {}", stamp(t)))
+                // i18n: Janitors, when it runs again; {} is a date and time
+                .map(|t| tr!("Next run: {}", stamp(t)))
                 .unwrap_or_default();
             (
                 join(&[
@@ -260,10 +296,10 @@ pub fn janitor(v: &Value) -> Row {
                     &cadence,
                 ]),
                 join(&[
-                    if a["enabled"] == true {
-                        "Enabled"
+                    &if a["enabled"] == true {
+                        tr!("Enabled")
                     } else {
-                        "Paused"
+                        state_label("Paused")
                     },
                     &next,
                 ]),
@@ -280,7 +316,7 @@ pub fn janitor(v: &Value) -> Row {
             .iter()
             .map(|t| t.0.as_str())
             .collect::<Vec<_>>()
-            .join(" · "),
+            .join(clarp_core::text::list_comma()),
         summary: join(&[
             field(v, "model"),
             field(v, "health"),
@@ -297,8 +333,10 @@ pub fn janitor(v: &Value) -> Row {
         .into(),
         meta: v["last_run_at"]
             .as_i64()
-            .map(|t| format!("Last run · {}", stamp(t)))
-            .unwrap_or_else(|| "No runs yet".into()),
+            // i18n: Janitors, when it last ran; {} is a date and time
+            .map(|t| tr!("Last run: {}", stamp(t)))
+            // i18n: Janitors, one that has not run
+            .unwrap_or_else(|| tr!("No runs yet")),
         operation: if active { "Pause" } else { "Resume" },
         revision: v["revision"].as_u64(),
         first: triggers,
@@ -341,7 +379,7 @@ pub fn file(v: &Value) -> Row {
     let dir = v["is_directory"] == true;
     let n = v["size"].as_u64().unwrap_or_default();
     let size = if dir {
-        "Folder".into()
+        tr!("Folder")
     } else if n >= 1048576 {
         format!("{:.1} MiB", n as f64 / 1048576.)
     } else if n >= 1024 {
@@ -371,7 +409,7 @@ mod tests {
         let r = goal("a", &v).unwrap();
         assert!(r.matches("Blocked", "a"));
         assert_eq!(r.progress, 0.5);
-        assert_eq!(r.first[0].2, "✓");
+        assert_eq!(r.first[0].2, DONE);
         let (_, body) = r.change().unwrap();
         assert_eq!(body["revision"], 4);
         assert_eq!(body["action"], "resume");
@@ -398,7 +436,7 @@ mod tests {
         let worker = workers(&data).remove(0);
         assert_eq!(worker.key, "module/intentions/hygiene");
         assert_eq!(worker.operation, "Pause");
-        assert_eq!(worker.subtitle, "Intentions · Every 30 min");
+        assert_eq!(worker.subtitle, "Intentions, Every 30 min");
         assert!(worker.change().is_none() && worker.session.is_empty());
         assert!(worker.second[0].1.contains("unchanged"));
         let mut locked = data;

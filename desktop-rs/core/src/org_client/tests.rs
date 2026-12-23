@@ -101,7 +101,7 @@ fn dlp_redaction_summary_formatting() {
     assert_eq!(format_dlp_redaction_summary(2, &[]), "Redactions: 2");
     assert_eq!(
         format_dlp_redaction_summary(3, &["name".into(), " ".into(), "other".into()]),
-        "Redactions: 3 · Agent name, other"
+        "Redactions: 3, Agent name, other"
     );
     assert_eq!(
         format_dlp_redaction_summary(0, &[]),
@@ -109,14 +109,14 @@ fn dlp_redaction_summary_formatting() {
     );
     assert_eq!(
         format_dlp_redaction_summary(1, &["summary".into()]),
-        "Redactions: 1 · Summary"
+        "Redactions: 1, Summary"
     );
     assert_eq!(
         format_dlp_redaction_summary(
             4,
             &["summary".into(), "transcript[0].text".into()]
         ),
-        "Redactions: 4 · Summary, Message 1"
+        "Redactions: 4, Summary, Message 1"
     );
 }
 

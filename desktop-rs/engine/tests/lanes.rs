@@ -77,7 +77,7 @@ fn auto_limits_are_read_switched_and_a_fixed_limit_set_switches_to_fixed() {
     assert_eq!(clarp_engine::lanes::number(&answer, "reserve_percent"), Some(20.0));
     assert_eq!(clarp_engine::lanes::range(&answer, "reserve_percent"), Some((5.0, 50.0)));
     assert_eq!(clarp_engine::lanes::range(&answer, "ceiling"), Some((1.0, 64.0)));
-    assert_eq!(clarp_engine::lanes::free_line(&answer), "15800 MB free · 6200 MB kept free · 9600 MB room for kept processes");
+    assert_eq!(clarp_engine::lanes::free_line(&answer), "15800 MB free, 6200 MB kept free, 9600 MB room for kept processes");
 
     // The owner switches to fixed, and back.
     d.engine.set_lane_setting("limits", json!("fixed"));
@@ -141,7 +141,7 @@ fn live_lanes_and_cold_starts_are_read_where_the_host_lists_them_and_no_pressure
         d.connect();
         d.until("the live lanes", |e| e.lane_live_offered() && e.lane_settings().is_some_and(|a| a.contains_key("live")));
         let answer = d.engine.lane_settings().unwrap().clone();
-        assert_eq!(clarp_engine::lanes::live_group(&answer).unwrap().summary, "8 · 2 busy · 6 idle · 1945 MB");
+        assert_eq!(clarp_engine::lanes::live_group(&answer).unwrap().summary, "8, 2 busy, 6 idle, 1945 MB");
         assert_eq!(clarp_engine::lanes::cold_starts_group(&answer).unwrap().summary, "5");
         // The event reads them again.
         host.control("/__control/lane-settings", json!({"pressure_status": {"cold_starts_last_hour": {"total": 6, "tools": {"claude": 6}}}}));

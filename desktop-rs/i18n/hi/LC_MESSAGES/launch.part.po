@@ -1,11 +1,5 @@
-msgid "CHOOSE DIRECTORY"
-msgstr "डायरेक्टरी चुनें"
-
 msgid "Create chat"
 msgstr "चैट बनाएं"
-
-msgid "Edit…"
-msgstr "बदलाव करें…"
 
 msgid "New contact…"
 msgstr "नया संपर्क…"

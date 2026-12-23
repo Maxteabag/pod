@@ -117,11 +117,11 @@ fn backend_quota_notice_names_reason_reset_and_fallback() {
         "window": "seven_day", "resets_at": "2026-09-22T11:30:00Z", "fallback_model": null});
     assert_eq!(
         notice(&base),
-        "Codex workspace is out of credits  ·  included usage resets in 5d 5h  ·  a message will likely fail"
+        "Codex workspace is out of credits, included usage resets in 5d 5h, a message will likely fail"
     );
     base["backend_quota"] = json!({"state": "exhausted", "provider_id": "codex", "reason": "usage_limit",
         "window": "unknown", "resets_at": null, "fallback_model": "claude-sonnet-5"});
-    assert_eq!(notice(&base), "Codex is out of quota  ·  runs on claude-sonnet-5");
+    assert_eq!(notice(&base), "Codex is out of quota, runs on claude-sonnet-5");
     // A running turn is not a moment to warn about the next one.
     base["busy"] = json!(true);
     assert_eq!(notice(&base), "");
@@ -139,7 +139,7 @@ fn the_quota_meter_says_a_near_or_used_up_limit_and_nothing_else() {
     assert_eq!(meter(&base), None);
     base["backend_quota"] = json!({"state": "near", "provider_id": "claude", "reason": "usage_limit", "window": "five_hour",
         "used_percentage": 86.6, "resets_at": "2026-09-17T08:05:00Z", "failover": "none"});
-    assert_eq!(meter(&base), Some(("Claude 86% used · resets in 2h 5m".to_owned(), false)));
+    assert_eq!(meter(&base), Some(("Claude 86% used, resets in 2h 5m".to_owned(), false)));
     // Near is not the composer's "out of quota" warning.
     assert_eq!(Agent::from_json(base.as_object().unwrap()).quota_notice(now), "");
     base["backend_quota"] = json!({"state": "exhausted", "provider_id": "codex", "reason": "usage_limit", "resets_at": null});

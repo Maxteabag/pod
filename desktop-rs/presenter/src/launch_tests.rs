@@ -91,14 +91,6 @@ fn base_port() -> FakeLaunchPort {
 }
 
 #[test]
-fn backend_monograms_distinguish_claude_and_codex() {
-    assert_eq!(backend_monogram("claude", "Claude"), "Cl");
-    assert_eq!(backend_monogram("codex", "Codex"), "Cx");
-    assert_eq!(backend_monogram("agy-acp", "Antigravity"), "Ag");
-    assert_eq!(backend_monogram("custom", "zebra"), "Z");
-}
-
-#[test]
 fn path_label_and_choices_handle_trailing_slashes_and_empty_default() {
     assert_eq!(path_label("/home/fake/src/"), "src");
     assert_eq!(path_label("/home/fake/notes"), "notes");
@@ -137,7 +129,6 @@ fn project_hub_sets_confirm_label_for_open_chat_vs_create_chat() {
     let vm = project_hub(&port, &state, false);
     assert!(vm.can_confirm);
     assert_eq!(vm.confirm_label, "Open chat");
-    assert_eq!(vm.model_summary, "Opus 4.6 · High");
     assert_eq!(vm.provider_index, 0);
 }
 
@@ -243,12 +234,10 @@ fn qualified_default_survives_the_hub_and_instant_summary() {
     let hub = project_hub(&port, &state, false);
     assert_eq!(hub.model_labels, ["Default (Claude)", "Default"]);
     assert_eq!(hub.model_ids, ["", "named"]);
-    assert_eq!(hub.model_summary, "Default (Claude)");
-    assert_eq!(instant_model_pill(&port, "claude", "", ""), hub.model_summary);
+    assert_eq!(instant_model_pill(&port, "claude", "", ""), "Default (Claude)");
     state.model = "named".into();
     let selected = project_hub(&port, &state, false);
     assert_eq!(selected.model_index, 1);
-    assert_eq!(selected.model_summary, "Default");
 }
 
 #[test]

@@ -1,5 +1,6 @@
 //! Display and editing rules for the Host's module manifests.
 
+use clarp_core::protocol::backend_name;
 use clarp_core::tr;
 use clarp_engine::modules::{
     ExecutionMode, Hook, Janitor, JanitorPatch, Management, ModuleManifest, Tier,
@@ -11,7 +12,7 @@ pub fn name(module: &ModuleManifest) -> String {
     }
     match module.id.as_str() {
         "intentions" => tr!("Intentions"),
-        "goals" => tr!("Goals / Plans"),
+        "goals" => tr!("Goals and plans"),
         "voice" => tr!("Voice"),
         "oracle" => tr!("Oracle"),
         "flic" => tr!("Flic"),
@@ -64,8 +65,7 @@ pub fn policy_badge(module: &ModuleManifest, host_org: Option<&str>) -> String {
         (Management::OrgBlocked, Some(org)) => tr!("Blocked by {}", org),
         (Management::OrgRequired, None) => tr!("Required by organization"),
         (Management::OrgBlocked, None) => tr!("Blocked by organization"),
-        (Management::OrgDefault, _) => tr!("Org default"),
-        (Management::UserManaged, _) => String::new(),
+        (Management::OrgDefault | Management::UserManaged, _) => String::new(),
     }
 }
 
@@ -79,10 +79,6 @@ pub fn installation_locked(module: &ModuleManifest) -> bool {
 
 pub fn janitors_locked(module: &ModuleManifest) -> bool {
     !module.policy_available || module.org_policy.management == Management::OrgBlocked
-}
-
-pub fn prompt_cost(module: &ModuleManifest) -> String {
-    tr!("{} prompt tokens/turn", module.instructions.tokens_per_turn)
 }
 
 pub fn hooks(janitor: &Janitor) -> Vec<Hook> {
@@ -102,15 +98,78 @@ pub fn hooks(janitor: &Janitor) -> Vec<Hook> {
 
 pub fn hook_label(hook: Hook) -> String {
     match hook {
-        Hook::OnUserMessage => tr!("After a committed user message"),
-        Hook::OnTurnFinished => tr!("After a settled assistant reply"),
-        Hook::OnMessageOrTurnSettled => {
-            tr!("After a burst of user messages or a settled assistant reply")
-        }
-        Hook::Interval => tr!("On a periodic interval"),
-        Hook::IdleCheck => tr!("When the agent and its helpers have been idle"),
-        Hook::Manual => tr!("On demand"),
+        // i18n: Module settings, when a janitor runs
+        Hook::OnUserMessage => tr!("After you send a message"),
+        // i18n: Module settings, when a janitor runs
+        Hook::OnTurnFinished => tr!("After the agent replies"),
+        // i18n: Module settings, when a janitor runs: on either event
+        Hook::OnMessageOrTurnSettled =>
+            // i18n: Janitor page, when it runs
+            tr!("After you send messages or the agent replies"),
+        // i18n: Module settings, when a janitor runs: again and again at a set interval
+        Hook::Interval => tr!("On a schedule"),
+        // i18n: Module settings, when a janitor runs
+        Hook::IdleCheck => tr!("When the agent and its helpers are idle"),
+        // i18n: Module settings, when a janitor runs: only when someone starts it
+        Hook::Manual => tr!("Only when started"),
     }
+}
+
+/// When the janitor runs, with its interval where it has one.
+pub fn runs_when(janitor: &Janitor) -> String {
+    let every = clarp_core::time_format::compact_duration(
+        janitor.hook.interval_seconds.saturating_mul(1000) as i64,
+    );
+    match janitor.hook.kind {
+        // i18n: Module details, when a janitor runs; {0} is the interval ("5m"), {1} how long the agent must have been idle ("10m")
+        Hook::IdleCheck => tr!(
+            "Every {0}, when idle for {1}",
+            every,
+            clarp_core::time_format::compact_duration(
+                janitor
+                    .current_config
+                    .idle_threshold_seconds
+                    .saturating_mul(1000) as i64
+            )
+        ),
+        // i18n: Module details, when a janitor runs; {} is the interval ("5m")
+        Hook::Interval => tr!("Every {}", every),
+        hook => hook_label(hook),
+    }
+}
+
+/// A count with the language's thousands separators.
+pub fn whole(count: u64) -> String {
+    clarp_core::i18n::format::number(
+        clarp_core::i18n::current(),
+        i64::try_from(count).unwrap_or(i64::MAX),
+    )
+}
+
+/// One figure for what the janitor costs: measured where it has run in the
+/// last day, else the Host's estimate for one active agent.
+pub fn usage(janitor: &Janitor) -> String {
+    let budget = &janitor.token_budget;
+    let tokens = if budget.observed_tokens_24h > 0 {
+        budget.observed_tokens_24h
+    } else {
+        budget.estimated_tokens_per_active_agent_day
+    };
+    if tokens == 0 {
+        // i18n: Module details, usage of a janitor that calls no model
+        return tr!("Uses no tokens");
+    }
+    // i18n: Module details, usage of a janitor; {} is a rounded number ("4,000")
+    tr!("About {} tokens a day", whole(rounded(tokens)))
+}
+
+/// Two leading digits: an estimate carries no more.
+fn rounded(count: u64) -> u64 {
+    let mut unit = 1;
+    while count / unit >= 100 {
+        unit *= 10;
+    }
+    (count + unit / 2) / unit * unit
 }
 
 pub fn tiers(module: &ModuleManifest) -> Vec<Tier> {
@@ -135,32 +194,33 @@ pub fn tier_label(tier: Tier) -> String {
 }
 
 pub fn routing(janitor: &Janitor) -> String {
-    let config = &janitor.current_config;
-    if let Some(backend) = janitor.backend.as_deref() {
-        return if config.model.is_empty() {
-            tr!("Default model · {}", backend)
+    let model = &janitor.current_config.model;
+    if let Some(backend) = janitor.backend.as_deref().map(backend_name) {
+        return if model.is_empty() {
+            // i18n: Module details, the model a janitor uses: the default one of a provider; {} is the provider's name
+            tr!("Default of {}", backend)
         } else {
-            tr!("{} · {}", config.model, backend)
+            format!("{model} ({backend})")
         };
     }
     match janitor.execution_mode {
         ExecutionMode::Rust => tr!("Runs locally without a model"),
-        ExecutionMode::OrgGateway if config.model.is_empty() => {
-            tr!("Automatic model · {} tier", tier_label(config.tier))
-        }
-        ExecutionMode::OrgGateway => tr!("{} · {} tier", config.model, tier_label(config.tier)),
-        ExecutionMode::PersonalSubscriptionOrExplicitProvider if config.model.is_empty() => {
-            tr!("Host model · Personal subscription or configured provider")
-        }
-        ExecutionMode::PersonalSubscriptionOrExplicitProvider => tr!(
-            "{} · Personal subscription or configured provider",
-            config.model
-        ),
+        _ if !model.is_empty() => model.clone(),
+        // i18n: Module details, the organization picks the model of a janitor
+        ExecutionMode::OrgGateway => tr!("Chosen by your organization"), ExecutionMode::PersonalSubscriptionOrExplicitProvider => tr!("Host default"),
+    }
+}
+
+/// Where the organization's gateway may process the janitor's data.
+pub fn region(janitor: &Janitor) -> String {
+    match janitor.execution_mode {
+        ExecutionMode::OrgGateway => tier_label(janitor.current_config.tier),
+        _ => String::new(),
     }
 }
 
 pub fn tokens(tokens: Option<u64>) -> String {
-    tokens.map_or_else(|| tr!("Unknown"), |count| count.to_string())
+    tokens.map_or_else(|| tr!("Unknown"), whole)
 }
 
 pub fn run_line(run: &clarp_engine::modules::JanitorRun) -> String {
@@ -173,16 +233,16 @@ pub fn run_line(run: &clarp_engine::modules::JanitorRun) -> String {
                 .to_string()
         },
     );
+    // i18n: Module details, one run of a janitor; {0} is when, {1} how it went, {2} the number of tokens it used
     let line = tr!(
-        "{} · {} · {} tokens · {} ms",
+        "{0}, {1}, {2} tokens",
         at,
         run.outcome,
-        tokens(run.tokens_used),
-        run.latency_ms
+        tokens(run.tokens_used)
     );
     run.reason
         .as_ref()
-        .map_or_else(|| line.clone(), |reason| format!("{line} · {reason}"))
+        .map_or_else(|| line.clone(), |reason| format!("{line}, {reason}"))
 }
 
 pub struct JanitorEdit<'a> {

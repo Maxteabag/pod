@@ -26,7 +26,6 @@ pub struct HubState {
     pub backend: String,
     pub model: String,
     pub effort: String,
-    pub editing_model: bool,
     pub show_all: bool,
     pub new_contact: bool,
     pub choosing_directory: bool,
@@ -45,7 +44,6 @@ pub struct HubState {
 pub struct ProviderChipVm {
     pub id: String,
     pub label: String,
-    pub initial: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,8 +66,6 @@ pub struct HubViewModel {
     pub connected: bool,
     pub providers: Vec<ProviderChipVm>,
     pub provider_index: i32,
-    pub model_summary: String,
-    pub editing_model: bool,
     pub model_ids: Vec<String>,
     pub model_labels: Vec<String>,
     pub model_index: i32,
@@ -160,21 +156,6 @@ pub fn initial(name: &str) -> String {
         .next()
         .map(|c| c.to_uppercase().to_string())
         .unwrap_or_default()
-}
-
-/// Distinct 2-letter monograms for backend chips so Claude ("Cl") and Codex ("Cx")
-/// never collide on an identical "C" badge.
-pub fn backend_monogram(id: &str, label: &str) -> String {
-    match id {
-        "claude" => "Cl".to_owned(),
-        "codex" => "Cx".to_owned(),
-        "agy-acp" | "antigravity" => "Ag".to_owned(),
-        "grok" => "Gk".to_owned(),
-        "opencode" => "Oc".to_owned(),
-        "deepseek" => "Ds".to_owned(),
-        "muse-code" | "muse" => "Mc".to_owned(),
-        _ => initial(label),
-    }
 }
 
 /// `{id, label}` choices as ids and labels, without the catalog's own default row.
@@ -380,7 +361,7 @@ pub fn format_model_summary(
     if effort.is_empty() {
         model_label
     } else {
-        format!("{model_label} · {}", crate::mentions::effort_name(efforts, effort))
+        format!("{model_label}, {}", crate::mentions::effort_name(efforts, effort))
     }
 }
 
@@ -398,11 +379,6 @@ pub fn project_hub(
     let catalog = port.models_for_backend(&state.backend);
     let models = if tiered { choices(&catalog) } else { personal_models(&catalog) };
     let efforts = choices(&port.efforts_for_model(&state.backend, &state.model));
-    let model_summary = if tiered {
-        tier_label(port.launch_tiers(), &state.model, "")
-    } else {
-        format_model_summary(&models, &efforts, &state.model, &state.effort)
-    };
     let model_index = models
         .iter()
         .position(|(id, _)| *id == state.model)
@@ -454,7 +430,7 @@ pub fn project_hub(
         tr!("No contacts")
     } else {
         // i18n: New Session dialog, contact list: every contact already has a chat; Show all is a toggle in the dialog
-        tr!("Every contact is in a chat · Show all to open one")
+        tr!("Every contact is in a chat. Show all to open one")
     };
     let in_chat = current_pos.is_some_and(|i| rows[i].in_chat);
     let confirm_label = if starting(port, state) {
@@ -478,12 +454,9 @@ pub fn project_hub(
             .map(|(id, label)| ProviderChipVm {
                 id: id.clone(),
                 label: label.clone(),
-                initial: backend_monogram(id, label),
             })
             .collect(),
         provider_index: provider_idx,
-        model_summary,
-        editing_model: state.editing_model,
         model_ids,
         model_labels,
         model_index,

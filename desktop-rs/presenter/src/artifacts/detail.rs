@@ -160,7 +160,7 @@ pub fn goal_history_lines(plan: &Value, hydration: Hydration) -> Vec<String> {
                 .into_iter()
                 .filter(|p| !p.is_empty())
                 .collect::<Vec<_>>()
-                .join(" · ")
+                .join(clarp_core::text::list_comma())
         ));
     }
     if history.len() > HISTORY_SHOWN {
@@ -221,7 +221,7 @@ pub fn project_artifact_detail(
             .into_iter()
             .filter(|p| !p.is_empty())
             .collect::<Vec<_>>()
-            .join(" · ");
+            .join(clarp_core::text::list_comma());
             let cell = |t: String| t.replace('|', "\\|");
             // i18n: plan viewer, table column header: the plan's step (noun)
             let step = tr!("plan table" => "Step");
@@ -244,7 +244,7 @@ pub fn project_artifact_detail(
                 let state = if detail.is_empty() {
                     state
                 } else {
-                    format!("{state} · *{}*", cell(detail))
+                    format!("{state}, *{}*", cell(detail))
                 };
                 rows.push(format!("| {indent}{} | {state} |", cell(text(&i, "title"))));
             }
@@ -315,7 +315,7 @@ pub fn project_artifact_detail(
                     format!("{} {build}", tr!("release" => "Build"))
                 } else {
                     // i18n: Artifact details, version label with the revision first and the build number second
-                    tr!("{0} · build {1}", card.revision, build)
+                    tr!("{0}, build {1}", card.revision, build)
                 },
                 parts.join("\n\n"),
             )
@@ -325,7 +325,7 @@ pub fn project_artifact_detail(
             let summary = if commit.is_empty() {
                 card.repo.clone()
             } else {
-                format!("{} · {commit}", card.repo)
+                format!("{}, {commit}", card.repo)
             };
             let mut parts = Vec::new();
             let stats = [
@@ -337,7 +337,7 @@ pub fn project_artifact_detail(
             .filter(|p| !p.is_empty())
             .collect::<Vec<_>>();
             if !stats.is_empty() {
-                parts.push(stats.join(" · "));
+                parts.push(stats.join(clarp_core::text::list_comma()));
             }
             let diff = body_text(artifact, "diff");
             if !diff.is_empty() {
@@ -399,7 +399,7 @@ pub fn project_artifact_detail(
             parts.push(markdown_table(&columns, &rows));
             // i18n: table viewer summary: rows, then how many columns; {n} is the column count
             let columns_said = tr!("{n} column" | "{n} columns" % columns.len());
-            (format!("{} · {}", card.rows_count, columns_said), parts.join("\n\n"))
+            (format!("{}, {}", card.rows_count, columns_said), parts.join("\n\n"))
         }
         _ => return None,
     };

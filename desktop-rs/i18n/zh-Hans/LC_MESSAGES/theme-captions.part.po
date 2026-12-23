@@ -83,10 +83,6 @@ msgid "Send revision request?"
 msgstr "发送修订请求？"
 
 #. Document and media controls
-msgid "Request Audio Overview?"
-msgstr "请求生成音频概览？"
-
-#. Document and media controls
 msgid "PDF file is not available from this Host."
 msgstr "此主机上没有可用的 PDF 文件。"
 

@@ -52,7 +52,6 @@ pub struct ProviderState {
     pub verifying_privacy: bool,
     pub error: String,
     pub privacy_error: String,
-    pub privacy_modal_open: bool,
     sequence: u64,
     pending_device_key_tag: Option<String>,
 }
@@ -113,7 +112,6 @@ impl Engine {
                 self.provider.manifest = None;
                 self.provider.balance = None;
                 self.provider.privacy = AttestationSummary::default();
-                self.provider.privacy_modal_open = false;
                 self.provider.error.clear();
                 self.provider.privacy_error.clear();
             }
@@ -224,13 +222,6 @@ impl Engine {
         self.provider.privacy_error.clear();
         self.changes.push(Change::Provider);
         self.api.get_device_key_status(&tag);
-    }
-
-    pub fn set_verify_privacy_open(&mut self, open: bool) {
-        if self.provider.privacy_modal_open != open {
-            self.provider.privacy_modal_open = open;
-            self.changes.push(Change::Provider);
-        }
     }
 
     /// Direct manifest application (also used by tests and offline fixtures).
@@ -346,8 +337,8 @@ impl Engine {
             self.provider.privacy_error.clear();
         } else {
             self.provider.privacy.status =
-                VerificationStatus::Tampered("Unexpected /e2e/device-key payload".into());
-            self.provider.privacy_error = "Unexpected /e2e/device-key payload".into();
+                VerificationStatus::Tampered("The device key answer could not be read".into());
+            self.provider.privacy_error = "The device key answer could not be read".into();
         }
         true
     }

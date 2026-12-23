@@ -15,10 +15,6 @@ msgid "Filter key bindings"
 msgstr "Filtrer les raccourcis clavier"
 
 #. Key bindings editor
-msgid "Click to rebind"
-msgstr "Cliquer pour modifier le raccourci"
-
-#. Key bindings editor
 msgid "Profile JSON (import / export)"
 msgstr "Profil JSON (importer ou exporter)"
 
@@ -81,18 +77,6 @@ msgstr "Option précédente du profil"
 #. Keyboard shortcut action
 msgid "Next profile option"
 msgstr "Option suivante du profil"
-
-#. Keyboard shortcut action
-msgid "Next backend"
-msgstr "Backend suivant"
-
-#. Keyboard shortcut action
-msgid "Previous backend"
-msgstr "Backend précédent"
-
-#. Keyboard shortcut action
-msgid "Choose selected backend"
-msgstr "Utiliser le backend sélectionné"
 
 #. Keyboard shortcut action
 msgid "Update preview build"

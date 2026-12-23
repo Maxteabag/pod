@@ -318,7 +318,7 @@ fn a_button_sends_its_action_with_intent_button_once_the_values_are_there() {
     let accepted = Accepted { submission_id: "s".into(), version: "deploy-7".into(), intent: "button".into(),
         state: Values::from([("action".to_owned(), Answer::Str("ship".into()))]), accepted_at: 0, delivery_status: "pending".into() };
     assert_eq!(form.chosen_button(Some(&accepted)).map(|b| b.label.as_str()), Some("Ship it"));
-    assert_eq!(answered_word(form.chosen_button(Some(&accepted)).map(|b| b.label.as_str())), "Answered · Ship it");
+    assert_eq!(answered_word(form.chosen_button(Some(&accepted)).map(|b| b.label.as_str())), "Answered: Ship it");
     assert_eq!(answered_word(None), "Answered");
     assert_eq!(form.chosen_button(None), None);
 }

@@ -292,7 +292,7 @@ pub fn project_attention(port: &(impl UpdatesDataPort + ?Sized), item: &Object) 
     // Local session names often differ from display names only by case.
     // A peer route is internal. Its Host label is the useful qualifier.
     let meta = if !host.is_empty() {
-        if name.is_empty() { host } else { format!("{name}  ·  {host}") }
+        if name.is_empty() { host } else { format!("{name} ({host})") }
     } else if clarp_core::all_hosts::is_peer_session(&session) || session.is_empty()
         || name.to_lowercase() == session.to_lowercase()
     {
@@ -300,7 +300,7 @@ pub fn project_attention(port: &(impl UpdatesDataPort + ?Sized), item: &Object) 
     } else if name.is_empty() {
         session.clone()
     } else {
-        format!("{name}  ·  {session}")
+        format!("{name} ({session})")
     };
     AttentionVm {
         can_snooze: !id.is_empty() && port.can_snooze_decision(&session),
@@ -410,7 +410,7 @@ pub fn project_update_artifact(
         if zone.is_empty() {
             at
         } else {
-            format!("{at} · {zone}")
+            format!("{at}, {zone}")
         }
     } else {
         String::new()

@@ -1,7 +1,3 @@
-#. Organization, heading above shared agents
-msgid "Shared Agents"
-msgstr "साझा एजेंट"
-
 #. Shared agents, optional group filter
 msgid "Filter by group"
 msgstr "समूह से फ़िल्टर करें"
@@ -17,14 +13,6 @@ msgstr "साझा एजेंट देखने के लिए समू�
 #. Organization shared agents, instructions shown before the member selects an agent
 msgid "Select a shared agent to chat."
 msgstr "बात करने के लिए कोई साझा एजेंट चुनें।"
-
-#. Organization shared agents, heading for giving teammates access to a local agent
-msgid "Share Local Agent"
-msgstr "स्थानीय एजेंट साझा करें"
-
-#. Shared agents, remind members to review the information before sharing
-msgid "Review the details before sharing them with your group."
-msgstr "अपने समूह के साथ साझा करने से पहले विवरण जाँच लें।"
 
 #. Shared agents, field containing a redacted name
 msgid "Agent name"
@@ -50,10 +38,6 @@ msgstr "सारांश"
 msgid "Conversation history (optional, one message per line)"
 msgstr "वैकल्पिक संदेश (हर पंक्ति में एक)"
 
-#. Organization shared agents, button publishing the agent to the selected group
-msgid "Share Agent"
-msgstr "एजेंट साझा करें"
-
 #. Shared agents, number of redactions reported after sharing
 msgid "Redactions: {}"
 msgstr "छिपाए गए अंश: {}"
@@ -61,10 +45,6 @@ msgstr "छिपाए गए अंश: {}"
 #. Shared agents, successful message submission
 msgid "Message sent to the shared agent."
 msgstr "साझा एजेंट को संदेश भेज दिया गया है।"
-
-#. Shared agents, required fields before sharing
-msgid "Enter an agent name and a group slug."
-msgstr "एजेंट का नाम और समूह का स्लग दर्ज करें।"
 
 #. Shared agents, successful transfer with agent name and identifier
 msgid "Shared agent {0} ({1})."

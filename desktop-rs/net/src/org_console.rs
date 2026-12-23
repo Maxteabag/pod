@@ -18,6 +18,8 @@ pub enum Failure {
 #[derive(Debug, Default)]
 pub struct GroupDirectory {
     pub slugs: Vec<String>,
+    /// The display name of each group that has one, by its slug.
+    pub names: std::collections::BTreeMap<String, String>,
     /// Org's administrative revision, shared by group and budget writes.
     pub etag: Option<String>,
 }
@@ -130,11 +132,17 @@ impl OrgHttpClient {
         if !response["error"].is_null() || response.get("ok").is_some_and(|v| v != true) {
             return Err(Failure::Invalid);
         }
-        let slugs = rows(response, "groups", |group| {
+        let groups = rows(response, "groups", |group| {
             let slug = group["slug"].as_str()?;
-            (!slug.is_empty() && slug.trim() == slug).then(|| slug.to_owned())
+            let name = group["name"].as_str().unwrap_or_default().trim();
+            (!slug.is_empty() && slug.trim() == slug).then(|| (slug.to_owned(), name.to_owned()))
         })?;
-        Ok(GroupDirectory { slugs, etag })
+        let slugs = groups.iter().map(|(slug, _)| slug.clone()).collect();
+        let names = groups
+            .into_iter()
+            .filter(|(_, name)| !name.is_empty())
+            .collect();
+        Ok(GroupDirectory { slugs, names, etag })
     }
 
     pub async fn members(&self) -> Result<Vec<Member>> {
