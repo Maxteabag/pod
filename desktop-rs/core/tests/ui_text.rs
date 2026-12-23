@@ -13,7 +13,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use clarp_core::ui_text::breaks;
+use fancy_regex::Regex;
+
+use clarp_core::ui_text::{breaks, breaks_copy};
 
 /// The desktop's crates, from `core/`.
 fn desktop() -> PathBuf {
@@ -51,6 +53,27 @@ fn files(dir: &Path, out: &mut Vec<PathBuf>) {
 struct Literal {
     line: usize,
     text: String,
+    /// Handed to a translation call, so a reader meets it.
+    copy: bool,
+}
+
+/// Whether the literal between `before` and `after` is an argument of `tr!`
+/// or `@tr`: its text, the text after a context, or its plural. The context
+/// itself is a note for translators.
+fn translated(before: &str, after: &str) -> bool {
+    if after.trim_start().starts_with("=>") {
+        return false;
+    }
+    let before = before.trim_end();
+    if before.ends_with("tr(") || before.ends_with("tr!(") {
+        return true;
+    }
+    before
+        .strip_suffix("=>")
+        .or_else(|| before.strip_suffix('|'))
+        .and_then(|head| head.trim_end().strip_suffix('"'))
+        .and_then(|head| head.rfind('"').map(|quote| &head[..quote]))
+        .is_some_and(|head| translated(head, ""))
 }
 
 /// The string literals of Rust or Slint source, comments skipped. Raw
@@ -79,8 +102,14 @@ fn literals(source: &str) -> Vec<Literal> {
             }
             let start = i + 2 + hashes;
             let close = format!("\"{}", "#".repeat(hashes));
-            let end = source[start..].find(&close).map_or(bytes.len(), |n| start + n);
-            out.push(Literal { line, text: source[start..end].to_owned() });
+            let end = source[start..]
+                .find(&close)
+                .map_or(bytes.len(), |n| start + n);
+            out.push(Literal {
+                line,
+                text: source[start..end].to_owned(),
+                copy: translated(&source[..i], &source[(end + close.len()).min(source.len())..]),
+            });
             line += source[start..end].matches('\n').count();
             i = end + close.len();
         } else if b == b'\'' {
@@ -103,7 +132,11 @@ fn literals(source: &str) -> Vec<Literal> {
                     j += c.len_utf8();
                 }
             }
-            out.push(Literal { line, text: text.clone() });
+            out.push(Literal {
+                line,
+                text: text.clone(),
+                copy: translated(&source[..i], &source[(j + 1).min(source.len())..]),
+            });
             line += text.matches('\n').count();
             i = j + 1;
         } else {
@@ -113,12 +146,16 @@ fn literals(source: &str) -> Vec<Literal> {
     out
 }
 
-/// Words a reader could meet: a string with a space in it, or one
-/// capitalised word ("Spool"). A lone lowercase token is a key or an id
-/// the code reads, never text it draws.
+/// Words a reader could meet: a string with a space in it, or one word that
+/// starts with a capital ("Spool", "HARNESS"). A lone lowercase token is a
+/// key or an id the code reads, never text it draws.
 fn prose(text: &str) -> bool {
     let text = text.trim();
-    text.contains(' ') || (text.len() > 1 && text.starts_with(|c: char| c.is_ascii_uppercase()) && text[1..].chars().all(|c| c.is_ascii_lowercase()))
+    text.contains(' ')
+        || (text.len() > 1
+            && text.starts_with(|c: char| c.is_ascii_uppercase())
+            && (text[1..].chars().all(|c| c.is_ascii_lowercase())
+                || text.chars().all(|c| c.is_ascii_uppercase())))
 }
 
 /// A line that only logs or asserts: the reader never sees it.
@@ -171,10 +208,15 @@ fn the_desktop_draws_no_text_the_rubric_refuses() {
         // WAITING uses repository-relative paths on every platform.
         let name = path.strip_prefix(&root).unwrap_or(path).to_string_lossy().replace('\\', "/");
         for literal in literals(source) {
-            if !prose(&literal.text) || lines.get(literal.line - 1).is_some_and(|l| logs_only(l)) {
+            if !(literal.copy || prose(&literal.text))
+                || lines.get(literal.line - 1).is_some_and(|l| logs_only(l))
+            {
                 continue;
             }
-            let wrong = breaks(&literal.text);
+            let mut wrong = breaks(&literal.text);
+            if literal.copy {
+                wrong.extend(breaks_copy(&literal.text));
+            }
             match allowed(&lines, literal.line) {
                 Some(true) => {}
                 Some(false) => found.push(format!("{name}:{}: an allow needs its reason in the allow", literal.line)),
@@ -192,6 +234,78 @@ fn the_desktop_draws_no_text_the_rubric_refuses() {
         }
     }
     assert!(found.is_empty(), "screen text the rubric refuses:\n{}", found.join("\n"));
+}
+
+/// Status, error and notice lines go through `tr!`, and only a clock or an
+/// amount pads its numbers.
+#[test]
+fn status_lines_are_translated_and_only_times_pad_their_digits() {
+    let status = Regex::new(
+        r#"set_(?:\w+_)?(?:status|error|notice)(?:_message)?\(\s*(?:&?format!\(\s*)?"[A-Z][a-z]+ "#,
+    )
+    .expect("static pattern");
+    let mut found = Vec::new();
+    for dir in ["presenter/src", "slint-app/src"] {
+        let mut paths = Vec::new();
+        files(&desktop().join(dir), &mut paths);
+        for path in paths {
+            let source = fs::read_to_string(&path).expect("source reads");
+            let source = source.split("#[cfg(test)]").next().unwrap_or_default();
+            let name = path.display();
+            for hit in status.find_iter(source).flatten() {
+                let line = source[..hit.start()].matches('\n').count() + 1;
+                found.push(format!("{name}:{line}: untranslated {}", hit.as_str()));
+            }
+            for literal in literals(source) {
+                let text = &literal.text;
+                let zero_padded = text.match_indices(":02}").any(|(at, pad)| {
+                    let open = text[..at].rfind('{').unwrap_or(at);
+                    !text[..open].ends_with([':', '.', '-'])
+                        && !text[at + pad.len()..].starts_with([':', '.', '-'])
+                });
+                if zero_padded {
+                    found.push(format!("{name}:{}: padded number {text:?}", literal.line));
+                }
+            }
+        }
+    }
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+#[test]
+fn copy_does_not_shout_join_facts_with_dots_or_use_the_code_s_words() {
+    for wrong in [
+        "YOUR AGENTS",
+        "{0} \u{b7} {1}",
+        "Files \u{2022} Media",
+        "Default backend",
+        "Group slug",
+        "Zero-token rules",
+        "Debounce (seconds)",
+    ] {
+        assert!(!breaks_copy(wrong).is_empty(), "refused: {wrong:?}");
+    }
+    for fine in [
+        "Open JSON or TOML\u{2026}",
+        "MCP server HTTPS: {}",
+        "{0}, {1}",
+        "AI",
+    ] {
+        assert_eq!(breaks_copy(fine), Vec::<String>::new(), "allowed: {fine:?}");
+    }
+    let read = |source: &str| {
+        literals(source)
+            .into_iter()
+            .map(|l| l.copy)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        read(
+            r#"a("no"); tr!("yes"); @tr("no" => "yes"); tr!("yes" | "yes" % n); tr!("no" => "yes" | "yes" % n)"#
+        ),
+        [false, true, false, true, true, true, false, true, true]
+    );
+    assert!(prose("HARNESS") && !prose("harness") && !breaks("HARNESS").is_empty());
 }
 
 #[test]
@@ -232,7 +346,7 @@ fn the_rules_refuse_internal_words_raw_ids_statuses_and_the_catalogue_s_phrasing
         "Thought for 4s: Finding the flaky test",
         "Thinking",
         "Working",
-        "Change backend",
+        "Change provider",
         "Queue paused",
         "{lanes} · {busy} busy · {idle} idle",
         "Draws the chats at 100% again.",

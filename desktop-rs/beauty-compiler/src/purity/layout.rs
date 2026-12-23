@@ -8,6 +8,7 @@ mod scroll;
 mod desktop;
 mod meter;
 mod placeholders;
+mod restraint;
 mod shapes;
 mod typography;
 
@@ -381,6 +382,7 @@ fn check_element(element: &Node, component: &str, report: &mut impl FnMut(&str))
     shapes::check(element, component, &ty, report);
     typography::check(element, component, &ty, report);
     placeholders::check(element, component, &ty, report);
+    restraint::check(element, &ty, report);
     if ty == "PopupWindow"
         && !matches!(
             get("height").as_deref(),
@@ -691,6 +693,11 @@ pub(super) fn inspect(root: &Node, source: &str, problems: &mut Vec<String>) {
             continue;
         };
         let name = expression(&name);
+        restraint::component(&component, &name, &mut |reason| {
+            let start: usize = component.node.text_range().start().into();
+            let line = source[..start].bytes().filter(|&b| b == b'\n').count() + 1;
+            problems.push(format!("{line} · {name} · {reason}"));
+        });
         for node in component.descendants() {
             let mut report = |reason: &str| {
                 let start: usize = node.node.text_range().start().into();
