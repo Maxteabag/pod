@@ -130,9 +130,9 @@ pub const FINISHED_SHOWN_FOR_MS: i64 = 24 * 60 * 60 * 1000;
 pub const FINISHED_NEW_FOR_MS: i64 = 15 * 60 * 1000;
 
 /// Whether what somebody of this name began is the user's own: what he asked for himself,
-/// and what the Oracle handed on for him. By the contract's word for who began a turn.
+/// and what the Oracle or a chat's front desk handed on for him. By the contract's word for who began a turn.
 pub fn for_the_user(origin: &str) -> bool {
-    matches!(origin, "user" | "oracle")
+    matches!(origin, "user" | "oracle" | crate::turn::FRONT_DESK)
 }
 
 /// What agents finished for the user and the user has not gone on about, as a voice is

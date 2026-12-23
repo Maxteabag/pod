@@ -58,7 +58,9 @@ pub(super) fn worker_progress_fingerprint(snapshot: &TrajectorySnapshot) -> u64 
         mix(item.as_bytes());
     }
     mix(snapshot.worker.git_status_short.as_bytes());
-    mix(snapshot.worker.stdout_tail.as_bytes());
+    if let Some(last) = snapshot.worker.in_flight_worker_commentary.last() {
+        mix(last.as_bytes());
+    }
     hash
 }
 
@@ -128,14 +130,15 @@ mod tests {
     use super::*;
     use crate::casual_director::WorkerSnapshot;
 
-    fn sample_snapshot(tool_count: u64, edited: &[&str], stdout_tail: &str) -> TrajectorySnapshot {
+    fn sample_snapshot(tool_count: u64, edited: &[&str], last_words: &str) -> TrajectorySnapshot {
         TrajectorySnapshot {
             session: "neon-fixer".into(),
             backend: "agy-acp".into(),
             model: "gemini-4-neon-high".into(),
-            turns: Vec::new(),
+            published_chat_turns: Vec::new(),
             worker: WorkerSnapshot {
                 busy: true,
+                for_the_chat: true,
                 worker_steerable: false,
                 turn_id: Some(1),
                 pid: None,
@@ -143,9 +146,9 @@ mod tests {
                 tool_count,
                 running_tools: vec!["Bash: pytest".into()],
                 recent_tools: vec!["Bash: pytest (Running)".into()],
-                recent_commentary: Vec::new(),
+                in_flight_worker_commentary: vec![last_words.into()],
+                queued_requests: Vec::new(),
                 edited_files: edited.iter().map(|s| (*s).to_owned()).collect(),
-                stdout_tail: stdout_tail.into(),
                 git_status_short: edited.join("\n"),
             },
             workspace: None,

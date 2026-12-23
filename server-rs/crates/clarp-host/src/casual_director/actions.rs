@@ -35,6 +35,94 @@ pub enum PivotMode {
     HardCancelAndRestart,
 }
 
+impl PivotMode {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Steer => "steer",
+            Self::WaitThenSwitch => "wait_then_switch",
+            Self::HardCancelAndRestart => "hard_cancel_and_restart",
+        }
+    }
+}
+
+impl DirectorAction {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::ReplyNow { .. } => "reply_now",
+            Self::HoldSilent { .. } => "hold_silent",
+            Self::SteerOrPivot { .. } => "steer_or_pivot",
+            Self::SurfaceUrgent { .. } => "surface_urgent",
+        }
+    }
+}
+
+/// What the model declares the words it wrote rest on. The Host acts on this, never on the
+/// words ([`super::policy`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Basis {
+    /// The answer stands in the published chat, the workspace or the worker's own findings.
+    Verified,
+    /// A greeting, thanks or small talk: there is nothing to look up.
+    Chitchat,
+    /// Advice that holds on its own: it says nothing about what the user's systems are now.
+    GeneralAdvice,
+    /// Any part of what was asked is not known from what the Director was given.
+    Unverified,
+    /// A change the user asked for is made.
+    FinishedChange,
+    /// A test, build or check gave a result the user asked for.
+    VerifiedResult,
+    /// The work cannot go on without the user.
+    NeedsTheUser,
+    /// The worker reads, searches or looks around, whatever it hit or missed on the way.
+    StillLooking,
+}
+
+impl Basis {
+    /// Whether words that rest on this can stand as the whole answer to a message.
+    pub fn settles_a_message(self) -> bool {
+        !matches!(self, Self::Unverified | Self::StillLooking)
+    }
+
+    /// Whether words that rest on this are worth telling a user who asked nothing.
+    pub fn is_news(self) -> bool {
+        matches!(
+            self,
+            Self::FinishedChange | Self::VerifiedResult | Self::NeedsTheUser
+        )
+    }
+}
+
+/// When the acknowledgement says the user's message is taken up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AckPromise {
+    AfterCurrentWork,
+    BeforeCurrentWorkChangesAnything,
+    NothingAboutOrder,
+}
+
+/// A decision with what the model declared about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirectorDecision {
+    pub action: DirectorAction,
+    /// The message takes back, warns about, pauses or corrects the running work.
+    pub corrects_running_work: bool,
+    pub basis: Option<Basis>,
+    pub ack_promises: Option<AckPromise>,
+}
+
+#[derive(Deserialize)]
+struct Declared {
+    #[serde(default)]
+    corrects_running_work: Option<bool>,
+    #[serde(default)]
+    basis: Option<Basis>,
+    #[serde(default)]
+    ack_promises: Option<AckPromise>,
+}
+
 /// Severity/category for `SurfaceUrgent`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -50,8 +138,13 @@ pub enum UrgentKind {
 /// `--output-schema` validation accepts it without rejecting the call.
 pub const ACTION_SCHEMA: &str = r#"{
   "type": "object",
-  "required": ["action", "text", "reason", "mode", "updated_brief", "user_ack", "kind"],
+  "required": ["corrects_running_work", "basis", "action", "text", "reason", "mode", "updated_brief", "ack_promises", "user_ack", "kind"],
   "properties": {
+    "corrects_running_work": { "type": ["boolean", "null"] },
+    "basis": {
+      "type": ["string", "null"],
+      "enum": ["verified", "chitchat", "general_advice", "unverified", "finished_change", "verified_result", "needs_the_user", "still_looking", null]
+    },
     "action": {
       "type": "string",
       "enum": ["reply_now", "hold_silent", "steer_or_pivot", "surface_urgent"]
@@ -63,6 +156,10 @@ pub const ACTION_SCHEMA: &str = r#"{
       "enum": ["steer", "wait_then_switch", "hard_cancel_and_restart", null]
     },
     "updated_brief": { "type": ["string", "null"] },
+    "ack_promises": {
+      "type": ["string", "null"],
+      "enum": ["after_current_work", "before_current_work_changes_anything", "nothing_about_order", null]
+    },
     "user_ack": { "type": ["string", "null"] },
     "kind": {
       "type": ["string", "null"],
@@ -89,6 +186,19 @@ pub fn parse_director_action(raw: &str) -> Result<DirectorAction, String> {
         }
         _ => Ok(action),
     }
+}
+
+/// Parse a decision: the action, and what the model declared about it.
+pub fn parse_director_decision(raw: &str) -> Result<DirectorDecision, String> {
+    let action = parse_director_action(raw)?;
+    let declared: Declared = serde_json::from_str(extract_json(raw))
+        .map_err(|err| format!("invalid director declaration json: {err}"))?;
+    Ok(DirectorDecision {
+        action,
+        corrects_running_work: declared.corrects_running_work.unwrap_or(false),
+        basis: declared.basis,
+        ack_promises: declared.ack_promises,
+    })
 }
 
 fn extract_json(raw: &str) -> &str {
@@ -174,18 +284,22 @@ pub fn cancel_and_wait(pid: u32, grace: Duration, kill_timeout: Duration) -> Can
 }
 
 /// Truthfulness invariant for hard cancels: emit the requested user confirmation ONLY after the
-/// exit barrier confirms process termination. On timeout, surface an honest blocker instead.
+/// exit barrier confirms process termination. On timeout, surface an honest blocker instead, and
+/// where the work had ended by itself, say that it had: nothing was stopped.
 pub fn hard_cancel_ack(outcome: CancelOutcome, requested_ack: Option<&str>) -> Option<String> {
-    if outcome.is_exited() {
-        requested_ack
+    match outcome {
+        CancelOutcome::Exited { .. } => requested_ack
             .map(str::trim)
             .filter(|text| !text.is_empty())
-            .map(str::to_owned)
-    } else {
-        Some(
+            .map(str::to_owned),
+        CancelOutcome::AlreadyGone => Some(
+            "That work had already finished when I got to this, so I'm taking what you sent now."
+                .to_owned(),
+        ),
+        CancelOutcome::TimedOut { .. } => Some(
             "Still waiting for the previous run to exit before switching — I have not started the new task yet."
                 .to_owned(),
-        )
+        ),
     }
 }
 
@@ -490,6 +604,32 @@ mod tests {
         assert_eq!(
             hard_cancel_ack(exited, Some("Stopped the tax refactor.")),
             Some("Stopped the tax refactor.".to_owned())
+        );
+
+        let ended_by_itself = hard_cancel_ack(
+            CancelOutcome::AlreadyGone,
+            Some("Stopped the tax refactor."),
+        )
+        .unwrap();
+        assert!(!ended_by_itself.contains("Stopped"), "{ended_by_itself}");
+    }
+
+    #[test]
+    fn a_decision_carries_what_the_model_declared_and_nothing_is_assumed_of_the_rest() {
+        let full = parse_director_decision(
+            r#"{"corrects_running_work":true,"basis":"unverified","action":"steer_or_pivot","text":null,"reason":null,"mode":"wait_then_switch","updated_brief":"Look at the shot.","ack_promises":"before_current_work_changes_anything","user_ack":"First.","kind":null}"#,
+        )
+        .unwrap();
+        assert!(full.corrects_running_work);
+        assert_eq!(full.basis, Some(Basis::Unverified));
+        assert_eq!(
+            full.ack_promises,
+            Some(AckPromise::BeforeCurrentWorkChangesAnything)
+        );
+        let bare = parse_director_decision(r#"{"action":"reply_now","text":"Hi."}"#).unwrap();
+        assert_eq!(
+            (bare.corrects_running_work, bare.basis, bare.ack_promises),
+            (false, None, None)
         );
     }
 

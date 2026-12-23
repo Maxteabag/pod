@@ -17,6 +17,10 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct TurnId(pub u64);
 
+/// What a casual chat's front desk files the work under that it hands the agent for the user. Only
+/// the Host names it: a client that sends under this name is taken as the user.
+pub const FRONT_DESK: &str = "casual-director";
+
 /// Who asked for the turn. Admission decides differently for each.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(tag = "from", rename_all = "kebab-case")]
@@ -40,9 +44,23 @@ impl Origin {
         *self == Self::User
     }
 
-    /// A fresh instruction from the user, including one carried by the Oracle.
+    /// A fresh instruction from the user, including one carried by the Oracle, and one the
+    /// front desk of a casual chat handed on: it is the user's own request, so it keeps its
+    /// place among theirs, their Stop lets it run as it does those, and it waits behind no
+    /// other agent's turn.
     pub fn is_user_send(&self) -> bool {
+        self.is_users_words() || self.is_front_desk()
+    }
+
+    /// The message itself is what the user said: a chat shows it as theirs.
+    pub fn is_users_words(&self) -> bool {
         self.is_user() || matches!(self, Self::Trigger { name } if name == "oracle")
+    }
+
+    /// The front desk's brief to its worker about something the user asked. The request is the
+    /// user's, the words are not: the chat has the user's own message already.
+    pub fn is_front_desk(&self) -> bool {
+        matches!(self, Self::Trigger { name } if name == FRONT_DESK)
     }
 
     /// The word the contract has for it.

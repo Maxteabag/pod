@@ -61,6 +61,8 @@ mod bounded_close;
 mod call_opening;
 #[path = "host/cartesia_language.rs"]
 mod cartesia_language;
+#[path = "host/casual_front_desk.rs"]
+mod casual_front_desk;
 #[path = "host/chat_snooze.rs"]
 mod chat_snooze;
 #[path = "host/chat_view.rs"]

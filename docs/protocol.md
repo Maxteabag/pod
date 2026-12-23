@@ -1134,7 +1134,10 @@ reply and its posts reach the user and its text in between does not. In opt-in `
 (`casual_view`), idle turns receive concise colleague-style brevity and empirical-grounding
 guidance (primed once per backend session), while messages sent during a busy turn are handled by
 the Host's ConversationDirector (immediate read-only answers, steering or cancel-and-restart pivots,
-and bounded progress heartbeats).
+and bounded progress heartbeats). An answer it did not verify is never sent as one: the message goes
+to the agent instead, with a short acknowledgement. A message that corrects the running work stops
+that work before the new request is given. A request it hands over keeps the place of the user's own
+message in the queue, through a stop as well.
 
 #### Moving an agent to another backend
 

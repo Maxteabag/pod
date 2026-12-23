@@ -406,6 +406,7 @@ if "--output-schema" in sys.argv:
         action = {
             "action": "surface_urgent",
             "text": "Replay finished; inspecting the four checkout failures now.",
+            "basis": "verified_result",
             "reason": None,
             "mode": None,
             "updated_brief": None,
@@ -423,6 +424,7 @@ if "--output-schema" in sys.argv:
         action = {
             "action": "reply_now",
             "text": f"Async answer for {msg_id}",
+            "basis": "verified",
             "reason": None,
             "mode": None,
             "updated_brief": None,
@@ -443,6 +445,7 @@ if "--output-schema" in sys.argv:
         action = {
             "action": "surface_urgent",
             "text": "Printer needs paper before printing.",
+            "basis": "needs_the_user",
             "reason": None,
             "mode": None,
             "updated_brief": None,
@@ -463,6 +466,7 @@ if "--output-schema" in sys.argv:
         action = {
             "action": "reply_now",
             "text": "The printer is on the second floor.",
+            "basis": "verified",
             "reason": None,
             "mode": None,
             "updated_brief": None,
