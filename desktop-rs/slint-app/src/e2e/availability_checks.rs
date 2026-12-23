@@ -7,7 +7,7 @@
 //! turn answers other agents ("Answering other agents · 1 ahead of you"):
 //! on the user's own turn the working indicator stays at the bottom. No sign of life shows over
 //! the user's turn too. The chat list's row keeps its own line, as before
-//! ("Restarting · back in ~20 s", "Busy · 1 message ahead of you"). `ok`
+//! ("Restarting, back in ~20 s", "Busy, 1 message ahead of you"). `ok`
 //! takes both away. A `host-updating` event puts "Host updating" on every
 //! agent until the desktop reconnects. A Host without the feature shows
 //! nothing new, whatever its rows carry.
@@ -110,7 +110,7 @@ fn header_ink(w: &crate::AppWindow, case: &str) {
 // shorten the status just as the policy chip or the meter arrives.
 fn header_sample(out: String, case: &'static str, width: f32, status: &'static str) -> Stage {
     let mut prepared = false;
-    let accessory = if case == "policy" { Some("header-policy:") } else if case == "warning" { Some("composer-meter:") } else { None };
+    let accessory = if case == "warning" { Some("composer-meter:") } else { None };
     (case, Box::new(move |_, w, elapsed| {
         if !prepared {
             if case == "scaled" {
@@ -135,9 +135,8 @@ fn header_sample(out: String, case: &'static str, width: f32, status: &'static s
             pane.status = "working".into();
             pane.availability = status.into();
             pane.host = "fixture-host".into();
-            pane.meter = if case == "warning" { "context 850K/1M · 85%" } else { "context 198K/1M · 20%" }.into();
+            pane.meter = if case == "warning" { "context 850K/1M, 85%" } else { "context 198K/1M, 20%" }.into();
             pane.meter_warn = case == "warning";
-            w.global::<crate::MentionBridge>().set_policy_label(if case == "policy" { "Confidential" } else { "" }.into());
             w.set_panes(slint::ModelRc::new(slint::VecModel::from(vec![pane])));
             prepared = true;
             return false;
@@ -289,7 +288,7 @@ pub fn agent_availability_check(out: String) {
             true
         })),
         // ---- quiet: an idle agent that cannot answer says why, in short
-        shows("restarting", "Restarting · ~", "Restarting · back in ~", out.clone(), "availability-02-restarting"),
+        shows("restarting", "Restarting, ~", "Restarting, back in ~", out.clone(), "availability-02-restarting"),
         // ---- the user's own turn: busy is the working indicator's
         ("own turn", Box::new(|app, _, _| {
             // The working indicator at the bottom of the chat shows with
@@ -309,7 +308,7 @@ pub fn agent_availability_check(out: String) {
             inline_header(window, None);
             check(pane.working && indicator_drawn(), &format!("the working indicator is drawn at the bottom: {} {}", pane.working, indicator_drawn()));
             WORKING.with(|w| w.set(Some(pane.working && indicator_drawn())));
-            let sent = rachel_event(availability("busy", "Busy · 1 message ahead of you", None, 1));
+            let sent = rachel_event(availability("busy", "Busy, 1 message ahead of you", None, 1));
             check(sent.is_ok(), &format!("the Host says Rachel is busy: {sent:?}"));
             true
         })),
@@ -321,7 +320,7 @@ pub fn agent_availability_check(out: String) {
             }
             check(pane.availability.is_empty(), &format!("busy on the user's own turn is no line: {:?}", pane.availability));
             check(header.is_empty(), &format!("the header stays clear after the busy event: {header:?}"));
-            check(row.starts_with("Busy · 1 message ahead of you"), &format!("the chat row keeps its line, as before: {row:?}"));
+            check(row.starts_with("Busy, 1 message ahead of you"), &format!("the chat row keeps its line, as before: {row:?}"));
             let (before, now) = (WORKING.with(std::cell::Cell::get), pane.working && indicator_drawn());
             check(before == Some(true) && now, &format!("the working indicator is drawn, as it was: {before:?} then {now}"));
             shot(&out_own, "availability-03-own-turn");
@@ -329,11 +328,11 @@ pub fn agent_availability_check(out: String) {
         })),
         // ---- other agents' turn: the user waits
         ("other agents", Box::new(|_, _, _| {
-            let sent = rachel_turn(Some("agents"), availability("busy", "Busy · 1 message ahead of you", None, 1));
+            let sent = rachel_turn(Some("agents"), availability("busy", "Busy, 1 message ahead of you", None, 1));
             check(sent.is_ok(), &format!("Rachel answers another agent: {sent:?}"));
             true
         })),
-        shows("other agents", "Answering other agents · 1 ahead of you", "Busy · 1 message ahead of you", out.clone(), "availability-04-other-agents"),
+        shows("other agents", "Answering other agents, 1 ahead of you", "Busy, 1 message ahead of you", out.clone(), "availability-04-other-agents"),
         ("other agents indicator", Box::new(|_, _, _| {
             check(view().working && indicator_drawn(), "the working indicator stays as it is while it answers other agents");
             true
@@ -346,7 +345,7 @@ pub fn agent_availability_check(out: String) {
             check(sent.is_ok(), &format!("Rachel's turn for the user went silent: {sent:?}"));
             true
         })),
-        shows("silent", "No sign of life for 4 min", "Not responding · last sign of life 4 min ago", out.clone(), "availability-05-silent"),
+        shows("silent", "No sign of life for 4 min", "Not responding, last sign of life 4 min ago", out.clone(), "availability-05-silent"),
         // ---- ok clears it
         ("ok", Box::new(|_, _, _| {
             let sent = rachel_turn(None, availability("ok", "", None, 0));
@@ -360,7 +359,7 @@ pub fn agent_availability_check(out: String) {
             check(sent.is_ok(), &format!("the Host is about to restart: {sent:?}"));
             true
         })),
-        shows("host updating", "Host updating · ~", "Host updating · back in ~", out.clone(), "availability-07-host-updating"),
+        shows("host updating", "Host updating, ~", "Host updating, back in ~", out.clone(), "availability-07-host-updating"),
         ("every agent", Box::new(|_, window, _| {
             let mike = activity(window, "mike");
             check(mike.starts_with("Host updating"), &format!("Mike's row says it too: {mike:?}"));
@@ -369,8 +368,7 @@ pub fn agent_availability_check(out: String) {
         host_feature(true),
         gone("back up", out.clone(), "availability-08-back-up"),
         header_sample(out.clone(), "wide", 900., "Restarting"),
-        header_sample(out.clone(), "policy", 610., "Restarting · unavailable for several minutes"),
-        header_sample(out.clone(), "narrow", 312., "Restarting · unavailable for several minutes"),
+        header_sample(out.clone(), "narrow", 312., "Restarting, unavailable for several minutes"),
         header_sample(out.clone(), "scaled", 434., "Restarting"),
         header_sample(out, "warning", 520., "Restarting"),
     ];

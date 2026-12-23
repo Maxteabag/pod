@@ -139,7 +139,7 @@ pub fn message_search_check(out: String) {
                 return elapsed >= Duration::from_secs(3);
             }
             let (kind, label) = first(window);
-            check(kind == "message" && label.starts_with("Mike · you"), &format!("the message in Mike's chat is found: {kind} {label}"));
+            check(kind == "message" && label.starts_with("Mike, you"), &format!("the message in Mike's chat is found: {kind} {label}"));
             let snippet = window.get_switcher_rows().row_data(0).map(|r| r.detail.to_string()).unwrap_or_default();
             check(snippet.contains("**pelican** **report**"), &format!("the snippet marks the match: {snippet}"));
             shot(&out1, "message-search-01-results");
@@ -211,7 +211,7 @@ pub fn message_search_check(out: String) {
                 return false;
             }
             let (_, label) = first(window);
-            check(label.starts_with("Dana · agent") && label.ends_with("· cached"), &format!("message search finds a message only the cache holds, and says so: {label}"));
+            check(label.starts_with("Dana, agent") && label.ends_with(", cached"), &format!("message search finds a message only the cache holds, and says so: {label}"));
             headless::press(Key::Return);
             true
         })),
@@ -459,7 +459,7 @@ pub fn host_search_check(out: String) {
                 return elapsed >= Duration::from_secs(5);
             }
             check(searches() == ["heron"], &format!("the words are asked once, after the typing paused: {:?}", searches()));
-            check(messages.len() == 2 && messages[0].starts_with("Oscar · you") && messages[1].starts_with("Pia · agent"), &format!("hits from chats never loaded, newest first: {messages:?}"));
+            check(messages.len() == 2 && messages[0].starts_with("Oscar, you") && messages[1].starts_with("Pia, agent"), &format!("hits from chats never loaded, newest first: {messages:?}"));
             let snippet = window.get_switcher_rows().row_data(0).map(|r| r.detail.to_string()).unwrap_or_default();
             check(snippet.contains("**heron**"), &format!("the snippet marks the match: {snippet}"));
             let note = window.get_switcher_note().to_string();
@@ -480,7 +480,7 @@ pub fn host_search_check(out: String) {
                 return elapsed >= Duration::from_secs(5);
             }
             check(window.get_switcher_open(), "the switcher stays open on Load more");
-            check(messages.len() == 3 && messages[2].starts_with("Mike · you"), &format!("the older match comes last: {messages:?}"));
+            check(messages.len() == 3 && messages[2].starts_with("Mike, you"), &format!("the older match comes last: {messages:?}"));
             let pages: Vec<Value> = super::requests("GET", "/search");
             check(pages.last().is_some_and(|r| r["query"]["before"] == "2"), &format!("the next page is asked with the cursor: {pages:?}"));
             let more = window.get_switcher_rows().iter().any(|r| r.label.starts_with("Load more"));
@@ -794,7 +794,7 @@ pub fn find_in_chat_check(out: String) {
             check(english != french, "the fixture date distinguishes the two selected locales");
             for (tag, stamp) in [("en", english), ("fr", french)] {
                 crate::language::choose(&app, window, tag);
-                let has_stamp = |label: &str| label.split(" · ").any(|field| field == stamp);
+                let has_stamp = |label: &str| label.split(", ").any(|field| field == stamp);
                 let hits: Vec<_> = window.get_switcher_rows().iter().filter(|r| r.kind == "message").collect();
                 check(hits.len() == 4 && hits.iter().all(|r| has_stamp(&r.label)), &format!("the four displayed Host hits use the selected {tag} date {stamp}"));
                 let local = crate::search_view::items(&mut app.engine.borrow_mut(), "heron", 50).0;

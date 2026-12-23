@@ -62,9 +62,9 @@ fn measure(w: &AppWindow, scene: &str) {
         check(in_window(w, bounds), &format!("{scene} {id} inside window"));
         let label = match id {
             "room-refresh" => tr!("Refresh"),
-            "room-create" => tr!("Create Room"),
-            "room-state" if b.get_selected_room_stopped() => tr!("Resume Room"),
-            "room-state" => tr!("Pause Room"),
+            "room-create" => tr!("Create room"),
+            "room-state" if b.get_selected_room_stopped() => tr!("Resume room"),
+            "room-state" => tr!("Pause room"),
             "room-send" => tr!("Send"),
             _ => continue,
         };
@@ -112,7 +112,7 @@ fn measure(w: &AppWindow, scene: &str) {
         "external" | "draft" => {
             let msg = b.get_room_messages().row_data(0).unwrap();
             let trust = tr!("External");
-            let author = format!("{} · {}", msg.from_display_name, msg.from_agent);
+            let author = format!("{}, {}", msg.from_display_name, msg.from_agent);
             let badge = errorbar::label_bounds(&detail, &trust);
             let name = errorbar::label_bounds(&detail, &author);
             check(badge.zip(name).is_some_and(|(b, n)| b.0 + b.2 <= n.0),

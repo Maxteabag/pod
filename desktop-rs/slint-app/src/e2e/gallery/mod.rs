@@ -30,6 +30,7 @@ mod org_connectors;
 mod org_hosts;
 mod org_members;
 mod org_overview;
+mod org_parts;
 mod org_policies;
 mod org_report;
 mod org_reviews;

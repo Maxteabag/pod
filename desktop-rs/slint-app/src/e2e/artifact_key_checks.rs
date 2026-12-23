@@ -531,7 +531,7 @@ fn decision_stages(out: &str) -> Vec<Stage> {
 fn viewer_stages(out: &str) -> Vec<Stage> {
     let out = out.to_owned();
     let mut stages: Vec<Stage> = Vec::new();
-    for (id, kind) in [("plan-ship-k", "PLAN"), ("doc-huge-k", ""), ("res-market-k", "RESEARCH"), ("cc-big-k", "CODE CHANGE"), ("data-sales-k", "DATA"), ("rel-ready-k", "RELEASE")] {
+    for (id, kind) in [("plan-ship-k", "Plan"), ("doc-huge-k", ""), ("res-market-k", "Research"), ("cc-big-k", "Code change"), ("data-sales-k", "Data"), ("rel-ready-k", "Release")] {
         stages.extend(reach(id));
         stages.push(keys("open the viewer", vec![c("o")]));
         stages.push((Box::leak(format!("{id} viewer").into_boxed_str()), Box::new(move |_, window, elapsed| {

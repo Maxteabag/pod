@@ -44,7 +44,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             println!("inspector row {filter} {} | {} | {} | {}", first.name, first.badge_label, first.scope_label, first.policy);
             let badge = match filter {
                 "all" | "org" => tr!("Organization"),
-                "group" => tr!("Group · {}", "design"),
+                "group" => tr!("Group: {}", "design"),
                 "managed" => tr!("Managed"),
                 "personal" | "mcp" => tr!("Personal"),
                 _ => unreachable!(),
@@ -74,7 +74,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     &format!("{scene} selected item"));
                 let (scope, policy) = match filter {
                     "org" => (tr!("Organization"), tr!("skills.policy" => "Required")),
-                    "group" => (tr!("Group · {}", "design"), tr!("skills.policy" => "Approved")),
+                    "group" => (tr!("Group: {}", "design"), tr!("skills.policy" => "Approved")),
                     "managed" => (tr!("Managed by Pod"), String::new()),
                     "mcp" => (tr!("Personal"), String::new()),
                     _ => unreachable!(),

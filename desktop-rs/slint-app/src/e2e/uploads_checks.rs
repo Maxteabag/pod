@@ -16,7 +16,8 @@ fn capture(out: &str, name: &'static str) -> Stage {
             let bridge = w.global::<UploadsBridge>();
             if name == "uploads" {
                 for file in bridge.get_files().iter() {
-                    println!("uploads owner {} {:?}", file.key, file.detail.as_str());
+                    println!("uploads owner {} {:?} {:?}", file.key, file.agent.as_str(),
+                        file.size.as_str());
                     println!("uploads badge {} {:?}", file.key, file.badge.as_str());
                 }
                 for (index, label) in bridge.get_agents().iter().enumerate() {
@@ -55,10 +56,13 @@ pub(super) fn run(out: String) {
                 if b.get_files().row_count() != 2 {
                     return false;
                 }
-                // i18n: Uploads, total number of files before filtering
-                let files = clarp_core::tr!("{n} file" | "{n} files" % 2);
-                check(b.get_totals().as_str() == format!("{files} · 8 B"), "file count and bytes");
-                println!("uploads totals {:?}", b.get_totals().as_str());
+                let shown:Vec<(String, String)> = b
+                    .get_files()
+                    .iter()
+                    .map(|f| (f.agent.to_string(), f.size.to_string()))
+                    .collect();
+                check(shown.iter().any(|(agent, size)| agent == "Field Team" && size == "4 B"),
+                    & format!("each file names its agent and size {shown:?}"),);
                 true
             }),
         ),
@@ -204,21 +208,17 @@ pub(super) fn run(out: String) {
             }),
         ),
         (
-            "updated totals",
+            "updated library",
             Box::new(|_, w, _| {
                 let b = w.global::<UploadsBridge>();
                 if b.get_busy() {
                     return false;
                 }
-                // i18n: Uploads, remaining file after removing the first one
-                let files = clarp_core::tr!("{n} file" | "{n} files" % 1);
-                println!("uploads totals {:?}", b.get_totals().as_str());
                 check(
-                    b.get_totals().as_str() == format!("{files} · 4 B")
-                        && b.get_files().row_count() == 1
+                    b.get_files().row_count() == 1
                         && b.get_files().row_data(0).is_some_and(|row| row.key == "b")
                         && b.get_agents().row_count() == 2
-                        && b.get_agents().row_data(1).is_some_and(|label| label.contains("rachel"))
+                        && b.get_agents().row_data(1).is_some_and(|label| label== "Field Team")
                         && b.get_confirming().is_empty()
                         && requests("DELETE", "/uploads/a").len() == 1,
                     "delete once and refresh",

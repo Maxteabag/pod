@@ -63,7 +63,6 @@ pub(super) enum Mark {
     Name,
     RoomHeading,
     RoomNumber,
-    RoomTotal,
 }
 
 // Mike is the only unread row in this stage.
@@ -75,7 +74,6 @@ pub(super) fn visible_marks(window: &crate::AppWindow, mark: Mark) -> Vec<Rect> 
                 Mark::Name => e.accessible_id().is_some_and(|s| s == "sidebar-name:mike"),
                 Mark::RoomHeading => e.type_name().is_some_and(|s| s == "RoomHeading"),
                 Mark::RoomNumber => e.type_name().is_some_and(|s| s == "RoomUnreadValue"),
-                Mark::RoomTotal => e.type_name().is_some_and(|s| s == "RoomTotal"),
             };
             matches && e.size().width > 0.0 && e.size().height > 0.0
         })
@@ -236,15 +234,6 @@ pub(super) fn largest(out: &str, compact: bool) -> Stage {
                     &format!("{name}: the unread badge paints {ink} accent pixels beside the name"),
                 );
             }
-            let totals = visible_marks(window, Mark::RoomTotal);
-            check(
-                matches!((rooms, &totals[..], &numbers[..]), (Some(row), [total], [count])
-                    if within(total, &row) && within(count, &row)
-                    && total.0 + total.2 < count.0 && total.2 >= 24.0 && count.2 >= 24.0),
-                &format!(
-                    "{name} keeps 123 unread separate from 234 rooms, total {totals:?}, count {numbers:?}"
-                ),
-            );
             window.set_rooms(original_rooms.clone());
             window.set_unread_rooms(*original_count);
             window.set_triage_working(actual[0]);

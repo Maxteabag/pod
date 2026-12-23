@@ -19,7 +19,7 @@ use beauty_compiler::geometry::{
 };
 use i_slint_core::{
     item_tree::ItemRc,
-    items::{ComplexText, Flickable, SimpleText},
+    items::{ClippedImage, ComplexText, Flickable, ImageItem, SimpleText},
     window::WindowInner,
 };
 use slint::ComponentHandle;
@@ -59,6 +59,18 @@ fn description(cell: &ItemRc, words: &str) -> Option<Box2> {
     line
 }
 
+// The arrow that ends a row opening a page or a file.
+fn last_picture(cell: &ItemRc) -> Option<Box2> {
+    let mut last = None;
+    visit(cell, &mut |node| {
+        if node.is_visible() && (node.downcast::<ImageItem>().is_some() || node.downcast::<ClippedImage>().is_some()) {
+            last = Some(area(node));
+        }
+        false
+    });
+    last
+}
+
 fn inspect(w: &AppWindow, labels: &[&str], inline: bool) {
     let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
     let Some(list) = descendant(&tree, "settings-list") else {
@@ -67,25 +79,25 @@ fn inspect(w: &AppWindow, labels: &[&str], inline: bool) {
     let (x, y, width, height) = rect(&list);
     let bounds = Box2(x, y, width, height);
     let scale = w.window().scale_factor();
-    let page = Box2(x, 0., width, y);
-    for (id, label) in [
-        ("settings-this-computer", "This Computer"),
-        ("settings-connected-host", "Connected Host"),
-    ] {
-        let tab = descendant(&tree, id).and_then(|node| {
-            label_bounds(&node, label)?;
-            let (x, y, w, h) = rect(&node);
-            Some(Box2(x, y, w, h))
-        });
-        check(
-            page.shows(tab, scale),
-            &format!("{label} title and target {tab:?} stay in {page:?}"),
-        );
-    }
-    let expected = w.window().size().to_logical(scale).width - 260. - 48.;
+    let menu = descendant(&tree, "settings-scope").map(|node| {
+        let (x, y, w, h) = rect(&node);
+        Box2(x, y, w, h)
+    });
+    let screen = w.window().size().to_logical(scale);
+    check(
+        Box2(0., 0., screen.width, y).shows(menu, scale),
+        &format!("the scope menu {menu:?} stays above the results"),
+    );
+    // Beside the category rail when it fits, never wider than a readable line.
+    let page = w.window().size().to_logical(scale).width - 260.;
+    let expected = if descendant(&tree, "settings-categories").is_some() {
+        (page - 220.).min(1040.) - 48.
+    } else {
+        page - 24.
+    };
     check(
         (width - expected).abs() < 1.,
-        &format!("results have {width}px beside the full sidebar, expected {expected}"),
+        &format!("results have {width}px beside the sidebar and categories, expected {expected}"),
     );
     let mut last = None;
     for &label in labels {
@@ -109,10 +121,11 @@ fn inspect(w: &AppWindow, labels: &[&str], inline: bool) {
         let painted = |s: &str| label_bounds(&cell, s).map(|(x, y, w, h)| Box2(x, y, w, h));
         let scope = painted(&row.scope_label);
         let detail = painted(&row.detail);
-        let note = (!row.description.is_empty())
+        let note = row
+            .essential
             .then(|| description(&cell, &row.description))
             .flatten();
-        let chevron = (row.kind == "action").then(|| painted("›")).flatten();
+        let chevron = (row.kind == "action").then(|| last_picture(&cell)).flatten();
         let list_width = ancestors(cell.clone()).find_map(|n| {
             n.downcast::<Flickable>()
                 .map(|f| f.as_pin_ref().content_width().get())
@@ -127,7 +140,7 @@ fn inspect(w: &AppWindow, labels: &[&str], inline: bool) {
                     && setting_result(frame, a, size, b, c, inline, scale)
                     && (inline || c.1 >= a.bottom())
                     && last.is_none_or(|end: f32| end <= frame.1 + 0.51 / scale)
-                    && (row.description.is_empty() || note.is_some())
+                    && (!row.essential || note.is_some())
                     && (row.kind != "action" || chevron.is_some())
                     && setting_annotations(frame, [a, b, c], note, chevron, scale)
             }

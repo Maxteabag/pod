@@ -6,7 +6,7 @@ use std::time::Duration;
 use clarp_core::presentation::{ALWAYS_VISIBLE, GROUPED};
 use slint::{Model, platform::Key};
 
-use crate::e2e::{Stage, check, click_at, labelled, native_ui_checks::element as control, rect as area, report, run_stages, shot, within};
+use crate::e2e::{Stage, check, click_at, labelled, native_ui_checks::element as control, rect as area, report, run_stages, shot};
 use crate::{AppWindow, SettingRow, headless};
 
 const STAMPS: &str = "conversation/timestampsVisible";
@@ -51,7 +51,7 @@ fn check_descriptions(rows: impl Iterator<Item = SettingRow>) {
         let described = !r.label.is_empty() && !r.description.is_empty();
         match r.kind.as_str() {
             "section" | "info" => false,
-            "disclosure" => !described || !r.id.starts_with("disclosure:") || r.detail.is_empty(),
+            "disclosure" => !described || !r.id.starts_with("disclosure:"),
             // About loads the release text only when opened.
             "changelog" => r.id != "disclosure:changelog" || r.label.is_empty()
                 || r.on == r.description.is_empty(),
@@ -123,24 +123,6 @@ fn host_status(w: &AppWindow) {
     check(row(w, "voice-provider").is_some_and(|r| r.label == "Voice engine" && r.detail == "elevenlabs"),
         &format!("Host voice engine {:?}", row(w, "voice-provider").map(|r| r.detail)));
     check(row(w, "timestamps").is_none() && row(w, LAYOUT).is_none(), "Host excludes local chat and layout controls");
-}
-
-// ElementQuery skips fully clipped tabs. Locate the two painted rows
-// on each side of the wheel event using the shared Reading tab.
-fn visible_categories(scrolled: bool) {
-    let viewport = control("settings-categories").as_ref().map(area);
-    let tab = |id: &str| control(&format!("settings-category:{id}")).as_ref().map(area);
-    let (first, second, hidden) = if scrolled {
-        ("reading", "client", "all")
-    } else {
-        ("all", "reading", "client")
-    };
-    let (upper, lower, outside) = (tab(first), tab(second), tab(hidden));
-    let fits = viewport.zip(upper).zip(lower).is_some_and(|((v,a),b)| {
-        within(&a, &v) && within(&b, &v) && (a.0 - b.0).abs() <= 0.5 && a.1 + a.3 < b.1
-            && outside.is_none_or(|t| if scrolled { t.1 + t.3 <= v.1 } else { t.1 >= v.1 + v.3 })
-    });
-    check(fits, &format!("two visible rows {first} {upper:?}, {second} {lower:?} in {viewport:?}, {hidden} outside {outside:?}"));
 }
 
 pub(in crate::e2e) fn settings_check(out: String) {
@@ -261,7 +243,7 @@ pub(in crate::e2e) fn settings_check(out: String) {
         })),
         ("layout collapsed", Box::new(|_, w, _| {
             check_group(w, LAYOUT, &["nav-rail"], false);
-            if let Some((x, y, width, height)) = labelled("Keyboard") {
+            if let Some((x, y, width, height)) = control("settings-category:keyboard").as_ref().map(area) {
                 click_at(w, x + width / 2., y + height / 2.);
             } else {
                 check(false, "Keyboard category is drawn");
@@ -300,7 +282,9 @@ pub(in crate::e2e) fn settings_check(out: String) {
             if elapsed < Duration::from_millis(350) { return false; }
             host_status(w);
             check_descriptions(w.get_setting_rows().iter());
-            check_group(w, "disclosure:audio-advanced", &["voice-fallback"], false);
+            check(
+                    row(w, "voice-fallback").is_some()
+                        && row(w, "disclosure:audio-advanced").is_none(), "a lone advanced setting is listed without a group around it",);
             crate::e2e::layout_proofs::scope(w, "host");
             shot(&host, "settings-03-host");
             headless::press("/");
@@ -320,9 +304,9 @@ pub(in crate::e2e) fn settings_check(out: String) {
             }
             let results = w.get_setting_rows();
             let labels: Vec<_> = results.iter().map(|r| r.label).collect();
-            check(results.row_data(0).is_some_and(|r| r.id == "nav-rail" && r.label == "Activity bar"
+            check(results.row_data(1).is_some_and(|r| r.id == "nav-rail" && r.label == "Activity bar"
                 && r.scope == "client" && r.scope_label == "Client" && !r.on),
-                &format!("hide finds the collapsed Client Activity bar first from Host: {labels:?}"));
+                &format!("hide finds the collapsed Client Activity bar from Host, after the setting named for it: {labels:?}"));
             check(results.iter().all(|r| {
                 let text = format!("{} {} {}", r.label, r.description, r.detail).to_lowercase();
                 let alias = crate::catalogue::find(&r.id).is_some_and(|entry|
@@ -339,7 +323,9 @@ pub(in crate::e2e) fn settings_check(out: String) {
             if !w.get_settings_focused() {
                 return false;
             }
-            check(current(w) == "nav-rail", &format!("Enter selects the best match, got {}", current(w)));
+            check(current(w) == "autohidecomposer", &format!("Enter selects the best match, got {}", current(w)));
+            headless::press(Key::DownArrow);
+            check(current(w) == "nav-rail", &format!("Down selects the next match, got {}", current(w)));
             if current(w) == "nav-rail" {
                 headless::press(" ");
             }
@@ -453,33 +439,24 @@ pub(in crate::e2e) fn settings_check(out: String) {
             headless::press_with(&[Key::Control], ",");
             true
         })),
-        ("last category starts below the two visible rows", Box::new(move |_, w, elapsed| {
+        ("the narrow page lists categories in a menu", Box::new(move |_, w, elapsed| {
             if w.get_surface() != "settings" || elapsed < Duration::from_millis(450) { return false; }
-            let viewport = control("settings-categories").as_ref().map(area);
-            visible_categories(false);
-            shot(&initial_tabs, "settings-04-before-scroll");
-            if let Some((x,y,width,height)) = viewport {
-                headless::wheel(x + width / 2., y + height / 2., -160.);
-            }
+            check(control("settings-categories").is_none(),
+                    "no category rail beside a narrow list",);
+            shot(&initial_tabs, "settings-04-narrow");
+            check(crate::e2e::native_ui_checks::click("settings-category"), "the category menu accepts a pointer",);
             true
         })),
         ("reach the final category", Box::new(move |_, _, elapsed| {
-            if elapsed < Duration::from_millis(650) { return false; }
-            let viewport = control("settings-categories").as_ref().map(area);
-            visible_categories(true);
-            let last = control("settings-category:client").as_ref().map(area);
-            let list = control("settings-list").as_ref().map(area);
-            let reached = viewport.zip(last).zip(list).is_some_and(|((v,t), l)| within(&t,&v) && v.1 + v.3 < l.1);
-            check(reached, &format!("Client & File scrolled into its own viewport {last:?} {viewport:?} {list:?}"));
+            if elapsed < Duration::from_millis(250) { return false; }
             shot(&narrow, "settings-04-categories");
-            if reached && let Some((x,y,width,height)) = last {
-                headless::click(x + width / 2., y + height / 2.);
-            }
+                headless::press(Key::End);
+                headless::press(Key::Return);
             true
         })),
         ("open the final category", Box::new(|_, w, _| {
             check(w.get_settings_category() == "client" && w.get_setting_rows().row_count() > 0,
-                "the scrolled category accepts a pointer click and opens Client & File");
+                "the menu reaches the last category, Client and file");
             crate::e2e::layout_proofs::attribution(w);
             check(control("sidebar-row:rachel").is_some(), "the wide page includes the chat list");
             w.invoke_focus_search();
@@ -556,7 +533,7 @@ pub(in crate::e2e) fn settings_check(out: String) {
 fn sidebar_confirmation(w: &AppWindow, visible: bool) {
     use slint::ComponentHandle;
     let note = w.global::<crate::ArtifactPanelBridge>().get_save_toast();
-    let expected = if visible { "Chats · Sidebar · On" } else { "Chats · Sidebar · Off" };
+    let expected = if visible { "Chats, Sidebar, On" } else { "Chats, Sidebar, Off" };
     check(w.get_sidebar_visible() == visible && note == expected && w.get_settings_search_focused()
         && control("sidebar-row:rachel").is_none(),
         &format!("Ctrl+B confirms {expected:?} without taking Settings focus, got {note:?}"));

@@ -218,7 +218,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             headless::press(slint::platform::Key::Backspace);
             bridge.set_status_note("".into());
             // i18n: Quick summon, attached screenshot with width and height in pixels
-            bridge.set_screenshot_label(clarp_core::tr!("Window screenshot · {}×{}", 1920, 1080).into());
+            bridge.set_screenshot_label(clarp_core::tr!("Window screenshot, {}×{}", 1920, 1080).into());
             bridge.set_has_screenshot(true);
             true
         }),
@@ -229,7 +229,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         quick_summon::OVERLAY,
         |window| {
             // i18n: Quick summon, attached screenshot with width and height in pixels
-            let name = clarp_core::tr!("Window screenshot · {}×{}", 1920, 1080);
+            let name = clarp_core::tr!("Window screenshot, {}×{}", 1920, 1080);
             // i18n: Quick summon, button to discard the attached image
             let remove = clarp_core::tr!("Remove screenshot");
             let button = labelled(&remove);
@@ -316,7 +316,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 bridge.get_target_is_new()
                     && bridge.get_prompt() == PROMPT
                     // i18n: Quick summon, choose a new backend when a saved one has been retired
-                    && reason.as_str() == clarp_core::tr!("Choose a backend in New Session")
+                    && reason.as_str() == clarp_core::tr!("Choose a provider for the new chat")
                     && reason == window.get_error()
                     && in_window(window, summon_text(window, &reason))
                     // i18n: Accessibility label of the app error notification

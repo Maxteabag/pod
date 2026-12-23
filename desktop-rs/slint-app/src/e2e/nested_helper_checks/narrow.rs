@@ -114,7 +114,7 @@ fn inspect(window: &crate::AppWindow, width: f32, distinct: bool) {
         fit
     };
     let activity = fitted(TASK);
-    let queued = "1 queued · paused";
+    let queued = "1 queued, paused";
     let queue = fitted(queued);
     let (Some(activity), Some(queue)) = (activity, queue) else {
         return;

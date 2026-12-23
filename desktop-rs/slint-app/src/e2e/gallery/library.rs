@@ -163,13 +163,13 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             // The Host supplies one dashboard. Only its unselected neighbours are synthetic.
             let mut picker = vec![health.clone()];
             for (id, title, subtitle) in [
-                ("rollout", "Release readiness", "Desktop · beta channel"),
+                ("rollout", "Release readiness", "Desktop, beta channel"),
                 (
                     "capacity",
                     "Regional capacity and failover planning",
                     "Oslo, Bergen and Stockholm",
                 ),
-                ("queue", "Build queue", "Workers · last 24 hours"),
+                ("queue", "Build queue", "Workers, last 24 hours"),
             ] {
                 picker.push(crate::DashboardListItem {
                     id: id.into(),

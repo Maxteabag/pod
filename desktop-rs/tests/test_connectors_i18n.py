@@ -23,7 +23,7 @@ class ConnectorTranslations(unittest.TestCase):
                 if path != "slint-app/ui/org.slint" or message.text == "Connectors":
                     keys.add(message.key)
         self.assertTrue({"Connectors", "MCP Connectors", "Connect", "Disconnect",
-                         "Require approval for writes to {}"} <= keys)
+                         "Ask before changing data in {}"} <= keys)
         self.assertEqual(set(catalog.LANGUAGES), {"nb", "zh-Hans", "hi", "es", "fr"})
         for lang in catalog.LANGUAGES:
             with self.subTest(language=lang):

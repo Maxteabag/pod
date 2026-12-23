@@ -8,7 +8,7 @@ use crate::e2e::{
         errorbar::{label_bounds, label_item},
         options::text_size,
     },
-    row_overlap_checks::{rect, visit},
+    row_overlap_checks::rect,
 };
 use beauty_compiler::geometry::Box2;
 use i_slint_core::{
@@ -56,9 +56,8 @@ fn radius(item: &ItemRc) -> Option<f32> {
         .map(|r| r.get())
 }
 
-// The policy and cost badges can both fit while reducing a title to
-// a few pixels or zero. Inspect the visible text separately for all
-// four roles, including rows below the initial fold.
+// The policy can fit while reducing the title to a few pixels or zero. Inspect
+// each visible text, including rows below the initial fold.
 pub(super) fn summary(window: &AppWindow, id: &str) {
     let Some(row) = find(window, &format!("module:{id}")) else {
         return check(false, "module summary is drawn");
@@ -72,17 +71,11 @@ pub(super) fn summary(window: &AppWindow, id: &str) {
     let outer = Box2(x, y, w, h);
     let mut prior = Vec::new();
     edges::gutter(&row);
-    let mut sizes = [0_f32; 4];
-    for (size, label) in sizes
-        .iter_mut()
-        .zip([&data.title, &data.status, &data.policy, &data.cost])
-    {
+    for label in [&data.title, &data.status, &data.policy] {
         if label.is_empty() {
-            check(false, &format!("missing fixture label on {id}"));
             continue;
         }
         let full = text_size(&row, label);
-        *size = full.map_or(0., |(width, _)| width.ceil());
         let shown = label_bounds(&row, label).map(|(x, y, w, h)| Box2(x, y, w, h));
         check(
             outer.pad(-5.).shows(shown, window.window().scale_factor())
@@ -98,10 +91,6 @@ pub(super) fn summary(window: &AppWindow, id: &str) {
             prior.push(shown);
         }
     }
-    let [title, status, policy, cost] = sizes;
-    // Two card insets, a gap before each tag and two insets per tag.
-    let inline = 2. * 12. + title.max(status) + policy + cost + 6. * 8.;
-    placement(&row, &prior, inline);
 }
 
 pub(super) fn required_visible(window: &AppWindow) -> bool {
@@ -124,48 +113,6 @@ pub(super) fn required_visible(window: &AppWindow) -> bool {
     reveal(window, "module:goals")
 }
 
-fn placement(row: &ItemRc, lines: &[Box2], inline: f32) {
-    let (left, top, width, height) = rect(row);
-    let mut last = None;
-    visit(row, &mut |it| {
-        if let Some(r) = radius(it) {
-            let (x, y, w, h) = rect(it);
-            if x > left && w > 0. && h > 0. && last.is_none_or(|(end, _, _, _)| x + w > end) {
-                last = Some((x + w, y + h / 2., r.min(h / 2.), h));
-            }
-        }
-        false
-    });
-    // Compact rows deliberately show two full-width lines in place of
-    // badges. Require them both below the name and status. A wide row
-    // must still pass the original badge corner and centering checks.
-    if last.is_none() {
-        check(
-            inline > width - 0.51
-                && lines.len() == 4
-                && lines.windows(2).all(|pair| {
-                    pair[0].bottom() <= pair[1].1 && (pair[0].0 - pair[1].0).abs() < 1.
-                }),
-            &format!("all four labels stack when {inline}px cannot fit in {width}px: {lines:?}"),
-        );
-        return;
-    }
-    let outer = radius(row);
-    check(
-        last.zip(outer)
-            .is_some_and(|((end, center, r, h), outside)| {
-                let inset = left + width - end;
-                inset >= 8.
-                    && (center - top - height / 2.).abs() <= 1.
-                    && (r - (outside.min(height / 2.) - inset).max(0.).min(h / 2.)).abs() <= 0.51
-            }),
-        &format!(
-            "trailing cost badge shares module corners, radius {outer:?}, right edge {}, badge {last:?}",
-            left + width
-        ),
-    );
-}
-
 pub(super) fn card(window: &AppWindow) {
     let Some(card) = find(window, "module-edit:capture")
         .and_then(|button| ancestors(button).find(|p| radius(p).is_some() && rect(p).3 > 64.))
@@ -173,113 +120,17 @@ pub(super) fn card(window: &AppWindow) {
         return check(false, "the editor has a containing card");
     };
     edges::gutter(&card);
-    detail_metrics(window, &card);
-}
-
-// Shape just the final count, unit and period in the label's actual font.
-// A row ending with "in 24 h" can be several characters wide and still
-// have stranded the count on the previous line.
-fn group_width(item: &ItemRc, words: &str) -> Option<f32> {
-    use i_slint_core::{
-        graphics::FontRequest,
-        item_rendering::{HasFont, PlainOrStyledText, RenderString},
-        items::{ComplexText, SimpleText, TextWrap},
-    };
-    use std::pin::Pin;
-
-    struct Group(FontRequest, slint::SharedString);
-    impl HasFont for Group {
-        fn font_request(self: Pin<&Self>, _: &ItemRc) -> FontRequest {
-            self.0.clone()
-        }
-    }
-    impl RenderString for Group {
-        fn text(self: Pin<&Self>) -> PlainOrStyledText {
-            PlainOrStyledText::Plain(self.1.clone())
-        }
-    }
-
-    let font = if let Some(t) = item.downcast::<SimpleText>() {
-        t.as_pin_ref().font_request(item)
-    } else {
-        item.downcast::<ComplexText>()?
-            .as_pin_ref()
-            .font_request(item)
-    };
-    let group = Group(font, words.into());
-    let pinned = Pin::new(&group);
-    Some(
-        item.window_adapter()?
-            .renderer()
-            .text_size(pinned, item, None, TextWrap::NoWrap)
-            .width,
-    )
-}
-
-fn detail_metrics(window: &AppWindow, card: &ItemRc) {
-    let data = window
-        .global::<crate::ModulesBridge>()
-        .get_detail()
-        .janitors
-        .row_data(0)
-        .unwrap();
-    let frame = crate::headless::frame_rgb();
-    let colors = window.global::<crate::Palette>();
-    let rgb = |c: slint::Color| [c.red(), c.green(), c.blue()];
-    let paper = rgb(colors.get_control());
-    let scale = window.window().scale_factor();
-    let px = |v: f32| (v * scale).round() as u32;
-    let hook: slint::SharedString = format!("Hook · {}", data.hook).into();
-    for (kind, text, tone) in [
-        ("hook timing", &hook, colors.get_muted()),
-        ("estimated cost", &data.estimate, colors.get_chrome_text()),
-        ("observed cost", &data.observed, colors.get_muted()),
-    ] {
-        let ink = rgb(tone);
-        let Some((_, line)) = text_size(card, text) else {
-            check(false, &format!("missing {kind} text"));
-            continue;
-        };
-        let Some(label) = label_item(card, text) else {
-            check(false, &format!("the {kind} fits the module card"));
-            continue;
-        };
-        let (x, y, w, h) = rect(&label);
-        let Some(group) = text
-            .rsplit_once('·')
-            .and_then(|(_, tail)| group_width(&label, tail.trim()))
-        else {
-            check(false, &format!("missing final {kind} group"));
-            continue;
-        };
-        let start = px(x);
-        let last = (start..px(x + w)).rev().find(|column| {
-            (px(y + h - line)..px(y + h)).any(|row| {
-                frame
-                    .get_pixel_checked(*column, row)
-                    .is_some_and(|p| beauty_compiler::geometry::status_ink(p.0, paper, ink))
-            })
-        });
-        // Allow the last glyph's side bearing and device-pixel rounding.
-        let span = last.map_or(0., |pos| (pos + 1 - start) as f32 / scale);
-        check(
-            group > 0. && span >= 2. * line && span + 2. >= group,
-            &format!(
-                "{kind} ends in a complete group, last-line ink reaches {span}px for a {group}px group"
-            ),
-        );
-    }
 }
 
 pub(super) fn form(window: &AppWindow) {
     let Some(hook) = find(window, "module-editor-hook") else {
-        return check(false, "the editor has a Hook selector");
+        return check(false, "the editor says when a janitor runs");
     };
     edges::gutter(&hook);
     let frame = find(window, "module-editor-model")
         .and_then(|input| ancestors(input).find(|it| radius(it).is_some()));
     let tree = ItemRc::new_root(WindowInner::from_pub(window.window()).component());
-    let label = label_bounds(&tree, "Model override · locked by policy");
+    let label = label_bounds(&tree, "Model");
     check(
         label
             .zip(frame.as_ref().map(rect))
@@ -332,11 +183,7 @@ pub(super) fn compact_controls(w: &AppWindow, target: f32, sidebar: bool) {
             && super::item(w, "sidebar-row:rachel").is_none(),
         &format!("settings use {target}px without changing the sidebar preference"),
     );
-    for id in [
-        "settings-connected-host",
-        "modules-refresh",
-        "module-installation",
-    ] {
+    for id in ["settings-scope", "modules-refresh", "module-installation"] {
         let area = control(w, id);
         check(
             frame.pad(-3.).shows(area, scale),

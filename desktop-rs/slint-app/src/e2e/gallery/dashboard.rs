@@ -61,13 +61,13 @@ fn viewport(item: &ItemRc) -> Option<Box2> {
 
 fn dashboard(w: &AppWindow) {
     let tree = root(w);
-    let subtitle = text(&tree, "health");
-    let panel = subtitle.clone().and_then(frame).as_ref().map(bounds);
+    let title = text(&tree, "Service health");
+    let panel = title.clone().and_then(frame).as_ref().map(bounds);
     check(
         panel
-            .zip(subtitle.as_ref())
-            .is_some_and(|(p, s)| p.bottom() >= bounds(s).bottom() + 4.),
-        "dashboard picker subtitle stays inside its card",
+            .zip(title.as_ref())
+            .is_some_and(|(p, t)| p.bottom() >= bounds(t).bottom() + 4.),
+        "dashboard picker title stays inside its card",
     );
     let caption = text(&tree, "Last hour").as_ref().map(bounds);
     let page = text(&tree, "Activity")

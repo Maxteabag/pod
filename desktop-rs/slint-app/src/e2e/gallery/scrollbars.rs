@@ -159,7 +159,6 @@ fn setup(stages: &mut Vec<Stage>, scene: Scene) {
                     crate::launch_view::open_hub(&app_now(), w);
                     let hub = w.global::<LaunchHub>();
                     hub.invoke_choose_provider(0);
-                    hub.invoke_toggle_edit_model();
                     true
                 }),
             ));
@@ -167,7 +166,7 @@ fn setup(stages: &mut Vec<Stage>, scene: Scene) {
                 "open Model",
                 Box::new(|_, w, t| {
                     let hub = w.global::<LaunchHub>();
-                    if t < Duration::from_millis(350) || !hub.get_editing_model() {
+                    if t < Duration::from_millis(350) {
                         return false;
                     }
                     let labels = hub.get_model_labels();
@@ -265,7 +264,7 @@ fn setup(stages: &mut Vec<Stage>, scene: Scene) {
                         .map(|n| {
                             json!({
                                 "id":format!("step-{n}"),"role":"assistant",
-                                "text":format!("Chapter {n} · A short trip by train.")
+                                "text":format!("Chapter {n}, A short trip by train.")
                             })
                         })
                         .collect();

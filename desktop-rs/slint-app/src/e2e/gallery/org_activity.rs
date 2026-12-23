@@ -81,7 +81,7 @@ fn inspect(w: &AppWindow, scene: &str, count: usize) {
             // i18n: Activity toolbar, reload the log.
             "activity-refresh" => tr!("Refresh"),
             // i18n: Activity toolbar, verify log integrity.
-            "activity-verify" => tr!("Verify Integrity"),
+            "activity-verify" => tr!("Verify integrity"),
             _ => String::new(),
         };
         if !label.is_empty() {
@@ -145,7 +145,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         inspect(w, "valid", 1);
         let org = w.global::<OrgBridge>();
         // i18n: Activity, successful verification of one event.
-        let expected = tr!("Log verified · {n} record checked" | "Log verified · {n} records checked" % 1);
+        let expected = tr!("Log verified, {n} record checked" | "Log verified, {n} records checked" % 1);
         check(org.get_status_message() == expected.as_str() && org.get_error_message().is_empty(), "positive sample");
         show(w, examples());
         crate::org_view::check::gallery_activity_result(w, false, 123_456);
@@ -154,7 +154,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         inspect(w, "mismatch", 8);
         let org = w.global::<OrgBridge>();
         // i18n: Activity, integrity mismatch across multiple events.
-        let expected = tr!("Log mismatch · {n} record checked" | "Log mismatch · {n} records checked" % 123_456);
+        let expected = tr!("Log mismatch, {n} record checked" | "Log mismatch, {n} records checked" % 123_456);
         check(org.get_error_message() == expected.as_str() && org.get_status_message().is_empty(), "negative sample");
         org.invoke_dismiss_banner();
         check(org.get_error_message().is_empty() && org.get_status_message().is_empty(), "dismiss activity result");

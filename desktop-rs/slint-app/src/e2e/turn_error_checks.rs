@@ -115,7 +115,7 @@ pub fn turn_errors_check(out: String) {
             }
             shot(&o2, "turn-errors-02-details-open");
             check(drawn("error-detail:marker-u3"), "opened, Details shows the provider's words");
-            check(drawn("error-meta:marker-u3"), "and where it happened (backend · model · trace)");
+            check(drawn("error-meta:marker-u3"), "and where it happened (backend, model, trace)");
             check(load(rows_through("marker-u6")), "the rest of the fixture lands");
             true
         })),

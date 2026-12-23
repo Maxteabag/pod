@@ -175,7 +175,7 @@ pub(super) fn relaunch(stages: &mut Vec<Stage>, out: &str) {
                 return false;
             }
             let start = w.global::<StartAgent>();
-            let backend = format!("Codex · {}", clarp_core::tr!("Loading…"));
+            let backend = format!("Codex, {}", clarp_core::tr!("Loading…"));
             for (id, expected) in [
                 ("start-backend", backend.as_str()),
                 ("start-model", "gpt-5"),

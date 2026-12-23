@@ -49,6 +49,7 @@ fn selection_mark(window: &AppWindow, (x, y, _, height): Rect) -> bool {
 
 pub(super) fn run(out: String) {
     let light = out.clone();
+    let [pick_host_menu, pick_host] = super::pick_scope(true);
     let stages: Vec<Stage> = vec![
         (
             "automatic status and rail badge",
@@ -60,7 +61,7 @@ pub(super) fn run(out: String) {
                     return false;
                 }
                 check(
-                    rail.accessible_label().as_deref() == Some("Settings · Host update available"),
+                    rail.accessible_label().as_deref() == Some("Settings, Host update available"),
                     "Settings rail button has an accessible update label and a count of one",
                 );
                 let gets = requests("GET", PATH);
@@ -151,22 +152,24 @@ pub(super) fn run(out: String) {
             }),
         ),
         (
-            "Connected Host badge",
+            "scope menu badge",
             Box::new(|_, window, _| {
-                let Some(tab) = element(window, "settings-connected-host") else {
+                let Some(menu) = element(window, "settings-scope") else {
                     return false;
                 };
                 if window.get_surface() != "settings" {
                     return false;
                 }
                 check(
-                    tab.accessible_value().as_deref() == Some("Host update available"),
-                    "Connected Host tab announces the available update",
+                    menu.accessible_description()
+                        .is_some_and(|text| text.ends_with("Host update available")),
+                    "the scope menu announces the available update",
                 );
-                click(window, &tab);
                 true
             }),
         ),
+        pick_host_menu,
+        pick_host,
         (
             "Obsidian Frost card",
             Box::new(move |app, window, elapsed| {
@@ -180,11 +183,10 @@ pub(super) fn run(out: String) {
                 );
                 check(
                     window.get_connection() == "live"
-                        && element(window, "settings-connected-host")
+                        && element(window, "settings-scope")
                             .and_then(|e| e.accessible_description())
-                            .as_deref()
-                            == Some("Connected"),
-                    "the Host tab shows a live connection",
+                            .is_some_and(|text| text.starts_with("Connected")),
+                    "the scope menu shows a live connection",
                 );
                 let size = window.window().size();
                 check(
@@ -364,11 +366,11 @@ pub(super) fn run(out: String) {
                         .and_then(|e| e.accessible_value())
                         .unwrap_or_default()
                         .is_empty()
-                        && element(window, "settings-connected-host")
-                            .and_then(|e| e.accessible_value())
-                            .unwrap_or_default()
-                            .is_empty(),
-                    "the rail and scope tab both clear their badges",
+                        && element(window, "settings-scope")
+                            .and_then(|e| e.accessible_description())
+                            .as_deref()
+                            == Some("Connected"),
+                    "the rail and scope menu both clear their badges",
                 );
                 check(
                     requests("GET", PATH)

@@ -18,7 +18,7 @@ pub(super) fn audio_stages(out: &str) -> Vec<Stage> {
             }
             let brief = card(window, "aud-brief").expect("brief");
             // iOS titles only a file card with its file's name.
-            check(brief.label == "AUDIO" && brief.title.starts_with("This morning's stand-up") && brief.action == "Play", &format!("an audio card keeps its title and offers to play: {:?} {:?}", brief.title, brief.action));
+            check(brief.label == "Audio" && brief.title.starts_with("This morning's stand-up") && brief.action == "Play", &format!("an audio card keeps its title and offers to play: {:?} {:?}", brief.title, brief.action));
             check(brief.media_state == "idle" && brief.media_length == "1:12", &format!("idle, with its length: {:?} {:?}", brief.media_state, brief.media_length));
             let elsewhere = card(window, "aud-elsewhere").expect("elsewhere");
             check(elsewhere.media_text == "Audio unavailable" && !elsewhere.action.is_empty(), &format!("audio not on the Host cannot play: {:?}", elsewhere.media_text));
@@ -128,7 +128,7 @@ pub(super) fn video_stages(out: &str) -> Vec<Stage> {
                 return false;
             }
             let demo = card(window, "vid-demo").expect("demo");
-            check(demo.label == "VIDEO" && demo.action == "Play video" && demo.media_length == "1:35", &format!("a video offers to play, with its length: {:?} {:?}", demo.action, demo.media_length));
+            check(demo.label == "Video" && demo.action == "Play video" && demo.media_length == "1:35", &format!("a video offers to play, with its length: {:?} {:?}", demo.action, demo.media_length));
             check(!demo.has_poster, "its poster is still on its way (the Host is slow)");
             let none = card(window, "vid-none").expect("none");
             check(none.media_text == "Video unavailable" && !none.action.is_empty(), &format!("no url, nothing to play: {:?}", none.media_text));
@@ -204,8 +204,8 @@ pub(super) fn file_stages(out: &str) -> Vec<Stage> {
             }
             // iOS titles a file card with its file's name.
             let pdf = card(window, "file-pdf").expect("pdf");
-            check(pdf.label == "FILE" && pdf.title == "contract-2026-signed.pdf" && pdf.file_info == "PDF · 1.2 MB" && pdf.action == "Open file", &format!("a file, named, its kind and size: {:?} {:?} {:?}", pdf.title, pdf.file_info, pdf.action));
-            check(card(window, "file-csv").is_some_and(|c| c.file_info == "CSV · 2.0 KB"), "a small one in KB");
+            check(pdf.label == "File" && pdf.title == "contract-2026-signed.pdf" && pdf.file_info == "PDF, 1.2 MB" && pdf.action == "Open file", &format!("a file, named, its kind and size: {:?} {:?} {:?}", pdf.title, pdf.file_info, pdf.action));
+            check(card(window, "file-csv").is_some_and(|c| c.file_info == "CSV, 2.0 KB"), "a small one in KB");
             let elsewhere = card(window, "file-elsewhere").expect("elsewhere");
             check(!elsewhere.action.is_empty() && elsewhere.file_info.starts_with("File unavailable"), &format!("an off-Host file only offers its overview: {:?}", elsewhere.file_info));
             app.focus_transcript();

@@ -58,7 +58,7 @@ fn publish(id: &str, text: &str) {
 pub(super) fn run(out: String) {
     let gallery = out.clone();
     let title = "Annual landscape survey and field notes ".repeat(10);
-    let first_caption = format!("{title}  ·  1 / 2");
+    let first_caption = format!("{title}, 1 / 2");
     let old_ticket = std::rc::Rc::new(std::cell::Cell::new(0));
     let saved_ticket = old_ticket.clone();
     let stages: Vec<Stage> = vec![

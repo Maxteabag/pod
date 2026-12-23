@@ -12,7 +12,7 @@ pub(super) fn release_stages(out: &str) -> Vec<Stage> {
                 return false;
             }
             let ready = card(window, "rel-ready").expect("ready");
-            check(ready.label == "RELEASE" && ready.revision == "2.4.0" && ready.release_state == "ready" && ready.action == "Open release", &format!("a release, its version and state: {:?} {:?} {:?}", ready.revision, ready.release_state, ready.action));
+            check(ready.label == "Release" && ready.revision == "2.4.0" && ready.release_state == "ready" && ready.action == "Open release", &format!("a release, its version and state: {:?} {:?} {:?}", ready.revision, ready.release_state, ready.action));
             let failed = card(window, "rel-failed").expect("failed");
             check(failed.revision == "deadbeef" && failed.release_state == "failed", &format!("without a version, its commit: {:?} {:?}", failed.revision, failed.release_state));
             let active = card(window, "rel-active").expect("active");
@@ -47,7 +47,7 @@ pub(super) fn release_stages(out: &str) -> Vec<Stage> {
             let blocks: Vec<crate::MessageBlock> = window.global::<crate::ReportBridge>().get_blocks().iter().collect();
             // iOS's detail: version, build, revision, repository, then the notes and a link.
             let facts = blocks.iter().find(|b| b.kind == "table").map(|b| b.rows.row_count()).unwrap_or(0);
-            check(window.global::<crate::ReportBridge>().get_kind() == "RELEASE" && facts == 5, &format!("the release in the report viewer, its facts in a table: {:?} {facts} rows", window.global::<crate::ReportBridge>().get_kind()));
+            check(window.global::<crate::ReportBridge>().get_kind() == "Release" && facts == 5, &format!("the release in the report viewer, its facts in a table: {:?} {facts} rows", window.global::<crate::ReportBridge>().get_kind()));
             let body = crate::artifacts_view::detail(&app_now(), "rel-ready").map(|d| clarp_core::json::string(&d, "body")).unwrap_or_default();
             check(blocks.iter().any(|b| b.kind == "heading") && body.contains("Every artifact type embedded") && body.contains("[Open source](https://github.com/example/clarp/releases/2.4.0)"), &format!("with its notes and a link to its source: {body:?}"));
             shot(&out2, "artifacts-13b-release-open");
@@ -109,7 +109,7 @@ pub(super) fn directory_stages(out: &str) -> Vec<Stage> {
                 return false;
             }
             let dir = card(window, "dir-out").expect("out");
-            check(dir.label == "DIRECTORY" && dir.repo == "build/out" && dir.action == "Open folder", &format!("a folder, its path, and it opens: {:?} {:?}", dir.repo, dir.action));
+            check(dir.label == "Directory" && dir.repo == "build/out" && dir.action == "Open folder", &format!("a folder, its path, and it opens: {:?} {:?}", dir.repo, dir.action));
             let escape = card(window, "dir-escape").expect("escape");
             check(escape.action.is_empty() && escape.status_text.is_empty() && escape.file_info == "Folder unavailable", &format!("a path out of its root never opens: {:?} {:?}", escape.action, escape.file_info));
             app.focus_transcript();
@@ -178,8 +178,8 @@ pub(super) fn workflow_stages(out: &str) -> Vec<Stage> {
                 return false;
             }
             let ci = card(window, "wf-ci").expect("ci");
-            check(ci.label == "WORKFLOW RUN" && ci.progress_count == "3/8" && (ci.progress_value - 0.375).abs() < 0.01, &format!("a run's progress: {:?} {}", ci.progress_count, ci.progress_value));
-            check(ci.current.starts_with("Run the headless checks") && ci.action == "Open in GitHub" && ci.repo == "CI · run 901", &format!("its step, workflow and run, and it opens: {:?} {:?} {:?}", ci.current, ci.repo, ci.action));
+            check(ci.label == "Workflow run" && ci.progress_count == "3/8" && (ci.progress_value - 0.375).abs() < 0.01, &format!("a run's progress: {:?} {}", ci.progress_count, ci.progress_value));
+            check(ci.current.starts_with("Run the headless checks") && ci.action == "Open in GitHub" && ci.repo == "CI, run 901", &format!("its step, workflow and run, and it opens: {:?} {:?} {:?}", ci.current, ci.repo, ci.action));
             let queued = card(window, "wf-queued").expect("queued");
             check(queued.progress_value < -1.5 && queued.progress_count.is_empty(), &format!("under way without a count: indeterminate {}", queued.progress_value));
             let failed = card(window, "wf-failed").expect("failed");

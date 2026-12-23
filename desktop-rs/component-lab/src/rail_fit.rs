@@ -65,7 +65,11 @@ fn collect(item: ItemRc, boxes: &mut BTreeMap<String, Box2>) {
     let id = item
         .accessible_string_property(Property::Id)
         .unwrap_or_default();
-    let name = if let Some(key) = id.strip_prefix("rail-") {
+    // Several buttons here share one glyph, so an icon's id names no single box.
+    let name = if let Some(key) = id
+        .strip_prefix("rail-")
+        .filter(|key| !key.starts_with("icon:"))
+    {
         Some(key)
     } else if item.accessible_string_property(Property::Label).as_deref() == Some("Host connection")
     {

@@ -82,8 +82,8 @@ fn scene(
         check(fits, &format!("{name} controls fit the card {scene_item:?} {done:?}"));
         println!("bindings bounds {name} fits={fits} card={card:?} heading={heading:?} reset={reset:?}");
         println!(
-            "bindings {name} field {query:?} rows {} count {:?} status {:?} error {:?}",
-            b.get_rows().row_count(), b.get_count(), b.get_status(), b.get_error()
+            "bindings {name} field {query:?} rows {} status {:?} error {:?}",
+            b.get_rows().row_count(), b.get_status(), b.get_error()
         );
         shot(&out, name);
         next();

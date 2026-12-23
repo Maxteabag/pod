@@ -74,7 +74,7 @@ pub fn roster_stale_check(out: String) {
                 return false;
             }
             let shown = window.get_roster_note().to_string();
-            check(shown.starts_with("Agent list from ") && shown.ends_with(" · retrying"), &format!("the explorer says the list is stale: {shown:?}"));
+            check(shown.starts_with("Agent list from ") && shown.ends_with(", retrying"), &format!("the explorer says the list is stale: {shown:?}"));
             check(window.get_roster_note_detail().contains("504"), &format!("and why: {:?}", window.get_roster_note_detail()));
             check(app.engine.borrow().roster().agents().len() == agents2.get() && listed(app, "rachel"), "the roster is kept");
             check(window.get_error().is_empty(), &format!("no banner for a background refresh: {:?}", window.get_error()));

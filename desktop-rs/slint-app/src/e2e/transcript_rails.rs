@@ -146,7 +146,7 @@ pub(super) fn run(out: String) {
                     "REPORT Daily review",
                     "REPORT Weekly review",
                     "Working 0:12",
-                    "Ada prompted · Check the latest entries too.",
+                    "Ada prompted: Check the latest entries too.",
                     "4 messages between agents",
                 ] {
                     let Some(bounds @ (left, top, width, height)) = labelled(label) else {

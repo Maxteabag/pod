@@ -106,7 +106,7 @@ pub fn quiet_chat_check(out: String) {
             }
             let fold = live_row(FOLD).unwrap_or_default();
             // Read and Grep (done) and npm test (still running: it fails only at lseq 17).
-            check(fold.live.title == "Working · 3 tools", &format!("the running turn is one work row with its tools so far: {:?}", titles()));
+            check(fold.live.title == "Working, 3 tools", &format!("the running turn is one work row with its tools so far: {:?}", titles()));
             check(fold.live.shimmer == "accent", &format!("it shimmers while the turn runs: {:?}", fold.live.shimmer));
             check(!titles().iter().any(|t| t.starts_with("Running") || t.starts_with("Thought") || t.starts_with("Explored")), &format!("its tools and thinking fold into it: {:?}", titles()));
             check(live_row("live:cl:msg_01:1").is_none(), "the commentary folds into it too, as a working detail");
@@ -145,8 +145,8 @@ pub fn quiet_chat_check(out: String) {
                 return false;
             }
             let titles = titles();
-            check(titles.first().map(String::as_str) == Some("Worked for 12s · 3 tools"), &format!("settled: the 3 folded calls (the failed and the stopped one keep their rows), the time the live turn's until /log sums it up: {titles:?}"));
-            check(titles == ["Worked for 12s · 3 tools", "Ran npm test", "", "Stopped npm test"], &format!("the commentary stays folded; the reply and what failed or stopped show: {titles:?}"));
+            check(titles.first().map(String::as_str) == Some("Worked for 12s, 3 tools"), &format!("settled: the 3 folded calls (the failed and the stopped one keep their rows), the time the live turn's until /log sums it up: {titles:?}"));
+            check(titles == ["Worked for 12s, 3 tools", "Ran npm test", "", "Stopped npm test"], &format!("the commentary stays folded; the reply and what failed or stopped show: {titles:?}"));
             check(live_row("live:cl:msg_01:1").is_none() && live_row("live:cl:msg_02:0").is_some(), "the final reply never folds");
             app.engine.borrow_mut().set_activity_mode(clarp_core::presentation::HIDE_WHEN_DONE);
             // Set on the engine directly: apply it now, no Host event will.
@@ -196,7 +196,7 @@ pub fn quiet_chat_check(out: String) {
             }
             let at = |id: &str| ids.iter().position(|i| i == id);
             let fold = live_row("live:fold:t-heard").unwrap_or_default();
-            check(fold.live.title == "Worked for 6s · 2 tools", &format!("the work row counts the two folded calls: {:?}", fold.live.title));
+            check(fold.live.title == "Worked for 6s, 2 tools", &format!("the work row counts the two folded calls: {:?}", fold.live.title));
             check(at("h-ack").is_some() && at("h-ack") < at("live:fold:t-heard") && at("live:fold:t-heard") < at("h-final"), &format!("the acknowledgment heard, then the work row, then the reply: {ids:?}"));
             check(at("h-note").is_none() && at("h-tool1").is_none() && at("h-tool2").is_none(), &format!("the plain commentary and the tools fold: {ids:?}"));
             app_now().focus_transcript();

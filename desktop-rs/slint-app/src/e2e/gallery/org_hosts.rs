@@ -1,19 +1,12 @@
-//! Render display-only registry examples and unsaved local drafts.
+//! Render display-only managed Hosts and unsaved drafts.
 //! No discovery, registration, refresh or removal requests.
+use super::org_parts::{action, field, label, press, reveal, shows};
 use super::*;
-use i_slint_core::{item_tree::ItemRc, items::{Clip, Flickable}};
-use crate::{AppWindow, OrgBridge, OrgGovBridge};
+use crate::{AppWindow, OrgGovBridge};
 use clarp_core::{host_mode::HostMode, org_client::OrgManagedHost, tr};
 
-fn scroll(distance: f32) {
-    let (width, height, _) = headless::size_from_env();
-    headless::wheel(width as f32 * 0.6, height as f32 * 0.75, distance);
-}
-
 fn ready(w: &AppWindow) -> bool {
-    w.get_surface() == "organization"
-        && w.global::<OrgBridge>().get_active_tab() == "managed-hosts"
-        && w.global::<OrgGovBridge>().get_is_org_admin()
+    shows(w, "managed-hosts") && w.global::<OrgGovBridge>().get_is_org_admin()
 }
 
 fn examples() -> [OrgManagedHost; 4] {
@@ -39,7 +32,7 @@ fn examples() -> [OrgManagedHost; 4] {
             id: "group".into(),
             host_name: "Schedule changes".into(),
             host_url: "https://planning.invalid/revised-timetables".into(),
-            group_slug: Some("regional-timetable-planning-and-international-connections".into()),
+            group_slug: Some("regional-timetable-planning".into()),
             host_mode: HostMode::Managed,
             ..Default::default()
         },
@@ -54,138 +47,133 @@ fn examples() -> [OrgManagedHost; 4] {
     ]
 }
 
-fn viewport(item: &ItemRc) -> Option<Rect> {
-    chrome_layout_checks::ancestors(item.clone())
-        .find(|it| it.downcast::<Flickable>().is_some())
-        .map(|it| row_overlap_checks::rect(&it))
-}
-
-fn action(w: &AppWindow, scene: &str, id: &str, label: &str) {
-    // The form title and submit button share a label. Measure the button by ID.
-    let item = crate::org_view::check::item(w, id);
-    let bounds = item.as_ref().map(row_overlap_checks::rect);
-    let panel = item.as_ref().and_then(viewport);
-    let text = item.as_ref().and_then(|it| errorbar::label_bounds(it, label));
-    println!("host action {scene} {label:?} {bounds:?} in window {}", in_window(w, bounds));
-    println!("host button {scene} {text:?} panel {panel:?}");
-    check(text.is_some() && in_window(w, bounds)
-        && bounds.zip(panel).is_some_and(|(r, v)| within(&r, &v)),
-        &format!("{scene} control visible with full text"));
-}
-
-fn verify_row(w: &AppWindow, host: &OrgManagedHost) {
-    let Some(card) = crate::org_view::check::item(w, &format!("managed-row:{}", host.id)) else {
-        return check(false, "missing managed host card");
-    };
-    let panel = viewport(&card);
-    let label_fits = |text: &str| {
-        let area = errorbar::label_bounds(&card, text);
-        println!("host label {} {text:?} {area:?} panel {panel:?}", host.id);
-        in_window(w, area) && area.zip(panel).is_some_and(|(r, v)| within(&r, &v))
-    };
-    let target = match (&host.user_id, &host.group_slug) {
-        (Some(user), _) => tr!("User · {}", user),
-        (_, Some(group)) => tr!("Group · {}", group),
-        _ => tr!("Organization default"),
-    };
-    let mode = match host.host_mode {
-        HostMode::Managed => tr!("Managed"),
-        HostMode::SelfHosted => tr!("Self-hosted"),
-    };
-    let row = w.global::<OrgGovBridge>().get_managed_hosts().row_data(0).unwrap();
-    check(row.host_mode == host.host_mode.as_str() && label_fits(&host.host_name)
-        && label_fits(&host.host_url) && label_fits(&target) && label_fits(&mode),
-        &format!("{} identity and assignment visible", host.id));
-    let dated = host.created_at_ms > 0 || host.updated_at_ms > 0;
-    check(if dated { !row.updated_label.is_empty() && label_fits(&row.updated_label) }
-        else { row.updated_label.is_empty() }, &format!("{} timestamp matches source", host.id));
-}
-
-fn verify_input(w: &AppWindow, key: &str) {
-    let Some(item) = crate::org_view::check::item(w, &format!("managed-{key}")) else {
-        return check(false, &format!("missing {key} input"));
-    };
-    let area = row_overlap_checks::rect(&item);
-    let panel = viewport(&item);
-    let clip = chrome_layout_checks::ancestors(item)
-        .find(|it| it.downcast::<Clip>().is_some_and(|c| c.as_pin_ref().clip()))
-        .map(|it| row_overlap_checks::rect(&it));
-    println!("host field {key} {area:?} clip {clip:?} panel {panel:?}");
-    check(in_window(w, Some(area)) && panel.is_some_and(|v| within(&area, &v))
-        && clip.is_some_and(|c| area.0 >= c.0 - 1. && area.0 + area.2 <= c.0 + c.2 + 1.),
-        &format!("{key} value fits input"));
+fn show(w: &AppWindow, hosts: &[OrgManagedHost]) {
+    crate::org_view::check::gallery_hosts(w, hosts);
 }
 
 pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
-    stages.push(("open isolated registry", Box::new(|_, w, _| {
-        feeds::organization(w);
-        w.global::<crate::OrgConsole>().set_role_label(tr!("Owner").into());
-        crate::org_view::check::gallery_hosts(w, &[]);
-        true
-    })));
-    stages.push(feeds::capture(out, "hosts-01-empty", ready, |w| {
-        action(w, "empty", "managed-refresh", &tr!("Refresh"));
-        check(w.global::<OrgGovBridge>().get_managed_hosts().row_count() == 0, "empty sample registry");
-        crate::org_view::check::gallery_hosts(w, &examples());
-    }));
-    stages.push(feeds::capture(out, "hosts-02-registry", ready, |w| {
-        check(w.global::<OrgGovBridge>().get_managed_hosts().row_count() == 4, "four sample hosts");
-        crate::org_view::check::gallery_hosts(w, &examples()[..1]);
-    }));
-    for (index, scene) in ["hosts-03-default", "hosts-04-user", "hosts-05-group", "hosts-06-local"].into_iter().enumerate() {
-        let out = out.to_owned();
-        stages.push((scene, Box::new(move |_, w, elapsed| {
-            if !ready(w) || elapsed < Duration::from_millis(400) {
-                return false;
-            }
-            shot(&out, scene);
-            let hosts = examples();
-            let rows = w.global::<OrgGovBridge>().get_managed_hosts();
-            check(rows.row_count() == 1 && rows.row_data(0).is_some_and(|r| r.id == hosts[index].id.as_str()),
-                &format!("only {} in registry", hosts[index].id));
-            verify_row(w, &hosts[index]);
-            action(w, scene, &format!("managed-remove:{}", hosts[index].id), &tr!("Remove"));
-            if index + 1 < hosts.len() {
-                crate::org_view::check::gallery_hosts(w, &hosts[index + 1..index + 2]);
-            } else {
-                scroll(-2400.);
-            }
+    stages.push((
+        "open sample Hosts",
+        Box::new(|_, w, _| {
+            feeds::organization(w);
+            w.global::<crate::OrgConsole>()
+                .set_role_label(tr!("Owner").into());
+            org_parts::sample_groups(w);
+            crate::org_view::check::gallery_people(
+                w,
+                vec![clarp_core::org_client::OrgUserProfile {
+                    id: "station-accessibility-coordinator".into(),
+                    display_name: "Alexandra Louise Morgan-Sørensen".into(),
+                    email: "alexandra.louise.morgan@example.org".into(),
+                    role: "org_admin".into(),
+                    active: true,
+                    ..Default::default()
+                }],
+            );
+            show(w, &[]);
             true
-        })));
-    }
-    stages.push(feeds::capture(out, "hosts-07-form", ready, |w| {
-        action(w, "form", "managed-register", &tr!("Register Managed Host"));
-        let g = w.global::<OrgGovBridge>();
+        }),
+    ));
+    stages.push(feeds::capture(out, "hosts-01-empty", ready, |w| {
+        action(w, "managed-add", &tr!("Add Host…"));
+        check(
+            in_window(w, labelled(&tr!("No managed hosts yet."))),
+            "an empty list is explained",
+        );
+        show(w, &examples());
+    }));
+    stages.push(feeds::capture(out, "hosts-02-list", ready, |w| {
+        check(
+            w.global::<OrgGovBridge>().get_managed_hosts().row_count() == 4,
+            "four sample hosts",
+        );
+        label(w, "managed-row:central", "Central station");
+        label(
+            w,
+            "managed-row:central",
+            &tr!("Everyone without their own Host"),
+        );
+        show(w, &examples()[1..2]);
+    }));
+    stages.push(feeds::capture(out, "hosts-03-person", ready, |w| {
         let host = &examples()[1];
-        g.set_mh_name(host.host_name.as_str().into());
+        label(w, "managed-row:staff", &host.host_name);
+        label(w, "managed-row:staff", &host.host_url);
+        // The member's name, not the ID behind it.
+        label(w, "managed-row:staff", "Alexandra Louise Morgan-Sørensen");
+        let updated = w
+            .global::<OrgGovBridge>()
+            .get_managed_hosts()
+            .row_data(0)
+            .unwrap()
+            .updated_label;
+        label(w, "managed-row:staff", &updated);
+    }));
+    stages.push(open_row_menu("open the Host's menu"));
+    stages.push(pick_row_action("choose Remove", 0));
+    stages.push(feeds::capture(out, "hosts-04-question", ready, |w| {
+        let g = w.global::<OrgGovBridge>();
+        check(g.get_confirming() == "host:staff", "Remove asks in the row");
+        let question = tr!(
+            "Remove {0}? {1} loses access.",
+            examples()[1].host_name,
+            "Alexandra Louise Morgan-Sørensen"
+        );
+        check(
+            in_window(w, labelled(&question)),
+            "the question names the Host and who loses it",
+        );
+        g.set_confirming("".into());
+        show(w, &examples()[2..]);
+    }));
+    stages.push(feeds::capture(out, "hosts-05-kinds", ready, |w| {
+        label(w, "managed-row:group", "Regional timetable planning");
+        label(w, "managed-row:local", &tr!("Self-hosted"));
+        // Nobody in the directory has this ID, so it stays as it is.
+        label(w, "managed-row:local", "alex");
+    }));
+    stages.push(press("managed-add"));
+    stages.push(feeds::capture(out, "hosts-06-form", ready, |w| {
+        check(
+            crate::org_view::check::item(w, "managed-row:local").is_none(),
+            "the form takes the list's place",
+        );
+        let g = w.global::<OrgGovBridge>();
+        g.set_mh_name("Regional passenger information".into());
         g.set_mh_url("https://staff.invalid/passenger-information".into());
-        g.set_mh_user_id("station-accessibility-coordinator".into());
+        g.set_mh_user_query("morgan".into());
     }));
-    stages.push(feeds::capture(out, "hosts-08-member", ready, |w| {
-        action(w, "member", "managed-register", &tr!("Register Managed Host"));
-        let g = w.global::<OrgGovBridge>();
-        check(g.get_mh_name() == examples()[1].host_name.as_str()
-            && g.get_mh_url() == "https://staff.invalid/passenger-information"
-            && g.get_mh_user_id() == "station-accessibility-coordinator"
-            && g.get_mh_group_slug().is_empty(), "individual draft");
-        for key in ["name", "url", "user"] {
-            verify_input(w, key);
-        }
-        g.set_mh_user_id("".into());
-        g.set_mh_group_slug("regional-timetable-planning".into());
+    stages.push(reveal("managed-user-match:0"));
+    stages.push(feeds::capture(out, "hosts-07-person", ready, |w| {
+        label(
+            w,
+            "managed-user-match:0",
+            "Alexandra Louise Morgan-Sørensen",
+        );
+        label(
+            w,
+            "managed-user-match:0",
+            "alexandra.louise.morgan@example.org",
+        );
+        crate::org_view::check::click(w, "managed-user-match:0");
     }));
-    stages.push(feeds::capture(out, "hosts-09-team", ready, |w| {
-        action(w, "team", "managed-register", &tr!("Register Managed Host"));
+    stages.push(reveal("managed-register"));
+    stages.push(feeds::capture(out, "hosts-08-chosen", ready, |w| {
         let g = w.global::<OrgGovBridge>();
-        check(g.get_mh_user_id().is_empty() && g.get_mh_group_slug() == "regional-timetable-planning",
-            "group draft");
-        verify_input(w, "group");
-        g.set_mh_group_slug("".into());
+        check(
+            g.get_mh_user_id() == "station-accessibility-coordinator"
+                && g.get_mh_user_query() == "Alexandra Louise Morgan-Sørensen",
+            "the match fills in the member",
+        );
+        action(w, "managed-register", &tr!("Add Host"));
     }));
-    stages.push(feeds::capture(out, "hosts-10-organization", ready, |w| {
-        action(w, "organization", "managed-register", &tr!("Register Managed Host"));
-        let g = w.global::<OrgGovBridge>();
-        check(g.get_mh_user_id().is_empty() && g.get_mh_group_slug().is_empty()
-            && !g.get_mh_name().is_empty(), "organization draft");
+    stages.push(reveal("managed-name"));
+    stages.push(feeds::capture(out, "hosts-09-draft", ready, |w| {
+        field(w, "managed-name", "Regional passenger information");
+        field(
+            w,
+            "managed-url",
+            "https://staff.invalid/passenger-information",
+        );
     }));
 }

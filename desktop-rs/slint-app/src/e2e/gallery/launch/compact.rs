@@ -170,6 +170,17 @@ fn shallow_search(w: &AppWindow) {
     focus(w, &label);
 }
 
+// The keyboard order is search, model, effort.
+fn to_effort() {
+    headless::press(Key::Tab);
+    headless::press(Key::Tab);
+}
+
+fn to_search() {
+    headless::press_with(&[Key::Shift], Key::Backtab);
+    headless::press_with(&[Key::Shift], Key::Backtab);
+}
+
 fn actions(w: &AppWindow) -> Option<Rect> {
     use i_slint_backend_testing::{AccessibleRole, ElementQuery};
 
@@ -294,7 +305,6 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 return false;
             }
             hub.invoke_choose_provider(1);
-            hub.invoke_toggle_edit_model();
             hub.invoke_model_chosen(1);
             true
         }),
@@ -302,7 +312,7 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push(capture(
         out,
         "contacts",
-        |w| w.global::<LaunchHub>().get_editing_model(),
+        |w| w.get_overlay() == "new-session",
         |w| {
             contact(w, 0);
             actions(w);
@@ -363,18 +373,18 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 && w.global::<LaunchHub>().get_current() == 3,
             "wheel to the first contact without changing selection",
         );
-        headless::press_with(&[Key::Shift], Key::Backtab);
+        to_effort();
     }));
     stages.push(settled("return from Effort without resizing", |w| {
         // i18n: New chat, reasoning effort selector label
         focus(w, &clarp_core::tr!("Effort"));
-        headless::press(Key::Tab);
+        to_search();
     }));
     stages.push(settled("selected contact follows focus", |w| {
         // i18n: New chat, search field for agent contacts
         focus(w, &clarp_core::tr!("Search contacts"));
         contact(w, 3);
-        headless::press_with(&[Key::Shift], Key::Backtab);
+        to_effort();
     }));
     stages.push(settled("shorten the sheet with Effort focused", |w| {
         w.window()
@@ -383,7 +393,7 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push(settled("tab back into search", |w| {
         // i18n: New chat, reasoning effort selector label
         focus(w, &clarp_core::tr!("Effort"));
-        headless::press(Key::Tab);
+        to_search();
     }));
     stages.push(capture(
         out,
@@ -393,14 +403,10 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
             error_edge(w, true);
             // i18n: New chat, button to choose another starting directory
             let label = clarp_core::tr!("Change…");
-            let action = region(w, |item| {
-                item.accessible_string_property(Property::Label).as_deref() == Some(label.as_str())
-            });
+            let action = labelled(&label);
             check(
-                action.as_ref().is_some_and(|(button, clips)| {
-                    button.3 > 0. && clips.iter().all(|clip| within(button, clip))
-                }),
-                &format!("the directory action fits above Search after resizing {action:?}"),
+                action.is_some_and(|button| button.3 > 0. && within(&button, &viewport_of(w))),
+                &format!("the folder action stays in the footer after resizing {action:?}"),
             );
             // i18n: New chat, search field for agent contacts
             focus(w, &clarp_core::tr!("Search contacts"));
@@ -412,12 +418,12 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
     // Below one field plus one row the typing target takes precedence.
     stages.push(settled("keep the search caret visible", |w| {
         shallow_search(w);
-        headless::press_with(&[Key::Shift], Key::Backtab);
+        to_effort();
     }));
-    stages.push(settled("focus Effort above the list", |w| {
+    stages.push(settled("focus Effort below the list", |w| {
         // i18n: New chat, reasoning effort selector label
         focus(w, &clarp_core::tr!("Effort"));
-        headless::press(Key::Tab);
+        to_search();
     }));
     stages.push(capture(
         out,

@@ -15,7 +15,7 @@ pub(super) fn plan_stages(out: &str) -> Vec<Stage> {
             }
             let ship = card(window, "plan-ship").expect("ship");
             // iOS counts items and subtasks completed against the plan's total.
-            check(ship.label == "PLAN" && ship.progress_count == "2/5" && (ship.progress_value - 0.4).abs() < 0.01, &format!("a plan's progress: {:?} {}", ship.progress_count, ship.progress_value));
+            check(ship.label == "Plan" && ship.progress_count == "2/5" && (ship.progress_value - 0.4).abs() < 0.01, &format!("a plan's progress: {:?} {}", ship.progress_count, ship.progress_value));
             check(ship.current == "Port the transcript to Slint without changing how it scrolls for a reader who is up", &format!("and the step under way: {:?}", ship.current));
             check(ship.action == "Open plan", &format!("it opens: {:?}", ship.action));
             let done = card(window, "plan-done").expect("done");
@@ -53,7 +53,7 @@ pub(super) fn plan_stages(out: &str) -> Vec<Stage> {
                 return elapsed > Duration::from_secs(2) && { check(false, &format!("O opens the plan: overlay {:?}", window.get_overlay())); true };
             }
             check(window.global::<crate::ReportBridge>().get_title() == "Ship the Slint desktop client to the beta group before the end of the quarter", "the plan opens in the report viewer, under its title");
-            check(window.global::<crate::ReportBridge>().get_summary() == "Ship 2.0 · Beta testers on the Slint app · 2/5 done", &format!("with its plan, goal and progress: {:?}", window.global::<crate::ReportBridge>().get_summary()));
+            check(window.global::<crate::ReportBridge>().get_summary() == "Ship 2.0, Beta testers on the Slint app, 2/5 done", &format!("with its plan, goal and progress: {:?}", window.global::<crate::ReportBridge>().get_summary()));
             // Three items and two subtasks, a row each under the header.
             let rows = window.global::<crate::ReportBridge>().get_blocks().iter().find(|b| b.kind == "table").map(|b| b.rows.row_count()).unwrap_or(0);
             check(rows == 6, &format!("and every item and subtask, a row each: {rows} rows"));
@@ -107,9 +107,9 @@ pub(super) fn document_stages(out: &str) -> Vec<Stage> {
                 return false;
             }
             let spec = card(window, "doc-spec").expect("spec");
-            check(spec.label == "DOCUMENT" && spec.action == "Open document", &format!("a document offers to open: {:?} {:?}", spec.label, spec.action));
+            check(spec.label == "Document" && spec.action == "Open document", &format!("a document offers to open: {:?} {:?}", spec.label, spec.action));
             check(
-                spec.preview.starts_with("Slint client: design notes · The transcript keeps its offset") && !spec.preview.contains('#') && !spec.preview.contains("**") && !spec.preview.contains("fn main"),
+                spec.preview.starts_with("Slint client: design notes, The transcript keeps its offset") && !spec.preview.contains('#') && !spec.preview.contains("**") && !spec.preview.contains("fn main"),
                 &format!("its first lines as plain text: {:?}", spec.preview),
             );
             let summary = card(window, "doc-summary").expect("summary");
@@ -166,11 +166,11 @@ pub(super) fn research_stages(out: &str) -> Vec<Stage> {
                 return false;
             }
             let market = card(window, "res-market").expect("market");
-            check(market.label == "RESEARCH" && market.action == "Open research" && market.preview.starts_with("Findings · Most clients ship Electron"), &format!("research shows its first lines and opens: {:?} {:?}", market.action, market.preview));
+            check(market.label == "Research" && market.action == "Open research" && market.preview.starts_with("Findings, Most clients ship Electron"), &format!("research shows its first lines and opens: {:?} {:?}", market.action, market.preview));
             // iOS lists only https sources; the count says how many open.
             check(market.sources == "2 sources", &format!("and how many sources it cites: {:?}", market.sources));
             let html = card(window, "res-html").expect("html");
-            check(html.preview.starts_with("Market · Growth is 12% a year") && !html.preview.contains("steal"), &format!("an HTML body reads as its text, scripts dropped: {:?}", html.preview));
+            check(html.preview.starts_with("Market, Growth is 12% a year") && !html.preview.contains("steal"), &format!("an HTML body reads as its text, scripts dropped: {:?}", html.preview));
             check(card(window, "res-plain").is_some_and(|c| c.sources.is_empty()), "no sources, no sources line");
             let detail = crate::artifacts_view::detail(app, "res-market").map(|d| clarp_core::json::string(&d, "body")).unwrap_or_default();
             check(
@@ -204,7 +204,7 @@ pub(super) fn research_stages(out: &str) -> Vec<Stage> {
             if window.get_overlay() != "report" {
                 return elapsed > Duration::from_secs(2) && { check(false, &format!("O opens the research: overlay {:?}", window.get_overlay())); true };
             }
-            check(window.global::<crate::ReportBridge>().get_title().starts_with("Desktop agent clients in 2026") && window.global::<crate::ReportBridge>().get_kind() == "RESEARCH", &format!("in the report viewer, as research: {:?}", window.global::<crate::ReportBridge>().get_kind()));
+            check(window.global::<crate::ReportBridge>().get_title().starts_with("Desktop agent clients in 2026") && window.global::<crate::ReportBridge>().get_kind() == "Research", &format!("in the report viewer, as research: {:?}", window.global::<crate::ReportBridge>().get_kind()));
             shot(&out2, "artifacts-07b-research-open");
             headless::press(slint::platform::Key::Escape);
             true
@@ -232,7 +232,7 @@ pub(super) fn code_change_stages(out: &str) -> Vec<Stage> {
                 return false;
             }
             let big = card(window, "cc-big").expect("big");
-            check(big.label == "CODE CHANGE" && big.repo == "clarp · slint-artifacts" && big.action == "Open change", &format!("a change says where: {:?} {:?}", big.repo, big.action));
+            check(big.label == "Code change" && big.repo == "clarp, slint-artifacts" && big.action == "Open change", &format!("a change says where: {:?} {:?}", big.repo, big.action));
             check(big.files == "12 files" && big.additions == "+840" && big.deletions == "−132", &format!("and how much: {:?} {:?} {:?}", big.files, big.additions, big.deletions));
             let bare = card(window, "cc-bare").expect("bare");
             check(bare.repo == "Repository" && bare.files.is_empty() && bare.additions.is_empty() && !bare.action.is_empty(), &format!("one without details names no repository and opens its details: {:?} {:?}", bare.repo, bare.action));
@@ -267,7 +267,7 @@ pub(super) fn code_change_stages(out: &str) -> Vec<Stage> {
             }
             let blocks: Vec<crate::MessageBlock> = window.global::<crate::ReportBridge>().get_blocks().iter().collect();
             let diff = blocks.iter().find(|b| b.kind == "code").map(|b| b.text.to_string()).unwrap_or_default();
-            check(window.global::<crate::ReportBridge>().get_kind() == "CODE CHANGE" && window.global::<crate::ReportBridge>().get_summary() == "clarp · slint-artifacts · 4560a8ed", &format!("the change, where and which commit: {:?} {:?}", window.global::<crate::ReportBridge>().get_kind(), window.global::<crate::ReportBridge>().get_summary()));
+            check(window.global::<crate::ReportBridge>().get_kind() == "Code change" && window.global::<crate::ReportBridge>().get_summary() == "clarp, slint-artifacts, 4560a8ed", &format!("the change, where and which commit: {:?} {:?}", window.global::<crate::ReportBridge>().get_kind(), window.global::<crate::ReportBridge>().get_summary()));
             check(diff.contains("-fn main() {}") && diff.contains("+    println!(\"cards\");"), &format!("with its diff: {diff:?}"));
             check(blocks.len() >= 2, "and a link to its source");
             shot(&out2, "artifacts-08b-code-change-open");
@@ -298,7 +298,7 @@ pub(super) fn data_stages(out: &str) -> Vec<Stage> {
                 return false;
             }
             let sales = card(window, "data-sales").expect("sales");
-            check(sales.label == "DATA" && sales.action == "Open table" && sales.rows_count == "120 rows", &format!("a table, its rows counted: {:?} {:?}", sales.action, sales.rows_count));
+            check(sales.label == "Data" && sales.action == "Open table" && sales.rows_count == "120 rows", &format!("a table, its rows counted: {:?} {:?}", sales.action, sales.rows_count));
             // iOS: the header and the first row; true reads Yes, null —.
             check(strings(sales.head.clone()) == ["Region", "Q1", "Q2", "Q3", "Q4", "Audited", "Note"], &format!("its header: {:?}", strings(sales.head.clone())));
             check(strings(sales.first_row.clone()) == ["Nordics 0", "100", "120", "90", "150", "Yes", "—"], &format!("and its first row: {:?}", strings(sales.first_row.clone())));
@@ -338,7 +338,7 @@ pub(super) fn data_stages(out: &str) -> Vec<Stage> {
             }
             let tables: Vec<usize> = window.global::<crate::ReportBridge>().get_blocks().iter().filter(|b| b.kind == "table").map(|b| b.rows.row_count()).collect();
             // The chart (bar: a row per category) and the grid (header and 120 rows).
-            check(window.global::<crate::ReportBridge>().get_kind() == "DATA" && tables.contains(&121), &format!("the whole table in the report viewer: {tables:?}"));
+            check(window.global::<crate::ReportBridge>().get_kind() == "Data" && tables.contains(&121), &format!("the whole table in the report viewer: {tables:?}"));
             // The chart's first 30 categories as bars, then the grid.
             check(tables == [31, 121], &format!("with its chart first, a bar per category: {tables:?}"));
             shot(&out2, "artifacts-09b-data-open");

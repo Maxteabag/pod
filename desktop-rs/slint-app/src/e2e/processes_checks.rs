@@ -77,7 +77,6 @@ pub fn processes_check(out: String) {
             let helpers: Vec<String> = window.global::<crate::ProcessesBridge>().get_helpers().iter().map(|h| h.name.to_string()).collect();
             check(helpers == ["Mike"], &format!("and her running helper: {helpers:?}"));
             check(window.global::<crate::ProcessesBridge>().get_cursor() == 0 && crate::e2e::key_scope(window) == "processes", &format!("the keyboard is on the first row ({})", crate::e2e::key_scope(window)));
-            check(window.global::<crate::ProcessesBridge>().get_hint() == "j/k move · Enter open · x stop · Esc close", &format!("the panel says its keys: {:?}", window.global::<crate::ProcessesBridge>().get_hint()));
             shot(&out1, "processes-01-list");
             headless::press("j");
             true
@@ -115,7 +114,6 @@ pub fn processes_check(out: String) {
             check(status.starts_with("running 5m") && status.contains("♥"), &format!("with how long it has run and its heartbeat: {status}"));
             check(lines(window).len() == 18, &format!("the log's newest lines: {}", lines(window).len()));
             check(!requests("GET", "/background-jobs/w1").is_empty(), "read from the Host's job detail");
-            check(window.global::<crate::ProcessesBridge>().get_hint().contains("x stop") && window.global::<crate::ProcessesBridge>().get_hint().contains("Esc back"), &format!("{:?}", window.global::<crate::ProcessesBridge>().get_hint()));
             shot(&out2, "processes-02-output");
             let sent = control("/__control/job-log", &json!({"job_id": "w1", "append": "build step 31 ok\n"}));
             check(sent.is_ok(), "the job writes another line");
@@ -150,7 +148,6 @@ pub fn processes_check(out: String) {
                 return false;
             }
             check(window.global::<crate::ProcessesBridge>().get_confirm().contains("Stop Watch the build?"), &format!("x asks first: {:?}", window.global::<crate::ProcessesBridge>().get_confirm()));
-            check(window.global::<crate::ProcessesBridge>().get_hint() == "y/Enter stop · n/Esc keep running", &format!("{:?}", window.global::<crate::ProcessesBridge>().get_hint()));
             shot(&out3, "processes-03-confirm");
             headless::press("n");
             true
@@ -230,7 +227,7 @@ pub fn processes_check(out: String) {
             if !posts("/stop").iter().any(|p| p["body"]["session"] == "mike") || window.global::<crate::ProcessesBridge>().get_note() == "Asked Mike to stop." {
                 return false;
             }
-            check(window.global::<crate::ProcessesBridge>().get_note() == "Mike: Stopped · effects unknown", &format!("Enter stops the helper's turn and says what the Host did: {:?}", window.global::<crate::ProcessesBridge>().get_note()));
+            check(window.global::<crate::ProcessesBridge>().get_note() == "Mike: Stopped, effects unknown", &format!("Enter stops the helper's turn and says what the Host did: {:?}", window.global::<crate::ProcessesBridge>().get_note()));
             headless::press(Key::Escape);
             true
         })),

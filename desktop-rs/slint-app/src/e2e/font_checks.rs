@@ -239,7 +239,7 @@ pub fn fonts_check(out: String) {
             }
             check(crate::e2e::key_scope(window) == "fonts", &format!("Ctrl+K Choose font… opens the picker with the keyboard in it: {}", crate::e2e::key_scope(window)));
             let hints = bar(window);
-            for hint in ["↑↓ Move", "Enter Choose", "Ctrl+M Monospace only", "Ctrl+↑↓ Size", "Ctrl+R Theme default", "Esc Cancel"] {
+            for hint in ["Up/Down Move", "Enter Choose", "Ctrl+M Monospace only", "Ctrl+Up/Down Size", "Ctrl+R Theme default", "Esc Cancel"] {
                 check(hints.iter().any(|h| h == hint), &format!("the bar shows {hint}: {hints:?}"));
             }
             check(report().at_end, "the chat is at its latest message");

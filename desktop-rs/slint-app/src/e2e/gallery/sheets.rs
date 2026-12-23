@@ -318,7 +318,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 ("group", "Group (1)"),
                 ("managed", "Managed (1)"),
                 ("personal", "Personal (1)"),
-                ("mcp", "MCP Tools (1)"),
+                ("mcp", "MCP tools"),
             ] {
                 labels::chip(w, &format!("skills-filter:{id}"), label);
                 let area = labelled(label);
@@ -329,7 +329,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     &format!("filter {label:?} in bounds {area:?}"),
                 );
             }
-            let right = labelled("MCP Tools (1)").zip(container);
+            let right = labelled("MCP tools").zip(container);
             check(
                 right.is_some_and(|(a, c)| (a.0 + a.2 - c.0 - c.2).abs() <= 10.),
                 &format!("filter columns span the search area {right:?}"),
