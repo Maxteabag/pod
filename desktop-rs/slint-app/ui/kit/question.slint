@@ -1,0 +1,78 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { ChromeText } from "../theme.slint";
+import { Palette, Look } from "../theme.slint";
+import { TextButton } from "buttons.slint";
+
+component QuestionButtons inherits HorizontalLayout {
+    in property <string> action;
+    in property <string> action-id;
+    in property <bool> enabled: true;
+    callback confirmed();
+    callback cancelled();
+    alignment: end;
+    spacing: Space.normal;
+    TextButton {
+        // i18n: button beside a question asked in a list row; keeps the item as it is (verb)
+        text: @tr("Cancel");
+        clicked => { root.cancelled(); }
+    }
+    TextButton {
+        accessible-id: root.action-id;
+        text: root.action;
+        danger: true;
+        enabled: root.enabled;
+        clicked => { root.confirmed(); }
+    }
+}
+
+// Pure-props confirmation shown inside the row it belongs to. The question
+// names the item and what is lost; the button repeats the action.
+export component RowQuestion inherits Rectangle {
+    in property <string> question;
+    in property <string> action;
+    in property <string> action-id;
+    in property <bool> enabled: true;
+    callback confirmed();
+    callback cancelled();
+    // Below this width the buttons take a line of their own.
+    property <bool> stacked: root.width < 36 * ChromeText.detail;
+
+    background: Palette.danger-surface;
+    border-radius: Look.r-control;
+    accessible-role: groupbox;
+    accessible-label: root.question;
+
+    VerticalLayout {
+        padding: Space.room;
+        padding-left: Space.gutter;
+        spacing: Space.normal;
+        HorizontalLayout {
+            spacing: Space.normal;
+            cross-axis-alignment: center;
+            Text {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                text: root.question;
+                color: Palette.text;
+                font-family: Palette.chrome-family;
+                font-size: ChromeText.detail;
+                wrap: word-wrap;
+                vertical-alignment: center;
+            }
+            if !root.stacked: QuestionButtons {
+                action: root.action;
+                action-id: root.action-id;
+                enabled: root.enabled;
+                confirmed => { root.confirmed(); }
+                cancelled => { root.cancelled(); }
+            }
+        }
+        if root.stacked: QuestionButtons {
+            action: root.action;
+            action-id: root.action-id;
+            enabled: root.enabled;
+            confirmed => { root.confirmed(); }
+            cancelled => { root.cancelled(); }
+        }
+    }
+}

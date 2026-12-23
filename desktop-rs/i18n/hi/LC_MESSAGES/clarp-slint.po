@@ -1221,10 +1221,6 @@ msgstr "आरामदायक"
 msgid "Comfortable default"
 msgstr "आरामदायक डिफ़ॉल्ट"
 
-#. Organization MCP form placeholder for stdio command
-msgid "Command (for stdio)"
-msgstr "कमांड (stdio के लिए)"
-
 #. Settings > Keyboard, information row label (noun): the key that opens the command palette (Ctrl+K); the value is the key
 msgid "Command palette"
 msgstr "कमांड पैलेट"
@@ -6627,10 +6623,6 @@ msgstr "ऊपर वाला पेन"
 #. Organization MCP form placeholder for write-only Authorization header
 msgid "Upstream Authorization header (write-only)"
 msgstr "अपस्ट्रीम Authorization हेडर (केवल लेखन)"
-
-#. Organization MCP form placeholder for streamable_http server URL
-msgid "Upstream URL (for streamable_http)"
-msgstr "अपस्ट्रीम URL (streamable_http के लिए)"
 
 #. Organization Model Routing profile editor placeholder for optional upstream model name
 msgid "Upstream model (optional, hidden from users)"

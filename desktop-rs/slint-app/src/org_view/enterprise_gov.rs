@@ -84,6 +84,7 @@ pub(super) fn sync_skills_model(window: &AppWindow) {
                 enabled: sk.enabled,
                 content: sk.content.into(),
                 sha_short: sk.sha_short.into(),
+                delete_question: sk.delete_question.into(),
             })
             .collect()
     });
@@ -118,6 +119,7 @@ pub(super) fn sync_mcp_model(window: &AppWindow) {
                 auth_mode: srv.auth_mode.into(),
                 allowed_tools: srv.allowed_tools.into(),
                 approval_tools: srv.approval_tools.into(),
+                delete_question: srv.delete_question.into(),
             })
             .collect()
     });
@@ -145,6 +147,15 @@ fn sync_routing_profiles_model(window: &AppWindow) {
     model_sync::sync_model_rc(&gov.get_routing_profiles(), rows, |m| {
         gov.set_routing_profiles(m)
     });
+}
+
+/// Whether the row's question was answered for this very item. The question
+/// is taken down either way, so a second click cannot delete again.
+fn confirmed(window: &AppWindow, kind: &str, id: &str) -> bool {
+    let gov = window.global::<OrgGovBridge>();
+    let asked = gov.get_confirming() == format!("{kind}:{id}").as_str();
+    gov.set_confirming(SharedString::new());
+    asked
 }
 
 // ---- Async refreshes
@@ -284,6 +295,7 @@ pub(super) fn sync_managed_hosts(window: &AppWindow, hosts: &[clarp_core::org_cl
             target_label: h.target_label.into(),
             host_mode: h.host_mode.into(),
             updated_label: h.updated_label.into(),
+            delete_question: h.delete_question.into(),
         })
         .collect();
     model_sync::sync_model_rc(&gov.get_managed_hosts(), rows, |m| {
@@ -405,6 +417,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
     });
     gov.bind_delete_gov_skill(|id| {
         let Some(window) = crate::window() else { return };
+        if !confirmed(&window, "skill", &id) { return; }
         let Some((runtime, client, _)) = current_client(&window) else { return };
         let skill_id = id.to_string();
         set_busy(&window, true);
@@ -560,6 +573,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
     });
     gov.bind_delete_gov_mcp(|id| {
         let Some(window) = crate::window() else { return };
+        if !confirmed(&window, "mcp", &id) { return; }
         let Some((runtime, client, _)) = current_client(&window) else { return };
         let srv_id = id.to_string();
         set_busy(&window, true);
@@ -770,6 +784,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
     });
     gov.bind_delete_managed_host(|id| {
         let Some(window) = crate::window() else { return };
+        if !confirmed(&window, "host", &id) { return; }
         let Some((runtime, client, _)) = current_client(&window) else { return };
         let mh_id = id.to_string();
         set_busy(&window, true);

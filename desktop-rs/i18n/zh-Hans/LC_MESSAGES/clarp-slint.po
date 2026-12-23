@@ -1199,10 +1199,6 @@ msgstr "舒适"
 msgid "Comfortable default"
 msgstr "舒适默认"
 
-#. Organization MCP form placeholder for stdio command
-msgid "Command (for stdio)"
-msgstr "命令（用于 stdio）"
-
 #. Settings > Keyboard, information row label (noun): the key that opens the command palette (Ctrl+K); the value is the key
 msgid "Command palette"
 msgstr "命令面板"
@@ -6546,10 +6542,6 @@ msgstr "上方窗格"
 #. Organization MCP form placeholder for write-only Authorization header
 msgid "Upstream Authorization header (write-only)"
 msgstr "上游 Authorization 请求头（仅写入）"
-
-#. Organization MCP form placeholder for streamable_http server URL
-msgid "Upstream URL (for streamable_http)"
-msgstr "上游 URL（用于 streamable_http）"
 
 #. Organization Model Routing profile editor placeholder for optional upstream model name
 msgid "Upstream model (optional, hidden from users)"

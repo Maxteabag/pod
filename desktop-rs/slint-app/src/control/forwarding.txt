@@ -158,6 +158,8 @@ ProcessPopover.helper_opened string void ui.processes.helper_opened
 ProcessPopover.job_opened string void ui.processes.job_opened
 ProcessPopover.stop_asked string,string void ui.processes.stop_asked
 ProviderMark.clicked - void window.pointer
+QuestionButtons.cancelled - void window.pointer
+QuestionButtons.confirmed - void window.pointer
 QueueStrip.act string,string void ui.agentdialogs.waiting_act
 QueueStrip.manage - void ui.agentdialogs.queue_open
 Radio.clicked - void window.pointer
@@ -184,6 +186,9 @@ Row.processes length,length void ui.processes.show
 Row.restore - void ui.appwindow.restore_agent
 Row.reveal length,length void window.pointer
 Row.story_clicked - void ui.appwindow.story_opened
+RowQuestion.cancelled - void window.pointer
+RowQuestion.confirmed - void window.pointer
+ScopeBar.choose string void ui.appwindow.settings_scope_chosen
 ScopePill.clicked - void window.pointer
 SelectBox.selected string void window.pointer
 SelectTextPage.close - void sheet.dismiss
@@ -259,6 +264,7 @@ Updates.open_story string void ui.appwindow.story_opened
 Updates.refresh - void ui.updates.refresh
 Updates.resolve string,string,int void ui.updates.resolve_decision
 Updates.snooze string,string,string,int,int void ui.updates.snooze_decision
+Uploads.refresh - void uploads.refresh
 ViewerCell.link_clicked string void ui.appwindow.link_clicked
 Workspace.activate string void ui.appwindow.pane_activated
 Workspace.attach string void ui.appwindow.attach
@@ -286,5 +292,3 @@ Workspace.toggle_activity string,string,string void ui.appwindow.toggle_activity
 WorkspacePopover.dismiss - void window.pointer
 WorkspacePopover.open_surface string void ui.appwindow.surface_chosen
 WorkspacePopover.show_nav_rail - void setting.set
-Uploads.refresh - void uploads.refresh
-ScopeBar.choose string void ui.appwindow.settings_scope_chosen

@@ -1,0 +1,36 @@
+#. Organization > MCP servers, button that deletes the server named in the question (verb phrase)
+msgid "Delete server"
+msgstr "Eliminar servidor"
+
+#. Organization > Skills, button that deletes the skill named in the question (verb phrase)
+msgid "Delete skill"
+msgstr "Eliminar habilidad"
+
+#. Organization > Skills and MCP servers, question in the row before deleting; {0} is the item's name, {1} the group's
+msgid "Delete {0}? The {1} group loses access."
+msgstr "¿Eliminar {0}? El grupo {1} perderá el acceso."
+
+#. question in a row before deleting; {} is the item's name
+msgid "Delete {}?"
+msgstr "¿Eliminar {}?"
+
+#. Organization > Skills and MCP servers, question in the row before deleting; {} is the item's name
+msgid "Delete {}? Everyone in the organization loses access."
+msgstr "¿Eliminar {}? Toda la organización perderá el acceso."
+
+#. Organization > Managed Hosts, button that removes the Host named in the question (verb phrase)
+msgid "Remove Host"
+msgstr "Quitar Host"
+
+#. Organization > Managed Hosts, question in the row before removing; {0} is the Host's name, {1} the group's
+msgid "Remove {0}? The {1} group loses access."
+msgstr "¿Quitar {0}? El grupo {1} perderá el acceso."
+
+#. Organization > Managed Hosts, question in the row before removing; {0} is the Host's name, {1} the member's
+msgid "Remove {0}? {1} loses access."
+msgstr "¿Quitar {0}? {1} perderá el acceso."
+
+#. Organization > Managed Hosts, question in the row before removing the Host used by everyone without their own; {} is its name
+msgid "Remove {}? Everyone using the organization default loses access."
+msgstr ""
+"¿Quitar {}? Quienes usan el valor predeterminado de la organización perderán el acceso."

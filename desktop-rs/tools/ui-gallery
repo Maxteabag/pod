@@ -97,7 +97,7 @@ WALKS = {
     )],
     "org-servers": ["servers-" + name for name in (
         "01-top", "02-list", "03-org", "04-groups",
-        "05-match", "06-disabled", "07-empty", "08-localized",
+        "05-match", "06-disabled", "06-question", "07-empty", "08-localized",
         "09-english", "10-create", "11-local", "12-remote", "13-choices", "14-name",
     )],
     "org-skills": ["org-skills-" + name for name in (
