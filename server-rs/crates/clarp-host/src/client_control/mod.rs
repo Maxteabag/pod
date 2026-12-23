@@ -28,6 +28,9 @@ pub struct Bus {
     writer: Mutex<Waiters>,
 }
 
+/// The platforms an app may report. Each is also a target that selects its devices.
+const PLATFORMS: &[&str] = &["ios", "desktop", "android"];
+
 const DEVICES: &str = "client-control-devices";
 const PRESETS: &str = "client-control-presets";
 const SNAPSHOTS: &str = "client-control-snapshots";
@@ -102,9 +105,12 @@ impl Device {
 
 async fn state_row(app: &App, id: &str, state: Value) -> Result<(u64, Row)> {
     if id.trim().is_empty()
-        || matches!(id, "all" | "ios" | "desktop")
+        || id == "all"
+        || PLATFORMS.contains(&id)
         || state["device_id"] != id
-        || !matches!(state["platform"].as_str(), Some("ios" | "desktop"))
+        || !state["platform"]
+            .as_str()
+            .is_some_and(|platform| PLATFORMS.contains(&platform))
         || !state["settings"].is_object()
         || !schema::valid_extensions(&state)
     {
