@@ -180,6 +180,7 @@ pub const ABSENT: &[(&str, &str)] = &[
     ("CLARP_MUSE_REALTIME_ENDPOINT", "endpoint"),
     ("CLARP_OPENAI_BASE_URL", "endpoint"),
     ("CLARP_CASUAL_PROGRESS_INTERVAL_MS", "switch"),
+    ("CLARP_CASUAL_AGENT_PATIENCE_MS", "switch"),
     ("CLARP_CASUAL_DIRECTOR_BACKEND", "model"),
     ("CASUAL_DIRECTOR_BACKEND", "model"),
     ("CLARP_CASUAL_DIRECTOR_MODEL", "model"),

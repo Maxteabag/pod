@@ -555,6 +555,30 @@ impl Worker {
                 actor.casual_reply(&id, &text, trace_id.as_deref(), now),
                 answer,
             )?,
+            Ask::CasualProgress {
+                id,
+                text,
+                trace_id,
+                seen,
+                answer,
+            } => answered(
+                actor.casual_progress(&id, &text, trace_id.as_deref(), &seen, now),
+                answer,
+            )?,
+            Ask::TakeBack {
+                message_ids,
+                by,
+                answer,
+            } => {
+                let took = actor.take_back(&message_ids, &by, now);
+                // Several are told as one change of the queue.
+                if let Ok((took, _)) = &took
+                    && let [only] = took.out.as_slice()
+                {
+                    self.queue_edit = Some(QueueEdit::Deleted(only.clone()));
+                }
+                answered(took, answer)?
+            }
             Ask::TransitCheckpointHeld { offer, held } => {
                 let whole = held.left_ms > 0
                     && held.partial_out == 0

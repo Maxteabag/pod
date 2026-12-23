@@ -4,13 +4,15 @@
 //! quiet interval since the last user-visible message, enqueues a read-only `progress_check` for
 //! the `ConversationDirector`. A check is an occasion to tell news, not a reason to: how long a turn
 //! has run is none, and only what the model declares to be news is told
-//! ([`super::policy::settle_progress`]). Before
-//! emitting any composed progress update, live worker and running-tool liveness are re-checked so
-//! stale "still running" messages are dropped whenever the turn or a running child exits in flight.
+//! ([`super::policy::settle_progress`]). The
+//! agent writes a composed update only if, in that same step, the turn and the tools it speaks of
+//! still run and the user has said and been told nothing since ([`AsSeen`]).
 
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+use clarp_actor::{AsSeen, Progress};
 
 use crate::edge::App;
 use crate::fleet::Member;
@@ -84,16 +86,6 @@ impl Desk {
         {
             state.last_check = Instant::now();
         }
-    }
-
-    fn has_visible_since(&self, agent_id: &str, turn_id: u64, since: Instant) -> bool {
-        let watched = self
-            .watched_turns
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        watched
-            .get(agent_id)
-            .is_some_and(|state| state.turn_id == turn_id && state.last_visible > since)
     }
 
     fn last_emitted_progress(&self, agent_id: &str, turn_id: u64) -> Option<EmittedProgress> {
@@ -306,36 +298,6 @@ fn progress_heartbeat_interval() -> Duration {
         )
 }
 
-/// Returns `Some(reason)` if a progress update composed from `before_running_tool_ids` is now stale
-/// because the turn ended, is lingering, any previously-running tool exited, or a newer visible
-/// message already landed.
-pub(super) fn stale_progress_reason(
-    status: &clarp_actor::Status,
-    turn_id: u64,
-    before_running_tool_ids: &[String],
-    newer_visible: bool,
-) -> Option<&'static str> {
-    if status
-        .lingering_turn
-        .is_some_and(|lingering| lingering.0 == turn_id)
-    {
-        return Some("turn_lingering");
-    }
-    let Some(after_live) = status.live.as_ref().filter(|l| l.turn.0 == turn_id) else {
-        return Some("turn_ended");
-    };
-    if before_running_tool_ids
-        .iter()
-        .any(|id| !after_live.tools.iter().any(|tool| &tool.id == id))
-    {
-        return Some("running_tool_exited");
-    }
-    if newer_visible {
-        return Some("newer_visible_message");
-    }
-    None
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn process_progress_check(
     app: App,
@@ -355,7 +317,11 @@ pub(super) async fn process_progress_check(
     let Some(live) = view.status.live.as_ref().filter(|l| l.turn.0 == turn_id) else {
         return;
     };
-    let before_running_tool_ids: Vec<String> = live.tools.iter().map(|t| t.id.clone()).collect();
+    let seen = AsSeen {
+        turn: live.turn,
+        tools: live.tools.iter().map(|tool| tool.id.clone()).collect(),
+        head_revision: view.status.head_revision,
+    };
     let snapshot = collect_snapshot(&member, live, false).await;
     let worker_steerable = snapshot.worker.worker_steerable;
     let fingerprint = worker_progress_fingerprint(&snapshot);
@@ -375,14 +341,9 @@ pub(super) async fn process_progress_check(
         .and_then(|raw| parse_director_decision(&raw));
     let elapsed_ms = started.elapsed().as_millis() as u64;
     let synthetic_client_id = format!("progress-{turn_id}-{seq}");
-    let reply_id = format!("director-progress-{turn_id}-{seq}");
+    // Of where the chat stood, so that a Host started again does not use an id a second time.
+    let reply_id = format!("director-progress-{turn_id}-{}", seen.head_revision);
 
-    // Re-check live turn, lingering state, and running-tool liveness right before emitting so we
-    // NEVER emit a stale "still running" update after a child process or turn has exited.
-    let after_view = member.agent.view();
-    let newer_visible =
-        app.casual_director
-            .has_visible_since(&member.record.agent_id, turn_id, started);
     let tell = |decision: &str, mode: Option<&str>, detail: Option<&str>| {
         emit_trace_raw(
             &app,
@@ -400,15 +361,6 @@ pub(super) async fn process_progress_check(
             },
         );
     };
-    if let Some(reason) = stale_progress_reason(
-        &after_view.status,
-        turn_id,
-        &before_running_tool_ids,
-        newer_visible,
-    ) {
-        tell("progress_dropped_stale", None, Some(reason));
-        return;
-    }
     let (text, kind) = match decided.map(settle_progress) {
         Ok(Ok(news)) => news,
         Ok(Err((held, why))) => {
@@ -434,120 +386,39 @@ pub(super) async fn process_progress_check(
         tell("progress_suppressed_duplicate", mode, Some(reason));
         return;
     }
-    app.casual_director.note_progress_emitted(
-        &member.record.agent_id,
-        turn_id,
-        tool_count,
-        fingerprint,
-        normalize_progress_text(&text),
-    );
-    tell("progress_surface_urgent", mode, None);
-    let _ = member.agent.casual_reply(reply_id, text, trace_id).await;
-}
-
-#[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used)]
-mod tests {
-    use super::*;
-    use clarp_actor::{LiveStatus, LiveTool, Status};
-    use clarp_kernel::turn::{Activity, Origin, TurnId};
-
-    fn status_with_tools(turn: u64, tool_ids: &[&str]) -> Status {
-        Status {
-            moved: None,
-            live: Some(LiveStatus {
-                turn: TurnId(turn),
-                message_id: "u-1".into(),
-                client_id: "1".into(),
-                trace_id: Some("t-1".into()),
-                origin: Origin::User,
-                from_queue: false,
-                starting: false,
-                activity: Activity::Tool {
-                    name: "Bash".into(),
-                },
-                started_at_ms: 0,
-                moved_at_ms: 0,
-                tool_count: tool_ids.len() as u32,
-                tools: tool_ids
-                    .iter()
-                    .map(|id| LiveTool {
-                        id: (*id).to_owned(),
-                        name: "Bash".into(),
-                        category: "command",
-                        label: "Bash".into(),
-                        action: "run".into(),
-                        summary: "python3 replay.py".into(),
-                        file_path: String::new(),
-                        started_at_ms: 0,
-                    })
-                    .collect(),
-                stopping: false,
-                parked: None,
-                handoff_retry: None,
-                held_for_an_account: false,
-                waits_for_its_model: None,
-                failed_attempts: 0,
-                waits_for_the_network: false,
-                network_retry_at_ms: None,
-            }),
-            lingering_turn: None,
-            last: None,
-            interrupted_since_ms: None,
-            waiting: Vec::new(),
-            queue_depth: 0,
-            listed_queue_depth: 0,
-            paused: false,
-            queue_revision: 0,
-            stop_generation: 0,
-            head_revision: 1,
-            backend_session: None,
-            label: String::new(),
-            label_at_ms: None,
-            resting: None,
-            context_tokens: None,
-            last_compaction: None,
-            completed_at_ms: None,
-            answered_by: None,
-            arrived: false,
-            note: None,
-        }
+    // A message of the user's that came as this check began was seen with it, and is answered
+    // before anything else is said. One that comes later is found by the agent itself, which
+    // looks and writes in one step.
+    if app
+        .casual_director
+        .has_in_flight_user(&member.record.agent_id)
+    {
+        tell(
+            "progress_dropped_stale",
+            mode,
+            Some("newer_visible_message"),
+        );
+        return;
     }
-
-    #[test]
-    fn stale_progress_drops_when_running_tool_exits_or_turn_ends() {
-        let before = vec!["cmd_1".to_owned()];
-        // Still running: not stale.
-        let running = status_with_tools(7, &["cmd_1"]);
-        assert_eq!(stale_progress_reason(&running, 7, &before, false), None);
-
-        // Child tool exited while turn is still live: MUST drop as stale!
-        let exited_tool = status_with_tools(7, &[]);
-        assert_eq!(
-            stale_progress_reason(&exited_tool, 7, &before, false),
-            Some("running_tool_exited")
-        );
-
-        // Turn lingering after exit: MUST drop as stale!
-        let mut lingering = status_with_tools(7, &["cmd_1"]);
-        lingering.lingering_turn = Some(TurnId(7));
-        assert_eq!(
-            stale_progress_reason(&lingering, 7, &before, false),
-            Some("turn_lingering")
-        );
-
-        // Turn ended: MUST drop as stale!
-        let mut ended = status_with_tools(7, &[]);
-        ended.live = None;
-        assert_eq!(
-            stale_progress_reason(&ended, 7, &before, false),
-            Some("turn_ended")
-        );
-
-        // Newer visible message arrived in flight: MUST drop as stale!
-        assert_eq!(
-            stale_progress_reason(&running, 7, &before, true),
-            Some("newer_visible_message")
-        );
+    let normalized = normalize_progress_text(&text);
+    match member
+        .agent
+        .casual_progress(reply_id, text, trace_id.clone(), seen)
+        .await
+    {
+        Ok(Progress::Said) => {
+            app.casual_director.note_progress_emitted(
+                &member.record.agent_id,
+                turn_id,
+                tool_count,
+                fingerprint,
+                normalized,
+            );
+            tell("progress_surface_urgent", mode, None);
+        }
+        Ok(Progress::Stale(why)) => tell("progress_dropped_stale", mode, Some(why)),
+        // Not in the chat, so it is not held against the next check that has the same news.
+        Ok(Progress::IdTaken) => tell("progress_error", mode, Some("its id was taken")),
+        Err(why) => tell("progress_error", mode, Some(&why.0)),
     }
 }
