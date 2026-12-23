@@ -1572,10 +1572,6 @@ msgstr "Integridad del contenido de la habilidad: {}"
 msgid "Skill deleted."
 msgstr "Habilidad eliminada."
 
-#. Settings page, section heading: active skills and MCP tools loaded on the connected Host
-msgid "Skills and tools"
-msgstr "Habilidades y herramientas"
-
 #. Settings > Agent picture size, an option: the size's name and its size in pixels
 msgid "Small, 36 px"
 msgstr "Pequeño, 36 px"
@@ -2194,3 +2190,27 @@ msgstr "Análisis profundo"
 msgctxt "routing.profile"
 msgid "Private (local)"
 msgstr "Privado (local)"
+
+#. Settings page, chat header and menu, Keys and Ctrl+K: the skills and MCP tools an agent has loaded (noun phrase)
+msgid "Skills & tools"
+msgstr "Habilidades y herramientas"
+
+#. Settings page and Ctrl+K, a setting's name (a switch); New chat is the page that starts a chat
+msgid "Open New chat on launch"
+msgstr "Abrir Nuevo chat al iniciar"
+
+#. Settings page and Ctrl+K, the line under the setting “Open New chat on launch”
+msgid "Open New chat each time Pod starts instead of resuming the last chat."
+msgstr "Abre Nuevo chat cada vez que se inicia Pod en lugar de reanudar el último chat."
+
+#. Settings page and Ctrl+K, the line under the preference “Open New chat on launch”
+msgid "Open New chat when Pod launches instead of resuming the last chat"
+msgstr "Abre Nuevo chat al iniciar Pod en lugar de reanudar el último chat"
+
+#. Ctrl+K command palette, the line under the command “New chat” saying what it does
+msgid "Starts a new chat."
+msgstr "Inicia un chat nuevo."
+
+#. Settings page, section heading: the skills and tools agents have loaded, and the connectors, on the connected Host
+msgid "Skills & connectors"
+msgstr "Habilidades y conectores"

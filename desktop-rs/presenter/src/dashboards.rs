@@ -132,20 +132,32 @@ impl DashBlockVm {
     }
 }
 
-/// Maps a Host dashboard's SF Symbol `icon` name to a desktop `RailIcon` key.
-pub fn rail_icon_key(sf_symbol: &str) -> &'static str {
+/// The briefings Pulse Lab writes. They carry the lab's flask, whatever symbol
+/// the Host gives each one.
+const PULSE_LAB: &[&str] = &["pulse-briefing", "dynamic-pulse", "fluid-pulse", "fantasy-pulse"];
+
+/// Maps a Host dashboard's id and SF Symbol `icon` name to a desktop `RailIcon`
+/// key. A symbol that names nothing, such as sparkles, gets the dashboard mark.
+pub fn rail_icon_key(id: &str, sf_symbol: &str) -> &'static str {
+    if PULSE_LAB.contains(&id) {
+        return "flask";
+    }
     let s = sf_symbol.trim().to_ascii_lowercase();
     match s.as_str() {
         "waveform.path.ecg"
         | "waveform.path.ecg.rectangle"
-        | "waveform"
         | "heart.text.square"
         | "pulse"
         | "activity" => "pulse",
         "bolt" | "bolt.fill" | "bolt.circle" | "bolt.circle.fill" | "zap" => "summon",
         "heart" | "heart.fill" | "heart.circle" => "heart",
         "star" | "star.fill" | "star.circle" => "star",
-        "sparkles" | "wand.and.stars" => "janitors",
+        "flask" | "flask.fill" => "flask",
+        "puzzlepiece" | "puzzlepiece.extension" | "puzzlepiece.extension.fill" => "skills",
+        "cpu" | "cpu.fill" => "model",
+        "waveform" => "oracle",
+        "square.and.pencil" => "new",
+        "list.bullet.rectangle" | "list.bullet.rectangle.fill" => "list",
         "terminal" | "terminal.fill" | "apple.terminal" => "terminal",
         "clock" | "clock.fill" | "timer" | "stopwatch" | "hourglass" => "working",
         "folder" | "folder.fill" | "tray" | "archivebox" => "archive",
@@ -664,13 +676,27 @@ mod tests {
 
     #[test]
     fn rail_icon_key_maps_sf_symbols_with_dashboard_fallback() {
-        assert_eq!(rail_icon_key("waveform.path.ecg"), "pulse");
-        assert_eq!(rail_icon_key("  Waveform.Path.ECG  "), "pulse");
-        assert_eq!(rail_icon_key("bolt.fill"), "summon");
-        assert_eq!(rail_icon_key("terminal"), "terminal");
-        assert_eq!(rail_icon_key("doc.text"), "document");
-        assert_eq!(rail_icon_key("rectangle.grid.2x2"), "dashboards");
-        assert_eq!(rail_icon_key(""), "dashboards");
-        assert_eq!(rail_icon_key("unknown.symbol"), "dashboards");
+        assert_eq!(rail_icon_key("mine", "waveform.path.ecg"), "pulse");
+        assert_eq!(rail_icon_key("mine", "  Waveform.Path.ECG  "), "pulse");
+        assert_eq!(rail_icon_key("mine", "bolt.fill"), "summon");
+        assert_eq!(rail_icon_key("mine", "terminal"), "terminal");
+        assert_eq!(rail_icon_key("mine", "doc.text"), "document");
+        assert_eq!(rail_icon_key("mine", "rectangle.grid.2x2"), "dashboards");
+        assert_eq!(rail_icon_key("mine", ""), "dashboards");
+        assert_eq!(rail_icon_key("mine", "unknown.symbol"), "dashboards");
+        for (symbol, key) in [
+            ("square.and.pencil", "new"),
+            ("flask", "flask"),
+            ("puzzlepiece.extension", "skills"),
+            ("cpu", "model"),
+            ("waveform", "oracle"),
+            ("list.bullet.rectangle", "list"),
+            ("sparkles", "dashboards"),
+            ("wand.and.stars", "dashboards"),
+        ] {
+            assert_eq!(rail_icon_key("mine", symbol), key, "{symbol}");
+        }
+        assert_eq!(rail_icon_key("fantasy-pulse", "wand.and.stars"), "flask");
+        assert_eq!(rail_icon_key("pulse-briefing", "waveform.path.ecg"), "flask");
     }
 }

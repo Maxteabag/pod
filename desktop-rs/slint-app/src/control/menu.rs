@@ -217,7 +217,7 @@ const EXTRA: &[(&str, &str, &str, &str, &str)] = &[
     (
         "new",
         "new",
-        "New agent",
+        "New chat",
         "Choose a provider and start a chat",
         "chats",
     ),
@@ -424,7 +424,7 @@ pub(crate) fn sync(app: &App, w: &AppWindow) {
     if registry.is_surface_active("dashboards") {
         for dash in engine.dashboards().iter().filter(|d| !d.id.is_empty()) {
             let key = format!("dashboard:{}", dash.id);
-            let icon = clarp_presenter::dashboards::rail_icon_key(&dash.icon);
+            let icon = clarp_presenter::dashboards::rail_icon_key(&dash.id, &dash.icon);
             let title = if dash.title.is_empty() {
                 &dash.id
             } else {

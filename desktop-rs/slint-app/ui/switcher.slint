@@ -360,7 +360,7 @@ export component Switcher inherits Rectangle {
                             if !row.sample.present && row.kind != "agent" && row.kind != "host"
                                 && !(result.below && root.wrap-settings): Image {
                                 y: (parent.height - self.height) / 2;
-                                source: row.kind == "contact" ? @image-url("icons/plus.svg")
+                                source: row.kind == "contact" ? @image-url("icons/compose.svg")
                                     : row.kind == "message" ? @image-url("icons/rail-chats.svg") : @image-url("icons/chevron-right.svg");
                                 width: ChromeText.body;
                                 height: self.width;

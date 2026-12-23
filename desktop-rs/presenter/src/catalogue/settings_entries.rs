@@ -184,11 +184,11 @@ pub const TOOL_DETAIL: Entry = e(
 
 pub const NEW_AGENT_ON_STARTUP: Entry = e(
     "new-agent-on-startup",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Open the new-agent hub each time Pod starts.
-    en::tr!("Open new-agent hub on launch"),
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Open New chat each time Pod starts.
+    en::tr!("Open New chat on launch"),
     "startup",
-    // i18n: Settings page and Ctrl+K, the line under the setting “Open new-agent hub on launch” saying what it does
-    en::tr!("Open the new-agent hub each time Pod starts instead of resuming the last chat."),
+    // i18n: Settings page and Ctrl+K, the line under the setting “Open New chat on launch” saying what it does
+    en::tr!("Open New chat each time Pod starts instead of resuming the last chat."),
     &["start a new agent", "startup", "launch", "on open", "new session", "boot", "toggle"],
 );
 
@@ -471,9 +471,9 @@ pub const ORCHESTRATOR: Entry = e(
 pub const LOADED_SKILLS: Entry = e(
     "loaded-skills",
     // i18n: Settings page and Ctrl+K, a setting's name, the row label (noun phrase): opens the inspector showing loaded skills and MCP tools on the connected Host
-    en::tr!("Loaded skills & tools"),
+    en::tr!("Skills & tools"),
     "host",
-    // i18n: Settings page and Ctrl+K, the line under the setting “Loaded skills & tools” saying what it does
+    // i18n: Settings page and Ctrl+K, the line under the setting “Skills & tools” saying what it does
     en::tr!("Inspect active Organization, Group, Personal skills and MCP tools on the connected Host."),
     &["loaded skills", "skills", "mcp", "tools", "loaded tools", "plugins"],
 );

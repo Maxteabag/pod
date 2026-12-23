@@ -38,6 +38,29 @@ fn emphasis_never_moves_text_or_decorates_it() {
 }
 
 #[test]
+fn a_feature_has_one_icon_in_every_app() {
+    for wrong in [
+        r#"Button { accessible-label: @tr("New chat"); Image { source: @image-url("icons/plus.svg"); } }"#,
+        r#"IconTextButton { text: @tr("New chat"); icon: @image-url("../icons/plus.svg"); }"#,
+        r#"HeaderAction { caption: @tr("Skills"); icon: @image-url("../icons/work.svg"); }"#,
+        r#"Rectangle { accessible-label: @tr("Insert skill"); HorizontalLayout { Image { source: @image-url("../icons/work.svg"); } } }"#,
+        r#"Image { source: @image-url("icons/wand.svg"); }"#,
+    ] {
+        assert!(refused(wrong), "accepted {wrong}");
+    }
+    for fine in [
+        r#"Button { accessible-label: @tr("New chat"); Image { source: @image-url("icons/compose.svg"); } }"#,
+        r#"HeaderAction { caption: @tr("Skills"); icon: @image-url("../icons/puzzle.svg"); }"#,
+        r#"IconTextButton { text: @tr("New contact"); icon: @image-url("../icons/plus.svg"); }"#,
+        r#"Rectangle { accessible-role: groupbox; accessible-label: @tr("Pulse Lab"); Image { source: @image-url("icons/warning.svg"); } }"#,
+        r#"Button { accessible-label: @tr("Model"); Image { source: @image-url("icons/chevron-down.svg"); } }"#,
+        r#"Text { text: @tr("New chat"); }"#,
+    ] {
+        assert!(!refused(fine), "refused {fine}");
+    }
+}
+
+#[test]
 fn one_primary_button_shows_at_a_time() {
     for wrong in [
         "Button { primary: true; } Button { primary: true; }",

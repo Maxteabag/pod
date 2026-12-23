@@ -1568,10 +1568,6 @@ msgstr "स्किल सामग्री की अखंडता: {}"
 msgid "Skill deleted."
 msgstr "कौशल हटाया गया।"
 
-#. Settings page, section heading: active skills and MCP tools loaded on the connected Host
-msgid "Skills and tools"
-msgstr "कौशल और टूल"
-
 #. Settings > Agent picture size, an option: the size's name and its size in pixels
 msgid "Small, 36 px"
 msgstr "छोटा, 36 px"
@@ -2190,3 +2186,27 @@ msgstr "गहन विश्लेषण"
 msgctxt "routing.profile"
 msgid "Private (local)"
 msgstr "निजी (लोकल)"
+
+#. Settings page, chat header and menu, Keys and Ctrl+K: the skills and MCP tools an agent has loaded (noun phrase)
+msgid "Skills & tools"
+msgstr "कौशल और टूल"
+
+#. Settings page and Ctrl+K, a setting's name (a switch); New chat is the page that starts a chat
+msgid "Open New chat on launch"
+msgstr "लॉन्च पर नई चैट खोलें"
+
+#. Settings page and Ctrl+K, the line under the setting “Open New chat on launch”
+msgid "Open New chat each time Pod starts instead of resuming the last chat."
+msgstr "हर बार Pod शुरू होने पर पिछली चैट फिर से खोलने के बजाय नई चैट खोलें।"
+
+#. Settings page and Ctrl+K, the line under the preference “Open New chat on launch”
+msgid "Open New chat when Pod launches instead of resuming the last chat"
+msgstr "Pod शुरू होने पर पिछली चैट फिर से खोलने के बजाय नई चैट खोलें"
+
+#. Ctrl+K command palette, the line under the command “New chat” saying what it does
+msgid "Starts a new chat."
+msgstr "नई चैट शुरू करता है।"
+
+#. Settings page, section heading: the skills and tools agents have loaded, and the connectors, on the connected Host
+msgid "Skills & connectors"
+msgstr "कौशल और कनेक्टर"

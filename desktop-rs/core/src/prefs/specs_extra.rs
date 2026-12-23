@@ -389,10 +389,10 @@ pub(super) const SPECS_B: &[Spec] = &[
     Spec {
         name: "startupnewagent",
         key: "launch/newAgentOnStartup",
-        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Open the new-agent hub when Pod launches instead of resuming the last chat
-        label: en::tr!("Open new-agent hub on launch"),
-        // i18n: Settings page and Ctrl+K, the line under the preference “Open new-agent hub on launch” saying what it does.
-        description: en::tr!("Open the new-agent hub when Pod launches instead of resuming the last chat"),
+        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Open New chat when Pod launches instead of resuming the last chat
+        label: en::tr!("Open New chat on launch"),
+        // i18n: Settings page and Ctrl+K, the line under the preference “Open New chat on launch” saying what it does.
+        description: en::tr!("Open New chat when Pod launches instead of resuming the last chat"),
         aliases: &["new agent on startup", "startup chat", "on launch", "open with new chat", "startup"],
         section: BEHAVIOUR,
         kind: toggle(false),

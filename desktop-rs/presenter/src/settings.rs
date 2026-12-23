@@ -165,8 +165,8 @@ pub fn section_title(section: &str) -> String {
         "BEHAVIOUR" => tr!("Behaviour"),
         // i18n: Settings page, section heading: the Clarp Host this window talks to; Host is the product noun
         "HOST" => tr!("Host"),
-        // i18n: Settings page, section heading: active skills and MCP tools loaded on the connected Host
-        "SKILLS & TOOLS" => tr!("Skills and tools"),
+        // i18n: Settings page, section heading: the skills and tools agents have loaded, and the connectors, on the connected Host
+        "SKILLS & TOOLS" => tr!("Skills & connectors"),
         // i18n: Settings page, section heading: organization-managed Host status and routing profiles
         "MANAGED ORGANIZATION" => tr!("Managed organization"),
         // i18n: Settings page, section heading: the Host's tool processes kept running between messages

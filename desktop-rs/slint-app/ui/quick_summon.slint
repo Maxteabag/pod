@@ -169,7 +169,7 @@ export component QuickSummonOverlay inherits Rectangle {
                             alignment: start;
 
                             Image {
-                                source: QuickSummonBridge.target-is-new ? @image-url("icons/plus.svg") : @image-url("icons/agent.svg");
+                                source: QuickSummonBridge.target-is-new ? @image-url("icons/compose.svg") : @image-url("icons/agent.svg");
                                 width: Grid.optical13;
                                 height: Grid.optical13;
                                 y: (parent.height - self.height) / 2;
@@ -324,7 +324,7 @@ export component QuickSummonOverlay inherits Rectangle {
                                     spacing: Space.normal;
 
                                     Image {
-                                        source: target.is-new ? @image-url("icons/plus.svg") : @image-url("icons/agent.svg");
+                                        source: target.is-new ? @image-url("icons/compose.svg") : @image-url("icons/agent.svg");
                                         width: Grid.optical13;
                                         height: Grid.optical13;
                                         y: (parent.height - self.height) / 2;

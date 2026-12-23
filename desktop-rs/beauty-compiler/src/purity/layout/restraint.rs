@@ -35,6 +35,50 @@ const GRADIENTS: &[&str] = &[
     "Block",
 ];
 
+/// What a control says, and the icon every Clarp app draws for that.
+const ICONS: &[(&str, &str)] = &[
+    ("New chat", "compose"),
+    ("Skills", "puzzle"),
+    ("Skills & tools", "puzzle"),
+    ("Insert skill", "puzzle"),
+    ("Oracle", "waveform"),
+    ("Pulse Lab", "flask"),
+    ("Model", "chip"),
+    ("What’s new", "list"),
+];
+
+/// The icon a control must draw for its words, when it draws another one. A
+/// group holds other controls, so its pictures are theirs.
+fn other_icon(element: &Node) -> Option<&'static str> {
+    if binding(element, "accessible-role").as_deref() == Some("groupbox") {
+        return None;
+    }
+    let (_, icon) = ["accessible-label", "text", "caption"].iter().find_map(|key| {
+        let value = binding(element, key)?;
+        ICONS.iter().find(|(words, _)| {
+            value.starts_with("@tr(") && value.contains(&format!("\"{words}\""))
+                && !value.contains('?')
+        })
+    })?;
+    // Its own `icon`, or the first picture in it or in its row. A chevron only
+    // says that it opens.
+    let inside = |n: &Node| -> Vec<Node> {
+        n.children()
+            .filter(|n| n.kind() == K::SubElement)
+            .filter_map(|n| n.child_node(K::Element))
+            .collect()
+    };
+    let drawn = binding(element, "icon").or_else(|| {
+        inside(element)
+            .into_iter()
+            .flat_map(|n| if kind(&n) == "HorizontalLayout" { inside(&n) } else { vec![n] })
+            .filter(|n| kind(n) == "Image")
+            .filter_map(|n| binding(&n, "source"))
+            .find(|source| !source.contains("chevron"))
+    })?;
+    (drawn.contains("@image-url") && !drawn.contains(&format!("/{icon}.svg"))).then_some(icon)
+}
+
 /// The words of a condition that hold while a choice is merely picked or
 /// pointed at.
 fn picked(condition: &str) -> bool {
@@ -105,6 +149,9 @@ pub(super) fn check(element: &Node, ty: &str, report: &mut impl FnMut(&str)) {
     if get("font-weight").is_some_and(|v| weight_moves(&v)) {
         report("K: keep the weight when a choice is picked or hovered; the text would move");
     }
+    if let Some(icon) = other_icon(element) {
+        report(&format!("K: this control's icon is {icon}.svg in every Clarp app"));
+    }
     // A narrow full-height strip in a state's colour, against the left edge.
     if ty == "Rectangle"
         && get("x").is_none_or(|x| length(&x) == Some(0.))
@@ -164,7 +211,8 @@ pub(super) fn component(node: &Node, name: &str, report: &mut impl FnMut(&str)) 
         if value.kind() == K::AtGradient && !GRADIENTS.contains(&name) {
             report("K: gradients belong to the theme's materials");
         }
-        if value.kind() == K::AtImageUrl && expression(&value).contains("sparkle") {
+        if value.kind() == K::AtImageUrl && ["sparkle", "wand"].iter().any(|s| expression(&value).contains(s))
+        {
             report("K: use an icon that names the thing");
         }
         if value.kind() == K::ConditionalExpression {

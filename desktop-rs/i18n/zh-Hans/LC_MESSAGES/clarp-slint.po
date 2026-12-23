@@ -700,7 +700,7 @@ msgstr "会带上消息、工具结果和附件。"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Starts a new chat in another folder.
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It starts a new chat in another folder.
-#. Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It starts a new chat in another folder.
+#. Keys (key context “New chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It starts a new chat in another folder.
 msgid "Change directory"
 msgstr "更改目录"
 
@@ -1012,7 +1012,7 @@ msgstr "凭据存储设为自定义命令时，用于输出设备令牌的命令
 #. Keys help (?), elsewhere: what a key does (noun), beside the keys of `switcher`
 #. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the command palette
 #. Keys (key context “Chat and explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the command palette
-#. Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the command palette
+#. Keys (key context “New chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the command palette
 msgid "Commands"
 msgstr "命令"
 
@@ -1496,7 +1496,7 @@ msgstr "设备令牌（本地 Host 可选）"
 msgid "Diagnostics"
 msgstr "诊断"
 
-#. Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: picks the folder the agent works in
+#. Keys (key context “New chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: picks the folder the agent works in
 msgid "Directory"
 msgstr "目录"
 
@@ -1619,7 +1619,7 @@ msgstr "正在编辑 {}：保存的更改立即生效"
 #. Orchestrator dialog, accessibility label of the reasoning effort list (noun)
 #. agent profile, Model & effort section, short row label (noun) beside the drop-down of reasoning effort levels (low, medium, high)
 #. agent profile, accessibility label of the drop-down of reasoning effort levels (noun)
-#. Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: picks the reasoning effort
+#. Keys (key context “New chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: picks the reasoning effort
 msgid "Effort"
 msgstr "推理强度"
 
@@ -2627,13 +2627,6 @@ msgstr "实时转写"
 msgid "Load older"
 msgstr "加载更早的内容"
 
-#. Loaded Skills & Tools inspector modal title (noun phrase)
-#. chat's ⋯ menu, item that opens the Loaded Skills & Tools inspector for this chat
-#. chat header, button that opens the Loaded Skills & Tools inspector
-#. Settings page and Ctrl+K, a setting's name, the row label (noun phrase): opens the inspector showing loaded skills and MCP tools on the connected Host
-msgid "Loaded skills & tools"
-msgstr "已加载的技能与工具"
-
 #. three pulsing dots shown while something loads, accessibility label (a state: something is loading)
 msgid "Loading"
 msgstr "正在加载"
@@ -2817,7 +2810,7 @@ msgstr "按减号或加号调整"
 #. Start agent dialog, accessibility label of the drop-down that picks the AI model (noun)
 #. agent profile, Model & effort section, short row label (noun) beside the drop-down of AI models
 #. agent profile, accessibility label of the drop-down of AI models (noun)
-#. Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: picks the model
+#. Keys (key context “New chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: picks the model
 msgid "Model"
 msgstr "模型"
 
@@ -2924,17 +2917,6 @@ msgstr "从不在侧边栏中显示带编号的 Ctrl+J 跳转徽标。"
 msgid "New Session"
 msgstr "新会话"
 
-#. All agents overview, tooltip of the + button: create a new agent
-#. Keys help (?), in the explorer: what a key does, beside the keys of `new`
-#. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the hub to start a new agent.
-#. Keys (key context “Explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the hub to start a new agent.
-msgid "New agent"
-msgstr "新建智能体"
-
-#. Key-binding editor and Keys help, the name of a key context (where a key works): the hub that starts a new agent
-msgid "New agent hub"
-msgstr "新建智能体面板"
-
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Start a new agent when Clarp opens, instead of reopening the last chat
 msgid "New agent on startup"
 msgstr "启动时新建智能体"
@@ -2949,7 +2931,7 @@ msgstr "下方有新消息"
 
 #. Assign contact dialog, radio option: create a new contact with a typed name (noun phrase)
 #. New Session dialog, button above the contact cards (an action: create a new contact by typing a name)
-#. Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: creates a new contact
+#. Keys (key context “New chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: creates a new contact
 msgid "New contact"
 msgstr "新建联系人"
 
@@ -3463,11 +3445,6 @@ msgid "Open link"
 msgid_plural "Open links"
 msgstr[0] "打开链接"
 
-#. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Open the new-agent hub each time Pod starts.
-#. Settings page and Ctrl+K, a preference's name, the row label. What it does: Open the new-agent hub when Pod launches instead of resuming the last chat
-msgid "Open new-agent hub on launch"
-msgstr "启动时打开新建智能体页面"
-
 #. plan card, button (imperative)
 msgid "Open plan"
 msgstr "打开计划"
@@ -3506,15 +3483,6 @@ msgstr "打开表格"
 #. agent profile, shortcut bar label: opens the agent's terminal (imperative)
 msgid "Open terminal"
 msgstr "打开终端"
-
-#. Settings page and Ctrl+K, the line under the setting “Open new-agent hub on launch” saying what it does
-msgid ""
-"Open the new-agent hub each time Pod starts instead of resuming the last chat."
-msgstr "每次启动 Pod 时打开新建智能体页面，而不是恢复上次聊天。"
-
-#. Settings page and Ctrl+K, the line under the preference “Open new-agent hub on launch” saying what it does.
-msgid "Open the new-agent hub when Pod launches instead of resuming the last chat"
-msgstr "Pod 启动时打开新建智能体页面，而不是恢复上次聊天"
 
 #. process list popover, accessibility label of a sub-agent row (verb: opens its chat); {} is the sub-agent's name
 msgid "Open {}"
@@ -3582,10 +3550,6 @@ msgstr "在列表中移动时，打开光标所在的聊天。"
 #. Ctrl+K command palette, the line under the command “Customize key bindings” saying what it does
 msgid "Opens the editor for every keyboard shortcut."
 msgstr "打开所有键盘快捷键的编辑器。"
-
-#. Ctrl+K command palette, the line under the command “New session” saying what it does
-msgid "Opens the hub to start a new agent."
-msgstr "打开新建智能体面板。"
 
 #. Settings page and Ctrl+K, the line under the setting “Start a new agent when opening Clarp” saying what it does
 msgid "Opens the new-agent hub each time Pod starts."
@@ -4629,7 +4593,7 @@ msgid "Show agent-to-agent messages"
 msgstr "显示智能体互发消息"
 
 #. New Session dialog, checkbox above the contact cards: also list contacts that already have a chat
-#. Keys (key context “New agent hub”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: shows every option
+#. Keys (key context “New chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It new agent hub: shows every option
 msgid "Show all"
 msgstr "显示全部"
 
@@ -8459,7 +8423,7 @@ msgstr "已完成"
 
 #. Keys (key context “Chat”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It steps back in a gallery's pictures or an audio clip
 #. Keys (key context “Settings”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It leaves where the keyboard is, back to the place this label names
-#. Keys (key context “New agent hub”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It leaves where the keyboard is, back to the place this label names
+#. Keys (key context “New chat”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It leaves where the keyboard is, back to the place this label names
 #. Keys (key context “Backend picker”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It leaves where the keyboard is, back to the place this label names
 #. shortcut bar label: Esc goes back (imperative)
 #. context: verb
