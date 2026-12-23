@@ -632,7 +632,7 @@ fn show_pending_report(
         // i18n: artifacts gallery footer while it loads
         _ => tr!("Loading…"),
     };
-    let kind = if missing_plan { "PLAN" } else { "REPORT" };
+    let kind = clarp_presenter::artifacts::card_label(if missing_plan { "plan" } else { "report" });
     LAST_REPORT.with(|r| *r.borrow_mut() = None);
     let report = window.global::<crate::ReportBridge>();
     crate::model_sync::clear_model_rc(&report.get_blocks(), |m| report.set_blocks(m));
@@ -649,7 +649,7 @@ fn show_pending_report(
         crate::artifact_panel::ReportSource::Host(id),
         title,
         &said,
-        kind,
+        &kind,
         false,
         false,
         0,

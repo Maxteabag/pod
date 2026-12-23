@@ -7,6 +7,7 @@ import { Palette, Look } from "../theme.slint";
 import { ComposerReadout } from "../composer/readout.slint";
 import { TipButton } from "../composer.slint";
 import { LaunchHub } from "../launch.slint";
+import { BackendIcons } from "../brand.slint";
 
 struct Suggestion {
     id: string,
@@ -116,12 +117,19 @@ export component InstantCanvas inherits GlassPage {
                 border-color: Palette.rule;
                 accessible-role: button;
                 accessible-id: "instant-harness-pill";
-                accessible-label: LaunchHub.instant-tiered ? LaunchHub.instant-model-label : LaunchHub.instant-backend-label + " · " + LaunchHub.instant-model-label;
+                accessible-label: LaunchHub.instant-tiered ? LaunchHub.instant-model-label : LaunchHub.instant-backend-label + ", " + LaunchHub.instant-model-label;
                 inst-llm-row := HorizontalLayout {
                     cross-axis-alignment: center;
                     padding-left: Space.medium;
                     padding-right: Space.room;
                     spacing: Space.small;
+                    Image {
+                        source: BackendIcons.icon(LaunchHub.instant-backend);
+                        width: ChromeText.heading;
+                        height: ChromeText.heading;
+                        colorize: Palette.text;
+                        accessible-role: none;
+                    }
                     Text { text: LaunchHub.instant-backend-label; min-width: 0px; overflow: elide; color: Palette.text; font-size: ChromeText.detail; font-weight: 600; vertical-alignment: center; }
                     Image {
                         source: @image-url("../icons/refresh.svg");
@@ -243,7 +251,7 @@ export component InstantCanvas inherits GlassPage {
             }
             if root.has-session: TipButton {
                 y: Grid.u1;
-                icon: @image-url("../icons/rail-close.svg");
+                icon: @image-url("../icons/close.svg");
                 // i18n: Instant New Chat Canvas close button (returns to active chat)
                 label: @tr("Back to chat");
                 // i18n: Quick chat setup, tooltip for returning to chat with the Escape key

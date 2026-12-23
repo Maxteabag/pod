@@ -60,6 +60,19 @@ fn to_slint_row(r: IntentionRowVm) -> IntentionRow {
     }
 }
 
+/// The status and type last chosen, kept across visits and restarts.
+const FILTER_SETTING: &str = "intentions/filter";
+const KIND_SETTING: &str = "intentions/kind";
+
+fn remember_filters(engine: &mut clarp_engine::Engine) {
+    let (filter, kind) = (
+        engine.intentions_filter().id(),
+        engine.intentions_kind().to_owned(),
+    );
+    engine.settings_mut().set(FILTER_SETTING, filter);
+    engine.settings_mut().set(KIND_SETTING, kind.as_str());
+}
+
 /// Wires `IntentionsBridge` callbacks once when the main window is created.
 pub fn wire(window: &AppWindow) {
     let bridge = window.global::<IntentionsBridge>();
@@ -77,15 +90,21 @@ pub fn wire(window: &AppWindow) {
                     engine.set_intentions_filter(IntentionFilter::Active);
                 }
                 engine.set_intentions_kind(&kind);
+                remember_filters(&mut engine);
             }
             pump_now(&app);
         }
     });
     bridge.bind_set_filter(|filter| {
         if let Some(app) = crate::app() {
+            {
+                let mut engine =
             app.engine
-                .borrow_mut()
+                .borrow_mut();
+                engine
                 .set_intentions_filter(IntentionFilter::parse(&filter));
+                remember_filters(&mut engine);
+            }
             pump_now(&app);
         }
     });
@@ -349,6 +368,31 @@ pub fn refresh(app: &App, window: &AppWindow, changes: &[Change]) {
 }
 
 pub fn open(app: &App, window: &AppWindow) {
+    {
+        let mut engine = app.engine.borrow_mut();
+        let filter = engine
+            .settings()
+            .string(FILTER_SETTING, IntentionFilter::default().id());
+        let kind = engine.settings().string(KIND_SETTING, "all");
+        engine.set_intentions_filter(IntentionFilter::parse(&filter));
+        engine.set_intentions_kind(&kind);
+    }
+    enter(app, window);
+}
+
+/// Opens the open questions, whatever was shown last.
+pub fn open_questions(app: &App, window: &AppWindow) {
+    {
+        let mut engine = app.engine.borrow_mut();
+        engine.set_intentions_query("");
+        engine.set_intentions_filter(IntentionFilter::Active);
+        engine.set_intentions_kind("question");
+        engine.select_intention("");
+    }
+    enter(app, window);
+}
+
+fn enter(app: &App, window: &AppWindow) {
     window.set_surface("intentions".into());
     crate::updates_view::clear_if_hidden(window);
     crate::artifacts_library_view::clear_if_hidden(window);

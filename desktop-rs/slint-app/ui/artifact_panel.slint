@@ -739,31 +739,10 @@ export component ArtifactSidePanel inherits Rectangle {
                             wrap: word-wrap;
                             vertical-alignment: center;
                         }
-                        if ArtifactPanelBridge.browser: Rectangle {
-                            height: Grid.u12;
-                            width: open-br-lbl.preferred-width + Grid.u8;
-                            border-radius: Design.chip;
-                            background: open-br-touch.pressed ? Palette.control.darker(0.12) : open-br-touch.has-hover ? Palette.hover : Palette.control;
-                            border-width: Grid.pixel;
-                            border-color: Palette.border;
-                            animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                            accessible-role: button;
-                            // i18n: artifact side panel fallback banner, button to open HTML in system browser
-                            accessible-label: @tr("Open in browser");
-                            accessible-action-default => { ArtifactPanelBridge.open-browser(); }
-                            open-br-lbl := Text {
-                                // i18n: Artifact viewer, button opening the displayed content in an external browser
-                                text: @tr("Open in browser");
-                                color: Palette.chrome-text;
-                                font-size: ChromeText.note;
-                                font-weight: 600;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                            open-br-touch := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { ArtifactPanelBridge.open-browser(); }
-                            }
+                        if ArtifactPanelBridge.browser: TextButton {
+                            // i18n: artifact side panel fallback banner, button to open HTML in the system browser
+                            text: @tr("Open in browser");
+                            clicked => { ArtifactPanelBridge.open-browser(); }
                         }
                     }
                 }

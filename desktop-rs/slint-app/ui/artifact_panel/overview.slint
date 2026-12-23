@@ -6,24 +6,6 @@ import { ArtifactsLibraryBridge } from "../artifacts_library.slint";
 import { FlowAction } from "../kit/flow_action.slint";
 import { ArtifactPanelBridge } from "models.slint";
 
-component Metadata inherits Rectangle {
-    in property <string> label;
-    in property <length> room;
-    width: Math.min(root.room, caption.preferred-width + 2 * Space.normal);
-    height: caption.preferred-height + 2 * Space.tight;
-    border-radius: Look.r-chip;
-    background: Palette.control.with-alpha(0.72);
-    caption := Text {
-        x: Space.normal;
-        width: Math.max(Grid.pixel, root.width - 2 * Space.normal);
-        text: root.label;
-        color: Palette.muted;
-        font-size: ChromeText.detail;
-        vertical-alignment: center;
-        wrap: word-wrap;
-    }
-}
-
 export component ArtifactOverview inherits ScrollView {
     accessible-role: groupbox;
     accessible-id: "artifact-overview";
@@ -34,7 +16,7 @@ export component ArtifactOverview inherits ScrollView {
         Rectangle {
             height: content.preferred-height;
             border-radius: Look.r-panel;
-            background: @linear-gradient(145deg, Palette.raised.with-alpha(0.96), Palette.control.with-alpha(0.56));
+            background: Palette.raised;
             border-width: Grid.pixel;
             border-color: Palette.rule;
             content := VerticalLayout {
@@ -76,23 +58,13 @@ export component ArtifactOverview inherits ScrollView {
                         }
                     }
                 }
-                if ArtifactPanelBridge.overview-mime != "" || ArtifactPanelBridge.overview-size != "": tags := Rectangle {
-                    height: Math.max(mime.visible ? mime.height : 0px, size.visible ? size.y + size.height : 0px);
-                    mime := Metadata {
-                        x: 0;
-                        y: 0;
-                        room: tags.width;
-                        visible: self.label != "";
-                        label: ArtifactPanelBridge.overview-mime;
-                    }
-                    size := Metadata {
-                        property <length> next: mime.visible ? mime.width + Space.small : 0px;
-                        x: self.next + self.width <= tags.width ? self.next : 0px;
-                        y: mime.visible && self.x == 0px ? mime.height + Space.small : 0px;
-                        room: tags.width;
-                        label: ArtifactPanelBridge.overview-size;
-                        visible: self.label != "";
-                    }
+                if ArtifactPanelBridge.overview-mime != "" || ArtifactPanelBridge.overview-size != "": Text {
+                    text: ArtifactPanelBridge.overview-mime
+                        + (ArtifactPanelBridge.overview-mime != "" && ArtifactPanelBridge.overview-size != "" ? ", " : "")
+                        + ArtifactPanelBridge.overview-size;
+                    color: Palette.muted;
+                    font-size: ChromeText.detail;
+                    wrap: word-wrap;
                 }
                 if ArtifactPanelBridge.subtitle != "": Text {
                     text: ArtifactPanelBridge.subtitle;
@@ -123,7 +95,7 @@ export component ArtifactOverview inherits ScrollView {
                         label-size: ChromeText.label;
                         border-width: 0px;
                         // i18n: Move the current artifact into a library.
-                        label: @tr("Move to Library…");
+                        label: @tr("Move to library…");
                         key-id: "overview-move-library";
                         clicked => { ArtifactPanelBridge.move-library(); }
                     }

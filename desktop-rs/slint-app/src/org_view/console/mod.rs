@@ -546,6 +546,7 @@ fn apply(w: &AppWindow, reply: Reply) -> Option<Operation> {
                 d.members = members;
                 d.budgets = budgets;
                 if let Some(directory) = groups {
+                    super::groups::set_directory(w, &directory);
                     d.groups = directory.slugs;
                     d.budget_etag = directory.etag;
                 } else {

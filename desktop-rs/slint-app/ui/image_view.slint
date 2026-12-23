@@ -67,7 +67,7 @@ export component ImageView inherits Rectangle {
                 min-width: 0px;
                 horizontal-stretch: 1;
                 overflow: elide;
-                text: root.shown.alt + (root.images.length > 1 ? "  ·  " + (root.index + 1) + " / " + root.images.length : "");
+                text: root.shown.alt + (root.images.length > 1 ? ", " + (root.index + 1) + " / " + root.images.length : "");
                 color: Defaults.media-white;
                 font-size: ChromeText.detail;
                 vertical-alignment: center;

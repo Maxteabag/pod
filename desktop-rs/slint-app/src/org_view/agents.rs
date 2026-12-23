@@ -68,7 +68,7 @@ pub(super) fn sync_agents_model(window: &AppWindow) {
         // i18n: Shared agents, count of redactions in the selected agent
         let redactions = tr!("Redactions: {}", ag.redactions_count);
         let details = [group, mode, redactions].into_iter()
-            .filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+            .filter(|s| !s.is_empty()).collect::<Vec<_>>().join(clarp_core::text::list_comma());
         bridge.set_selected_agent_meta(details.into());
     } else {
         bridge.set_selected_agent_id(SharedString::new());
@@ -151,7 +151,7 @@ pub(super) fn show_artifact_detail(window: &AppWindow, detail: org_client::OrgAr
         parts.push(format_ts_ms(summary.created_at));
     }
     parts.retain(|part| !part.trim().is_empty());
-    b.set_selected_artifact_meta(parts.join(" · ").into());
+    b.set_selected_artifact_meta(parts.join(clarp_core::text::list_comma()).into());
     b.set_selected_artifact_content(detail.content.clone().into());
     STATE.with(|s| s.borrow_mut().selected_artifact = Some(detail));
     sync_artifacts_model(window);
@@ -309,7 +309,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         let transcript_raw = b.get_grad_transcript().to_string();
         if name.trim().is_empty() || group.trim().is_empty() {
             // i18n: Shared agents, required fields before sharing
-            set_error(&window, tr!("Enter an agent name and a group slug."));
+            set_error(&window, tr!("Enter an agent name and a group ID."));
             return;
         }
         let transcript: Vec<OrgTranscriptEntry> = transcript_raw
@@ -406,13 +406,16 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             summary: b.get_pub_art_summary().to_string(),
             content_type: b.get_pub_art_type().to_string(),
             content: b.get_pub_art_content().to_string(),
-            scope: b.get_pub_art_scope().to_string(),
+            scope: match b.get_pub_art_scope().as_str() {
+                "group" => format!("group:{}", b.get_pub_art_group().trim()),
+                scope => scope.to_owned(),
+            },
             source_room_id: None,
             source_agent: None,
         };
-        if req.title.trim().is_empty() || req.content.trim().is_empty() {
+        if req.title.trim().is_empty() || req.content.trim().is_empty() || req.scope == "group:" {
             // i18n: Shared artifacts, missing publication fields
-            set_error(&window, tr!("Enter a title and content."));
+            set_error(&window, tr!("Enter a title, content and who can see it."));
             return;
         }
         set_busy(&window, true);

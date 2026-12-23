@@ -300,6 +300,7 @@ pub fn open_model_popover(app: &Rc<App>, window: &AppWindow, pane_id: &str) {
     bridge.set_managed_mode(vm.managed_mode);
     bridge.set_can_switch_backend(vm.can_switch_backend);
     bridge.set_backend_labels(strings(vm.backend_labels));
+    bridge.set_backend_ids(strings(vm.backend_ids.clone()));
     bridge.set_backend_index(vm.backend_index);
     bridge.set_model_labels(strings(vm.model_labels));
     bridge.set_model_index(vm.model_index);

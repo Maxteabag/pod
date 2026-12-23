@@ -76,76 +76,9 @@ export component ProcessGlyph inherits Rectangle {
     }
 }
 
-// ProcessIndicator.qml: one glyph for an agent's background work, with a
-// count once more than one process runs. Clicking asks for the list.
-export component ProcessIndicator inherits Rectangle {
-    in property <int> jobs;
-    in property <int> sub-agents;
-    in property <int> children;
-    in property <length> glyph-size: Grid.u7;
-    // "jobs" or "agents" shows only that kind (the explorer gives each its
-    // own icon); empty shows both as one glyph.
-    in property <string> only;
-    // Shown and on screen: its spinner may turn.
-    in property <bool> running: true;
-    callback clicked();
-    property <int> plain: root.only == "agents" ? 0 : Math.max(0, root.jobs - root.sub-agents);
-    property <int> agents: root.only == "jobs" ? 0 : Math.max(root.sub-agents, root.children, 0);
-    out property <int> total: root.plain + root.agents;
-    // i18n: agent row's background-work indicator, part of its accessibility label ("… running"); {n} is how many background jobs (shell commands, watchers) the agent runs
-    property <string> jobs-text: @tr("{n} background job" | "{n} background jobs" % root.plain);
-    // i18n: agent row's background-work indicator, part of its accessibility label ("… running"); {n} is how many sub-agents (helper agents) the agent runs
-    property <string> agents-text: @tr("{n} sub-agent" | "{n} sub-agents" % root.agents);
-    out property <string> summary: root.plain > 0 && root.agents > 0
-        // i18n: background-work indicator, joins the two counts in its accessibility label; {0} is the background jobs ("2 background jobs"), {1} the sub-agents ("1 sub-agent")
-        ? @tr("{0}, {1}", root.jobs-text, root.agents-text)
-        : root.plain > 0 ? root.jobs-text : root.agents > 0 ? root.agents-text : "";
-    visible: root.total > 0;
-    width: root.total > 0 ? root.glyph-size + (root.total > 1 ? Grid.u5 : 0px) + Grid.u1 : 0px;
-    height: root.glyph-size + Grid.u1;
-    accessible-role: button;
-    accessible-label: root.summary != ""
-        // i18n: background-work indicator, accessibility label of the button that opens the process list; {} is what runs, e.g. "2 background jobs, 1 sub-agent"
-        ? @tr("{} running", root.summary)
-        // i18n: background-work indicator, accessibility label when nothing runs in the background
-        : @tr("Nothing running");
-    accessible-action-default => { root.clicked(); }
-    if root.total > 0: ProcessGlyph {
-        x: 0;
-        y: parent.height - self.height;
-        glyph-size: root.glyph-size;
-        kind: root.agents > 0 ? "agent" : "process";
-        running: root.running;
-    }
-    if root.total > 1: Rectangle {
-        x: root.glyph-size * 0.8;
-        y: -Grid.optical3;
-        width: Math.max(Grid.optical11, badge.preferred-width + Grid.optical5);
-        height: Grid.optical11;
-        border-radius: Design.chip;
-        background: root.agents > 0 ? Palette.link : Palette.muted;
-        border-width: Grid.pixel;
-        border-color: Palette.window;
-        badge := Text {
-            text: root.total > 9 ? "9+" : root.total;
-            color: Palette.window;
-            font-size: ChromeText.micro;
-            font-weight: 700;
-        }
-    }
-    TouchArea {
-        x: -Grid.u2;
-        y: -Grid.u2;
-        width: parent.width + Grid.u4;
-        height: parent.height + Grid.u4;
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-}
-
 // The compact explorer's mark for one kind of running work: its glyph (the
 // agent mark for helpers, the spinner for processes) and how many run, as
-// narrow as it can be. Clicking asks for the list, as ProcessIndicator does.
+// narrow as it can be. Clicking asks for the list.
 export component CompactWork inherits Rectangle {
     // "agent" or "process".
     in property <string> kind;
@@ -158,7 +91,7 @@ export component CompactWork inherits Rectangle {
     accessible-id: root.kind == "agent" ? "compact-helpers" : "compact-processes";
     accessible-label: root.kind == "agent"
         // i18n: compact explorer, accessibility label of the sub-agent count mark (opens the list); {n} is how many sub-agents (helper agents) run
-        ? @tr("{n} sub-agent running" | "{n} sub-agents running" % root.count)
+        ? @tr("{n} helper running" | "{n} helpers running" % root.count)
         // i18n: compact explorer, accessibility label of the background-process count mark (opens the list); {n} is how many background processes run
         : @tr("{n} background process running" | "{n} background processes running" % root.count);
     accessible-value: root.count;
@@ -208,8 +141,6 @@ export component ProcessPopover inherits Rectangle {
     in property <string> confirm;
     property <bool> confirming: root.confirm != "";
     property <length> before-confirm;
-    // The keys that work right now.
-    in property <string> hint;
     in property <string> output-title;
     in property <string> output-status;
     in property <string> output-progress;
@@ -220,7 +151,6 @@ export component ProcessPopover inherits Rectangle {
     in property <[string]> output-events;
     in property <string> output-note;
     in property <string> output-outcome;
-    in property <bool> output-stoppable;
     callback helper-opened(string);
     callback job-opened(string);
     // "job" or "helper", and its id.
@@ -396,7 +326,7 @@ export component ProcessPopover inherits Rectangle {
                                 Image { width: Grid.u6; height: Grid.u6; source: @image-url("icons/stop.svg"); colorize: Palette.muted; }
                                 helper-stop := TouchArea { mouse-cursor: pointer; clicked => { root.request-stop("helper", helper.session); } }
                             }
-                            Text { text: "›"; color: Palette.chrome-text; font-size: ChromeText.control; vertical-alignment: center; }
+                            Image { source: @image-url("icons/chevron-right.svg"); width: ChromeText.control; height: self.width; colorize: Palette.chrome-text; accessible-role: none; }
                         }
                     }
                     if root.note != "": HorizontalLayout {
@@ -438,7 +368,7 @@ export component ProcessPopover inherits Rectangle {
                             }
                             if root.output-note != "": Text { text: root.output-note; color: Palette.muted; font-size: ChromeText.note; wrap: word-wrap; }
                             // i18n: process output view, line under the log while scrolled up; {n} is how many lines the view is above the newest; "End" is the keyboard key that jumps back to the newest line (keep the key name as the key is labelled)
-                            if root.output-back > 0: Text { text: @tr("{n} line back · End for the latest" | "{n} lines back · End for the latest" % root.output-back); color: Palette.faint; font-size: ChromeText.micro; }
+                            if root.output-back > 0: Text { text: @tr("{n} line back, End for the latest" | "{n} lines back, End for the latest" % root.output-back); color: Palette.faint; font-size: ChromeText.micro; }
                         }
                     }
                 }

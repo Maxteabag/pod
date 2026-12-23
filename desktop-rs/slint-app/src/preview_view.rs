@@ -108,13 +108,13 @@ fn rows(versions: &PreviewVersions) -> Vec<PreviewVersion> {
             let hash = text(v, "hash");
             let mut label = text(v, "label");
             if hash == versions.running_hash() {
-                label += "   · running";
+                label += ", running";
             }
             if hash == current {
-                label += "   · installed";
+                label += ", installed";
             }
             if hash == latest {
-                label += "   · latest";
+                label += ", latest";
             }
             PreviewVersion { hash: hash.into(), label: label.into() }
         })

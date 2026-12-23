@@ -7,48 +7,57 @@ import { Field } from "../fields.slint";
 import { TextButton } from "../kit/buttons.slint";
 import { Badge } from "../kit/chips.slint";
 import { OrgBridge, OrgCard } from "models.slint";
+import { OrgField } from "parts.slint";
 import { OrgConsole, ConsoleBar, ConsoleText, MemberRow } from "console.slint";
 
 component InviteForm inherits OrgCard {
     // i18n: Members, heading of the form to issue a one-time invitation
     title: @tr("Invite a member");
     VerticalLayout {
-        spacing: Space.tight;
-        Field {
-            wrap-value: true;
-            enabled: OrgConsole.editable;
-            accessible-label: self.placeholder-text;
-            input-id: "invite-email";
-            text <=> OrgBridge.invite-email;
+        spacing: Space.normal;
+        OrgField {
             // i18n: Members, email address of the person being invited
-            placeholder-text: @tr("Email address");
+            label: @tr("Email address");
+            Field {
+                wrap-value: true;
+                enabled: OrgConsole.editable;
+                accessible-label: @tr("Email address");
+                input-id: "invite-email";
+                text <=> OrgBridge.invite-email;
+            }
         }
-        Field {
-            wrap-value: true;
-            enabled: OrgConsole.editable;
-            accessible-label: self.placeholder-text;
-            input-id: "invite-name";
-            text <=> OrgBridge.invite-name;
+        OrgField {
             // i18n: Members, how the invitee will appear in the directory
-            placeholder-text: @tr("Display name");
+            label: @tr("Display name");
+            Field {
+                wrap-value: true;
+                enabled: OrgConsole.editable;
+                accessible-label: @tr("Display name");
+                input-id: "invite-name";
+                text <=> OrgBridge.invite-name;
+            }
         }
-        Field {
-            wrap-value: true;
-            enabled: OrgConsole.editable;
-            accessible-label: self.placeholder-text;
-            input-id: "invite-groups";
-            text <=> OrgBridge.invite-groups;
+        OrgField {
             // i18n: Members, enter short group identifiers separated by commas
-            placeholder-text: @tr("Group slugs, comma-separated");
+            label: @tr("Group IDs, comma-separated");
+            Field {
+                wrap-value: true;
+                enabled: OrgConsole.editable;
+                accessible-label: @tr("Group IDs, comma-separated");
+                input-id: "invite-groups";
+                text <=> OrgBridge.invite-groups;
+            }
         }
-        Field {
-            wrap-value: true;
-            enabled: OrgConsole.editable;
-            accessible-label: self.placeholder-text;
-            input-id: "invite-rooms";
-            text <=> OrgBridge.invite-rooms;
+        OrgField {
             // i18n: Members, optional list of rooms to grant with this invitation
-            placeholder-text: @tr("Room IDs (optional)");
+            label: @tr("Room IDs (optional)");
+            Field {
+                wrap-value: true;
+                enabled: OrgConsole.editable;
+                accessible-label: @tr("Room IDs (optional)");
+                input-id: "invite-rooms";
+                text <=> OrgBridge.invite-rooms;
+            }
         }
         HorizontalLayout {
             spacing: Space.normal;
@@ -117,10 +126,9 @@ component PersonCard inherits Rectangle {
         spacing: Space.small;
         ConsoleText { text: root.person.name; font-weight: 600; }
         ConsoleText { text: root.person.email; }
-        HorizontalLayout {
+        ConsoleText { text: root.person.role; color: Palette.muted; }
+        if root.person.invitation || root.person.tone != "good": HorizontalLayout {
             alignment: start;
-            spacing: Space.small;
-            Badge { horizontal-stretch: 0; label: root.person.role; tone: "accent"; }
             Badge { horizontal-stretch: 0; label: root.person.status; tone: root.person.tone; dot: true; }
         }
         ConsoleText { text: root.person.detail; color: Palette.muted; }

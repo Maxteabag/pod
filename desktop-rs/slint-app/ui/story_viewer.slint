@@ -233,7 +233,7 @@ export component StoryViewer inherits Rectangle {
                         accessible-role: button;
                         // i18n: story viewer, button to jump to the previous agent's stories
                         accessible-label: @tr("Previous agent");
-                        Text { font-family: Palette.chrome-family; text: "‹"; color: Defaults.media-white; font-size: ChromeText.heading; horizontal-alignment: center; vertical-alignment: center; }
+                        Image { source: @image-url("icons/chevron-left.svg"); width: ChromeText.heading; height: self.width; y: (parent.height - self.height) / 2; colorize: Defaults.media-white; accessible-role: none; }
                         pg-touch := TouchArea { mouse-cursor: pointer; clicked => { StoryViewerBridge.prev-group(); } }
                     }
                     Rectangle {
@@ -244,7 +244,7 @@ export component StoryViewer inherits Rectangle {
                         accessible-role: button;
                         // i18n: story viewer, button to jump to the next agent's stories
                         accessible-label: @tr("Next agent");
-                        Text { font-family: Palette.chrome-family; text: "›"; color: Defaults.media-white; font-size: ChromeText.heading; horizontal-alignment: center; vertical-alignment: center; }
+                        Image { source: @image-url("icons/chevron-right.svg"); width: ChromeText.heading; height: self.width; y: (parent.height - self.height) / 2; colorize: Defaults.media-white; accessible-role: none; }
                         ng-touch := TouchArea { mouse-cursor: pointer; clicked => { StoryViewerBridge.next-group(); } }
                     }
                 }
@@ -375,7 +375,7 @@ export component StoryViewer inherits Rectangle {
                     height: Grid.u17;
                     border-radius: Design.card;
                     background: Defaults.media-black.with-alpha(0.471);
-                    Text { font-family: Palette.chrome-family; text: "‹"; color: Defaults.media-white; font-size: ChromeText.title; horizontal-alignment: center; vertical-alignment: center; }
+                    Image { source: @image-url("icons/chevron-left.svg"); width: ChromeText.title; height: self.width; y: (parent.height - self.height) / 2; colorize: Defaults.media-white; accessible-role: none; }
                 }
                 if right-zone.has-hover: Rectangle {
                     x: parent.width - self.width - Grid.u6;
@@ -384,7 +384,7 @@ export component StoryViewer inherits Rectangle {
                     height: Grid.u17;
                     border-radius: Design.card;
                     background: Defaults.media-black.with-alpha(0.471);
-                    Text { font-family: Palette.chrome-family; text: "›"; color: Defaults.media-white; font-size: ChromeText.title; horizontal-alignment: center; vertical-alignment: center; }
+                    Image { source: @image-url("icons/chevron-right.svg"); width: ChromeText.title; height: self.width; y: (parent.height - self.height) / 2; colorize: Defaults.media-white; accessible-role: none; }
                 }
 
                 // Keep Play above the navigation hit zones and below the fallback copy.
@@ -418,7 +418,7 @@ export component StoryViewer inherits Rectangle {
                         Text {
                             text: StoryViewerBridge.duration-label != ""
                                 // i18n: Story viewer, button to play the current video, followed by its duration
-                                ? @tr("Play video") + " · " + StoryViewerBridge.duration-label
+                                ? @tr("Play video") + ", " + StoryViewerBridge.duration-label
                                 // i18n: Story viewer, button to start a video when no duration is available
                                 : @tr("Play video");
                             color: Defaults.media-white;
@@ -559,7 +559,7 @@ export component StoryViewer inherits Rectangle {
                 alignment: center;
                 spacing: Space.gutter;
                 // i18n: story viewer, keyboard hint line at bottom
-                Text { text: @tr("Left/Right Navigate  ·  Space Pause  ·  Esc Close"); color: Defaults.media-white.with-alpha(0.75); font-size: ChromeText.note; }
+                Text { text: @tr("Left/Right navigate, Space pause, Esc close"); color: Defaults.media-white.with-alpha(0.75); font-size: ChromeText.note; }
             }
         }
 

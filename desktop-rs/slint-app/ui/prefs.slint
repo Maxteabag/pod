@@ -57,7 +57,7 @@ export component PrefEditorDialog inherits Modal {
         Text { text: PrefEditor.label; color: Palette.chrome-text; font-size: ChromeText.subhead; }
         Text { text: PrefEditor.description; color: Palette.muted; font-size: ChromeText.detail; wrap: word-wrap; }
         Text {
-            text: PrefEditor.key + (PrefEditor.range != "" ? "  ·  " + PrefEditor.range : "");
+            text: PrefEditor.range + (PrefEditor.range != "" && PrefEditor.key != "" ? "   " : "") + PrefEditor.key;
             color: Palette.faint;
             font-size: ChromeText.note;
             font-family: Palette.code-family;
@@ -138,7 +138,7 @@ export component PrefEditorDialog inherits Modal {
             // i18n: settings value editor, button (verb): close the editor without changing the setting
             TextButton { text: @tr("Cancel"); clicked => { PrefEditor.cancel(); } }
             // i18n: settings value editor, main button (verb): keep the typed value; "Enter" is the key that does the same, a key name left as is
-            TextButton { text: @tr("Keep"); primary: true; enabled: PrefEditor.error == ""; clicked => { PrefEditor.accept(); } }
+            TextButton { text: @tr("Save"); primary: true; enabled: PrefEditor.error == ""; clicked => { PrefEditor.accept(); } }
         }
     }
 }
@@ -178,7 +178,7 @@ export component PrefConfirmDialog inherits Modal {
                 }
                 // i18n: settings confirmation dialog (before an action that cannot be undone), action button
                 TextButton {
-                    text: PrefEditor.confirm-verb != "" ? (PrefEditor.confirm-verb) : (@tr("Confirm"));
+                    text: PrefEditor.confirm-verb;
                     primary: !PrefEditor.confirm-danger;
                     danger: PrefEditor.confirm-danger;
                     clicked => { PrefEditor.confirmed(); }

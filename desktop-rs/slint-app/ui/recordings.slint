@@ -3,9 +3,11 @@ import { Space, Grid } from "@beauty/tokens.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Palette, Look, ChromeText, ChatLook } from "theme.slint";
 import { Field } from "fields.slint";
-import { IconTextButton, TextButton } from "kit/buttons.slint";
+import { IconButton, IconTextButton, TextButton } from "kit/buttons.slint";
+import { Divider } from "kit/cards.slint";
+import { RowMenu } from "kit/row_menu.slint";
+import { ShowMore } from "kit/show_more.slint";
 import { MediaPlayer, PlaybackBridge } from "playback.slint";
-import { LiquidPrism } from "liquid_backdrop.slint";
 
 export struct RecordingRow { key: string, title: string, detail: string, notes: string, tags: string }
 export global RecordingsBridge {
@@ -28,75 +30,76 @@ component ClipCard inherits Rectangle {
     property <string> editing;
     property <string> clip-id: root.clip-row.key;
     changed clip-id => { root.editing = ""; root.confirming = false; }
-    background: LiquidPrism.gpu ? Palette.control.with-alpha(0.48) : Palette.control;
-    border-color: Glass.rim;
-    border-width: Grid.pixel;
-    border-radius: Look.r-control;
     height: body.preferred-height;
     body := VerticalLayout {
-        padding: Space.large;
+        padding-top: Space.room;
         spacing: Space.room;
         HorizontalLayout {
             spacing: Space.room;
-            TextButton {
-                text: @tr("verb" => "Play");
-                primary: true;
-                clicked => { RecordingsBridge.recording-action("play", root.clip-row.key, ""); }
+            VerticalLayout {
+                alignment: start;
+                IconButton {
+                    icon: @image-url("icons/play.svg");
+                    label: @tr("verb" => "Play");
+                    clicked => { RecordingsBridge.recording-action("play", root.clip-row.key, ""); }
+                }
             }
-            Text {
-                text: root.clip-row.title;
-                color: Palette.text;
-                font-size: ChromeText.body;
-                font-weight: 600;
-                vertical-alignment: center;
-                overflow: elide;
+            VerticalLayout {
                 horizontal-stretch: 1;
+                spacing: Space.pin;
+                Text {
+                    text: root.clip-row.title;
+                    color: Palette.text;
+                    font-size: ChromeText.body;
+                    font-weight: 500;
+                    min-width: 0px;
+                    overflow: elide;
+                }
+                if root.clip-row.detail != "": Text {
+                    text: root.clip-row.detail;
+                    color: Palette.muted;
+                    font-size: ChromeText.small;
+                    min-width: 0px;
+                    overflow: elide;
+                }
+                if root.clip-row.notes != "" && root.editing != "notes": Text {
+                    text: root.clip-row.notes;
+                    color: Palette.text;
+                    font-size: ChromeText.detail;
+                    wrap: word-wrap;
+                }
+                if root.clip-row.tags != "" && root.editing != "tags": Text {
+                    text: root.clip-row.tags;
+                    color: Palette.muted;
+                    font-size: ChromeText.small;
+                    wrap: word-wrap;
+                }
             }
-        }
-        if root.clip-row.detail != "": Text {
-            text: root.clip-row.detail;
-            color: Palette.muted;
-            font-size: ChromeText.small;
-            overflow: elide;
-        }
-        if root.clip-row.notes != "" && root.editing != "notes": Text {
-            text: root.clip-row.notes;
-            color: Palette.text;
-            font-size: ChromeText.body;
-            wrap: word-wrap;
-        }
-        if root.clip-row.tags != "" && root.editing != "tags": Text {
-            text: root.clip-row.tags;
-            color: Palette.accent;
-            font-size: ChromeText.small;
-            wrap: word-wrap;
-        }
-        HorizontalLayout {
-            spacing: Space.room;
-            TextButton {
-                text: @tr("Send to Agent");
-                clicked => { RecordingsBridge.recording-action("send_to_agent", root.clip-row.key, ""); }
+            VerticalLayout {
+                alignment: start;
+                TextButton {
+                    text: @tr("Send to agent");
+                    clicked => { RecordingsBridge.recording-action("send_to_agent", root.clip-row.key, ""); }
+                }
             }
-            Rectangle { horizontal-stretch: 1; }
-            TextButton {
-                text: @tr("Rename");
-                enabled: root.editing == "";
-                clicked => { root.editing = "rename"; root.confirming = false; }
-            }
-            TextButton {
-                text: @tr("Notes");
-                enabled: root.editing == "";
-                clicked => { root.editing = "notes"; root.confirming = false; }
-            }
-            TextButton {
-                text: @tr("Tags");
-                enabled: root.editing == "";
-                clicked => { root.editing = "tags"; root.confirming = false; }
-            }
-            TextButton {
-                text: root.confirming ? @tr("Cancel") : @tr("Delete");
-                danger: true;
-                clicked => { root.confirming = !root.confirming; root.editing = ""; }
+            VerticalLayout {
+                alignment: start;
+                RowMenu {
+                    // i18n: Recordings, the "…" button at the end of a row; {0} is the recording's title
+                    label: @tr("More actions for {0}", root.clip-row.title);
+                    enabled: root.editing == "" && !root.confirming;
+                    actions: [
+                        { id: "rename", label: @tr("Rename"), danger: false },
+                        // i18n: Recordings, row menu, opens a field for the recording's notes
+                        { id: "notes", label: @tr("Edit notes"), danger: false },
+                        // i18n: Recordings, row menu, opens a field for the recording's tags
+                        { id: "tags", label: @tr("Edit tags"), danger: false },
+                        { id: "delete", label: @tr("Delete"), danger: true },
+                    ];
+                    chosen(op) => {
+                        if (op == "delete") { root.confirming = true; } else { root.editing = op; }
+                    }
+                }
             }
         }
         if root.editing != "": HorizontalLayout {
@@ -112,21 +115,29 @@ component ClipCard inherits Rectangle {
             }
             TextButton {
                 text: @tr("Save");
-                primary: true;
                 clicked => {
                     RecordingsBridge.recording-action(root.editing, root.clip-row.key, editor.text);
                     root.editing = "";
                 }
             }
         }
-        if root.confirming: TextButton {
-            text: @tr("Permanently delete recording");
-            danger: true;
-            clicked => {
-                RecordingsBridge.recording-action("delete", root.clip-row.key, "");
-                root.confirming = false;
+        if root.confirming: HorizontalLayout {
+            alignment: end;
+            spacing: Space.room;
+            TextButton {
+                text: @tr("Cancel");
+                clicked => { root.confirming = false; }
+            }
+            TextButton {
+                text: @tr("Permanently delete recording");
+                danger: true;
+                clicked => {
+                    RecordingsBridge.recording-action("delete", root.clip-row.key, "");
+                    root.confirming = false;
+                }
             }
         }
+        Divider { }
     }
 }
 
@@ -163,9 +174,14 @@ export component Recordings inherits GlassPage {
                 clearable: true;
                 edited(q) => { RecordingsBridge.recording-action("search", "", q); }
             }
-            TextButton {
-                text: @tr("Refresh");
-                clicked => { RecordingsBridge.recording-action("open", "", ""); }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: @image-url("icons/refresh.svg");
+                    label: @tr("Refresh");
+                    align-tip-end: true;
+                    clicked => { RecordingsBridge.recording-action("open", "", ""); }
+                }
             }
         }
         HorizontalLayout {
@@ -230,8 +246,8 @@ export component Recordings inherits GlassPage {
         ScrollView {
             vertical-stretch: 1;
             VerticalLayout {
-                spacing: Space.room;
-                for row in RecordingsBridge.clips: ClipCard { clip-row: row; }
+                for i in Math.min(RecordingsBridge.clips.length, more.shown): ClipCard { clip-row: RecordingsBridge.clips[i]; }
+                more := ShowMore { total: RecordingsBridge.clips.length; padding-top: Space.room; }
                 Rectangle { vertical-stretch: 1; }
             }
         }

@@ -108,7 +108,6 @@ fn open_directory_picker(app: &Rc<App>, window: &AppWindow) {
     DIRECTORY_TIMER.with(slint::Timer::stop);
     hub(|s| {
         s.choosing_directory = true;
-        s.editing_model = false;
         s.directory_query.clear();
         s.directory_index = 0;
         s.confirm_when_ready = false;
@@ -331,8 +330,8 @@ fn close_hub(app: &Rc<App>, window: &AppWindow) {
 }
 
 fn step_back(app: &Rc<App>, window: &AppWindow) {
-    let (submitting, choosing, editing, new_contact) =
-        hub(|s| (s.submitting, s.choosing_directory, s.editing_model, s.new_contact));
+    let (submitting, choosing, new_contact) =
+        hub(|s| (s.submitting, s.choosing_directory, s.new_contact));
     if submitting {
         return;
     }
@@ -340,8 +339,6 @@ fn step_back(app: &Rc<App>, window: &AppWindow) {
         DIRECTORY_TIMER.with(slint::Timer::stop);
         hub(|s| s.choosing_directory = false);
         focus(window, "search");
-    } else if editing {
-        hub(|s| s.editing_model = false);
     } else if new_contact {
         hub(|s| s.new_contact = false);
         focus(window, "search");
@@ -474,13 +471,10 @@ pub(super) fn show(app: &App, window: &AppWindow) {
             .map(|p| ProviderChip {
                 id: p.id.into(),
                 label: p.label.into(),
-                initial: p.initial.into(),
             })
             .collect(),
     ));
     globals.set_provider_index(vm.provider_index);
-    globals.set_model_summary(vm.model_summary.into());
-    globals.set_editing_model(vm.editing_model);
     sync_strings(&globals.get_model_ids(), vm.model_ids, |v| globals.set_model_ids(v));
     sync_strings(&globals.get_model_labels(), vm.model_labels, |v| globals.set_model_labels(v));
     globals.set_model_index(vm.model_index);
@@ -528,7 +522,7 @@ pub fn open_contacts(app: &Rc<App>, window: &AppWindow, restore_composer: Option
     // i18n: contact picker, empty state
     window.set_switcher_empty(tr!("No idle contacts").into());
     // i18n: contact picker, hint line: arrows move, Enter opens, Esc closes (keys stay as they are)
-    window.set_switcher_hint(tr!("Up/Down move · Enter open · Esc close").into());
+    window.set_switcher_hint(tr!("Up/Down move, Enter open, Esc close").into());
     crate::commands::refresh_switcher(app, window);
 }
 

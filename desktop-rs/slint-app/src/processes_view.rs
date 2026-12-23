@@ -12,7 +12,7 @@ use clarp_presenter::processes::{
     ProcessTarget as Target, is_active_job, is_stoppable_job, job_title, listed_job,
 };
 use serde_json::Value;
-use slint::{ComponentHandle, Model, SharedString};
+use slint::{ComponentHandle, SharedString};
 
 #[allow(unused_imports)]
 pub(crate) use clarp_presenter::processes::status_word;
@@ -236,25 +236,9 @@ pub fn show(app: &App, window: &AppWindow) {
         );
         bridge.set_output_note(out_vm.note.into());
         bridge.set_output_outcome(out_vm.outcome.into());
-        bridge.set_output_stoppable(out_vm.stoppable);
         bridge.set_output_owner(out_vm.owner.into());
     }
     drop(engine);
-    let (is_output, direct, has_confirm) = PANEL.with(|p| {
-        let p = p.borrow();
-        (!p.output.is_empty(), p.direct, p.confirm.is_some())
-    });
-    let row_count = bridge.get_jobs().row_count() + bridge.get_helpers().row_count();
-    bridge.set_hint(
-        presenter::processes_hint_line(
-            has_confirm,
-            is_output,
-            direct,
-            bridge.get_output_stoppable(),
-            row_count,
-        )
-        .into(),
-    );
 }
 
 pub fn hints() -> Vec<crate::Hint> {
@@ -550,7 +534,7 @@ pub fn snapshot_for_session(
                     tr!("helper").into()
                 } else {
                     // i18n: Running processes, short supporting agent label followed by its current status
-                    format!("{} · {status}", tr!("helper")).into()
+                    format!("{}, {status}", tr!("helper")).into()
                 },
             }
         })

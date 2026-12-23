@@ -187,7 +187,7 @@ export component SkillsInspector inherits Modal {
                 }
                 Text {
                     text: SkillsInspectorBridge.session-label != ""
-                        ? SkillsInspectorBridge.host-label + " · " + SkillsInspectorBridge.session-label
+                        ? SkillsInspectorBridge.host-label + ", " + SkillsInspectorBridge.session-label
                         : SkillsInspectorBridge.host-label;
                     color: Palette.muted;
                     font-size: ChromeText.small;
@@ -248,7 +248,7 @@ export component SkillsInspector inherits Modal {
                 // i18n: Loaded Skills & Tools inspector filter chip for Personal and Workspace skills; {} is the count
                 { id: "personal", label: @tr("Personal ({})", SkillsInspectorBridge.personal-count) },
                 // i18n: Loaded Skills & Tools inspector filter chip for active MCP tool servers; {} is the count
-                { id: "mcp", label: @tr("MCP Tools ({})", SkillsInspectorBridge.mcp-count) },
+                { id: "mcp", label: @tr("MCP tools") },
             ];
         }
 
@@ -406,7 +406,7 @@ export component SkillsInspector inherits Modal {
                                 Text {
                                     horizontal-stretch: 1;
                                     // i18n: Loaded Skills & Tools detail view item type value (MCP Server vs Skill)
-                                    text: SkillsInspectorBridge.selected-row.kind == "mcp" ? @tr("MCP Server") : @tr("Skill");
+                                    text: SkillsInspectorBridge.selected-row.kind == "mcp" ? @tr("MCP server") : @tr("Skill");
                                     color: Palette.text;
                                     font-size: ChromeText.detail;
                                     wrap: word-wrap;
@@ -587,11 +587,12 @@ export component SkillsInspector inherits Modal {
                                 entry: item;
                                 limit: root.badge-limit;
                             }
-                            Text {
-                                text: "›";
-                                color: row-touch.has-hover ? Palette.text : Palette.faint;
-                                font-size: ChromeText.body;
-                                vertical-alignment: center;
+                            Image {
+                                source: @image-url("icons/chevron-right.svg");
+                                width: ChromeText.body;
+                                height: self.width;
+                                colorize: row-touch.has-hover ? Palette.text : Palette.faint;
+                                accessible-role: none;
                             }
                         }
                         if root.stack-origin: SkillBadges {

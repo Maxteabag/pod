@@ -109,9 +109,9 @@ pub fn open_source_target(app: &App, window: &AppWindow, kind: &str, target: &st
                 capped.clone()
             };
             let sub = if start == end {
-                format!("{} · L{start}", path.display())
+                format!("{}, L{start}", path.display())
             } else {
-                format!("{} · L{start}-L{end}", path.display())
+                format!("{}, L{start}-L{end}", path.display())
             };
             (snippet, sub)
         } else {
@@ -248,7 +248,7 @@ pub fn sync_aux_tabs(app: &App, window: &AppWindow) {
             let repo = art.get("repository").and_then(Value::as_str).unwrap_or_default().to_owned();
             let branch = art.get("branch").and_then(Value::as_str).unwrap_or_default();
             let path = if !branch.is_empty() && !repo.is_empty() {
-                format!("{repo} · {branch}")
+                format!("{repo}, {branch}")
             } else {
                 repo
             };

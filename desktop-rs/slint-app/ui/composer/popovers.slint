@@ -9,7 +9,6 @@ import { MentionBridge } from "models.slint";
 import { ScrollView } from "std-widgets.slint";
 
 export component ComposerPlusMenuBody inherits GlassPopup {
-    in property <string> pane-id;
     callback attach-file();
     callback attach-folder();
     callback capture-or-paste();
@@ -130,7 +129,7 @@ export component ComposerPlusMenuBody inherits GlassPopup {
             padding-top: Space.tight;
             padding-bottom: Space.pin;
             // i18n: composer "+" menu section caption for mode toggle chips
-            Text { text: @tr("MODES"); color: Palette.faint; font-size: ChromeText.micro; font-family: Palette.chrome-family; font-weight: 600; letter-spacing: Grid.optical0_7; }
+            Text { text: @tr("Modes"); color: Palette.faint; font-size: ChromeText.micro; font-family: Palette.chrome-family; font-weight: 600; }
         }
         // Plan mode toggle
         Rectangle {
@@ -149,14 +148,14 @@ export component ComposerPlusMenuBody inherits GlassPopup {
                 padding-right: Space.room;
                 spacing: Space.normal;
                 Image {
-                    source: @image-url("../icons/sparkle.svg");
+                    source: @image-url("../icons/checklist.svg");
                     width: ChromeText.detail;
                     height: ChromeText.detail;
                     colorize: MentionBridge.mode-plan ? Palette.accent : Palette.muted;
                     accessible-role: none;
                 }
                 // i18n: composer mode chip: Plan mode
-                Text { text: @tr("Plan"); color: Palette.text; font-size: ChromeText.detail; font-weight: MentionBridge.mode-plan ? 600 : 400; vertical-alignment: center; }
+                Text { text: @tr("Plan"); color: Palette.text; font-size: ChromeText.detail; font-weight: 400; vertical-alignment: center; }
                 // i18n: composer mode chip subtitle for Plan mode
                 Text { text: @tr("Scope steps first"); color: Palette.faint; font-size: ChromeText.note; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                 if MentionBridge.mode-plan: Image {
@@ -193,7 +192,7 @@ export component ComposerPlusMenuBody inherits GlassPopup {
                     accessible-role: none;
                 }
                 // i18n: composer mode chip: Canvas mode
-                Text { text: @tr("Canvas"); color: Palette.text; font-size: ChromeText.detail; font-weight: MentionBridge.mode-canvas ? 600 : 400; vertical-alignment: center; }
+                Text { text: @tr("Canvas"); color: Palette.text; font-size: ChromeText.detail; font-weight: 400; vertical-alignment: center; }
                 // i18n: composer mode chip subtitle for Canvas mode
                 Text { text: @tr("Draft in side panel"); color: Palette.faint; font-size: ChromeText.note; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                 if MentionBridge.mode-canvas: Image {
@@ -215,7 +214,7 @@ export component ComposerPlusMenuBody inherits GlassPopup {
             accessible-role: checkbox;
             accessible-id: "mode-toggle-research";
             // i18n: Message composer menu, accessibility label for choosing an in-depth research task
-            accessible-label: @tr("Deep Research mode");
+            accessible-label: @tr("Deep research mode");
             accessible-checked: MentionBridge.mode-research;
             HorizontalLayout {
                 cross-axis-alignment: center;
@@ -230,7 +229,7 @@ export component ComposerPlusMenuBody inherits GlassPopup {
                     accessible-role: none;
                 }
                 // i18n: composer mode chip: Deep Research mode
-                Text { text: @tr("Deep Research"); color: Palette.text; font-size: ChromeText.detail; font-weight: MentionBridge.mode-research ? 600 : 400; vertical-alignment: center; }
+                Text { text: @tr("Deep research"); color: Palette.text; font-size: ChromeText.detail; font-weight: 400; vertical-alignment: center; }
                 // i18n: composer mode chip subtitle for Deep Research mode
                 Text { text: @tr("Multi-source"); color: Palette.faint; font-size: ChromeText.note; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                 if MentionBridge.mode-research: Image {
@@ -405,9 +404,10 @@ export component ComposerModelMenuBody inherits GlassPopup {
                 spacing: Space.small;
                 backend-grid := PickerGrid {
                     // i18n: composer model popover caption: AI harness / provider
-                    caption: @tr("HARNESS");
+                    caption: @tr("Provider");
                     id-prefix: "composer-backend-choice:";
                     labels: root.picker-first-model > 0 ? MentionBridge.backend-labels : [];
+                    backends: MentionBridge.backend-ids;
                     current: MentionBridge.backend-index;
                     highlighted: root.picker-navigating ? root.picker-cursor : -1;
                     row-height: root.picker-row-height;
@@ -416,12 +416,11 @@ export component ComposerModelMenuBody inherits GlassPopup {
                 }
                 if MentionBridge.model-labels.length > 0: Text {
                     // i18n: composer model popover caption: abstract routing profile list on a Managed Host, else AI model list
-                    text: MentionBridge.managed-mode ? @tr("Tier") : @tr("MODEL");
+                    text: MentionBridge.managed-mode ? @tr("Tier") : @tr("Model");
                     color: Palette.faint;
                     font-size: ChromeText.micro;
                     font-family: Palette.chrome-family;
                     font-weight: 600;
-                    letter-spacing: Grid.optical0_7;
                 }
                 picker-list := VerticalLayout {
                     spacing: Space.pin;
@@ -457,7 +456,7 @@ export component ComposerModelMenuBody inherits GlassPopup {
                                 color: Palette.text;
                                 font-family: Palette.chrome-family;
                                 font-size: ChromeText.detail;
-                                font-weight: mi == MentionBridge.model-index ? 600 : 400;
+                                font-weight: 400;
                                 vertical-alignment: center;
                                 overflow: elide;
                                 horizontal-stretch: 1;
@@ -471,7 +470,7 @@ export component ComposerModelMenuBody inherits GlassPopup {
                 }
                 effort-grid := PickerGrid {
                     // i18n: composer model popover caption: reasoning effort
-                    caption: @tr("EFFORT");
+                    caption: @tr("Effort");
                     id-prefix: "composer-effort-choice:";
                     labels: MentionBridge.effort-labels;
                     current: MentionBridge.effort-index;

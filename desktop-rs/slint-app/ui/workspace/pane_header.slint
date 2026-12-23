@@ -2,7 +2,7 @@ import { LiquidPrism } from "../liquid_backdrop.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { Palette, Look, ChromeText, ControlLabel } from "../theme.slint";
-import { MentionBridge, TipButton } from "../composer.slint";
+import { TipButton } from "../composer.slint";
 import { ComposerReadout } from "../composer/readout.slint";
 import { ProfileBridge } from "../profile.slint";
 import { ArtifactPanelBridge } from "../artifact_panel.slint";
@@ -82,7 +82,7 @@ component HeaderAction inherits Rectangle {
     }
     touch := TooltipArea {
         tip: root.label-span == 0px || (root.count > 0 && root.count-span == 0px)
-            ? root.accessible-label + (root.count > 0 ? " · " + root.count : "") : root.accessible-label;
+            ? root.accessible-label + (root.count > 0 ? ", " + root.count : "") : root.accessible-label;
         shortcut-action: root.shortcut-action;
         tip-below: true;
         mouse-cursor: pointer;
@@ -90,7 +90,7 @@ component HeaderAction inherits Rectangle {
     }
 }
 
-// Agent chat header bar: name, inline status, policy and actions.
+// Agent chat header bar: name, inline status and actions.
 export component PaneHeader inherits Rectangle {
     in property <PaneView> pane;
     property <string> header-info: root.pane.availability;
@@ -118,20 +118,18 @@ export component PaneHeader inherits Rectangle {
     // Reserve the actual action bounds, including translated labels and counts.
     property <length> readout-end: root.show-skills-pill ? header-skills.x : header-artifacts.x;
     property <length> readout-room: Math.max(0px, root.readout-end - header-name.x
-        - Math.max(Grid.u75, self.identity-min) - Space.large
-        - (header-policy.visible ? hdr-pol-row.preferred-width + Space.normal : 0px));
+        - Math.max(Grid.u75, self.identity-min) - Space.large);
     property <bool> has-readout: root.model-label != "" && root.readout-room >= (Grid.u36);
     property <length> actions-start: root.has-readout ? readout.x : root.readout-end;
     property <length> text-room: Math.max(0px, self.actions-start - (root.narrow ? root.key-gap : Space.normal) - header-name.x);
-    property <length> accessory: header-policy.width + header-meter.width
-        + (header-policy.visible && header-meter.visible ? Space.normal : 0px);
+    property <length> accessory: header-meter.width;
     property <length> identity-gap: root.narrow ? Space.pin : Space.normal;
     property <length> identity-room: Math.max(0px, self.text-room - (self.accessory > 0px ? self.accessory + self.identity-gap : 0px));
     property <bool> show-info: !self.compact-name && self.header-info != "" && self.identity-room >= Grid.u40;
-    property <string> full-name: root.pane.branch-tag == "" ? root.pane.name : root.pane.branch-tag + " · " + root.pane.name;
+    property <string> full-name: root.pane.branch-tag == "" ? root.pane.name : root.pane.branch-tag + ", " + root.pane.name;
     property <string> profile-tip: root.compact-name || header-name.width < header-name.preferred-width
         || header-status.width < status-label.preferred-width
-        ? root.full-name + (root.header-info != "" ? " · " + root.header-info : "") : "";
+        ? root.full-name + (root.header-info != "" ? ", " + root.header-info : "") : "";
     property <length> info-gap: self.show-info ? Space.large : 0px;
     readout := ComposerReadout {
       visible: root.has-readout;
@@ -254,36 +252,6 @@ export component PaneHeader inherits Rectangle {
       accessible-id: self.visible ? "composer-meter:" + root.pane.id : "";
       accessible-label: root.pane.meter;
       TooltipArea { tip: root.pane.meter; tip-align: "start"; tip-below: true; }
-    }
-    // Quiet Org Policy indicator chip in the chat header (only when a
-    // restrictive org policy such as confidential_local is active).
-    header-policy := Rectangle {
-      visible: MentionBridge.policy-label != "" && root.width >= Grid.u280;
-      x: header-meter.x + (header-meter.visible ? header-meter.width + Space.normal : 0px);
-      y: (parent.height - self.height) / 2;
-      width: self.visible ? Math.min(hdr-pol-row.preferred-width, root.text-room * 0.4) : 0px;
-      height: Grid.u10;
-      clip: true;
-      border-radius: Design.card;
-      background: Palette.control;
-      border-width: Grid.pixel;
-      border-color: Palette.rule;
-      accessible-role: text;
-      accessible-id: "header-policy:" + root.pane.id;
-      accessible-label: MentionBridge.policy-label;
-      accessible-description: MentionBridge.policy-tooltip;
-      hdr-pol-row := HorizontalLayout {
-        padding-left: Space.normal;
-        padding-right: Space.normal;
-        spacing: Space.tight;
-        Text { font-family: Palette.chrome-family; text: "🔒"; font-size: ChromeText.micro; vertical-alignment: center; }
-        Text { font-family: Palette.chrome-family; min-width: 0px; text: MentionBridge.policy-label; color: Palette.muted; font-size: ChromeText.caption; vertical-alignment: center; overflow: elide; }
-      }
-      hdr-pol-touch := TooltipArea {
-        tip: MentionBridge.policy-tooltip;
-        tip-align: "start";
-        tip-below: true;
-      }
     }
     header-skills := HeaderAction {
       visible: root.show-skills-pill;

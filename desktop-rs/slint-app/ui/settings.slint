@@ -1,10 +1,10 @@
-import { Glass, GlassPage, GlassPill, GlassSegment } from "glass.slint";
+import { Glass, GlassPage } from "glass.slint";
 import { TooltipArea } from "tooltip.slint";
-import { ConnectionLabels } from "kit/connection_status.slint";
-import { SettingsCategories, SettingsScopeBadge } from "settings_categories.slint";
+import { SettingsScopeBadge } from "settings_categories.slint";
+import { NavEntry, SideNav } from "kit/side_nav.slint";
 import { ModulesPanel } from "modules_panel.slint";
-import { PulseLabBridge, PulseLabPanel } from "pulse_lab_panel.slint";
-import { ProviderBridge, ProviderPrivacyPanel } from "provider_privacy_panel.slint";
+import { PulseLabPanel } from "pulse_lab_panel.slint";
+import { ProviderPrivacyPanel } from "provider_privacy_panel.slint";
 import { OpacityTrack } from "opacity-track.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
@@ -12,12 +12,12 @@ import { AboutSlint, ListView } from "std-widgets.slint";
 import { ThemeSample, ThemeSwatch } from "theme-sample.slint";
 import { Palette, Look, ChromeText, Focus } from "theme.slint";
 import { Field } from "fields.slint";
-import { ToggleRow } from "agent_controls.slint";
+import { SelectBox } from "agent_controls.slint";
 import { IconButton, TextButton } from "kit/buttons.slint";
 
 import { SoftwareUpdateCard, SoftwareUpdateCardData } from "settings/update.slint";
 import { ActivityEditor } from "settings/activity.slint";
-import { ScopeBar } from "settings/scope.slint";
+import { ScopeMenu } from "settings/scope.slint";
 export { SoftwareUpdateCardData }
 
 // One line of the settings surface: a section title, a switch, a choice
@@ -32,8 +32,10 @@ export struct SettingRow {
     // The current value (or an action's or information's detail).
     detail: string,
     on: bool,
-    // One line: what it does.
+    // One line: what it does. Shown on the row when it is essential to the
+    // choice, otherwise in the row's tooltip.
     description: string,
+    essential: bool,
     // The key used for Host policy matching.
     key: string,
     // Not its default (Backspace puts the default back).
@@ -62,11 +64,16 @@ export component Settings inherits GlassPage {
     callback close();
     in property <string> query;
     in property <string> scope: "client";
-    in property <string> host-label;
     in property <string> host-state;
-    in property <string> host-url;
     in property <bool> host-update-available;
     in property <string> category: "all";
+    // The categories of the current scope, and the same as the narrow menu's labels.
+    in property <[NavEntry]> categories;
+    in property <[string]> category-labels;
+    in property <int> category-index;
+    property <bool> wide: root.width >= Grid.u320;
+    // A search covers every category of both scopes.
+    property <string> shown-category: root.query != "" ? "all" : root.category;
     property <bool> editing-activity: root.scope != "host" && root.category == "activity" && root.query == "";
     property <bool> modules-open: root.scope == "host" && root.category == "modules" && root.query == "";
     property <bool> pulse-lab-open: root.scope == "host" && root.category == "pulse_lab" && root.query == "";
@@ -77,6 +84,9 @@ export component Settings inherits GlassPage {
     public function focus-search() { search.focus(); }
     out property <bool> list-focused: keys.has-focus;
     out property <bool> search-focused: search.has-focus;
+
+    property <int> shown-index: root.query != "" ? 0 : root.category-index;
+    changed shown-index => { category-menu.current-index = root.shown-index; }
 
     property <int> update-action;
     changed current => {
@@ -243,38 +253,68 @@ export component Settings inherits GlassPage {
             height: parent.height;
             spacing: 0px;
             Rectangle {
-                height: Look.header-height;
+                height: root.wide ? Look.header-height : Look.header-height + Grid.u18 + Space.normal;
                 background: Glass.enabled ? Glass.layer : transparent;
                 backdrop-blur: Glass.blur;
                 vertical-stretch: 0;
-                HorizontalLayout {
-                    width: Math.min(parent.width, Grid.u520);
-                    height: parent.height;
-                    x: (parent.width - self.width) / 2;
-                    padding-left: Space.panel;
-                    padding-right: Space.panel;
-                    spacing: Space.gutter;
-                    // i18n: Settings page, title at the top (noun)
-                    Text {
-                        font-family: Palette.chrome-family;
-                        // i18n: Settings, page title in uppercase and regular styles
-                        text: @tr("Settings");
-                        color: Palette.text;
-                        font-size: ChromeText.body;
-                        font-weight: 600;
-                        letter-spacing: 0px;
-                        vertical-alignment: center;
+                title := Text {
+                    x: Space.panel;
+                    y: (Look.header-height - self.height) / 2;
+                    font-family: Palette.chrome-family;
+                    // i18n: Settings, page title (noun)
+                    text: @tr("Settings");
+                    color: Palette.text;
+                    font-size: ChromeText.body;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                search := Field {
+                    x: root.wide ? Math.max(Grid.u110 + Space.panel, title.x + title.width + Space.gutter) : Space.panel;
+                    y: root.wide ? (Look.header-height - self.height) / 2 : Look.header-height;
+                    width: Math.max(0px, (root.wide ? scope-menu.x : category-menu.x) - Space.normal - self.x);
+                    height: Grid.u18;
+                    search-icon: true;
+                    clearable: true;
+                    font-size: ChromeText.label;
+                    placeholder-text: @tr("Search settings") + "…";
+                    // i18n: Settings page, accessibility label of the search field (verb phrase: search the settings)
+                    accessible-label: @tr("Search settings");
+                    edited(text) => { root.searched(text); }
+                }
+                scope-menu := ScopeMenu {
+                    x: close-button.x - self.width - Space.normal;
+                    y: (Look.header-height - self.height) / 2;
+                    width: Math.min(Grid.u100, Math.max(0px, close-button.x - title.x - title.width - 2 * Space.normal));
+                    scope: root.scope;
+                    host-state: root.host-state;
+                    host-update-available: root.host-update-available;
+                    choose(value) => { root.scope-chosen(value); keys.focus(); }
+                }
+                category-menu := SelectBox {
+                    visible: !root.wide;
+                    x: parent.width - Space.panel - self.width;
+                    y: Look.header-height + (search.height - self.height) / 2;
+                    width: root.wide ? 0px : Math.min(Grid.u90, (parent.width - 2 * Space.panel) / 2);
+                    accessible-id: "settings-category";
+                    // i18n: Settings page, accessibility label of the menu that picks a group of settings (noun)
+                    accessible-label: @tr("Category");
+                    model: root.category-labels;
+                    selected => {
+                        let entry = root.categories[self.current-index];
+                        root.category-chosen(entry.id);
                     }
-                    Rectangle { horizontal-stretch: 1; }
-                    IconButton {
-                        y: (parent.height - self.height) / 2;
-                        size: Grid.u15;
-                        icon: @image-url("icons/close.svg");
-                        // i18n: Settings page, close button that returns to chats
-                        tip: @tr("Back to chats");
+                    init => { self.current-index = root.shown-index; }
+                }
+                close-button := IconButton {
+                    x: parent.width - self.width - Space.medium;
+                    y: (Look.header-height - self.height) / 2;
+                    size: Grid.u15;
+                    icon: @image-url("icons/close.svg");
+                    // i18n: Settings page, close button that returns to chats
+                    tip: @tr("Back to chats");
+                    align-tip-end: true;
                     shortcut-action: "chats";
-                        clicked => { root.close(); }
-                    }
+                    clicked => { root.close(); }
                 }
                 Rectangle {
                     y: parent.height - Grid.pixel;
@@ -283,96 +323,26 @@ export component Settings inherits GlassPage {
                     background: Palette.rule;
                 }
             }
-            Rectangle {
+            HorizontalLayout {
                 vertical-stretch: 1;
+                if root.wide: SideNav {
+                    accessible-id: "settings-categories";
+                    item-prefix: "settings-category:";
+                    entries: root.categories;
+                    active: root.shown-category;
+                    chosen(id) => { root.category-chosen(id); keys.focus(); }
+                }
+                Rectangle {
+                horizontal-stretch: 1;
                 VerticalLayout {
+                    x: 0px;
                     width: Math.min(parent.width, Grid.u520);
                     height: parent.height;
-                    x: (parent.width - self.width) / 2;
-                    // With the activity bar beside a small window keep room for both tabs.
-                    padding-left: root.width < Grid.u140 ? Space.medium : Space.panel;
-                    padding-right: root.width < Grid.u140 ? Space.medium : Space.panel;
-                    padding-top: Space.gutter;
+                    padding-left: root.wide ? Space.panel : Space.medium;
+                    padding-right: self.padding-left;
+                    padding-top: Space.normal;
                     padding-bottom: Space.large;
                     spacing: Space.room;
-            // Segmented 2-tab scope switcher: This Computer (client) vs Connected Host (server).
-            ScopeBar {
-                scope: root.scope;
-                host-label: root.host-label;
-                host-state: root.host-state;
-                host-update-available: root.host-update-available;
-                query: root.query;
-                page-height: root.height;
-                choose(value) => { root.scope-chosen(value); keys.focus(); }
-            }
-            search := Field {
-                height: Grid.u18;
-                search-icon: true;
-                clearable: true;
-                font-size: ChromeText.label;
-                placeholder-text: @tr("Search settings") + "…";
-                // i18n: Settings page, accessibility label of the search field (verb phrase: search the settings)
-                accessible-label: @tr("Search settings");
-                edited(text) => { root.searched(text); }
-            }
-            if root.query == "" && root.scope != "host": SettingsCategories {
-                tabs: [
-                    // i18n: Settings page, category tab showing every setting in the active scope
-                    { id: "all", label: @tr("All") },
-                    // i18n: Settings page, category tab under This Computer for chat preferences
-                    { id: "chats", label: @tr("Chats") },
-                    // i18n: Settings page, category tab under This Computer for theme and visual appearance
-                    { id: "appearance", label: @tr("Appearance") },
-                    { id: "activity", label: @tr("Activity Bar") },
-                    // i18n: Settings page, category tab under This Computer for typography and reading layout
-                    { id: "reading", label: @tr("Reading") },
-                    // i18n: Settings page, category tab under This Computer for local audio and desktop notifications
-                    { id: "audio", label: @tr("Audio & Alerts") },
-                    // i18n: Settings page, category tab under This Computer for keyboard shortcuts
-                    { id: "keyboard", label: @tr("Keyboard") },
-                    // i18n: Settings page, category tab under This Computer for client info, credentials, diagnostics, and settings file
-                    { id: "client", label: @tr("Client & File") },
-                ];
-                active: root.category;
-                choose(id) => { root.category-chosen(id); }
-            }
-            if root.query == "" && root.scope == "host": SettingsCategories {
-                tabs: ProviderBridge.offered ? (PulseLabBridge.offered ? [
-                    { id: "all", label: @tr("All") },
-                    { id: "processes", label: @tr("Host & Processes") },
-                    { id: "chats", label: @tr("Chats & Alerts") },
-                    { id: "speech", label: @tr("Speech & Voice") },
-                    { id: "status", label: @tr("Status") },
-                    { id: "modules", label: @tr("Modules") },
-                    { id: "pulse_lab", label: @tr("Pulse Lab") },
-                    { id: "provider", label: @tr("Provider & Privacy") },
-                ] : [
-                    { id: "all", label: @tr("All") },
-                    { id: "processes", label: @tr("Host & Processes") },
-                    { id: "chats", label: @tr("Chats & Alerts") },
-                    { id: "speech", label: @tr("Speech & Voice") },
-                    { id: "status", label: @tr("Status") },
-                    { id: "modules", label: @tr("Modules") },
-                    { id: "provider", label: @tr("Provider & Privacy") },
-                ]) : PulseLabBridge.offered ? [
-                    { id: "all", label: @tr("All") },
-                    { id: "processes", label: @tr("Host & Processes") },
-                    { id: "chats", label: @tr("Chats & Alerts") },
-                    { id: "speech", label: @tr("Speech & Voice") },
-                    { id: "status", label: @tr("Status") },
-                    { id: "modules", label: @tr("Modules") },
-                    { id: "pulse_lab", label: @tr("Pulse Lab") },
-                ] : [
-                    { id: "all", label: @tr("All") },
-                    { id: "processes", label: @tr("Host & Processes") },
-                    { id: "chats", label: @tr("Chats & Alerts") },
-                    { id: "speech", label: @tr("Speech & Voice") },
-                    { id: "status", label: @tr("Status") },
-                    { id: "modules", label: @tr("Modules") },
-                ];
-                active: root.category;
-                choose(id) => { root.category-chosen(id); }
-            }
             if root.query != "" && root.rows.length == 0: Text {
                 // i18n: Settings page, empty state when no setting matches the search
                 text: @tr("No setting matches");
@@ -427,7 +397,9 @@ export component Settings inherits GlassPage {
                     // Measuring a long value must not expand the ListView's horizontal scroll range.
                     measure := Text { x: 0px; y: 0px; min-width: 0px; visible: false;
                         text: setting.has-value ? row.detail : ""; font-size: ChromeText.hint; }
-                    property <length> base-height: (row.kind == "section" ? Grid.u21 : row.kind != "changelog" && row.description != "" ? Grid.u29 : Grid.u20) + 2 * Look.density-pad;
+                    property <bool> described: row.kind != "changelog"
+                        && (row.warning != "" || row.sample.tagline != "" || (row.essential && row.description != ""));
+                    property <length> base-height: (row.kind == "section" ? Grid.u21 : self.described ? Grid.u29 : Grid.u20) + 2 * Look.density-pad;
                     property <length> main-height: self.is-update ? update-card.preferred-height + Space.small
                         : self.has-value ? Math.max(self.base-height, caption.preferred-height + 2 * Space.normal) : self.base-height;
                     property <length> header-height: self.main-height;
@@ -447,10 +419,14 @@ export component Settings inherits GlassPage {
                         color: Palette.text;
                     }
                     property <int> request: index == root.requested ? root.attempts : -1;
+                    // The first row brings the heading above it into view too.
+                    pure function lead() -> length {
+                        return index == root.next(-1, 1) && self.y + self.header-height <= list.visible-height ? self.y : 0px;
+                    }
                     function report-position() {
                         if (index == root.requested) {
-                            root.row-top = self.y;
-                            root.title-height = self.header-height;
+                            root.row-top = self.y - self.lead();
+                            root.title-height = self.header-height + self.lead();
                             root.placed = index;
                         }
                     }
@@ -466,7 +442,7 @@ export component Settings inherits GlassPage {
                     property <bool> is-current: index == root.current;
                     changed is-current => {
                         if (self.is-current && index != root.requested && !root.manual-scroll) {
-                            root.place(Math.min(Math.max(list.content-y, -self.y),
+                            root.place(Math.min(Math.max(list.content-y, self.lead() - self.y),
                                 list.visible-height - self.y - Math.min(self.height, list.visible-height)));
                         }
                     }
@@ -477,7 +453,17 @@ export component Settings inherits GlassPage {
                         : self.is-current && keys.has-focus && root.actionable(index) ? Focus.cursor
                         : touch.has-hover && root.actionable(index) ? Palette.hover : transparent;
                     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                    touch := TouchArea {
+                    if index + 1 < root.rows.length && row.kind != "section" && !setting.is-update
+                        && root.rows[index + 1].kind != "section": Rectangle {
+                        x: Space.medium;
+                        y: parent.height - self.height;
+                        width: Math.max(0px, parent.width - 2 * self.x);
+                        height: Grid.pixel;
+                        background: Palette.rule;
+                    }
+                    touch := TooltipArea {
+                        tip: setting.described || row.kind == "changelog" ? "" : row.description;
+                        tip-align: "start";
                         enabled: !parent.is-update && root.actionable(index);
                         mouse-cursor: root.actionable(index) ? pointer : default;
                         clicked => {
@@ -517,7 +503,6 @@ export component Settings inherits GlassPage {
                             color: Palette.muted;
                             font-size: ChromeText.note;
                             font-weight: 600;
-                            letter-spacing: Grid.optical0_8;
                         }
                         Rectangle {
                             height: Grid.pixel;
@@ -548,7 +533,7 @@ export component Settings inherits GlassPage {
                                     host: row.scope == "host";
                                 }
                             }
-                            if row.description != "" && row.kind != "changelog": HorizontalLayout {
+                            if setting.described: HorizontalLayout {
                                 spacing: Space.small;
                                 if row.warning != "": Image {
                                     cross-axis-self-alignment: center;
@@ -567,9 +552,7 @@ export component Settings inherits GlassPage {
                                 }
                             }
                             if setting.below: Text {
-                                // Keep the state first, with no stranded separator on a line of its own.
-                                text: row.id == "connection" && measure.preferred-width > setting.value-room
-                                    ? ConnectionLabels.describe(root.host-state) + "\n" + root.host-url : row.detail;
+                                text: row.detail;
                                 min-width: 0px;
                                 font-size: ChromeText.hint;
                                 color: row.kind == "action" ? Palette.chrome-text : Palette.muted;
@@ -626,7 +609,7 @@ export component Settings inherits GlassPage {
                                     // i18n: Settings stepper, accessibility label for stepping backward; {} is the setting label
                                     accessible-label: @tr("Previous {}", row.label);
                                     accessible-action-default => { root.moved(index); root.adjusted(row.id, -1); }
-                                    Text { text: "‹"; color: prev-touch.has-hover ? Palette.text : Palette.muted; font-size: ChromeText.body; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                                    Image { source: @image-url("icons/chevron-left.svg"); width: ChromeText.body; height: self.width; y: (parent.height - self.height) / 2; colorize: prev-touch.has-hover ? Palette.text : Palette.muted; accessible-role: none; }
                                     prev-touch := TouchArea {
                                         mouse-cursor: pointer;
                                         clicked => { root.moved(index); root.adjusted(row.id, -1); }
@@ -653,7 +636,7 @@ export component Settings inherits GlassPage {
                                     // i18n: Settings stepper, accessibility label for stepping forward; {} is the setting label
                                     accessible-label: @tr("Next {}", row.label);
                                     accessible-action-default => { root.moved(index); root.adjusted(row.id, 1); }
-                                    Text { text: "›"; color: next-touch.has-hover ? Palette.text : Palette.muted; font-size: ChromeText.body; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                                    Image { source: @image-url("icons/chevron-right.svg"); width: ChromeText.body; height: self.width; y: (parent.height - self.height) / 2; colorize: next-touch.has-hover ? Palette.text : Palette.muted; accessible-role: none; }
                                     next-touch := TouchArea {
                                         mouse-cursor: pointer;
                                         clicked => { root.moved(index); root.adjusted(row.id, 1); }
@@ -712,12 +695,13 @@ export component Settings inherits GlassPage {
                                 vertical-alignment: center;
                                 overflow: elide;
                             }
-                            Text {
-                                font-family: Palette.chrome-family;
-                                text: "›";
-                                color: Palette.muted;
-                                font-size: ChromeText.heading;
-                                vertical-alignment: center;
+                            Image {
+                                source: @image-url("icons/chevron-right.svg");
+                                width: ChromeText.heading;
+                                height: self.width;
+                                y: (parent.height - self.height) / 2;
+                                colorize: Palette.muted;
+                                accessible-role: none;
                             }
                         }
                         if row.kind == "toggle": Rectangle {
@@ -774,7 +758,7 @@ export component Settings inherits GlassPage {
                             min-width: 0px;
                             wrap: word-wrap;
                             // i18n: Settings > Host & About, heading for the Slint Royalty-Free 2.0 attribution badge
-                            text: @tr("UI Toolkit Attribution");
+                            text: @tr("UI toolkit attribution");
                             color: Palette.text;
                             font-size: ChromeText.hint;
                             font-weight: 600;
@@ -794,6 +778,7 @@ export component Settings inherits GlassPage {
                     }
                 }
             }
+                }
                 }
             }
         }

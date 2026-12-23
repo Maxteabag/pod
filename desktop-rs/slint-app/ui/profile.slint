@@ -5,13 +5,14 @@ import { Palette, Look, Focus } from "theme.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Modal } from "dialogs.slint";
 import { AgentAvatar, StatusPill, AvatarArt } from "avatar.slint";
-import { SelectBox, InfoRow, ToggleRow, Busy } from "agent_controls.slint";
+import { SelectBox, ToggleRow, Busy } from "agent_controls.slint";
 import { IconButton, IconTextButton, TextButton } from "kit/buttons.slint";
-import { Card } from "kit/cards.slint";
+import { Divider } from "kit/cards.slint";
+import { BackendIcons } from "brand.slint";
 import { PublicationsBridge } from "publications.slint";
 
 import { ProfileInfo, TransitChoice, PlanItem, PromptItem, NotifyChoice, NamedItem, ProfileArtifact, ProfileBridge } from "profile/models.slint";
-import { Confirm, TransitPicker } from "profile/transit.slint";
+import { TransitStep } from "profile/transit.slint";
 
 export { ProfileInfo, TransitChoice, PlanItem, PromptItem, NotifyChoice, NamedItem, ProfileArtifact, ProfileBridge }
 
@@ -38,13 +39,65 @@ component Spot inherits Rectangle {
     }
 }
 
+component RowLabel inherits Text {
+    color: Palette.muted;
+    font-size: ChromeText.hint;
+    vertical-alignment: center;
+}
+
+// One setting or fact: a rule above it, its name, then its value or control.
+component SettingRow inherits VerticalLayout {
+    in property <string> label;
+    in property <length> label-width;
+    Divider { }
+    HorizontalLayout {
+        min-height: Grid.u22;
+        padding-top: Space.tight;
+        padding-bottom: Space.tight;
+        spacing: Space.large;
+        cross-axis-alignment: center;
+        if root.label != "": RowLabel {
+            width: root.label-width;
+            text: root.label;
+            wrap: word-wrap;
+        }
+        @children
+    }
+}
+
+// Rows under one plain heading.
+component SettingSection inherits VerticalLayout {
+    in property <string> title;
+    spacing: Space.small;
+    Text { text: root.title; color: Palette.text; font-family: Palette.chrome-family; font-size: ChromeText.label; font-weight: 600; }
+    VerticalLayout {
+        @children
+    }
+}
+
 // AgentProfilePanel.qml: everything about one agent, and the settings that
 // change it.
 export component AgentProfile inherits Modal {
     property <ProfileInfo> info: ProfileBridge.info;
     card-width: Grid.u370;
     card-height: Grid.u390;
-    dismissed => { ProfileBridge.close(); }
+    // A click outside steps back out of the provider step first.
+    dismissed => { if (ProfileBridge.transit-step != "") { ProfileBridge.transit-back(); } else { ProfileBridge.close(); } }
+    // Every row's label takes the width of the longest one, up to a limit
+    // past which labels wrap.
+    property <length> label-width: Math.min(Grid.u95, labels.preferred-width);
+    labels := VerticalLayout {
+        visible: false;
+        RowLabel { text: @tr("Provider"); }
+        RowLabel { text: @tr("Model"); }
+        RowLabel { text: @tr("Effort"); }
+        RowLabel { text: @tr("Voice"); }
+        RowLabel { text: @tr("Chat view"); }
+        RowLabel { text: @tr("Tool activity"); }
+        RowLabel { text: @tr("notify.settings.contact" => "Notifications"); }
+        RowLabel { text: @tr("Queued messages"); }
+        RowLabel { text: @tr("Artifacts"); }
+    }
     changed info => {
         model-box.current-index = root.info.model-index;
         effort-box.current-index = root.info.effort-index;
@@ -89,7 +142,7 @@ export component AgentProfile inherits Modal {
                 horizontal-stretch: 1;
                 Text { font-family: Palette.chrome-family; text: root.info.name; color: Palette.text; font-size: ChromeText.heading; font-weight: 600; overflow: elide; }
                 // The session only where it says more than the name (the
-                // backend is under BACKEND below): "nora" under Nora repeats it.
+                // provider is a row below): "nora" under Nora repeats it.
                 if !root.info.session.to-lowercase().starts-with(root.info.name.to-lowercase()): Text {
                     text: root.info.session;
                     color: Palette.muted;
@@ -101,6 +154,30 @@ export component AgentProfile inherits Modal {
             StatusPill {
                 y: (parent.height - self.height) / 2;
                 status: root.info.state;
+            }
+            VerticalLayout {
+                alignment: center;
+                Spot {
+                    spot: "files";
+                    IconTextButton {
+                        icon: @image-url("icons/folder.svg");
+                        // i18n: agent profile, header, button that opens the agent's working folder in the file manager (verb)
+                        text: @tr("Open files");
+                        clicked => { ProfileBridge.open-files(); }
+                    }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Spot {
+                    spot: "terminal";
+                    IconTextButton {
+                        icon: @image-url("icons/terminal.svg");
+                        // i18n: agent profile, header, button that opens a terminal in the agent's working folder (verb)
+                        text: @tr("Open terminal");
+                        clicked => { ProfileBridge.open-terminal(); }
+                    }
+                }
             }
             IconButton {
                 y: (parent.height - self.height) / 2;
@@ -114,328 +191,214 @@ export component AgentProfile inherits Modal {
         Rectangle { height: Grid.pixel; background: Palette.rule; }
         // The chat's ⋯ menu opens the profile at its artifacts (#653).
         property <int> artifacts-request: ProfileBridge.artifacts-request;
-        changed artifacts-request => { profile-scroll.content-y = -artifacts-card.y; }
-        profile-scroll := ScrollView {
+        changed artifacts-request => { profile-scroll.content-y = Math.max(-chat-section.y, profile-scroll.visible-height - profile-scroll.content-height); }
+        Rectangle {
             vertical-stretch: 1;
-            content-width: self.visible-width;
-            content-height: content.preferred-height;
-            content := VerticalLayout {
-                width: parent.width;
-                padding-left: Space.inset;
-                padding-right: Space.inset;
-                padding-top: Space.gutter;
-                padding-bottom: Space.inset;
-                spacing: Space.medium;
-                // A request that failed for real, in plain words, once,
-                // inside the panel (a Host that lacks one says nothing).
-                if root.info.error != "": Rectangle {
-                    background: Palette.danger-surface;
-                    border-radius: Design.control;
-                    border-width: Grid.pixel;
-                    border-color: Palette.danger.with-alpha(0.4);
-                    VerticalLayout {
-                        padding-left: Space.large;
-                        padding-right: Space.large;
-                        padding-top: Space.room;
-                        padding-bottom: Space.room;
-                        Text {
-                            text: root.info.error;
-                            color: Palette.danger;
-                            font-size: ChromeText.small;
-                            wrap: word-wrap;
-                        }
-                    }
-                }
-                // One card for this chat: the session is in the subtitle.
-                Card {
-                    // i18n: agent profile, section title in capitals (noun phrase): settings and facts about the chat the profile was opened from
-                    title: @tr("THIS CHAT");
-                    // i18n: agent profile, This chat section, row label (noun): the folder on the computer the agent works in; the path follows
-                    InfoRow { label: @tr("Folder"); value: root.info.folder; }
-                    HorizontalLayout {
-                        spacing: Space.normal;
-                        alignment: start;
-                        Spot {
-                            spot: "files";
-                            IconTextButton {
-                                icon: @image-url("icons/folder.svg");
-                                // i18n: agent profile, This chat section, button that opens the agent's working folder in the file manager (verb)
-                                text: @tr("Open files");
-                                clicked => { ProfileBridge.open-files(); }
-                            }
-                        }
-                        Spot {
-                            spot: "terminal";
-                            IconTextButton {
-                                icon: @image-url("icons/terminal.svg");
-                                // i18n: agent profile, This chat section, button that opens a terminal in the agent's working folder (verb)
-                                text: @tr("Open terminal");
-                                clicked => { ProfileBridge.open-terminal(); }
-                            }
-                        }
-                        Spot {
-                            spot: "voice";
-                            IconTextButton {
-                                icon: @image-url("icons/voice.svg");
-                                // i18n: agent profile, This chat section, button that starts a voice conversation with the agent (noun: voice mode)
-                                text: @tr("Voice");
-                                clicked => { ProfileBridge.voice(); }
-                            }
-                        }
-                    }
-                    if root.info.saved-chats-shown: Spot {
-                        spot: "saved-chats";
-                        IconTextButton {
-                            icon: @image-url("icons/history.svg");
-                            // i18n: agent profile, This chat section, archived conversations of the same agent
-                            text: @tr("Saved chats");
-                            accessible-id: "profile-saved-chats";
-                            clicked => { ProfileBridge.open-saved-chats(); }
-                        }
-                        Rectangle { horizontal-stretch: 1; }
-                    }
-                    if root.info.chat-view-shown: Spot {
-                        spot: "chat-view";
-                        HorizontalLayout {
-                            spacing: Space.medium;
-                            // i18n: agent profile, This chat section, row label (noun) beside a drop-down: how this chat is shown, as a conversation or as a session
-                            Text { text: @tr("Chat view"); color: Palette.chrome-text; font-size: ChromeText.hint; width: 176 * Look.unit; vertical-alignment: center; }
-                            SelectBox {
-                                horizontal-stretch: 1;
-                                model: ProfileBridge.chat-view-choices;
-                                current-index: root.info.chat-view-index;
-                                // i18n: agent profile, accessibility label of the "Chat view" drop-down (noun)
-                                accessible-label: @tr("Chat view");
-                                selected => { ProfileBridge.set-chat-view(self.current-index); }
-                                changed has-focus => { ProfileBridge.choice-focused = self.has-focus; }
-                            }
-                        }
-                    }
-                    if root.info.agent-messages-shown: Spot {
-                        spot: "agent-messages";
-                        HorizontalLayout {
-                            spacing: Space.medium;
-                            // i18n: agent profile, This chat section, row label beside a drop-down: whether messages agents send each other show in this chat
-                            Text { text: @tr("Messages between agents"); color: Palette.chrome-text; font-size: ChromeText.hint; width: 176 * Look.unit; vertical-alignment: center; }
-                            SelectBox {
-                                horizontal-stretch: 1;
-                                model: ProfileBridge.agent-message-choices;
-                                current-index: root.info.agent-messages-index;
-                                // i18n: agent profile, accessibility label of the "Messages between agents" drop-down
-                                accessible-label: @tr("Messages between agents");
-                                selected => { ProfileBridge.set-agent-messages(self.current-index); }
-                                changed has-focus => { ProfileBridge.choice-focused = self.has-focus; }
-                            }
-                        }
-                    }
-                    Spot {
-                        spot: "tool-activity";
-                        HorizontalLayout {
-                            spacing: Space.medium;
-                            // i18n: agent profile, This chat section, row label (noun) beside a drop-down: how the agent's tool steps (commands, file reads) are shown in this chat
-                            Text { text: @tr("Tool activity"); color: Palette.chrome-text; font-size: ChromeText.hint; width: 176 * Look.unit; wrap: word-wrap; vertical-alignment: center; }
-                            SelectBox {
-                                horizontal-stretch: 1;
-                                model: ProfileBridge.tool-activity-choices;
-                                current-index: root.info.tool-activity-index;
-                                enabled: root.info.tool-activity-applies;
-                                // i18n: agent profile, accessibility label of the "Tool activity" drop-down (noun)
-                                accessible-label: @tr("Tool activity");
-                                selected => { ProfileBridge.set-tool-activity(self.current-index); }
-                                changed has-focus => { ProfileBridge.choice-focused = self.has-focus; }
-                            }
-                        }
-                    }
-                }
-                if root.info.backend-shown: Card {
-                    // i18n: agent profile, section title in capitals (noun): the AI command-line tool the agent runs on (Claude, Codex, ...); the value below names it
-                    title: @tr("BACKEND");
-                    Spot {
-                        spot: "backend";
-                        HorizontalLayout {
-                            spacing: Space.room;
-                            // The card's title already says BACKEND (#724): the row is the value alone, as on iOS.
+            // The provider step replaces the rows; it is never a second dialog.
+            if ProfileBridge.transit-step != "": TransitStep { }
+            profile-scroll := ScrollView {
+                visible: ProfileBridge.transit-step == "";
+                content-width: self.visible-width;
+                content-height: content.preferred-height;
+                content := VerticalLayout {
+                    width: parent.width;
+                    padding-left: Space.section;
+                    padding-right: Space.section;
+                    padding-top: Space.gutter;
+                    padding-bottom: Space.inset;
+                    spacing: Space.large;
+                    // A request that failed for real, in plain words, once,
+                    // inside the panel (a Host that lacks one says nothing).
+                    if root.info.error != "": Rectangle {
+                        background: Palette.danger-surface;
+                        border-radius: Design.control;
+                        border-width: Grid.pixel;
+                        border-color: Palette.danger.with-alpha(0.4);
+                        VerticalLayout {
+                            padding-left: Space.large;
+                            padding-right: Space.large;
+                            padding-top: Space.room;
+                            padding-bottom: Space.room;
                             Text {
-                                text: root.info.backend-value;
-                                color: root.info.backend-enabled ? Palette.text : Palette.muted;
-                                font-size: ChromeText.label;
-                                font-weight: 500;
-                                vertical-alignment: center;
-                                overflow: elide;
-                                horizontal-stretch: 1;
-                                // i18n: agent profile, accessibility label of the backend row; {} is the backend's name and model
-                                accessible-label: @tr("Backend, {}", root.info.backend-value);
-                            }
-                            if root.info.backend-moving: Busy { reduced-motion: ProfileBridge.reduced-motion; }
-                            IconTextButton {
-                                icon: @image-url("icons/swap.svg");
-                                // i18n: agent profile, Backend section, button that opens the picker to move the agent to another backend (verb)
-                                text: @tr("Change backend");
-                                enabled: root.info.backend-enabled;
-                                clicked => { ProfileBridge.open-transit(); }
-                            }
-                        }
-                    }
-                    if root.info.backend-detail != "": Text {
-                        text: root.info.backend-detail;
-                        color: root.info.backend-failed ? Palette.danger : Palette.muted;
-                        font-size: ChromeText.small;
-                        wrap: word-wrap;
-                    }
-                }
-                if root.info.plan-shown: Card {
-                    // i18n: agent profile, section title in capitals (noun phrase): the task plan the agent is working through now
-                    title: @tr("CURRENT PLAN");
-                    Spot {
-                        spot: "plan";
-                        HorizontalLayout {
-                            spacing: Space.normal;
-                            Text {
-                                text: root.info.plan-title != "" ? root.info.plan-title
-                                    // i18n: agent profile, Current plan section, shown in place of the plan's title while it loads
-                                    : root.info.plan-loading ? @tr("Loading plan…")
-                                    // i18n: Current plan section, a loaded plan with no title.
-                                    : @tr("Untitled plan");
-                                min-width: 0px;
+                                text: root.info.error;
+                                color: Palette.danger;
+                                font-size: ChromeText.small;
                                 wrap: word-wrap;
-                                color: Palette.text;
-                                font-size: ChromeText.label;
-                                font-weight: 600;
-                                horizontal-stretch: 1;
-                            }
-                            if !root.info.plan-loading && root.info.plan-progress != "": Text { text: root.info.plan-progress; color: Palette.chrome-text; font-family: Palette.code-family; font-size: ChromeText.note; }
-                            if root.info.plan-loading: Busy { reduced-motion: ProfileBridge.reduced-motion; }
-                        }
-                    }
-                    for task in ProfileBridge.plan: HorizontalLayout {
-                        spacing: Space.normal;
-                        Rectangle {
-                            width: Grid.optical7;
-                            height: Grid.optical7;
-                            y: (parent.height - self.height) / 2;
-                            border-radius: Design.fine;
-                            background: task.status == "completed" || task.status == "in_progress" ? Palette.chrome-text : Palette.faint;
-                        }
-                        Text { text: task.title; color: Palette.chrome-text; font-size: ChromeText.detail; overflow: elide; horizontal-stretch: 1; }
-                        if task.steps != "": Text { text: task.steps; color: Palette.faint; font-size: ChromeText.note; }
-                    }
-                }
-                if root.info.prompts-shown: Card {
-                    // i18n: agent profile, section title in capitals (noun phrase): the messages the user sent this agent earlier
-                    title: @tr("PROMPT HISTORY");
-                    for prompt[index] in ProfileBridge.prompts: Spot {
-                        spot: "prompt:" + index;
-                        Rectangle {
-                            border-radius: Design.control;
-                            background: Palette.raised;
-                            border-width: Grid.pixel;
-                            border-color: Palette.rule;
-                            VerticalLayout {
-                                padding: Space.room;
-                                spacing: Space.tight;
-                                Text { text: prompt.text; color: Palette.text; font-size: ChromeText.detail; wrap: word-wrap; }
-                                Text { text: prompt.meta; color: Palette.muted; font-family: Palette.code-family; font-size: ChromeText.note; overflow: elide; }
                             }
                         }
                     }
-                    Spot {
-                        spot: "history";
-                        HorizontalLayout {
+                    if root.info.plan-shown: Rectangle {
+                      background: Palette.window;
+                      border-radius: Look.r-control;
+                      VerticalLayout {
+                        padding: Space.large;
+                        spacing: Space.small;
+                        // i18n: agent profile, above the title of the plan the agent is working through now
+                        RowLabel { text: @tr("Working on"); }
+                        Spot {
+                            spot: "plan";
+                            HorizontalLayout {
+                                spacing: Space.normal;
+                                Text {
+                                    text: root.info.plan-title != "" ? root.info.plan-title
+                                        // i18n: agent profile, Current plan section, shown in place of the plan's title while it loads
+                                        : root.info.plan-loading ? @tr("Loading plan…")
+                                        // i18n: Current plan section, a loaded plan with no title.
+                                        : @tr("Untitled plan");
+                                    min-width: 0px;
+                                    wrap: word-wrap;
+                                    color: Palette.text;
+                                    font-size: ChromeText.subhead;
+                                    font-weight: 600;
+                                    horizontal-stretch: 1;
+                                }
+                                if !root.info.plan-loading && root.info.plan-progress != "": Text { text: root.info.plan-progress; color: Palette.chrome-text; font-size: ChromeText.note; }
+                                if root.info.plan-loading: Busy { reduced-motion: ProfileBridge.reduced-motion; }
+                            }
+                        }
+                        for task in ProfileBridge.plan: HorizontalLayout {
                             spacing: Space.normal;
-                            if ProfileBridge.prompts.length == 0 && !root.info.prompts-loading: Text {
-                                // i18n: agent profile, Prompt history section, empty state when the user has sent this agent nothing yet
-                                text: @tr("No prompts yet");
-                                color: Palette.muted;
-                                font-size: ChromeText.note;
-                                vertical-alignment: center;
+                            Image {
+                                y: (parent.height - self.height) / 2;
+                                width: ChromeText.detail;
+                                height: ChromeText.detail;
+                                source: task.status == "completed" ? @image-url("icons/check.svg") : @image-url("icons/circle-empty.svg");
+                                colorize: task.status == "in_progress" ? Palette.accent : Palette.muted;
+                                accessible-role: none;
                             }
-                            Rectangle { horizontal-stretch: 1; }
-                            if root.info.prompts-loading: Busy { reduced-motion: ProfileBridge.reduced-motion; }
-                            if root.info.prompts-more: Spot {
-                                spot: "history-more";
-                                TextButton {
-                                    // i18n: agent profile, Prompt history section, button under the list that loads earlier prompts (verb)
-                                    text: @tr("Load older");
-                                    enabled: !root.info.prompts-loading;
-                                    clicked => { ProfileBridge.load-older(); }
+                            Text { text: task.title; color: Palette.chrome-text; font-size: ChromeText.detail; overflow: elide; horizontal-stretch: 1; }
+                            if task.steps != "": Text { text: task.steps; color: Palette.faint; font-size: ChromeText.note; }
+                        }
+                      }
+                    }
+                    SettingSection {
+                        // i18n: agent profile, section title (noun): the choices that change how this agent works
+                        title: @tr("Settings");
+                        if root.info.backend-shown: SettingRow {
+                            // i18n: agent profile, row label (noun): the AI command-line tool the agent runs on (Claude, Codex, ...); the value beside it names it
+                            label: @tr("Provider");
+                            label-width: root.label-width;
+                            Spot {
+                                spot: "backend";
+                                horizontal-stretch: 1;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    HorizontalLayout {
+                                        spacing: Space.normal;
+                                        Image {
+                                            y: (parent.height - self.height) / 2;
+                                            source: BackendIcons.icon(root.info.backend);
+                                            width: Grid.u8;
+                                            height: Grid.u8;
+                                            colorize: root.info.backend-enabled ? Palette.text : Palette.muted;
+                                            accessible-role: none;
+                                        }
+                                        Text {
+                                            text: root.info.backend-value;
+                                            color: root.info.backend-enabled ? Palette.text : Palette.muted;
+                                            font-size: ChromeText.hint;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                            min-width: 0px;
+                                            horizontal-stretch: 1;
+                                            // i18n: agent profile, accessibility label of the backend row; {} is the backend's name and model
+                                            accessible-label: @tr("Provider, {}", root.info.backend-value);
+                                        }
+                                        if root.info.backend-moving: Busy { reduced-motion: ProfileBridge.reduced-motion; }
+                                        TextButton {
+                                            // i18n: agent profile, Provider row, button that opens the step for moving the agent to another provider (verb)
+                                            text: @tr("Change provider");
+                                            enabled: root.info.backend-enabled;
+                                            clicked => { ProfileBridge.open-transit(); }
+                                        }
+                                    }
+                                    if root.info.backend-detail != "": Text {
+                                        text: root.info.backend-detail;
+                                        color: root.info.backend-failed ? Palette.danger : Palette.muted;
+                                        font-size: ChromeText.small;
+                                        wrap: word-wrap;
+                                    }
                                 }
                             }
                         }
-                    }
-                }
-                Card {
-                    // i18n: agent profile, section title in capitals: the AI model the agent uses and how much reasoning effort it spends
-                    title: root.info.tiered ? @tr("Tier") : @tr("MODEL & EFFORT");
-                    Spot {
-                        spot: "model";
-                        HorizontalLayout {
-                            spacing: Space.medium;
-                            // i18n: agent profile, Model & effort section, short row label (noun) beside the drop-down of AI models
-                            Text { text: root.info.tiered ? @tr("Tier") : @tr("Model"); color: Palette.chrome-text; font-size: ChromeText.hint; width: 176 * Look.unit; vertical-alignment: center; }
-                            model-box := SelectBox {
+                        // i18n: agent profile, row label (noun) beside the drop-down of AI models
+                        SettingRow {
+                            label: root.info.tiered ? @tr("Tier") : @tr("Model");
+                            label-width: root.label-width;
+                            Spot {
+                                spot: "model";
                                 horizontal-stretch: 1;
-                                enabled: ProfileBridge.models.length > 0;
-                                model: ProfileBridge.models;
-                                option-ids: ProfileBridge.model-ids;
-                                source-id: ProfileBridge.choice-provider;
-                                current-index: root.info.model-index;
-                                // i18n: agent profile, accessibility label of the drop-down of AI models (noun)
-                                accessible-label: root.info.tiered ? @tr("Tier") : @tr("Model");
-                                selected => { ProfileBridge.set-model(self.current-index); }
-                                changed has-focus => { ProfileBridge.choice-focused = self.has-focus; }
+                                model-box := SelectBox {
+                                    horizontal-stretch: 1;
+                                    enabled: ProfileBridge.models.length > 0;
+                                    model: ProfileBridge.models;
+                                    option-ids: ProfileBridge.model-ids;
+                                    source-id: ProfileBridge.choice-provider;
+                                    current-index: root.info.model-index;
+                                    // i18n: agent profile, accessibility label of the drop-down of AI models (noun)
+                                    accessible-label: root.info.tiered ? @tr("Tier") : @tr("Model");
+                                    selected => { ProfileBridge.set-model(self.current-index); }
+                                    changed has-focus => { ProfileBridge.choice-focused = self.has-focus; }
+                                }
                             }
                         }
-                    }
-                    Spot {
-                        spot: "effort";
-                        visible: !root.info.tiered || ProfileBridge.efforts.length > 0;
-                        HorizontalLayout {
-                            spacing: Space.medium;
-                            // i18n: agent profile, Model & effort section, short row label (noun) beside the drop-down of reasoning effort levels (low, medium, high)
-                            Text { text: @tr("Effort"); color: Palette.chrome-text; font-size: ChromeText.hint; width: 176 * Look.unit; vertical-alignment: center; }
-                            effort-box := SelectBox {
+                        // i18n: agent profile, row label (noun) beside the drop-down of reasoning effort levels (low, medium, high)
+                        SettingRow {
+                            visible: !root.info.tiered || ProfileBridge.efforts.length > 0;
+                            height: self.visible ? self.preferred-height : 0px;
+                            label: @tr("Effort");
+                            label-width: root.label-width;
+                            Spot {
+                                spot: "effort";
                                 horizontal-stretch: 1;
-                                enabled: ProfileBridge.efforts.length > 0;
-                                model: ProfileBridge.efforts;
-                                option-ids: ProfileBridge.effort-ids;
-                                source-id: ProfileBridge.choice-provider;
-                                parent-id: ProfileBridge.choice-model;
-                                current-index: root.info.effort-index;
-                                // i18n: agent profile, accessibility label of the drop-down of reasoning effort levels (noun)
-                                accessible-label: @tr("Effort");
-                                selected => { ProfileBridge.set-effort(self.current-index); }
-                                changed has-focus => { ProfileBridge.choice-focused = self.has-focus; }
+                                effort-box := SelectBox {
+                                    horizontal-stretch: 1;
+                                    enabled: ProfileBridge.efforts.length > 0;
+                                    model: ProfileBridge.efforts;
+                                    option-ids: ProfileBridge.effort-ids;
+                                    source-id: ProfileBridge.choice-provider;
+                                    parent-id: ProfileBridge.choice-model;
+                                    current-index: root.info.effort-index;
+                                    // i18n: agent profile, accessibility label of the drop-down of reasoning effort levels (noun)
+                                    accessible-label: @tr("Effort");
+                                    selected => { ProfileBridge.set-effort(self.current-index); }
+                                    changed has-focus => { ProfileBridge.choice-focused = self.has-focus; }
+                                }
                             }
                         }
-                    }
-                }
-                Card {
-                    // i18n: agent profile, section title in capitals: what the agent does by itself and when it notifies the user
-                    title: @tr("AUTONOMY & NOTIFICATIONS");
-                    // i18n: agent profile, switch label (noun): Clarp wakes the agent now and then to check on its work by itself
-                    Spot { spot: "heartbeat"; ToggleRow { label: @tr("Heartbeat"); note: root.info.heartbeat-note; checked: root.info.heartbeat; toggled(on) => { ProfileBridge.set-heartbeat(on); } } }
-                    // The heartbeat's recent checks, under its switch.
-                    for line in ProfileBridge.heartbeat-history: HorizontalLayout {
-                        spacing: Space.normal;
-                        Rectangle { width: Grid.u3; height: Grid.u3; y: (parent.height - self.height) / 2; border-radius: Design.fine; background: Palette.chrome-text; }
-                        Text { text: line; color: Palette.text; font-size: ChromeText.note; overflow: elide; horizontal-stretch: 1; }
-                    }
-                    // i18n: agent profile, switch label (noun): phone/desktop notifications from this agent
-                    if !root.info.notify-shown: Spot { spot: "push-alerts"; ToggleRow { label: @tr("Push alerts"); checked: root.info.push-alerts; toggled(on) => { ProfileBridge.set-push-alerts(on); } } }
-                    // One choice first; Customize shows each event inline beside the preset (Muted wins over them).
-                    if root.info.notify-shown: HorizontalLayout {
-                        spacing: Space.normal;
-                        Spot {
-                            horizontal-stretch: 1;
-                            spot: "notify-preset";
-                            // A pick in the box ends its binding: a change from the
-                            // Host (another device) still shows.
-                            property <int> preset: root.info.notify-preset;
-                            changed preset => { preset-box.current-index = self.preset; }
-                            HorizontalLayout {
-                                spacing: Space.medium;
-                                // i18n: contact profile, row label (noun) of the contact's notification preset
-                                Text { text: @tr("notify.settings.contact" => "Notifications"); color: Palette.chrome-text; font-size: ChromeText.hint; width: 176 * Look.unit; vertical-alignment: center; }
+                        SettingRow {
+                            Spot {
+                                spot: "heartbeat";
+                                horizontal-stretch: 1;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    // i18n: agent profile, switch label (noun): Clarp wakes the agent now and then to check on its work by itself
+                                    ToggleRow { label: @tr("Heartbeat"); note: root.info.heartbeat-note; checked: root.info.heartbeat; toggled(on) => { ProfileBridge.set-heartbeat(on); } }
+                                    // The heartbeat's recent checks, under its switch.
+                                    for line in ProfileBridge.heartbeat-history: HorizontalLayout {
+                                        spacing: Space.normal;
+                                        Rectangle { width: Grid.u3; height: Grid.u3; y: (parent.height - self.height) / 2; border-radius: Design.fine; background: Palette.chrome-text; }
+                                        Text { text: line; color: Palette.text; font-size: ChromeText.note; overflow: elide; horizontal-stretch: 1; }
+                                    }
+                                }
+                            }
+                        }
+                        // i18n: agent profile, switch label (noun): phone/desktop notifications from this agent
+                        if !root.info.notify-shown: SettingRow {
+                            Spot { spot: "push-alerts"; horizontal-stretch: 1; ToggleRow { horizontal-stretch: 1; label: @tr("Push alerts"); checked: root.info.push-alerts; toggled(on) => { ProfileBridge.set-push-alerts(on); } } }
+                        }
+                        // One choice first; Customize shows each event below the preset (Muted wins over them).
+                        if root.info.notify-shown: SettingRow {
+                            // i18n: contact profile, row label (noun) of the contact's notification preset
+                            label: @tr("notify.settings.contact" => "Notifications");
+                            label-width: root.label-width;
+                            Spot {
+                                horizontal-stretch: 1;
+                                spot: "notify-preset";
+                                // A pick in the box ends its binding: a change from the
+                                // Host (another device) still shows.
+                                property <int> preset: root.info.notify-preset;
+                                changed preset => { preset-box.current-index = self.preset; }
                                 preset-box := SelectBox {
                                     horizontal-stretch: 1;
                                     model: ProfileBridge.notify-presets;
@@ -446,139 +409,284 @@ export component AgentProfile inherits Modal {
                                     changed has-focus => { ProfileBridge.choice-focused = self.has-focus; }
                                 }
                             }
-                        }
-                        if root.info.notify-preset < 2: Spot {
-                            spot: "notify-customize";
-                            // i18n: contact profile, button (verb): toggles per-event notification choices
-                            TextButton {
-                                // i18n: Agent profile, button showing or hiding the notification customization controls
-                                text: ProfileBridge.notify-customize ? @tr("Hide") : @tr("notify.settings.customize" => "Customize");
-                                clicked => { ProfileBridge.notify-customize = !ProfileBridge.notify-customize; }
+                            if root.info.notify-preset < 2: Spot {
+                                spot: "notify-customize";
+                                TextButton {
+                                    // i18n: Agent profile, button showing or hiding the notification customization controls
+                                    text: ProfileBridge.notify-customize ? @tr("Hide") : @tr("notify.settings.customize" => "Customize");
+                                    clicked => { ProfileBridge.notify-customize = !ProfileBridge.notify-customize; }
+                                }
                             }
                         }
-                    }
-                    if root.info.notify-shown && root.info.notify-preset != 2 && (ProfileBridge.notify-customize || root.info.notify-preset == 3): VerticalLayout {
-                        spacing: Space.normal;
-                        for event[index] in ProfileBridge.notify-events: Spot {
-                            spot: "notify:" + index;
-                            HorizontalLayout {
-                                spacing: Space.medium;
-                                Text { text: event.label; color: Palette.chrome-text; font-size: ChromeText.hint; width: 176 * Look.unit; vertical-alignment: center; }
+                        if root.info.notify-shown && root.info.notify-preset != 2 && (ProfileBridge.notify-customize || root.info.notify-preset == 3): VerticalLayout {
+                            for event[index] in ProfileBridge.notify-events: SettingRow {
+                                label: event.label;
+                                label-width: root.label-width;
+                                Spot {
+                                    spot: "notify:" + index;
+                                    horizontal-stretch: 1;
+                                    SelectBox {
+                                        horizontal-stretch: 1;
+                                        model: event.choices;
+                                        current-index: event.index;
+                                        accessible-label: event.label;
+                                        selected => { ProfileBridge.set-notify-event(event.id, self.current-index); }
+                                        changed has-focus => { ProfileBridge.choice-focused = self.has-focus; }
+                                    }
+                                }
+                            }
+                        }
+                        SettingRow {
+                            // i18n: agent profile, row label (noun): the voice this agent speaks with
+                            label: @tr("Voice");
+                            label-width: root.label-width;
+                            Rectangle { horizontal-stretch: 1; }
+                            Spot {
+                                spot: "voice";
+                                TextButton {
+                                    // i18n: agent profile, Voice row, button that opens the list of voices for this agent (verb)
+                                    text: @tr("Change voice");
+                                    clicked => { ProfileBridge.voice(); }
+                                }
+                            }
+                        }
+                        // i18n: agent profile, row label (noun) beside a drop-down: how this chat is shown, as a conversation or as a session
+                        if root.info.chat-view-shown: SettingRow {
+                            label: @tr("Chat view");
+                            label-width: root.label-width;
+                            Spot {
+                                spot: "chat-view";
+                                horizontal-stretch: 1;
                                 SelectBox {
                                     horizontal-stretch: 1;
-                                    model: event.choices;
-                                    current-index: event.index;
-                                    accessible-label: event.label;
-                                    selected => { ProfileBridge.set-notify-event(event.id, self.current-index); }
+                                    model: ProfileBridge.chat-view-choices;
+                                    current-index: root.info.chat-view-index;
+                                    // i18n: agent profile, accessibility label of the "Chat view" drop-down (noun)
+                                    accessible-label: @tr("Chat view");
+                                    selected => { ProfileBridge.set-chat-view(self.current-index); }
+                                    changed has-focus => { ProfileBridge.choice-focused = self.has-focus; }
+                                }
+                            }
+                        }
+                        // i18n: agent profile, row label beside a drop-down: whether messages agents send each other show in this chat
+                        if root.info.agent-messages-shown: SettingRow {
+                            label: @tr("Messages between agents");
+                            label-width: root.label-width;
+                            Spot {
+                                spot: "agent-messages";
+                                horizontal-stretch: 1;
+                                SelectBox {
+                                    horizontal-stretch: 1;
+                                    model: ProfileBridge.agent-message-choices;
+                                    current-index: root.info.agent-messages-index;
+                                    // i18n: agent profile, accessibility label of the "Messages between agents" drop-down
+                                    accessible-label: @tr("Messages between agents");
+                                    selected => { ProfileBridge.set-agent-messages(self.current-index); }
+                                    changed has-focus => { ProfileBridge.choice-focused = self.has-focus; }
+                                }
+                            }
+                        }
+                        // i18n: agent profile, row label (noun) beside a drop-down: how the agent's tool steps (commands, file reads) are shown in this chat
+                        SettingRow {
+                            label: @tr("Tool activity");
+                            label-width: root.label-width;
+                            Spot {
+                                spot: "tool-activity";
+                                horizontal-stretch: 1;
+                                SelectBox {
+                                    horizontal-stretch: 1;
+                                    model: ProfileBridge.tool-activity-choices;
+                                    current-index: root.info.tool-activity-index;
+                                    enabled: root.info.tool-activity-applies;
+                                    // i18n: agent profile, accessibility label of the "Tool activity" drop-down (noun)
+                                    accessible-label: @tr("Tool activity");
+                                    selected => { ProfileBridge.set-tool-activity(self.current-index); }
                                     changed has-focus => { ProfileBridge.choice-focused = self.has-focus; }
                                 }
                             }
                         }
                     }
-                }
-                if root.info.mcp-shown: Card {
-                    // i18n: agent profile, section title in capitals: the agent's MCP tool servers, each with a switch; "MCP" stays as is
-                    title: @tr("MCP SERVERS");
-                    for server[index] in ProfileBridge.mcp: Spot {
-                        spot: "mcp:" + index;
-                        ToggleRow {
-                            label: server.name;
-                            checked: server.on;
-                            toggled(on) => { ProfileBridge.set-mcp(server.name, on); }
+                    // The chat's menu opens the profile at its artifacts.
+                    chat-section := SettingSection {
+                        // i18n: agent profile, section title (noun phrase): facts about the chat the profile was opened from, and actions on it
+                        title: @tr("This chat");
+                        SettingRow {
+                            // i18n: agent profile, row label (noun): the folder on the computer the agent works in; the path follows
+                            label: @tr("Folder");
+                            label-width: root.label-width;
+                            Text { text: root.info.folder; color: Palette.text; font-family: Palette.code-family; font-size: ChromeText.small; vertical-alignment: center; overflow: elide; min-width: 0px; horizontal-stretch: 1; }
                         }
-                    }
-                }
-                Card {
-                    // i18n: agent profile, section title in capitals (noun): the AI model's context window, how much of it the conversation fills
-                    title: @tr("CONTEXT");
-                    // No gauge while the usage is unknown (#403).
-                    if root.info.context-fraction >= 0: Rectangle {
-                        height: Grid.u3;
-                        border-radius: Design.fine;
-                        background: Palette.control;
-                        clip: true;
-                        Rectangle {
-                            x: 0;
-                            width: parent.width * Math.clamp(root.info.context-fraction, 0, 1);
-                            height: parent.height;
-                            border-radius: Design.fine;
-                            background: root.info.context-fraction > 0.9 ? Palette.danger
-                                : root.info.context-fraction > 0.75 ? Palette.warning
-                                : Palette.accent;
-                            animate width { duration: Design.feedback; easing: ease-out; }
+                        SettingRow {
+                            // i18n: agent profile, row label (noun): the AI model's context window, how much of it the conversation fills
+                            label: @tr("Context");
+                            label-width: root.label-width;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: Space.small;
+                                // No gauge while the usage is unknown (#403).
+                                if root.info.context-fraction >= 0: Rectangle {
+                                    height: Grid.u3;
+                                    border-radius: Design.fine;
+                                    background: Palette.control;
+                                    clip: true;
+                                    Rectangle {
+                                        x: 0;
+                                        width: parent.width * Math.clamp(root.info.context-fraction, 0, 1);
+                                        height: parent.height;
+                                        border-radius: Design.fine;
+                                        background: root.info.context-fraction > 0.9 ? Palette.danger
+                                            : root.info.context-fraction > 0.75 ? Palette.warning
+                                            : Palette.accent;
+                                        animate width { duration: Design.feedback; easing: ease-out; }
+                                    }
+                                }
+                                if root.info.context-used != "": Text { text: root.info.context-used; color: Palette.text; font-size: ChromeText.small; overflow: elide; min-width: 0px; }
+                            }
+                            if ProfileBridge.confirm != "compact": Spot {
+                                spot: "compact";
+                                TextButton {
+                                    // i18n: agent profile, Context row, button (verb): asks the agent to summarize older messages so the context window has room again
+                                    text: @tr("Compact context");
+                                    enabled: !root.info.compacting;
+                                    clicked => { ProfileBridge.confirm = "compact"; }
+                                }
+                            }
                         }
-                    }
-                    // i18n: agent profile, Context section, row label: how much of the context window is used; the amount follows (adjective/past participle)
-                    if root.info.context-used != "": InfoRow { label: @tr("Used"); value: root.info.context-used; }
-                    HorizontalLayout {
-                        alignment: start;
-                        Spot {
-                            spot: "compact";
-                            TextButton {
-                                // i18n: agent profile, Context section, button (verb): asks the agent to summarize older messages so the context window has room again
-                                text: @tr("Compact context");
-                                enabled: !root.info.compacting;
-                                clicked => { ProfileBridge.confirm = "compact"; }
+                        if ProfileBridge.confirm == "compact": HorizontalLayout {
+                            spacing: Space.normal;
+                            // i18n: agent profile, question shown in place before the agent compacts its context window
+                            Text { text: @tr("Compact context?") + " " + @tr("Summarizes older messages."); color: Palette.text; font-size: ChromeText.detail; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; min-width: 0px; }
+                            TextButton { text: @tr("Cancel"); clicked => { ProfileBridge.confirm = ""; } }
+                            // i18n: agent profile, compact-context question, button that confirms (verb: compact the context)
+                            TextButton { text: @tr("verb" => "Compact"); clicked => { ProfileBridge.compact(); } }
+                        }
+                        SettingRow {
+                            // i18n: agent profile, row label (noun): what the agent has published (files, images, reports, cards)
+                            label: @tr("Artifacts");
+                            label-width: root.label-width;
+                            Rectangle { horizontal-stretch: 1; }
+                            Spot {
+                                spot: "publications";
+                                // i18n: agent profile, Artifacts row, button that opens everything this agent has published
+                                TextButton { text: @tr("All artifacts"); clicked => { PublicationsBridge.open(ProfileBridge.info.session); PublicationsBridge.choose-filter(0); } }
+                            }
+                            Spot {
+                                spot: "images";
+                                // i18n: agent profile, Artifacts row, button that opens only the images this agent has published (noun)
+                                TextButton { text: @tr("Images"); clicked => { PublicationsBridge.open(ProfileBridge.info.session); PublicationsBridge.choose-filter(1); } }
+                            }
+                        }
+                        SettingRow {
+                            // i18n: agent profile, row label (noun: the messages waiting to be sent to the agent)
+                            label: @tr("Queued messages");
+                            label-width: root.label-width;
+                            Text { text: root.info.queue-text; color: Palette.text; font-size: ChromeText.hint; vertical-alignment: center; overflow: elide; min-width: 0px; horizontal-stretch: 1; }
+                            Spot {
+                                spot: "queue";
+                                TextButton {
+                                    // i18n: agent profile, Queued messages row, button that opens the queue to edit, send or remove messages (verb)
+                                    text: @tr("Manage");
+                                    clicked => { ProfileBridge.queue(); }
+                                }
+                            }
+                        }
+                        if root.info.saved-chats-shown: SettingRow {
+                            // i18n: agent profile, row label, archived conversations of the same agent
+                            label: @tr("Saved chats");
+                            label-width: root.label-width;
+                            Rectangle { horizontal-stretch: 1; }
+                            Spot {
+                                spot: "saved-chats";
+                                TextButton {
+                                    // i18n: agent profile, Saved chats row, button that opens the list (verb)
+                                    text: @tr("Open");
+                                    accessible-label: @tr("Saved chats");
+                                    accessible-id: "profile-saved-chats";
+                                    clicked => { ProfileBridge.open-saved-chats(); }
+                                }
                             }
                         }
                     }
-                }
-                // The agent's artifacts, including older items of every kind.
-                artifacts-card := Card {
-                    // i18n: agent profile, section title in capitals (noun): what the agent has published (files, images, reports, cards)
-                    title: @tr("ARTIFACTS");
-                    icon: @image-url("icons/artifacts.svg");
-                    HorizontalLayout {
-                        alignment: start;
-                        spacing: Space.small;
+                    if root.info.mcp-shown && ProfileBridge.mcp.length > 0: SettingSection {
+                        // i18n: agent profile, section title: the agent's MCP tool servers, each with a switch; "MCP" stays as is
+                        title: @tr("MCP servers");
+                        for server[index] in ProfileBridge.mcp: SettingRow {
+                            Spot {
+                                spot: "mcp:" + index;
+                                horizontal-stretch: 1;
+                                ToggleRow {
+                                    horizontal-stretch: 1;
+                                    label: server.name;
+                                    checked: server.on;
+                                    toggled(on) => { ProfileBridge.set-mcp(server.name, on); }
+                                }
+                            }
+                        }
+                    }
+                    if ProfileBridge.schedules.length > 0: SettingSection {
+                        // i18n: agent profile, section title (noun phrase): tasks set to run for this agent at set times, each with a switch
+                        title: @tr("Scheduled tasks");
+                        for schedule[index] in ProfileBridge.schedules: SettingRow {
+                            Spot {
+                                spot: "schedule:" + index;
+                                horizontal-stretch: 1;
+                                ToggleRow {
+                                    horizontal-stretch: 1;
+                                    label: schedule.name;
+                                    checked: schedule.on;
+                                    toggled(on) => { ProfileBridge.set-schedule(schedule.id, on); }
+                                }
+                            }
+                        }
+                    }
+                    if root.info.prompts-shown: SettingSection {
+                        // i18n: agent profile, section title (noun phrase): the messages the user sent this agent earlier
+                        title: @tr("Earlier prompts");
+                        for prompt[index] in ProfileBridge.prompts: SettingRow {
+                            Spot {
+                                spot: "prompt:" + index;
+                                horizontal-stretch: 1;
+                                HorizontalLayout {
+                                    spacing: Space.large;
+                                    Text { text: prompt.text; color: Palette.text; font-size: ChromeText.detail; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; min-width: 0px; }
+                                    Text { text: prompt.meta; color: Palette.muted; font-size: ChromeText.note; vertical-alignment: center; }
+                                }
+                            }
+                        }
                         Spot {
-                            spot: "publications";
-                            // i18n: agent profile, Artifacts section, button that opens everything this agent has published
-                            TextButton { text: @tr("All artifacts"); clicked => { PublicationsBridge.open(ProfileBridge.info.session); PublicationsBridge.choose-filter(0); } }
-                        }
-                        Spot {
-                            spot: "images";
-                            // i18n: agent profile, Artifacts section, button that opens only the images this agent has published (noun)
-                            TextButton { text: @tr("Images"); clicked => { PublicationsBridge.open(ProfileBridge.info.session); PublicationsBridge.choose-filter(1); } }
-                        }
-                    }
-                }
-                Card {
-                    // i18n: agent profile, section title in capitals (noun: the messages waiting to be sent to the agent)
-                    title: @tr("QUEUED MESSAGES");
-                    Spot {
-                        spot: "queue";
-                        Text { text: root.info.queue-text; color: Palette.chrome-text; font-size: ChromeText.hint; vertical-alignment: center; horizontal-stretch: 1; }
-                        IconTextButton {
-                            icon: @image-url("icons/queue.svg");
-                            // i18n: agent profile, Queued messages section, button that opens the queue to edit, send or remove messages (verb)
-                            text: @tr("Manage");
-                            clicked => { ProfileBridge.queue(); }
-                        }
-                    }
-                }
-                if ProfileBridge.schedules.length > 0: Card {
-                    // i18n: agent profile, section title in capitals (noun phrase): tasks set to run for this agent at set times, each with a switch
-                    title: @tr("SCHEDULED TASKS");
-                    for schedule[index] in ProfileBridge.schedules: Spot {
-                        spot: "schedule:" + index;
-                        ToggleRow {
-                            label: schedule.name;
-                            checked: schedule.on;
-                            toggled(on) => { ProfileBridge.set-schedule(schedule.id, on); }
+                            spot: "history";
+                            HorizontalLayout {
+                                spacing: Space.normal;
+                                if ProfileBridge.prompts.length == 0 && !root.info.prompts-loading: Text {
+                                    // i18n: agent profile, Earlier prompts section, empty state when the user has sent this agent nothing yet
+                                    text: @tr("No prompts yet");
+                                    color: Palette.muted;
+                                    font-size: ChromeText.note;
+                                    vertical-alignment: center;
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                if root.info.prompts-loading: Busy { reduced-motion: ProfileBridge.reduced-motion; }
+                                if root.info.prompts-more: Spot {
+                                    spot: "history-more";
+                                    TextButton {
+                                        // i18n: agent profile, Earlier prompts section, button under the list that loads earlier prompts (verb)
+                                        text: @tr("Load older");
+                                        enabled: !root.info.prompts-loading;
+                                        clicked => { ProfileBridge.load-older(); }
+                                    }
+                                }
+                            }
                         }
                     }
-                }
-                Card {
-                    // i18n: agent profile, section title in capitals (noun phrase): actions on this chat
-                    title: @tr("CHAT ACTIONS");
-                    HorizontalLayout {
+                    Divider { }
+                    if ProfileBridge.confirm != "release": HorizontalLayout {
                         spacing: Space.room;
                         Spot {
                             spot: "relaunch";
                             IconTextButton {
                                 icon: @image-url("icons/relaunch.svg");
-                                // i18n: agent profile, Chat actions section, button that restarts the agent's process for this chat (verb)
+                                // i18n: agent profile, last row, button that restarts the agent's process for this chat (verb)
                                 text: @tr("Relaunch");
                                 clicked => { ProfileBridge.relaunch(); }
                             }
@@ -588,48 +696,24 @@ export component AgentProfile inherits Modal {
                             spot: "release";
                             IconTextButton {
                                 icon: @image-url("icons/release.svg");
-                                // i18n: agent profile, Chat actions section, button that frees the agent from this chat after a confirmation (verb; history and files are kept)
+                                // i18n: agent profile, last row, button that frees the agent from this chat after a question (verb; history and files are kept)
                                 text: @tr("Release…");
                                 danger: true;
                                 clicked => { ProfileBridge.confirm = "release"; }
                             }
                         }
                     }
+                    if ProfileBridge.confirm == "release": HorizontalLayout {
+                        spacing: Space.normal;
+                        // i18n: agent profile, question shown in place before the agent is released from this chat; the second sentence says releasing keeps its history and files
+                        Text { text: @tr("Release chat?") + " " + @tr("History and files are kept."); color: Palette.text; font-size: ChromeText.detail; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; min-width: 0px; }
+                        TextButton { text: @tr("Cancel"); clicked => { ProfileBridge.confirm = ""; } }
+                        // i18n: agent profile, release-chat question, button that confirms (verb: release the chat)
+                        TextButton { text: @tr("verb" => "Release"); danger: true; clicked => { ProfileBridge.release(); } }
+                    }
                 }
             }
         }
     }
     // The window's keys reach the profile's rows: the ring says so.
-}
-
-// i18n-screen: agent profile
-// The profile's confirmations and its Backend picker, over the whole window.
-export component ProfileLayers inherits Rectangle {
-    if ProfileBridge.transit-step != "": TransitPicker {
-        width: root.width;
-        height: root.height;
-    }
-    if ProfileBridge.confirm == "compact": Confirm {
-        width: root.width;
-        height: root.height;
-        // i18n: agent profile, confirmation dialog title: asks whether to compact the agent's context window
-        title: @tr("Compact context?");
-        // i18n: agent profile, compact-context confirmation, explanation under the title: what compacting does
-        message: @tr("Summarizes older messages.");
-        // i18n: agent profile, compact-context confirmation, tooltip of the icon button that confirms (verb: compact the context)
-        yes-tip: @tr("verb" => "Compact");
-        accepted => { ProfileBridge.compact(); }
-    }
-    if ProfileBridge.confirm == "release": Confirm {
-        width: root.width;
-        height: root.height;
-        danger: true;
-        // i18n: agent profile, confirmation dialog title: asks whether to release the agent from this chat (verb)
-        title: @tr("Release chat?");
-        // i18n: agent profile, release-chat confirmation, explanation under the title: releasing keeps the chat's history and files
-        message: @tr("History and files are kept.");
-        // i18n: agent profile, release-chat confirmation, tooltip of the icon button that confirms (verb: release the chat)
-        yes-tip: @tr("verb" => "Release");
-        accepted => { ProfileBridge.release(); }
-    }
 }

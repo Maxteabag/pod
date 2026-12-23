@@ -218,7 +218,7 @@ const EXTRA: &[(&str, &str, &str, &str, &str)] = &[
         "new",
         "new",
         "New agent",
-        "Choose a backend and start a session",
+        "Choose a provider and start a chat",
         "chats",
     ),
     (
@@ -552,15 +552,8 @@ pub(crate) fn activate(app: &Rc<App>, w: &AppWindow, id: &str) -> bool {
         return false;
     }
     match id {
-        "questions" => {
-            let mut e = app.engine.borrow_mut();
-            e.set_intentions_query("");
-            e.set_intentions_filter(clarp_core::intentions::IntentionFilter::Active);
-            e.set_intentions_kind("question");
-            e.select_intention("");
-            drop(e);
-            crate::intentions_view::open(app, w);
-        }
+        "questions" =>
+            crate::intentions_view::open_questions(app, w),
         "jobs" | "decisions" => crate::updates_view::open_filtered(app, w, id),
         "goals" => {
             crate::artifacts_library_view::open(app, w);

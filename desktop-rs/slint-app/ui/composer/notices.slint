@@ -49,7 +49,7 @@ export component ComposerNotices inherits VerticalLayout {
             accessible-label: self.text;
             text: root.live-transcript == ""
                 // i18n: composer, notice above the editor while voice is recorded; the dot stays; "sends" means pressing it sends the recording
-                ? @tr("Recording · Click the mic to send")
+                ? @tr("Recording. Click the mic to send")
                 // i18n: composer, short label at the left of the live transcript preview while voice is recorded; the dot stays
                 : @tr("Mic to send");
             color: Palette.danger;
@@ -197,7 +197,7 @@ export component ComposerNotices inherits VerticalLayout {
             // i18n: composer, line above the editor: how many messages wait to be sent after the running turn; {n} is the count; tapping opens the queue
             text: @tr("{n} queued" | "{n} queued" % root.queued)
                 // i18n: composer, added after "{n} queued" when the queue is paused (adjective: the queue is paused)
-                + (root.queue-paused ? " · " + @tr("paused") : "");
+                + (root.queue-paused ? ", " + @tr("paused") : "");
             color: Palette.muted;
             font-size: ChromeText.detail;
             overflow: elide;
@@ -230,9 +230,9 @@ export component ComposerNotices inherits VerticalLayout {
                 padding-right: Space.normal;
                 spacing: Space.small;
                 // i18n: Message composer, badge showing that planning mode is selected
-                Image { source: @image-url("../icons/sparkle.svg"); width: ChromeText.note; height: ChromeText.note; colorize: Palette.text; accessible-role: none; }
+                Image { source: @image-url("../icons/checklist.svg"); width: ChromeText.note; height: ChromeText.note; colorize: Palette.text; accessible-role: none; }
                 Text { text: @tr("Plan"); color: Palette.text; font-size: ChromeText.note; font-weight: 600; vertical-alignment: center; }
-                Text { text: "×"; color: Palette.muted; font-size: ChromeText.small; vertical-alignment: center; }
+                Image { source: @image-url("../icons/close.svg"); width: ChromeText.small; height: self.width; y: (parent.height - self.height) / 2; colorize: Palette.muted; accessible-role: none; }
             }
             mp-touch := TouchArea { mouse-cursor: pointer; clicked => { MentionBridge.mode-plan = false; } }
         }
@@ -255,7 +255,7 @@ export component ComposerNotices inherits VerticalLayout {
                 // i18n: Message composer, selected mode badge for working on an editable canvas
                 Image { source: @image-url("../icons/artifacts.svg"); width: ChromeText.note; height: ChromeText.note; colorize: Palette.text; accessible-role: none; }
                 Text { text: @tr("Canvas"); color: Palette.text; font-size: ChromeText.note; font-weight: 600; vertical-alignment: center; }
-                Text { text: "×"; color: Palette.muted; font-size: ChromeText.small; vertical-alignment: center; }
+                Image { source: @image-url("../icons/close.svg"); width: ChromeText.small; height: self.width; y: (parent.height - self.height) / 2; colorize: Palette.muted; accessible-role: none; }
             }
             mc-touch := TouchArea { mouse-cursor: pointer; clicked => { MentionBridge.mode-canvas = false; } }
         }
@@ -270,15 +270,15 @@ export component ComposerNotices inherits VerticalLayout {
             accessible-role: button;
             accessible-id: "active-chip-research";
             // i18n: Message composer, accessibility label for turning off in-depth research
-            accessible-label: @tr("Remove Deep Research mode");
+            accessible-label: @tr("Remove deep research mode");
             mr-row := HorizontalLayout {
                 padding-left: Space.normal;
                 padding-right: Space.normal;
                 spacing: Space.small;
                 // i18n: Message composer, badge showing that in-depth research is selected
                 Image { source: @image-url("../icons/rail-search.svg"); width: ChromeText.note; height: ChromeText.note; colorize: Palette.text; accessible-role: none; }
-                Text { text: @tr("Deep Research"); color: Palette.text; font-size: ChromeText.note; font-weight: 600; vertical-alignment: center; }
-                Text { text: "×"; color: Palette.muted; font-size: ChromeText.small; vertical-alignment: center; }
+                Text { text: @tr("Deep research"); color: Palette.text; font-size: ChromeText.note; font-weight: 600; vertical-alignment: center; }
+                Image { source: @image-url("../icons/close.svg"); width: ChromeText.small; height: self.width; y: (parent.height - self.height) / 2; colorize: Palette.muted; accessible-role: none; }
             }
             mr-touch := TouchArea { mouse-cursor: pointer; clicked => { MentionBridge.mode-research = false; } }
         }

@@ -28,10 +28,7 @@ fn header(node: &Node, parent: &Node) -> bool {
             && matches(
                 parent,
                 &[
-                    (
-                        "accessory",
-                        "header-policy.width+header-meter.width+(header-policy.visible&&header-meter.visible?Space.normal:0px)",
-                    ),
+                    ("accessory", "header-meter.width"),
                     (
                         "identity-room",
                         "Math.max(0px,self.text-room-(self.accessory>0px?self.accessory+self.identity-gap:0px))",

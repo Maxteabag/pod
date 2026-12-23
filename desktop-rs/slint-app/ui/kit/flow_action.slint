@@ -63,7 +63,7 @@ export component FlowAction inherits Rectangle {
         text: root.label;
         color: root.primary ? Palette.accent-text : root.danger ? Palette.danger : root.active ? Palette.accent : Palette.chrome-text;
         font-size: root.label-size;
-        font-weight: root.primary || root.active ? 600 : 500;
+        font-weight: root.primary ? 600 : 500;
         horizontal-alignment: center;
         vertical-alignment: center;
         wrap: word-wrap;

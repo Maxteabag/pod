@@ -62,7 +62,7 @@ export component DisplayCellCard inherits Rectangle {
                 // code is shown as sent.
                 text:
                     // i18n: chat, activity cell of a helper agent, tag before its name: the row is a sub-agent's activity (noun)
-                    root.cell.phase == "activity" ? @tr("sub-agent")
+                    root.cell.phase == "activity" ? @tr("helper")
                     // i18n: chat, activity cell of a helper agent, tag before its name: the helper has started (a state)
                     : root.cell.phase == "started" ? @tr("started")
                     // i18n: chat, activity cell of a helper agent, tag before its name: the helper is working (a state)
@@ -73,14 +73,13 @@ export component DisplayCellCard inherits Rectangle {
                     : root.cell.phase == "failed" ? @tr("failed")
                     : root.cell.phase;
                 color: root.phase-color;
-                font-family: Palette.code-family;
                 font-size: ChatText.note;
                 vertical-alignment: center;
             }
             Text {
                 text: root.cell.title;
                 color: Palette.text;
-                font-family: Palette.code-family;
+                font-family: root.cell.subagent ? Palette.chrome-family : Palette.code-family;
                 font-size: ChatText.detail;
                 font-weight: 600;
                 overflow: elide;

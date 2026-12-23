@@ -129,7 +129,7 @@ impl Matches {
         match &self.view {
             Displayed::Source(body) => {
                 let excerpt = ReportFind::line_excerpt(body, at)?;
-                Some(format!("{} · {excerpt}", hit.row + 1).into())
+                Some(format!("{}: {excerpt}", hit.row + 1).into())
             }
             Displayed::Diff(rows) => {
                 let row = rows.get(hit.row as usize)?;
@@ -144,7 +144,7 @@ impl Matches {
                     (true, "del") => "- ",
                     _ => "",
                 };
-                Some(format!("{} · {sign}{excerpt}", row.line_no).into())
+                Some(format!("{}: {sign}{excerpt}", row.line_no).into())
             }
         }
     }
@@ -199,7 +199,7 @@ mod tests {
                 &row.as_str()[hit.start as usize..hit.end as usize],
                 expected
             );
-            assert_eq!(results.row_data(i).unwrap(), format!("82 · {row}"));
+            assert_eq!(results.row_data(i).unwrap(), format!("82: {row}"));
         }
         assert_eq!(view.find("82", &cancelled).unwrap().row_count(), 0);
         assert_eq!(
@@ -237,7 +237,7 @@ mod tests {
         assert_eq!(results.groups.len(), 1);
         assert_eq!(results.target(100_000).unwrap().line, 100_000);
         let last = results.row_data(100_000).unwrap();
-        assert!(last.starts_with("100001 · …") && last.ends_with("hit final") && last.len() < 128);
+        assert!(last.starts_with("100001: …") && last.ends_with("hit final") && last.len() < 128);
         cancelled.store(true, Ordering::Release);
         assert!(view.find("missing", &cancelled).is_none());
     }

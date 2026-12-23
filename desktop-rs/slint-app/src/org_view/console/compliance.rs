@@ -30,7 +30,7 @@ fn diagnostic_title(d: &Diagnostic) -> String {
     match editor_key(d) {
         Some(key) => labels::title(&key),
         // i18n: Organization settings, group budget with a withheld group slug
-        None => tr!("Group budget enforcement · {}", tr!("Protected identifier")),
+        None => tr!("Group budget enforcement: {}", tr!("Protected identifier")),
     }
 }
 
@@ -77,11 +77,13 @@ pub(super) fn control(d: &Diagnostic) -> ControlRow {
         current: current.into(),
         required: required.into(),
         frameworks: frameworks.into(),
-        clauses: d.clauses.join(" · ").into(),
+        clauses: d.clauses.join(clarp_core::text::list_comma()).into(),
         location: d.where_to_change.as_deref().unwrap_or_default().into(),
         // Org Settings is the compliance tab in this shell.
         target_tab: match d.target_tab.as_deref() {
             Some("settings") => "compliance",
+            // Sign-in and directory sync are set on the Connection page.
+            Some("connect") if d.setting_key.starts_with("auth.") => "setup",
             Some(tab) => tab,
             None => "",
         }
@@ -207,10 +209,10 @@ fn render(ui: &OrgCompliance<'_>, posture: &Posture) {
         tr!("No controls reported")
     } else if issues == 0 {
         // i18n: Organization settings, passing controls
-        tr!("All passing · {}", total)
+        tr!("All passing: {}", total)
     } else {
         // i18n: Organization settings, controls needing action out of total
-        tr!("Action needed · {0} of {1}", issues, total)
+        tr!("Action needed, {0} of {1}", issues, total)
     };
     ui.set_summary(headline.into());
 }
@@ -501,7 +503,7 @@ mod tests {
             let p = Posture::parse(&v, "team").unwrap();
             let row = control(&p.diagnostics[0]);
             assert_eq!(row.tone.as_str(), tone);
-            assert_eq!(row.clauses.as_str(), "A · B");
+            assert_eq!(row.clauses.as_str(), "A, B");
             assert_eq!(row.frameworks.as_str(), "ISO 9001");
             assert_eq!(row.fixable, fixable);
             let pending = prepare_fix(&p, "routing.managed_mode");

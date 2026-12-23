@@ -234,7 +234,7 @@ export component FontPicker inherits Rectangle {
                 // i18n: font picker, cancel button
                 TextButton { text: @tr("Cancel"); clicked => { FontBridge.act("cancel"); } }
                 // i18n: font picker, apply/done button
-                TextButton { text: @tr("Apply"); primary: true; clicked => { FontBridge.act("choose"); } }
+                TextButton { text: @tr("Use this font"); primary: true; clicked => { FontBridge.act("choose"); } }
             }
         }
     }

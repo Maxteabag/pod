@@ -325,7 +325,7 @@ fn open_inline(app: &App, window: &AppWindow, artifact_id: &str, kind: Kind) {
                 .into_iter()
                 .filter(|p| !p.is_empty())
                 .collect::<Vec<_>>()
-                .join(" · ")
+                .join(clarp_core::text::list_comma())
         }
         Kind::Image => summary,
     };
@@ -338,7 +338,10 @@ fn open_inline(app: &App, window: &AppWindow, artifact_id: &str, kind: Kind) {
     bridge.set_dirty(false);
     bridge.set_edit_text(SharedString::new());
     clear_canvas_versions(&bridge);
-    bridge.set_kind(kind.mode().to_ascii_uppercase().into());
+    bridge.set_kind(match kind {
+        Kind::Pdf => "PDF".into(),
+        Kind::Image => clarp_presenter::artifacts::card_label("image").into(),
+    });
     bridge.set_title(filename(&row, kind).into());
     bridge.set_subtitle(subtitle.into());
     bridge.set_has_source(false);

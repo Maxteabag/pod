@@ -1,5 +1,6 @@
-import { Glass, GlassSegment } from "../glass.slint";
+import { Glass } from "../glass.slint";
 import { SettingRow } from "../settings.slint";
+import { NavEntry } from "../kit/side_nav.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Palette, Look } from "../theme.slint";
@@ -17,6 +18,14 @@ export struct OrgDirectoryUserItem {
     email: string,
     role: string,
     active: bool,
+}
+
+// `mine`: the signed-in member belongs to it. `manageable`: may change it.
+export struct OrgGroupItem {
+    slug: string,
+    name: string,
+    mine: bool,
+    manageable: bool,
 }
 
 export struct OrgRoomItem {
@@ -68,15 +77,6 @@ export struct OrgArtifactItem {
     selected: bool,
 }
 
-export struct OrgSkillItem {
-    title: string,
-    scope-label: string,
-    name: string,
-    version: string,
-    scope: string,
-    sha-short: string,
-}
-
 export struct OrgApprovalItem {
     approval-id: string,
     server-id: string,
@@ -99,7 +99,7 @@ export struct OrgAuditRow {
 }
 
 export global OrgBridge {
-    // Active sub-tab: "connect", "rooms", "agents", "artifacts", "policies", "mcp", "audit"
+    // The open page, one of the ids in org.slint.
     in-out property <string> active-tab: "connect";
     in property <bool> busy;
     in property <string> status-message;
@@ -218,7 +218,9 @@ export global OrgBridge {
     in-out property <bool> show-publish-artifact;
     in-out property <string> pub-art-title;
     in-out property <string> pub-art-summary;
+    // "org", "group" (then pub-art-group names it) or "private".
     in-out property <string> pub-art-scope: "org";
+    in-out property <string> pub-art-group;
     in-out property <string> pub-art-type: "text/markdown";
     in-out property <string> pub-art-content;
 
@@ -243,19 +245,22 @@ export global OrgBridge {
     in-out property <string> policy-rule-id;
     in-out property <string> policy-rule-text;
     in-out property <string> policy-rule-enforcement: "deny";
-    // Publish Skill
-    in-out property <string> skill-name;
-    in-out property <string> skill-version: "1.0.0";
-    in-out property <string> skill-scope: "org";
-    in-out property <string> skill-content;
-    in property <[OrgSkillItem]> skills;
-    // Signed Policy Bundle Inspector
+    in-out property <bool> policy-form;
+    in-out property <bool> group-form;
+    in-out property <string> member-query;
+    // Every group the member can see, and the scopes they may set rules for.
+    in property <[OrgGroupItem]> groups;
+    in property <[string]> scope-labels;
+    in property <[string]> scope-ids;
+    in property <[string]> group-labels;
+    in property <[string]> group-ids;
+    // The rules in force for the member. No revision: not loaded yet.
     in property <string> bundle-revision;
     in property <string> bundle-classification;
-    in property <string> bundle-local-stt;
-    in property <string> bundle-signature;
-    in property <string> bundle-etag;
-    in property <string> bundle-summary;
+    in property <bool> bundle-local-stt;
+    in property <string> bundle-tools;
+    in property <string> bundle-domains;
+    in property <[string]> bundle-rules;
 
     // Tool approvals
     in property <[OrgApprovalItem]> approvals;
@@ -304,12 +309,14 @@ export global OrgBridge {
     callback publish-artifact();
     callback open-artifact-in-panel();
 
-    callback refresh-policies();
+    pure callback index-of([string], string) -> int;
+    pure callback page-labels([NavEntry]) -> [string];
+    pure callback page-ids([NavEntry]) -> [string];
+    pure callback people-matching([OrgDirectoryUserItem], string) -> [OrgDirectoryUserItem];
+    callback choose-policy-scope(string);
     callback create-group();
     callback add-group-member();
     callback save-policy();
-    callback publish-skill();
-    callback fetch-bundle();
 
     callback resolve-approval(string, bool);
 
@@ -355,57 +362,3 @@ export component FormLabel inherits Text {
     font-size: ChromeText.small;
     font-weight: 600;
 }
-
-export component TabButton inherits GlassSegment {
-    highlighted: root.active;
-    in property <string> label;
-    in property <string> tab-id;
-    // Keep the tab's natural width for scrolling. Fit only its caption to
-    // the exposed portion, so a clipped edge never shows a word's tail.
-    in property <{left: length, right: length}> strip-view;
-    property <length> start-in-view: Math.clamp(root.strip-view.left - root.x, 0px, root.width);
-    property <length> end-in-view: Math.clamp(root.strip-view.right - root.x, 0px, root.width);
-    property <length> label-room: Math.max(0px, root.end-in-view - root.start-in-view - 2 * Space.tight);
-    property <bool> show-label: root.label-room >= Math.min(tab-lbl.preferred-width, 3 * ChromeText.hint);
-    property <bool> active: OrgBridge.active-tab == root.tab-id;
-    // Geometry stays local to the strip. Only activation forwards a command.
-    in-out property <{left: length, span: length}> selected-range;
-    callback picked(string);
-    function report-position() {
-        if (root.active && root.width > 0px) {
-            root.selected-range = { left: root.x, span: root.width };
-        }
-    }
-    init => { root.report-position(); }
-    changed active => { root.report-position(); }
-    changed x => { root.report-position(); }
-    changed width => { root.report-position(); }
-
-    height: Grid.u16;
-    min-width: tab-lbl.preferred-width + Grid.u10;
-    border-radius: Look.r-control;
-    background: root.active ? (Glass.shared-pill ? transparent : Palette.accent) : touch.has-hover ? Palette.hover : transparent;
-    accessible-id: "org-" + root.tab-id;
-    accessible-role: button;
-    accessible-label: root.label;
-    accessible-action-default => { root.picked(root.tab-id); }
-    tab-lbl := Text {
-        font-family: Palette.chrome-family;
-        x: root.start-in-view + Space.tight;
-        width: root.label-room;
-        visible: root.show-label;
-        overflow: elide;
-        text: root.label;
-        color: root.active && !Glass.shared-pill ? Palette.accent-text : Palette.chrome-text;
-        font-size: ChromeText.hint;
-        font-weight: root.active ? 600 : 500;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-    touch := TouchArea {
-        enabled: root.show-label;
-        mouse-cursor: pointer;
-        clicked => { root.picked(root.tab-id); }
-    }
-}
-

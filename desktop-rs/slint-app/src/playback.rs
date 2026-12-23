@@ -852,11 +852,11 @@ pub fn refresh_overlays(app: &crate::App) {
         }
         (true, _, 1) => {
             // i18n: video overlay, badge when an agent voice clip is playing and 1 clip waits
-            clarp_core::tr!("Voice playing · 1 waiting")
+            clarp_core::tr!("Voice playing, 1 waiting")
         }
         (true, _, n) => {
             // i18n: video overlay, badge when an agent voice clip is playing and several clips wait; {} is how many
-            clarp_core::tr!("Voice playing · {} waiting", n)
+            clarp_core::tr!("Voice playing, {} waiting", n)
         }
         (false, true, 0) => {
             // i18n: video overlay, badge when an agent voice clip is paused
@@ -864,7 +864,7 @@ pub fn refresh_overlays(app: &crate::App) {
         }
         (false, true, n) => {
             // i18n: video overlay, badge when an agent voice clip is paused and clips wait; {} is how many
-            clarp_core::tr!("Voice paused · {} waiting", n)
+            clarp_core::tr!("Voice paused, {} waiting", n)
         }
         (false, false, 1) => {
             // i18n: video overlay, badge when 1 agent voice clip is queued to play
@@ -909,7 +909,7 @@ pub fn refresh_overlays(app: &crate::App) {
                 let label = match plan {
                     Some((done, total)) if total > 0 => {
                         // i18n: video overlay, working progress with step count; {0} agent name, {1} status, {2} done, {3} total
-                        clarp_core::tr!("{0}: {1} · {2}/{3}", name, base_text, done, total)
+                        clarp_core::tr!("{0}: {1}, {2}/{3}", name, base_text, done, total)
                     }
                     _ => format!("{name}: {base_text}"),
                 };

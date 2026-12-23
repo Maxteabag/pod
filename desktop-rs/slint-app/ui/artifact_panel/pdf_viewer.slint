@@ -1,7 +1,7 @@
 import { Glass } from "../glass.slint";
 import { Space, Grid, Defaults } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
-import { Design } from "../design.slint";
+import { TextButton } from "../kit/buttons.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Palette, Look } from "../theme.slint";
 import { ArtifactPanelBridge, PdfPageItem } from "models.slint";
@@ -74,30 +74,10 @@ export component ArtifactPanelPdfViewer inherits Rectangle {
         }
         if ArtifactPanelBridge.can-open-external: HorizontalLayout {
             alignment: center;
-            Rectangle {
-                height: Grid.u14;
-                width: ext-err-lbl.preferred-width + Grid.u10;
-                border-radius: Design.chip;
-                background: ext-err-touch.has-hover ? Palette.hover : Palette.control;
-                border-width: Grid.pixel;
-                border-color: Palette.border;
-                accessible-role: button;
-                // i18n: inline PDF viewer, button opening full PDF in external viewer
-                accessible-label: @tr("Open in external app");
-                accessible-action-default => { ArtifactPanelBridge.open-external(); }
-                ext-err-lbl := Text {
-                    // i18n: inline PDF viewer, button opening full PDF in external viewer
-                    text: @tr("Open in external app");
-                    color: Palette.chrome-text;
-                    font-size: ChromeText.detail;
-                    font-weight: 600;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-                ext-err-touch := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { ArtifactPanelBridge.open-external(); }
-                }
+            TextButton {
+                // i18n: inline PDF viewer, button opening the full PDF in an external viewer
+                text: @tr("Open in external app");
+                clicked => { ArtifactPanelBridge.open-external(); }
             }
         }
     }
@@ -166,30 +146,10 @@ export component ArtifactPanelPdfViewer inherits Rectangle {
                     font-size: ChromeText.note;
                     vertical-alignment: center;
                 }
-                Rectangle {
-                    height: Grid.u14;
-                    width: ext-more-lbl.preferred-width + Grid.u10;
-                    border-radius: Look.r-chip;
-                    background: ext-more-touch.pressed ? Palette.border : ext-more-touch.has-hover ? Palette.hover : Palette.control;
-                    border-width: Grid.pixel;
-                    border-color: Palette.border;
-                    accessible-role: button;
-                    // i18n: inline PDF viewer, button opening full PDF in external viewer
-                    accessible-label: @tr("Open in external app");
-                    accessible-action-default => { ArtifactPanelBridge.open-external(); }
-                    ext-more-lbl := Text {
-                        // i18n: inline PDF viewer, button opening full PDF in external viewer
-                        text: @tr("Open in external app");
-                        color: Palette.chrome-text;
-                        font-size: ChromeText.note;
-                        font-weight: 600;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    ext-more-touch := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { ArtifactPanelBridge.open-external(); }
-                    }
+                TextButton {
+                    // i18n: inline PDF viewer, button opening the full PDF in an external viewer
+                    text: @tr("Open in external app");
+                    clicked => { ArtifactPanelBridge.open-external(); }
                 }
             }
         }

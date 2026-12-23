@@ -64,7 +64,7 @@ export component InlineWarning inherits VerticalLayout {
         Badge {
             accessible-role: text;
             accessible-id: "org-warning:" + root.entry.key;
-            accessible-label: root.entry.title + " · " + root.entry.label;
+            accessible-label: root.entry.title + ", " + root.entry.label;
             horizontal-stretch: 0;
             label: root.entry.label;
             tone: root.entry.tone;
@@ -220,7 +220,7 @@ component Setting inherits OrgCard {
                 accessible-description: root.entry.key;
                 text: root.entry.frameworks == "" || root.clause-names-framework ? root.entry.clauses
                     : root.entry.clauses == "" ? root.entry.frameworks
-                    : root.entry.frameworks + " · " + root.entry.clauses;
+                    : root.entry.frameworks + ", " + root.entry.clauses;
                 accessible-label: self.text;
                 color: Palette.muted;
                 font-size: ChromeText.note;

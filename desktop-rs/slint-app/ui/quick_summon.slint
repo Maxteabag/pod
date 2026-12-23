@@ -245,7 +245,7 @@ export component QuickSummonOverlay inherits Rectangle {
                                 text: @tr("Open in Pod");
                                 color: QuickSummonBridge.open-in-main ? Palette.accent : Palette.muted;
                                 font-size: ChromeText.small;
-                                font-weight: QuickSummonBridge.open-in-main ? 600 : 400;
+                                font-weight: 400;
                                 vertical-alignment: center;
                             }
                         }
@@ -335,7 +335,7 @@ export component QuickSummonOverlay inherits Rectangle {
                                         text: target.name;
                                         color: Palette.text;
                                         font-size: ChromeText.hint;
-                                        font-weight: index == QuickSummonBridge.target-index ? 600 : 400;
+                                        font-weight: 400;
                                         vertical-alignment: center;
                                         overflow: elide;
                                         horizontal-stretch: 1;
@@ -609,7 +609,7 @@ export component QuickSummonOverlay inherits Rectangle {
                 // Quiet footer key hints.
                 Text {
                     // i18n: quick-summon footer key help; Enter, Tab, Ctrl+Enter and Esc are key names kept as is
-                    text: @tr("Enter send · Tab switch agent · Ctrl+Enter open in Pod · Esc close");
+                    text: @tr("Enter send, Tab switch agent, Ctrl+Enter open in Pod, Esc close");
                     color: Palette.faint;
                     font-size: ChromeText.note;
                     horizontal-alignment: center;

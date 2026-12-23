@@ -28,10 +28,10 @@ fn release_text(language: &str) -> String {
     for entry in &HISTORY.entries {
         let mut heading = entry.version.clone();
         if let Some(build) = &entry.build {
-            // i18n: Settings > What’s New, badge for the installed desktop build.
-            heading += &format!(" ({build}) · {}", tr!("Current build"));
+            // i18n: Settings > What’s new, badge for the installed desktop build.
+            heading += &format!(" ({build}), {}", tr!("Current build"));
         }
-        let mut lines = vec![format!("{heading} · {}", entry.date)];
+        let mut lines = vec![format!("{heading}, {}", entry.date)];
         for highlight in &entry.highlights {
             if let Some(line) = highlight.get(language).or_else(|| highlight.get("en")) {
                 lines.push(format!("• {line}"));
@@ -48,7 +48,7 @@ pub(super) fn row() -> SettingRow {
         id: ID.into(),
         kind: "changelog".into(),
         // i18n: Settings > About, disclosure that shows the release history.
-        label: tr!("What’s New").into(),
+        label: tr!("What’s new").into(),
         description: if expanded {
             release_text(i18n::current()).into()
         } else {
@@ -70,7 +70,7 @@ mod tests {
     fn history_is_searchable_and_translated_in_every_language() {
         assert!(!HISTORY.entries.is_empty());
         for lang in i18n::LANGUAGES {
-            for label in ["What’s New", "Current build"] {
+            for label in ["What’s new", "Current build"] {
                 if lang.tag != "en" {
                     assert_ne!(
                         i18n::translate_in(lang.tag, "", label, "", None, &[]),

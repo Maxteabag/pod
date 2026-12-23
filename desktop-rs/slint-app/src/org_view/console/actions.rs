@@ -19,7 +19,18 @@ pub(super) fn ask(w: &AppWindow, op: Operation, question: String) {
         Operation::RevokeAccess(_, Revocation::Offboard) => tr!("Offboard"),
         // i18n: Members, final button to confirm disabling an account
         Operation::RevokeAccess(_, Revocation::Disable) => tr!("Disable"),
-        _ => String::new(),
+        // i18n: Members, final button to change someone's role
+        Operation::Change(_, Change::Role(_)) => tr!("Change role"),
+        // i18n: Members, final button to let someone back in
+        Operation::Change(_, Change::Active(_)) => tr!("Restore access"),
+        // i18n: Members, final button to withdraw an invitation
+        Operation::Revoke(_) => tr!("Revoke invite"),
+        // i18n: Usage and budgets, final button to save a limit that stops usage
+        Operation::Save(..) => tr!("Save budget"),
+        Operation::Compliance(None)
+        | Operation::Members
+        | Operation::Spending
+        | Operation::Create(_) => String::new(),
     };
     c.set_confirm_label(label.into());
     DATA.with_borrow_mut(|d| d.pending = Some(op));
@@ -169,7 +180,7 @@ fn save(w: &AppWindow) {
             w,
             op,
             // i18n: Usage and budgets, confirm a blocking cap for the selected member or group
-            tr!("Set a hard monthly limit of {0} USD for {1}?", value, label),
+            tr!("Stop usage for {1} at {0} USD a month?", value, label),
         );
     } else {
         run(w, op);

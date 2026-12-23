@@ -65,7 +65,7 @@ impl Check {
                 gov.set_mcp_allowed_tools("".into());
                 gov.set_mcp_approval_tools("search, archive".into());
                 gov.set_mcp_name("Unsaved name".into());
-                click(&w, "org-compliance");
+                open_page(&w, "compliance");
             }
             35 => {
                 let ui = w.global::<OrgCompliance>();
@@ -268,10 +268,10 @@ impl Check {
                 } else if self.control.join("settled").exists() {
                     // A directory denial wins over a concurrent usage outage.
                     self.mark("deny");
-                    click(&w, "org-budgets");
+                    open_page(&w, "budgets");
                 } else {
                     self.mark(if legacy { "deny-inline" } else { "deny" });
-                    click(&w, "org-members");
+                    open_page(&w, "members");
                 }
             }
             43 if self.control.join("extended").exists() => {
@@ -306,8 +306,7 @@ impl Check {
                 gov.set_routing_group_slug("design".into());
                 gov.invoke_save_routing();
                 assert!(w.global::<OrgCompliance>().get_editor_saving());
-                gov.set_routing_scope("org".into());
-                gov.invoke_load_routing();
+                gov.invoke_choose_routing_scope("org".into());
             }
             47 => {
                 assert_eq!(
@@ -329,7 +328,7 @@ impl Check {
             49 => {
                 assert_eq!(gov.get_managed_hosts().row_count(), 1);
                 self.mark("deny-direct");
-                gov.invoke_refresh_managed_hosts();
+                b.invoke_select_tab("managed-hosts".into());
             }
             43 | 50 => {
                 if outage && !self.control.join("hosts-visible").exists() {

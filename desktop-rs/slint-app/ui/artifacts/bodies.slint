@@ -113,6 +113,7 @@ export component OptionRow inherits Rectangle {
         padding-right: Space.small;
         spacing: Space.normal;
         Image {
+            y: (parent.height - self.height) / 2;
             source: root.chosen ? (root.enabled ? @image-url("../icons/circle-filled.svg") : @image-url("../icons/check.svg")) : @image-url("../icons/circle-empty.svg");
             width: Grid.u7 * ChatText.scale;
             height: ChatText.detail;
@@ -127,7 +128,7 @@ export component OptionRow inherits Rectangle {
                 spacing: Space.normal;
                 // Its key, only while it works.
                 if root.show-number: Text { text: root.number; color: root.emphasised ? Palette.accent : Palette.accent.with-alpha(0.6); font-size: ChatText.note; font-weight: 700; vertical-alignment: center; }
-                Text { text: root.label; color: root.enabled || root.chosen ? Palette.text : Palette.muted; font-size: ChatText.detail; font-weight: root.chosen ? 600 : 400; overflow: elide; }
+                Text { text: root.label; color: root.enabled || root.chosen ? Palette.text : Palette.muted; font-size: ChatText.detail; font-weight: 400; overflow: elide; }
                 // i18n: decision card in the chat, small tag after the answer option the agent recommends (adjective)
                 if root.recommended: Text { text: @tr("Recommended"); color: Palette.success; font-size: ChatText.caption; vertical-alignment: center; }
             }
@@ -148,6 +149,7 @@ export component OwnAnswer inherits HorizontalLayout {
     padding-left: Space.small;
     spacing: Space.normal;
     Image {
+        y: (parent.height - self.height) / 2;
         source: root.chosen ? (root.artifact.pending ? @image-url("../icons/circle-filled.svg") : @image-url("../icons/check.svg")) : @image-url("../icons/circle-empty.svg");
         width: Grid.u7 * ChatText.scale;
         height: ChatText.detail;
@@ -291,7 +293,7 @@ export component DecisionBody inherits VerticalLayout {
                 accessible-role: none;
             }
             Text { text: root.artifact.resolved; color: root.artifact.resolved-ok ? Palette.success : Palette.muted; font-size: ChatText.detail; font-weight: 600; vertical-alignment: center; }
-            if root.artifact.answer != "": Text { text: "· " + root.artifact.answer; color: Palette.text; font-size: ChatText.detail; overflow: elide; vertical-alignment: center; }
+            if root.artifact.answer != "": Text { text: "" + root.artifact.answer; color: Palette.text; font-size: ChatText.detail; overflow: elide; vertical-alignment: center; }
         }
         if root.artifact.status-text != "": Text {
             text: root.artifact.status-text;

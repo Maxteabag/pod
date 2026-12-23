@@ -112,7 +112,7 @@ export component TabPill inherits GlassSegment {
         color: root.active ? Palette.chrome-text : touch.has-hover ? Palette.text : Palette.muted;
         animate color { duration: Glass.shared-pill ? 0ms : Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
         font-size: ChromeText.note;
-        font-weight: root.active ? 600 : 400;
+        font-weight: 400;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -150,7 +150,7 @@ export component AuxTabPill inherits Rectangle {
             color: root.active ? Palette.accent : touch.has-hover ? Palette.chrome-text : Palette.muted;
             animate color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             font-size: ChromeText.note;
-            font-weight: root.active ? 600 : 500;
+            font-weight: 500;
             vertical-alignment: center;
         }
         if root.count > 0: Rectangle {
@@ -218,7 +218,7 @@ export component CanvasActionPill inherits Rectangle {
             wrap: root.label-limit < Grid.unbounded ? word-wrap : no-wrap;
             color: root.primary ? Palette.accent-text : root.active ? Palette.accent : Palette.chrome-text;
             font-size: ChromeText.note;
-            font-weight: root.primary || root.active ? 600 : 500;
+            font-weight: root.primary ? 600 : 500;
             horizontal-alignment: center;
             vertical-alignment: center;
         }

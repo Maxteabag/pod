@@ -2,6 +2,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Palette, Look, ChromeText } from "../theme.slint";
 import { IconButton, TextButton } from "../kit/buttons.slint";
+import { Segment, Segmented } from "../kit/segmented.slint";
 import { ActivityTile, NavBridge } from "../features/nav_bridge.slint";
 import { RailIcon } from "../navrail.slint";
 import { LiquidPrism } from "../liquid_backdrop.slint";
@@ -54,7 +55,6 @@ component FeatureRow inherits Rectangle {
             text: root.pinned ? @tr("Remove") : @tr("Pin");
             accessible-label: root.pinned ? @tr("Remove {}", root.tile.name) : @tr("Pin {}", root.tile.name);
             accessible-id: (root.pinned ? "unpin-" : "pin-") + root.tile.id;
-            primary: !root.pinned;
             clicked => { NavBridge.edit-activity(root.pinned ? "remove" : "pin", root.tile.id); }
         }
     }
@@ -73,7 +73,8 @@ component TileList inherits ScrollView {
         padding-right: Space.normal;
         spacing: Space.small;
         if !root.pinned && root.dashboards.length > 0: Text {
-            text: @tr("Custom dashboards · {}", root.dashboards.length);
+            // i18n: Activity bar settings, heading over the dashboards the person has made
+            text: @tr("Custom dashboards");
             color: Palette.muted;
             font-family: Palette.chrome-family;
             font-size: ChromeText.note;
@@ -87,7 +88,8 @@ component TileList inherits ScrollView {
             }
         }
         if !root.pinned && root.dashboards.length > 0 && root.items.length > 0: Text {
-            text: @tr("Built-in features · {}", root.items.length);
+            // i18n: Activity bar settings, heading over the features that come with the app
+            text: @tr("Built-in features");
             color: Palette.muted;
             font-family: Palette.chrome-family;
             font-size: ChromeText.note;
@@ -109,7 +111,7 @@ export component ActivityEditor inherits Rectangle {
             spacing: Space.normal;
             cross-axis-alignment: center;
             Text {
-                text: @tr("Activity Bar");
+                text: @tr("Activity bar");
                 color: Palette.text;
                 font-family: Palette.chrome-family;
                 font-size: ChromeText.heading;
@@ -125,21 +127,23 @@ export component ActivityEditor inherits Rectangle {
         if root.compact: HorizontalLayout {
             alignment: start;
             spacing: Space.normal;
-            TextButton { text: @tr("Pinned"); primary: !root.browsing; clicked => { root.browsing = false; } }
-            TextButton { text: @tr("Available"); primary: root.browsing; clicked => { root.browsing = true; } }
+            Segmented {
+                Segment { text: @tr("Pinned"); selected: !root.browsing; clicked => { root.browsing = false; } }
+                Segment { text: @tr("Available"); selected: root.browsing; clicked => { root.browsing = true; } }
+            }
         }
         HorizontalLayout {
             spacing: Space.large;
             if !root.compact || !root.browsing: VerticalLayout {
                 horizontal-stretch: 1;
                 spacing: Space.normal;
-                Text { text: @tr("Pinned · {}", NavBridge.pinned.length); font-size: ChromeText.detail; font-weight: 600; color: Palette.text; }
+                if !root.compact: Text { text: @tr("Pinned"); font-size: ChromeText.detail; font-weight: 600; color: Palette.text; }
                 TileList { pinned: true; items: NavBridge.pinned; }
             }
             if !root.compact || root.browsing: VerticalLayout {
                 horizontal-stretch: 1;
                 spacing: Space.normal;
-                Text { text: @tr("Available features · {}", NavBridge.available.length + NavBridge.available-dashboards.length); font-size: ChromeText.detail; font-weight: 600; color: Palette.text; }
+                if !root.compact: Text { text: @tr("Available"); font-size: ChromeText.detail; font-weight: 600; color: Palette.text; }
                 TileList { items: NavBridge.available; dashboards: NavBridge.available-dashboards; }
             }
         }

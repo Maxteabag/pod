@@ -89,7 +89,7 @@ export component ConsoleBar inherits VerticalLayout {
                 TextButton {
                     accessible-id: "org-confirm";
                     // i18n: Organization confirmation button, apply the displayed change
-                    text: OrgConsole.confirm-label != "" ? OrgConsole.confirm-label : @tr("Confirm");
+                    text: OrgConsole.confirm-label;
                     danger: true;
                     clicked => { OrgConsole.confirm(true); }
                 }

@@ -497,18 +497,18 @@ fn range_of(spec: &Spec, theme: &str) -> String {
         Kind::Number { min, max, unit, zero, .. } => {
             let zero = zero.map(|z| format!(" (0: {z})")).unwrap_or_default();
             // i18n: settings value editor, the default value (lowercase, after the range); {} is the value
-            format!("{min}–{max} {unit}{zero} · {}", tr!("default {}", default))
+            format!("{min}–{max} {unit}{zero}, {}", tr!("default {}", default))
         }
         // i18n: settings value editor, the default value (lowercase, after the range); {} is the value
         Kind::Choice { .. } => tr!("default {}", default),
         // i18n: settings value editor for a colour: the format and the theme's own colour; {} is that colour (#rrggbb stays)
-        Kind::Color { .. } => tr!("#rrggbb · the theme's {}", default),
+        Kind::Color { .. } => tr!("#rrggbb, the theme's {}", default),
         // i18n: settings value editor: a text setting is empty unless set
         Kind::Text { .. } if default.is_empty() => tr!("empty by default"),
         // i18n: settings value editor, the default value (lowercase, after the range); {} is the value
         Kind::Text { .. } => tr!("default {}", default),
         // i18n: settings value editor for a switch: it is on or off, and its default; {} is the default (on or off)
-        Kind::Toggle { .. } => tr!("on or off · default {}", default),
+        Kind::Toggle { .. } => tr!("on or off, default {}", default),
     }
 }
 
@@ -526,7 +526,11 @@ pub fn open_editor(app: &Rc<App>, window: &AppWindow, name: &str) {
     editor.set_name(spec.name.into());
     editor.set_label(spec.label.into());
     editor.set_description(spec.description.into());
-    editor.set_key(format!(":set {} · {}", spec.name, spec.key).into());
+    let hints = prefs::flag(app.engine.borrow().settings(), "shortcutbar");
+    editor.set_key(if hints {format!(":set {}", spec.name).into()
+    } else {
+        SharedString::new()
+    });
     editor.set_range(range_of(spec, &theme).into());
     let colour = matches!(spec.kind, Kind::Color { .. });
     editor.set_colour(colour);

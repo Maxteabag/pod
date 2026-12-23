@@ -61,7 +61,6 @@ export component KeymapEditor inherits Modal {
     in property <[KeymapRow]> rows;
     in property <int> current;
     in property <string> context;
-    in property <string> count;
     in property <string> filter;
     in property <bool> filtering;
     in property <string> status;
@@ -131,7 +130,7 @@ export component KeymapEditor inherits Modal {
                         // i18n: Key bindings editor, button that steps to the previous context
                         accessible-label: @tr("Previous context");
                         accessible-action-default => { root.context-step(-1); }
-                        Text { text: "‹"; color: Palette.chrome-text; font-size: ChromeText.control; horizontal-alignment: center; vertical-alignment: center; }
+                        Image { source: @image-url("icons/chevron-left.svg"); width: ChromeText.control; height: self.width; y: (parent.height - self.height) / 2; colorize: Palette.chrome-text; accessible-role: none; }
                         ctx-prev := TouchArea { mouse-cursor: pointer; clicked => { root.context-step(-1); } }
                     }
                     Rectangle {
@@ -157,7 +156,7 @@ export component KeymapEditor inherits Modal {
                         // i18n: Key bindings editor, button that steps to the next context
                         accessible-label: @tr("Next context");
                         accessible-action-default => { root.context-step(1); }
-                        Text { text: "›"; color: Palette.chrome-text; font-size: ChromeText.control; horizontal-alignment: center; vertical-alignment: center; }
+                        Image { source: @image-url("icons/chevron-right.svg"); width: ChromeText.control; height: self.width; y: (parent.height - self.height) / 2; colorize: Palette.chrome-text; accessible-role: none; }
                         ctx-next := TouchArea { mouse-cursor: pointer; clicked => { root.context-step(1); } }
                     }
                 }
@@ -182,12 +181,6 @@ export component KeymapEditor inherits Modal {
                 accessible-label: @tr("Filter key bindings");
                 edited(text) => { root.filter-edited(text); }
                 accepted => { list.focus(); }
-            }
-            if root.rows.length > 0 && root.count != "": Text {
-                text: root.count;
-                color: Palette.muted;
-                font-size: ChromeText.small;
-                vertical-alignment: center;
             }
         }
         Rectangle {
@@ -244,27 +237,40 @@ export component KeymapEditor inherits Modal {
                                 font-size: ChromeText.label;
                                 text: row.label;
                                 color: row.current || area.has-hover ? Palette.text : Palette.muted;
-                                font-weight: row.current ? 600 : 400;
+                                font-weight: 400;
                                 vertical-alignment: center;
                                 overflow: elide;
                                 horizontal-stretch: 1;
                             }
-                            if area.has-hover: Text {
-                                // i18n: Key bindings editor, subtle hover hint on an action row
-                                text: @tr("Click to rebind");
-                                color: Palette.faint;
-                                font-size: ChromeText.note;
-                                vertical-alignment: center;
+                            Rectangle {
+                                y: (parent.height - self.height) / 2;
+                                height: cap.preferred-height + Space.small;
+                                preferred-width: cap.preferred-width + 2 * Space.normal;
+                                min-width: 0px;
+                                visible: row.keys != "";
+                                border-radius: Design.chip;
+                                border-width: Grid.pixel;
+                                border-color: Palette.border;
+                                background: Palette.control;
+                                cap := Text {
+                                    x: Space.normal;
+                                    width: Math.max(0px, parent.width - 2 * Space.normal);
+                                    text: row.keys;
+                                    color: row.custom ? Palette.accent : Palette.text;
+                                    font-family: Palette.code-family;
+                                    font-size: ChromeText.detail;
+                                    font-weight: row.custom ? 600 : 400;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
                             }
-                            Text {
-                                text: row.keys;
-                                color: row.custom ? Palette.accent : Palette.text;
-                                font-family: Palette.code-family;
-                                font-size: ChromeText.detail;
-                                font-weight: row.custom ? 600 : 400;
-                                vertical-alignment: center;
-                                horizontal-alignment: right;
-                                overflow: elide;
+                            Image {
+                                y: (parent.height - self.height) / 2;
+                                source: @image-url("icons/edit.svg");
+                                width: ChromeText.detail;
+                                height: self.width;
+                                colorize: area.has-hover ? Palette.text : Palette.muted;
+                                accessible-role: none;
                             }
                         }
                     }
@@ -541,7 +547,7 @@ export component ConnectionPage inherits Modal {
                     alignment: center;
                     Text {
                         accessible-id: "connection-saved-name:" + i;
-                        text: host.name + (host.managed ? (host.org-name != "" ? " · " + host.org-name : " · Managed") : "");
+                        text: host.name + (host.managed ? (host.org-name != "" ? ", " + host.org-name : ", Managed") : "");
                         color: host.current ? Palette.success : Palette.text;
                         font-size: ChromeText.detail;
                         overflow: elide;
@@ -813,7 +819,7 @@ export component SelectTextPage inherits Modal {
         }
         Text {
             // i18n: Select text page, key help under the title; Ctrl+A, Ctrl+C and Esc are key names left as is; "all" = select all, copy and close are verbs
-            text: @tr("Ctrl+A all · Ctrl+C copy · Esc close");
+            text: @tr("Ctrl+A all, Ctrl+C copy, Esc close");
             color: Palette.muted;
             font-size: ChromeText.note;
         }

@@ -81,7 +81,7 @@ impl App {
                 let duplicate = names.get(name).is_some_and(|count| *count > 1);
                 let disambiguated;
                 let name = if duplicate {
-                    disambiguated = format!("{} · {}", relative.session, name);
+                    disambiguated = format!("{}, {}", relative.session, name);
                     disambiguated.as_str()
                 } else {
                     name
@@ -594,7 +594,8 @@ impl App {
                     shown.receipt.agent = agent_name.clone().into();
                     shown.receipt.linked = card.is_some();
                     if let Some(card) = card {
-                        shown.receipt.kind = if card.get("type").and_then(serde_json::Value::as_str) == Some("question") { "QUESTION" } else { "DECISION" }.into();
+                        let question = card.get("type").and_then(serde_json::Value::as_str) == Some("question");
+                        shown.receipt.kind = clarp_presenter::artifacts::card_label(if question { "question" } else { "decision" }).into();
                     }
                 }
                 if artifacts.is_empty() {

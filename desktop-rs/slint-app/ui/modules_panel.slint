@@ -4,13 +4,13 @@ import { ChromeText, Look, Palette } from "theme.slint";
 import { TextButton } from "kit/buttons.slint";
 import { Editor, Field } from "fields.slint";
 import { SelectBox } from "agent_controls.slint";
+import { TooltipArea } from "tooltip.slint";
 
 export struct ModuleSummary {
     id: string,
     title: string,
     status: string,
     policy: string,
-    cost: string,
 }
 
 export struct ModuleLine {
@@ -23,11 +23,9 @@ export struct ModuleJanitor {
     title: string,
     description: string,
     hook: string,
-    hook-label: string,
     routing: string,
-    estimate: string,
-    estimate-label: string,
-    observed: string,
+    region: string,
+    usage: string,
     customized: bool,
     active: bool,
     runs: [string],
@@ -118,25 +116,45 @@ component DetailText inherits Text {
     vertical-alignment: center;
 }
 
-component Badge inherits Rectangle {
+// A field's name. A lock beside it says the organization set the value.
+component FieldLabel inherits HorizontalLayout {
     in property <string> text;
-    in property <bool> accent;
-    border-radius: Look.r-chip;
-    background: root.accent ? Palette.accent.with-alpha(0.14) : Palette.sunken;
-    min-width: 0px;
-    preferred-width: badge-text.preferred-width + 2 * Space.normal;
-    preferred-height: badge-text.preferred-height + 2 * Space.small;
-    max-width: self.preferred-width;
-    max-height: self.preferred-height;
-    horizontal-stretch: 0;
-    vertical-stretch: 0;
-    badge-text := DetailText {
-        x: Space.normal;
-        width: Math.max(0px, parent.width - 2 * self.x);
-        text: root.text;
-        color: root.accent ? Palette.accent : Palette.muted;
-        overflow: elide;
-        wrap: no-wrap;
+    in property <bool> locked;
+    alignment: start;
+    spacing: Space.tight;
+    cross-axis-alignment: center;
+    DetailText { text: root.text; }
+    if root.locked: Rectangle {
+        width: ChromeText.detail;
+        height: ChromeText.detail;
+        accessible-role: image;
+        // i18n: Module settings, tooltip of the lock on a field the user cannot change
+        accessible-label: @tr("Set by your organization");
+        Image {
+            source: @image-url("icons/lock.svg");
+            width: parent.width;
+            height: parent.height;
+            colorize: Palette.muted;
+            accessible-role: none;
+        }
+        TooltipArea { tip: parent.accessible-label; }
+    }
+}
+
+// A fact about a janitor: its name in a shared column, then the value.
+component FactRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <string> value-id;
+    spacing: Space.normal;
+    DetailText { width: Grid.u50; horizontal-stretch: 0; vertical-alignment: top; text: root.label; }
+    DetailText {
+        horizontal-stretch: 1;
+        text: root.value;
+        color: Palette.chrome-text;
+        accessible-role: text;
+        accessible-label: self.text;
+        accessible-id: root.value-id;
     }
 }
 
@@ -161,7 +179,7 @@ component ModuleRow inherits Rectangle {
     accessible-role: button;
     accessible-id: "module:" + root.module.id;
     accessible-label: root.module.title;
-    accessible-description: root.module.status + " · " + root.module.cost + (root.module.policy == "" ? "" : " · " + root.module.policy);
+    accessible-description: root.module.status + (root.module.policy == "" ? "" : ", " + root.module.policy);
     property <bool> can-open: !ModulesBridge.busy && ModulesBridge.online;
     accessible-enabled: root.can-open;
     accessible-action-default => {
@@ -172,45 +190,20 @@ component ModuleRow inherits Rectangle {
     border-color: focus.has-focus ? Palette.accent : Palette.border;
     background: touch.has-hover ? Palette.hover : Palette.control;
 
-    // The two badges must not squeeze a name down to one character
-    // per line. Measure the actual strings in the current chrome face.
-    policy-size := DetailText { visible: false; wrap: no-wrap; text: root.module.policy; }
-    cost-size := DetailText { visible: false; wrap: no-wrap; text: root.module.cost; }
-    property <length> inline-width: 2 * Space.medium + Math.max(title.preferred-width, status.preferred-width)
-        + cost-size.preferred-width + 3 * Space.normal
-        + (root.module.policy == "" ? 0px : policy-size.preferred-width + 3 * Space.normal);
-    property <bool> stacked: root.inline-width > root.width;
     HorizontalLayout {
         padding-left: Space.medium;
         padding-right: Space.medium;
-        padding-top: root.stacked ? Space.medium : Space.small;
-        padding-bottom: root.stacked ? Space.medium : Space.small;
+        padding-top: Space.small;
+        padding-bottom: Space.small;
         spacing: Space.normal;
         cross-axis-alignment: center;
         VerticalLayout {
             horizontal-stretch: 1;
             spacing: Space.pin;
-            title := Heading { text: root.module.title; }
-            status := DetailText { text: root.module.status; }
-            if root.stacked: VerticalLayout {
-                padding-top: Space.tight;
-                spacing: Space.pin;
-                if root.module.policy != "": DetailText {
-                    text: root.module.policy;
-                    color: Palette.accent;
-                }
-                DetailText { text: root.module.cost; }
-            }
+            Heading { text: root.module.title; }
+            DetailText { text: root.module.status; }
         }
-        if !root.stacked && root.module.policy != "": Badge {
-            text: root.module.policy;
-            accent: true;
-            border-radius: Look.inner-radius(root.border-radius, root.height, Space.medium);
-        }
-        if !root.stacked: Badge {
-            text: root.module.cost;
-            border-radius: Look.inner-radius(root.border-radius, root.height, Space.medium);
-        }
+        if root.module.policy != "": DetailText { text: root.module.policy; horizontal-alignment: right; }
     }
     focus := FocusScope {
         key-pressed(event) => {
@@ -234,10 +227,11 @@ component JanitorEditor inherits VerticalLayout {
     spacing: Space.normal;
     property <bool> ready: !ModulesBridge.busy && ModulesBridge.online;
     Heading { text: @tr("Edit janitor"); }
-    DetailText { text: root.editor.lock-hook ? @tr("Hook · locked by policy") : @tr("Hook"); }
+    // i18n: Janitor settings, label of the field that picks what starts a run
+    FieldLabel { text: @tr("When it runs"); locked: root.editor.lock-hook; }
     hook := SelectBox {
         accessible-id: "module-editor-hook";
-        accessible-label: @tr("Hook");
+        accessible-label: @tr("When it runs");
         enabled: root.ready && !root.editor.lock-hook && !root.editor.fixed-hook;
         model: root.editor.hooks;
         current-index: root.editor.draft.hook;
@@ -256,20 +250,22 @@ component JanitorEditor inherits VerticalLayout {
         cross-axis-alignment: end;
         VerticalLayout {
             spacing: Space.tight;
-            DetailText { text: root.editor.lock-interval ? @tr("Interval (seconds) · locked by policy") : @tr("Interval (seconds)"); }
+            // i18n: Janitor settings, label of the field for the time between runs
+            FieldLabel { text: @tr("Every (seconds)"); locked: root.editor.lock-interval; }
             Field {
                 input-id: "module-editor-interval";
-                accessible-label: @tr("Interval (seconds)");
+                accessible-label: @tr("Every (seconds)");
                 text <=> root.interval;
                 enabled: root.ready && !root.editor.lock-interval;
             }
         }
         VerticalLayout {
             spacing: Space.tight;
-            DetailText { text: root.editor.lock-idle ? @tr("Idle threshold (seconds) · locked by policy") : @tr("Idle threshold (seconds)"); }
+            // i18n: Janitor settings, label of the field: run once the chat has been idle this long
+            FieldLabel { text: @tr("After this long idle (seconds)"); locked: root.editor.lock-idle; }
             Field {
                 input-id: "module-editor-idle";
-                accessible-label: @tr("Idle threshold (seconds)");
+                accessible-label: @tr("After this long idle (seconds)");
                 text <=> root.idle;
                 enabled: root.ready && !root.editor.lock-idle;
             }
@@ -279,20 +275,21 @@ component JanitorEditor inherits VerticalLayout {
         spacing: Space.normal;
         VerticalLayout {
             spacing: Space.tight;
-            DetailText { text: root.editor.lock-debounce ? @tr("Debounce (seconds) · locked by policy") : @tr("Debounce (seconds)"); }
+            // i18n: Janitor settings, label of the field for the pause before a run
+            FieldLabel { text: @tr("Wait before running (seconds)"); locked: root.editor.lock-debounce; }
             Field {
                 input-id: "module-editor-debounce";
-                accessible-label: @tr("Debounce (seconds)");
+                accessible-label: @tr("Wait before running (seconds)");
                 text <=> root.debounce;
                 enabled: root.ready && !root.editor.lock-debounce;
             }
         }
         if root.editor.show-model-interval: VerticalLayout {
             spacing: Space.tight;
-            DetailText { text: root.editor.lock-interval ? @tr("Interval (seconds) · locked by policy") : @tr("Interval (seconds)"); }
+            FieldLabel { text: @tr("Every (seconds)"); locked: root.editor.lock-interval; }
             Field {
                 input-id: "module-editor-interval";
-                accessible-label: @tr("Interval (seconds)");
+                accessible-label: @tr("Every (seconds)");
                 text <=> root.interval;
                 enabled: root.ready && !root.editor.lock-interval;
             }
@@ -303,10 +300,10 @@ component JanitorEditor inherits VerticalLayout {
             cross-axis-alignment: end;
             VerticalLayout {
                 spacing: Space.tight;
-                DetailText { text: root.editor.lock-model ? @tr("Model override · locked by policy") : @tr("Model override"); }
+                FieldLabel { text: @tr("Model"); locked: root.editor.lock-model; }
                 Field {
                     input-id: "module-editor-model";
-                    accessible-label: @tr("Model override");
+                    accessible-label: @tr("Model");
                     placeholder-text: @tr("Host default");
                     text <=> root.model-id;
                     enabled: root.ready && !root.editor.lock-model;
@@ -314,18 +311,18 @@ component JanitorEditor inherits VerticalLayout {
             }
             if root.editor.managed: VerticalLayout {
                 spacing: Space.tight;
-                DetailText { text: root.editor.lock-tier ? @tr("Residency tier · locked by policy") : @tr("Residency tier"); }
+                FieldLabel { text: @tr("Data region"); locked: root.editor.lock-tier; }
                 SelectBox {
                     height: Grid.u18;
                     accessible-id: "module-editor-tier";
-                    accessible-label: @tr("Residency tier");
+                    accessible-label: @tr("Data region");
                     enabled: root.ready && !root.editor.lock-tier && root.editor.tiers.length > 0;
                     model: root.editor.tiers;
                     current-index <=> root.tier;
                 }
             }
         }
-        if root.editor.show-prompt: DetailText { text: root.editor.lock-prompt ? @tr("Prompt · locked by policy") : @tr("Prompt"); }
+        if root.editor.show-prompt: FieldLabel { text: @tr("Prompt"); locked: root.editor.lock-prompt; }
         if root.editor.show-prompt: Editor {
             accessible-label: @tr("Prompt");
             preferred-height: Grid.u60;
@@ -336,7 +333,7 @@ component JanitorEditor inherits VerticalLayout {
     }
     active := CheckBox {
         accessible-id: "module-editor-enabled";
-        text: root.editor.lock-enabled ? @tr("Janitor enabled · locked by policy") : @tr("Janitor enabled");
+        text: @tr("Janitor enabled");
         enabled: root.ready && !root.editor.lock-enabled;
         checked: root.editor.draft.active;
     }
@@ -383,14 +380,14 @@ component JanitorCard inherits Rectangle {
         HorizontalLayout {
             spacing: Space.normal;
             Heading { text: root.janitor.title; horizontal-stretch: 1; }
-            if root.janitor.customized: Badge {
+            if root.janitor.customized: DetailText {
                 text: @tr("Customized");
-                accent: true;
+                wrap: no-wrap;
                 accessible-role: text;
                 accessible-label: self.text;
                 accessible-id: "module-customized:" + root.janitor.id;
             }
-            if !root.janitor.active: Badge { text: @tr("Disabled"); }
+            if !root.janitor.active: DetailText { text: @tr("Disabled"); wrap: no-wrap; }
             ModuleButton {
                 text: @tr("Edit");
                 accessible-id: "module-edit:" + root.janitor.id;
@@ -406,21 +403,28 @@ component JanitorCard inherits Rectangle {
             }
         }
         DetailText { text: root.janitor.description; }
-        DetailText {
-            text: @tr("Hook · {}", root.janitor.hook);
-            accessible-role: text;
-            accessible-label: @tr("Hook · {}", root.janitor.hook-label);
-            accessible-id: "module-hook:" + root.janitor.id;
+        FactRow {
+            // i18n: Module details, when a janitor starts; the value is like "After the agent replies"
+            label: @tr("janitor" => "Runs");
+            value: root.janitor.hook;
+            value-id: "module-hook:" + root.janitor.id;
         }
-        DetailText { text: @tr("Model · {}", root.janitor.routing); }
-        DetailText {
-            text: root.janitor.estimate;
-            color: Palette.chrome-text;
-            accessible-role: text;
-            accessible-label: root.janitor.estimate-label;
-            accessible-id: "module-estimate:" + root.janitor.id;
+        FactRow {
+            // i18n: Module details, the AI model a janitor uses
+            label: @tr("Model");
+            value: root.janitor.routing;
         }
-        DetailText { text: root.janitor.observed; }
+        if root.janitor.region != "": FactRow {
+            // i18n: Module details, where a janitor's data may be processed
+            label: @tr("Data region");
+            value: root.janitor.region;
+        }
+        FactRow {
+            // i18n: Module details, how many tokens a janitor uses
+            label: @tr("Usage");
+            value: root.janitor.usage;
+            value-id: "module-usage:" + root.janitor.id;
+        }
         if root.janitor.runs.length > 0: HorizontalLayout {
             alignment: start;
             ModuleButton {
@@ -520,48 +524,43 @@ export component ModulesPanel inherits VerticalLayout {
             padding-bottom: Space.normal;
             height: self.preferred-height;
             spacing: Space.small;
-            HorizontalLayout {
-                alignment: start;
-                spacing: Space.normal;
-                Badge { text: ModulesBridge.detail.summary.status; }
-                if ModulesBridge.detail.managed != "": Badge { text: ModulesBridge.detail.managed; accent: true; }
-            }
-            DetailText { text: ModulesBridge.detail.description; }
+            DetailText { text: ModulesBridge.detail.summary.status; }
+            if ModulesBridge.detail.managed != "": DetailText { text: ModulesBridge.detail.managed; }
+            DetailText { text: ModulesBridge.detail.description; color: Palette.chrome-text; }
             if ModulesBridge.detail.lock-note != "": DetailText { text: ModulesBridge.detail.lock-note; }
-            Heading {
-                text: @tr("New UI");
+            if ModulesBridge.detail.surfaces.length > 0: Heading {
+                // i18n: Module details, heading over the places in the app a module adds something
+                text: @tr("Where it appears");
                 accessible-id: "module-surfaces";
                 accessible-role: text;
                 accessible-label: self.text;
             }
-            if ModulesBridge.detail.surfaces.length == 0: DetailText { text: @tr("No UI surfaces listed by the Host."); }
-            for surface in ModulesBridge.detail.surfaces: DetailText {
-                text: surface.title + " · " + surface.detail;
-                accessible-role: text;
-                accessible-label: self.text;
-                accessible-id: "module-surface";
+            for surface in ModulesBridge.detail.surfaces: VerticalLayout {
+                DetailText { text: surface.title; color: Palette.chrome-text; }
+                DetailText {
+                    text: surface.detail;
+                    accessible-role: text;
+                    accessible-label: surface.title + ", " + surface.detail;
+                    accessible-id: "module-surface";
+                }
             }
-            Heading { text: @tr("Janitors"); }
-            if ModulesBridge.detail.janitors.length == 0: DetailText { text: @tr("No module janitors."); }
+            if ModulesBridge.detail.janitors.length > 0: Heading { text: @tr("Janitors"); }
             for janitor in ModulesBridge.detail.janitors: JanitorCard {
                 janitor: janitor;
                 locked: ModulesBridge.detail.janitors-locked;
             }
-            HorizontalLayout {
-                alignment: start;
-                spacing: Space.normal;
-                Heading { text: @tr("Instructions & Skills"); }
-                Badge {
-                    text: ModulesBridge.detail.instruction-cost;
-                    accent: true;
-                    accessible-role: text;
-                    accessible-label: self.text;
-                    accessible-id: "module-instructions-cost";
-                }
+            // i18n: Modules settings, heading of the inspector for agent instructions and skills
+            if ModulesBridge.detail.instructions.length > 0: Heading { text: @tr("Instructions and skills"); }
+            if ModulesBridge.detail.instruction-cost != "": DetailText {
+                text: ModulesBridge.detail.instruction-cost;
+                accessible-role: text;
+                accessible-label: self.text;
+                accessible-id: "module-instructions-cost";
             }
-            if ModulesBridge.detail.instructions.length == 0: DetailText { text: @tr("No instruction files or skills added."); }
-            for instruction in ModulesBridge.detail.instructions: DetailText {
-                text: instruction.title + " · " + instruction.detail;
+            for instruction in ModulesBridge.detail.instructions: HorizontalLayout {
+                spacing: Space.normal;
+                DetailText { text: instruction.title; font-family: Palette.code-family; horizontal-stretch: 1; }
+                DetailText { text: instruction.detail; wrap: no-wrap; }
             }
         }
     }

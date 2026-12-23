@@ -217,9 +217,9 @@ impl Panel {
             }
         };
         // i18n: Settings and Organization, heading for MCP connections using browser sign-in.
-        let title = tr!("MCP Connectors");
+        let title = tr!("MCP connectors");
         if let Some(name) = &self.connecting {
-            let title = format!("{title} · {name}");
+            let title = format!("{title}, {name}");
             // i18n: Connectors, button to stop waiting for the browser.
             let cancel = tr!("Cancel");
             // i18n: Connectors, prompt while the browser is open.
@@ -256,7 +256,7 @@ impl Panel {
             let mut service = row(
                 "action",
                 &format!("{verb}:{i}"),
-                format!("{} · {status}", item.name),
+                format!("{}, {status}", item.name),
                 button,
                 details(item, scope),
             );
@@ -264,8 +264,13 @@ impl Panel {
                 service.key = format!("connectors.{}.https", item.id).into();
             }
             rows.push(service);
-            // i18n: Connectors, policy switch. {} is the connector name.
-            let label = tr!("Require approval for writes to {}", item.name);
+            let label = if scope == Scope::Org {
+                // i18n: Connectors, switch under one connector: its agents ask before they write to it
+                tr!("Ask before changing data")
+            } else {
+                // i18n: Settings, connector switch, found by search too. {} is the connector name.
+                tr!("Ask before changing data in {}", item.name)
+            };
             let enabled = item.require_approval_for_writes;
             let detail = if scope == Scope::Host && self.list.can_manage {
                 String::new()
@@ -332,12 +337,12 @@ fn details(item: &Connector, scope: Scope) -> String {
         if matches!(url.scheme(), "http" | "https") {
             // Give the address its own line in the wrapping organization card.
             if scope == Scope::Org && !parts.is_empty() {
-                return format!("{}\n{url}", parts.join(" · "));
+                return format!("{}\n{url}", parts.join(clarp_core::text::list_comma()));
             }
             parts.push(url.to_string());
         }
     }
-    parts.join(" · ")
+    parts.join(clarp_core::text::list_comma())
 }
 
 pub fn host_rows(app: &App) -> Vec<SettingRow> {
@@ -380,7 +385,7 @@ pub fn host_provider_connectors(app: &App) -> (bool, String, Vec<ProviderConnect
         }
         let busy = p.task.is_some();
         let notice = if let Some(name) = &p.connecting {
-            format!("{name} · {}", tr!("Finish signing in using your browser."))
+            format!("{name}, {}", tr!("Finish signing in using your browser."))
         } else {
             match p.error {
                 Some(Failure::Request) => tr!("Connector request failed. Refresh and try again."),

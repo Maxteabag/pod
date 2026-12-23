@@ -91,7 +91,7 @@ fn recording_detail(clip: &Value, language: &str, clock_format: format::Clock) -
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()
-        .join("  ·  ")
+        .join(clarp_core::text::list_comma())
 }
 
 fn update(app: &App, w: &AppWindow) {
@@ -157,13 +157,12 @@ fn update(app: &App, w: &AppWindow) {
         state.notice.as_str().into()
     } else if state.uploading.is_some() {
         // i18n: Recordings, uploads still in the queue including the current clip
-        tr!("Uploading · {n} recording pending" | "Uploading · {n} recordings pending" % state.pending).into()
+        tr!("Uploading, {n} recording pending" | "Uploading, {n} recordings pending" % state.pending).into()
     } else if state.pending > 0 {
         // i18n: Recordings, clips waiting to sync
         tr!("{n} recording saved locally" | "{n} recordings saved locally" % state.pending).into()
     } else {
-        // i18n: Recordings, number of clips matching the current search
-        tr!("{n} recording" | "{n} recordings" % state.items.len()).into()
+        Default::default()
     });
     if bridge.get_query() != state.query.as_str() {
         bridge.set_query(state.query.as_str().into())
@@ -371,7 +370,7 @@ mod tests {
         assert_eq!(describe(json!({"duration_ms":0})), "00:00");
         assert_eq!(describe(json!({"duration_ms":-1, "filename":"bird.wav"})), "bird.wav");
         let clip = json!({"duration_ms":61000, "original_filename":" ", "filename":"bird.wav"});
-        assert_eq!(describe(clip), "01:01  ·  bird.wav");
+        assert_eq!(describe(clip), "01:01, bird.wav");
     }
 
     #[test]
@@ -380,7 +379,7 @@ mod tests {
         let at = chrono::DateTime::from_timestamp_millis(1773742920000).unwrap().with_timezone(&chrono::Local);
         let nb = recording_detail(&clip, "nb", format::Clock::H24);
         assert!(nb.starts_with(&format::date("nb", at.date_naive())));
-        assert!(nb.ends_with(&format!("{}  ·  Dawn.wav", at.format("%H:%M"))));
+        assert!(nb.ends_with(&format!("{}, Dawn.wav", at.format("%H:%M"))));
         assert_ne!(nb, recording_detail(&clip, "en", format::Clock::H24));
         assert_ne!(nb, recording_detail(&clip, "nb", format::Clock::H12));
     }

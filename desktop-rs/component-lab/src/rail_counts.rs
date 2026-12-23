@@ -9,11 +9,15 @@ fn totals_are_neutral_and_only_attention_feeds_use_the_alert_pair() {
     slint::platform::set_platform(Box::new(LabPlatform { window: sw.clone() })).unwrap();
     let window = LabWindow::new().unwrap();
     window.set_story("nav-rail".into());
-    window.set_rail_artifacts(100_000);
     let feeds = ["artifacts", "attention", "intentions", "other"];
     let items = feeds.map(|feed| RailItem {
         badge_kind: feed.into(),
-        badge: if feed == "other" { 5 } else { 0 },
+        // The library's total must not show on its button.
+        badge: match feed {
+            "artifacts" => 100_000,
+            "other" => 5,
+            _ => 0,
+        },
         icon_key: "artifacts".into(),
         ..Default::default()
     });

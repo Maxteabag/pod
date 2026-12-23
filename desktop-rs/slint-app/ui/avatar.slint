@@ -98,72 +98,25 @@ export component AgentAvatar inherits Rectangle {
     }
 }
 
-// Agent avatar with Story ring state and a shared working phase for ActivitySweep.
-// Working state affects the sweep alone. Only Stories draw a ring here.
-export component AvatarActivity inherits Rectangle {
-    in property <image> portrait;
-    in property <string> name;
-    in property <string> initial;
-    in property <string> symbol;
-    in property <length> size: Grid.u20;
-    in property <bool> working;
-    in property <bool> reduced-motion;
-    in property <bool> story-unseen;
-    in property <bool> story-seen;
-    callback story-clicked();
-    // Shared working phase for adjacent ActivitySweep indicators.
-    out property <float> phase: root.working && !root.reduced-motion ? Math.mod(Motion.glow / 1600ms, 1.0) : 0.0;
-    width: root.size;
-    height: root.size;
-    AgentAvatar {
-        portrait: root.portrait;
-        name: root.name;
-        initial: root.initial;
-        symbol: root.symbol;
-        size: root.size;
-        ringed: root.story-unseen || root.story-seen;
-        ring-color: root.story-unseen ? Palette.accent : Palette.border;
-        ring-opacity: 1;
-    }
-    if root.story-unseen || root.story-seen: TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.story-clicked(); }
-    }
-}
-
-// ActivitySweep.qml: a pale band crossing a working agent's line of text.
-export component ActivitySweep inherits Rectangle {
-    in property <bool> working;
-    in property <bool> reduced-motion;
-    in property <float> phase;
-    clip: true;
-    if root.working && !root.reduced-motion: Rectangle {
-        width: root.width * 0.3;
-        height: root.height;
-        x: -self.width + Math.max(0, (root.phase - 0.05) / 0.95) * (root.width + self.width);
-        background: Palette.accent.with-alpha(0.1);
-    }
-}
-
 // StatusPill.qml: a state worth showing (working, waiting, offline).
 export component StatusPill inherits Rectangle {
     in property <string> status;
     // The Host's state code, shown in the reader's language; a code this app
     // does not know yet is shown as the Host sent it.
     property <string> label:
-        // i18n: agent status pill (on an agent card and its profile), shown in capitals where the script has them: the agent is not connected (adjective)
+        // i18n: agent status pill (on an agent card and its profile): the agent is not connected (adjective)
         root.status == "" || root.status == "offline" ? @tr("offline")
-        // i18n: agent status pill, shown in capitals where the script has them: the agent is thinking (present participle, a state)
+        // i18n: agent status pill: the agent is thinking (present participle, a state)
         : root.status == "thinking" ? @tr("thinking")
-        // i18n: agent status pill, shown in capitals where the script has them: the agent is running a tool (noun, short for "using a tool")
+        // i18n: agent status pill: the agent is running a tool (noun, short for "using a tool")
         : root.status == "tool" ? @tr("tool")
-        // i18n: agent status pill, shown in capitals where the script has them: the agent is compacting (summarising) its conversation (a state)
+        // i18n: agent status pill: the agent is compacting (summarising) its conversation (a state)
         : root.status == "compacting" ? @tr("compacting")
-        // i18n: agent status pill, shown in capitals where the script has them: the agent waits for the user (a state)
+        // i18n: agent status pill: the agent waits for the user (a state)
         : root.status == "waiting" ? @tr("waiting")
-        // i18n: agent status pill, shown in capitals where the script has them: the agent's turn was stopped before it finished (a state)
+        // i18n: agent status pill: the agent's turn was stopped before it finished (a state)
         : root.status == "interrupted" ? @tr("interrupted")
-        // i18n: agent status pill, shown in capitals where the script has them: the agent's last turn failed (noun)
+        // i18n: agent status pill: the agent's last turn failed (noun)
         : root.status == "error" ? @tr("error")
         : root.status;
     property <bool> quiet: root.status == "live" || root.status == "done" || root.status == "idle" || root.status == "spawned";

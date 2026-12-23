@@ -472,7 +472,7 @@ pub(crate) fn open_native(app: &App, window: &AppWindow, id: &str, session: &str
     crate::commands::open_overlay(app, window, "report");
     let title = row["title"].as_str().unwrap_or_default();
     show_sourced_report(
-        app, window, ReportSource::Native(id), title, "", "NATIVE",
+        app, window, ReportSource::Native(id), title, "", &clarp_presenter::artifacts::card_label("native_ui"),
         false, false, 0, slint::ModelRc::default(), "",
     );
     crate::native_ui::show(app, window);

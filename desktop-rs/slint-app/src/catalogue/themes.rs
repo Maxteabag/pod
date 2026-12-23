@@ -38,7 +38,7 @@ fn theme_choices() -> Vec<Choice> {
             let mut option = choice(&t);
             if option.value == default {
                 // The picker uses the preview's tagline in place of the description.
-                option.label.push_str(" · ");
+                option.label.push_str(clarp_core::text::list_comma());
                 // i18n: Theme picker, beside the theme restored by Delete by Delete
                 option.label.push_str(&clarp_core::tr!("The default"));
             }
@@ -73,7 +73,7 @@ fn choice(theme: &Object) -> Choice {
             }
         }
     }
-    Choice::new(id, format!("{} · {family}", label(theme))).about(words)
+    Choice::new(id, format!("{}, {family}", label(theme))).about(words)
 }
 
 pub(crate) fn sample(id: &str) -> ThemeSample {

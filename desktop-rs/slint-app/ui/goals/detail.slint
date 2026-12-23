@@ -22,8 +22,9 @@ export component Hero inherits Glass {
         HorizontalLayout {
             spacing: Grid.u4;
             if Hub.item.operation != "": Action { label: Hub.item.operation; verb: "toggle"; chosen: true; available: !Hub.busy; }
-            if Hub.item.key == "module/intentions/hygiene" && Hub.item.status == "Active": Action { label: @tr("Run Now"); verb: "sweep"; available: !Hub.busy; }
-            if Hub.item.session != "": Action { label: Hub.page == "goals" ? @tr("Open agent chat") : @tr("Open session"); verb: "chat"; }
+            // i18n: Goal page, button (verb phrase): run the goal at once
+            if Hub.item.key == "module/intentions/hygiene" && Hub.item.tone == "good": Action { label: @tr("Run now"); verb: "sweep"; available: !Hub.busy; }
+            if Hub.item.session != "": Action { label: @tr("Open chat"); verb: "chat"; }
             Rectangle { horizontal-stretch: 1; }
         }
     }

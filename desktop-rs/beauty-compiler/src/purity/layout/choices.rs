@@ -23,7 +23,7 @@ fn wraps_in_compact_panel(guard: &str) -> bool {
 pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl FnMut(&str)) {
     // A button can fit the pane and still crop its own descenders. The
     // scrolled group must also be tall enough to expose the measured row.
-    if ty == "Rectangle" && elements(element).next().is_none() {
+    if matches!(ty, "Rectangle" | "GlassSegment") && elements(element).next().is_none() {
         let bound = match component {
             "CanvasActionPill" => Some("content.preferred-height+Space.small"),
             "TabPill" => Some("pill-text.preferred-height+Space.small"),
@@ -178,7 +178,7 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
     }
     if matches!(
         (component, ty),
-        ("PickerGrid", "PickerOption") | ("SettingsCategories" | "CategoryGrid", "CategoryPill")
+        ("PickerGrid", "PickerOption") | ("CategoryGrid", "CategoryPill")
     ) && let Some(grid) = elements(element).next()
     {
         let measured = binding(&grid, "minimum").is_some_and(|width| {

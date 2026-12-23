@@ -90,66 +90,66 @@ fn scoped_title(key: &str) -> String {
     };
     if let Some(target) = id("mcps.", ".requires_approval_tools") {
         // i18n: Organization settings, name of the mcps.*.requires_approval_tools control with its target ID
-        return tr!("MCP tool approvals · {}", target);
+        return tr!("MCP tool approvals: {}", target);
     }
     if let Some(target) = id("mcps.", ".https") {
         // i18n: Organization settings, name of the mcps.*.https control with its target ID
-        return tr!("MCP server HTTPS · {}", target);
+        return tr!("MCP server HTTPS: {}", target);
     }
     if let Some(target) = id("budgets.user.", ".enforcement") {
         // i18n: Organization settings, name of the budgets.user.*.enforcement control with its target ID
-        return tr!("Member budget enforcement · {}", target);
+        return tr!("Member budget enforcement: {}", target);
     }
     if let Some(target) = id("budgets.group.", ".enforcement") {
         // i18n: Organization settings, name of the budgets.group.*.enforcement control with its target ID
-        return tr!("Group budget enforcement · {}", target);
+        return tr!("Group budget enforcement: {}", target);
     }
     if let Some(target) = id("budgets.user.", ".coverage") {
         // i18n: Organization settings, name of the budgets.user.*.coverage control with its target ID
-        return tr!("Member budget coverage · {}", target);
+        return tr!("Member budget coverage: {}", target);
     }
     if let Some(target) = id("managed_hosts.", ".https") {
         // i18n: Organization settings, name of the managed_hosts.*.https control with its target ID
-        return tr!("Managed Host HTTPS · {}", target);
+        return tr!("Managed Host HTTPS: {}", target);
     }
     if let Some(target) = id("members.", ".remaining_access") {
         // i18n: Organization settings, name of the members.*.remaining_access control with its target ID
-        return tr!("Remaining member access · {}", target);
+        return tr!("Remaining member access: {}", target);
     }
     if let Some(target) = id("connectors.", ".require_approval_for_writes") {
         // i18n: Organization settings, approval for connector writes
-        return tr!("Connector write approval · {}", target);
+        return tr!("Connector write approval: {}", target);
     }
     if let Some(target) = id("connectors.", ".https") {
         // i18n: Organization settings, security of connector and issuer URLs
-        return tr!("Connector HTTPS · {}", target);
+        return tr!("Connector HTTPS: {}", target);
     }
     if let Some(target) = id("skills.", ".digest_matches") {
         // i18n: Organization settings, name of the skills.*.digest_matches control with its target ID
-        return tr!("Skill content integrity · {}", target);
+        return tr!("Skill content integrity: {}", target);
     }
     if let Some(target) = id("artifact_types.", ".digest_matches") {
         // i18n: Organization settings, template digest compared with the last recorded publication
-        return tr!("Shared template integrity · {}", target);
+        return tr!("Shared template integrity: {}", target);
     }
     if let Some(target) = id("front_desks.", ".owner") {
         // i18n: Organization settings, name of the front_desks.*.owner control with its target ID
-        return tr!("Front desk ownership · {}", target);
+        return tr!("Front desk ownership: {}", target);
     }
     if let Some(target) = id("groups.", ".data_classification") {
         // i18n: Organization settings, name of the groups.*.data_classification control with its target ID
-        return tr!("Group data classification · {}", target);
+        return tr!("Group data classification: {}", target);
     }
     if let Some((group, field)) = key
         .strip_prefix("groups.")
         .and_then(|k| k.rsplit_once(".routing."))
     {
         // i18n: Organization settings, the group ID followed by its routing control name
-        return tr!("Group {0} · {1}", group, title(&format!("routing.{field}")));
+        return tr!("Group {0}: {1}", group, title(&format!("routing.{field}")));
     }
     if let Some(custom) = key.strip_prefix("attestations.custom.") {
         // i18n: Organization settings, a custom attestation identified by a user-defined ID
-        return tr!("Custom review · {}", words(custom));
+        return tr!("Custom review: {}", words(custom));
     }
     if key.starts_with("redacted.") {
         // i18n: Organization settings, the server has withheld the target identifier
@@ -215,7 +215,7 @@ pub(super) fn value(v: &Value) -> String {
         Value::Object(_) if v["active_member"].is_boolean() => {
             // i18n: Organization settings, desk ownership and acceptance
             tr!(
-                "Active: {0} · Accepted: {1}",
+                "Active: {0}. Accepted: {1}",
                 value(&v["active_member"]),
                 value(&v["accepted"])
             )
@@ -250,7 +250,7 @@ pub(super) fn current(d: &Diagnostic) -> String {
         ) {
             // i18n: Organization settings, responsible person, completed review and expiry in UTC
             return tr!(
-                "Owner: {0} · Reviewed: {1} · Expires: {2}",
+                "Owner: {0}. Reviewed: {1}. Expires: {2}",
                 owner,
                 reviewed,
                 expires
@@ -273,12 +273,12 @@ mod tests {
             ("routing.raw_model_grants", "Direct model access grants"),
             (
                 "connectors.docs.v2.require_approval_for_writes",
-                "Connector write approval · docs.v2",
+                "Connector write approval: docs.v2",
             ),
-            ("connectors.docs.v2.https", "Connector HTTPS · docs.v2"),
+            ("connectors.docs.v2.https", "Connector HTTPS: docs.v2"),
             (
                 "artifact_types.report.digest_matches",
-                "Shared template integrity · report",
+                "Shared template integrity: report",
             ),
             (
                 "policies.require_local_stt",
@@ -287,15 +287,15 @@ mod tests {
             ("policies.data_classification", "Data classification"),
             (
                 "mcps.api.v2.requires_approval_tools",
-                "MCP tool approvals · api.v2",
+                "MCP tool approvals: api.v2",
             ),
             (
                 "budgets.user.aa_bb.example.enforcement",
-                "Member budget enforcement · aa_bb.example",
+                "Member budget enforcement: aa_bb.example",
             ),
             (
                 "budgets.group.area.1.enforcement",
-                "Group budget enforcement · area.1",
+                "Group budget enforcement: area.1",
             ),
             ("budgets.atomic", "Reserve budget before use"),
             ("members.offboarding_sla_ms", "Time to revoke access (ms)"),
@@ -308,12 +308,12 @@ mod tests {
             ),
             (
                 "groups.a.b.routing.gateway_url",
-                "Group a.b · Model gateway URL",
+                "Group a.b: Model gateway URL",
             ),
             ("attestations.dpia", "Data protection impact assessment"),
             (
                 "attestations.custom.supplier_review",
-                "Custom review · Supplier review",
+                "Custom review: Supplier review",
             ),
             ("attestations.internal_review", "Internal review"),
             ("extra.new_control", "Extra new control"),

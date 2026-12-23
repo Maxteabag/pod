@@ -24,22 +24,22 @@ export component RailIcon inherits Image {
         : root.icon-key == "decisions" ? @image-url("icons/decision.svg")
         : root.icon-key == "questions" ? @image-url("icons/question.svg")
         : root.icon-key == "jobs" ? @image-url("icons/queue.svg")
-        : root.icon-key == "processes" ? @image-url("icons/work.svg")
+        : root.icon-key == "processes" ? @image-url("icons/queue.svg")
         : root.icon-key == "goals" ? @image-url("icons/diamond.svg")
         : root.icon-key == "summon" ? @image-url("icons/bolt.svg")
         : root.icon-key == "unread" ? @image-url("icons/circle-filled.svg")
         : root.icon-key == "archive" ? @image-url("icons/folder.svg")
         : root.icon-key == "terminal" ? @image-url("icons/terminal.svg")
         : root.icon-key == "customize" ? @image-url("icons/sort.svg")
-        : root.icon-key == "janitors" ? @image-url("icons/sparkle.svg")
+        : root.icon-key == "janitors" ? @image-url("icons/clock.svg")
         : root.icon-key == "switcher" ? @image-url("icons/keyboard.svg")
         : root.icon-key == "recent" ? @image-url("icons/history.svg")
-        : root.icon-key == "working" ? @image-url("icons/clock.svg")
+        : root.icon-key == "working" ? @image-url("icons/work.svg")
         : root.icon-key == "needs" ? @image-url("icons/watch.svg")
         : root.icon-key == "rooms" ? @image-url("icons/rooms.svg")
         : root.icon-key == "new" ? @image-url("icons/plus.svg")
         : root.icon-key == "snoozed" ? @image-url("icons/down-moon.svg")
-        : root.icon-key == "meetings" ? @image-url("icons/mic.svg")
+        : root.icon-key == "meetings" ? @image-url("icons/meeting.svg")
         : root.icon-key == "oracle" ? @image-url("icons/voice.svg")
         : root.icon-key == "sidebar" ? @image-url("icons/sidebar.svg")
         : root.icon-key == "search" ? @image-url("icons/rail-search.svg")
@@ -47,14 +47,8 @@ export component RailIcon inherits Image {
         : root.icon-key == "updates" ? @image-url("icons/rail-updates.svg")
         : root.icon-key == "uploads" ? @image-url("icons/attach.svg")
         : root.icon-key == "calls" ? @image-url("icons/phone.svg")
-        : root.icon-key == "oracle" ? @image-url("icons/sparkle.svg")
-        : root.icon-key == "meetings" ? @image-url("icons/meeting.svg")
         : root.icon-key == "recordings" ? @image-url("icons/mic.svg")
-        : root.icon-key == "goals" ? @image-url("icons/diamond.svg")
-        : root.icon-key == "janitors" ? @image-url("icons/clock.svg")
         : root.icon-key == "explorer" ? @image-url("icons/folder.svg")
-        : root.icon-key == "terminal" ? @image-url("icons/terminal.svg")
-        : root.icon-key == "processes" ? @image-url("icons/queue.svg")
         : root.icon-key == "intentions" ? @image-url("icons/rail-intentions.svg")
         : root.icon-key == "dashboards" ? @image-url("icons/rail-dashboards.svg")
         : root.icon-key == "pulse" ? @image-url("icons/pulse.svg")
@@ -108,7 +102,7 @@ component RailButton inherits GlassSegment {
         // totals too long for the small mark beside the icon.
         shortcut-action: root.shortcut-action;
         shortcut-context: root.shortcut-context;
-        tip: root.badge > 99 ? root.tip + " · " + root.badge : root.tip;
+        tip: root.badge > 99 ? root.tip + ", " + root.badge : root.tip;
         tip-beside: true;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
@@ -152,7 +146,6 @@ export component NavRail inherits Rectangle {
     in property <bool> host-update-available;
     in property <bool> desktop-update-ready;
     in property <bool> artifacts-open;
-    in property <int> artifacts-count;
     in property <bool> muted;
     in property <string> server-initial;
     in property <[RailItem]> primary-items;
@@ -309,7 +302,8 @@ export component NavRail inherits Rectangle {
             height: root.target;
             icon-key: "customize";
             accessible-id: "rail-customize";
-            tip: @tr("Customize Activity Bar");
+            // i18n: Activity bar, tooltip (verb phrase) of the button that opens its settings
+            tip: @tr("Customize activity bar");
             clicked => { root.item-clicked("command", "nav/settings/activity"); }
         }
         for item[index] in root.footer-items: RailButton {
@@ -327,8 +321,9 @@ export component NavRail inherits Rectangle {
             badge: self.update-badge ? 1 : item.badge;
             alert-badge: self.update-badge;
             // i18n: navigation rail, tooltip shown when a desktop update is staged and Settings opens its update card.
-            tip: self.update-badge && root.desktop-update-ready ? @tr("Settings · Desktop update ready")
-                : self.update-badge ? @tr("Settings · Host update available") : item.icon-key == "voice" ? (root.muted
+            tip: self.update-badge && root.desktop-update-ready ? @tr("Settings, desktop update ready")
+                // i18n: Activity bar, tooltip of the settings button while the Host has an update
+                : self.update-badge ? @tr("Settings, Host update available") : item.icon-key == "voice" ? (root.muted
 
                     ? @tr("Voice replies muted (Ctrl+M)")
 

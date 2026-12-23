@@ -47,7 +47,7 @@ pub(super) fn start(app: &App, b: &HubBridge) -> Shell {
     b.set_connected(false);
     b.set_content("".into());
     b.set_command("".into());
-    b.set_note("Connecting…".into());
+    b.set_note(clarp_core::tr!("Connecting…").into());
     let (tx, output) = mpsc::channel();
     let (input, mut keys) = unbounded_channel();
     let engine = app.engine.borrow();
@@ -109,7 +109,13 @@ impl Shell {
             }
             "copy" => {
                 if crate::platform::clipboard::copy(&b.get_content()).is_err() {
-                    b.set_note("Clipboard unavailable".into());
+                    b.set_note(
+                        {
+                            // i18n: Server terminal, pasting failed
+                            clarp_core::tr!("The clipboard isn’t available.")
+                        }
+                        .into(),
+                    );
                 }
             }
             "clear" => {

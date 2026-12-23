@@ -313,11 +313,11 @@ pub fn meter_text(context_tokens: Option<i64>, context_window: i64, quota: Optio
         Some(used) if context_window > 0 => {
             let fraction = used as f64 / context_window as f64;
             warn |= fraction >= 0.8;
-            parts.push(format!("context {}/{} · {}%", tokens(used), tokens(context_window), context_level(Some(used), context_window).unwrap()));
+            parts.push(format!("context {}/{}, {}%", tokens(used), tokens(context_window), context_level(Some(used), context_window).unwrap()));
         }
         Some(used) => parts.push(format!("context {}", tokens(used))),
     }
-    (parts.join("  ·  "), warn)
+    (parts.join(clarp_core::text::list_comma()), warn)
 }
 
 /// The composer meter for `session`'s agent.
@@ -345,12 +345,12 @@ mod tests {
     #[test]
     fn the_meter_says_context_and_a_limit_and_hides_when_unknown() {
         assert_eq!(meter_text(None, 1_000_000, None), (String::new(), false));
-        assert_eq!(meter_text(Some(21_400), 1_000_000, None), ("context 21K/1M · 2%".to_owned(), false));
-        assert_eq!(meter_text(Some(170_000), 200_000, None), ("context 170K/200K · 85%".to_owned(), true));
+        assert_eq!(meter_text(Some(21_400), 1_000_000, None), ("context 21K/1M, 2%".to_owned(), false));
+        assert_eq!(meter_text(Some(170_000), 200_000, None), ("context 170K/200K, 85%".to_owned(), true));
         assert_eq!(meter_text(Some(950), 0, None), ("context 950".to_owned(), false));
         assert_eq!(
             meter_text(Some(1_250_000), 2_000_000, Some(("Claude 86% used".to_owned(), false))),
-            ("Claude 86% used  ·  context 1.3M/2M · 63%".to_owned(), true)
+            ("Claude 86% used, context 1.3M/2M, 63%".to_owned(), true)
         );
         assert_eq!(meter_text(None, 0, Some(("Codex limit reached".to_owned(), true))), ("Codex limit reached".to_owned(), true));
     }

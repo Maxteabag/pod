@@ -24,12 +24,25 @@ pub(crate) fn gallery_activity_result(w: &AppWindow, ok: bool, checked: i64) {
     org.set_error_message(if ok { "" } else { label.as_str() }.into());
 }
 
-pub(crate) fn gallery_directory_item(user: clarp_core::org_client::OrgUserProfile) -> crate::OrgDirectoryUserItem {
-    super::governance::directory_item(user)
+/// Members of the sample directory, as a page would have read them.
+pub(crate) fn gallery_people(w: &AppWindow, users: Vec<clarp_core::org_client::OrgUserProfile>) {
+    super::governance::sync_directory(w, users);
 }
 
-pub(crate) fn gallery_shared_skill(skill: clarp_presenter::org::OrgSkillVm) -> crate::OrgSkillItem {
-    super::governance::shared_skill(skill)
+/// Sample groups the signed-in owner may set rules for: slug and name.
+pub(crate) fn gallery_groups(w: &AppWindow, groups: &[(&str, &str)]) {
+    super::enterprise_gov::sync_governance_roles(w, &w.global::<OrgBridge>().get_user_role(), &[]);
+    super::groups::set_directory(
+        w,
+        &clarp_net::org_console::GroupDirectory {
+            slugs: groups.iter().map(|(slug, _)| (*slug).to_owned()).collect(),
+            names: groups
+                .iter()
+                .map(|(slug, name)| ((*slug).to_owned(), (*name).to_owned()))
+                .collect(),
+            etag: None,
+        },
+    );
 }
 
 pub(crate) fn gallery_bundle(w: &AppWindow, bundle: &clarp_core::org_client::OrgSignedBundle) {
@@ -102,7 +115,7 @@ pub(crate) fn gallery_rooms(
 pub(crate) fn gallery_hosts(w: &AppWindow, hosts: &[clarp_core::org_client::OrgManagedHost]) {
     let org = w.global::<OrgBridge>();
     super::enterprise_gov::sync_governance_roles(w, &org.get_user_role(), &[]);
-    super::enterprise_gov::sync_managed_hosts(w, hosts);
+    super::enterprise_gov::replace_hosts(w, hosts.to_vec());
     org.set_active_tab("managed-hosts".into());
 }
 
@@ -186,6 +199,21 @@ fn scroll_to(w: &AppWindow, id: &str) -> bool {
 pub(crate) fn click(w: &AppWindow, id: &str) {
     let (x, y) = center(w, id);
     headless::click(x, y);
+}
+
+/// Opens an Organization page from its list, or without a pointer where a
+/// menu takes the list's place or the entry is scrolled out of view.
+fn open_page(w: &AppWindow, page: &str) {
+    let (_, height, _) = headless::size_from_env();
+    let drawn = item(w, &format!("org-{page}")).is_some_and(|entry| {
+        let rect = entry.geometry();
+        entry.map_to_window(rect.origin).y + rect.size.height <= height as f32
+    });
+    if drawn {
+        click(w, &format!("org-{page}"));
+    } else {
+        w.global::<OrgBridge>().invoke_select_tab(page.into());
+    }
 }
 
 fn join(b: &OrgBridge<'_>, key: &str) {
@@ -429,7 +457,7 @@ impl Check {
                 assert_eq!(c.get_invite_roles().row_count(), 4);
                 assert_eq!(c.get_roles().row_count(), 5);
                 center(&w, "org-budgets");
-                click(&w, "org-members");
+                open_page(&w, "members");
             }
             2 => {
                 assert_eq!(b.get_active_tab(), "members");
@@ -646,7 +674,7 @@ impl Check {
                 );
                 assert!(item(&w, "org-offboard:sky").is_none());
                 self.shot("offboarded");
-                click(&w, "org-budgets");
+                open_page(&w, "budgets");
             }
             15 => {
                 if item(&w, "org-warning:budgets.user.sky.enforcement").is_none() {
@@ -660,7 +688,7 @@ impl Check {
                 assert_eq!(b.get_active_tab(), "budgets");
                 assert!(c.get_access_notice().is_empty());
                 assert_eq!(c.get_usage().row_count(), 4);
-                assert_eq!(c.get_total(), "1.00 USD · 10.00 NOK");
+                assert_eq!(c.get_total(), "1.00 USD, 10.00 NOK");
                 for service in [
                     "Language models",
                     "Live voice",
@@ -669,7 +697,7 @@ impl Check {
                 ] {
                     assert!(c.get_usage().iter().any(|r| r.service.as_str() == service
                         && r.user.contains("Sky")
-                        && r.units.contains("Cached 3")));
+                        && r.units.contains("cached 3")));
                 }
                 assert!(c.get_usage().iter().any(|r| r.group.contains("design")));
                 let labels = c.get_targets();
@@ -793,7 +821,7 @@ impl Check {
             22 => {
                 self.mark("hold");
                 w.global::<OrgGovBridge>().invoke_provision_managed_host();
-                click(&w, "org-members");
+                open_page(&w, "members");
             }
             23 => {
                 if !self.control.join("waiting").exists()
@@ -823,7 +851,7 @@ impl Check {
             25 => {
                 assert!(c.get_allowed());
                 assert_eq!(c.get_roles().row_count(), 4);
-                click(&w, "org-members");
+                open_page(&w, "members");
             }
             26 => {
                 assert!(

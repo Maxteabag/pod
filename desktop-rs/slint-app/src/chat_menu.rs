@@ -66,7 +66,7 @@ fn fill(app: &App, window: &AppWindow, session: &str) {
     menu.set_coordination_label(SharedString::from(coordination_label(&coordination)));
     menu.set_coordination_shown(engine.chat_hidden_coordination(session));
     // Conversation, Casual, or Session view (#702, contract 295): Follow
-    // Settings shows what it follows ("Follow Settings · Conversation").
+    // Settings shows what it follows ("Follow Settings: Conversation").
     let offered = engine.chat_view_offered(session);
     let own = engine.chat_view_menu_value(session);
     let casual = engine.casual_view_offered(session) || own == clarp_core::chat_view::CASUAL;
@@ -90,13 +90,13 @@ fn fill(app: &App, window: &AppWindow, session: &str) {
     menu.set_skills_count(engine.loaded_skills_count_for_session(session) as i32);
 }
 
-/// The words for the chat's view: its own choice, or "Follow Settings ·
+/// The words for the chat's view: its own choice, or "Follow Settings:
 /// Conversation" with what it follows.
 pub fn view_label(engine: &Engine, session: &str) -> String {
     let own = engine.chat_view_menu_value(session);
     if own == "default" {
         // i18n: chat menu, view row value: follows Settings, then what that is; {} is "Conversation" or "Session"
-        tr!("Follow Settings · {}", clarp_core::chat_view::label(engine.chat_view(session)))
+        tr!("Follow Settings: {}", clarp_core::chat_view::label(engine.chat_view(session)))
     } else {
         clarp_core::chat_view::menu_label(own).to_owned()
     }

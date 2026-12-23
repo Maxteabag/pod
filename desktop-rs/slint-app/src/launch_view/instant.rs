@@ -100,6 +100,7 @@ pub(super) fn show_instant(app: &App, window: &AppWindow) {
     globals.set_connected(vm.connected);
     globals.set_instant_open(open);
     globals.set_instant_backend_label(vm.backend_label.into());
+    globals.set_instant_backend(vm.resolved_backend.into());
     globals.set_instant_model_label(vm.model_label.into());
     globals.set_instant_directory(vm.resolved_directory.into());
     globals.set_instant_directory_short(vm.directory_short.into());

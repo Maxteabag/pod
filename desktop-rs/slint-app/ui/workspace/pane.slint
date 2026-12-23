@@ -40,7 +40,7 @@ export component Pane inherits Rectangle {
     // The Host-down panel under the header (and its gap).
     property <length> down-height: !root.zen-reading && root.pane.down-shown && !HostDownBridge.device-offline ? down-card.preferred-height + Grid.u6 : 0px;
     pure function join-info(a: string, b: string) -> string {
-        return a == "" ? b : b == "" ? a : a + "  ·  " + b;
+        return a == "" ? b : b == "" ? a : a + ", " + b;
     }
     // A pane may shrink to whatever the window gives it (min-width 0): its
     // chat and composer wrap or clip inside instead of widening the layout.
@@ -659,7 +659,6 @@ export component Pane inherits Rectangle {
         }
         // The messages waiting behind the turn: one line, "1 waiting · Steer now".
         if !root.zen-reading && (root.pane.chip-count > 0 || root.pane.chip-reason != "" || root.pane.waiting-refused != "") && !root.pane.pair: QueueStrip {
-            items: root.pane.waiting;
             count: root.pane.chip-count;
             busy: root.pane.busy;
             paused: root.pane.queue-paused;
@@ -740,7 +739,6 @@ export component Pane inherits Rectangle {
             voice-input: VoiceBridge.input-enabled && !root.instant-here && !root.pane.pair && root.pane.read-only-host == "";
             recording: root.pane.recording;
             live-transcript: root.pane.live-transcript;
-            playing: root.pane.playing && root.pane.active;
             silence => { root.silence(); }
             cancel-transcription => { root.cancel-transcription(); }
             active: root.pane.session != "" || root.instant-here;

@@ -16,14 +16,14 @@ export component MessageTime inherits Text {
         y: 0px;
         visible: false;
         text: root.fit-width > 0px ? root.text : "";
-        font-family: Palette.code-family;
+        font-family: Palette.chrome-family;
         font-size: ChatText.note;
     }
     accessible-role: text;
     accessible-id: root.row-id == "" ? "" : "status:" + root.row-id;
     accessible-label: self.text;
     color: Palette.faint;
-    font-family: Palette.code-family;
+    font-family: Palette.chrome-family;
     font-size: root.fit-width <= 0px ? ChatText.note : Math.min(ChatText.note, Math.max(Grid.optical9,
         ChatText.note * ((root.fit-width - Grid.pixel) / Math.max(Grid.pixel, sample.preferred-width))));
     vertical-alignment: center;

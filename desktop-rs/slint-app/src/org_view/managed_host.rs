@@ -52,7 +52,7 @@ fn apply_discovery(window: &AppWindow, base_url: &str, disc: &OrgDiscovery) {
         String::new()
     } else {
         let labels: Vec<&str> = disc.routing_profiles.iter().map(|p| p.label.as_str()).collect();
-        format!("Routing profiles: {}", labels.join(" · "))
+        format!("Routing profiles: {}", labels.join(clarp_core::text::list_comma()))
     };
     gov.set_discovered_profiles_summary(profiles_summary.into());
 

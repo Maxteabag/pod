@@ -147,8 +147,8 @@ pub fn items(engine: &mut Engine, query: &str, limit: usize) -> (Vec<Item>, Sear
             let when = clarp_core::time_format::chat_stamp(hit.epoch_ms, &now);
             let who = who(&hit.role);
             // i18n: search page, a found message's line: marks a message found only in this computer's saved copy of the chat (adjective)
-            let cached = if hit.source == Source::Cache { format!(" · {}", clarp_core::tr!("search.hit_cached" => "cached")) } else { String::new() };
-            Item::message(message_target(&hit.session, &hit.id), format!("{} · {who} · {when}{cached}", engine.chat_name(&hit.session)), snippet)
+            let cached = if hit.source == Source::Cache { format!(", {}", clarp_core::tr!("search.hit_cached" => "cached")) } else { String::new() };
+            Item::message(message_target(&hit.session, &hit.id), format!("{}, {who}, {when}{cached}", engine.chat_name(&hit.session)), snippet)
         })
         .collect();
     let mut items: Vec<Item> = items;
@@ -286,8 +286,8 @@ pub fn found(engine: &mut Engine, query: &str) -> Found {
             let known = engine.chat_name(&hit.session);
             let name = if (known == hit.session || known.is_empty()) && !hit.name.is_empty() { hit.name.clone() } else { known };
             let badge = if results.hosts > 1 { engine.host_badge(&hit.session) } else { String::new() };
-            let badge = if badge.is_empty() { badge } else { format!(" · {badge}") };
-            Item::message(message_target(&hit.session, &hit.message_id), format!("{name} · {who} · {when}{badge}"), snippet)
+            let badge = if badge.is_empty() { badge } else { format!(", {badge}") };
+            Item::message(message_target(&hit.session, &hit.message_id), format!("{name}, {who}, {when}{badge}"), snippet)
         })
         .collect();
     if results.more {

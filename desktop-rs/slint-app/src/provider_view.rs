@@ -3,6 +3,7 @@
 //! Strictly capability-gated on `managed_pod_v1` (Contract 287) or an explicit Provider URL.
 //! Completely inactive in `self_hosted` mode.
 
+use clarp_core::tr;
 use clarp_engine::Change;
 use clarp_presenter::provider as present;
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -41,17 +42,11 @@ pub fn enter(app: &App, window: &AppWindow) {
 }
 
 pub fn show(app: &App, window: &AppWindow) {
-    let (vm, online, busy, error, modal_open) = {
+    let (vm, online, busy, error) = {
         let engine = app.engine.borrow();
         let state = engine.provider();
         let vm = present::project(state, engine.server_name());
-        (
-            vm,
-            engine.connected(),
-            state.busy(),
-            state.error.clone(),
-            state.privacy_modal_open,
-        )
+        (vm, engine.connected(), state.busy(), state.error.clone())
     };
 
     let (connectors_busy, connectors_notice, connectors): (
@@ -69,29 +64,15 @@ pub fn show(app: &App, window: &AppWindow) {
     bridge.set_online(online);
     bridge.set_busy(busy);
     bridge.set_provider_name(vm.provider_name.into());
-    bridge.set_provider_id(vm.provider_id.into());
     if !vm.provider_url.is_empty() && bridge.get_provider_url().is_empty() {
         bridge.set_provider_url(vm.provider_url.into());
     }
-    bridge.set_billing_mode(vm.billing_mode.into());
     bridge.set_billing_badge(vm.billing_badge.into());
-    bridge.set_show_purchase_ui(vm.show_purchase_ui);
     bridge.set_balance_label(vm.balance_label.into());
     bridge.set_usage_summary(vm.usage_summary.into());
-    bridge.set_auth_summary(vm.auth_summary.into());
     bridge.set_privacy_status(vm.privacy_status.into());
     bridge.set_privacy_badge(vm.privacy_badge.into());
     bridge.set_privacy_detail(vm.privacy_detail.into());
-    bridge.set_tee_mode_label(vm.tee_mode_label.into());
-    bridge.set_measurement_short(vm.measurement_short.into());
-    bridge.set_vault_alias(vm.vault_alias.into());
-    bridge.set_vault_fingerprint(vm.vault_fingerprint.into());
-    bridge.set_vault_generation(vm.vault_generation.into());
-    bridge.set_vault_unlocked(vm.vault_unlocked);
-    bridge.set_vault_hydrated(vm.vault_hydrated);
-    bridge.set_verified_timestamp(vm.verified_timestamp.into());
-    bridge.set_transparency_log_url(vm.transparency_log_url.into());
-    bridge.set_privacy_modal_open(modal_open);
     bridge.set_error(error.into());
     bridge.set_connectors_busy(connectors_busy);
     bridge.set_connectors_notice(connectors_notice.into());
@@ -140,10 +121,15 @@ pub fn wire(window: &AppWindow) {
             show(app, window);
         });
     });
-    bridge.bind_open_privacy_modal(|open| {
-        with_page(|app, window| {
-            app.engine.borrow_mut().set_verify_privacy_open(open);
-            show(app, window);
+    bridge.bind_copy_verification(|| {
+        with_page(|app, _| {
+            let text = present::verification_details(app.engine.borrow().provider());
+            if let Err(error) = crate::platform::clipboard::copy(&text) {
+                // i18n: error line: the details could not be copied; {} is the system's reason
+                app.engine
+                    .borrow_mut()
+                    .report_error(&tr!("Could not copy: {}", error));
+            }
         });
     });
     bridge.bind_refresh_connectors(|| {

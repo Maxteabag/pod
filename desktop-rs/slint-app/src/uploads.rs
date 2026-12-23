@@ -4,7 +4,7 @@ use clarp_core::tr;
 use clarp_engine::MediaPairing;
 use clarp_net::uploads::{Library, Record, Uploads};
 use slint::{ComponentHandle, SharedString};
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
 #[derive(Default)]
 struct Directory {
@@ -30,16 +30,29 @@ fn size(n: u64) -> String {
     format!("{n} B")
 }
 
-fn owner(name: &str, session: &str) -> String {
-    let name = name.trim();
-    let session = session.trim();
-    if name.is_empty() {
-        session.to_owned()
-    } else if session.is_empty() || name.to_lowercase() == session.to_lowercase() {
-        name.to_owned()
-    } else {
-        format!("{name} · {session}")
-    }
+/// The name of each agent that has files, by session. Two agents that share
+/// a name also show their session, the only thing that tells them apart.
+fn owners(files: &[Record]) -> BTreeMap<String, String> {
+    let names: BTreeMap<&str, &str> = files
+        .iter()
+        .map(|f| (f.session.trim(), f.agent_name.trim()))
+        .collect();
+    names
+        .iter()
+        .map(|(&session, &name)| {
+            let shared = names
+                .iter()
+                .any(|(other, n)| *other != session && n.to_lowercase() == name.to_lowercase());
+            let label = if name.is_empty() {
+                session.to_owned()
+            } else if shared && !session.is_empty() {
+                format!("{name} ({session})")
+            } else {
+                name.to_owned()
+            };
+            (session.to_owned(), label)
+        })
+        .collect()
 }
 
 // Translate display text here, keeping transcript file type identifiers stable.
@@ -82,6 +95,7 @@ fn filter(w: &AppWindow) {
             .sessions
             .get(b.get_agent() as usize)
             .map_or("", String::as_str);
+        let owners = owners(&state.library.uploads);
         state
             .library
             .uploads
@@ -90,11 +104,11 @@ fn filter(w: &AppWindow) {
             .map(|f| UploadRow {
                 key: f.id.as_str().into(),
                 filename: f.filename.as_str().into(),
-                detail: [owner(&f.agent_name, &f.session), size(f.size_bytes)]
-                    .into_iter()
-                    .filter(|part| !part.is_empty())
-                    .collect::<Vec<_>>()
-                    .join(" · ")
+                agent: owners.get(f.session.trim())
+                    .cloned()
+                    .unwrap_or_default()
+                    .into(), size: size(f.size_bytes).into(),
+                kind: f.kind.as_str()
                     .into(),
                 badge: badge(&f.filename).into(),
             })
@@ -113,15 +127,8 @@ fn filter(w: &AppWindow) {
 
 fn publish(w: &AppWindow, library: Library) {
     let b = w.global::<UploadsBridge>();
-    let count = library.total;
-    // i18n: Uploads, total number of files before filtering
-    let files = tr!("{n} file" | "{n} files" % count);
-    b.set_totals(format!("{files} · {}", size(library.total_bytes)).into());
-    let mut agents = library
-        .uploads
-        .iter()
-        .map(|r| (r.session.clone(), owner(&r.agent_name, &r.session)))
-        .collect::<std::collections::BTreeMap<_, _>>();
+    let mut agents = owners(&library
+        .uploads);
     // i18n: Uploads, clear the agent filter
     agents.insert(String::new(), tr!("All agents"));
     let (sessions, labels): (Vec<_>, Vec<SharedString>) = agents
@@ -269,7 +276,6 @@ fn load(app: &App, w: &AppWindow, delete: Option<String>) {
         b.set_agent(0);
         b.set_busy(false);
         publish(w, Library::default());
-        b.set_totals("".into());
     }
     if b.get_busy() {
         return;
@@ -374,26 +380,34 @@ pub fn action(app: &Rc<App>, w: &AppWindow, op: &str, id: &str) -> Result<(), St
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn upload_owner_keeps_distinct_sessions_and_omits_repeated_names() {
-        assert_eq!(owner("Anna", "anna"), "Anna");
-        assert_eq!(owner(" Åse ", "åse"), "Åse");
-        assert_eq!(owner("Field Team", "rachel"), "Field Team · rachel");
-        assert_eq!(owner("", "rachel"), "rachel");
-        assert_eq!(owner("Anna", ""), "Anna");
-    }
-
-    #[test]
-    fn filters_combine_and_sizes_use_consistent_units() {
-        let file = Record {
+    fn file(session: &str, agent_name: &str) -> Record {
+        Record {
             id: "one".into(),
-            session: "anna".into(),
-            agent_name: "Anna".into(),
+            session: session.into(),
+            agent_name: agent_name.into(),
             filename: "Notes.PDF".into(),
             path: "".into(),
             kind: "document".into(),
             size_bytes: 420_000_000,
-        };
+        }
+    }
+
+    #[test]
+    fn owners_show_the_session_only_where_a_name_is_shared() {
+        let label = |files: &[Record], session: &str| owners(files)[session].clone();
+        assert_eq!(
+            label(&[file("rachel", "Field Team")], "rachel"),
+            "Field Team"
+        );
+        assert_eq!(label(&[file("rachel", "")], "rachel"), "rachel");
+        let shared = [file("anna", "Anna"), file("anna-2", " anna ")];
+        assert_eq!(label(&shared, "anna"), "Anna (anna)");
+        assert_eq!(label(&shared, "anna-2"), "anna (anna-2)");
+    }
+
+    #[test]
+    fn filters_combine_and_sizes_use_consistent_units() {
+        let file = file("anna", "Anna");
         assert!(matches(&file, "notes", "anna", 3));
         assert!(!matches(&file, "notes", "bob", 3));
         assert!(!matches(&file, "notes", "anna", 1));

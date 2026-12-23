@@ -153,15 +153,12 @@ fn capture(dir: &Path, scene: &str) -> Result<Value, Box<dyn std::error::Error>>
     };
     let mut ring = vec![];
     if matches!(scene, "workspace" | "composer") {
-        // Sample only the clear span after the name, status and policy chip.
+        // Sample only the clear span after the name and status.
         // A misplaced horizontal glint can cross both the name and icons
         // even when every logical rectangle above passes the layout audit.
         let identity = f.item("pane-name:").map(|title| {
-            let end = ["pane-subtitle:", "header-policy:"]
-                .into_iter()
-                .filter_map(|id| f.item(id))
-                .map(Box2::right)
-                .fold(title.right(), f32::max);
+            let end = f.item("pane-subtitle:")
+                .map_or(title.right(), |note| title.right().max(note.right()));
             (title, end)
         });
         if let Some((_, text_end)) = identity

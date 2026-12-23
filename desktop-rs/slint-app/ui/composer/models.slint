@@ -34,6 +34,7 @@ export global MentionBridge {
     in property <string> model-pill-label;
     in property <bool> managed-mode;
     in property <[string]> backend-labels;
+    in property <[string]> backend-ids;
     in property <int> backend-index: -1;
     in property <bool> can-switch-backend;
     in property <[string]> model-labels;
@@ -212,7 +213,7 @@ export component AttachmentChip inherits Rectangle {
         accessible-label: @tr("Remove {}", root.item.name);
         accessible-action-default => { root.remove(); }
         Image {
-            source: @image-url("../icons/rail-close.svg");
+            source: @image-url("../icons/close.svg");
             width: Grid.u5;
             height: Grid.u5;
             x: (parent.width - self.width) / 2;
@@ -238,7 +239,7 @@ export component AttachmentChip inherits Rectangle {
             colorize: root.failed ? Palette.danger : Palette.muted;
         }
         Text {
-            text: root.item.name + (root.item.status == "ready" ? "" : " · " + root.item.status);
+            text: root.item.name + (root.item.status == "ready" ? "" : ", " + root.item.status);
             color: root.failed ? Palette.danger : Palette.text;
             font-size: ChromeText.detail;
             vertical-alignment: center;
@@ -251,7 +252,7 @@ export component AttachmentChip inherits Rectangle {
             y: Grid.optical5;
             corner-radius: Design.card;
             icon-size: Grid.u6;
-            icon: @image-url("../icons/rail-close.svg");
+            icon: @image-url("../icons/close.svg");
             // i18n: composer, attachment chip, accessibility label of the close button (an action: remove this attachment); {} is the file name
             label: @tr("Remove {}", root.item.name);
             clicked => { root.remove(); }

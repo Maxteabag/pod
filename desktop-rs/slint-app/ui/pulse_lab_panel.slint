@@ -7,14 +7,10 @@ export struct PulseLabTierRow {
     id: string,
     dashboard-id: string,
     title: string,
-    description: string,
     how-it-works: string,
-    usage-tier: string,
     usage-label: string,
     enabled: bool,
     status: string,
-    status-label: string,
-    runtime-badge: string,
     telemetry: string,
     last-error: string,
 }
@@ -24,7 +20,6 @@ export global PulseLabBridge {
     in property <bool> online;
     in property <bool> busy;
     in property <string> usage-warning;
-    in property <string> default-runtime;
     in property <string> error;
     in property <[PulseLabTierRow]> tiers;
     callback refresh();
@@ -52,45 +47,13 @@ component PulseDetail inherits Text {
     vertical-alignment: center;
 }
 
-component PulseBadge inherits Rectangle {
-    in property <string> text;
-    in property <color> tone-bg: Palette.sunken;
-    in property <color> tone-fg: Palette.muted;
-    border-radius: Look.r-chip;
-    background: root.tone-bg;
-    min-width: 0px;
-    preferred-width: label.preferred-width + 2 * Space.normal;
-    preferred-height: label.preferred-height + 2 * Space.tight;
-    max-width: self.preferred-width;
-    max-height: self.preferred-height;
-    horizontal-stretch: 0;
-    vertical-stretch: 0;
-    label := Text {
-        x: Space.normal;
-        width: Math.max(0px, parent.width - 2 * self.x);
-        text: root.text;
-        color: root.tone-fg;
-        font-family: Palette.chrome-family;
-        font-size: ChromeText.caption;
-        font-weight: 600;
-        overflow: elide;
-        vertical-alignment: center;
-    }
-}
-
 component PulseTierCard inherits Rectangle {
     in property <PulseLabTierRow> tier;
     property <bool> interactive: !PulseLabBridge.busy && PulseLabBridge.online;
     property <bool> is-running: root.tier.status == "running";
-    property <color> usage-fg: root.tier.usage-tier == "very_high" ? Palette.warning
-        : root.tier.usage-tier == "high" ? Palette.accent
-        : Palette.muted;
-    property <color> usage-bg: root.tier.usage-tier == "very_high" ? Palette.warning.with-alpha(0.14)
-        : root.tier.usage-tier == "high" ? Palette.accent.with-alpha(0.14)
-        : Palette.sunken;
     border-radius: Look.r-card;
     border-width: Grid.pixel;
-    border-color: root.tier.enabled ? Palette.accent.with-alpha(0.45) : Palette.border;
+    border-color: Palette.border;
     background: Palette.control;
     accessible-role: groupbox;
     accessible-id: "pulse-lab-tier:" + root.tier.id;
@@ -104,27 +67,9 @@ component PulseTierCard inherits Rectangle {
             spacing: Space.normal;
             alignment: stretch;
 
-            HorizontalLayout {
+            PulseHeading {
                 horizontal-stretch: 1;
-                spacing: Space.small;
-                cross-axis-alignment: center;
-                PulseHeading {
-                    text: root.tier.title;
-                }
-                PulseBadge {
-                    text: root.tier.usage-label;
-                    tone-bg: root.usage-bg;
-                    tone-fg: root.usage-fg;
-                }
-                PulseBadge {
-                    text: root.tier.status-label;
-                    tone-bg: root.tier.status == "error" ? Palette.danger.with-alpha(0.14)
-                        : root.tier.enabled ? Palette.accent.with-alpha(0.14)
-                        : Palette.sunken;
-                    tone-fg: root.tier.status == "error" ? Palette.danger
-                        : root.tier.enabled ? Palette.accent
-                        : Palette.muted;
-                }
+                text: root.tier.title;
             }
 
             Rectangle {
@@ -168,19 +113,8 @@ component PulseTierCard inherits Rectangle {
             color: Palette.chrome-text;
         }
 
-        HorizontalLayout {
-            spacing: Space.small;
-            cross-axis-alignment: center;
-            PulseBadge {
-                text: root.tier.runtime-badge;
-                tone-bg: Palette.sunken;
-                tone-fg: Palette.chrome-text;
-            }
-            PulseDetail {
-                horizontal-stretch: 1;
-                text: root.tier.telemetry;
-            }
-        }
+        PulseDetail { text: root.tier.usage-label; }
+        PulseDetail { text: root.tier.telemetry; }
 
         if root.tier.last-error != "": PulseDetail {
             text: root.tier.last-error;
@@ -224,10 +158,6 @@ export component PulseLabPanel inherits VerticalLayout {
                 // i18n: Pulse Lab settings section title
                 text: @tr("Pulse Lab");
             }
-            if PulseLabBridge.default-runtime != "": PulseDetail {
-                // i18n: Pulse Lab settings header showing the active frontier model runtime
-                text: @tr("Frontier runtime") + ": " + PulseLabBridge.default-runtime;
-            }
         }
         TextButton {
             // i18n: Pulse Lab settings header refresh button
@@ -238,37 +168,22 @@ export component PulseLabPanel inherits VerticalLayout {
         }
     }
 
-    Rectangle {
-        border-radius: Look.r-card;
-        border-width: Grid.pixel;
-        border-color: Palette.warning.with-alpha(0.45);
-        background: Palette.warning.with-alpha(0.08);
-        HorizontalLayout {
-            padding: Space.medium;
-            spacing: Space.normal;
-            Image {
-                cross-axis-self-alignment: start;
-                source: @image-url("icons/warning.svg");
-                width: ChromeText.heading;
-                height: ChromeText.heading;
-                colorize: Palette.warning;
-                accessible-role: none;
-            }
-            VerticalLayout {
-                horizontal-stretch: 1;
-                spacing: Space.pin;
-                PulseHeading {
-                    // i18n: Pulse Lab warning banner title
-                    text: @tr("Experimental high-compute modes (OFF by default)");
-                    color: Palette.warning;
-                }
-                PulseDetail {
-                    text: PulseLabBridge.usage-warning != ""
-                        ? PulseLabBridge.usage-warning
-                        : @tr("Pulse Lab runs frontier models periodically over your full Pod history. Designed for heavy-usage or flat-rate subscription users.");
-                    color: Palette.chrome-text;
-                }
-            }
+    HorizontalLayout {
+        spacing: Space.normal;
+        Image {
+            cross-axis-self-alignment: start;
+            source: @image-url("icons/warning.svg");
+            width: ChromeText.heading;
+            height: ChromeText.heading;
+            colorize: Palette.warning;
+            accessible-role: none;
+        }
+        PulseDetail {
+            horizontal-stretch: 1;
+            text: PulseLabBridge.usage-warning != "" ? PulseLabBridge.usage-warning
+                // i18n: Pulse Lab settings, warning about cost
+                : @tr("Pulse Lab reads your whole Pod history with large models and can use up a subscription quickly.");
+            color: Palette.chrome-text;
         }
     }
 
@@ -286,7 +201,7 @@ export component PulseLabPanel inherits VerticalLayout {
             padding-bottom: Space.medium;
             if PulseLabBridge.tiers.length == 0 && !PulseLabBridge.busy: PulseDetail {
                 // i18n: Pulse Lab empty state when Host has not returned tiers yet
-                text: @tr("Connect to a Host supporting Pulse Lab to configure experimental Pulse tiers.");
+                text: @tr("Connect to a Host that offers Pulse Lab.");
             }
             for tier in PulseLabBridge.tiers: PulseTierCard {
                 tier: tier;

@@ -26,13 +26,11 @@ export component Sidebar inherits Surface {
     // The triage chips' counts: working, needing you, snoozed.
     in property <bool> brief-copied;
     in property <string> brief-line;
-    in property <string> brief-display;
     in property <int> brief-watch;
     in property <int> brief-decisions;
-    in property <bool> brief-quiet;
+    property <bool> brief-acts: root.brief-decisions > 0 || root.brief-watch > 0 || root.scope == "watch";
     callback brief-copy();
     callback brief-decisions-open();
-    callback brief-quiet-toggle();
     in property <int> triage-working;
     in property <int> triage-needs;
     in property <int> triage-snoozed;
@@ -372,33 +370,28 @@ export component Sidebar inherits Surface {
                     snooze-filter := ScopePill { icon-only: scopes.icons; icon: @image-url("icons/clock.svg"); label: @tr("Snoozed"); count: root.triage-snoozed; on: root.scope == "snoozed"; accessible-id: "scope-snoozed"; shortcut-action: "list-snoozed"; clicked => { root.choose-scope("snoozed"); } }
                 }
             }
-            // At large interface scales a three-line header can leave
-            // room for just one chat. Keep every action in one line on
-            // short windows, with its pointer hint above the controls.
-            if !root.showing-archive && !root.showing-pairs: brief := Rectangle {
+            // Nothing here while the agents rest: the chats start at once.
+            // Working agents add one line; pending decisions, stalls and
+            // quota warnings add the actions for them.
+            if !root.showing-archive && !root.showing-pairs && (root.brief-line != "" || root.brief-acts): brief := Rectangle {
+                // A short window keeps the actions and drops the line above them.
                 property <bool> short: root.height < Grid.u290;
-                // Measure the summary at the real inner width. A monospace
-                // face can wrap even on a 260px sidebar. Reserve a stable
-                // slot during hover so the pointer never moves the list.
-                // A single-digit count changing from 0 to 1 must not move
-                // the rows under the pointer in the compact explorer.
+                property <bool> lined: root.brief-line != "" && !(self.short && root.brief-acts);
                 property <length> summary-size: root.compact ? ChromeText.note : ChromeText.detail;
                 property <length> line-height: Math.max(Grid.u9, summary.preferred-height + Space.tight);
                 summary := ChromeLabel {
                     visible: false;
-                    width: parent.width;
-                    text: root.brief-display;
+                    text: root.brief-line;
                     font-size: brief.summary-size;
-                    wrap: word-wrap;
                 }
                 property <length> control-height: self.short ? Grid.u16 : Design.target;
                 property <string> hint: decisions.hover-words != "" ? decisions.hover-words
-                    : watch.hover-words != "" ? watch.hover-words
-                    : copy-brief.hover-words != "" ? copy-brief.hover-words : popup-mode.hover-words;
+                    : watch.hover-words != "" ? watch.hover-words : copy-brief.hover-words;
                 min-width: 0px;
-                height: self.short ? self.control-height : self.line-height + 2 * self.control-height + Space.pin + Space.small;
-                // Keep the three actions together, separate from the persistent popup preference.
+                height: (self.lined ? self.line-height : 0px)
+                    + (root.brief-acts ? self.control-height + (self.lined ? Space.pin : 0px) : 0px);
                 Rectangle {
+                    visible: actions.visible;
                     x: actions.x;
                     y: actions.y;
                     width: actions.width;
@@ -407,9 +400,10 @@ export component Sidebar inherits Surface {
                     background: Design.ruled || Design.borderless ? transparent : Palette.control;
                 }
                 actions := HorizontalLayout {
+                    visible: root.brief-acts;
                     x: 0px;
-                    y: brief.short ? 0px : brief.line-height + Space.pin;
-                    width: brief.short ? parent.width - popup-mode.width - Space.small : parent.width;
+                    y: brief.lined ? brief.line-height + Space.pin : 0px;
+                    width: parent.width;
                     height: brief.control-height;
                     spacing: Space.pin;
                     // i18n: opens pending requests for decisions
@@ -419,45 +413,27 @@ export component Sidebar inherits Surface {
                     // i18n: copy a front desk summary to the clipboard
                     copy-brief := ScopePill { height: parent.height; icon: @image-url("icons/copy.svg"); label: root.brief-copied ? @tr("Copied") : @tr("Copy brief"); accessible-id: "front-desk-copy"; shortcut-action: "copy-brief"; accessible-description: root.brief-line; clicked => { root.brief-copy(); } }
                 }
-                popup-mode := ScopePill {
-                    width: brief.short ? Math.min(Design.target, parent.width / 4) : parent.width;
-                    height: brief.control-height;
-                    x: parent.width - self.width;
-                    y: parent.height - self.height;
-                    leading-icon: true;
-                    icon: root.brief-quiet ? @image-url("icons/rail-muted.svg") : @image-url("icons/rail-sound.svg");
-                    // i18n: local preference for desktop notifications
-                    label: root.brief-quiet ? @tr("Popups · Decisions only") : @tr("Popups · Follow settings");
-                    // A persistent preference can be active along with
-                    // Watch. Reserve the solid fill for the current filter.
-                    on: root.brief-quiet;
-                    primary: false;
-                    subtle: !root.brief-quiet;
-                    accessible-id: "front-desk-focus";
-                    clicked => { root.brief-quiet-toggle(); }
-                }
+                // The pointer's hint takes the line's place, or floats above
+                // the actions when there is no line.
                 Rectangle {
-                    y: brief.short ? -self.height - Space.pin : 0px;
+                    y: brief.lined ? 0px : -self.height - Space.pin;
                     width: parent.width;
                     height: brief.line-height;
-                    visible: !brief.short || brief.hint != "";
-                    background: brief.short ? Palette.raised : transparent;
+                    visible: brief.lined || brief.hint != "";
+                    background: brief.lined ? transparent : Palette.raised;
                     ChromeLabel {
-                        // Wrap within the reserved lines even when the
-                        // natural width of the text exceeds a compact list.
                         x: 0px;
                         y: 0px;
                         width: parent.width;
                         height: parent.height;
-                        text: brief.hint == "" ? root.brief-display : brief.hint;
-                        wrap: brief.hint == "" ? word-wrap : no-wrap;
+                        text: brief.hint == "" ? root.brief-line : brief.hint;
                         color: Palette.muted;
                         font-size: brief.summary-size;
                         horizontal-alignment: center;
                         vertical-alignment: center;
                         accessible-id: "front-desk-summary";
                         accessible-role: text;
-                        accessible-label: brief.hint == "" ? root.brief-line : brief.hint;
+                        accessible-label: self.text;
                         overflow: elide;
                     }
                 }
@@ -489,50 +465,18 @@ export component Sidebar inherits Surface {
                             font-weight: 600;
                             vertical-alignment: center;
                         }
-                        Text {
-                            font-family: Palette.chrome-family;
-                            text: "×";
-                            color: Palette.muted;
-                            font-size: ChromeText.detail;
-                            vertical-alignment: center;
+                        Image {
+                            source: @image-url("icons/close.svg");
+                            width: ChromeText.detail;
+                            height: self.width;
+                            y: (parent.height - self.height) / 2;
+                            colorize: Palette.muted;
+                            accessible-role: none;
                         }
                     }
                     TouchArea { mouse-cursor: pointer; clicked => { root.choose-scope("all"); } }
                 }
             }
-        }
-        // Each label is its own row, not one row's text swapped: the swap
-        // could leave the longer label's tail drawn behind the shorter one.
-        if !root.showing-archive && !root.showing-pairs && !root.minimal: ListSwitch {
-            icon: @image-url("icons/swap.svg");
-            // i18n: chat list, row that opens the list of conversations between agents (agent-to-agent rooms) (noun)
-            label: root.compact || root.width < 17 * ChromeText.body ? @tr("Rooms") : @tr("Agent conversations");
-            // i18n: Sidebar link for the conversations between agents when the longer name would be cut off.
-            short-label: @tr("Rooms");
-            // i18n: Sidebar, compact list of rooms. Unread is a count label beside the number.
-            unread-label: @tr("Unread");
-            // i18n: Sidebar heading above the two counts for conversations between agents.
-            stacked-label: @tr("Agent conversations");
-            // What it counts is the rooms behind it, not the chats below:
-            // none shows no number (a 0 above a list of chats read as one).
-            count: root.rooms.length > 0 ? "\{root.rooms.length}" : "";
-            accessible-role: button;
-            accessible-id: "list-rooms";
-            accessible-label: root.rooms.length > 0
-                // i18n: chat list, accessibility label of the row that opens the agent-to-agent conversations; {} is how many there are
-                ? @tr("Agent conversations, {}", root.rooms.length)
-                // i18n: chat list, accessibility label of the row that opens the agent-to-agent conversations, when there are none yet
-                : @tr("Agent conversations, none yet");
-            unread: root.unread-rooms;
-            clicked => { root.showing-pairs = true; }
-        }
-        if !root.showing-archive && root.showing-pairs: ListSwitch {
-            icon: @image-url("icons/chevron-left.svg");
-            // i18n: agent conversations list, row at the top that goes back to the normal chat list (verb phrase)
-            label: @tr("Back to chats");
-            count: "";
-            unread: root.unread-rooms;
-            clicked => { root.showing-pairs = false; }
         }
         if root.roster-note != "": HorizontalLayout {
             padding-left: Space.room;
@@ -644,6 +588,31 @@ export component Sidebar inherits Surface {
               font-size: ChromeText.detail;
               horizontal-alignment: center;
           }
+        }
+        // Each label is its own row, not one row's text swapped: the swap
+        // could leave the longer label's tail drawn behind the shorter one.
+        if !root.showing-archive && !root.showing-pairs && !root.minimal: ListSwitch {
+            icon: @image-url("icons/swap.svg");
+            // i18n: chat list, row that opens the list of conversations between agents (agent-to-agent rooms) (noun)
+            label: root.compact || root.width < 17 * ChromeText.body ? @tr("Rooms") : @tr("Agent conversations");
+            // i18n: Sidebar link for the conversations between agents when the longer name would be cut off.
+            short-label: @tr("Rooms");
+            // i18n: Sidebar, compact list of rooms. Unread is a count label beside the number.
+            unread-label: @tr("Unread");
+            // i18n: Sidebar heading above the two counts for conversations between agents.
+            stacked-label: @tr("Agent conversations");
+            accessible-role: button;
+            accessible-id: "list-rooms";
+            accessible-label: @tr("Agent conversations");
+            unread: root.unread-rooms;
+            clicked => { root.showing-pairs = true; }
+        }
+        if !root.showing-archive && root.showing-pairs: ListSwitch {
+            icon: @image-url("icons/chevron-left.svg");
+            // i18n: agent conversations list, row at the bottom that goes back to the normal chat list (verb phrase)
+            label: @tr("Back to chats");
+            unread: root.unread-rooms;
+            clicked => { root.showing-pairs = false; }
         }
         if !root.showing-pairs && !root.showing-archive && !root.minimal: ListSwitch {
             icon: @image-url("icons/history.svg");

@@ -370,7 +370,7 @@ fn chat_item(engine: &Engine, agent: &Agent) -> Item {
     let detail = match (agent.host.is_empty(), detail.is_empty()) {
         (true, _) => detail,
         (false, true) => agent.host.clone(),
-        (false, false) => format!("{} · {detail}", agent.host),
+        (false, false) => format!("{}, {detail}", agent.host),
     };
     let unread = agent.unread && !crate::triage::is_snoozed(engine, &agent.session);
     Item {
@@ -444,7 +444,7 @@ pub fn contacts(engine: &Engine, query: &str) -> Vec<Item> {
             // i18n: command palette, row that starts a saved contact (imperative); {} is the contact's name
             label: clarp_core::tr!("Start {}", name),
             // i18n: command palette, detail under a contact row: a new session on a backend in the home folder (~ stays); {} is the backend
-            detail: clarp_core::tr!("New session · {} · ~", backend),
+            detail: clarp_core::tr!("New chat, {}, ~", backend),
             key: String::new(),
             group: "contact",
             description: String::new(),
@@ -643,7 +643,7 @@ mod tests {
             row("toggle", "nav-rail", "Activity bar", "", true),
             row("toggle", "timestamps", "Timestamps", "", false),
             row("choice", "voice-provider", "Voice engine", "Kokoro", false),
-            row("action", "connection", "studio", "http://host  ·  connected", false),
+            row("action", "connection", "studio", "http://host, connected", false),
             row("action", "theme-studio", "Theme Studio", "", false),
             row("info", "", "Host version", "1.0", false),
         ]);
@@ -660,7 +660,7 @@ mod tests {
             "sections and information are left out; a choice opens its picker"
         );
         assert!(items[0].description.contains("far left"));
-        assert_eq!(items[3].detail, "http://host  ·  connected", "an action keeps its detail");
+        assert_eq!(items[3].detail, "http://host, connected", "an action keeps its detail");
     }
 
     #[test]

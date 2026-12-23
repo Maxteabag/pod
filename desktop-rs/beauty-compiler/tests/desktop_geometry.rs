@@ -114,26 +114,6 @@ fn effort_labels_do_not_fit_in_a_single_shrinking_strip() {
 }
 
 #[test]
-fn both_settings_tabs_share_the_tracks_effective_corner_centers() {
-    let track = |r| surface(Box2(16., 24., 344., 36.), r);
-    let tabs = |r| [20., 190.].map(|x| surface(Box2(x, 28., 166., 28.), r));
-    for scale in [1., 1.25, 2.] {
-        for (outer, inner) in [(0., 0.), (3., 0.), (12., 8.), (16., 12.), (40., 14.)] {
-            assert!(scope_tabs(track(outer), tabs(inner), scale));
-        }
-        for index in 0..2 {
-            let mut wrong = tabs(12.);
-            wrong[index].radius = 6.;
-            assert!(!scope_tabs(track(16.), wrong, scale));
-            wrong[index] = tabs(12.)[index];
-            wrong[index].bounds.1 += 1.;
-            assert!(!scope_tabs(track(16.), wrong, scale));
-        }
-        assert!(!scope_tabs(track(f32::NAN), tabs(0.), scale));
-    }
-}
-
-#[test]
 fn a_wrench_aligned_with_copy_can_still_be_outside_the_pill() {
     let reply = Box2(20., 12., 420., 80.);
     let pill = surface(Box2(356., 20., 56., 30.), 16.);
@@ -338,34 +318,6 @@ mod source {
             "measure.preferred-width + 2 * Space.room",
             "measure.preferred-width",
             "measured grid",
-        );
-    }
-    #[test]
-    fn scope_tabs_share_the_track_inset() {
-        // The original track had an anonymous frame, 4px of padding
-        // and a 6px height deduction. Independent tab tokens survived.
-        let old = r#"component Settings inherits Rectangle {
-            Rectangle {
-                border-radius: Design.control;
-                scope-track := HorizontalLayout {
-                    padding: Space.tight;
-                    client-tab := Rectangle { height: parent.height - Grid.u3; border-radius: Design.chip; }
-                    host-tab := Rectangle { height: parent.height - Grid.u3; border-radius: Design.chip; }
-                }
-            }
-        }"#;
-        assert!(inspect(old).unwrap_err().contains("scope tabs"));
-        reject(
-            SETTINGS,
-            "Look.inner-radius(scope-frame.border-radius, scope-frame.height, Space.tight)",
-            "Design.chip",
-            "scope tabs",
-        );
-        reject(
-            SETTINGS,
-            "scope-track := HorizontalLayout {\n                        padding: Space.tight;",
-            "scope-track := HorizontalLayout { padding: Space.room;",
-            "scope tabs",
         );
     }
     #[test]

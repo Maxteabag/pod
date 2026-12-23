@@ -1,0 +1,19 @@
+import { TextButton } from "buttons.slint";
+
+// i18n-screen: shared
+
+// Ends a list that starts with its first rows. The list draws
+// Math.min(rows, shown) of them; the button adds the next batch.
+export component ShowMore inherits VerticalLayout {
+    in property <int> total;
+    in-out property <int> shown: 20;
+    alignment: start;
+    if root.total > root.shown: HorizontalLayout {
+        alignment: center;
+        TextButton {
+            // i18n: button under a long list, adds the next rows
+            text: @tr("Show more");
+            clicked => { root.shown += 20; }
+        }
+    }
+}

@@ -90,9 +90,6 @@ export component ScopePill inherits Button {
     in property <bool> icon-only: self.tight;
     out property <string> hover-words: touch.has-hover && self.icon-only ? self.words : "";
     in property <bool> show-icon-count;
-    in property <bool> leading-icon;
-    property <bool> show-leading: root.leading-icon
-        && root.width >= measured.preferred-width + Grid.u5 + Grid.u8 + Space.small;
     measured := ChromeLabel {
         visible: false;
         text: root.words;
@@ -141,19 +138,11 @@ export component ScopePill inherits Button {
         padding-right: Space.tight;
         alignment: center;
         spacing: Space.small;
-        if root.show-leading: Image {
-            source: root.icon;
-            width: Grid.u8;
-            height: self.width;
-            y: (parent.height - self.height) / 2;
-            colorize: root.ink;
-            accessible-role: none;
-        }
         ChromeLabel {
             text: root.words;
             color: root.ink;
             font-size: ChromeText.detail;
-            font-weight: root.on ? Design.weight : 400;
+            font-weight: 400;
             horizontal-alignment: center;
             vertical-alignment: center;
             overflow: elide;
@@ -190,12 +179,6 @@ component RoomUnreadValue inherits Text {
     horizontal-alignment: center;
 }
 
-component RoomTotal inherits Text {
-    color: Palette.chrome-text;
-    font-size: ChromeText.detail;
-    vertical-alignment: center;
-}
-
 // One entry row ("Agent conversations", "Archived") that swaps the list.
 export component ListSwitch inherits SelectableRow {
     in property <image> icon;
@@ -205,7 +188,7 @@ export component ListSwitch inherits SelectableRow {
     in property <string> unread-label;
     in property <string> stacked-label: root.label;
     in property <string> short-label: root.label;
-    room-number := RoomTotal { visible: false; text: root.count; }
+    room-number := Text { visible: false; text: root.count; font-size: ChromeText.detail; }
     unread-number := RoomUnreadValue { visible: false; text: root.unread; }
     property <length> marks: (root.unread > 0 ? Space.room + Math.max(Grid.u10, unread-number.preferred-width + Grid.u4) : 0px)
         + (root.count != "" && (root.unread == 0 || root.count != "\{root.unread}") ? Space.room + room-number.preferred-width : 0px);
@@ -250,7 +233,6 @@ export component ListSwitch inherits SelectableRow {
         spacing: root.stacked ? Grid.u2 : Space.room;
         cross-axis-alignment: center;
         Image { source: root.icon; width: ChromeText.body; height: ChromeText.body; colorize: Palette.muted; accessible-role: none; }
-        if root.stacked && root.count != "" && (root.unread == 0 || root.count != "\{root.unread}"): RoomTotal { text: root.count; }
         Text {
             font-size: root.stacked ? ChromeText.detail : ChromeText.body;
             text: root.stacked ? (root.unread > 0 ? root.unread-label : "")
@@ -329,7 +311,6 @@ export component Row inherits Rectangle {
     // Compact explorer omits the preview and timestamp.
     in property <bool> compact;
     in property <bool> elevated;
-    in property <bool> working;
     in property <bool> reduced-motion;
     // Animate the name while the row is visible.
     in property <bool> on-screen: true;
@@ -394,7 +375,7 @@ export component Row inherits Rectangle {
         font-size: ChromeText.note;
         text: root.chat.queued <= 0 ? "" : root.chat.queue-paused
             // i18n: chat list, small warning on a chat row: how many messages wait in its queue, and the queue is paused; {n} is the number of messages
-            ? @tr("{n} queued · paused" | "{n} queued · paused" % root.chat.queued)
+            ? @tr("{n} queued, paused" | "{n} queued, paused" % root.chat.queued)
             // i18n: chat list, small warning on a chat row: how many messages wait in its queue to be sent; {n} is the number of messages
             : @tr("{n} queued" | "{n} queued" % root.chat.queued);
     }
@@ -418,11 +399,11 @@ export component Row inherits Rectangle {
     property <bool> shimmering: root.chat.busy && root.on-screen && ChatLook.window-shown && !root.quiet;
     property <bool> show-job-link: root.chat.fold-count > 0 && !root.chat.folded && root.chat.running-processes > 0;
     property <int> work-count: root.chat.running-helpers + root.chat.running-processes;
-    property <string> helpers-description: @tr("{n} sub-agent running" | "{n} sub-agents running" % root.chat.running-helpers);
+    property <string> helpers-description: @tr("{n} helper running" | "{n} helpers running" % root.chat.running-helpers);
     property <string> jobs-description: @tr("{n} background job running" | "{n} background jobs running" % root.chat.running-processes);
     property <string> unread-description: root.chat.unread ? @tr("Unread messages") : "";
     property <string> status-description: (root.chat.busy ? @tr("Working") : "")
-        + (root.chat.busy && root.chat.unread ? " · " : "") + root.unread-description;
+        + (root.chat.busy && root.chat.unread ? ", " : "") + root.unread-description;
     selection := ChatSelection {
         x: root.elevated ? Space.tight : 0px;
         y: root.inset-y;
@@ -447,13 +428,13 @@ export component Row inherits Rectangle {
     // Screen readers can distinguish related chats without displacing the preview.
     property <bool> has-branches: root.chat.fork-origin != "" || root.chat.fork-count > 0;
     // i18n: the count of independent forks from the current conversation in the chat list
-    property <string> forks: root.chat.fork-count > 0 ? @tr("Forks · {}", root.chat.fork-count) : "";
+    property <string> forks: root.chat.fork-count > 0 ? @tr("Forks: {}", root.chat.fork-count) : "";
     property <string> lineage: root.chat.fork-origin == "" ? root.forks
-        : (root.chat.fork-tag == "" || root.chat.fork-tag == root.chat.session ? "" : root.chat.fork-tag + " · ")
-            + root.chat.fork-origin + (root.forks == "" ? "" : " · " + root.forks);
+        : (root.chat.fork-tag == "" || root.chat.fork-tag == root.chat.session ? "" : root.chat.fork-tag + ", ")
+            + root.chat.fork-origin + (root.forks == "" ? "" : ", " + root.forks);
     accessible-description: root.status-description
-        + (root.status-description != "" && root.has-branches ? " · " : "")
-        + (root.has-branches ? root.chat.session + " · " + root.lineage : "");
+        + (root.status-description != "" && root.has-branches ? ", " : "")
+        + (root.has-branches ? root.chat.session + ", " + root.lineage : "");
     // "Rachel on workstation" when the row names its Host (as on iOS).
     accessible-label: root.chat.host != ""
         // i18n: chat list, accessibility label of a chat row that shows which Host the agent runs on; {0} is the agent's name, {1} the Host machine's name (e.g. "Rachel on workstation")
@@ -638,12 +619,20 @@ export component Row inherits Rectangle {
                     font-size: ChromeText.note;
                     vertical-alignment: center;
                 }
+                if !root.compact && root.chat.snoozed != "": Image {
+                    y: (parent.height - self.height) / 2;
+                    source: @image-url("../icons/down-moon.svg");
+                    width: ChromeText.note;
+                    height: self.width;
+                    colorize: Palette.faint;
+                    accessible-role: none;
+                }
                 if !root.compact && root.chat.snoozed != "": Text {
                     horizontal-stretch: 0;
                     min-width: 0px;
                     max-width: root.column-room / 2;
                     overflow: elide;
-                    text: "z " + root.chat.snoozed;
+                    text: root.chat.snoozed;
                     color: Palette.faint;
                     font-size: ChromeText.note;
                     accessible-role: text;
@@ -664,7 +653,7 @@ export component Row inherits Rectangle {
                     accessible-label: !self.can-fold ? @tr("Show work")
                         : root.chat.folded ? @tr("Show work under this chat") : @tr("Hide work under this chat");
                     accessible-description: (root.chat.running-helpers > 0 ? root.helpers-description : "")
-                        + (root.chat.running-helpers > 0 && root.chat.running-processes > 0 ? " · " : "")
+                        + (root.chat.running-helpers > 0 && root.chat.running-processes > 0 ? ", " : "")
                         + (root.chat.running-processes > 0 ? root.jobs-description : "");
                     accessible-action-default => { self.activate(); }
                     function activate() {

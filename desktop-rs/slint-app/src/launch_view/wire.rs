@@ -76,12 +76,6 @@ pub fn wire(window: &AppWindow) {
             show(app, window);
         })
     });
-    globals.bind_toggle_edit_model(|| {
-        with_window(|app, window| {
-            hub(|s| s.editing_model = !s.editing_model);
-            show(app, window);
-        })
-    });
     globals.bind_model_chosen(|index| {
         with_window(|app, window| {
             hub(|s| {

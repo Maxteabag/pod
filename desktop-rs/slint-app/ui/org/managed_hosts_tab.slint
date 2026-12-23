@@ -1,202 +1,222 @@
+import { FollowSelect } from "../agent_controls.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
-import { ChromeText } from "../theme.slint";
-import { OrgCompliance, InlineWarning } from "compliance.slint";
-import { ScrollView } from "std-widgets.slint";
-import { Palette, Look } from "../theme.slint";
+import { Palette, ChromeText } from "../theme.slint";
 import { TextButton } from "../kit/buttons.slint";
-import { Badge } from "../kit/chips.slint";
+import { RowMenu } from "../kit/row_menu.slint";
 import { RowQuestion } from "../kit/question.slint";
 import { Field } from "../fields.slint";
-import { OrgBridge, OrgCard, FormLabel } from "models.slint";
-import { OrgGovBridge } from "enterprise_models.slint";
+import { OrgCompliance, InlineWarning } from "compliance.slint";
+import { OrgBridge } from "models.slint";
+import { OrgGovBridge, OrgManagedHostItem } from "enterprise_models.slint";
+import { OrgHead, OrgDivider, OrgBody, OrgFact, OrgField, OrgPersonField } from "parts.slint";
 
 // i18n-screen: org managed hosts
 
-component HostField inherits Field {
-    accessible-label: self.placeholder-text;
-    follow-caret: true;
+component HostField inherits OrgField {
+    in-out property <string> value;
+    in property <string> input-id;
+    in property <string> hint;
+    Field {
+        input-id: root.input-id;
+        accessible-label: root.label;
+        placeholder-text: root.hint;
+        text <=> root.value;
+        follow-caret: true;
+    }
 }
 
-component GroupAssignment inherits VerticalLayout {
+component HostRow inherits VerticalLayout {
+    in property <OrgManagedHostItem> host;
+    accessible-role: groupbox;
+    accessible-id: "managed-row:" + root.host.id;
+    accessible-label: root.host.host-name;
     spacing: Space.tight;
-    FormLabel { text: @tr("managed.assignment" => "Group slug (optional)"); wrap: word-wrap; }
+    padding-top: Space.tight;
+    padding-bottom: Space.normal;
+    HorizontalLayout {
+        spacing: Space.normal;
+        cross-axis-alignment: center;
+        Text {
+            text: root.host.host-name;
+            color: Palette.text;
+            font-size: ChromeText.label;
+            font-weight: 600;
+            horizontal-stretch: 1;
+            min-width: 0px;
+            wrap: word-wrap;
+        }
+        RowMenu {
+            // i18n: list row, accessible name of the "…" button; {0} is the row's name
+            label: @tr("More actions for {0}", root.host.host-name);
+            // i18n: Organization Managed hosts tab, row menu action; asks before removing the Host (verb)
+            actions: [{ id: "remove", label: @tr("Remove…"), danger: true, disabled: false }];
+            chosen => { OrgGovBridge.confirming = "host:" + root.host.id; }
+        }
+    }
+    OrgFact { label: @tr("Used by"); value: root.host.used-by; }
+    OrgFact { label: @tr("Address"); value: root.host.host-url; }
+    if root.host.host-mode != "managed": OrgFact {
+        // i18n: Organization Managed hosts, label of how the Host is run (noun)
+        label: @tr("Type");
+        // i18n: Organization Managed hosts, the member runs this Host themselves
+        value: @tr("Self-hosted");
+    }
+    if root.host.updated-label != "": Text {
+        text: root.host.updated-label;
+        color: Palette.muted;
+        font-size: ChromeText.detail;
+        wrap: word-wrap;
+    }
+    for issue in OrgCompliance.for-keys(["managed_hosts." + root.host.id + ".https"]): InlineWarning { entry: issue; }
+    if OrgGovBridge.confirming == "host:" + root.host.id: VerticalLayout {
+        padding-top: Space.small;
+        RowQuestion {
+            question: root.host.delete-question;
+            // i18n: Organization > Managed Hosts, button that removes the Host named in the question (verb phrase)
+            action: @tr("Remove Host");
+            action-id: "managed-confirm:" + root.host.id;
+            confirmed => { OrgGovBridge.delete-managed-host(root.host.id); }
+            cancelled => { OrgGovBridge.confirming = ""; }
+        }
+    }
+}
+
+component HostForm inherits VerticalLayout {
+    // Who the Host is for: "org", "group" or "user".
+    property <string> audience: OrgGovBridge.mh-user-id != "" || OrgGovBridge.mh-user-query != "" ? "user"
+        : OrgGovBridge.mh-group-slug != "" ? "group" : "org";
+    spacing: Space.room;
+    // i18n: Organization Managed hosts tab, title of the form for a new Host (verb phrase)
+    OrgHead { title: @tr("Add Host"); }
+    OrgDivider { }
     HostField {
+        input-id: "managed-name";
+        value <=> OrgGovBridge.mh-name;
+        label: @tr("Name");
+    }
+    HostField {
+        input-id: "managed-url";
+        value <=> OrgGovBridge.mh-url;
+        label: @tr("Address");
+        hint: "https://pod.example.com";
+    }
+    OrgField {
+        label: @tr("Used by");
+        FollowSelect {
+            accessible-id: "managed-audience";
+            accessible-label: @tr("Used by");
+            model: [
+                // i18n: Organization Managed hosts form, the Host serves everyone who has no other Host
+                @tr("Everyone without their own Host"),
+                // i18n: Organization Managed hosts form, the Host serves one group
+                @tr("One group"),
+                // i18n: Organization Managed hosts form, the Host serves one member
+                @tr("One person"),
+            ];
+            option-ids: ["org", "group", "user"];
+            index: OrgBridge.index-of(self.option-ids, root.audience);
+            selected => {
+                root.audience = self.option-ids[self.current-index];
+                if (root.audience != "group") { OrgGovBridge.mh-group-slug = ""; }
+                if (root.audience != "user") {
+                    OrgGovBridge.mh-user-id = "";
+                    OrgGovBridge.mh-user-query = "";
+                }
+            }
+        }
+    }
+    if root.audience == "group" && OrgBridge.group-ids.length > 0: OrgField {
+        // i18n: Organization Managed hosts form, label of the menu with the groups (noun)
+        label: @tr("Group");
+        FollowSelect {
+            accessible-id: "managed-group";
+            accessible-label: @tr("Group");
+            model: OrgBridge.group-labels;
+            option-ids: OrgBridge.group-ids;
+            // i18n: Organization Managed hosts form, menu before a group is picked (verb phrase)
+            placeholder-text: @tr("Choose a group");
+            index: OrgBridge.index-of(OrgBridge.group-ids, OrgGovBridge.mh-group-slug);
+            selected => { OrgGovBridge.mh-group-slug = self.option-ids[self.current-index]; }
+        }
+    }
+    if root.audience == "group" && OrgBridge.group-ids.length == 0: HostField {
         input-id: "managed-group";
-        text <=> OrgGovBridge.mh-group-slug;
-        accessible-label: @tr("managed.assignment" => "Group slug (optional)");
+        value <=> OrgGovBridge.mh-group-slug;
+        label: @tr("Group ID");
+        hint: "customer-care";
+    }
+    if root.audience == "user": OrgPersonField {
+        input-id: "managed-user";
+        // i18n: Organization Managed hosts form, label of the field that finds the member (noun)
+        label: @tr("Person");
+        person <=> OrgGovBridge.mh-user-id;
+        query <=> OrgGovBridge.mh-user-query;
+    }
+    OrgField {
+        // i18n: Organization Managed Hosts form, label of the optional secret for the Host
+        label: @tr("Host token (optional)");
+        Field {
+            text <=> OrgGovBridge.mh-token;
+            input-type: password;
+            accessible-label: @tr("Host token (optional)");
+        }
+    }
+    HorizontalLayout {
+        spacing: Space.normal;
+        alignment: end;
+        TextButton {
+            accessible-id: "managed-cancel";
+            text: @tr("Cancel");
+            clicked => { OrgGovBridge.host-form = false; }
+        }
+        TextButton {
+            accessible-id: "managed-register";
+            // i18n: Organization Managed Hosts form submit button (verb phrase)
+            text: @tr("Add Host");
+            primary: true;
+            enabled: OrgBridge.signed-in && !OrgBridge.busy
+                && (root.audience == "org" || (root.audience == "group" ? OrgGovBridge.mh-group-slug != "" : OrgGovBridge.mh-user-id != ""));
+            clicked => { OrgGovBridge.create-managed-host(); }
+        }
     }
 }
 
 export component OrgManagedHostsTab inherits VerticalLayout {
-    min-height: 0px;
-    property <bool> stack-assignments: root.width < 48 * ChromeText.label;
     min-width: 0px;
-    ScrollView {
-        vertical-stretch: 1;
-        min-width: 0px;
-        min-height: 0px;
-        horizontal-scrollbar-policy: always-off;
-        content-width: self.visible-width;
-        content-height: column.preferred-height;
-        column := VerticalLayout {
-            width: parent.width;
-            height: self.preferred-height;
-            spacing: Space.gutter;
-            padding-right: Space.normal;
-            padding-bottom: Space.section;
-
-            // Registered Managed Hosts List
-            OrgCard {
+    min-height: 0px;
+    property <bool> form: OrgGovBridge.host-form;
+    changed form => { page.content-y = 0px; }
+    page := OrgBody {
+        if root.form: HostForm { }
+        if !root.form: VerticalLayout {
+            spacing: Space.room;
+            OrgHead {
                 // i18n: Organization Managed Hosts tab card title (noun phrase)
-                title: @tr("Registered Managed Hosts");
-                // i18n: Organization Managed Hosts tab card subtitle
-                subtitle: @tr("Assign managed Pod Hosts per user, per group, or as the organization default.");
-                for issue in OrgCompliance.for-keys(["infrastructure.immutable_digests", "infrastructure.eu_residency"]): InlineWarning { entry: issue; }
-
-                HorizontalLayout {
-                    cross-axis-alignment: center;
-                    spacing: Space.normal;
-                    if OrgGovBridge.managed-hosts.length == 0: Text {
-                        text: @tr("No managed hosts registered yet.");
-                        accessible-label: self.text;
-                        color: Palette.muted;
-                        font-size: ChromeText.detail;
-                        horizontal-stretch: 1;
-                        min-width: 0px;
-                        wrap: word-wrap;
-                    }
-                    if OrgGovBridge.managed-hosts.length > 0: Rectangle { horizontal-stretch: 1; }
-                    TextButton {
-                        // i18n: Organization Managed Hosts tab refresh button (verb)
-                        accessible-id: "managed-refresh";
-                        text: @tr("Refresh");
-                        enabled: OrgBridge.signed-in;
-                        clicked => { OrgGovBridge.refresh-managed-hosts(); }
-                    }
-                }
-
-                for mh in OrgGovBridge.managed-hosts: Rectangle {
-                    accessible-id: "managed-row:" + mh.id;
-                    accessible-role: groupbox;
-                    border-radius: Look.r-control;
-                    background: Palette.sunken;
-                    border-width: Grid.pixel;
-                    border-color: Palette.rule;
-                    VerticalLayout {
-                        padding: Space.room;
-                        spacing: Space.tight;
-                        HorizontalLayout {
-                            spacing: Space.normal;
-                            Text {
-                                text: mh.host-name;
-                                color: Palette.text;
-                                font-size: ChromeText.label;
-                                font-weight: 600;
-                                horizontal-stretch: 1;
-                                vertical-alignment: center;
-                                min-width: 0px;
-                                wrap: word-wrap;
-                            }
-                            TextButton {
-                                // i18n: Organization Managed Hosts tab row button to remove a managed host (verb)
-                                accessible-id: "managed-remove:" + mh.id;
-                                text: @tr("Remove");
-                                danger: true;
-                                clicked => { OrgGovBridge.confirming = "host:" + mh.id; }
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: Space.normal;
-                            alignment: start;
-                            cross-axis-alignment: center;
-                            Badge {
-                                label: mh.host-mode == "managed" ? @tr("Managed") : @tr("Self-hosted");
-                                tone: mh.host-mode == "managed" ? "accent" : "muted";
-                            }
-                            Text {
-                                text: mh.target-label;
-                                color: Palette.chrome-text;
-                                font-size: ChromeText.detail;
-                                min-width: 0px;
-                                wrap: word-wrap;
-                            }
-                        }
-                        for issue in OrgCompliance.for-keys(["managed_hosts." + mh.id + ".https"]): InlineWarning { entry: issue; }
-                        Text {
-                            text: mh.host-url;
-                            color: Palette.chrome-text;
-                            font-family: Palette.code-family;
-                            font-size: ChromeText.detail;
-                            min-width: 0px;
-                            wrap: word-wrap;
-                        }
-                        if mh.updated-label != "": Text {
-                            text: mh.updated-label;
-                            color: Palette.muted;
-                            font-size: ChromeText.detail;
-                            wrap: word-wrap;
-                        }
-                        if OrgGovBridge.confirming == "host:" + mh.id: RowQuestion {
-                            question: mh.delete-question;
-                            // i18n: Organization > Managed Hosts, button that removes the Host named in the question (verb phrase)
-                            action: @tr("Remove Host");
-                            action-id: "managed-confirm:" + mh.id;
-                            confirmed => { OrgGovBridge.delete-managed-host(mh.id); }
-                            cancelled => { OrgGovBridge.confirming = ""; }
-                        }
-                    }
+                title: @tr("Managed hosts");
+                TextButton {
+                    accessible-id: "managed-add";
+                    // i18n: Organization > Managed hosts, button that opens the form for a new Host (verb phrase)
+                    text: @tr("Add Host…");
+                    primary: true;
+                    enabled: OrgBridge.signed-in;
+                    clicked => { OrgGovBridge.host-form = true; }
                 }
             }
-
-            // Register Managed Host Form
-            OrgCard {
-                // i18n: Organization Managed Hosts tab form card title (verb phrase)
-                title: @tr("Register Managed Host");
-                // i18n: Organization Managed Hosts tab form subtitle explaining assignment precedence
-                subtitle: @tr("Leave User ID and Group slug blank to set the organization default managed host.");
-
-                HostField {
-                    input-id: "managed-name";
-                    text <=> OrgGovBridge.mh-name;
-                    placeholder-text: @tr("Host name");
-                }
-                HostField {
-                    input-id: "managed-url";
-                    text <=> OrgGovBridge.mh-url;
-                    placeholder-text: @tr("Host URL (HTTPS)");
-                }
-                HorizontalLayout {
-                    spacing: Space.normal;
-                    VerticalLayout {
-                        spacing: Space.tight;
-                        FormLabel { text: @tr("User ID (optional)"); wrap: word-wrap; }
-                        HostField {
-                            input-id: "managed-user";
-                            text <=> OrgGovBridge.mh-user-id;
-                            accessible-label: @tr("User ID (optional)");
-                        }
-                    }
-                    if !root.stack-assignments: GroupAssignment {}
-                }
-                if root.stack-assignments: GroupAssignment {}
-                Field {
-                    text <=> OrgGovBridge.mh-token;
-                    input-type: password;
-                    accessible-label: self.placeholder-text;
-                    // i18n: Organization Managed Hosts form placeholder for optional host token
-                    placeholder-text: @tr("Host token / scoped secret (optional)");
-                }
-                HorizontalLayout {
-                    alignment: end;
-                    TextButton {
-                        // i18n: Organization Managed Hosts form submit button (verb phrase)
-                        accessible-id: "managed-register";
-                        text: @tr("Register Managed Host");
-                        primary: true;
-                        enabled: OrgBridge.signed-in;
-                        clicked => { OrgGovBridge.create-managed-host(); }
-                    }
-                }
+            OrgDivider { }
+            for issue in OrgCompliance.for-keys(["infrastructure.immutable_digests", "infrastructure.eu_residency"]): InlineWarning { entry: issue; }
+            if OrgGovBridge.managed-hosts.length == 0 && !OrgBridge.busy: Text {
+                accessible-role: text;
+                accessible-label: self.text;
+                // i18n: Organization Managed hosts, empty list
+                text: @tr("No managed hosts yet.");
+                color: Palette.muted;
+                font-size: ChromeText.detail;
+                wrap: word-wrap;
+            }
+            for host[idx] in OrgGovBridge.managed-hosts: VerticalLayout {
+                spacing: Space.tight;
+                if idx > 0: OrgDivider { }
+                HostRow { host: host; }
             }
         }
     }

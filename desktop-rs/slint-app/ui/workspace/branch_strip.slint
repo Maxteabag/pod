@@ -62,7 +62,7 @@ export component BranchStrip inherits Rectangle {
             horizontal-stretch: 1;
             min-width: 0px;
             // i18n: a fork still holds its copy after the source was removed or changed
-            text: @tr("Fork · Source unavailable");
+            text: @tr("Fork, source unavailable");
             color: Palette.muted;
             font-size: ChromeText.note;
             vertical-alignment: center;
@@ -74,7 +74,7 @@ export component BranchStrip inherits Rectangle {
             icon: @image-url("../icons/chevron-right.svg");
             caption: root.count-fits ? (root.at + 1) + "/" + root.pane.branch-links.length : "";
             // i18n: cycle through related chats
-            label: @tr("Next related chat") + " · " + (root.at + 1) + "/" + root.pane.branch-links.length;
+            label: @tr("Next related chat") + ", " + (root.at + 1) + "/" + root.pane.branch-links.length;
             accessible-id: "branch-next:" + root.pane.id;
             tip: self.label;
             tip-below: true;

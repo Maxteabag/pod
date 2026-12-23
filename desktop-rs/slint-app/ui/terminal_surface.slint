@@ -3,7 +3,7 @@ import { Grid } from "@beauty/tokens.slint";
 import { Palette, ChromeText } from "theme.slint";
 import { Field } from "fields.slint";
 import { HubBridge as Hub } from "hub/models.slint";
-import { Glass, Label, Caption, Action, Pill } from "hub/kit.slint";
+import { Glass, Caption, Action, Pill } from "hub/kit.slint";
 
 export component TerminalPanel inherits Glass {
     VerticalLayout {
@@ -33,7 +33,14 @@ export component TerminalPanel inherits Glass {
         }
         HorizontalLayout {
             spacing: Grid.u4;
-            Label { text: "❯"; color: Palette.link; }
+            Image {
+                y: (parent.height - self.height) / 2;
+                source: @image-url("icons/chevron-right.svg");
+                width: ChromeText.body;
+                height: self.width;
+                colorize: Palette.link;
+                accessible-role: none;
+            }
             Field {
                 placeholder-text: @tr("Enter a shell command");
                 text <=> Hub.command;

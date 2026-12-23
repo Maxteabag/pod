@@ -178,7 +178,7 @@ async fn act(app: &App, net: &Channel, g: u64, action: &str, s: &str) -> Result<
                     if add && valid() {
                         execute(app, net, &cmd("call.remove_agent", s), g).await?;
                     }
-                    Err(format!("Group unavailable · {e}"))
+                    Err(format!("Group unavailable: {e}"))
                 }
             }
         }

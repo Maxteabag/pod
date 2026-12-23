@@ -128,7 +128,7 @@ fn sidebar_sizes_match_the_preference_labels_and_preserve_card_sizes() {
     assert_eq!(CHOICES.len(), expected.len());
     for ((&(id, name, size), &(key, label)), dims) in CHOICES.iter().zip(options).zip(expected) {
         assert_eq!(key, id);
-        assert_eq!(label, format!("{name} · {} px", size.row));
+        assert_eq!(label, format!("{name}, {} px", size.row));
         assert_eq!((size.row, size.compact, size.card), dims);
     }
 }

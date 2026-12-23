@@ -1,0 +1,21 @@
+// The mark of the provider that runs an agent, wherever one is shown.
+export global BackendIcons {
+    public pure function known(backend: string) -> bool {
+        return backend == "claude" || backend == "codex" || backend == "openai" || backend == "grok"
+            || backend == "gemini" || backend == "agy" || backend == "agy-acp" || backend == "antigravity"
+            || backend == "opencode";
+    }
+    public pure function icon(backend: string) -> image {
+        if (backend == "claude") { return @image-url("icons/backend-claude.svg"); }
+        if (backend == "codex" || backend == "openai") { return @image-url("icons/backend-codex.svg"); }
+        if (backend == "grok") { return @image-url("icons/backend-grok.svg"); }
+        if (backend == "gemini" || backend == "agy" || backend == "agy-acp" || backend == "antigravity") { return @image-url("icons/backend-gemini.svg"); }
+        if (backend == "opencode") { return @image-url("icons/backend-opencode.svg"); }
+        return @image-url("icons/agent.svg");
+    }
+    // The mark of a picker's current choice. None while nothing is chosen.
+    property <image> none;
+    public pure function chosen(backends: [string], index: int) -> image {
+        return index >= 0 && index < backends.length ? icon(backends[index]) : none;
+    }
+}

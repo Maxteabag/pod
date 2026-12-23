@@ -1,516 +1,616 @@
 import { Space, Grid } from "@beauty/tokens.slint";
-import { ChromeText } from "../theme.slint";
+import { Palette, ChromeText } from "../theme.slint";
+import { TextButton } from "../kit/buttons.slint";
+import { ShowMore } from "../kit/show_more.slint";
+import { ToggleRow, FollowSelect } from "../agent_controls.slint";
+import { Field } from "../fields.slint";
 import { OrgCompliance, InlineWarning } from "compliance.slint";
 import { OrgConsole } from "console.slint";
-import { ScrollView } from "std-widgets.slint";
-import { Palette, Look } from "../theme.slint";
-import { TextButton } from "../kit/buttons.slint";
-import { Badge, Chip } from "../kit/chips.slint";
-import { Field } from "../fields.slint";
-import { OrgBridge, OrgCard, FormLabel } from "models.slint";
+import { OrgBridge, OrgScimUserItem } from "models.slint";
 import { OrgGovBridge } from "enterprise_models.slint";
+import { OrgHead, OrgDivider, OrgBody, OrgFact, OrgField, OrgMark, OrgDisclosure } from "parts.slint";
 
-export component OrgConnectTab inherits VerticalLayout {
-    min-width: 0px;
-    min-height: 0px;
-    private property <bool> show-setup;
-    private property <bool> show-invite;
+// i18n-screen: Organization > Overview and Connection
+
+component JoinForm inherits VerticalLayout {
+    in property <bool> cancellable;
+    callback closed();
+    spacing: Space.room;
+    // i18n: Organization, first step for an invited employee
+    OrgHead { title: @tr("Join your team"); }
+    OrgDivider { }
+    Text {
+        // i18n: Organization, how to use a full link or a separate code
+        text: @tr("Paste your invite link. If you only have a code, enter your team’s address below too.");
+        color: Palette.muted;
+        font-size: ChromeText.detail;
+        wrap: word-wrap;
+    }
+    OrgField {
+        // i18n: Organization, secret invitation field
+        label: @tr("Invite link or code");
+        Field {
+            text <=> OrgBridge.join-input;
+            input-type: password;
+            input-id: "org-invite-input";
+            enabled: !OrgBridge.busy;
+            // i18n: Organization, accessible name for the invitation field
+            accessible-label: @tr("Invite link or code");
+        }
+    }
+    if OrgBridge.join-input != "": Text {
+        text: OrgBridge.invite-preview(OrgBridge.join-input, OrgBridge.server-url);
+        font-size: ChromeText.detail;
+        color: Palette.chrome-text;
+        wrap: word-wrap;
+        accessible-role: text;
+        accessible-label: self.text;
+    }
+    OrgField {
+        // i18n: Organization, label for this computer in the directory
+        label: @tr("Device name");
+        Field {
+            text <=> OrgBridge.join-device;
+            accessible-label: @tr("Device name");
+            // i18n: Organization, device name example
+            placeholder-text: @tr("Pod Desktop");
+        }
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: Space.normal;
+        if root.cancellable: TextButton {
+            text: @tr("Cancel");
+            clicked => { OrgBridge.join-input = ""; root.closed(); }
+        }
+        TextButton {
+            accessible-id: "org-invite-join";
+            // i18n: Organization, confirm redemption of this invitation
+            text: OrgBridge.busy ? @tr("Connecting…")
+                // i18n: Organization, confirm the invitation
+                : @tr("Join Organization");
+            primary: true;
+            enabled: !OrgBridge.busy && OrgBridge.join-input != "";
+            clicked => { OrgBridge.submit-join(); root.closed(); }
+        }
+    }
+}
+
+component ServerSection inherits VerticalLayout {
+    // Keep room for an address beside the localized actions. Below this
+    // threshold the buttons move as a group without replacing the editor.
+    private property <length> inline-address-width: 30 * ChromeText.label;
+    accessible-role: groupbox;
+    accessible-id: "overview-server";
+    spacing: Space.room;
+    // i18n: Organization connection, heading for the server address and session controls
+    OrgHead { title: @tr("Server"); }
+    OrgDivider { }
+    Rectangle {
+        min-width: server-actions.preferred-width;
+        property <bool> stacked: self.width < server-actions.preferred-width + Space.normal + root.inline-address-width;
+        height: self.stacked ? server-field.height + Space.normal + server-actions.height
+            : Math.max(server-field.height, server-actions.height);
+        server-field := Field {
+            x: 0px;
+            y: 0px;
+            width: parent.stacked ? parent.width : parent.width - server-actions.width - Space.normal;
+            height: self.preferred-height;
+            wrap-value: true;
+            input-id: "org-team-address";
+            text <=> OrgBridge.server-url;
+            edited(value) => { OrgConsole.address-edited(); }
+            enabled: !OrgBridge.busy;
+            placeholder-text: "https://team.example.com";
+            accepted => { OrgBridge.check-health(); }
+        }
+        server-actions := HorizontalLayout {
+            x: parent.stacked ? 0px : parent.width - self.width;
+            y: parent.stacked ? server-field.height + Space.normal : (parent.height - self.height) / 2;
+            width: self.preferred-width;
+            height: self.preferred-height;
+            spacing: Space.normal;
+            TextButton {
+                accessible-id: "overview-check";
+                // i18n: Organization connection, button to check whether the server responds
+                text: @tr("Check connection");
+                enabled: !OrgBridge.busy && OrgBridge.server-url != "";
+                clicked => { OrgBridge.check-health(); }
+            }
+            if OrgBridge.signed-in: TextButton {
+                accessible-id: "overview-renew";
+                // i18n: Organization connection, button to renew the current device's access token
+                text: @tr("Renew access");
+                clicked => { OrgBridge.refresh-token(); }
+            }
+            if OrgBridge.signed-in && OrgBridge.device-id != "": TextButton {
+                accessible-id: "overview-revoke";
+                // i18n: Organization connection, button to revoke this device's access
+                text: @tr("Revoke device");
+                danger: true;
+                clicked => { OrgBridge.revoke-device(); }
+            }
+        }
+    }
+    // The address answered: name the organization behind it.
+    if OrgBridge.server-healthy && OrgBridge.org-name != "": Text {
+        accessible-role: text;
+        accessible-id: "overview-health";
+        accessible-label: self.text;
+        text: OrgBridge.org-name;
+        color: Palette.text;
+        font-size: ChromeText.detail;
+        wrap: word-wrap;
+    }
+}
+
+component WorkSection inherits VerticalLayout {
+    in property <bool> primary;
+    // A bare domain can use a little less space than a full server URL.
+    private property <length> inline-domain-width: 28 * ChromeText.label;
     // i18n: Organization Add Managed Host button, waiting for the connection
     private property <string> connecting-label: @tr("Connecting…");
     // i18n: Organization Add Managed Host button to discover and connect (verb phrase)
     private property <string> sign-in-label: @tr("Sign in");
-    // Keep room for a domain beside the localized actions. Below this
-    // threshold the buttons move as a group without replacing the editor.
-    private property <length> inline-address-width: 30 * ChromeText.label;
-    // A bare domain can use a little less space than a full server URL.
-    private property <length> inline-domain-width: 28 * ChromeText.label;
-    ScrollView {
-    vertical-stretch: 1;
-    min-width: 0px;
-    min-height: 0px;
-    // Keep the cards at their content height, even in a tall window.
-    content-height: column.preferred-height;
-    column := VerticalLayout {
-        height: self.preferred-height;
-        spacing: Space.gutter;
-        padding-right: Space.normal;
-        padding-bottom: Space.section;
-
-        if OrgBridge.signed-in: HorizontalLayout {
+    accessible-role: groupbox;
+    accessible-id: "overview-work";
+    spacing: Space.room;
+    // i18n: Organization Overview tab card title for adding an organization-managed Host
+    OrgHead { title: @tr("Sign in through work"); }
+    OrgDivider { }
+    Rectangle {
+        min-width: work-actions.preferred-width;
+        property <bool> stacked: self.width < work-actions.preferred-width + Space.normal + root.inline-domain-width;
+        height: self.stacked ? work-field.height + Space.normal + work-actions.height
+            : Math.max(work-field.height, work-actions.height);
+        work-field := Field {
+            x: 0px;
+            y: 0px;
+            width: parent.stacked ? parent.width : parent.width - work-actions.width - Space.normal;
+            height: self.preferred-height;
+            wrap-value: true;
+            input-id: "overview-domain";
+            text <=> OrgGovBridge.managed-domain;
+            // i18n: Organization Add Managed Host placeholder for org domain or URL
+            placeholder-text: @tr("acme.com or https://org.acme.com");
+            accepted => { OrgGovBridge.discover-and-add-managed-host(OrgGovBridge.managed-domain); }
+        }
+        // Reserve the wider caption in both states. A change in the
+        // label should never move the buttons to a different row.
+        other-caption := Text {
+            x: 0px;
+            y: 0px;
+            visible: false;
+            font-family: Palette.chrome-family;
+            font-size: ChromeText.detail;
+            font-weight: 600;
+            text: OrgGovBridge.managed-host-busy ? root.sign-in-label : root.connecting-label;
+        }
+        work-actions := HorizontalLayout {
+            x: parent.stacked ? 0px : parent.width - self.width;
+            y: parent.stacked ? work-field.height + Space.normal : (parent.height - self.height) / 2;
+            width: self.preferred-width;
+            height: self.preferred-height;
             spacing: Space.normal;
-            alignment: start;
             TextButton {
-                // i18n: Organization, shortcut for signed-in members
-                text: @tr("Rooms");
-                accessible-id: "org-start-rooms";
-                primary: true;
-                clicked => { OrgBridge.select-tab("rooms"); }
+                accessible-id: "overview-sign-in";
+                text: OrgGovBridge.managed-host-busy ? root.connecting-label : root.sign-in-label;
+                width: Math.max(self.min-width, other-caption.preferred-width + Grid.u12);
+                primary: root.primary;
+                enabled: !OrgGovBridge.managed-host-busy && OrgGovBridge.managed-domain != "";
+                clicked => { OrgGovBridge.discover-and-add-managed-host(OrgGovBridge.managed-domain); }
             }
-            TextButton {
-                // i18n: Organization, signed-in users can still review another invitation
-                text: @tr("Use an invite");
-                clicked => { root.show-invite = !root.show-invite; }
+            if OrgBridge.signed-in: TextButton {
+                accessible-id: "overview-computer";
+                // i18n: Organization Add Managed Host button to provision a managed Host using the active org session
+                text: @tr("Connect my computer");
+                enabled: !OrgGovBridge.managed-host-busy;
+                clicked => { OrgGovBridge.provision-managed-host(); }
             }
-        }
-        if !OrgBridge.signed-in || root.show-invite || OrgBridge.join-input != "": OrgCard {
-            // i18n: Organization, first step for an invited employee
-            title: @tr("Join your team");
-            // i18n: Organization, how to use a full link or a separate code
-            subtitle: @tr("Paste your invite link. If you only have a code, enter your team’s address below too.");
-            // i18n: Organization, secret invitation field
-            FormLabel { text: @tr("Invite link or code"); }
-            Field {
-                text <=> OrgBridge.join-input;
-                input-type: password;
-                input-id: "org-invite-input";
-                enabled: !OrgBridge.busy;
-                // i18n: Organization, accessible name for the invitation field
-                accessible-label: @tr("Invite link or code");
-            }
-            if OrgBridge.join-input != "": Text {
-                text: OrgBridge.invite-preview(OrgBridge.join-input, OrgBridge.server-url);
-                font-size: ChromeText.detail;
-                color: Palette.chrome-text;
-                wrap: word-wrap;
-                accessible-role: text;
-                accessible-label: self.text;
-            }
-            // i18n: Organization, label for this computer in the directory
-            FormLabel { text: @tr("Device Name"); }
-            // i18n: Organization, device name example
-            Field { text <=> OrgBridge.join-device; placeholder-text: @tr("Pod Desktop"); }
-            HorizontalLayout {
-                alignment: start;
-                TextButton {
-                    accessible-id: "org-invite-join";
-                    // i18n: Organization, confirm redemption of this invitation
-                    text: OrgBridge.busy ? @tr("Connecting…")
-                        // i18n: Organization, confirm the invitation
-                        : @tr("Join Organization");
-                    primary: true;
-                    enabled: !OrgBridge.busy && OrgBridge.join-input != "";
-                    clicked => { OrgBridge.submit-join(); root.show-invite = false; }
-                }
-            }
-        }
-
-        // Server URL & Health
-        OrgCard {
-            accessible-role: groupbox;
-            accessible-id: "overview-server";
-            // i18n: Organization connection, heading for the server address and session controls
-            title: @tr("Server");
-            // i18n: Organization connection, help for entering the organization's server address
-            subtitle: @tr("Enter the address your team sent with your code.");
-            Rectangle {
-                min-width: server-actions.preferred-width;
-                property <bool> stacked: self.width < server-actions.preferred-width + Space.normal + root.inline-address-width;
-                height: self.stacked ? server-field.height + Space.normal + server-actions.height
-                    : Math.max(server-field.height, server-actions.height);
-                server-field := Field {
-                    x: 0px;
-                    y: 0px;
-                    width: parent.stacked ? parent.width : parent.width - server-actions.width - Space.normal;
-                    height: self.preferred-height;
-                    wrap-value: true;
-                    input-id: "org-team-address";
-                    text <=> OrgBridge.server-url;
-                    edited(value) => { OrgConsole.address-edited(); }
-                    enabled: !OrgBridge.busy;
-                    placeholder-text: "https://team.example.com";
-                    accepted => { OrgBridge.check-health(); }
-                }
-                server-actions := HorizontalLayout {
-                    x: parent.stacked ? 0px : parent.width - self.width;
-                    y: parent.stacked ? server-field.height + Space.normal : (parent.height - self.height) / 2;
-                    width: self.preferred-width;
-                    height: self.preferred-height;
-                    spacing: Space.normal;
-                    TextButton {
-                        accessible-id: "overview-check";
-                        // i18n: Organization connection, button to check whether the server responds
-                        text: @tr("Check connection");
-                        enabled: !OrgBridge.busy && OrgBridge.server-url != "";
-                        primary: true;
-                        clicked => { OrgBridge.check-health(); }
-                    }
-                    if OrgBridge.signed-in: TextButton {
-                        accessible-id: "overview-renew";
-                        // i18n: Organization connection, button to renew the current device's access token
-                        text: @tr("Renew access");
-                        clicked => { OrgBridge.refresh-token(); }
-                    }
-                    if OrgBridge.signed-in && OrgBridge.device-id != "": TextButton {
-                        accessible-id: "overview-revoke";
-                        // i18n: Organization connection, button to revoke this device's access
-                        text: @tr("Revoke Device");
-                        danger: true;
-                        clicked => { OrgBridge.revoke-device(); }
-                    }
-                }
-            }
-            if OrgBridge.server-healthy: Rectangle {
-                accessible-role: groupbox;
-                accessible-id: "overview-health";
-                border-radius: Look.r-control;
-                background: Palette.sunken;
-                border-width: Grid.pixel;
-                border-color: Palette.rule;
-                VerticalLayout {
-                    padding: Space.room;
-                    spacing: Space.tight;
-                    Text {
-                        text: OrgBridge.org-name;
-                        color: Palette.text;
-                        font-size: ChromeText.label;
-                        font-weight: 600;
-                        wrap: word-wrap;
-                    }
-                    if OrgBridge.signed-in: Text {
-                        // i18n: Organization overview, account name, email and localized role
-                        text: @tr("Signed in as {0} ({1}) · {2}", OrgBridge.user-display-name, OrgBridge.user-email, OrgConsole.role-label);
-                        color: Palette.muted;
-                        font-size: ChromeText.detail;
-                        wrap: word-wrap;
-                    }
-                }
-            }
-        }
-
-        // Add Managed Host (Org Discovery -> OIDC / Org session -> POST /v1/me/host)
-        OrgCard {
-            accessible-role: groupbox;
-            accessible-id: "overview-work";
-            // i18n: Organization Overview tab card title for adding an organization-managed Host
-            title: @tr("Sign in through work");
-            // i18n: Organization Overview tab card subtitle explaining discovery and provisioning
-            subtitle: @tr("Use your company address to connect automatically.");
-            Rectangle {
-                min-width: work-actions.preferred-width;
-                property <bool> stacked: self.width < work-actions.preferred-width + Space.normal + root.inline-domain-width;
-                height: self.stacked ? work-field.height + Space.normal + work-actions.height
-                    : Math.max(work-field.height, work-actions.height);
-                work-field := Field {
-                    x: 0px;
-                    y: 0px;
-                    width: parent.stacked ? parent.width : parent.width - work-actions.width - Space.normal;
-                    height: self.preferred-height;
-                    wrap-value: true;
-                    input-id: "overview-domain";
-                    text <=> OrgGovBridge.managed-domain;
-                    // i18n: Organization Add Managed Host placeholder for org domain or URL
-                    placeholder-text: @tr("acme.com or https://org.acme.com");
-                    accepted => { OrgGovBridge.discover-and-add-managed-host(OrgGovBridge.managed-domain); }
-                }
-                // Reserve the wider caption in both states. A change in the
-                // label should never move the buttons to a different row.
-                other-caption := Text {
-                    x: 0px;
-                    y: 0px;
-                    visible: false;
-                    font-family: Palette.chrome-family;
-                    font-size: ChromeText.detail;
-                    font-weight: 600;
-                    text: OrgGovBridge.managed-host-busy ? root.sign-in-label : root.connecting-label;
-                }
-                work-actions := HorizontalLayout {
-                    x: parent.stacked ? 0px : parent.width - self.width;
-                    y: parent.stacked ? work-field.height + Space.normal : (parent.height - self.height) / 2;
-                    width: self.preferred-width;
-                    height: self.preferred-height;
-                    spacing: Space.normal;
-                    TextButton {
-                        accessible-id: "overview-sign-in";
-                        text: OrgGovBridge.managed-host-busy ? root.connecting-label : root.sign-in-label;
-                        width: Math.max(self.min-width, other-caption.preferred-width + Grid.u12);
-                        primary: true;
-                        enabled: !OrgGovBridge.managed-host-busy && OrgGovBridge.managed-domain != "";
-                        clicked => { OrgGovBridge.discover-and-add-managed-host(OrgGovBridge.managed-domain); }
-                    }
-                    if OrgBridge.signed-in: TextButton {
-                        accessible-id: "overview-computer";
-                        // i18n: Organization Add Managed Host button to provision a managed Host using the active org session
-                        text: @tr("Connect my computer");
-                        enabled: !OrgGovBridge.managed-host-busy;
-                        clicked => { OrgGovBridge.provision-managed-host(); }
-                    }
-                    if !OrgBridge.signed-in && OrgGovBridge.discovered-oidc-enabled: TextButton {
-                        accessible-id: "overview-sso";
-                        // i18n: Organization Add Managed Host button to sign in with SSO / OIDC
-                        text: @tr("Sign in with SSO");
-                        enabled: !OrgGovBridge.managed-host-busy;
-                        clicked => { OrgGovBridge.start-oidc-login(); }
-                    }
-                }
-            }
-            if OrgGovBridge.discovered-org-name != "": Rectangle {
-                accessible-role: groupbox;
-                accessible-id: "overview-result";
-                border-radius: Look.r-control;
-                background: Palette.sunken;
-                border-width: Grid.pixel;
-                border-color: Palette.rule;
-                VerticalLayout {
-                    padding: Space.room;
-                    spacing: Space.tight;
-                    HorizontalLayout {
-                        spacing: Space.small;
-                        alignment: start;
-                        cross-axis-alignment: center;
-                        Text {
-                            min-width: 0px;
-                            text: OrgGovBridge.discovered-org-name;
-                            color: Palette.text;
-                            font-size: ChromeText.label;
-                            font-weight: 600;
-                            wrap: word-wrap;
-                        }
-                        if OrgGovBridge.discovered-managed-mode: Badge {
-                            horizontal-stretch: 0;
-                            // i18n: Organization discovery result badge showing managed mode is enabled
-                            label: @tr("Managed");
-                            tone: "good";
-                        }
-                        if OrgGovBridge.discovered-oidc-enabled: Badge {
-                            horizontal-stretch: 0;
-                            label: "OIDC";
-                            tone: "accent";
-                        }
-                    }
-                    if OrgGovBridge.discovered-profiles-summary != "": Text {
-                        text: OrgGovBridge.discovered-profiles-summary;
-                        color: Palette.muted;
-                        font-size: ChromeText.small;
-                        wrap: word-wrap;
-                    }
-                }
-            }
-            if OrgGovBridge.managed-host-status != "": Text {
-                text: OrgGovBridge.managed-host-status;
-                color: Palette.chrome-text;
-                font-size: ChromeText.detail;
-                wrap: word-wrap;
-            }
-        }
-
-        HorizontalLayout {
-            alignment: start;
-            TextButton {
-                // i18n: Organization, disclose optional administrator tools
-                text: @tr("Setup and administration");
-                accessible-id: "org-setup";
-                clicked => { root.show-setup = !root.show-setup; }
-            }
-        }
-        // Keep owner, runner and directory forms out of the invitation path.
-        if root.show-setup: HorizontalLayout {
-            spacing: Space.gutter;
-            OrgCard {
-                horizontal-stretch: 1;
-                min-width: 0px;
-                // i18n: Organization owner setup, heading for creation of the first owner account
-                title: @tr("Set Up Organization Owner");
-                // i18n: Organization owner setup, description of the single-use credential supplied by the server
-                subtitle: @tr("Only the person setting up the team needs this step.");
-                // i18n: Organization owner setup, label for the owner's one-time setup credential
-                FormLabel { text: @tr("Owner setup key"); }
-                // i18n: Organization owner setup, hint inside the one-time credential field
-                Field { text <=> OrgBridge.bootstrap-token; input-type: password; placeholder-text: @tr("Paste the setup key"); }
-                // i18n: Organization owner setup, label for the name shown to teammates
-                FormLabel { text: @tr("Display Name"); }
-                // i18n: Organization owner setup, example name in the member profile field
-                Field { text <=> OrgBridge.bootstrap-name; placeholder-text: @tr("Owner Name"); }
-                // i18n: Organization owner setup, label for the owner's email address
-                FormLabel { text: @tr("Email"); }
-                Field { text <=> OrgBridge.bootstrap-email; placeholder-text: "owner@company.com"; }
-                // i18n: Organization owner setup, label for the name assigned to this installation
-                FormLabel { text: @tr("Device Name"); }
-                // i18n: Organization owner setup, example name for the desktop being registered
-                Field { text <=> OrgBridge.bootstrap-device; placeholder-text: @tr("Pod Desktop"); }
-                HorizontalLayout {
-                    alignment: end;
-                    TextButton {
-                        // i18n: Organization owner setup, button to register the first owner and this device
-                        text: @tr("Create owner account");
-                        primary: true;
-                        clicked => { OrgBridge.submit-bootstrap(); }
-                    }
-                }
-            }
-
-            OrgCard {
-                horizontal-stretch: 1;
-                min-width: 0px;
-                // i18n: Personal computer setup, heading above approval controls
-                title: @tr("Connect a personal computer");
-                HorizontalLayout {
-                    spacing: Space.normal;
-                    Field { text <=> OrgBridge.device-user-code; placeholder-text: "XXXX-XXXX"; }
-                    TextButton {
-                        // i18n: Personal Host enrollment, button confirming the code from the other computer
-                        text: @tr("Approve Code");
-                        primary: true;
-                        enabled: OrgBridge.signed-in;
-                        clicked => { OrgBridge.submit-device-approve(); }
-                    }
-                }
-                HorizontalLayout {
-                    spacing: Space.normal;
-                    // i18n: Personal Host enrollment, hint for the name of the computer requesting a code
-                    Field { text <=> OrgBridge.device-host-name; placeholder-text: @tr("Host name to start code"); }
-                    TextButton {
-                        // i18n: Personal Host enrollment, button to begin device authorization
-                        text: @tr("Start Code");
-                        clicked => { OrgBridge.start-device-flow(); }
-                    }
-                }
-                if OrgBridge.device-flow-result != "": Text {
-                    text: OrgBridge.device-flow-result;
-                    color: Palette.accent;
-                    font-family: Palette.code-family;
-                    font-size: ChromeText.small;
-                    wrap: word-wrap;
-                }
-            }
-        }
-
-        // Runner enrollment
-        if root.show-setup: HorizontalLayout {
-            spacing: Space.gutter;
-            OrgCard {
-                horizontal-stretch: 1;
-                min-width: 0px;
-                // i18n: Organization shared runners, heading for computers that run tasks for groups
-                title: @tr("Shared Runners");
-                // i18n: Organization shared runners, instructions for issuing one enrollment credential
-                subtitle: @tr("Provision a single-use enrollment token for a shared runner.");
-                // i18n: Organization shared runners, label for the shared computer's name
-                FormLabel { text: @tr("Runner Name"); }
-                Field { text <=> OrgBridge.runner-name; placeholder-text: "eng-runner-01"; }
-                // i18n: Organization shared runners, label for the groups allowed to use this computer
-                FormLabel { text: @tr("Assigned Groups"); }
-                Field { text <=> OrgBridge.runner-groups; placeholder-text: "engineering, sales"; }
-                HorizontalLayout {
-                    alignment: end;
-                    TextButton {
-                        // i18n: Organization shared runners, button that issues the single-use enrollment token
-                        text: @tr("Create Runner Token");
-                        primary: true;
-                        enabled: OrgBridge.signed-in;
-                        clicked => { OrgBridge.submit-create-runner(); }
-                    }
-                }
-                if OrgBridge.created-runner-info != "": Rectangle {
-                    border-radius: Look.r-control;
-                    background: Palette.sunken;
-                    border-width: Grid.pixel;
-                    border-color: Palette.rule;
-                    VerticalLayout {
-                        padding: Space.room;
-                        Text { text: OrgBridge.created-runner-info; color: Palette.accent; font-family: Palette.code-family; font-size: ChromeText.small; wrap: word-wrap; }
-                    }
-                }
-            }
-        }
-
-        // Tier 2 Enterprise: OIDC/PKCE & SCIM 2.0
-        if root.show-setup: OrgCard {
-            // i18n: Organization single sign-on, heading for configuring the identity provider
-            title: @tr("Single Sign-On (SSO)");
-            // i18n: Organization single sign-on, description of login settings and matching group memberships to roles
-            subtitle: @tr("Configure OIDC sign-in and group-to-role mapping.");
-            HorizontalLayout {
-                spacing: Space.normal;
-                Chip { chip-height: Grid.u14; chip-radius: Look.r-chip; label-size: ChromeText.detail; pad-x: Space.room;
-                    // i18n: Organization single sign-on, toggle showing whether OpenID Connect login is enabled
-                    label: OrgBridge.oidc-enabled ? @tr("OIDC Enabled") : @tr("OIDC Disabled");
-                    active: OrgBridge.oidc-enabled;
-                    clicked => { OrgBridge.oidc-enabled = !OrgBridge.oidc-enabled; }
-                }
-                // i18n: Organization single sign-on, button to fetch the saved sign-in configuration
-                TextButton { text: @tr("Load Config"); enabled: OrgBridge.signed-in; clicked => { OrgBridge.load-oidc(); } }
-                // i18n: Organization single sign-on, button applying edits to OpenID Connect settings
-                TextButton { text: @tr("Save OIDC Config"); primary: true; enabled: OrgBridge.signed-in; clicked => { OrgBridge.save-oidc(); } }
-            }
-            HorizontalLayout {
-                spacing: Space.normal;
-                // i18n: Organization single sign-on, example HTTPS issuer address in the provider setup field
-                Field { text <=> OrgBridge.oidc-issuer-url; placeholder-text: @tr("Issuer URL (https://login.example.com)"); }
-                // i18n: Organization single sign-on, hint for the application's identifier from the provider
-                Field { text <=> OrgBridge.oidc-client-id; placeholder-text: @tr("Client ID"); }
-            }
-            HorizontalLayout {
-                spacing: Space.normal;
-                // i18n: Organization single sign-on, hint for the public signing key set address
-                Field { text <=> OrgBridge.oidc-jwks-uri; placeholder-text: @tr("JWKS URI"); }
-                // i18n: Organization single sign-on, hint for the provider URL that opens the browser sign-in
-                Field { text <=> OrgBridge.oidc-auth-endpoint; placeholder-text: @tr("Authorization Endpoint"); }
-            }
-            HorizontalLayout {
-                spacing: Space.normal;
-                // i18n: Organization single sign-on, hint for the provider's token exchange URL
-                Field { text <=> OrgBridge.oidc-token-endpoint; placeholder-text: @tr("Token Endpoint"); }
-                // i18n: Organization single sign-on, hint naming the token claim that lists groups, keep groups as a literal key
-                Field { text <=> OrgBridge.oidc-group-claim; placeholder-text: @tr("Group Claim (groups)"); }
-            }
-            // i18n: Organization single sign-on, example role mapping, preserve the machine-readable role identifiers
-            Field { text <=> OrgBridge.oidc-role-map; placeholder-text: @tr("Group Role Map (e.g. Sales=member, Platform-Admins=org_admin)"); }
-            for issue in OrgCompliance.for-keys(["auth.oidc.issuer_url", "auth.oidc.authorization_endpoint", "auth.oidc.token_endpoint", "auth.oidc.jwks_uri", "auth.oidc.owner_mappings"]): InlineWarning { entry: issue; }
-        }
-
-        if root.show-setup: OrgCard {
-            // i18n: Organization directory sync, heading for automatic account management via SCIM
-            title: @tr("Directory Sync (SCIM)");
-            // i18n: Organization directory sync, description of account creation and revocation through the directory
-            subtitle: @tr("Provision users and revoke access automatically on deactivation.");
-            for issue in OrgCompliance.for-keys(["auth.scim.active_issuer"]): InlineWarning { entry: issue; }
-            HorizontalLayout {
-                spacing: Space.normal;
-                // i18n: Organization directory sync, secret field hint for the directory synchronization credential
-                Field { text <=> OrgBridge.scim-token; input-type: password; placeholder-text: @tr("SCIM Bearer Token"); }
-                // i18n: Organization directory sync, button issuing a new directory integration credential
-                TextButton { text: @tr("Generate Token"); enabled: OrgBridge.signed-in; clicked => { OrgBridge.generate-scim-token(); } }
-                // i18n: Organization directory sync, button to fetch users from the directory
-                TextButton { text: @tr("List Users"); primary: true; clicked => { OrgBridge.refresh-scim-users(); } }
-            }
-            HorizontalLayout {
-                spacing: Space.normal;
-                Field { text <=> OrgBridge.scim-new-email; placeholder-text: "user@company.com"; }
-                // i18n: Organization directory sync, hint for the person's full display name
-                Field { text <=> OrgBridge.scim-new-name; placeholder-text: @tr("Full Name"); }
-                Field { text <=> OrgBridge.scim-new-role; placeholder-text: "member"; }
-                // i18n: Organization directory sync, button submitting a new account to the directory
-                TextButton { text: @tr("Provision User"); clicked => { OrgBridge.create-scim-user(); } }
-            }
-            for user in OrgBridge.scim-users: Rectangle {
-                border-radius: Look.r-control;
-                background: Palette.sunken;
-                border-width: Grid.pixel;
-                border-color: Palette.rule;
-                HorizontalLayout {
-                    padding: Space.room;
-                    spacing: Space.room;
-                    VerticalLayout {
-                        horizontal-stretch: 1;
-                        spacing: Space.pin;
-                        Text { text: user.display-name + " (" + user.email + ")"; color: Palette.text; font-size: ChromeText.hint; font-weight: 600; overflow: elide; }
-                        Text { text: "ID: " + user.id; color: Palette.muted; font-family: Palette.code-family; font-size: ChromeText.note; overflow: elide; }
-                    }
-                    Badge {
-                        y: (parent.height - self.height) / 2;
-                        // i18n: Organization directory sync, badge indicating whether the directory account can sign in
-                        label: user.active ? @tr("Active") : @tr("Deactivated");
-                        tone: user.active ? "good" : "danger";
-                    }
-                    TextButton {
-                        // i18n: Organization directory sync, row action disabling a current account or restoring a disabled one
-                        text: user.active ? @tr("Deactivate") : @tr("Reactivate");
-                        danger: user.active;
-                        clicked => { OrgBridge.toggle-scim-user(user.id, !user.active); }
-                    }
-                }
+            if !OrgBridge.signed-in && OrgGovBridge.discovered-oidc-enabled: TextButton {
+                accessible-id: "overview-sso";
+                // i18n: Organization Add Managed Host button to sign in with SSO / OIDC
+                text: @tr("Sign in with SSO");
+                enabled: !OrgGovBridge.managed-host-busy;
+                clicked => { OrgGovBridge.start-oidc-login(); }
             }
         }
     }
+    if OrgGovBridge.discovered-org-name != "": VerticalLayout {
+        accessible-role: groupbox;
+        accessible-id: "overview-result";
+        spacing: Space.tight;
+        Text {
+            min-width: 0px;
+            text: OrgGovBridge.discovered-org-name;
+            color: Palette.text;
+            font-size: ChromeText.label;
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+        if OrgGovBridge.discovered-profiles-summary != "": Text {
+            text: OrgGovBridge.discovered-profiles-summary;
+            color: Palette.muted;
+            font-size: ChromeText.detail;
+            wrap: word-wrap;
+        }
+    }
+    if OrgGovBridge.managed-host-status != "": Text {
+        text: OrgGovBridge.managed-host-status;
+        color: Palette.chrome-text;
+        font-size: ChromeText.detail;
+        wrap: word-wrap;
+    }
+}
+
+export component OrgOverviewTab inherits VerticalLayout {
+    private property <bool> show-invite;
+    min-width: 0px;
+    min-height: 0px;
+    OrgBody {
+        if OrgBridge.signed-in: VerticalLayout {
+            accessible-role: groupbox;
+            accessible-id: "profile-card";
+            spacing: Space.room;
+            OrgHead {
+                title: OrgBridge.user-display-name != "" ? OrgBridge.user-display-name
+                    : OrgBridge.user-email != "" ? OrgBridge.user-email
+                    // i18n: Organization overview, heading above the member's own details while their name is unknown
+                    : @tr("Your profile");
+                TextButton {
+                    accessible-id: "org-use-invite";
+                    // i18n: Organization, signed-in users can still review another invitation
+                    text: @tr("Use an invite");
+                    clicked => { root.show-invite = !root.show-invite; }
+                }
+                TextButton {
+                    // i18n: Organization, shortcut for signed-in members
+                    text: @tr("Rooms");
+                    accessible-id: "org-start-rooms";
+                    primary: !root.show-invite && OrgBridge.join-input == "";
+                    clicked => { OrgBridge.select-tab("rooms"); }
+                }
+            }
+            OrgDivider { }
+            // i18n: Organization overview, label of the member's email address
+            if OrgBridge.user-email != "" && OrgBridge.user-display-name != "": OrgFact { label: @tr("Email"); value: OrgBridge.user-email; }
+            // i18n: Organization overview, label of the member's role (noun)
+            if OrgConsole.role-label != "": OrgFact { label: @tr("Role"); value: OrgConsole.role-label; }
+            OrgFact {
+                // i18n: Organization overview, label of the groups the member belongs to
+                label: @tr("Groups");
+                value: OrgBridge.user-groups-label != "" ? OrgBridge.user-groups-label
+                    // i18n: Profile listing the groups the member belongs to.
+                    : @tr("No groups");
+            }
+            // i18n: Organization overview, label of the groups the member administers (verb, he or she manages)
+            if OrgBridge.user-admin-groups-label != "": OrgFact { label: @tr("Manages"); value: OrgBridge.user-admin-groups-label; }
+        }
+        if !OrgBridge.signed-in || root.show-invite || OrgBridge.join-input != "": JoinForm {
+            cancellable: OrgBridge.signed-in;
+            closed => { root.show-invite = false; }
+        }
+        if !OrgBridge.connected: ServerSection { }
+        if !OrgBridge.signed-in: WorkSection { }
+    }
+}
+
+component OwnerForm inherits VerticalLayout {
+    spacing: Space.room;
+    Text {
+        // i18n: Organization owner setup, description of the single-use credential supplied by the server
+        text: @tr("Only the person setting up the team needs this step.");
+        color: Palette.muted;
+        font-size: ChromeText.detail;
+        wrap: word-wrap;
+    }
+    OrgField {
+        // i18n: Organization owner setup, label for the owner's one-time setup credential
+        label: @tr("Owner setup key");
+        // i18n: Organization owner setup, hint inside the one-time credential field
+        Field { text <=> OrgBridge.bootstrap-token; input-type: password; accessible-label: @tr("Owner setup key"); placeholder-text: @tr("Paste the setup key"); }
+    }
+    HorizontalLayout {
+        spacing: Space.normal;
+        OrgField {
+            horizontal-stretch: 1;
+            // i18n: Organization owner setup, label for the name shown to teammates
+            label: @tr("Display name");
+            Field { text <=> OrgBridge.bootstrap-name; accessible-label: @tr("Display name"); }
+        }
+        OrgField {
+            horizontal-stretch: 1;
+            // i18n: Organization owner setup, label for the owner's email address
+            label: @tr("Email");
+            Field { text <=> OrgBridge.bootstrap-email; accessible-label: @tr("Email"); placeholder-text: "owner@company.com"; }
+        }
+    }
+    OrgField {
+        // i18n: Organization owner setup, label for the name assigned to this installation
+        label: @tr("Device name");
+        // i18n: Organization owner setup, example name for the desktop being registered
+        Field { text <=> OrgBridge.bootstrap-device; accessible-label: @tr("Device name"); placeholder-text: @tr("Pod Desktop"); }
+    }
+    HorizontalLayout {
+        alignment: end;
+        TextButton {
+            // i18n: Organization owner setup, button to register the first owner and this device
+            text: @tr("Create owner account");
+            primary: true;
+            clicked => { OrgBridge.submit-bootstrap(); }
+        }
+    }
+}
+
+component ComputerForm inherits VerticalLayout {
+    spacing: Space.room;
+    HorizontalLayout {
+        spacing: Space.normal;
+        cross-axis-alignment: end;
+        OrgField {
+            horizontal-stretch: 1;
+            // i18n: Personal Host enrollment, label of the code shown on the other computer
+            label: @tr("Code from the other computer");
+            Field { text <=> OrgBridge.device-user-code; accessible-label: @tr("Code from the other computer"); placeholder-text: "XXXX-XXXX"; }
+        }
+        TextButton {
+            // i18n: Personal Host enrollment, button confirming the code from the other computer
+            text: @tr("Approve code");
+            primary: true;
+            enabled: OrgBridge.signed-in && OrgBridge.device-user-code != "";
+            clicked => { OrgBridge.submit-device-approve(); }
+        }
+    }
+    HorizontalLayout {
+        spacing: Space.normal;
+        cross-axis-alignment: end;
+        OrgField {
+            horizontal-stretch: 1;
+            // i18n: Personal Host enrollment, label of the name of the computer that asks for a code
+            label: @tr("This computer’s name");
+            Field { text <=> OrgBridge.device-host-name; accessible-label: @tr("This computer’s name"); }
+        }
+        TextButton {
+            // i18n: Personal Host enrollment, button to begin device authorization
+            text: @tr("Get a code");
+            clicked => { OrgBridge.start-device-flow(); }
+        }
+    }
+    if OrgBridge.device-flow-result != "": Text {
+        text: OrgBridge.device-flow-result;
+        color: Palette.text;
+        font-size: ChromeText.detail;
+        wrap: word-wrap;
+    }
+}
+
+component RunnerForm inherits VerticalLayout {
+    spacing: Space.room;
+    HorizontalLayout {
+        spacing: Space.normal;
+        OrgField {
+            horizontal-stretch: 1;
+            // i18n: Organization shared runners, label for the shared computer's name
+            label: @tr("Runner name");
+            Field { text <=> OrgBridge.runner-name; accessible-label: @tr("Runner name"); placeholder-text: "eng-runner-01"; }
+        }
+        OrgField {
+            horizontal-stretch: 1;
+            // i18n: Organization shared runners, label for the groups allowed to use this computer
+            label: @tr("Assigned groups");
+            Field { text <=> OrgBridge.runner-groups; accessible-label: @tr("Assigned groups"); placeholder-text: "engineering, sales"; }
+        }
+    }
+    HorizontalLayout {
+        alignment: end;
+        TextButton {
+            // i18n: Organization shared runners, button that issues the single-use enrollment token
+            text: @tr("Create runner token");
+            primary: true;
+            enabled: OrgBridge.signed-in;
+            clicked => { OrgBridge.submit-create-runner(); }
+        }
+    }
+    if OrgBridge.created-runner-info != "": Text {
+        text: OrgBridge.created-runner-info;
+        color: Palette.text;
+        font-family: Palette.code-family;
+        font-size: ChromeText.small;
+        wrap: word-wrap;
+    }
+}
+
+component SignOnField inherits OrgField {
+    in-out property <string> value;
+    in property <string> hint;
+    horizontal-stretch: 1;
+    Field { text <=> root.value; accessible-label: root.label; placeholder-text: root.hint; follow-caret: true; }
+}
+
+component SignOnForm inherits VerticalLayout {
+    spacing: Space.room;
+    ToggleRow {
+        control-id: "org-sso-enabled";
+        // i18n: Organization single sign-on, switch that lets members sign in through the identity provider
+        label: @tr("Members sign in with SSO");
+        checked: OrgBridge.oidc-enabled;
+        toggled(on) => { OrgBridge.oidc-enabled = on; }
+    }
+    HorizontalLayout {
+        spacing: Space.normal;
+        // i18n: Organization single sign-on, label of the identity provider's address
+        SignOnField { label: @tr("Issuer URL"); hint: "https://login.example.com"; value <=> OrgBridge.oidc-issuer-url; }
+        // i18n: Organization single sign-on, hint for the application's identifier from the provider
+        SignOnField { label: @tr("Client ID"); value <=> OrgBridge.oidc-client-id; }
+    }
+    HorizontalLayout {
+        spacing: Space.normal;
+        // i18n: Organization single sign-on, hint for the public signing key set address
+        SignOnField { label: @tr("JWKS URI"); value <=> OrgBridge.oidc-jwks-uri; }
+        // i18n: Organization single sign-on, hint for the provider URL that opens the browser sign-in
+        SignOnField { label: @tr("Authorization endpoint"); value <=> OrgBridge.oidc-auth-endpoint; }
+    }
+    HorizontalLayout {
+        spacing: Space.normal;
+        // i18n: Organization single sign-on, hint for the provider's token exchange URL
+        SignOnField { label: @tr("Token endpoint"); value <=> OrgBridge.oidc-token-endpoint; }
+        // i18n: Organization single sign-on, hint naming the token claim that lists groups, keep groups as a literal key
+        SignOnField { label: @tr("Group claim"); value <=> OrgBridge.oidc-group-claim; }
+    }
+    // i18n: Organization single sign-on, example role mapping, preserve the machine-readable role identifiers
+    SignOnField { label: @tr("Group roles"); value <=> OrgBridge.oidc-role-map; }
+    for issue in OrgCompliance.for-keys(["auth.oidc.issuer_url", "auth.oidc.authorization_endpoint", "auth.oidc.token_endpoint", "auth.oidc.jwks_uri", "auth.oidc.owner_mappings"]): InlineWarning { entry: issue; }
+    HorizontalLayout {
+        alignment: end;
+        spacing: Space.normal;
+        // i18n: Organization single sign-on, button to fetch the saved sign-in configuration
+        TextButton { text: @tr("Load settings"); enabled: OrgBridge.signed-in; clicked => { OrgBridge.load-oidc(); } }
+        // i18n: Organization single sign-on, button applying edits to OpenID Connect settings
+        TextButton { text: @tr("Save sign-in settings"); primary: true; enabled: OrgBridge.signed-in; clicked => { OrgBridge.save-oidc(); } }
+    }
+}
+
+component DirectoryUser inherits HorizontalLayout {
+    in property <OrgScimUserItem> user;
+    spacing: Space.normal;
+    cross-axis-alignment: center;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: Space.pin;
+        Text { text: root.user.display-name != "" ? root.user.display-name : root.user.email; color: Palette.text; font-size: ChromeText.hint; font-weight: 600; min-width: 0px; wrap: word-wrap; }
+        if root.user.display-name != "": Text { text: root.user.email; color: Palette.muted; font-size: ChromeText.detail; min-width: 0px; wrap: word-wrap; }
+    }
+    // i18n: Organization directory sync, badge for an account that cannot sign in
+    if !root.user.active: OrgMark { text: @tr("Deactivated"); }
+    TextButton {
+        // i18n: Organization directory sync, row action disabling a current account or restoring a disabled one
+        text: root.user.active ? @tr("Deactivate") : @tr("Reactivate");
+        danger: root.user.active;
+        clicked => { OrgBridge.toggle-scim-user(root.user.id, !root.user.active); }
+    }
+}
+
+component DirectoryForm inherits VerticalLayout {
+    property <[string]> roles: ["member", "group_admin", "org_admin"];
+    spacing: Space.room;
+    for issue in OrgCompliance.for-keys(["auth.scim.active_issuer"]): InlineWarning { entry: issue; }
+    HorizontalLayout {
+        spacing: Space.normal;
+        cross-axis-alignment: end;
+        OrgField {
+            horizontal-stretch: 1;
+            // i18n: Organization directory sync, label of the directory synchronization credential
+            label: @tr("SCIM bearer token");
+            Field { text <=> OrgBridge.scim-token; input-type: password; accessible-label: @tr("SCIM bearer token"); }
+        }
+        // i18n: Organization directory sync, button issuing a new directory integration credential
+        TextButton { text: @tr("Generate token"); enabled: OrgBridge.signed-in; clicked => { OrgBridge.generate-scim-token(); } }
+        // i18n: Organization directory sync, button to fetch users from the directory
+        TextButton { text: @tr("List users"); clicked => { OrgBridge.refresh-scim-users(); } }
+    }
+    HorizontalLayout {
+        spacing: Space.normal;
+        OrgField {
+            horizontal-stretch: 1;
+            label: @tr("Email");
+            Field { text <=> OrgBridge.scim-new-email; accessible-label: @tr("Email"); placeholder-text: "user@company.com"; }
+        }
+        OrgField {
+            horizontal-stretch: 1;
+            // i18n: Organization directory sync, label of the person's full display name
+            label: @tr("Full name");
+            Field { text <=> OrgBridge.scim-new-name; accessible-label: @tr("Full name"); }
+        }
+        OrgField {
+            horizontal-stretch: 1;
+            label: @tr("Role");
+            FollowSelect {
+                accessible-label: @tr("Role");
+                model: [
+                    // i18n: Organization directory sync, role choice
+                    @tr("Member"),
+                    // i18n: Organization directory sync, role choice
+                    @tr("Group admin"),
+                    // i18n: Organization directory sync, role choice
+                    @tr("Organization admin"),
+                ];
+                option-ids: root.roles;
+                index: OrgBridge.index-of(root.roles, OrgBridge.scim-new-role);
+                selected => { OrgBridge.scim-new-role = root.roles[self.current-index]; }
+            }
+        }
+    }
+    HorizontalLayout {
+        alignment: end;
+        // i18n: Organization directory sync, button submitting a new account to the directory
+        TextButton { text: @tr("Add user"); primary: true; clicked => { OrgBridge.create-scim-user(); } }
+    }
+    for i in Math.min(OrgBridge.scim-users.length, more.shown): VerticalLayout {
+        spacing: Space.normal;
+        OrgDivider { }
+        DirectoryUser { user: OrgBridge.scim-users[i]; }
+    }
+    more := ShowMore { total: OrgBridge.scim-users.length; }
+}
+
+export component OrgSetupTab inherits VerticalLayout {
+    // The setup step that is open: at most one at a time.
+    private property <string> step;
+    min-width: 0px;
+    min-height: 0px;
+    function toggle(id: string) { root.step = root.step == id ? "" : id; }
+    OrgBody {
+        ServerSection { }
+        WorkSection { primary: root.step == ""; }
+        VerticalLayout {
+            // i18n: Organization > Connection, heading above the steps for administrators (noun)
+            OrgHead { title: @tr("Administrator setup"); }
+            OrgDivider { }
+            if !OrgBridge.signed-in: OrgDisclosure {
+                button-id: "org-setup-owner";
+                // i18n: Organization owner setup, heading for creation of the first owner account
+                title: @tr("Set up organization owner");
+                open: root.step == "owner";
+                toggled => { root.toggle("owner"); }
+            }
+            if root.step == "owner": OwnerForm { padding-bottom: Space.gutter; }
+            if !OrgBridge.signed-in: OrgDivider { }
+            OrgDisclosure {
+                button-id: "org-setup-computer";
+                // i18n: Personal computer setup, heading above approval controls
+                title: @tr("Connect a personal computer");
+                open: root.step == "computer";
+                toggled => { root.toggle("computer"); }
+            }
+            if root.step == "computer": ComputerForm { padding-bottom: Space.gutter; }
+            OrgDivider { }
+            OrgDisclosure {
+                button-id: "org-setup-runners";
+                // i18n: Organization shared runners, heading for computers that run tasks for groups
+                title: @tr("Shared runners");
+                open: root.step == "runners";
+                toggled => { root.toggle("runners"); }
+            }
+            if root.step == "runners": RunnerForm { padding-bottom: Space.gutter; }
+            OrgDivider { }
+            OrgDisclosure {
+                button-id: "org-setup-sso";
+                // i18n: Organization single sign-on, heading for configuring the identity provider
+                title: @tr("Single sign-on (SSO)");
+                open: root.step == "sso";
+                toggled => { root.toggle("sso"); }
+            }
+            if root.step == "sso": SignOnForm { padding-bottom: Space.gutter; }
+            OrgDivider { }
+            OrgDisclosure {
+                button-id: "org-setup-directory";
+                // i18n: Organization directory sync, heading for automatic account management via SCIM
+                title: @tr("Directory sync (SCIM)");
+                open: root.step == "directory";
+                toggled => { root.toggle("directory"); }
+            }
+            if root.step == "directory": DirectoryForm { padding-bottom: Space.gutter; }
+            OrgDivider { }
+        }
     }
 }

@@ -93,25 +93,16 @@ impl App {
         laps.lap("sidebar rebuild");
         let selected = engine.selected_session();
         let brief = clarp_presenter::fleet_brief::Brief::read(engine.roster(), engine.attention_items());
-        let focus = engine.settings().boolean(clarp_presenter::fleet_brief::DECISIONS_ONLY, false);
-        let line = brief.line();
-        if window.get_brief_line() != line.as_str() {
-            // A line break before a count separates it from its label.
-            // Change only the painted whitespace, never the accessible or copied text.
-            let mut display = String::with_capacity(line.len());
-            for (index, c) in line.char_indices() {
-                if c == ' ' && line.as_bytes().get(index + 1).is_some_and(u8::is_ascii_digit) {
-                    display.push('\u{a0}');
-                } else {
-                    display.push(c);
-                }
-            }
-            window.set_brief_display(display.into());
-            window.set_brief_line(line.into());
+        let (line, watch, decisions) = (brief.status(), brief.watch.len() as i32, brief.decisions as i32);
+        // The lines above the list come and go with the work. While the list
+        // is held they wait, so no row moves under the pointer.
+        let shown = (window.get_brief_line(), window.get_brief_watch(), window.get_brief_decisions());
+        let moves = shown.0.is_empty() != line.is_empty() || (shown.1 + shown.2 > 0) != (watch + decisions > 0);
+        if !(moves && self.list_frozen.get()) {
+            if shown.0 != line.as_str() { window.set_brief_line(line.into()); }
+            if shown.1 != watch { window.set_brief_watch(watch); }
+            if shown.2 != decisions { window.set_brief_decisions(decisions); }
         }
-        if window.get_brief_watch() != brief.watch.len() as i32 { window.set_brief_watch(brief.watch.len() as i32); }
-        if window.get_brief_decisions() != brief.decisions as i32 { window.set_brief_decisions(brief.decisions as i32); }
-        if window.get_brief_quiet() != focus { window.set_brief_quiet(focus); }
         let watching = window.get_scope() == "watch";
         // A watch result must always lead directly to the actual worker,
         // even under a folded or already finished helper.
@@ -269,7 +260,7 @@ impl App {
                             && agent.parent_agent_id.is_empty() && agent.moved_to.is_empty()
                     }) {
                         // i18n: the fork's original chat was switched or removed
-                        chat.fork_origin = clarp_core::tr!("Fork · Source unavailable").into();
+                        chat.fork_origin = clarp_core::tr!("Fork, source unavailable").into();
                     }
                     if !chat.fork_origin.is_empty() {
                         chat.fork_tag = view::fork_tag(&row.session).into();

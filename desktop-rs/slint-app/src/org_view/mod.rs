@@ -13,6 +13,7 @@ mod console;
 pub(crate) mod check;
 mod enterprise_gov;
 mod governance;
+mod groups;
 mod managed_host;
 mod oidc_callback;
 mod rooms;
@@ -58,7 +59,6 @@ struct OrgState {
     agent_turns: Vec<OrgAgentTurnResult>,
     artifacts: Vec<OrgArtifactSummary>,
     selected_artifact: Option<OrgArtifactDetail>,
-    bundle_etag: Option<String>,
 }
 
 thread_local! {
@@ -214,6 +214,7 @@ fn apply_profile_to_bridge(window: &AppWindow, profile: &OrgUserProfile) {
     } else {
         sync_governance_roles(window, "", &[]);
     }
+    groups::set_profile(window, &profile.groups, &profile.admin_groups);
     STATE.with(|s| {
         let mut st = s.borrow_mut();
         st.config.user_id = profile.id.clone();
@@ -230,10 +231,11 @@ fn apply_bundle_to_bridge(window: &AppWindow, bundle: &OrgSignedBundle) {
     let bridge = window.global::<OrgBridge>();
     bridge.set_bundle_revision(vm.revision.into());
     bridge.set_bundle_classification(vm.classification.into());
-    bridge.set_bundle_local_stt(vm.local_stt_label.into());
-    bridge.set_bundle_signature(vm.signature.into());
-    bridge.set_bundle_etag(vm.etag.into());
-    bridge.set_bundle_summary(vm.summary.into());
+    bridge.set_bundle_local_stt(vm.local_stt);
+    bridge.set_bundle_tools(vm.tools.into());
+    bridge.set_bundle_domains(vm.domains.into());
+    let rules: Vec<SharedString> =vm.rules.into_iter().map(Into::into).collect();
+    bridge.set_bundle_rules(slint::ModelRc::new(slint::VecModel::from(rules)));
 }
 
 
@@ -261,7 +263,9 @@ pub fn wire(window: &AppWindow) {
             stop_room_stream();
         }
         enterprise_gov::invalidate_read(&window);
-        window.global::<crate::OrgGovBridge>().set_confirming("".into());
+        window
+            .global::<crate::OrgGovBridge>()
+            .set_confirming("".into());
         console::clear_warnings(&window);
         window.global::<OrgBridge>().set_active_tab(tab);
         console::select(&window);
@@ -270,7 +274,7 @@ pub fn wire(window: &AppWindow) {
             return;
         }
         match tab_str.as_str() {
-            "connect" => run_check_health(&window),
+            "connect" | "setup" => run_check_health(&window),
             "connectors" => crate::connectors::refresh_org(&window),
             "rooms" => run_refresh_rooms(&window),
             "agents" => run_refresh_agents(&window),
@@ -295,6 +299,7 @@ pub fn wire(window: &AppWindow) {
 
 
     auth::wire(&bridge);
+    groups::wire(&bridge);
     console::wire(window);
     rooms::wire(&bridge);
     agents::wire(&bridge);
@@ -361,7 +366,10 @@ fn finish_open(window: &AppWindow, sign_in: bool) {
         if base.starts_with("https://") {
             managed_host::run_oidc_login(window, base, true);
         } else {
-            set_error(window, "Configure your organization HTTPS address before starting SSO.");
+            set_error(window, {
+                // i18n: Organization, sign-in without a usable address
+                clarp_core::tr!("Enter your organization’s https:// address before signing in.")
+            });
         }
     } else if !base.trim().is_empty() {
         run_check_health(window);

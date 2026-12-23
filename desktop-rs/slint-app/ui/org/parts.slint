@@ -1,0 +1,259 @@
+import { ScrollView } from "std-widgets.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Palette, Look, ChromeText } from "../theme.slint";
+import { Chip } from "../kit/chips.slint";
+import { Field } from "../fields.slint";
+import { FollowSelect } from "../agent_controls.slint";
+import { OrgBridge, OrgDirectoryUserItem, FormLabel } from "models.slint";
+
+// The shared shapes of the Organization pages: one flat page of sections,
+// rows divided by thin lines and labels that stay above their fields.
+
+// i18n-screen: Organization
+
+export component OrgDivider inherits Rectangle {
+    height: Grid.pixel;
+    vertical-stretch: 0;
+    background: Palette.rule;
+}
+
+// A page's or section's title, with its actions at the end of the line.
+export component OrgHead inherits HorizontalLayout {
+    in property <string> title;
+    in property <bool> section;
+    vertical-stretch: 0;
+    spacing: Space.normal;
+    cross-axis-alignment: center;
+    min-height: Grid.u18;
+    Text {
+        text: root.title;
+        color: Palette.text;
+        font-family: Palette.chrome-family;
+        font-size: root.section ? ChromeText.copy : ChromeText.body;
+        font-weight: 600;
+        min-width: 0px;
+        horizontal-stretch: 1;
+        wrap: word-wrap;
+        vertical-alignment: center;
+    }
+    @children
+}
+
+// The scrolling body of one page.
+export component OrgBody inherits ScrollView {
+    vertical-stretch: 1;
+    min-width: 0px;
+    min-height: 0px;
+    horizontal-scrollbar-policy: always-off;
+    content-width: self.visible-width;
+    content-height: column.preferred-height;
+    column := VerticalLayout {
+        width: root.visible-width;
+        height: self.preferred-height;
+        spacing: Space.room;
+        padding-right: Space.normal;
+        padding-bottom: Space.section;
+        @children
+    }
+}
+
+// One fact: its label in a fixed column, its value beside it.
+export component OrgFact inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <color> tint: Palette.text;
+    spacing: Space.gutter;
+    Text {
+        width: 11 * ChromeText.detail;
+        horizontal-stretch: 0;
+        text: root.label;
+        color: Palette.muted;
+        font-size: ChromeText.detail;
+        wrap: word-wrap;
+    }
+    Text {
+        horizontal-stretch: 1;
+        min-width: 0px;
+        text: root.value;
+        color: root.tint;
+        font-size: ChromeText.detail;
+        wrap: word-wrap;
+        accessible-role: text;
+        accessible-label: root.label + ": " + root.value;
+    }
+}
+
+// An exception beside a row's title. Ordinary states carry no mark.
+export component OrgMark inherits HorizontalLayout {
+    in property <string> text;
+    in property <color> tint: Palette.danger;
+    horizontal-stretch: 0;
+    spacing: Space.tight;
+    cross-axis-alignment: center;
+    Image {
+        source: @image-url("../icons/warning.svg");
+        width: ChromeText.detail;
+        height: ChromeText.detail;
+        colorize: root.tint;
+        accessible-role: none;
+    }
+    Text {
+        text: root.text;
+        color: root.tint;
+        font-size: ChromeText.detail;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+}
+
+// A field, choice or list with a label that stays above it.
+export component OrgField inherits VerticalLayout {
+    in property <string> label;
+    spacing: Space.tight;
+    alignment: start;
+    min-width: 0px;
+    FormLabel { text: root.label; min-width: 0px; wrap: word-wrap; }
+    @children
+}
+
+export component OrgChoice inherits Chip {
+    chip-height: Grid.u14;
+    chip-radius: Look.r-chip;
+    label-size: ChromeText.detail;
+    pad-x: Space.room;
+}
+
+// Who something applies to: everyone, or one of the known groups.
+export component OrgScopeSelect inherits FollowSelect {
+    in property <string> scope;
+    callback picked(string);
+    // i18n: Organization forms, accessibility label of the menu that picks everyone or one group (noun phrase)
+    accessible-label: @tr("Applies to");
+    model: OrgBridge.scope-labels;
+    option-ids: OrgBridge.scope-ids;
+    index: OrgBridge.index-of(OrgBridge.scope-ids, root.scope);
+    selected => { root.picked(self.option-ids[self.current-index]); }
+}
+
+// Finds a member by name or email. Without a directory to search, the
+// typed text is the member's ID.
+export component OrgPersonField inherits VerticalLayout {
+    in property <string> label;
+    in property <string> input-id;
+    in-out property <string> person;
+    in-out property <string> query;
+    property <bool> searchable: OrgBridge.directory-users.length > 0;
+    property <[OrgDirectoryUserItem]> matches: OrgBridge.people-matching(OrgBridge.directory-users, root.query);
+    spacing: Space.tight;
+    alignment: start;
+    min-width: 0px;
+    FormLabel { text: root.label; min-width: 0px; wrap: word-wrap; }
+    Field {
+        input-id: root.input-id;
+        accessible-label: root.label;
+        search-icon: root.searchable;
+        clearable: true;
+        follow-caret: true;
+        text <=> root.query;
+        // i18n: Organization forms, hint in the field that finds a member
+        placeholder-text: root.searchable ? @tr("Name or email")
+            // i18n: Organization forms, hint when the member list is unavailable
+            : @tr("Member ID");
+        edited(value) => { root.person = root.searchable ? "" : value; }
+    }
+    if root.searchable && root.person == "" && root.query != "" && root.matches.length == 0: Text {
+        // i18n: Organization forms, no member has the typed name or email
+        text: @tr("No members match");
+        color: Palette.muted;
+        font-size: ChromeText.detail;
+        wrap: word-wrap;
+    }
+    for user[idx] in root.searchable && root.person == "" && root.query != "" ? root.matches : []: Rectangle {
+        accessible-role: button;
+        accessible-label: user.display-name;
+        accessible-id: root.input-id + "-match:" + idx;
+        accessible-action-default => { self.choose(); }
+        function choose() {
+            root.query = user.display-name != "" ? user.display-name : user.email;
+            root.person = user.id;
+        }
+        border-radius: Look.r-option;
+        background: touch.has-hover ? Palette.hover : transparent;
+        HorizontalLayout {
+            padding: Space.small;
+            padding-left: Space.room;
+            padding-right: Space.room;
+            spacing: Space.normal;
+            Text {
+                text: user.display-name != "" ? user.display-name : user.id;
+                color: Palette.text;
+                font-size: ChromeText.hint;
+                min-width: 0px;
+                wrap: word-wrap;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: user.email;
+                color: Palette.muted;
+                font-size: ChromeText.detail;
+                min-width: 0px;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { parent.choose(); }
+        }
+    }
+}
+
+// The line that opens and closes a part of a page. All of it is the button.
+export component OrgDisclosure inherits Rectangle {
+    in property <string> title;
+    in property <string> note;
+    in property <bool> open;
+    in property <string> button-id;
+    callback toggled();
+    height: Math.max(Grid.u20, line.preferred-height);
+    border-radius: Look.r-option;
+    background: touch.has-hover ? Palette.hover : transparent;
+    accessible-role: button;
+    accessible-id: root.button-id;
+    accessible-label: root.title;
+    accessible-expanded: root.open;
+    accessible-action-default => { root.toggled(); }
+    line := HorizontalLayout {
+        spacing: Space.normal;
+        padding-right: Space.normal;
+        cross-axis-alignment: center;
+        Text {
+            text: root.title;
+            color: Palette.text;
+            font-family: Palette.chrome-family;
+            font-size: ChromeText.label;
+            font-weight: 600;
+            min-width: 0px;
+            wrap: word-wrap;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.note;
+            color: Palette.muted;
+            font-size: ChromeText.detail;
+            min-width: 0px;
+            wrap: word-wrap;
+        }
+        Image {
+            source: root.open ? @image-url("../icons/chevron-up.svg") : @image-url("../icons/chevron-down.svg");
+            width: Grid.u8;
+            height: Grid.u8;
+            colorize: Palette.muted;
+            accessible-role: none;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+}

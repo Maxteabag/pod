@@ -7,7 +7,7 @@ export component ExplorerDetail inherits Glass {
     VerticalLayout {
         padding: Grid.u9; spacing: Grid.u6;
         Label { text: Hub.item.title; font-weight: 700; wrap: word-wrap; }
-        Caption { text: Hub.item.subtitle + "   ·   " + Hub.item.meta; }
+        Caption { text: Hub.item.subtitle + ", " + Hub.item.meta; }
         HorizontalLayout {
             spacing: Grid.u4;
             Action { label: @tr("Reference in chat"); verb: "reference"; chosen: true; }

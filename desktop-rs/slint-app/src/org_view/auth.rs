@@ -153,7 +153,10 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             return;
         };
         if cfg.device_id.is_empty() {
-            set_error(&window, "No enrolled device ID found.");
+            set_error(&window, {
+                // i18n: Organization, revoking this computer when it has no membership
+                clarp_core::tr!("This computer isn’t signed in to the organization.")
+            });
             return;
         }
         set_busy(&window, true);
@@ -176,7 +179,10 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                             }
                             sync_config_to_bridge(&window, &st.config);
                         });
-                        set_status(&window, "Device revoked and local session cleared.");
+                        set_status(&window, {
+                            // i18n: Organization, after revoking this computer
+                            clarp_core::tr!("This computer no longer has access.")
+                        });
                     }
                     Err(err) => set_error(&window, err),
                 }
@@ -199,10 +205,12 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             st.agents.clear();
             st.artifacts.clear();
             st.selected_artifact = None;
-            st.bundle_etag = None;
             sync_config_to_bridge(&window, &st.config);
         });
-        set_status(&window, "Signed out of organization.");
+        set_status(&window, {
+            // i18n: Organization, after signing out
+            clarp_core::tr!("Signed out.")
+        });
     });
 
     bridge.bind_submit_bootstrap(|| {
@@ -237,7 +245,10 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                         window
                             .global::<OrgBridge>()
                             .set_bootstrap_token(SharedString::new());
-                        save_auth_session(&window, session, "Organization owner bootstrapped.");
+                        save_auth_session(&window, session, &{
+                            // i18n: Organization, after its first owner is set up
+                            clarp_core::tr!("The organization has an owner.")
+                        });
                     }
                     Err(err) => set_error(&window, err),
                 }
@@ -315,7 +326,10 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         };
         let code = window.global::<OrgBridge>().get_device_user_code().to_string();
         if code.trim().is_empty() {
-            set_error(&window, "Enter the XXXX-XXXX device code to approve.");
+            set_error(&window, {
+                // i18n: Organization, approving a device without its code
+                clarp_core::tr!("Enter the device code.")
+            });
             return;
         }
         set_busy(&window, true);
@@ -327,8 +341,17 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                     Ok(apr) => {
                         let b = window.global::<OrgBridge>();
                         b.set_device_user_code(SharedString::new());
-                        b.set_device_flow_result(format!("Approved host: {}", apr.host_id).into());
-                        set_status(&window, format!("Approved device for host {}", apr.host_id));
+                        b.set_device_flow_result(
+                            {
+                                // i18n: Organization, a device was approved; {} is its Host
+                                clarp_core::tr!("Approved {}.", apr.host_id)
+                            }
+                            .into(),
+                        );
+                        set_status(&window, {
+                            // i18n: Organization, a device was approved; {} is its Host
+                            clarp_core::tr!("Approved {}.", apr.host_id)
+                        });
                     }
                     Err(err) => set_error(&window, err),
                 }
@@ -357,15 +380,22 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                         let b = window.global::<OrgBridge>();
                         b.set_device_user_code(started.user_code.clone().into());
                         b.set_device_flow_result(
-                            format!(
-                                "User code: {} · Expires in {}s",
-                                started.user_code, started.expires_in
-                            )
+                            {
+                                let minutes = started.expires_in.div_euclid(60).max(1);
+                                // i18n: Organization, a device code and how long it works; {0} is the code, {1} minutes
+                                clarp_core::tr!(
+                                    "Code {0}, works for {1} min",
+                                    started.user_code,
+                                    minutes
+                                )
+                            }
                             .into(),
                         );
                         set_status(
                             &window,
-                            format!("Device code {} ready for approval.", started.user_code),
+                            {
+                            // i18n: Organization, a device code was made and must now be approved
+                            clarp_core::tr!("Approve the code to connect the Host.")}
                         );
                     }
                     Err(err) => set_error(&window, err),
@@ -383,7 +413,10 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         let name = b.get_runner_name().to_string();
         let groups = split_csv(&b.get_runner_groups());
         if name.trim().is_empty() {
-            set_error(&window, "Enter a runner name.");
+            set_error(&window, {
+                // i18n: Organization, creating a shared runner without a name
+                clarp_core::tr!( "Enter a runner name.")
+            });
             return;
         }
         set_busy(&window, true);
@@ -394,13 +427,20 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                 match res {
                     Ok(r) => {
                         window.global::<OrgBridge>().set_created_runner_info(
-                            format!(
-                                "Runner ID: {} · Enrollment token: {}",
-                                r.runner_id, r.enrollment_token
-                            )
+                            {
+                                // i18n: Organization, what a new shared runner signs in with; {0} is its ID, {1} the token
+                                clarp_core::tr!(
+                                    "Runner ID: {0}\nToken: {1}",
+                                    r.runner_id,
+                                    r.enrollment_token
+                                )
+                            }
                             .into(),
                         );
-                        set_status(&window, "Runner enrollment token generated.");
+                        set_status(&window, {
+                            // i18n: Organization, a shared runner's token was made
+                            clarp_core::tr!("Runner token created.")
+                        });
                     }
                     Err(err) => set_error(&window, err),
                 }
@@ -429,7 +469,10 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                         b.set_oidc_token_endpoint(cfg.token_endpoint.into());
                         b.set_oidc_group_claim(cfg.group_claim.into());
                         b.set_oidc_role_map(format_role_map(&cfg.group_role_map).into());
-                        set_status(&window, "Loaded OIDC configuration.");
+                        set_status(&window, {
+                            // i18n: Organization, single sign-on settings were read
+                            clarp_core::tr!("Sign-in settings loaded.")
+                        });
                     }
                     Err(err) => set_error(&window, err),
                 }
@@ -460,7 +503,10 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else { return };
                 match res {
-                    Ok(()) => set_status(&window, "Saved OIDC/PKCE configuration."),
+                    Ok(()) => set_status(&window, {
+                        // i18n: Organization, single sign-on settings were saved
+                        clarp_core::tr!("Sign-in settings saved.")
+                    }),
                     Err(err) => set_error(&window, err),
                 }
             });
@@ -492,7 +538,10 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                                 persist_org_secrets(&app, &st.config);
                             }
                         });
-                        set_status(&window, "Generated new SCIM 2.0 bearer token.");
+                        set_status(&window, {
+                            // i18n: Organization, directory sync token was made
+                            clarp_core::tr!("SCIM token created.")
+                        });
                     }
                     Err(err) => set_error(&window, err),
                 }
@@ -507,7 +556,10 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         };
         let scim_tok = window.global::<OrgBridge>().get_scim_token().to_string();
         if scim_tok.trim().is_empty() {
-            set_error(&window, "Generate or paste a SCIM bearer token first.");
+            set_error(&window, {
+                // i18n: Organization, directory sync without its token
+                clarp_core::tr!("Generate or paste a SCIM token first.")
+            });
             return;
         }
         set_busy(&window, true);
@@ -551,7 +603,10 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         let name = b.get_scim_new_name().to_string();
         let role = b.get_scim_new_role().to_string();
         if scim_tok.trim().is_empty() || email.trim().is_empty() {
-            set_error(&window, "SCIM token and user email are required.");
+            set_error(&window, {
+                // i18n: Organization, adding a user to directory sync
+                clarp_core::tr!("Enter the SCIM token and the user’s email.")
+            });
             return;
         }
         set_busy(&window, true);
@@ -577,7 +632,10 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                         let b = window.global::<OrgBridge>();
                         b.set_scim_new_email(SharedString::new());
                         b.set_scim_new_name(SharedString::new());
-                        set_status(&window, format!("Provisioned SCIM user {}", u.display_name));
+                        set_status(&window, {
+                            // i18n: Organization, a user was added; {} is the name
+                            clarp_core::tr!("Added {}.", u.display_name)
+                        });
                         b.invoke_refresh_scim_users();
                     }
                     Err(err) => set_error(&window, err),
@@ -593,7 +651,10 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         };
         let scim_tok = window.global::<OrgBridge>().get_scim_token().to_string();
         if scim_tok.trim().is_empty() {
-            set_error(&window, "SCIM bearer token is required.");
+            set_error(&window, {
+                // i18n: Organization, directory sync without its token
+                clarp_core::tr!("Generate or paste a SCIM token first.")
+            });
             return;
         }
         set_busy(&window, true);
@@ -605,12 +666,13 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                 match res {
                     Ok(u) => {
                         let msg = if u.active {
-                            format!("Reactivated {}", u.display_name)
+                            {
+                                // i18n: Organization, a user was let back in; {} is the name
+                                clarp_core::tr!("{} has access again.", u.display_name)
+                            }
                         } else {
-                            format!(
-                                "Deactivated {} and revoked all active tokens.",
-                                u.display_name
-                            )
+                            // i18n: Organization, a user was shut out; {} is the name
+                            clarp_core::tr!("{} no longer has access.", u.display_name)
                         };
                         set_status(&window, msg);
                         window.global::<OrgBridge>().invoke_refresh_scim_users();

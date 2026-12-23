@@ -1,12 +1,15 @@
-import { SpringValue } from "liquid_backdrop.slint";
-import { Glass, GlassPage, GlassPill, GlassSegment } from "glass.slint";
+import { Glass, GlassPage } from "glass.slint";
 import { ChromeText } from "theme.slint";
-import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ScrollView, Spinner } from "std-widgets.slint";
-import { Palette, ChatLook, Look } from "theme.slint";
+import { Palette, Look } from "theme.slint";
 import { Field } from "fields.slint";
 import { IconButton, TextButton } from "kit/buttons.slint";
+import { Divider } from "kit/cards.slint";
+import { RowMenu } from "kit/row_menu.slint";
+import { ShowMore } from "kit/show_more.slint";
+import { SelectBox } from "agent_controls.slint";
+import { TooltipArea } from "tooltip.slint";
 
 // i18n-screen: artifacts_library
 
@@ -14,8 +17,6 @@ export struct ArtifactLibraryItem {
     id: string,
     kind: string,
     raw-kind: string,
-    category: string,
-    tone: string,
     title: string,
     summary: string,
     agent-name: string,
@@ -35,16 +36,17 @@ export struct ArtifactLibraryItem {
 }
 
 export struct ArtifactLibraryChoice {
-    key: string,
     id: string,
     name: string,
-    count: int,
 }
 
 export global ArtifactsLibraryBridge {
     in property <[ArtifactLibraryItem]> items;
-    in property <[ArtifactLibraryChoice]> custom-libraries;
-    in property <[ArtifactLibraryChoice]> agent-libraries;
+    // Whose artifacts to show: everyone's first, then custom libraries and
+    // each agent that has published something.
+    in property <[string]> library-keys;
+    in property <[string]> library-labels;
+    in-out property <int> library-index;
     in property <[ArtifactLibraryChoice]> move-libraries;
     in-out property <string> selected-library;
     in-out property <bool> creating;
@@ -62,12 +64,10 @@ export global ArtifactsLibraryBridge {
     in-out property <string> filter: "all";
     in-out property <string> query;
     in property <int> total-count;
-    in property <int> count-all;
-    in property <int> count-reports;
-    in property <int> count-plans;
-    in property <int> count-decisions;
-    in property <int> count-media;
-    in property <int> count-files;
+    // Only the kinds that have artifacts, after "All kinds".
+    in property <[string]> kind-ids;
+    in property <[string]> kind-labels;
+    in-out property <int> kind-index;
     in property <bool> loading;
     in property <string> error;
 
@@ -80,128 +80,37 @@ export global ArtifactsLibraryBridge {
     callback cancel-delete-artifact();
 }
 
-component KindPill inherits Rectangle {
-    in property <string> label;
-    in property <string> tone;
-    property <color> tint:
-        root.tone == "danger" ? Palette.danger
-        : root.tone == "warning" ? Palette.warning
-        : root.tone == "success" ? Palette.success
-        : root.tone == "accent" ? Palette.accent
-        : Palette.muted;
-
-    height: Grid.u11;
-    width: pill-row.preferred-width;
-    border-radius: Look.r-chip;
-    background: root.tint.with-alpha(0.15);
-    border-width: Grid.pixel;
-    border-color: root.tint.with-alpha(0.32);
-
-    pill-row := HorizontalLayout {
-        padding-left: Space.normal;
-        padding-right: Space.normal;
-        spacing: Space.small;
-        alignment: center;
-        Image {
-            source: @image-url("icons/artifacts.svg");
-            width: Grid.optical11;
-            height: Grid.optical11;
-            y: (parent.height - self.height) / 2;
-            colorize: root.tint;
-        }
-        Text {
-            font-family: Palette.chrome-family;
-            text: root.label;
-            color: root.tint;
-            font-size: ChromeText.caption;
-            font-weight: 600;
-            vertical-alignment: center;
-        }
+// The mark of a kind, in the normal text colour.
+global KindIcons {
+    public pure function icon(kind: string) -> image {
+        if (kind == "plan" || kind == "html_form" || kind == "render_spec" || kind == "goal") { return @image-url("icons/checklist.svg"); }
+        if (kind == "release") { return @image-url("icons/release-tag.svg"); }
+        if (kind == "native_ui") { return @image-url("icons/rail-dashboards.svg"); }
+        if (kind == "decision") { return @image-url("icons/decision.svg"); }
+        if (kind == "question") { return @image-url("icons/question.svg"); }
+        if (kind == "video" || kind == "story") { return @image-url("icons/play.svg"); }
+        if (kind == "audio" || kind == "podcast") { return @image-url("icons/rail-sound.svg"); }
+        if (kind == "directory") { return @image-url("icons/folder.svg"); }
+        if (kind == "code_change") { return @image-url("icons/branch.svg"); }
+        if (kind == "countdown") { return @image-url("icons/clock.svg"); }
+        return @image-url("icons/document.svg");
     }
 }
 
-component AgentBadge inherits Rectangle {
-    in property <string> name;
-    in property <image> icon: @image-url("icons/agent.svg");
-
-    height: Grid.u11;
-    width: badge-row.preferred-width;
-    border-radius: Look.r-chip;
-    background: Palette.control;
-    border-width: Grid.pixel;
-    border-color: Palette.rule;
-
-    badge-row := HorizontalLayout {
-        padding-left: Space.normal;
-        padding-right: Space.normal;
-        spacing: Space.small;
-        alignment: center;
-        Image {
-            source: root.icon;
-            width: Grid.optical11;
-            height: Grid.optical11;
-            y: (parent.height - self.height) / 2;
-            colorize: Palette.muted;
-        }
-        Text {
-            text: root.name;
-            color: Palette.chrome-text;
-            font-size: ChromeText.note;
-            font-weight: 500;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-    }
+// One column plan for every row.
+global LibraryColumns {
+    out property <length> state: Grid.u60;
+    out property <length> kind: Grid.u55;
+    out property <length> agent: Grid.u55;
+    out property <length> updated: Grid.u42;
+    out property <length> row: Grid.u26;
 }
 
-component LibraryFilterChip inherits GlassSegment {
-    highlighted: root.selected;
-    in property <string> label;
-    in property <int> count;
-    in property <bool> selected;
-    callback clicked();
-
-    height: Grid.u14;
-    width: chip-row.preferred-width;
-    border-radius: Look.r-control;
-    background: Glass.shared-pill && root.selected ? transparent : root.selected ? Palette.accent
-        : touch.pressed ? Palette.control.darker(0.10)
-        : touch.has-hover ? Palette.hover
-        : Glass.control;
-    border-width: Grid.pixel;
-    border-color: Glass.shared-pill && root.selected ? transparent : root.selected ? Palette.accent : Palette.border;
-    animate background { duration: Glass.shared-pill ? 0ms : Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-    animate border-color { duration: Glass.shared-pill ? 0ms : Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-    accessible-role: button;
-    accessible-label: root.label + " (" + root.count + ")";
-    accessible-checked: root.selected;
-    accessible-action-default => { root.clicked(); }
-
-    chip-row := HorizontalLayout {
-        padding-left: Space.room;
-        padding-right: Space.room;
-        spacing: Space.small;
-        alignment: center;
-        Text {
-            text: root.label;
-            color: root.selected && !Glass.shared-pill ? Palette.accent-text : Palette.text;
-            font-size: ChromeText.small;
-            font-weight: 600;
-            vertical-alignment: center;
-        }
-        Text {
-            text: root.count;
-            color: Glass.shared-pill && root.selected ? Palette.text : root.selected ? Palette.accent-text.with-alpha(0.82) : Palette.muted;
-            font-size: ChromeText.note;
-            font-weight: 600;
-            vertical-alignment: center;
-        }
-    }
-
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
+component Cell inherits Text {
+    color: Palette.chrome-text;
+    font-size: ChromeText.detail;
+    vertical-alignment: center;
+    overflow: elide;
 }
 
 export component MoveLibraryEditor inherits VerticalLayout {
@@ -252,151 +161,143 @@ export component MoveLibraryEditor inherits VerticalLayout {
 component ArtifactLibraryCard inherits Rectangle {
     in property <ArtifactLibraryItem> item;
     in property <bool> selected;
+    in property <bool> narrow;
     callback open(string);
     callback chat(string);
     callback delete(string);
     callback cancel-delete();
     callback move-library();
 
+    // What needs a look, else how far it has come.
+    property <string> state: root.item.failed ? root.item.outcome
+        : root.item.progress != "" ? root.item.progress : root.item.outcome;
+    property <string> under: !root.narrow ? (root.item.custom-library ? root.item.library-name : "")
+        : root.item.agent-name != "" ? @tr("{0}, {1}", root.item.kind, root.item.agent-name) : root.item.kind;
+    property <bool> asking: root.item.can-delete && (root.item.confirm-delete || root.item.deleting);
+
+    height: Math.max(LibraryColumns.row, line.preferred-height);
+    border-radius: Look.r-control;
     background: root.selected ? Palette.control
-        : card-touch.pressed && root.item.can-open ? Palette.control
-        : card-touch.has-hover && root.item.can-open ? Glass.hover
-        : Glass.card;
-    border-width: root.selected ? Grid.optical1_5 : Grid.pixel;
-    border-color: root.selected ? Palette.accent
-        : root.item.failed ? Palette.danger.with-alpha(0.55)
-        : card-touch.has-hover && root.item.can-open ? Glass.glow
-        : Palette.rule;
-    lift := SpringValue { target: card-touch.has-hover && root.item.can-open ? 1 : 0; }
-    transform-scale: ChatLook.spring-motion ? 1 + 0.004 * lift.value : 1;
-    drop-shadow-blur: Glass.enabled ? Grid.u4 : 0px;
-    drop-shadow-offset-y: Glass.enabled ? Grid.u1 : 0px;
-    drop-shadow-color: Glass.enabled ? Palette.accent.with-alpha(0.18 * lift.value) : transparent;
-    border-radius: Design.card;
-    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-    animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+        : card-touch.has-hover && root.item.can-open ? Palette.hover : transparent;
     accessible-role: list-item;
     accessible-label: root.item.title + ", " + root.item.kind + (root.item.agent-name != "" ? ", " + root.item.agent-name : "");
+    accessible-description: root.item.summary;
+    accessible-action-default => { if (root.item.can-open) { root.open(root.item.id); } }
 
-    card-touch := TouchArea {
+    card-touch := TooltipArea {
+        tip: root.item.summary;
+        tip-align: "start";
+        tip-below: true;
         mouse-cursor: root.item.can-open ? pointer : default;
-        clicked => {
-            if (root.item.can-open) {
-                root.open(root.item.id);
-            }
-        }
+        clicked => { if (root.item.can-open) { root.open(root.item.id); } }
     }
 
-    VerticalLayout {
-        padding: Space.gutter;
-        spacing: Space.normal;
-
-        HorizontalLayout {
-            spacing: Space.normal;
-            alignment: start;
-
-            KindPill {
-                label: root.item.kind;
-                tone: root.item.tone;
-            }
-            if root.item.agent-name != "": AgentBadge {
-                name: root.item.agent-name;
-            }
-            if root.item.library-name != "" && root.item.custom-library: AgentBadge {
-                name: root.item.library-name;
-                icon: @image-url("icons/artifacts.svg");
-            }
-            if root.item.outcome != "": Text {
-                text: root.item.outcome;
-                color: root.item.failed ? Palette.danger : Palette.muted;
-                font-size: ChromeText.small;
-                font-weight: root.item.failed ? 600 : 400;
-                vertical-alignment: center;
+    line := HorizontalLayout {
+        padding-left: Space.room;
+        padding-right: Space.room;
+        spacing: Space.large;
+        Image {
+            y: (parent.height - self.height) / 2;
+            source: KindIcons.icon(root.item.raw-kind);
+            width: Grid.u8;
+            height: Grid.u8;
+            colorize: Palette.text;
+            accessible-role: none;
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            padding-top: Space.small;
+            padding-bottom: Space.small;
+            Text {
+                text: root.item.title;
+                color: Palette.text;
+                font-size: ChromeText.label;
+                font-weight: 500;
+                min-width: 0px;
                 overflow: elide;
             }
-            Rectangle { horizontal-stretch: 1; }
-            if root.item.updated-label != "": Text {
-                text: root.item.updated-label;
-                color: Palette.faint;
-                font-size: ChromeText.note;
-                vertical-alignment: center;
+            if root.under != "": Text {
+                text: root.under;
+                color: Palette.muted;
+                font-size: ChromeText.small;
+                min-width: 0px;
+                overflow: elide;
             }
         }
-
-        Text {
-            text: root.item.title;
-            color: Palette.text;
-            font-size: ChromeText.copy;
-            font-weight: 600;
-            wrap: word-wrap;
+        if !root.asking && (!root.narrow || root.item.failed): Cell {
+            width: root.narrow ? self.preferred-width : LibraryColumns.state;
+            text: root.state;
+            horizontal-alignment: right;
+            color: root.item.failed ? Palette.danger : Palette.muted;
+            font-weight: root.item.failed ? 600 : 400;
         }
-
-        if root.item.summary != "": Text {
-            text: root.item.summary;
-            color: Palette.chrome-text;
-            font-size: ChromeText.hint;
-            wrap: word-wrap;
-            overflow: elide;
-            max-height: Grid.u19;
+        if !root.asking && !root.narrow: Cell { width: LibraryColumns.kind; text: root.item.kind; }
+        if !root.asking && !root.narrow: Cell { width: LibraryColumns.agent; text: root.item.agent-name; }
+        if !root.asking: Cell { width: LibraryColumns.updated; text: root.item.updated-label; color: Palette.muted; horizontal-alignment: right; }
+        if !root.asking: VerticalLayout {
+            alignment: center;
+            RowMenu {
+                // i18n: Artifacts Library, the "…" button at the end of a row; {0} is the artifact's title
+                label: @tr("More actions for {0}", root.item.title);
+                actions: root.item.can-move
+                    ? [
+                        // i18n: Artifacts Library, row menu (verb phrase): jumps to the agent chat that produced the artifact
+                        { id: "chat", label: @tr("Open chat"), disabled: root.item.session == "" },
+                        // i18n: Artifacts Library, row menu (verb phrase): opens a picker of libraries
+                        { id: "move", label: @tr("Move to library…") },
+                        // i18n: Artifacts Library, row menu (verb): asks, then removes the artifact
+                        { id: "delete", label: @tr("verb" => "Delete"), danger: true, disabled: !root.item.can-delete },
+                    ]
+                    : [
+                        { id: "chat", label: @tr("Open chat"), disabled: root.item.session == "" },
+                        { id: "delete", label: @tr("verb" => "Delete"), danger: true, disabled: !root.item.can-delete },
+                    ];
+                chosen(op) => {
+                    if (op == "chat") { root.chat(root.item.session); }
+                    else if (op == "move") { root.move-library(); }
+                    else { root.delete(root.item.id); }
+                }
+            }
         }
-
-        if root.item.progress != "": Text {
-            text: root.item.progress;
-            color: Palette.muted;
-            font-size: ChromeText.small;
-            font-weight: 500;
-        }
-
-        HorizontalLayout {
-            spacing: Space.normal;
-            alignment: start;
-
-            if root.item.can-open: TextButton {
-                height: Grid.u14;
-                // i18n: Artifacts Library, card button (verb, imperative): opens the artifact viewer
-                text: @tr("verb" => "Open");
-                clicked => { root.open(root.item.id); }
-            }
-            if root.item.can-move: TextButton {
-                height: Grid.u14;
-                text: @tr("Move to Library…");
-                clicked => { root.move-library(); }
-            }
-            if root.item.session != "": TextButton {
-                height: Grid.u14;
-                // i18n: Artifacts Library, card button (verb phrase): jumps to the agent chat that produced the artifact
-                text: @tr("Open chat");
-                clicked => { root.chat(root.item.session); }
-            }
-            Rectangle { horizontal-stretch: 1; }
-            if root.item.can-delete && !root.item.confirm-delete: TextButton {
-                height: Grid.u14;
-                // i18n: Artifacts Library, card destructive button (verb): removes the artifact
-                text: root.item.deleting ? @tr("Deleting…") : @tr("verb" => "Delete");
+        if root.asking: VerticalLayout {
+            alignment: center;
+            TextButton {
+                // i18n: Artifacts Library, question in the row (verb phrase): permanently deletes the artifact
+                text: root.item.deleting ? @tr("Deleting…") : @tr("Confirm delete");
                 danger: true;
                 enabled: !root.item.deleting;
                 clicked => { root.delete(root.item.id); }
             }
-            if root.item.can-delete && root.item.confirm-delete: HorizontalLayout {
-                spacing: Space.small;
-                TextButton {
-                    height: Grid.u14;
-                    // i18n: Artifacts Library, card confirmation button (verb phrase): permanently deletes the artifact
-                    text: root.item.deleting ? @tr("Deleting…") : @tr("Confirm delete");
-                    danger: true;
-                    enabled: !root.item.deleting;
-                    clicked => { root.delete(root.item.id); }
-                }
-                TextButton {
-                    height: Grid.u14;
-                    // i18n: Artifacts Library, cancels armed artifact deletion
-                    text: @tr("Cancel");
-                    enabled: !root.item.deleting;
-                    clicked => { root.cancel-delete(); }
-                }
+        }
+        if root.asking && !root.item.deleting: VerticalLayout {
+            alignment: center;
+            TextButton {
+                // i18n: Artifacts Library, cancels armed artifact deletion
+                text: @tr("Cancel");
+                clicked => { root.cancel-delete(); }
             }
         }
     }
+    Divider { y: parent.height - self.height; }
+}
+
+component LibraryMenu inherits SelectBox {
+    model: ArtifactsLibraryBridge.library-labels;
+    option-ids: ArtifactsLibraryBridge.library-keys;
+    current-index <=> ArtifactsLibraryBridge.library-index;
+    // i18n: Artifacts Library, accessibility label for the menu that shows one agent's or one library's artifacts
+    accessible-label: @tr("Filter by agent");
+    selected => { ArtifactsLibraryBridge.select-library(ArtifactsLibraryBridge.library-keys[self.current-index]); }
+}
+
+component KindMenu inherits SelectBox {
+    model: ArtifactsLibraryBridge.kind-labels;
+    option-ids: ArtifactsLibraryBridge.kind-ids;
+    current-index <=> ArtifactsLibraryBridge.kind-index;
+    // i18n: Artifacts Library, accessibility label for the menu that shows one kind of artifact
+    accessible-label: @tr("Filter by kind");
+    selected => { ArtifactsLibraryBridge.set-filter(ArtifactsLibraryBridge.kind-ids[self.current-index]); }
 }
 
 export component ArtifactsLibrary inherits GlassPage {
@@ -407,6 +308,16 @@ export component ArtifactsLibrary inherits GlassPage {
     out property <bool> focused: keys.has-focus;
     out property <bool> search-focused: search-field.has-focus;
     in-out property <int> selected-index: -1;
+    // A filter starts the list from the top again.
+    property <string> scope: ArtifactsLibraryBridge.selected-library + "/" + ArtifactsLibraryBridge.filter;
+    changed scope => { root.selected-index = -1; }
+    property <bool> narrow: root.content-width < Grid.u390;
+    function reveal-selected() {
+        if (root.selected-index >= 0) {
+            library-scroll.content-y = Look.reveal(library-scroll.content-y, root.selected-index * LibraryColumns.row,
+                LibraryColumns.row, library-scroll.visible-height, library-scroll.content-height);
+        }
+    }
 
     property <length> max-content-width: Grid.u620;
     property <length> content-width: Math.min(root.width, root.max-content-width);
@@ -425,10 +336,7 @@ export component ArtifactsLibrary inherits GlassPage {
                         root.selected-index + 1
                     );
                 }
-                library-scroll.content-y = Math.max(
-                    Math.min(0px, library-scroll.visible-height - library-scroll.content-height),
-                    library-scroll.content-y - Grid.u36
-                );
+                root.reveal-selected();
                 return accept;
             }
             if (event.text == Key.UpArrow) {
@@ -438,7 +346,7 @@ export component ArtifactsLibrary inherits GlassPage {
                         root.selected-index <= 0 ? 0 : root.selected-index - 1
                     );
                 }
-                library-scroll.content-y = Math.min(0px, library-scroll.content-y + Grid.u36);
+                root.reveal-selected();
                 return accept;
             }
             if (event.text == Key.PageDown) {
@@ -516,101 +424,37 @@ export component ArtifactsLibrary inherits GlassPage {
         height: parent.height;
         spacing: 0px;
 
-        // Unified top header bar matching Look.header-height (44px Standard / 32px Keyboard).
+        // One toolbar: the title, the search, then the two menus.
         Rectangle {
-            height: Look.header-height;
             background: Glass.enabled ? Glass.layer : transparent;
             backdrop-blur: Glass.blur;
             vertical-stretch: 0;
-            HorizontalLayout {
-                padding-left: Space.section;
-                padding-right: Space.section;
-                spacing: Space.room;
-                Text {
-                    font-family: Palette.chrome-family;
-                    // i18n: Artifacts Library page, title at the top (noun, plural)
-                    text: @tr("Artifacts");
-                    color: Palette.text;
-                    font-size: ChromeText.body;
-                    font-weight: 600;
-                    letter-spacing: 0px;
-                    vertical-alignment: center;
-                }
-                Rectangle {
-                    y: (parent.height - self.height) / 2;
-                    height: Grid.u10;
-                    width: count-badge.preferred-width + Grid.u7;
-                    border-radius: Design.card;
-                    background: Palette.control;
-                    border-width: Grid.pixel;
-                    border-color: Palette.rule;
-                    count-badge := Text {
-                        font-family: Palette.chrome-family;
-                        text: ArtifactsLibraryBridge.items.length;
-                        color: Palette.muted;
-                        font-size: ChromeText.note;
-                        font-weight: 600;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                }
-                Rectangle { horizontal-stretch: 1; }
-                if root.visible && ArtifactsLibraryBridge.loading: Spinner {
-                    width: Grid.u8;
-                    height: Grid.u8;
-                    y: (parent.height - self.height) / 2;
-                    indeterminate: true;
-                }
-                IconButton {
-                    y: (parent.height - self.height) / 2;
-                    size: Grid.u15;
-                    icon: @image-url("icons/refresh.svg");
-                    // i18n: Artifacts Library page, refresh button (verb phrase)
-                    label: @tr("Refresh artifacts");
-                    shortcut-action: "refresh";
-                    clicked => { ArtifactsLibraryBridge.refresh(); }
-                }
-                IconButton {
-                    y: (parent.height - self.height) / 2;
-                    size: Grid.u15;
-                    icon: @image-url("icons/close.svg");
-                    // i18n: Artifacts Library page, close button that returns to chats
-                    label: @tr("Back to chats");
-                    shortcut-action: "chats";
-                    clicked => { root.close(); }
-                }
-            }
-            Rectangle {
-                y: parent.height - Grid.pixel;
-                width: parent.width;
-                height: Grid.pixel;
-                background: Palette.rule;
-            }
-        }
-
-        // Search + category filter bar
-        Rectangle {
-            vertical-stretch: 0;
-            background: Glass.inset;
             VerticalLayout {
                 padding-left: Space.section;
                 padding-right: Space.section;
                 padding-top: Space.room;
                 padding-bottom: Space.room;
                 spacing: Space.normal;
-
                 HorizontalLayout {
-                    spacing: Space.normal;
+                    spacing: Space.room;
+                    Text {
+                        font-family: Palette.chrome-family;
+                        // i18n: Artifacts Library page, title at the top (noun, plural)
+                        text: @tr("Artifacts");
+                        color: Palette.text;
+                        font-size: ChromeText.body;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
                     search-field := Field {
                         height: Grid.u16;
                         horizontal-stretch: 1;
                         search-icon: true;
                         clearable: true;
                         text <=> ArtifactsLibraryBridge.query;
-                        // i18n: Artifacts Library, search box placeholder
-                        placeholder-text: @tr("Search artifacts across all agents…");
-                        // i18n: Artifacts Library, search box accessibility label
-                        accessible-label: @tr("Search artifacts across all agents");
+                        // i18n: Artifacts Library, search box placeholder and accessibility label
+                        placeholder-text: @tr("Search artifacts");
+                        accessible-label: @tr("Search artifacts");
                         edited(q) => {
                             root.selected-index = -1;
                             ArtifactsLibraryBridge.set-query(q);
@@ -622,60 +466,39 @@ export component ArtifactsLibrary inherits GlassPage {
                             keys.focus();
                         }
                     }
-                }
-
-                ScrollView {
-                    height: Grid.u16;
-                    vertical-scrollbar-policy: always-off;
-                    content-width: Math.max(self.visible-width, library-strip.preferred-width);
-                    content-height: Grid.u14;
-                    libraries := GlassPill { }
-                    library-strip := HorizontalLayout {
-                        alignment: start;
-                        spacing: Space.small;
-                        LibraryFilterChip {
-                            target-bounds <=> libraries.target-bounds;
-                            label: @tr("All Libraries");
-                            count: ArtifactsLibraryBridge.total-count;
-                            selected: ArtifactsLibraryBridge.selected-library == "";
-                            clicked => { root.selected-index = -1; ArtifactsLibraryBridge.select-library(""); }
-                        }
-                        if ArtifactsLibraryBridge.can-create || ArtifactsLibraryBridge.custom-libraries.length > 0: Text {
-                            text: @tr("Custom Libraries");
-                            color: Palette.muted;
-                            font-size: ChromeText.small;
-                            vertical-alignment: center;
-                        }
-                        for library in ArtifactsLibraryBridge.custom-libraries: LibraryFilterChip {
-                            target-bounds <=> libraries.target-bounds;
-                            label: library.name;
-                            count: library.count;
-                            selected: ArtifactsLibraryBridge.selected-library == library.key;
-                            clicked => { root.selected-index = -1; ArtifactsLibraryBridge.select-library(library.key); }
-                        }
-                        if ArtifactsLibraryBridge.can-create: TextButton {
-                            height: Grid.u14;
-                            text: @tr("+ New Library");
-                            enabled: !ArtifactsLibraryBridge.library-pending;
-                            clicked => {
-                                ArtifactsLibraryBridge.close-library-editor();
-                                ArtifactsLibraryBridge.creating = true;
-                            }
-                        }
-                        if ArtifactsLibraryBridge.agent-libraries.length > 0: Text {
-                            text: @tr("Agent Libraries");
-                            color: Palette.muted;
-                            font-size: ChromeText.small;
-                            vertical-alignment: center;
-                        }
-                        for library in ArtifactsLibraryBridge.agent-libraries: LibraryFilterChip {
-                            target-bounds <=> libraries.target-bounds;
-                            label: library.name;
-                            count: library.count;
-                            selected: ArtifactsLibraryBridge.selected-library == library.key;
-                            clicked => { root.selected-index = -1; ArtifactsLibraryBridge.select-library(library.key); }
+                    if root.visible && ArtifactsLibraryBridge.loading: Spinner {
+                        width: Grid.u8;
+                        height: Grid.u8;
+                        y: (parent.height - self.height) / 2;
+                        indeterminate: true;
+                    }
+                    if !root.narrow: LibraryMenu { width: Grid.u90; }
+                    if ArtifactsLibraryBridge.can-create: IconButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: @image-url("icons/plus.svg");
+                        // i18n: Artifacts Library, button beside the menu of libraries (noun phrase: add a library)
+                        label: @tr("New library");
+                        enabled: !ArtifactsLibraryBridge.library-pending;
+                        clicked => {
+                            ArtifactsLibraryBridge.close-library-editor();
+                            ArtifactsLibraryBridge.creating = true;
                         }
                     }
+                    if !root.narrow: KindMenu { width: Grid.u90; }
+                    IconButton {
+                        y: (parent.height - self.height) / 2;
+                        size: Grid.u15;
+                        icon: @image-url("icons/close.svg");
+                        // i18n: Artifacts Library page, close button that returns to chats
+                        label: @tr("Back to chats");
+                        shortcut-action: "chats";
+                        clicked => { root.close(); }
+                    }
+                }
+                if root.narrow: HorizontalLayout {
+                    spacing: Space.room;
+                    LibraryMenu { }
+                    KindMenu { }
                 }
                 if ArtifactsLibraryBridge.creating: HorizontalLayout {
                     spacing: Space.small;
@@ -689,7 +512,8 @@ export component ArtifactsLibrary inherits GlassPage {
                     }
                     TextButton {
                         height: Grid.u16;
-                        text: @tr("Create Library");
+                        // i18n: Artifacts Library, button that creates the library named beside it (verb phrase)
+                        text: @tr("Create library");
                         enabled: !ArtifactsLibraryBridge.library-pending && ArtifactsLibraryBridge.new-library-name != "";
                         clicked => { ArtifactsLibraryBridge.create-library(ArtifactsLibraryBridge.new-library-name); }
                     }
@@ -706,89 +530,9 @@ export component ArtifactsLibrary inherits GlassPage {
                     color: Palette.danger;
                     wrap: word-wrap;
                 }
-
-                ScrollView {
-                    height: Grid.u15;
-                    vertical-scrollbar-policy: always-off;
-                    content-width: Math.max(self.visible-width, chips-row.preferred-width);
-                    content-height: Grid.u14;
-                    // The initial All selection can predate layout. Bind directly
-                    // to the measured buttons, including count and font changes.
-                    GlassPill {
-                        target-bounds: reports-chip.selected ? reports-chip.bounds
-                            : plans-chip.selected ? plans-chip.bounds
-                            : decisions-chip.selected ? decisions-chip.bounds
-                            : media-chip.selected ? media-chip.bounds
-                            : files-chip.selected ? files-chip.bounds : all-chip.bounds;
-                    }
-                    chips-row := HorizontalLayout {
-                        spacing: Space.small;
-                        alignment: start;
-                        all-chip := LibraryFilterChip {
-                            // i18n: Artifacts Library, filter chip showing all artifact categories
-                            label: @tr("All");
-                            count: ArtifactsLibraryBridge.count-all;
-                            selected: ArtifactsLibraryBridge.filter == "all";
-                            clicked => {
-                                root.selected-index = -1;
-                                ArtifactsLibraryBridge.set-filter("all");
-                            }
-                        }
-                        reports-chip := LibraryFilterChip {
-                            // i18n: Artifacts Library, filter chip for reports, documents, and research artifacts
-                            label: @tr("Reports");
-                            count: ArtifactsLibraryBridge.count-reports;
-                            selected: ArtifactsLibraryBridge.filter == "reports";
-                            clicked => {
-                                root.selected-index = -1;
-                                ArtifactsLibraryBridge.set-filter("reports");
-                            }
-                        }
-                        plans-chip := LibraryFilterChip {
-                            // i18n: Artifacts Library, filter chip for plans and interactive forms
-                            label: @tr("Plans & Forms");
-                            count: ArtifactsLibraryBridge.count-plans;
-                            selected: ArtifactsLibraryBridge.filter == "plans";
-                            clicked => {
-                                root.selected-index = -1;
-                                ArtifactsLibraryBridge.set-filter("plans");
-                            }
-                        }
-                        decisions-chip := LibraryFilterChip {
-                            // i18n: Artifacts Library, filter chip for decisions and questions
-                            label: @tr("Decisions");
-                            count: ArtifactsLibraryBridge.count-decisions;
-                            selected: ArtifactsLibraryBridge.filter == "decisions";
-                            clicked => {
-                                root.selected-index = -1;
-                                ArtifactsLibraryBridge.set-filter("decisions");
-                            }
-                        }
-                        media-chip := LibraryFilterChip {
-                            // i18n: Artifacts Library, filter chip for images, videos, audio, and stories
-                            label: @tr("Media");
-                            count: ArtifactsLibraryBridge.count-media;
-                            selected: ArtifactsLibraryBridge.filter == "media";
-                            clicked => {
-                                root.selected-index = -1;
-                                ArtifactsLibraryBridge.set-filter("media");
-                            }
-                        }
-                        files-chip := LibraryFilterChip {
-                            // i18n: Artifacts Library, filter chip for PDFs, downloadable files, and folders
-                            label: @tr("Files");
-                            count: ArtifactsLibraryBridge.count-files;
-                            selected: ArtifactsLibraryBridge.filter == "files";
-                            clicked => {
-                                root.selected-index = -1;
-                                ArtifactsLibraryBridge.set-filter("files");
-                            }
-                        }
-                    }
-                }
             }
         }
-        Rectangle { height: Grid.pixel; background: Palette.rule; }
+        Divider { }
 
         if ArtifactsLibraryBridge.error != "": Rectangle {
             vertical-stretch: 0;
@@ -805,6 +549,14 @@ export component ArtifactsLibrary inherits GlassPage {
                     color: Palette.danger;
                     font-size: ChromeText.detail;
                     wrap: word-wrap;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                TextButton {
+                    // i18n: Artifacts Library, button beside an error that asks the Host for the list again (verb)
+                    text: @tr("Try again");
+                    enabled: !ArtifactsLibraryBridge.loading;
+                    clicked => { ArtifactsLibraryBridge.refresh(); }
                 }
             }
         }
@@ -814,9 +566,8 @@ export component ArtifactsLibrary inherits GlassPage {
             VerticalLayout {
                 padding-left: Space.section;
                 padding-right: Space.section;
-                padding-top: Space.gutter;
+                padding-top: Space.small;
                 padding-bottom: Space.section;
-                spacing: Space.room;
                 alignment: start;
 
                 if ArtifactsLibraryBridge.loading && ArtifactsLibraryBridge.items.length == 0: Rectangle {
@@ -835,10 +586,6 @@ export component ArtifactsLibrary inherits GlassPage {
 
                 if !ArtifactsLibraryBridge.loading && ArtifactsLibraryBridge.items.length == 0: Rectangle {
                     min-height: Grid.u75;
-                    background: Glass.card;
-                    border-width: Grid.pixel;
-                    border-color: Palette.rule;
-                    border-radius: Look.r-card;
                     VerticalLayout {
                         padding: Space.panel;
                         spacing: Space.normal;
@@ -881,18 +628,20 @@ export component ArtifactsLibrary inherits GlassPage {
                     }
                 }
 
-                for item[idx] in ArtifactsLibraryBridge.items: ArtifactLibraryCard {
-                    item: item;
-                    selected: idx == root.selected-index;
+                for i in Math.min(ArtifactsLibraryBridge.items.length, Math.max(more.shown, root.selected-index + 1)): ArtifactLibraryCard {
+                    item: ArtifactsLibraryBridge.items[i];
+                    narrow: root.narrow;
+                    selected: i == root.selected-index;
                     open(id) => {
-                        root.selected-index = idx;
-                        ArtifactsLibraryBridge.open-artifact(id, item.session, item.player-key);
+                        root.selected-index = i;
+                        ArtifactsLibraryBridge.open-artifact(id, self.item.session, self.item.player-key);
                     }
                     chat(session) => { ArtifactsLibraryBridge.open-chat(session); }
-                    delete(id) => { ArtifactsLibraryBridge.delete-artifact(id, item.session); }
-                    move-library => { ArtifactsLibraryBridge.choose-move(item.id, item.session); }
+                    delete(id) => { ArtifactsLibraryBridge.delete-artifact(id, self.item.session); }
+                    move-library => { ArtifactsLibraryBridge.choose-move(self.item.id, self.item.session); }
                     cancel-delete => { ArtifactsLibraryBridge.cancel-delete-artifact(); }
                 }
+                more := ShowMore { total: ArtifactsLibraryBridge.items.length; padding-top: Space.room; }
             }
         }
     }

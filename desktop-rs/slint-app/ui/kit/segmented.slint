@@ -1,0 +1,68 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Palette, Look, ChromeText } from "../theme.slint";
+
+// One of a few choices of which exactly one is on, side by side in a
+// Segmented track. The fill says "chosen", never "press this next".
+export component Segment inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> selected;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: Grid.u15;
+    min-width: row.preferred-width;
+    horizontal-stretch: 1;
+    border-radius: Look.inner-radius(Look.r-control, Grid.u15 + 2 * Space.pin, Space.pin);
+    background: root.selected ? Palette.accent.with-alpha(0.18)
+        : touch.has-hover && root.enabled ? Palette.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+
+    row := HorizontalLayout {
+        padding-left: Space.medium;
+        padding-right: Space.medium;
+        spacing: Space.small;
+        width: Math.min(root.width, self.preferred-width);
+        x: (root.width - self.width) / 2;
+        if root.icon.width > 0: Image {
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+            width: Grid.u8;
+            height: Grid.u8;
+            colorize: !root.enabled ? Palette.faint : Palette.text;
+            accessible-role: none;
+        }
+        Text {
+            text: root.text;
+            min-width: 0px;
+            overflow: elide;
+            color: !root.enabled ? Palette.faint : root.selected ? Palette.text : Palette.chrome-text;
+            font-size: ChromeText.detail;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: self.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Segmented inherits Rectangle {
+    height: Grid.u15 + 2 * Space.pin;
+    border-radius: Look.r-control;
+    border-width: Grid.pixel;
+    border-color: Palette.border;
+    background: Palette.control;
+    HorizontalLayout {
+        padding: Space.pin;
+        spacing: Space.pin;
+        @children
+    }
+}

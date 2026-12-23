@@ -44,11 +44,6 @@ pub(crate) fn wire_window(state: &Rc<App>, window: &AppWindow) {
 
 fn wire_sidebar(window: &AppWindow) {
     window.bind_brief_decisions_open(|| with_window(|app, window| updates_view::open(app, window)));
-    window.bind_brief_quiet_toggle(|| with_window(|app, window| {
-        let quiet = !window.get_brief_quiet();
-        app.engine.borrow_mut().settings_mut().set(clarp_presenter::fleet_brief::DECISIONS_ONLY, quiet);
-        window.set_brief_quiet(quiet);
-    }));
     window.bind_brief_copy(|| with_window(|app, window| {
         let text = {
             let engine = app.engine.borrow();
@@ -533,12 +528,14 @@ fn wire_settings_and_switcher(window: &AppWindow) {
     window.bind_settings_scope_chosen(|scope| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             settings_view::scope_chosen(&app, &window, &scope);
+            settings_view::remember_page(&app, &window);
         }
     });
     window.bind_settings_category_chosen(|cat| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             if cat == "activity" { crate::control::menu::prime(&app, true); }
             settings_view::category_chosen(&app, &window, &cat);
+            settings_view::remember_page(&app, &window);
         }
     });
     window.bind_setting_reset(|id, section| {
