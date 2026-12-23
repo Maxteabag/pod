@@ -31,12 +31,21 @@ def takes_long(name, steps, line):
     for one in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(one, stopped)
     began = looks()
-    note(f"{name}_began", **began)
+    note(f"{name}_began", pid=os.getpid(), **began)
     for step in range(1, steps + 1):
         time.sleep(5)
         print(line.format(step=step, steps=steps), flush=True)
     note(f"{name}_ended", **began)
 
+
+LEDGER = {
+    "1": ("Fourteen", "two", "seven"), "7": ("Nine", "none", "four"),
+    "4": ("Twenty-one", "six", "eleven"), "11": ("Three", "one", "two"),
+    "2": ("Seventeen", "five", "nine"), "9": ("Eight", "eight", "five"),
+    "5": ("Thirty", "four", "twelve"), "12": ("Six", "none", "three"),
+    "3": ("Eleven", "seven", "ten"), "10": ("Five", "two", "six"),
+    "6": ("Nineteen", "three", "eight"), "8": ("Twelve", "one", None),
+}
 
 if what == "check":
     takes_long("check", 15, "checked part {step} of {steps}")
@@ -55,6 +64,13 @@ elif what == "push":
 elif what == "mark":
     note("mark", name=rest[0])
     print(f"marked {rest[0]}")
+elif what == "ledger":
+    # Each page says in words which one comes next, so they are read one at a time.
+    came, went, after = LEDGER[rest[0]]
+    note("page", page=rest[0])
+    time.sleep(3)
+    print(f"Page {rest[0]}. {came} crates came in, {went} went back. "
+          + (f"Continued on page {after}." if after else "This is the last page."))
 elif what == "db":
     print("Error: in prepare, no such table: messages", file=sys.stderr)
     sys.exit(1)

@@ -57,3 +57,40 @@ Build the two binaries on the build machine (`server-rs/tools/build`), never her
 
 The scenarios without a model, with a front desk that decides exactly what it did that night, are
 in `casual_front_desk.rs` and `casual_one_thread.rs` under `server-rs/crates/clarp-host/tests/host/`.
+
+## Ways of answering while work runs
+
+`run_real.py` compares what the user meets when they write to an agent whose work takes long. Here
+the worker is a real coding model too, with the real skills, in a small shop (`shop/`): an edit to
+make, a check that takes 75 seconds, a push. The user writes while that check runs.
+
+The arms (`ARMS` in `run_real.py`), each a build and a setting:
+
+- `conversation`: Conversation view as it was, conversation forks off. The message is read into the
+  turn, and the reply to it stays hidden.
+- `A-steer`: the same, and the first words after the user's message are shown at once
+  (`steer_answered`).
+- `A-fork`: Conversation view with forks on, the Host's default: a read-only copy answers.
+- `A-director`: Casual view, where the front desk answers.
+- `B-delegate`: Conversation view, and the agent is told to hand off what takes more than about
+  five seconds and to end its turn.
+- `A+B`: that rule in Casual view, with the front desk for a turn that runs long all the same.
+
+The scenarios are `HEY` ("Hey.", "Hello?"), `OOPS` (S14), `ASK` (S15 and S16), `STOP` (S17), `NOISE`
+(S18), `TRUTH` (S19) and `STEPS` (many quick steps with nothing to hand off). What was done, and
+when, is read from the shop's own tools (`acts.jsonl`), and what the user saw from the chat as an
+app draws it. Waiting is graded at 15 seconds.
+
+This runs in a container on the build machine, never beside a working Host:
+
+- the lab folder is mounted read-only at `/opt/lab`, with a build for each arm
+  (`old/`, `steer/`, `delegate/`, each `clarp-host` and `clarp-shim`), `skills/` and this folder
+  as `eval/`;
+- a sign-in of the lab's own is at `/seat/.credentials.json`; never a copy of a working one;
+- the container reaches the model's service and nothing on a private network.
+
+      python3 -B /opt/lab/eval/run_real.py --lab /opt/lab --out /out/ab [--arms A-steer,A+B] \
+          [--only HEY,OOPS] [--trials 3] [--jobs 6] [--model ...] [--effort ...]
+
+A trial takes about two minutes and some ten model turns. The container has no user service
+manager, so a job there is not kept through a restart of the Host, and the agent may say so.

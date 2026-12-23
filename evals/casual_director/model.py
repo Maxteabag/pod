@@ -24,7 +24,8 @@ def note(**what):
 
 
 if turn:
-    note(kind="turn", session=os.environ.get("CLARP_SESSION") or os.environ.get("POD_SESSION"))
+    note(kind="turn", session=os.environ.get("CLARP_SESSION") or os.environ.get("POD_SESSION"),
+         fork=os.environ.get("CLARP_FORK") == "1")
     os.execv(real, [real, *args])
 asked = sys.stdin.buffer.read()
 began = time.time()
