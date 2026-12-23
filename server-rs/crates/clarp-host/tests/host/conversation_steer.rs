@@ -31,6 +31,7 @@ def assistant(ident, text, call=None):
     if call:
         content.append({"type": "tool_use", "id": call, "name": "Bash", "input": {"command": "./check"}})
     say("assistant", message={"id": ident, "role": "assistant", "content": content})
+    say("stream_event", event={"type": "message_stop"})
 
 def returned(call):
     say("user", message={"role": "user", "content": [
@@ -57,9 +58,17 @@ fn the_reply_to_a_message_sent_mid_turn_is_shown_while_the_work_goes_on() {
     let claude = place.root.join("claude");
     program(&claude, CLAUDE);
     let home = place.root.join("home");
+    // No copy of the conversation answers beside the turn: the turn itself is to.
+    let config = place.root.join("config");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(
+        config.join("config.toml"),
+        "[conversation_forks]\nenabled = false\n",
+    )
+    .unwrap();
     let host = place.start_in(
         "",
-        &[],
+        &["--config", config.to_str().unwrap()],
         &[
             ("HOME", home.to_str().unwrap()),
             ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
@@ -89,10 +98,13 @@ fn the_reply_to_a_message_sent_mid_turn_is_shown_while_the_work_goes_on() {
             .collect::<Vec<_>>()
     };
     let hey = "Hey! Still here, the check is running.";
-    wait_for("the reply in the chat", || {
-        view().iter().any(|(text, _)| text == hey)
-    });
-    assert_eq!(host.state(SESSION), "running", "the work goes on");
+    let answered = Instant::now() + Duration::from_secs(20);
+    while !view().iter().any(|(text, _)| text == hey) {
+        let page = || host.get(&format!("/log?session={SESSION}&limit=50"));
+        assert!(Instant::now() < answered, "never in the chat: {}", page());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(host.state(SESSION), "tool", "the work goes on");
     let live = host.get(&format!("/live?session={SESSION}"));
     let items = live["items"].as_array().unwrap();
     let phase = |text: &str| {
