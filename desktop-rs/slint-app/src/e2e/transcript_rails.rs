@@ -142,9 +142,9 @@ pub(super) fn run(out: String) {
                 );
                 let mut end = None;
                 for label in [
-                    "FILE Totals.pdf",
-                    "REPORT Daily review",
-                    "REPORT Weekly review",
+                    "File Totals.pdf",
+                    "Report Daily review",
+                    "Report Weekly review",
                     "Working 0:12",
                     "Ada prompted: Check the latest entries too.",
                     "4 messages between agents",
@@ -156,7 +156,7 @@ pub(super) fn run(out: String) {
                         (left - x).abs() < 0.5 && (left + width - x - w).abs() < 0.5,
                         &format!("{theme} {label} {bounds:?} on rails {x}..{}", x + w),
                     );
-                    if label == "REPORT Daily review" {
+                    if label == "Report Daily review" {
                         // A single title row and a one-line summary plus padding.
                         let body =
                             window.global::<crate::Palette>().get_body_size() * look.get_zoom();

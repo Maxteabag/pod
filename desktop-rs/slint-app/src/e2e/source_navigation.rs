@@ -628,7 +628,7 @@ pub(super) fn run(out: String) {
                     && line.1 < view.1
                     && b.get_reader_results()
                         .row_data(3)
-                        .is_some_and(|label| label.contains("· + …")),
+                        .is_some_and(|label| label.contains(": + …")),
                 "the added line starts above the viewport and keeps its sign in the excerpt",
             );
             shot(&out, "source-diff-added");

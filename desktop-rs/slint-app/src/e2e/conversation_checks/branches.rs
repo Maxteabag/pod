@@ -494,6 +494,8 @@ pub fn branch_check(out: String) {
                 {
                     return false;
                 }
+                // A row of the profile's settings, below what a short window shows.
+                window.global::<crate::ProfileBridge>().set_cursor("saved-chats".into());
                 let Some(button) = frame("profile-saved-chats") else { return false };
                 click(button);
                 check(window.get_overlay().is_empty(), "Saved chats closes the profile");
