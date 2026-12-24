@@ -9,9 +9,14 @@ Android phones: see [push-android.md](push-android.md#unregistering-and-revocati
 
 The server is open source; the Apple Push Notification service (APNs) key for
 the Clarp app is not. A self-hosted Computer therefore does not sign pushes
-itself. It hands them to **Clarp Audio Central**, the developer-run Cloudflare
-Worker that already provides managed voice, and the Worker signs and delivers
-them with a key held only as a Worker secret.
+itself. It hands them to **Clarp Audio Central** (`https://clarp-audio-central.peter-w-adams96.workers.dev`),
+the hosted Cloudflare Worker that already provides managed voice, and the Worker
+signs and delivers them with a key held only as a Worker secret.
+
+- `install-host` defaults `--push-relay` to `https://clarp-audio-central.peter-w-adams96.workers.dev`
+  (override with `--push-relay <url>` or `CLARP_PUSH_RELAY`, or opt out with `--push-relay off`).
+- Enabling the relay on a Host that was paired earlier requires no re-pairing: open the Pod iPhone app once so it registers its `push_grant` via `POST /devices`.
+- The relay validates and forwards APNs payloads straight to Apple without storing or logging notification text; its Durable Object persists only SHA-256 device token digests, grant IDs, environment, and per-minute/per-day rate-limit counters.
 
 ## Phone-issued push grants
 

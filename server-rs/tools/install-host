@@ -755,7 +755,7 @@ listen="$(chosen_get listen)"; [ -n "$listen" ] || listen="127.0.0.1:7690"
 name="$(chosen_get name)"; [ -n "$name" ] || name="$(hostname)"
 claude="$(chosen_get claude)"; codex="$(chosen_get codex)"; agy="$(chosen_get agy)"
 opencode="$(chosen_get opencode)"
-push_relay="$(chosen_get push-relay)"; [ -n "$push_relay" ] || push_relay="${CLARP_PUSH_RELAY:-}"
+push_relay="$(chosen_get push-relay)"; [ -n "$push_relay" ] || push_relay="${CLARP_PUSH_RELAY:-https://clarp-audio-central.peter-w-adams96.workers.dev}"
 [ "$push_relay" = off ] && push_relay=""
 port="${listen##*:}"; address="${listen%:*}"
 
