@@ -61,12 +61,7 @@ component HostRow inherits VerticalLayout {
         // i18n: Organization Managed hosts, the member runs this computer themselves
         value: @tr("Self-hosted");
     }
-    if root.host.updated-label != "": Text {
-        text: root.host.updated-label;
-        color: Palette.muted;
-        font-size: ChromeText.detail;
-        wrap: word-wrap;
-    }
+    if root.host.date != "": OrgFact { label: root.host.date-label; value: root.host.date; }
     for issue in OrgCompliance.for-keys(["managed_hosts." + root.host.id + ".https"]): InlineWarning { entry: issue; }
     if OrgGovBridge.confirming == "host:" + root.host.id: VerticalLayout {
         padding-top: Space.small;
@@ -139,11 +134,12 @@ component HostForm inherits VerticalLayout {
             selected => { OrgGovBridge.mh-group-slug = self.option-ids[self.current-index]; }
         }
     }
-    if root.audience == "group" && OrgBridge.group-ids.length == 0: HostField {
-        input-id: "managed-group";
-        value <=> OrgGovBridge.mh-group-slug;
-        label: @tr("Group ID");
-        hint: "customer-care";
+    if root.audience == "group" && OrgBridge.group-ids.length == 0: Text {
+        // i18n: Organization Managed computers form, in the place of the group menu while the organization has no groups
+        text: @tr("There are no groups yet. Create one under Groups first.");
+        color: Palette.muted;
+        font-size: ChromeText.detail;
+        wrap: word-wrap;
     }
     if root.audience == "user": OrgPersonField {
         input-id: "managed-user";

@@ -163,7 +163,6 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         field(w,
             "org-server-name",
             "Step-free station access and transfer guide",);
-        field(w, "org-server-id", "access-guide");
         label(w, "org-server-scope", "Travel planning");
     }));
     stages.push(reveal("org-server-command"));

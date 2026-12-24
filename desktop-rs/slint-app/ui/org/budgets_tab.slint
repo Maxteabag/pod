@@ -114,16 +114,25 @@ component BudgetRow inherits VerticalLayout {
     if !root.last: Rectangle { height: Grid.pixel; background: Palette.rule; }
 }
 
+// One line of the usage table. Every cell wraps: service names can be
+// arbitrary provider IDs.
+component UsageLine inherits HorizontalLayout {
+    in property <UsageRow> entry;
+    in property <bool> heading;
+    property <length> cell: (self.width - 3 * self.spacing) / 9;
+    property <color> ink: root.heading ? Palette.muted : Palette.text;
+    spacing: Space.normal;
+    ConsoleText { width: 2 * root.cell; text: root.entry.service; color: root.ink; font-weight: root.heading ? 400 : 600; vertical-alignment: top; }
+    ConsoleText { width: 2 * root.cell; text: root.entry.user; color: root.ink; vertical-alignment: top; }
+    ConsoleText { width: 3 * root.cell; text: root.entry.units; color: root.ink; vertical-alignment: top; }
+    ConsoleText { width: 2 * root.cell; text: root.entry.cost; color: root.ink; horizontal-alignment: right; vertical-alignment: top; }
+}
+
 component ServiceRow inherits VerticalLayout {
     in property <UsageRow> entry;
     in property <bool> last;
-    spacing: Space.tight;
-    // Service names can be arbitrary provider IDs. Both lines need room to wrap.
-    ConsoleText { text: root.entry.service; font-weight: 600; }
-    ConsoleText { text: root.entry.user; font-weight: 600; }
-    ConsoleText { text: root.entry.group; color: Palette.muted; }
-    ConsoleText { text: root.entry.units; }
-    ConsoleText { text: root.entry.cost; font-weight: 600; }
+    spacing: Space.normal;
+    UsageLine { entry: root.entry; }
     if !root.last: Rectangle { height: Grid.pixel; background: Palette.rule; }
 }
 
@@ -131,9 +140,12 @@ export component BudgetsTab inherits VerticalLayout {
     min-width: 0px;
     min-height: 0px;
     spacing: Space.normal;
-    ConsoleBar {}
+    // The list keeps a lane free for its scrollbar; what stands above it ends
+    // at the same line.
+    ConsoleBar { padding-right: Space.large; }
     HorizontalLayout {
         vertical-stretch: 0;
+        padding-right: Space.large;
         alignment: end;
         spacing: Space.normal;
         cross-axis-alignment: center;
@@ -204,6 +216,21 @@ export component BudgetsTab inherits VerticalLayout {
                 if OrgConsole.usage.length == 0 && !OrgConsole.loading && OrgConsole.error == "": ConsoleText {
                     // i18n: Usage and budgets, no metered services used in this period
                     text: @tr("No usage recorded");
+                }
+                if OrgConsole.usage.length > 0: UsageLine {
+                    accessible-role: groupbox;
+                    accessible-id: "budget-usage-headings";
+                    heading: true;
+                    entry: {
+                        // i18n: Usage and budgets, table column: what was used, such as "Live voice" (noun)
+                        service: @tr("Service"),
+                        // i18n: Usage and budgets, table column: who used it (noun)
+                        user: @tr("Person"),
+                        // i18n: Usage and budgets, table column: how much was used (noun)
+                        units: @tr("Usage"),
+                        // i18n: Usage and budgets, table column: what it cost (noun)
+                        cost: @tr("Cost"),
+                    };
                 }
                 for item[idx] in OrgConsole.usage: ServiceRow {
                     accessible-role: groupbox;

@@ -1,5 +1,5 @@
 import { Space, Grid } from "@beauty/tokens.slint";
-import { Palette, ChromeText } from "../theme.slint";
+import { Palette, Look, ChromeText } from "../theme.slint";
 import { TextButton, IconButton } from "../kit/buttons.slint";
 import { ToggleRow, Busy } from "../agent_controls.slint";
 import { SettingRow } from "../settings.slint";
@@ -14,7 +14,13 @@ component ConnectorsHead inherits VerticalLayout {
     OrgHead {
         title: root.head.label;
         if root.head.kind == "info": Busy { }
-        if root.head.kind == "action": IconButton {
+        if root.head.on: TextButton {
+            accessible-id: root.head.id;
+            // i18n: button that reads the list once more after it could not be loaded
+            text: @tr("Try again");
+            clicked => { OrgBridge.connector-action(root.head.id); }
+        }
+        if root.head.kind == "action" && !root.head.on: IconButton {
             accessible-id: root.head.id;
             icon: @image-url("../icons/refresh.svg");
             label: root.head.detail;
@@ -28,6 +34,21 @@ component ConnectorsHead inherits VerticalLayout {
         font-size: ChromeText.detail;
         min-width: 0px;
         wrap: word-wrap;
+    }
+}
+
+// Holds the place of a connector while the list is on its way.
+component PlaceholderLine inherits VerticalLayout {
+    accessible-role: none;
+    spacing: Space.normal;
+    OrgDivider { }
+    HorizontalLayout {
+        alignment: start;
+        Rectangle { width: Grid.u75; height: ChromeText.label; border-radius: Look.r-chip; background: Palette.control; }
+    }
+    HorizontalLayout {
+        alignment: start;
+        Rectangle { width: Grid.u155; height: ChromeText.detail; border-radius: Look.r-chip; background: Palette.control; }
     }
 }
 
@@ -78,6 +99,12 @@ export component ConnectorsTab inherits VerticalLayout {
             accessible-role: groupbox;
             accessible-id: "org-connector-list";
             spacing: Space.room;
+            // The page has its name from the first moment.
+            if OrgBridge.connector-rows.length == 0: OrgHead {
+                // i18n: Organization, title of the page with accounts agents can use (noun, plural)
+                title: @tr("Connectors");
+                Busy { }
+            }
             for row[idx] in OrgBridge.connector-rows: VerticalLayout {
                 spacing: Space.normal;
                 if idx == 0: ConnectorsHead { head: row; }
@@ -92,6 +119,8 @@ export component ConnectorsTab inherits VerticalLayout {
                 if idx > 0 && row.kind != "toggle": ConnectorLine { item: row; }
                 for issue in OrgCompliance.for-keys([row.key]): InlineWarning { entry: issue; }
             }
+            if OrgBridge.connector-rows.length == 0
+                || (OrgBridge.connector-rows.length == 1 && OrgBridge.connector-rows[0].kind == "info"): PlaceholderLine { }
         }
     }
 }

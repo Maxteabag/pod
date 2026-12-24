@@ -165,19 +165,19 @@ fn measure_service(w: &AppWindow, scene: &str, index: usize) {
         .find(|it| it.downcast::<Flickable>().is_some())
         .map(|it| row_overlap_checks::rect(&it));
     let column = row_overlap_checks::rect(&row);
-    let mut bottom = column.1;
+    let mut left = column.0;
     for (part, text) in [
-        ("service", &entry.service), ("user", &entry.user), ("group", &entry.group),
+        ("service", &entry.service), ("user", &entry.user),
         ("units", &entry.units), ("cost", &entry.cost),
     ] {
         let label = errorbar::label_bounds(&row, text.as_str());
         println!("budget usage {scene} {part} {text:?} {label:?}");
         if matches!(scene, "usage" | "ungrouped" | "custom" | "combined" | "second") {
             check(in_window(w, label) && label.zip(viewport).is_some_and(|(r, v)| {
-                within(&r, &v) && r.1 >= bottom - 1. && r.2 >= column.2 - 1.
-            }), &format!("{scene} {part} full usage line"));
+                within(&r, &v) && r.0 >= left - 1. && r.0 + r.2 <= column.0 + column.2 + 1.
+            }), &format!("{scene} {part} usage cell"));
             if let Some(r) = label {
-                bottom = r.1 + r.3;
+                left = r.0 + r.2;
             }
         }
     }

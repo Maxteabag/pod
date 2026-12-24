@@ -196,9 +196,12 @@ export component MembersTab inherits VerticalLayout {
     min-width: 0px;
     min-height: 0px;
     spacing: Space.normal;
-    ConsoleBar {}
+    // The list keeps a lane free for its scrollbar; what stands above it ends
+    // at the same line.
+    ConsoleBar { padding-right: Space.large; }
     HorizontalLayout {
         vertical-stretch: 0;
+        padding-right: Space.large;
         spacing: Space.normal;
         cross-axis-alignment: center;
         Field {

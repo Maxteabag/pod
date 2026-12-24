@@ -1,0 +1,39 @@
+import { Grid } from "@beauty/tokens.slint";
+import { Design } from "../design.slint";
+import { Palette, Look } from "../theme.slint";
+
+// The one check box, for picking several items of a list. A setting that is
+// on or off is a Switch.
+export component CheckMark inherits Rectangle {
+    in property <string> label;
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    in property <string> control-id;
+    callback toggled(bool);
+    width: Grid.u9;
+    height: Grid.u9;
+    border-radius: Look.r-chip;
+    background: root.checked ? Palette.accent : Palette.control;
+    border-width: Grid.pixel;
+    border-color: root.checked ? Palette.accent : touch.has-hover ? Palette.chrome-text : Palette.border;
+    opacity: root.enabled ? 1 : 0.5;
+    accessible-role: checkbox;
+    accessible-checkable: true;
+    accessible-id: root.control-id;
+    accessible-enabled: root.enabled;
+    accessible-label: root.label;
+    accessible-checked: root.checked;
+    accessible-action-default => { if (root.enabled) { root.toggled(!root.checked); } }
+    if root.checked: Image {
+        width: Grid.u6;
+        height: Grid.u6;
+        source: @image-url("../icons/check.svg");
+        colorize: Palette.accent-text;
+        accessible-role: none;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.toggled(!root.checked); }
+    }
+}

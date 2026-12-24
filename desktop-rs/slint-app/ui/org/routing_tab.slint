@@ -1,6 +1,6 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Palette, ChromeText } from "../theme.slint";
-import { TextButton } from "../kit/buttons.slint";
+import { TextButton, IconButton } from "../kit/buttons.slint";
 import { RowQuestion } from "../kit/question.slint";
 import { RowMenu } from "../kit/row_menu.slint";
 import { ToggleRow } from "../agent_controls.slint";
@@ -78,12 +78,6 @@ component ProfileRow inherits VerticalLayout {
     if root.profile.description != "": Text { text: root.profile.description; color: Palette.chrome-text; font-size: ChromeText.detail; wrap: word-wrap; }
     // i18n: Organization Model Routing, label of the model a profile uses (noun)
     if root.profile.upstream-model != "": OrgFact { label: @tr("Model"); value: root.profile.upstream-model; }
-    if root.profile.local-only: OrgFact {
-        // i18n: Organization Model Routing, label of where a profile's model runs (verb)
-        label: @tr("Runs");
-        // i18n: Organization Model Routing, the profile never uses a cloud service
-        value: @tr("Local only");
-    }
 }
 
 component ProfileForm inherits VerticalLayout {
@@ -158,12 +152,25 @@ component RoutingRules inherits VerticalLayout {
     OrgHead {
         // i18n: Organization Model Routing tab card title (noun phrase)
         title: @tr("Model routing");
+        IconButton {
+            accessible-id: "routing-refresh";
+            icon: @image-url("../icons/refresh.svg");
+            // i18n: Organization Model Routing, button that reads the saved rules again (verb)
+            label: @tr("Refresh");
+            // Reading again would drop what was changed here.
+            enabled: OrgBridge.signed-in && !OrgBridge.busy && !OrgGovBridge.routing-edited;
+            clicked => {
+                OrgBridge.dismiss-banner();
+                OrgBridge.select-tab("routing");
+            }
+        }
         TextButton {
             // i18n: Organization Model Routing tab button to save the routing rules and profiles (verb)
             accessible-id: "routing-save";
             text: @tr("Save");
             primary: true;
-            enabled: OrgBridge.signed-in && !OrgBridge.busy && !OrgCompliance.editor-saving && OrgCompliance.protected-tab != "routing";
+            enabled: OrgBridge.signed-in && !OrgBridge.busy && !OrgCompliance.editor-saving && OrgCompliance.protected-tab != "routing"
+                && OrgGovBridge.routing-edited;
             clicked => { OrgGovBridge.save-routing(); }
         }
     }

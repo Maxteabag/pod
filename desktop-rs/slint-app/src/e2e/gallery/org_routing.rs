@@ -69,14 +69,13 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             ),
             (
                 "pod-private",
-                tr!("routing.profile" => "Private (local)"),
-                tr!("On-premise model for confidential or DLP-rerouted prompts"),
+                tr!("routing.profile" => "Private"),
+                tr!("Runs on your own computers. Used for confidential messages."),
             ),
         ] {
-            let title = format!("{name} ({id})");
             check(
                 list.iter().any(|p| {
-                    p.id == id && p.title == title.as_str() && p.description == description.as_str()
+                    p.id == id && p.title == name.as_str() && p.description == description.as_str()
                 }),
                 &format!("translated preset {id}"),
             );
@@ -93,7 +92,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     }));
     stages.push(reveal("routing-row:pod-private"));
     stages.push(feeds::capture(out, "routing-05-profiles", ready, |w| {
-        label(w, "routing-row:pod-private", &tr!("Local only"));
+        label(w, "routing-row:pod-private", &tr!("Runs on your own computers. Used for confidential messages."));
         w.global::<OrgGovBridge>()
             .invoke_edit_routing_profile("pod-private".into());
     }));
@@ -104,9 +103,9 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             "local profile in the form",
         );
         check(
-            b.get_prof_label() == "Private (Local)"
+            b.get_prof_label() == "Private"
                 && b.get_prof_description()
-                    == "On-premise model for confidential or DLP-rerouted prompts",
+                    == "Runs on your own computers. Used for confidential messages.",
             "the form keeps the original preset values",
         );
         b.set_prof_id("itinerary-review".into());
@@ -130,7 +129,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         label(
             w,
             "routing-row:itinerary-review",
-            &format!("{NAME} (itinerary-review)"),
+            NAME,
         );
         label(w, "routing-row:itinerary-review", MODEL);
         label(w, "routing-row:itinerary-review", &tr!("Default"));

@@ -1,17 +1,18 @@
 import { Space, Grid } from "@beauty/tokens.slint";
-import { ScrollView, CheckBox } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { Palette, Look, ChromeText } from "../theme.slint";
 import { Field } from "../fields.slint";
 import { TextButton } from "../kit/buttons.slint";
 import { RowQuestion } from "../kit/question.slint";
+import { CheckMark } from "../kit/check_box.slint";
 import { Badge, Chip } from "../kit/chips.slint";
 import { OrgBridge, OrgCard } from "models.slint";
 import { OrgConsole, ConsoleBar, ConsoleText } from "console.slint";
 
-export struct FrameworkRow { id: string, label: string, selected: bool, counts: string, badge: string, flagged: bool }
+export struct FrameworkRow { id: string, label: string, selected: bool, filterable: bool, badge: string }
 export struct ControlRow {
     key: string, title: string, label: string, tone: string, severity: string, hint: string,
-    current: string, required: string, frameworks: string, clauses: string, fixable: bool,
+    current: string, required: string, values: string, frameworks: string, clauses: string, fixable: bool,
     location: string, steps: string, target-tab: string, risk: string, protected-example: string, compact: bool,
 }
 
@@ -23,7 +24,10 @@ export global OrgCompliance {
     in property <bool> has-controls;
     in property <float> progress;
     callback filter(string, string);
-    in property <string> custom-counts;
+    // Whether any check belongs to the organization's own rules, and how many
+    // of those need fixing.
+    in property <bool> has-custom;
+    in property <string> custom-badge;
     in property <[FrameworkRow]> frameworks;
     in property <[ControlRow]> settings;
     in property <[ControlRow]> attestations;
@@ -40,6 +44,8 @@ export global OrgCompliance {
     in-out property <string> owner;
     in-out property <string> reviewed;
     in-out property <string> expires;
+    // How a date is written here, shown in the empty expiry field.
+    in property <string> date-example;
     in property <string> validation;
     out property <bool> editable: OrgConsole.editable && !self.editor-saving && self.summary != "" && self.editing == "";
     in property <int> warning-revision;
@@ -69,7 +75,6 @@ export component InlineWarning inherits VerticalLayout {
             horizontal-stretch: 0;
             label: root.entry.label;
             tone: root.entry.tone;
-            dot: true;
         }
         ConsoleText { text: root.entry.title; font-weight: 600; horizontal-stretch: 1; }
         if root.entry.fixable: TextButton {
@@ -87,8 +92,8 @@ export component InlineWarning inherits VerticalLayout {
 component ReviewForm inherits VerticalLayout {
     in property <bool> compact-editor;
     spacing: root.compact-editor ? Space.tight : Space.small;
-    // i18n: Organization settings, name of the person responsible for the attestation
-    owner-label := ConsoleText { text: @tr("org.attestation" => "Owner"); }
+    // i18n: Organization settings, name of the person responsible for the attestation (adjective used as a label)
+    owner-label := ConsoleText { text: @tr("org.attestation" => "Responsible"); }
     Field {
         input-id: "attestation-owner";
         accessible-label: owner-label.text;
@@ -96,8 +101,6 @@ component ReviewForm inherits VerticalLayout {
         enabled: OrgConsole.editable;
         text <=> OrgCompliance.owner;
     }
-    // i18n: Organization settings, dates are recorded at the start of the given UTC day
-    ConsoleText { text: @tr("Review and expiry dates (YYYY-MM-DD, 00:00 UTC)"); }
     HorizontalLayout {
         spacing: Space.normal;
         VerticalLayout {
@@ -117,6 +120,7 @@ component ReviewForm inherits VerticalLayout {
                 input-id: "attestation-expires";
                 accessible-label: expires-label.text;
                 text <=> OrgCompliance.expires;
+                placeholder-text: OrgCompliance.date-example;
                 enabled: OrgConsole.editable;
             }
         }
@@ -140,7 +144,7 @@ component ReviewForm inherits VerticalLayout {
             // i18n: Organization settings, register the review for this control
             text: @tr("Record attestation");
             primary: true;
-            enabled: OrgConsole.editable;
+            enabled: OrgConsole.editable && OrgCompliance.owner != "" && OrgCompliance.reviewed != "" && OrgCompliance.expires != "";
             clicked => { OrgCompliance.attest(); }
         }
     }
@@ -180,13 +184,12 @@ component Setting inherits OrgCard {
     HorizontalLayout {
         spacing: Space.small;
         ConsoleText { text: root.entry.title; font-size: ChromeText.copy; font-weight: 600; horizontal-stretch: 0; }
-        Badge {
+        if root.entry.tone != "good": Badge {
             y: (parent.height - self.height) / 2;
             border-width: 0px;
             horizontal-stretch: 0;
             label: root.entry.label;
             tone: root.entry.tone;
-            dot: true;
         }
         Rectangle { horizontal-stretch: 1; }
         if root.entry.target-tab != "" && root.entry.target-tab != "compliance": CompactAction {
@@ -239,13 +242,13 @@ component Setting inherits OrgCard {
                 horizontal-alignment: right;
             }
             if !root.organizational && root.entry.compact: ConsoleText {
-                text: root.entry.current + " › " + root.entry.required;
+                text: root.entry.values;
                 color: Palette.muted;
                 horizontal-stretch: 0;
             }
         }
         if root.organizational || !root.entry.compact: ConsoleText {
-            text: root.organizational ? root.entry.current : root.entry.current + " › " + root.entry.required;
+            text: root.organizational ? root.entry.current : root.entry.values;
         }
     }
     if root.entry.hint != "" || (root.entry.steps != "" && root.entry.tone != "good"): Rectangle {
@@ -290,21 +293,24 @@ component FrameworkCard inherits Rectangle {
         padding-left: Space.room;
         padding-right: Space.room;
         spacing: Space.small;
-        CheckBox {
-            accessible-id: "framework-" + root.item.id;
-            accessible-label: root.item.label;
+        VerticalLayout {
             horizontal-stretch: 0;
-            checked: root.item.selected;
-            enabled: OrgCompliance.editable;
-            toggled => { OrgCompliance.toggle(root.index, self.checked); }
+            alignment: center;
+            CheckMark {
+                control-id: "framework-" + root.item.id;
+                label: root.item.label;
+                checked: root.item.selected;
+                enabled: OrgCompliance.editable;
+                toggled(on) => { OrgCompliance.toggle(root.index, on); }
+            }
         }
         area := TouchArea {
             accessible-role: button;
             horizontal-stretch: 1;
             accessible-id: "filter-" + root.item.id;
-            accessible-label: root.item.label + " " + root.item.counts;
+            accessible-label: root.item.badge == "" ? root.item.label : root.item.label + ", " + root.item.badge;
             accessible-checked: root.active;
-            enabled: OrgCompliance.editable && root.item.counts != "";
+            enabled: OrgCompliance.editable && root.item.filterable;
             accessible-action-default => { if self.enabled { OrgCompliance.filter(root.item.id, ""); } }
             mouse-cursor: self.enabled ? pointer : default;
             clicked => { OrgCompliance.filter(root.item.id, ""); }
@@ -316,7 +322,7 @@ component FrameworkCard inherits Rectangle {
                     horizontal-stretch: 0;
                     border-width: 0px;
                     label: root.item.badge;
-                    tone: root.item.flagged ? "warn" : "good";
+                    tone: "warn";
                 }
             }
         }
@@ -425,7 +431,7 @@ component Overview inherits VerticalLayout {
                 clicked => { OrgCompliance.filter("custom", ""); }
             }
         }
-        ConsoleText { text: OrgCompliance.custom-counts; horizontal-stretch: 1; color: Palette.muted; }
+        ConsoleText { text: OrgCompliance.custom-badge; horizontal-stretch: 1; color: Palette.muted; }
         if OrgCompliance.dirty: CompactAction {
             accessible-id: "save-frameworks";
             // i18n: Organization settings, save enabled frameworks

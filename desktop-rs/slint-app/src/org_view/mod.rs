@@ -32,7 +32,7 @@ use clarp_core::org_client::{
 };
 use clarp_net::org::OrgHttpClient;
 use clarp_presenter::org::{
-    self as org_presenter, format_role_map, format_ts_ms, parse_role_map, short_hash, split_csv,
+    self as org_presenter, day_and_time, format_role_map, parse_role_map, short_hash, split_csv,
 };
 use slint::{ComponentHandle, SharedString};
 use tokio::task::JoinHandle;
@@ -80,7 +80,14 @@ fn set_busy(window: &AppWindow, busy: bool) {
 fn set_error(window: &AppWindow, msg: impl Into<String>) {
     let bridge = window.global::<OrgBridge>();
     bridge.set_busy(false);
+    bridge.set_error_sign_in(false);
     bridge.set_error_message(msg.into().into());
+}
+
+/// An error that signing in solves: the banner offers it.
+fn ask_sign_in(window: &AppWindow, msg: impl Into<String>) {
+    set_error(window, msg);
+    window.global::<OrgBridge>().set_error_sign_in(true);
 }
 
 fn set_status(window: &AppWindow, msg: impl Into<String>) {

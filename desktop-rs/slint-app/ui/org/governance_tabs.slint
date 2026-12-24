@@ -195,13 +195,7 @@ component PolicyForm inherits VerticalLayout {
             // i18n: Text of the optional rule.
             label: @tr("Rule (optional)");
         }
-        if OrgBridge.policy-rule-text != "" || OrgBridge.policy-rule-id != "": PolicyField {
-            input-id: "policy-rule-id";
-            value <=> OrgBridge.policy-rule-id;
-            // i18n: Organization policy, label of the rule's short permanent identifier
-            label: @tr("Rule ID");
-        }
-        if OrgBridge.policy-rule-text != "" || OrgBridge.policy-rule-id != "": HorizontalLayout {
+        if OrgBridge.policy-rule-text != "": HorizontalLayout {
             alignment: start;
             spacing: Space.small;
             OrgChoice {
@@ -252,23 +246,11 @@ component GroupForm inherits VerticalLayout {
     // i18n: Organization group administration, heading for the new group form.
     OrgHead { title: @tr("New group"); }
     OrgDivider { }
-    HorizontalLayout {
-        spacing: Space.normal;
-        PolicyField {
-            horizontal-stretch: 2;
-            input-id: "group-name";
-            value <=> OrgBridge.new-group-name;
-            // i18n: Display name for the new group.
-            label: @tr("Name");
-        }
-        PolicyField {
-            horizontal-stretch: 1;
-            input-id: "group-slug";
-            value <=> OrgBridge.new-group-slug;
-            // i18n: Organization, label of the group's short permanent identifier
-            label: @tr("Group ID");
-            hint: "customer-care";
-        }
+    PolicyField {
+        input-id: "group-name";
+        value <=> OrgBridge.new-group-name;
+        // i18n: Display name for the new group.
+        label: @tr("Name");
     }
     Classification { value <=> OrgBridge.new-group-classification; }
     HorizontalLayout {
@@ -284,7 +266,7 @@ component GroupForm inherits VerticalLayout {
             // i18n: Button saving the new group.
             text: @tr("Create group");
             primary: true;
-            enabled: OrgBridge.signed-in && !OrgBridge.busy && OrgBridge.new-group-name != "" && OrgBridge.new-group-slug != "";
+            enabled: OrgBridge.signed-in && !OrgBridge.busy && OrgBridge.new-group-name != "";
             clicked => { OrgBridge.create-group(); }
         }
     }
@@ -414,9 +396,23 @@ export component OrgPoliciesTab inherits VerticalLayout {
                 // i18n: Organization policies, the member must sign in to see their rules
                 text: @tr("Sign in to see your organization’s rules.");
             }
-            if OrgBridge.signed-in && !OrgBridge.busy && OrgBridge.bundle-revision == "": PolicyText {
-                // i18n: Organization policies, the rules could not be read
-                text: @tr("Rules not loaded.");
+            if OrgBridge.signed-in && !OrgBridge.busy && OrgBridge.bundle-revision == "": HorizontalLayout {
+                spacing: Space.normal;
+                cross-axis-alignment: center;
+                PolicyText {
+                    horizontal-stretch: 1;
+                    // i18n: Organization policies, the rules could not be read
+                    text: @tr("Rules not loaded.");
+                }
+                TextButton {
+                    accessible-id: "policy-retry";
+                    // i18n: button that reads the rules once more after they could not be loaded
+                    text: @tr("Try again");
+                    clicked => {
+                        OrgBridge.dismiss-banner();
+                        OrgBridge.select-tab("policies");
+                    }
+                }
             }
             if OrgBridge.bundle-revision != "": RulesInForce { }
         }

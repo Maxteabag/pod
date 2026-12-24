@@ -101,13 +101,9 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         label(w, "managed-row:staff", &host.host_url);
         // The member's name, not the ID behind it.
         label(w, "managed-row:staff", "Alexandra Louise Morgan-Sørensen");
-        let updated = w
-            .global::<OrgGovBridge>()
-            .get_managed_hosts()
-            .row_data(0)
-            .unwrap()
-            .updated_label;
-        label(w, "managed-row:staff", &updated);
+        let row = w.global::<OrgGovBridge>().get_managed_hosts().row_data(0).unwrap();
+        label(w, "managed-row:staff", &row.date_label);
+        label(w, "managed-row:staff", &row.date);
     }));
     stages.push(open_row_menu("open the Host's menu"));
     stages.push(pick_row_action("choose Remove", 0));

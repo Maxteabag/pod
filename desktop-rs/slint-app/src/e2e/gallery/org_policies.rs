@@ -126,13 +126,11 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         );
         org.set_member_group_slug("".into());
         org.set_new_group_name("Regional timetable planning".into());
-        org.set_new_group_slug("regional-timetable-planning".into());
         org.set_new_group_classification("confidential_local".into());
         org.set_group_form(true);
     }));
     stages.push(feeds::capture(out, "policies-08-group", ready, |w| {
         field(w, "group-name", "Regional timetable planning");
-        field(w, "group-slug", "regional-timetable-planning");
         action(w, "group-create", &tr!("Create group"));
         let org = w.global::<OrgBridge>();
         org.set_group_form(false);
@@ -184,7 +182,6 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             "an unknown speech rule is not guessed",
         );
         org.set_policy_rule_text("Review service changes before publication.".into());
-        org.set_policy_rule_id("review-announcements".into());
         org.set_policy_rule_enforcement("approval_required".into());
         check(
             org.get_policy_denied_tools() == "publish-announcement",
@@ -231,7 +228,6 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             "policy-rule-text",
             "Review service changes before publication.",
         );
-        field(w, "policy-rule-id", "review-announcements");
     }));
     stages.push(press("policy-cancel"));
     stages.push(feeds::capture(out, "policies-12-closed", ready, |w| {

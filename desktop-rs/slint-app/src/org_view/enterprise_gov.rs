@@ -16,10 +16,10 @@ use slint::{ComponentHandle, Model, SharedString};
 
 use crate::{
     AppWindow, OrgApprovalItem, OrgBridge, OrgGovBridge, OrgGovMcpItem, OrgGovSkillItem,
-    OrgManagedHostItem, OrgRoutingProfileItem, model_sync,
+    OrgManagedHostItem, OrgRoutingBasics, OrgRoutingProfileItem, model_sync,
 };
 
-use super::{current_client, set_busy, set_error, set_status, split_csv};
+use super::{ask_sign_in, current_client, set_busy, set_error, set_status, split_csv};
 
 mod session;
 pub(super) use session::{
@@ -131,6 +131,17 @@ fn sync_routing_profiles_model(window: &AppWindow) {
     });
 }
 
+/// The form now shows what the server has: there is nothing to save.
+fn routing_saved(gov: &OrgGovBridge<'_>) {
+    gov.set_routing_saved(OrgRoutingBasics {
+        managed: gov.get_routing_managed_mode(),
+        raw: gov.get_routing_allow_raw_models(),
+        gateway: gov.get_routing_gateway_url(),
+        fallback: gov.get_routing_dlp_fallback(),
+    });
+    gov.set_routing_profiles_edited(false);
+}
+
 /// Whether the row's question was answered for this very item. The question
 /// is taken down either way, so a second click cannot delete again.
 fn confirmed(window: &AppWindow, kind: &str, id: &str) -> bool {
@@ -155,7 +166,8 @@ pub(super) fn skill_names() -> Vec<(String, String)> {
 pub(super) fn run_refresh_gov_skills(window: &AppWindow) {
     let Some((runtime, client, cfg)) = current_client(window) else { return };
     if !cfg.has_session() {
-        set_error(window, tr!("Sign in on the Overview tab first."));
+        // i18n: Organization > Skills, shown with a Sign in button
+        ask_sign_in(window, tr!("Sign in to see your organization’s skills."));
         return;
     }
     super::groups::load(window);
@@ -179,7 +191,8 @@ pub(super) fn run_refresh_gov_skills(window: &AppWindow) {
 pub(super) fn run_refresh_gov_mcp(window: &AppWindow) {
     let Some((runtime, client, cfg)) = current_client(window) else { return };
     if !cfg.has_session() {
-        set_error(window, tr!("Sign in on the Overview tab first."));
+        // i18n: Organization > MCP servers, shown with a Sign in button
+        ask_sign_in(window, tr!("Sign in to see your organization’s MCP servers."));
         return;
     }
     super::groups::load(window);
@@ -224,7 +237,8 @@ pub(super) fn run_refresh_gov_mcp(window: &AppWindow) {
 pub(super) fn run_load_routing(window: &AppWindow) {
     let Some((runtime, client, cfg)) = current_client(window) else { return };
     if !cfg.has_session() {
-        set_error(window, tr!("Sign in on the Overview tab first."));
+        // i18n: Organization > Model routing, shown with a Sign in button
+        ask_sign_in(window, tr!("Sign in to change the rules."));
         return;
     }
     super::groups::load(window);
@@ -266,6 +280,7 @@ pub(super) fn run_load_routing(window: &AppWindow) {
                     };
                     EDITORS.with(|s| s.borrow_mut().routing_profiles = profiles);
                     sync_routing_profiles_model(&window);
+                    routing_saved(&gov);
                     set_busy(&window, false);
                 }
                 Err(err) => set_error(&window, err),
@@ -289,8 +304,9 @@ fn sync_managed_hosts(window: &AppWindow, hosts: &[clarp_core::org_client::OrgMa
             host_url: h.host_url.into(),
             used_by: h.used_by.into(),
             host_mode: h.host_mode.into(),
-            updated_label: h.updated_label.into(),
-                delete_question: h.delete_question.into(),
+            date_label: h.date_label.into(),
+            date: h.date.into(),
+            delete_question: h.delete_question.into(),
         })
         .collect();
     model_sync::sync_model_rc(&gov.get_managed_hosts(), rows, |m| {
@@ -301,7 +317,8 @@ fn sync_managed_hosts(window: &AppWindow, hosts: &[clarp_core::org_client::OrgMa
 pub(super) fn run_refresh_managed_hosts(window: &AppWindow) {
     let Some((runtime, client, cfg)) = current_client(window) else { return };
     if !cfg.has_session() {
-        set_error(window, tr!("Sign in on the Overview tab first."));
+        // i18n: Organization > Managed computers, shown with a Sign in button
+        ask_sign_in(window, tr!("Sign in to see managed computers."));
         return;
     }
     super::groups::load(window);
@@ -330,8 +347,8 @@ pub(super) fn run_refresh_managed_hosts(window: &AppWindow) {
                     set_busy(&window, false);
                 }
                 Err(clarp_net::org_console::Failure::Denied) => super::console::denied(&window),
-                // i18n: Organization, request failed. Reload only reads the latest server data.
-                Err(_) => set_error(&window, clarp_core::tr!("Request failed. Reload to check the latest data.")),
+                // i18n: Organization > Managed computers, the list could not be read; the Refresh button is beside it
+                Err(_) => set_error(&window, tr!("Could not load the managed computers. Refresh to try again.")),
             }
         });
     });
@@ -467,8 +484,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
         });
         if let Some(srv) = found {
             let g = window.global::<OrgGovBridge>();
-            g.set_mcp_edit_id(srv.id.clone().into());
-            g.set_mcp_id(srv.id.into());
+            g.set_mcp_edit_id(srv.id.into());
             g.set_mcp_name(srv.name.into());
             g.set_mcp_description(srv.description.into());
             g.set_mcp_transport(srv.transport.into());
@@ -487,23 +503,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
     });
     gov.bind_clear_mcp_form(|| {
         if let Some(window) = crate::window() {
-            let g = window.global::<OrgGovBridge>();
-            g.set_mcp_form(false);
-            g.set_mcp_edit_id(SharedString::new());
-            g.set_mcp_id(SharedString::new());
-            g.set_mcp_name(SharedString::new());
-            g.set_mcp_description(SharedString::new());
-            g.set_mcp_transport("streamable_http".into());
-            g.set_mcp_url(SharedString::new());
-            g.set_mcp_command(SharedString::new());
-            g.set_mcp_scope(super::groups::first_scope(&window));
-            g.set_mcp_policy("approved".into());
-            g.set_mcp_auth_mode("obo_entra".into());
-            g.set_mcp_enabled(true);
-            g.set_mcp_allowed_tools(SharedString::new());
-            g.set_mcp_approval_tools(SharedString::new());
-            g.set_mcp_auth_header(SharedString::new());
-            g.set_mcp_remove_headers(false);
+            session::clear_mcp_form(&window);
         }
     });
     gov.bind_save_gov_mcp(|| {
@@ -517,30 +517,21 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
         let Some((runtime, client, _)) = current_client(&window) else { return };
         let g = window.global::<OrgGovBridge>();
         let edit_id = g.get_mcp_edit_id().to_string();
-        let id = g.get_mcp_id().to_string();
-        // POST replaces an existing registration. Never turn a draft
-        // into an update after a refresh reveals that the ID is taken.
-        if edit_id.is_empty()
-            && EDITORS.with_borrow(|s| {
-                s.gov_mcp_servers
-                    .iter()
-                    .any(|server| server.id == id.trim())
-            })
-        {
-            // i18n: Organization, an existing server must be selected explicitly for editing
-            set_error(
-                &window,
-                clarp_core::tr!(
-                    "MCP server ID already in use. Edit the listed one or choose another ID."
-                ),
-            );
-            return;
-        }
         let name = g.get_mcp_name().to_string();
-        if id.trim().is_empty() || name.trim().is_empty() {
-            set_error(&window, tr!("Enter MCP server ID and display name."));
+        if name.trim().is_empty() {
+            // i18n: Organization, a new MCP server needs a name
+            set_error(&window, tr!("Enter a name for the MCP server."));
             return;
         }
+        // POST replaces an existing registration, so a new server never
+        // gets an identifier that is already in the list.
+        let id = if edit_id.is_empty() {
+            EDITORS.with_borrow(|s| {
+                present::id_from_name(&name, "server", |id| s.gov_mcp_servers.iter().any(|server| server.id == id))
+            })
+        } else {
+            edit_id.clone()
+        };
         let removing = !edit_id.is_empty() && g.get_mcp_remove_headers();
         let req = OrgRegisterMcpServer {
             id: id.clone(),
@@ -632,6 +623,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
                 s.borrow_mut().routing_profiles = gov_presenter::default_routing_profiles();
             });
             sync_routing_profiles_model(&window);
+            window.global::<OrgGovBridge>().set_routing_profiles_edited(true);
         }
     });
     gov.bind_edit_routing_profile(|id| {
@@ -703,6 +695,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
         g.set_prof_default(false);
         g.set_prof_local_only(false);
         g.set_profile_form(false);
+        g.set_routing_profiles_edited(true);
         sync_routing_profiles_model(&window);
     });
     gov.bind_remove_routing_profile(|id| {
@@ -710,6 +703,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
             let target = id.to_string();
             EDITORS.with(|s| s.borrow_mut().routing_profiles.retain(|p| p.id != target));
             sync_routing_profiles_model(&window);
+            window.global::<OrgGovBridge>().set_routing_profiles_edited(true);
         }
     });
     gov.bind_save_routing(|| {
@@ -761,6 +755,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
                     Ok(saved) => {
                         EDITORS.with(|s| s.borrow_mut().routing_profiles = saved.profiles);
                         sync_routing_profiles_model(&window);
+                        routing_saved(&g);
                         // i18n: Organization Model Routing, after saving
                         set_status(&window, tr!("Model routing saved."));
                     }
