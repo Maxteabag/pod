@@ -405,7 +405,8 @@ impl Engine {
                     } else if !res.stderr.is_empty() {
                         res.stderr
                     } else {
-                        format!("Action {} did not return a drill-down spec", res.action)
+                        // i18n: Dashboards, a button that opens details brought back nothing to show
+                        clarp_core::tr!("This could not be opened. Try again.")
                     };
                 }
             }
@@ -418,9 +419,11 @@ impl Engine {
             if !res.message.is_empty() {
                 self.dashboards.toast = res.message;
             } else if res.ok {
-                self.dashboards.toast = format!("Ran {}", res.action);
+                // i18n: Dashboards, short confirmation after a button on a dashboard did its work
+                self.dashboards.toast = clarp_core::tr!("Done.");
             } else {
-                self.dashboards.error = format!("Action {} failed", res.action);
+                // i18n: Dashboards, a button on a dashboard did not work and gave no reason
+                self.dashboards.error = clarp_core::tr!("This could not be done. Try again.");
             }
             self.changes.push(Change::Dashboards);
             if res.refresh && self.dashboards.selected_id == id {
@@ -442,13 +445,13 @@ impl Engine {
         false
     }
 
-    pub(crate) fn dashboards_failure(&mut self, tag: &str, detail: &str) -> bool {
+    pub(crate) fn dashboards_failure(&mut self, tag: &str, status: u16, detail: &str) -> bool {
         if let Some(generation) = tag.strip_prefix("dashboards-list:") {
             if generation.parse::<u64>().ok() != Some(self.dashboards.list_generation) {
                 return true;
             }
             self.dashboards.list_loading = false;
-            self.dashboards.error = detail.to_owned();
+            self.dashboards.error = clarp_core::failure_text::list(detail, status);
             self.changes.push(Change::Dashboards);
             return true;
         }

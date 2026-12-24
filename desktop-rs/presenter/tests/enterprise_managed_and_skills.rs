@@ -223,7 +223,7 @@ fn org_governance_view_models_and_role_gating() {
         &Default::default(),
     );
     assert_eq!(servers.len(), 1);
-    assert_eq!(servers[0].sign_in, "Entra, on behalf of the user");
+    assert_eq!(servers[0].sign_in, "The user’s Microsoft account");
 
     let profiles = project_routing_profiles(&default_routing_profiles());
     assert_eq!(profiles.len(), 4);

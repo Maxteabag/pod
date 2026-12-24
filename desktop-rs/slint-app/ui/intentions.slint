@@ -8,6 +8,7 @@ import { Field } from "fields.slint";
 import { IconButton, TextButton } from "kit/buttons.slint";
 import { Chip } from "kit/chips.slint";
 import { PageHeader } from "kit/page_header.slint";
+import { LoadProblem } from "kit/load_problem.slint";
 import { ShowMore } from "kit/show_more.slint";
 import { FollowSelect } from "agent_controls.slint";
 
@@ -143,8 +144,23 @@ export component Intentions inherits GlassPage {
             }
         }
 
+        // A list that did not come offers to load it again; an action that
+        // failed says why above the list.
+        if IntentionsBridge.error != "" && IntentionsBridge.items.length == 0: Rectangle {
+            vertical-stretch: 0;
+            VerticalLayout {
+                padding: Space.normal;
+                padding-left: Space.large;
+                padding-right: Space.large;
+                LoadProblem {
+                    text: IntentionsBridge.error;
+                    busy: IntentionsBridge.loading;
+                    retry => { IntentionsBridge.refresh(); }
+                }
+            }
+        }
         // Error / notice / evidence-gate banners
-        if IntentionsBridge.error != "": Rectangle {
+        if IntentionsBridge.error != "" && IntentionsBridge.items.length > 0: Rectangle {
             height: Grid.u18;
             background: Palette.danger-surface;
             HorizontalLayout {
@@ -253,7 +269,7 @@ export component Intentions inherits GlassPage {
                             }
                         }
 
-                        if !IntentionsBridge.loading && IntentionsBridge.items.length == 0: Rectangle {
+                        if !IntentionsBridge.loading && IntentionsBridge.error == "" && IntentionsBridge.items.length == 0: Rectangle {
                             min-height: Grid.u75;
                             VerticalLayout {
                                 padding: Space.panel;

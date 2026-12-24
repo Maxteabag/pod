@@ -111,11 +111,11 @@ fn project_mcp(srv: &LoadedMcpServer) -> InspectorRowVm {
         "http" | "https" | "streamable_http" => "",
         other => other,
     };
-    let meta = match (transport.is_empty(), srv.auth_mode.is_empty()) {
-        (false, false) => format!("{transport}, {}", srv.auth_mode),
+    let sign_in = crate::org_governance::sign_in(&srv.auth_mode);
+    let meta = match (transport.is_empty(), sign_in.is_empty()) {
+        (false, false) => format!("{transport}, {sign_in}"),
         (false, true) => transport.to_owned(),
-        (true, false) => srv.auth_mode.clone(),
-        (true, true) => String::new(),
+        (true, _) => sign_in,
     };
     InspectorRowVm {
         id: srv.id.clone(),
@@ -389,7 +389,7 @@ mod tests {
         assert!(vm.rows[0].locked);
         assert_eq!(vm.rows[1].badge_label, "Group: sales");
         assert_eq!(vm.rows[5].kind, "mcp");
-        assert_eq!(vm.rows[5].meta, "obo_entra");
+        assert_eq!(vm.rows[5].meta, "The user’s Microsoft account");
     }
 
     #[test]
@@ -424,7 +424,7 @@ mod tests {
         assert_eq!(vm.rows[0].policy, "Required by your organization");
         let tool = project_loaded_inspector(&skills, &tools, FILTER_MCP, "http");
         assert_eq!(tool.rows.len(), 1);
-        assert_eq!(tool.rows[0].meta, "obo_entra");
+        assert_eq!(tool.rows[0].meta, "The user’s Microsoft account");
         assert_eq!(tool.rows[0].id, "hubspot");
         assert_eq!(policy_label("denied", false), "Denied");
         assert_eq!(policy_label("other", false), "other");
