@@ -103,7 +103,8 @@ async fn status(
     body["image_version"] = json!("");
     body["checked"] = json!(latest.is_some());
     body["latest_version"] = json!(sha);
-    body["latest_released_at_ms"] = json!(latest.as_ref().and_then(|release| release.released_at_ms));
+    body["latest_released_at_ms"] =
+        json!(latest.as_ref().and_then(|release| release.released_at_ms));
     body["update_available"] = json!(latest.as_ref().map(|_| available));
     body["can_update_in_app"] = json!(install.is_some());
     body["in_app_update_supported"] = json!(install.is_some());

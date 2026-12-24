@@ -26,7 +26,7 @@ fn a_peer_repair_is_committed_only_after_the_expected_host_answers() {
     assert!(!selected.is_empty() && !selected.starts_with('@'));
     let epoch = d.engine.live_epoch(&primary.base);
     d.engine.repair_peer(&peer.base, &moved.base, "expired", true);
-    d.until("rejected pairing code in peer dialog", |e| e.repair_state(&peer.base).is_some_and(|(_, error)| error.contains("expired")));
+    d.until("rejected pairing code in peer dialog", |e| e.repair_state(&peer.base).is_some_and(|(_, error)| error.starts_with("This pairing code has expired")));
     assert!(d.engine.saved_hosts().iter().any(|h| h.url == peer.base));
     assert_eq!(d.engine.selected_session(), selected);
     d.engine.repair_peer(&peer.base, &moved.base, "probe-token", false);

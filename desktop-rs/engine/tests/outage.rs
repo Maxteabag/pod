@@ -114,7 +114,7 @@ fn a_first_connection_that_stays_out_of_reach_says_so_calmly_after_the_grace() {
     d.engine.start();
     d.until("offline", |e| e.connection_state() == "offline");
     assert!(started.elapsed() >= Duration::from_millis(1100));
-    assert!(d.engine.error().contains("502"), "the connection page says why: {:?}", d.engine.error());
+    assert_eq!(d.engine.error(), "The computer had a problem. Try again.", "the connection page says why");
     host.control("/__control/fail", json!({"path": "/server-info", "status": 502, "count": 0}));
     d.until_within("back by itself", Duration::from_secs(15), |e, _| e.connection_state() == "live");
     assert!(d.engine.error().is_empty(), "{:?}", d.engine.error());

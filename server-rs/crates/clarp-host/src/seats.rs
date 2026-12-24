@@ -516,9 +516,7 @@ pub(crate) async fn resume_as(app: &App, asked: &Value, by: &str) -> resume::Ans
         // Where this Host puts the logins in place itself, its selector takes the turn up.
         if app.config.accounts == Accounts::Select {
             let name = agent.name;
-            let why = format!(
-                "{name} waits for an account. It continues when one is free."
-            );
+            let why = format!("{name} waits for an account. It continues when one is free.");
             let body =
                 serde_json::json!({ "ok": false, "error": "waiting_for_account", "message": why });
             return (409, body);

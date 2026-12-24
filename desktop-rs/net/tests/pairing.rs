@@ -45,7 +45,7 @@ async fn a_good_code_brings_the_device_token() {
 #[tokio::test]
 async fn the_hosts_refusal_is_the_error() {
     let (url, _) = host_once("403 Forbidden", r#"{"error":"pairing code expired"}"#).await;
-    assert_eq!(pairing::exchange(&url, "999999", "d").await, Err("pairing code expired".into()));
+    assert_eq!(pairing::exchange(&url, "999999", "d").await, Err("This pairing code has expired or was used already. Get a new code and try again.".into()));
 }
 
 #[tokio::test]

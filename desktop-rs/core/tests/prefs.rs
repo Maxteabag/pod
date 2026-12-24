@@ -439,7 +439,7 @@ fn a_colour_override_below_the_readability_rules_warns_but_applies() {
     let mut settings = Settings::in_memory();
     let window = prefs::shown(&settings, prefs::find("color.window").unwrap());
     let warnings = prefs::set_color(&mut settings, "text", &window).unwrap();
-    assert!(warnings.iter().any(|w| w.contains("text on window")), "{warnings:?}");
+    assert!(warnings.iter().any(|w| w.starts_with("Message text is too hard to read on Background.")), "{warnings:?}");
     assert_eq!(prefs::shown(&settings, prefs::find("color.text").unwrap()), window, "applied anyway");
     assert!(prefs::set_color(&mut settings, "text", "#ffffff").unwrap().is_empty(), "white on the dark window is fine");
     assert!(prefs::set_color(&mut settings, "text", "not a colour").is_err());

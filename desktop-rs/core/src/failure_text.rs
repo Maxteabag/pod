@@ -22,12 +22,14 @@ pub fn plain(message: &str, status: u16) -> String {
         0 => tr!("No connection to the computer. Check the network and try again."),
         // i18n: error on any page: the computer's answer was damaged on the way
         200..300 => tr!("The computer’s answer could not be read. Try again."),
+        // i18n: error on any page: the computer refused what was entered or chosen
+        400 | 422 => tr!("The computer did not accept this. Check what you entered and try again."),
         // i18n: error on any page: this device's sign-in is no longer valid
         401 => tr!("Sign in to this computer again."),
         // i18n: error on any page: the computer refused because this device has fewer rights
         403 => tr!("This device is not allowed to do that."),
         // i18n: error on any page: what was asked for does not exist any more
-        404 | 410 => tr!("This was not found on the computer. It may have been deleted."),
+        404 | 410 => tr!("The computer could not find this. It may have been deleted."),
         // i18n: error on any page: the computer did not answer in time
         408 | 504 => tr!("The computer took too long to answer. Try again."),
         // i18n: error on any page: something else is using it just now
@@ -38,6 +40,15 @@ pub fn plain(message: &str, status: u16) -> String {
         500.. => tr!("The computer had a problem. Try again."),
         // i18n: error on any page: the computer refused and gave no reason a reader can use
         _ => tr!("The computer could not do this. Try again."),
+    }
+}
+
+/// The words for a pairing code the computer refused; `plain` for the rest.
+pub fn pairing(message: &str, status: u16) -> String {
+    match status {
+        // i18n: Connection, the pairing code someone typed or scanned was refused by the computer
+        400 | 401 | 403 | 404 | 410 => tr!("This pairing code has expired or was used already. Get a new code and try again."),
+        _ => plain(message, status),
     }
 }
 

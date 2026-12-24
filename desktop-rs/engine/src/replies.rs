@@ -386,7 +386,11 @@ impl Engine {
             self.send_answered(client);
             return;
         }
-        let detail = clarp_core::failure_text::plain(message, status);
+        let detail = if tag == "pairing" {
+            clarp_core::failure_text::pairing(message, status)
+        } else {
+            clarp_core::failure_text::plain(message, status)
+        };
         eprintln!("Engine: {tag} failed ({status}): {message}");
         // Focus consumes no response data. A broken body after a successful
         // status stays in diagnostics, even if this chat has since reopened.

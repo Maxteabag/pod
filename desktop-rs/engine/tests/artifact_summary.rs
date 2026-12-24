@@ -521,7 +521,7 @@ fn a_lone_surrogate_fails_its_item_under_summary_lists_and_the_whole_flat_list()
     d.engine.need_artifact("form-b");
     d.until("form-b fails", |e| matches!(e.artifact_hydration("form-b"), Hydration::Failed(_)));
     let Hydration::Failed(why) = d.engine.artifact_hydration("form-b") else { unreachable!() };
-    assert!(why.contains("Invalid JSON response"), "{why}");
+    assert_eq!(why, "The computer’s answer could not be read. Try again.");
     assert_eq!(row(&d, "form-a")["content_omitted"]["sha256"].as_str().map(|h| h.starts_with("c1:")), Some(true), "the rest of the list is whole");
 
     let host = seeded("summary-surrogate-flat", fixtures(), false);

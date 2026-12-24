@@ -163,15 +163,16 @@ async fn status(
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone();
     let status_message = if updating {
-        "Staging CLI toolchain update…".to_string()
+        "Updating the command-line tools…".to_string()
     } else if native.is_none() {
         "Pod does not update the command-line tools on this computer.".to_string()
     } else if !checked {
-        "Could not query npm registry for CLI toolchain updates.".to_string()
+        "Pod could not check for new versions of the command-line tools. Try again later."
+            .to_string()
     } else if any_available {
-        "Newer CLI toolchain version available.".to_string()
+        "There are new versions of the command-line tools.".to_string()
     } else {
-        "CLI toolchains are up to date.".to_string()
+        "The command-line tools are up to date.".to_string()
     };
     Json(json!({
         "can_update": native.is_some(),
@@ -360,13 +361,13 @@ async fn run_update(
     let restart_required = !updated_tools.is_empty();
     let message = if restart_required {
         format!(
-            "Staged {} in immutable toolchain directories and updated install.conf; active turns continue uninterrupted and the next Host update/restart will use the new versions.",
+            "The new versions of {} are ready. Agents keep working, and Pod starts using them after its next update or restart.",
             updated_tools.join(", ")
         )
     } else if any_failed {
-        "One or more CLI toolchain updates failed to stage.".to_string()
+        "Some of the command-line tools could not be updated. Try again.".to_string()
     } else {
-        "CLI toolchains are already up to date.".to_string()
+        "The command-line tools are up to date.".to_string()
     };
     let reply = json!({
         "ok": !any_failed,
