@@ -22,6 +22,11 @@ pub(crate) struct TurnQueue {
     /// A queue editor can stay open across an unrelated reload. Keep
     /// each outstanding PUT associated with the message it will change.
     edits: HashMap<String, (String, String)>,
+    /// A delete in flight: its tag and the words it removes.
+    deletes: HashMap<String, String>,
+    /// The message deleted last, with its chat, until it is put back or the
+    /// queue is opened again.
+    removed: Option<(String, String)>,
     /// The Send now tags in flight.
     sends: std::collections::HashSet<String>,
     /// Send now on a `queue_steer` Host, by the tag of its step in flight:
@@ -194,7 +199,41 @@ impl Engine {
     pub fn delete_queued_turn(&mut self, queue_id: &str) {
         on_peer!(self.queue_peer_mut(), |engine, _local| engine.delete_queued_turn(queue_id));
         if !queue_id.is_empty() && !self.queued_turn_saving(&self.queue.session, queue_id) {
-            self.queue_action("DELETE", &Self::queue_item_path(queue_id), Value::Null);
+            let words = self.queued_text(queue_id);
+            if let Some(tag) = self.queue_action("DELETE", &Self::queue_item_path(queue_id), Value::Null) {
+                self.queue.deletes.insert(tag, words);
+            }
+        }
+    }
+
+    fn queued_text(&self, queue_id: &str) -> String {
+        self.queue
+            .items
+            .iter()
+            .filter_map(Value::as_object)
+            .find(|item| json::string(item, "queue_id") == queue_id || json::string(item, "id") == queue_id)
+            .map(|item| json::string(item, "text"))
+            .unwrap_or_default()
+    }
+
+    /// A message of `session`'s queue was deleted and can be put back.
+    pub fn queued_turn_removed(&self, session: &str) -> bool {
+        on_peer!(self.peer_ref(session), |engine, local| engine.queued_turn_removed(local));
+        self.queue.removed.as_ref().is_some_and(|(chat, _)| chat == session)
+    }
+
+    /// Nothing is left to put back.
+    pub fn forget_removed_turn(&mut self, session: &str) {
+        on_peer!(self.peer_mut(session), |engine, local| engine.forget_removed_turn(local));
+        self.queue.removed = None;
+    }
+
+    /// Puts the message deleted last back, behind the others that wait.
+    pub fn restore_removed_turn(&mut self, session: &str) {
+        on_peer!(self.peer_mut(session), |engine, local| engine.restore_removed_turn(local));
+        if let Some((_, words)) = self.queue.removed.take_if(|(chat, _)| chat == session) {
+            self.send_to(session, &words, true);
+            self.changes.push(Change::Queue(session.to_owned()));
         }
     }
 
@@ -403,9 +442,13 @@ impl Engine {
             self.changes.push(Change::Queue(session.to_owned()));
         } else if tag.starts_with("queue-action:") {
             let edit = self.queue.edits.remove(tag);
+            let deleted = self.queue.deletes.remove(tag).filter(|words| !words.trim().is_empty());
             self.queue.sends.remove(tag);
             let session = self.queue.action_sessions.remove(tag).unwrap_or_default();
             self.queue.chains.remove(tag);
+            if let Some(words) = deleted {
+                self.queue.removed = Some((session.clone(), words));
+            }
             if !session.is_empty() && session == self.queue.session {
                 // Retain the acknowledged baseline even if the following
                 // GET fails. Drafts that arrived during the PUT are newer.
@@ -437,18 +480,14 @@ impl Engine {
                 }
                 Some("no_turn_running" | "not_waiting") => self.refresh_after_chip(&session),
                 _ => {
-                    self.queue.refused = if let Some(code) = code {
-                        message.strip_suffix(&format!(" [{code}]")).unwrap_or(message).to_owned()
-                    } else {
-                        message.to_owned()
-                    };
+                    self.queue.refused = clarp_core::failure_text::plain(message, status);
                     self.queue.refused_session = session.clone();
                     self.changes.push(Change::Queue(session));
                 }
             }
             return true;
         }
-        let detail = if status > 0 { format!("{message} (HTTP {status})") } else { message.to_owned() };
+        let detail = clarp_core::failure_text::plain(message, status);
         if let Some(rest) = tag.strip_prefix("turn-queue:") {
             if rest.split(':').next().and_then(|g| g.parse::<u64>().ok()) != Some(self.queue.generation) {
                 return true;
@@ -456,6 +495,7 @@ impl Engine {
             self.queue.loading = false;
         } else if tag.starts_with("queue-action:") {
             self.queue.edits.remove(tag);
+            self.queue.deletes.remove(tag);
             if self.queue.action_sessions.get(tag) != Some(&self.queue.session) {
                 self.queue.action_sessions.remove(tag);
                 self.queue.chains.remove(tag);

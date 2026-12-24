@@ -343,15 +343,16 @@ impl Engine {
         true
     }
 
-    pub(crate) fn provider_failure(&mut self, tag: &str, detail: &str, status: u16) -> bool {
+    pub(crate) fn provider_failure(&mut self, tag: &str, message: &str, status: u16, detail: &str) -> bool {
         if !tag.starts_with("provider-device-key:") {
             return false;
         }
         if self.take_device_key_tag(tag) {
-            if status == 403 && detail.contains("e2e_tunnel_required") {
+            if status == 403 && message.contains("e2e_tunnel_required") {
                 self.provider.privacy.status = VerificationStatus::Unverified;
                 self.provider.privacy_error =
-                    "Host requires an attested /e2e/tunnel session for /e2e/device-key".into();
+                    // i18n: Provider & Privacy, error: this device’s key could not be checked over the current connection
+                    clarp_core::tr!("This computer only shows its key over a private connection.");
             } else {
                 self.provider.privacy_error = detail.to_owned();
             }

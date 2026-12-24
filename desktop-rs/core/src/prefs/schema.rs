@@ -508,32 +508,44 @@ fn with_colors(mut object: Map<String, Value>, colors: Option<&Map<String, Value
     object
 }
 
+/// What the Colours settings call `role`; a colour without a setting keeps
+/// its own name.
+fn colour_name(role: &str) -> String {
+    specs()
+        .iter()
+        .find(|s| matches!(s.kind, Kind::Color { role: r } if r == role))
+        .map_or_else(|| role.to_owned(), |s| super::translated(s.label))
+}
+
 /// The readability rules `role`'s colour now breaks in `theme` with the
 /// user's overrides (a warning; the colour is still applied).
 pub fn readability_warnings(settings: &Settings, theme: &str, role: &str) -> Vec<String> {
-    use crate::readability::{MIN_STATUS_DELTA_E, measure, signal_separation};
+    use crate::readability::{MIN_STATUS_DELTA_E, Vision, measure, signal_separation};
     let object = themed(settings, theme);
     let mut out = Vec::new();
     for m in measure(&object) {
-        if (m.foreground == role || m.surface.split(|c: char| !c.is_alphanumeric()).any(|w| w == role)) && !m.passes() {
-            let (lc, ratio) = m.tier.minimum();
-            // i18n: Settings > Colours, warning under a colour that is hard to read; {0} and {1} are colour role names (code), {2} and {5} APCA contrast (Lc) values, {3} and {6} contrast ratios, {4} the kind of text (e.g. body); keep "Lc" and ":1"
-            out.push(tr!(
-                "{0} on {1} is Lc {2} / {3}:1; {4} text needs Lc {5} / {6}:1",
-                m.foreground,
-                m.surface,
-                format!("{:.0}", m.lc.abs()),
-                format!("{:.1}", m.ratio),
-                m.tier.name(),
-                lc,
-                ratio
-            ));
+        let mut under = m.surface.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty());
+        let paper = under.clone().next().unwrap_or_default();
+        if (m.foreground == role || under.any(|w| w == role)) && !m.passes() {
+            // i18n: Settings, Colours, warning under a colour that is hard to read; {0} is the name of the text colour, {1} of the colour behind it, as the settings above name them
+            let line = tr!("{0} is too hard to read on {1}. Make one darker or the other lighter.", colour_name(m.foreground), colour_name(paper));
+            if !out.contains(&line) {
+                out.push(line);
+            }
         }
     }
     for (vision, (a, b), de) in signal_separation(&object) {
         if (a == role || b == role) && de < MIN_STATUS_DELTA_E {
-            // i18n: Settings > Colours, warning under a colour; {0} and {1} are colour role names (code), {2} a kind of colour blindness, {3} the colour difference found, {4} the least needed; keep "ΔE"
-            out.push(tr!("{0} and {1} are hard to tell apart with {2} (ΔE {3}, needs {4})", a, b, vision.name(), format!("{de:.0}"), MIN_STATUS_DELTA_E));
+            let line = if vision == Vision::Normal {
+                // i18n: Settings, Colours, warning under a colour; {0} and {1} are the names of two colours, as the settings above name them
+                tr!("{0} and {1} are hard to tell apart.", colour_name(a), colour_name(b))
+            } else {
+                // i18n: Settings, Colours, warning under a colour; {0} and {1} are the names of two colours, as the settings above name them
+                tr!("{0} and {1} are hard to tell apart for people who are colour-blind.", colour_name(a), colour_name(b))
+            };
+            if !out.contains(&line) {
+                out.push(line);
+            }
         }
     }
     out

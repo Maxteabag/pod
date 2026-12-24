@@ -12,10 +12,10 @@ import { AvatarArt } from "avatar.slint";
 export struct ProcessJob {
     id: string,
     title: string,
-    // kind · queued · detail
+    // Who runs it, a state worth naming, and what it does.
     detail: string,
-    elapsed: string,
-    heartbeat: string,
+    // "No sign for 4 min" when it is late, else empty.
+    silence: string,
     sub-agent: bool,
     // Running and the Host lets it be cancelled.
     can-stop: bool,
@@ -124,7 +124,6 @@ export component CompactWork inherits Rectangle {
 // its chat; either stops after a confirm. Escape and a click outside close it.
 export component ProcessPopover inherits Rectangle {
     in property <string> name;
-    in property <string> count;
     in property <[ProcessJob]> jobs;
     in property <[ProcessHelper]> helpers;
     in property <string> note;
@@ -148,7 +147,6 @@ export component ProcessPopover inherits Rectangle {
     in property <[string]> output-lines;
     // Lines scrolled back from the newest (0: following it).
     in property <int> output-back;
-    in property <[string]> output-events;
     in property <string> output-note;
     in property <string> output-outcome;
     callback helper-opened(string);
@@ -164,14 +162,14 @@ export component ProcessPopover inherits Rectangle {
     card := GlassPopup {
         opened: root.visible;
         width: root.mode == "output" ? Math.min(Grid.u320, root.width - Grid.u16) : Math.min(Grid.u210, root.width - Grid.u16);
-        height: process-scroll.height + 2 * Space.normal;
+        height: process-body.y + process-body.height;
         x: root.centered ? (root.width - self.width) / 2 : Math.max(Grid.u4, Math.min(root.anchor-x - self.width, root.width - self.width - Grid.u4));
         y: root.centered ? Math.max(Grid.u4, (root.height - self.height) / 3) : Math.max(Grid.u4, Math.min(root.anchor-y + Grid.u2, root.height - self.height - Grid.u4));
         border-radius: Design.card;
         // Keep the bottom fill parallel to the card. A following question
         // or note owns that edge, leaving the join with its row straight.
         property <length> inner-radius: Look.inner-radius(self.border-radius,
-            Math.min(self.width, self.height), process-scroll.y);
+            Math.min(self.width, self.height), Space.normal);
         property <length> row-radius: root.confirming || root.note != "" ? 0px : self.inner-radius;
         drop-shadow-blur: Grid.u12;
         drop-shadow-offset-y: Grid.u4;
@@ -184,243 +182,247 @@ export component ProcessPopover inherits Rectangle {
             : @tr("{} processes", root.name);
         // Clicks on the card stay on it.
         TouchArea { }
-        process-scroll := ScrollView {
+        // The title and the way out stay put; only what is under them scrolls.
+        process-head := HorizontalLayout {
             x: Space.normal;
             y: Space.normal;
-            height: Math.min(Math.max(0px, root.height - Grid.u8 - 2 * self.y), process-scroll-col.preferred-height);
             width: Math.max(0px, parent.width - 2 * self.x);
-            vertical-scrollbar-policy: always-off;
-            horizontal-scrollbar-policy: always-off;
-            content-width: self.visible-width;
-            content-height: process-scroll-col.preferred-height;
-            process-scroll-col := VerticalLayout {
-                // Keep a fixed measuring width. A conditional gutter would
-                // feed the wrapping confirmation height back into itself.
-                x: process-rail.visible ? 0px : Space.normal;
-                width: Math.max(0px, process-scroll.visible-width - Space.large);
-                height: self.preferred-height;
-                HorizontalLayout {
-                    padding-left: Space.gutter;
-                    padding-right: Space.room;
-                    padding-top: Space.room;
-                    padding-bottom: Space.room;
-                    spacing: Space.normal;
-                    Text {
-                        text: root.mode == "output" ? root.output-title : root.name;
-                        color: Palette.text;
-                        font-size: ChromeText.key;
-                        font-weight: 600;
-                        overflow: elide;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                    }
-                    if root.mode == "output": Caption { text: root.output-owner; }
-                    if root.mode != "output": Caption { text: root.count; horizontal-stretch: 0; }
-                    IconButton {
-                        size: Grid.u13;
-                        icon-size: Grid.u7;
-                        icon: @image-url("icons/close.svg");
-                        // i18n: process list popover, close button
-                        tip: @tr("Close");
-                        shortcut-action: "escape";
-                        clicked => { root.dismissed(); }
-                    }
-                }
-                Rectangle { height: Grid.pixel; background: Palette.rule; }
-                if root.mode == "list": VerticalLayout {
-                    for job[i] in root.jobs: Rectangle {
-                        property <bool> highlighted: i == root.cursor;
-                        changed highlighted => {
-                            if (self.highlighted && !root.confirming) {
-                                process-scroll.content-y = Look.reveal(process-scroll.content-y, parent.y + self.y, self.height, process-scroll.visible-height, process-scroll.content-height);
-                            }
-                        }
-                        border-radius: Design.inner;
-                        background: self.highlighted ? Palette.accent.mix(Palette.raised, 0.14) : job-touch.has-hover ? Palette.hover : transparent;
-                        animate background { duration: Look.t-fast; }
-                        border-bottom-left-radius: i + 1 == root.jobs.length && root.helpers.length == 0 ? card.row-radius : 0px;
-                        border-bottom-right-radius: self.border-bottom-left-radius;
-                        accessible-role: list-item;
-                        accessible-id: "process-job:" + job.id;
-                        accessible-label: job.title;
-                        accessible-action-default => { root.job-opened(job.id); }
-                        job-touch := TouchArea { mouse-cursor: pointer; clicked => { root.job-opened(job.id); } }
-                        HorizontalLayout {
-                            cross-axis-alignment: center;
-                            padding-left: Space.room;
-                            padding-right: Space.small;
-                            padding-top: Space.small;
-                            padding-bottom: Space.small;
-                            spacing: Space.normal;
-                            ProcessGlyph { glyph-size: Grid.optical13; kind: job.sub-agent ? "agent" : "process"; running: root.visible && job.can-stop; }
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                spacing: Space.pin;
-                                Text { text: job.title; color: Palette.text; font-size: ChromeText.detail; overflow: elide; }
-                                if job.detail != "": Text { text: job.detail; color: Palette.muted; font-size: ChromeText.micro; overflow: elide; }
-                                if job.outcome != "": Text { text: job.outcome; color: Palette.chrome-text; font-size: ChromeText.micro; overflow: elide; }
-                            }
-                            VerticalLayout {
-                                alignment: start;
-                                spacing: Space.pin;
-                                Text { text: job.elapsed; color: Palette.chrome-text; font-size: ChromeText.note; horizontal-alignment: right; }
-                                if job.heartbeat != "": HorizontalLayout {
-                                    alignment: end;
-                                    spacing: Space.pin;
-                                    Image { source: @image-url("icons/heart.svg"); width: ChromeText.micro; height: ChromeText.micro; colorize: Palette.faint; accessible-role: none; }
-                                    Text { text: job.heartbeat; color: Palette.faint; font-size: ChromeText.micro; }
+            height: self.preferred-height;
+            padding-left: Space.gutter;
+            padding-right: Space.room;
+            padding-top: Space.room;
+            padding-bottom: Space.room;
+            spacing: Space.normal;
+            Text {
+                text: root.mode == "output" ? root.output-title : root.name;
+                color: Palette.text;
+                font-size: ChromeText.key;
+                font-weight: 600;
+                overflow: elide;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            if root.mode == "output": Caption { text: root.output-owner; horizontal-stretch: 0; }
+            IconButton {
+                size: Grid.u13;
+                icon-size: Grid.u7;
+                icon: @image-url("icons/close.svg");
+                // i18n: process list popover, close button
+                tip: @tr("Close");
+                shortcut-action: "escape";
+                clicked => { root.dismissed(); }
+            }
+        }
+        Rectangle {
+            x: Space.normal;
+            y: process-body.y - self.height;
+            width: process-head.width;
+            height: Grid.pixel;
+            background: Palette.rule;
+        }
+        process-body := Rectangle {
+            y: process-head.y + process-head.height + Grid.pixel;
+            width: parent.width;
+            height: process-scroll.height + 2 * Space.normal;
+            process-scroll := ScrollView {
+                x: Space.normal;
+                y: Space.normal;
+                height: Math.min(Math.max(0px, root.height - Grid.u8 - process-body.y - 2 * self.y), process-scroll-col.preferred-height);
+                width: Math.max(0px, parent.width - 2 * self.x);
+                vertical-scrollbar-policy: always-off;
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width;
+                content-height: process-scroll-col.preferred-height;
+                process-scroll-col := VerticalLayout {
+                    // Keep a fixed measuring width. A conditional gutter would
+                    // feed the wrapping confirmation height back into itself.
+                    x: process-rail.visible ? 0px : Space.normal;
+                    width: Math.max(0px, process-scroll.visible-width - Space.large);
+                    height: self.preferred-height;
+                    if root.mode == "list": VerticalLayout {
+                        for job[i] in root.jobs: Rectangle {
+                            property <bool> highlighted: i == root.cursor;
+                            changed highlighted => {
+                                if (self.highlighted && !root.confirming) {
+                                    process-scroll.content-y = Look.reveal(process-scroll.content-y, parent.y + self.y, self.height, process-scroll.visible-height, process-scroll.content-height);
                                 }
                             }
-                            if job.can-stop: Rectangle {
-                                width: Grid.u11;
-                                height: Grid.u11;
-                                border-radius: Design.fine;
-                                background: stop-touch.has-hover ? Palette.hover : transparent;
-                                accessible-role: button;
-                                // i18n: process list popover, accessibility label of a job's stop button (an action: asks to stop it); {} is the job's title
-                                accessible-label: @tr("Stop {}", job.title);
-                                accessible-action-default => { root.request-stop("job", job.id); }
-                                Image { width: Grid.u6; height: Grid.u6; source: @image-url("icons/stop.svg"); colorize: Palette.muted; }
-                                stop-touch := TouchArea { mouse-cursor: pointer; clicked => { root.request-stop("job", job.id); } }
+                            border-radius: Design.inner;
+                            background: self.highlighted ? Palette.accent.mix(Palette.raised, 0.14) : job-touch.has-hover ? Palette.hover : transparent;
+                            animate background { duration: Look.t-fast; }
+                            border-bottom-left-radius: i + 1 == root.jobs.length && root.helpers.length == 0 ? card.row-radius : 0px;
+                            border-bottom-right-radius: self.border-bottom-left-radius;
+                            accessible-role: list-item;
+                            accessible-id: "process-job:" + job.id;
+                            accessible-label: job.title;
+                            accessible-action-default => { root.job-opened(job.id); }
+                            job-touch := TouchArea { mouse-cursor: pointer; clicked => { root.job-opened(job.id); } }
+                            HorizontalLayout {
+                                cross-axis-alignment: center;
+                                padding-left: Space.room;
+                                padding-right: Space.small;
+                                padding-top: Space.small;
+                                padding-bottom: Space.small;
+                                spacing: Space.normal;
+                                ProcessGlyph { glyph-size: Grid.optical13; kind: job.sub-agent ? "agent" : "process"; running: root.visible && job.can-stop; }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: Space.pin;
+                                    Text { text: job.title; color: Palette.text; font-size: ChromeText.detail; overflow: elide; }
+                                    if job.detail != "": Text { text: job.detail; color: Palette.muted; font-size: ChromeText.micro; overflow: elide; }
+                                    if job.silence != "": Text { text: job.silence; color: Palette.warning; font-size: ChromeText.micro; overflow: elide; }
+                                    if job.outcome != "": Text { text: job.outcome; color: Palette.chrome-text; font-size: ChromeText.micro; overflow: elide; }
+                                }
+                                if job.can-stop: Rectangle {
+                                    width: Grid.u11;
+                                    height: Grid.u11;
+                                    border-radius: Design.fine;
+                                    background: stop-touch.has-hover ? Palette.hover : transparent;
+                                    accessible-role: button;
+                                    // i18n: process list popover, accessibility label of a job's stop button (an action: asks to stop it); {} is the job's title
+                                    accessible-label: @tr("Stop {}", job.title);
+                                    accessible-action-default => { root.request-stop("job", job.id); }
+                                    Image { width: Grid.u6; height: Grid.u6; source: @image-url("icons/stop.svg"); colorize: Palette.muted; }
+                                    stop-touch := TouchArea { mouse-cursor: pointer; clicked => { root.request-stop("job", job.id); } }
+                                }
                             }
                         }
-                    }
-                    for helper[h] in root.helpers: Rectangle {
-                        property <bool> highlighted: root.jobs.length + h == root.cursor;
-                        changed highlighted => {
-                            if (self.highlighted && !root.confirming) {
-                                process-scroll.content-y = Look.reveal(process-scroll.content-y, parent.y + self.y, self.height, process-scroll.visible-height, process-scroll.content-height);
+                        for helper[h] in root.helpers: Rectangle {
+                            property <bool> highlighted: root.jobs.length + h == root.cursor;
+                            changed highlighted => {
+                                if (self.highlighted && !root.confirming) {
+                                    process-scroll.content-y = Look.reveal(process-scroll.content-y, parent.y + self.y, self.height, process-scroll.visible-height, process-scroll.content-height);
+                                }
+                            }
+                            background: self.highlighted ? Palette.control : helper-touch.has-hover ? Palette.hover : transparent;
+                            border-bottom-left-radius: h + 1 == root.helpers.length ? card.row-radius : 0px;
+                            border-bottom-right-radius: self.border-bottom-left-radius;
+                            accessible-role: button;
+                            accessible-id: "process-helper:" + helper.session;
+                            // i18n: process list popover, accessibility label of a sub-agent row (verb: opens its chat); {} is the sub-agent's name
+                            accessible-label: @tr("Open {}", helper.name);
+                            helper-touch := TouchArea { mouse-cursor: pointer; clicked => { root.helper-opened(helper.session); } }
+                            HorizontalLayout {
+                                cross-axis-alignment: center;
+                                padding-left: Space.room;
+                                padding-right: Space.small;
+                                padding-top: Space.small;
+                                padding-bottom: Space.small;
+                                spacing: Space.normal;
+                                ProcessGlyph { glyph-size: Grid.optical13; kind: "agent"; }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: Space.pin;
+                                    Text { text: helper.name; color: Palette.text; font-size: ChromeText.detail; overflow: elide; }
+                                    Text { text: helper.detail; color: Palette.muted; font-size: ChromeText.micro; overflow: elide; }
+                                }
+                                Rectangle {
+                                    width: Grid.u11;
+                                    height: Grid.u11;
+                                    border-radius: Design.fine;
+                                    background: helper-stop.has-hover ? Palette.hover : transparent;
+                                    accessible-role: button;
+                                    // i18n: process list popover, accessibility label of a sub-agent's stop button (an action: asks to stop it); {} is the sub-agent's name
+                                    accessible-label: @tr("Stop {}", helper.name);
+                                    accessible-action-default => { root.request-stop("helper", helper.session); }
+                                    Image { width: Grid.u6; height: Grid.u6; source: @image-url("icons/stop.svg"); colorize: Palette.muted; }
+                                    helper-stop := TouchArea { mouse-cursor: pointer; clicked => { root.request-stop("helper", helper.session); } }
+                                }
+                                Image { source: @image-url("icons/chevron-right.svg"); width: ChromeText.control; height: self.width; colorize: Palette.chrome-text; accessible-role: none; }
                             }
                         }
-                        background: self.highlighted ? Palette.control : helper-touch.has-hover ? Palette.hover : transparent;
-                        border-bottom-left-radius: h + 1 == root.helpers.length ? card.row-radius : 0px;
-                        border-bottom-right-radius: self.border-bottom-left-radius;
-                        accessible-role: button;
-                        accessible-id: "process-helper:" + helper.session;
-                        // i18n: process list popover, accessibility label of a sub-agent row (verb: opens its chat); {} is the sub-agent's name
-                        accessible-label: @tr("Open {}", helper.name);
-                        helper-touch := TouchArea { mouse-cursor: pointer; clicked => { root.helper-opened(helper.session); } }
-                        HorizontalLayout {
-                            cross-axis-alignment: center;
-                            padding-left: Space.room;
-                            padding-right: Space.small;
-                            padding-top: Space.small;
-                            padding-bottom: Space.small;
-                            spacing: Space.normal;
-                            ProcessGlyph { glyph-size: Grid.optical13; kind: "agent"; }
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                spacing: Space.pin;
-                                Text { text: helper.name; color: Palette.text; font-size: ChromeText.detail; overflow: elide; }
-                                Text { text: helper.detail; color: Palette.muted; font-size: ChromeText.micro; overflow: elide; }
-                            }
-                            Rectangle {
-                                width: Grid.u11;
-                                height: Grid.u11;
-                                border-radius: Design.fine;
-                                background: helper-stop.has-hover ? Palette.hover : transparent;
-                                accessible-role: button;
-                                // i18n: process list popover, accessibility label of a sub-agent's stop button (an action: asks to stop it); {} is the sub-agent's name
-                                accessible-label: @tr("Stop {}", helper.name);
-                                accessible-action-default => { root.request-stop("helper", helper.session); }
-                                Image { width: Grid.u6; height: Grid.u6; source: @image-url("icons/stop.svg"); colorize: Palette.muted; }
-                                helper-stop := TouchArea { mouse-cursor: pointer; clicked => { root.request-stop("helper", helper.session); } }
-                            }
-                            Image { source: @image-url("icons/chevron-right.svg"); width: ChromeText.control; height: self.width; colorize: Palette.chrome-text; accessible-role: none; }
+                        if root.note != "": HorizontalLayout {
+                            padding: Space.large;
+                            Text { text: root.note; color: Palette.muted; font-size: ChromeText.detail; wrap: word-wrap; }
                         }
                     }
-                    if root.note != "": HorizontalLayout {
-                        padding: Space.large;
-                        Text { text: root.note; color: Palette.muted; font-size: ChromeText.detail; wrap: word-wrap; }
-                    }
-                }
-                if root.mode == "output": VerticalLayout {
-                    padding: Space.room;
-                    spacing: Space.small;
-                    Text {
-                        text: root.output-status;
-                        color: Palette.chrome-text;
-                        font-size: ChromeText.note;
-                        accessible-role: text;
-                        accessible-id: "process-output-status";
-                    }
-                    if root.output-progress != "": Text { text: root.output-progress; color: Palette.text; font-size: ChromeText.note; wrap: word-wrap; }
-                    for event in root.output-events: Text { text: event; color: Palette.muted; font-size: ChromeText.micro; font-family: Palette.code-family; overflow: elide; }
-                    if root.output-outcome != "": Text { text: root.output-outcome; color: Palette.chrome-text; font-size: ChromeText.note; }
-                    Rectangle {
-                        background: Palette.window;
-                        border-radius: Design.fine;
-                        min-height: Grid.u30;
-                        accessible-role: text;
-                        accessible-id: "process-output-log";
-                        // i18n: process output view, accessibility label of the box with the job's newest output lines (noun: the output log)
-                        accessible-label: @tr("Log");
-                        accessible-value: root.output-lines.length > 0 ? root.output-lines[root.output-lines.length - 1] : root.output-note;
-                        VerticalLayout {
-                            padding: Space.normal;
-                            spacing: 0px;
-                            for line in root.output-lines: Text {
-                                text: line;
-                                color: Palette.text;
-                                font-size: ChromeText.note;
-                                font-family: Palette.code-family;
-                                overflow: elide;
-                            }
-                            if root.output-note != "": Text { text: root.output-note; color: Palette.muted; font-size: ChromeText.note; wrap: word-wrap; }
-                            // i18n: process output view, line under the log while scrolled up; {n} is how many lines the view is above the newest; "End" is the keyboard key that jumps back to the newest line (keep the key name as the key is labelled)
-                            if root.output-back > 0: Text { text: @tr("{n} line back, End for the latest" | "{n} lines back, End for the latest" % root.output-back); color: Palette.faint; font-size: ChromeText.micro; }
-                        }
-                    }
-                }
-                if root.confirming: Rectangle {
-                    background: Palette.control;
-                    border-bottom-left-radius: card.inner-radius;
-                    border-bottom-right-radius: card.inner-radius;
-                    accessible-role: groupbox;
-                    accessible-id: "process-confirm";
-                    accessible-label: root.confirm;
-                    VerticalLayout {
-                        padding: Space.medium;
-                        spacing: Space.normal;
+                    if root.mode == "output": VerticalLayout {
+                        padding: Space.room;
+                        spacing: Space.small;
                         Text {
-                            text: root.confirm;
-                            color: Palette.text;
-                            font-size: ChromeText.hint;
-                            wrap: word-wrap;
+                            text: root.output-status;
+                            color: Palette.chrome-text;
+                            font-size: ChromeText.note;
+                            accessible-role: text;
+                            accessible-id: "process-output-status";
                         }
-                        choices := Rectangle {
-                            height: stop.position.bottom;
-                            keep := FlowAction {
-                                key-id: "keep-process";
-                                room: choices.width;
-                                label-size: ChromeText.detail;
-                                button-height: Grid.u16;
-                                // i18n: process list popover, cancel the stop and let the job or sub-agent go on
-                                label: @tr("Keep running");
-                                clicked => { root.answered(false); }
+                        if root.output-progress != "": Text { text: root.output-progress; color: Palette.text; font-size: ChromeText.note; wrap: word-wrap; }
+                        if root.output-outcome != "": Text { text: root.output-outcome; color: Palette.chrome-text; font-size: ChromeText.note; }
+                        Rectangle {
+                            background: Palette.window;
+                            border-radius: Design.fine;
+                            min-height: Grid.u30;
+                            accessible-role: text;
+                            accessible-id: "process-output-log";
+                            // i18n: process output view, accessibility label of the box with the job's newest output lines (noun: the output log)
+                            accessible-label: @tr("Log");
+                            accessible-value: root.output-lines.length > 0 ? root.output-lines[root.output-lines.length - 1] : root.output-note;
+                            VerticalLayout {
+                                padding: Space.normal;
+                                spacing: 0px;
+                                for line in root.output-lines: Text {
+                                    text: line;
+                                    color: Palette.text;
+                                    font-size: ChromeText.note;
+                                    font-family: Palette.code-family;
+                                    overflow: elide;
+                                }
+                                if root.output-note != "": Text { text: root.output-note; color: Palette.muted; font-size: ChromeText.note; wrap: word-wrap; }
+                                // i18n: process output view, line under the log while scrolled up; {n} is how many lines the view is above the newest; "End" is the keyboard key that jumps back to the newest line (keep the key name as the key is labelled)
+                                if root.output-back > 0: Text { text: @tr("{n} line back, End for the latest" | "{n} lines back, End for the latest" % root.output-back); color: Palette.faint; font-size: ChromeText.micro; }
                             }
-                            stop := FlowAction {
-                                key-id: "confirm-process-stop";
-                                room: choices.width;
-                                after: keep.position;
-                                label-size: ChromeText.detail;
-                                button-height: Grid.u16;
-                                danger: true;
-                                // i18n: process list popover, stop the job or sub-agent
-                                label: @tr("Stop");
-                                clicked => { root.answered(true); }
+                        }
+                    }
+                    if root.confirming: Rectangle {
+                        background: Palette.control;
+                        border-bottom-left-radius: card.inner-radius;
+                        border-bottom-right-radius: card.inner-radius;
+                        accessible-role: groupbox;
+                        accessible-id: "process-confirm";
+                        accessible-label: root.confirm;
+                        VerticalLayout {
+                            padding: Space.medium;
+                            spacing: Space.normal;
+                            Text {
+                                text: root.confirm;
+                                color: Palette.text;
+                                font-size: ChromeText.hint;
+                                wrap: word-wrap;
+                            }
+                            choices := Rectangle {
+                                height: stop.position.bottom;
+                                keep := FlowAction {
+                                    key-id: "keep-process";
+                                    room: choices.width;
+                                    label-size: ChromeText.detail;
+                                    button-height: Grid.u16;
+                                    // i18n: process list popover, cancel the stop and let the job or sub-agent go on
+                                    label: @tr("Keep running");
+                                    clicked => { root.answered(false); }
+                                }
+                                stop := FlowAction {
+                                    key-id: "confirm-process-stop";
+                                    room: choices.width;
+                                    after: keep.position;
+                                    label-size: ChromeText.detail;
+                                    button-height: Grid.u16;
+                                    danger: true;
+                                    // i18n: process list popover, stop the job or sub-agent
+                                    label: @tr("Stop");
+                                    clicked => { root.answered(true); }
+                                }
                             }
                         }
                     }
                 }
             }
-        }
-        process-rail := ListScrollbar {
-            margin: Space.normal;
-            x: parent.width - self.margin - self.width;
-            height: process-scroll.visible-height;
-            total: process-scroll.content-height;
-            offset <=> process-scroll.content-y;
+            process-rail := ListScrollbar {
+                margin: Space.normal;
+                x: parent.width - self.margin - self.width;
+                height: process-scroll.visible-height;
+                total: process-scroll.content-height;
+                offset <=> process-scroll.content-y;
+            }
         }
     }
     function show-question() {
@@ -452,7 +454,7 @@ import { TextButton } from "kit/buttons.slint";
 export component JobDetail inherits VerticalLayout {
     spacing: Space.room;
     Label { text: Hub.item.title; font-size: ChromeText.body; font-weight: 600; wrap: word-wrap; }
-    Caption { text: Hub.item.meta == "" ? Hub.item.subtitle : @tr("{0}, {1}", Hub.item.subtitle, Hub.item.meta); wrap: word-wrap; }
+    Caption { text: Hub.item.subtitle; wrap: word-wrap; }
     if Hub.item.summary != "": Label { text: Hub.item.summary; wrap: word-wrap; }
     HorizontalLayout {
         alignment: start;

@@ -223,7 +223,7 @@ fn contacts_are_assigned_and_paths_suggested() {
     assert_eq!(body, json!({"session": "rachel", "mode": "choose", "name": "Paula"}));
     d.engine.assign_contact("rachel", "choose", "Nobody");
     d.until("a refused assignment", |e| !e.error().is_empty());
-    assert_eq!(d.engine.error(), "contact is busy (HTTP 409)");
+    assert_eq!(d.engine.error(), "The computer is busy with this. Try again in a moment.");
     d.engine.clear_error();
 
     d.engine.request_directory_suggestions(" /home/fake ");
@@ -285,6 +285,13 @@ fn the_turn_queue_loads_and_follows_its_actions() {
     d.until("deleted", |e| e.turn_queue("rachel").is_empty() && !e.turn_queue_loading());
     assert_eq!(host.requests("DELETE", "/turn-queue/q2").len(), 1);
     assert!(d.engine.turn_queue_error().is_empty());
+    assert!(d.engine.queued_turn_removed("rachel"), "a deleted message can be put back");
+    d.engine.restore_removed_turn("rachel");
+    assert!(!d.engine.queued_turn_removed("rachel"));
+    d.until("put back", |_| !host.requests("POST", "/send").is_empty());
+    let back = host.requests("POST", "/send").pop().unwrap();
+    assert_eq!(back["body"]["queue_if_busy"], true, "it waits behind the running turn again");
+    d.settle(Duration::from_millis(300));
 
     let loads = host.requests("GET", "/turn-queue").len();
     host.control("/__control/event", json!({"type": "queue-updated", "session": "rachel", "count": 0}));

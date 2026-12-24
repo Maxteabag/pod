@@ -49,6 +49,14 @@ pub enum PolicySaveError {
     Failed(String),
 }
 
+/// The request or its answer was not in a form this app can use. The reason
+/// goes to the log; the reader gets a sentence.
+fn unreadable(why: &dyn std::fmt::Display) -> String {
+    eprintln!("Organization: unusable request or answer: {why}");
+    // i18n: Organization, the service answered with something this app cannot read
+    clarp_core::tr!("Your organization’s answer couldn’t be read. Try again.")
+}
+
 impl OrgHttpClient {
     pub fn new(base_url: impl Into<String>, access_token: impl Into<String>) -> Self {
         let http = reqwest::Client::builder()
@@ -86,7 +94,7 @@ impl OrgHttpClient {
 
     pub(crate) async fn send_raw(&self, req: OrgApiRequest) -> Result<(u16, Option<String>, String), String> {
         let method = Method::from_bytes(req.method.as_bytes())
-            .map_err(|e| format!("Invalid request method: {e}"))?;
+            .map_err(|e| unreadable(&e))?;
         let mut builder = self.http.request(method, &req.url);
         if let Some(tag) = &self.editor_etag && req.method != "GET"
             && !req.headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("if-match")) {
@@ -102,7 +110,7 @@ impl OrgHttpClient {
         }
         if let Some(body) = req.body {
             let text =
-                serde_json::to_string(&body).map_err(|e| format!("Could not encode request: {e}"))?;
+                serde_json::to_string(&body).map_err(|e| unreadable(&e))?;
             builder = builder
                 .header("Content-Type", "application/json")
                 .body(text);
@@ -110,7 +118,11 @@ impl OrgHttpClient {
         let resp = builder
             .send()
             .await
-            .map_err(|e| format!("Could not reach organization server: {e}"))?;
+            .map_err(|e| {
+                eprintln!("Organization: request failed: {e}");
+                // i18n: Organization, a request did not reach the organization's service
+                clarp_core::tr!("Your organization couldn’t be reached. Check your connection and try again.")
+            })?;
         let status = resp.status().as_u16();
         let etag = resp
             .headers()
@@ -120,7 +132,7 @@ impl OrgHttpClient {
         let body = resp
             .text()
             .await
-            .map_err(|e| format!("Could not read server response: {e}"))?;
+            .map_err(|e| unreadable(&e))?;
         Ok((status, etag, body))
     }
 
@@ -141,11 +153,11 @@ impl OrgHttpClient {
             return Ok((status, etag, Object::new()));
         }
         let val: Value = serde_json::from_str(&body)
-            .map_err(|e| format!("Unexpected response format: {e}"))?;
+            .map_err(|e| unreadable(&e))?;
         let obj = val
             .as_object()
             .cloned()
-            .ok_or_else(|| "Unexpected response structure from server".to_owned())?;
+            .ok_or_else(|| unreadable(&"not an object"))?;
         Ok((status, etag, obj))
     }
 
@@ -441,7 +453,7 @@ impl OrgHttpClient {
             None => client.set_org_policy(&from.org_input(draft)).await,
         };
         saved.map_err(|err| {
-            if err.contains("stale_revision") {
+            if err == org_client::changed_elsewhere() {
                 PolicySaveError::Changed
             } else {
                 PolicySaveError::Failed(err)
@@ -496,10 +508,10 @@ impl OrgHttpClient {
             return Err(org_client::format_api_error(status, &body));
         }
         let val: Value = serde_json::from_str(&body)
-            .map_err(|e| format!("Unexpected policy bundle format: {e}"))?;
+            .map_err(|e| unreadable(&e))?;
         let obj = val
             .as_object()
-            .ok_or_else(|| "Unexpected policy bundle structure".to_owned())?;
+            .ok_or_else(|| unreadable(&"not an object"))?;
         Ok(OrgBundleFetch::Updated(Box::new(
             org_client::parse_signed_bundle(obj, resp_etag),
         )))
@@ -537,7 +549,7 @@ impl OrgHttpClient {
         if !(200..300).contains(&status) {
             return Err(org_client::format_api_error(status, &body));
         }
-        serde_json::from_str(&body).map_err(|e| format!("Unexpected gateway response: {e}"))
+        serde_json::from_str(&body).map_err(|e| unreadable(&e))
     }
 
     pub async fn list_approvals(&self) -> Result<Vec<OrgApprovalCard>, String> {

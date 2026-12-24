@@ -86,6 +86,14 @@ fn matches(file: &Record, query: &str, session: &str, kind: i32) -> bool {
                 .any(|s| s.to_lowercase().contains(query)))
 }
 
+/// Shows what went wrong. `retry` offers to load the list again.
+fn complain(w: &AppWindow, error: &str, retry: bool) {
+    let b = w.global::<UploadsBridge>();
+    b.set_status("".into());
+    b.set_retryable(retry);
+    b.set_problem(error.into());
+}
+
 fn filter(w: &AppWindow) {
     let b = w.global::<UploadsBridge>();
     b.set_confirming("".into());
@@ -115,11 +123,14 @@ fn filter(w: &AppWindow) {
             .collect::<Vec<_>>()
     });
     if !b.get_busy() {
-        b.set_status(if rows.is_empty() {
+        b.set_status(if !rows.is_empty() || !b.get_problem().is_empty() {
+            SharedString::new()
+        } else if STATE.with_borrow(|s| s.library.uploads.is_empty()) {
+            // i18n: Uploads, no file has been sent to an agent
+            tr!("No uploads yet").into()
+        } else {
             // i18n: Uploads, empty search or filter result
             tr!("No matching uploads").into()
-        } else {
-            SharedString::new()
         });
     }
     b.set_files(Rc::new(slint::VecModel::from(rows)).into());
@@ -156,7 +167,7 @@ pub fn wire(w: &AppWindow) {
         if let (Some(app), Some(w)) = (crate::app(), crate::window())
             && let Err(error) = action(&app, &w, &op, &id)
         {
-            w.global::<UploadsBridge>().set_status(error.into());
+            complain(&w, &error, false);
         }
     });
     b.bind_open_upload(|session, route| {
@@ -238,7 +249,7 @@ fn download(app: &App, session: &str, reference: &str, name: &str) -> Result<(),
             }) {
                 app.engine.borrow_mut().report_error(&error);
                 if let Some(w) = crate::window() {
-                    w.global::<UploadsBridge>().set_status(error.into())
+                    complain(&w, &error, false);
                 }
             }
         });
@@ -292,10 +303,11 @@ fn load(app: &App, w: &AppWindow, delete: Option<String>) {
         s.revision
     });
     b.set_confirming("".into());
+    b.set_problem("".into());
     let (pairing, api) = match conn {
         Ok(c) => c,
         Err(e) => {
-            b.set_status(e.into());
+            complain(w, &e, false);
             return;
         }
     };
@@ -303,13 +315,11 @@ fn load(app: &App, w: &AppWindow, delete: Option<String>) {
     // i18n: Uploads, waiting for the computer to send the file list
     b.set_status(tr!("Loading uploads…").into());
     platform::runtime::handle().spawn(async move {
-        let result = async {
-            if let Some(id) = delete {
-                api.delete(&id).await?;
-            }
-            api.list().await
-        }
-        .await;
+        let removed = match delete {
+            Some(id) => api.delete(&id).await,
+            None => Ok(()),
+        };
+        let result = api.list().await;
         let _ = slint::invoke_from_event_loop(move || {
             let (Some(app), Some(w)) = (crate::app(), crate::window()) else {
                 return;
@@ -324,8 +334,13 @@ fn load(app: &App, w: &AppWindow, delete: Option<String>) {
                 return;
             }
             match result {
-                Ok(library) => publish(&w, library),
-                Err(e) => b.set_status(e.into()),
+                Ok(library) => {
+                    if let Err(e) = removed {
+                        complain(&w, &e, false);
+                    }
+                    publish(&w, library);
+                }
+                Err(e) => complain(&w, &e, true),
             }
         });
     });
@@ -337,6 +352,10 @@ pub fn action(app: &Rc<App>, w: &AppWindow, op: &str, id: &str) -> Result<(), St
         return Err(tr!("Open Uploads first"));
     }
     let b = w.global::<UploadsBridge>();
+    if op == "close" {
+        crate::commands::run(app, w, "chats");
+        return Ok(());
+    }
     if op == "refresh" {
         load(app, w, None);
         return Ok(());

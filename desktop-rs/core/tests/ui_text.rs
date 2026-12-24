@@ -174,20 +174,7 @@ fn allowed(lines: &[&str], line: usize) -> Option<bool> {
 /// Known, waiting for approval: screen text today's app draws that the
 /// rubric refuses, each kept as it is until its fix is approved one by one
 /// (issue #888). File, the literal as written, the catalogue entry.
-const WAITING: &[(&str, &str, &str)] = &[
-    ("engine/src/artifact_summary.rs", "{message} (HTTP {status})", "CL-078"),
-    ("engine/src/form_events/replies.rs", "{message} (HTTP {status})", "CL-078"),
-    ("engine/src/replies.rs", "{message} (HTTP {status})", "CL-078"),
-    ("engine/src/panels.rs", "{message} (HTTP {status})", "CL-078"),
-    ("engine/src/profile.rs", "HTTP {status}", "CL-078"),
-    ("engine/src/queue.rs", "{message} (HTTP {status})", "CL-078"),
-    ("net/src/api.rs", "HTTP {} {reason}", "CL-078"),
-    ("net/src/api.rs", "HTTP {}", "CL-078"),
-    ("net/src/credentials/keychain.rs", "no stdin for the Keychain tool", "CL-078"),
-    ("net/src/pairing.rs", "Pairing failed with HTTP {}", "CL-078"),
-    ("net/src/sse.rs", "Event stream failed: HTTP {}", "CL-078"),
-    ("slint-app/src/platform/audio.rs", "{message} (HTTP {status})", "CL-078"),
-];
+const WAITING: &[(&str, &str, &str)] = &[];
 
 #[test]
 fn the_desktop_draws_no_text_the_rubric_refuses() {
@@ -368,7 +355,7 @@ fn the_rules_refuse_internal_words_raw_ids_statuses_and_the_catalogue_s_phrasing
 #[test]
 fn a_bare_code_is_not_shown_as_an_error() {
     use clarp_core::ui_text::is_sentence;
-    for code in ["", "not found", "timeout", "HTTP 404", "Unauthorized"] {
+    for code in ["", "not found", "timeout", "HTTP 404", "Unauthorized", "Gateway Timeout"] {
         assert!(!is_sentence(code), "refused: {code:?}");
     }
     for words in [

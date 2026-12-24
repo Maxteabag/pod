@@ -389,9 +389,8 @@ impl Engine {
     pub(crate) fn lanes_failure(&mut self, tag: &str, message: &str, status: u16) -> bool {
         match tag {
             _ if tag.starts_with(WRITE) => {
-                // The Host's sentence as it came ("most must be between 1 and 32").
                 eprintln!("Engine: POST /lane-settings refused ({status}): {message}");
-                self.lanes.error = message.to_owned();
+                self.lanes.error = clarp_core::failure_text::plain(message, status);
                 self.changes.push(Change::HostStatus);
                 self.load_lane_settings();
                 true
@@ -403,7 +402,7 @@ impl Engine {
                 // A change's refusal stays shown over the read after it.
                 if self.lanes.error.is_empty() {
                     // i18n: Settings > Processes, error: the computer's process settings could not be read; {} is the error
-                    self.lanes.error = tr!("Could not read the kept processes: {}", message);
+                    self.lanes.error = tr!("Could not read the kept processes: {}", clarp_core::failure_text::plain(message, status));
                     self.changes.push(Change::HostStatus);
                 }
                 if again {

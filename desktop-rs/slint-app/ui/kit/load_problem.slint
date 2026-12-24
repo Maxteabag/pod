@@ -1,0 +1,34 @@
+import { Space } from "@beauty/tokens.slint";
+import { ChromeText, Palette } from "../theme.slint";
+import { TextButton } from "buttons.slint";
+
+// i18n-screen: shared
+
+// What a page says when its list could not be loaded, with the way to load it
+// again beside the words. Nothing else on the page speaks for the list while
+// it shows: the empty text waits for a load that went well.
+export component LoadProblem inherits HorizontalLayout {
+    in property <string> text;
+    in property <bool> busy;
+    // Off for a failure that loading the page again would not repair.
+    in property <bool> retryable: true;
+    callback retry();
+    alignment: start;
+    spacing: Space.room;
+    cross-axis-alignment: center;
+    Text {
+        text: root.text;
+        color: Palette.danger;
+        font-family: Palette.chrome-family;
+        font-size: ChromeText.label;
+        min-width: 0px;
+        wrap: word-wrap;
+        vertical-alignment: center;
+    }
+    if root.retryable: TextButton {
+        // i18n: beside a list that could not be loaded, button that loads it again (verb phrase)
+        text: @tr("Try again");
+        enabled: !root.busy;
+        clicked => { root.retry(); }
+    }
+}

@@ -539,36 +539,38 @@ pub fn double_press_choices() -> Vec<Choice> {
 
 /// The software update card's visible values and available actions.
 pub struct HostUpdateCard<'a> {
-    pub current: String,
-    pub release: String,
-    pub message: &'a str,
+    /// How the software stands, in one line.
+    pub status: String,
+    pub failed: bool,
     pub command: &'a str,
     pub can_check: bool,
     pub show_update: bool,
     pub can_update: bool,
 }
 
+/// "Update available, released 24 Dec", without the date where it is unknown.
+pub fn update_available_line(released_at_ms: Option<i64>) -> String {
+    match released_at_ms.map(|at| clarp_core::time_format::day_of(at, &chrono::Local::now())) {
+        // i18n: Settings, Software update, the state in one line; {} is the day the new version came out ("24 Dec")
+        Some(day) if !day.is_empty() => tr!("Update available, released {}", day),
+        // i18n: Settings, Software update, the state when a new version can be installed
+        _ => tr!("Update available"),
+    }
+}
+
 impl<'a> HostUpdateCard<'a> {
     pub fn from_state(state: &'a clarp_engine::HostUpdateState, connected: bool) -> Self {
-        let current = if state.current_version.is_empty() {
-            tr!("Current version unknown")
+        let status = if !state.error.is_empty() {
+            state.error.clone()
+        } else if state.update_available && !state.updating {
+            update_available_line(state.latest_released_at_ms)
         } else {
-            tr!("Current version: {}", state.current_version)
-        };
-        let release = if state.updating {
-            String::new()
-        } else if state.update_available {
-            tr!("Update available: {}", state.latest_version)
-        } else if state.latest_version.is_empty() {
-            String::new()
-        } else {
-            tr!("Latest release: {}", state.latest_version)
+            state.status_message.clone()
         };
         let show_update = state.updating || (state.update_available && state.can_update_in_app);
         Self {
-            current,
-            release,
-            message: if state.error.is_empty() { &state.status_message } else { &state.error },
+            status,
+            failed: !state.error.is_empty(),
             command: if state.update_available && !show_update { &state.update_command } else { "" },
             can_check: connected && !state.checking && !state.updating && !state.saving_auto_update,
             show_update,
@@ -576,7 +578,6 @@ impl<'a> HostUpdateCard<'a> {
         }
     }
 }
-
 
 pub fn oracle_voice_choices(status: &Object) -> Vec<Choice> {
     let mut choices = Vec::new();

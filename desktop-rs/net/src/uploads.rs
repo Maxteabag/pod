@@ -1,10 +1,13 @@
 //! Uploads are private to the issuing Host. Redirects are disabled.
 use clarp_core::endpoint::{normalize_base, resolve};
+use clarp_core::tr;
 use reqwest::{Client, Method, Response};
 use serde::Deserialize;
 use std::{path::Path, time::Duration};
 use tokio::io::AsyncWriteExt;
 use url::Url;
+
+// i18n-screen: uploads
 
 #[derive(Deserialize, Clone)]
 pub struct Record {
@@ -36,9 +39,24 @@ fn resource(id: &str) -> Result<String, String> {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"-_:.".contains(&b))
     {
-        return Err("Invalid upload ID".into());
+        return Err(download_failed());
     }
     Ok(format!("/uploads/{id}"))
+}
+
+fn list_failed() -> String {
+    // i18n: Uploads, the list of files did not arrive from the computer
+    tr!("Uploads couldn’t be loaded.")
+}
+
+fn delete_failed() -> String {
+    // i18n: Uploads, the computer did not delete the file
+    tr!("The file couldn’t be deleted.")
+}
+
+fn download_failed() -> String {
+    // i18n: Uploads, a file did not arrive from the computer or could not be saved
+    tr!("The file couldn’t be downloaded.")
 }
 
 impl Uploads {
@@ -57,16 +75,17 @@ impl Uploads {
         })
     }
 
-    async fn request(&self, method: Method, path: &str) -> Result<Response, String> {
-        let url = resolve(&self.base, path).ok_or("Invalid upload route")?;
+    async fn request(&self, method: Method, path: &str) -> Result<Response, ()> {
+        let url = resolve(&self.base, path).ok_or(())?;
         let res = self
             .client
             .request(method, url)
             .send()
             .await
-            .map_err(|_| "Computer unavailable")?;
+            .map_err(|e| eprintln!("Uploads: {path}: {}", e.without_url()))?;
         if !res.status().is_success() {
-            return Err(format!("Uploads unavailable ({})", res.status()));
+            eprintln!("Uploads: {path}: {}", res.status());
+            return Err(());
         }
         Ok(res)
     }
@@ -78,16 +97,17 @@ impl Uploads {
             let route = format!("/uploads?limit=200&offset={}", result.uploads.len());
             let bytes = self
                 .request(Method::GET, &route)
-                .await?
+                .await
+                .map_err(|()| list_failed())?
                 .bytes()
                 .await
-                .map_err(|_| "Incomplete upload list")?;
+                .map_err(|_| list_failed())?;
             let page: Library =
-                serde_json::from_slice(&bytes).map_err(|_| "Invalid upload list")?;
+                serde_json::from_slice(&bytes).map_err(|_| list_failed())?;
             result.total = page.total;
             result.total_bytes = page.total_bytes;
             if page.uploads.is_empty() && result.uploads.len() < page.total {
-                return Err("Uploads changed. Refresh to retry.".into());
+                return Err(list_failed());
             }
             result.uploads.extend(page.uploads);
             if result.uploads.len() >= result.total {
@@ -99,14 +119,15 @@ impl Uploads {
     pub async fn delete(&self, id: &str) -> Result<(), String> {
         let bytes = self
             .request(Method::DELETE, &resource(id)?)
-            .await?
+            .await
+            .map_err(|()| delete_failed())?
             .bytes()
             .await
-            .map_err(|_| "Incomplete delete response")?;
+            .map_err(|_| delete_failed())?;
         let reply: serde_json::Value =
-            serde_json::from_slice(&bytes).map_err(|_| "Invalid delete response")?;
+            serde_json::from_slice(&bytes).map_err(|_| delete_failed())?;
         if reply["ok"] != true || reply["id"] != id {
-            return Err("Host did not confirm deletion".into());
+            return Err(delete_failed());
         }
         Ok(())
     }
@@ -114,27 +135,27 @@ impl Uploads {
     pub async fn download(&self, reference: &str, target: &Path) -> Result<Vec<u8>, String> {
         let route = if let Some(tail) = reference.strip_prefix("/upload-file/") {
             if tail.matches('/').count() != 1 {
-                return Err("Invalid upload reference".into());
+                return Err(download_failed());
             }
             clarp_core::attachments::uploaded_file(&format!("/data/uploads/{tail}"))
-                .ok_or("Invalid upload reference")?;
+                .ok_or_else(download_failed)?;
             reference.to_owned()
         } else {
             format!("{}/content", resource(reference)?)
         };
-        let mut res = self.request(Method::GET, &route).await?;
+        let mut res = self.request(Method::GET, &route).await.map_err(|()| download_failed())?;
         let mut out = tokio::fs::File::create_new(target)
             .await
-            .map_err(|_| "Cannot create download")?;
+            .map_err(|_| download_failed())?;
         // The desktop opener checks the first 4 KiB for executable content.
         let mut prefix = Vec::new();
-        while let Some(chunk) = res.chunk().await.map_err(|_| "Download interrupted")? {
+        while let Some(chunk) = res.chunk().await.map_err(|_| download_failed())? {
             prefix.extend_from_slice(&chunk[..chunk.len().min(4096 - prefix.len())]);
             out.write_all(&chunk)
                 .await
-                .map_err(|_| "Cannot save download")?;
+                .map_err(|_| download_failed())?;
         }
-        out.flush().await.map_err(|_| "Cannot save download")?;
+        out.flush().await.map_err(|_| download_failed())?;
         Ok(prefix)
     }
 }

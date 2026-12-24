@@ -652,7 +652,7 @@ impl Engine {
             self.remove_deleted_artifact(&id);
             return true;
         }
-        let detail = if status > 0 { format!("{message} (HTTP {status})") } else { message.to_owned() };
+        let detail = clarp_core::failure_text::plain(message, status);
         self.hydration_failed(&id, &key, &detail)
     }
 

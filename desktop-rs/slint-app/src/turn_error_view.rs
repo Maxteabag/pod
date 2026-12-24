@@ -10,11 +10,14 @@ use std::time::{Duration, Instant};
 
 use clarp_core::json::Object;
 use clarp_core::turn_error::{Action, LIVE_PREFIX, Plan, TurnError};
+use clarp_core::tr;
 use clarp_core::turn_error_text as text;
-use clarp_engine::{Change, Engine, RetryState};
+use clarp_engine::{Change, Engine, RetryState, SignInState};
 use slint::{ModelRc, VecModel};
 
 use crate::{App, AppWindow, ErrorAction, ErrorCard};
+
+// i18n-screen: chat
 
 /// What the card's buttons call `ArtifactBridge.open` with:
 /// `turn-error:<action>␟<session>␟<card id>`.
@@ -28,6 +31,8 @@ thread_local! {
     static OPEN: RefCell<HashSet<String>> = RefCell::default();
     /// Cards whose details were just copied, and when.
     static COPIED: RefCell<HashMap<String, Instant>> = RefCell::default();
+    /// Sign-in pages already opened in the browser: once each by itself.
+    static PAGES: RefCell<HashSet<String>> = RefCell::default();
 }
 
 /// The language in use (`clarp_core::i18n::current()`), read each time a
@@ -88,6 +93,49 @@ fn retry_note(state: &RetryState, action: &Action, language: &str, now: i64) -> 
     }
 }
 
+/// Opens a sign-in page off the UI thread. The address stays out of the log.
+fn open_page(url: &str) {
+    let url = url.to_owned();
+    let spawned = std::thread::Builder::new().name("sign-in".into()).spawn(move || {
+        if !crate::platform::opener::open_browser_silent(&url) {
+            eprintln!("clarp-slint: the sign-in page could not be opened");
+        }
+    });
+    if let Err(error) = spawned {
+        eprintln!("clarp-slint: could not open the sign-in page: {error}");
+    }
+}
+
+/// What the sign-in button says in `state`.
+fn sign_in_label(state: Option<&SignInState>) -> String {
+    match state {
+        // i18n: chat, failed-turn card, button (verb): opens the sign-in page in the browser once more
+        Some(SignInState::Browser { .. }) => tr!("Open sign-in page"),
+        // i18n: chat, failed-turn card, button (verb): brings the code copied from the sign-in page back to the computer
+        Some(SignInState::NeedsCode { .. }) => tr!("Paste code"),
+        // i18n: button (verb)
+        _ => tr!("Sign in"),
+    }
+}
+
+/// The note a sign-in leaves under the buttons, and whether it says it failed.
+fn sign_in_note(state: &SignInState) -> (String, bool) {
+    match state {
+        SignInState::Browser { code, .. } if code.is_empty() => {
+            // i18n: chat, failed-turn card, note while the sign-in page is open in the browser
+            (tr!("Finish signing in using your browser."), false)
+        }
+        // i18n: chat, failed-turn card, note while the sign-in page is open in the browser; {} is the code to type there
+        SignInState::Browser { code, .. } => (tr!("Enter the code {} in your browser.", code), false),
+        // i18n: chat, failed-turn card, note while the sign-in page is open; "Paste code" is the button above
+        SignInState::NeedsCode { .. } => (tr!("Copy the code from your browser, then choose Paste code."), false),
+        // i18n: chat, failed-turn card, note: the AI tool is signed in again
+        SignInState::Done => (tr!("Signed in"), false),
+        SignInState::Failed(why) => (why.clone(), true),
+        SignInState::Starting | SignInState::Checking => (String::new(), false),
+    }
+}
+
 /// The whole card for `error` drawn as `id` in `session`: its count, the
 /// buttons the plan shows with their state, Details open or not and a note.
 pub(crate) fn finish(error: &TurnError, id: &str, session: &str, plan: &Plan, engine: &Engine) -> ErrorCard {
@@ -101,8 +149,7 @@ pub(crate) fn finish(error: &TurnError, id: &str, session: &str, plan: &Plan, en
     refresh_at(session, error.next_change_ms(now), now);
     for action in &error.actions_at(now) {
         let shown = match action.id.as_str() {
-            // The desktop has no sign-in of its own for a backend.
-            "sign_in" => false,
+            "sign_in" => !action.backend.is_empty(),
             a if clarp_core::turn_error::retries(a) => plan.shows(id, a) && !error.message_id.is_empty(),
             _ => true,
         };
@@ -116,16 +163,31 @@ pub(crate) fn finish(error: &TurnError, id: &str, session: &str, plan: &Plan, en
                 note = said;
             }
         }
-        let done = matches!(state, Some(RetryState::Done(_))) || (action.id == "copy_details" && copied);
+        let sign_in = if action.id == "sign_in" { engine.backend_sign_in(session, &action.backend) } else { None };
+        if let Some(state) = &sign_in {
+            let said = sign_in_note(state);
+            if !said.0.is_empty() {
+                note = said;
+            }
+            if let Some(url) = state.url()
+                && PAGES.with(|p| p.borrow_mut().insert(url.to_owned()))
+            {
+                open_page(url);
+            }
+        }
+        let done = matches!(state, Some(RetryState::Done(_)))
+            || matches!(sign_in, Some(SignInState::Done))
+            || (action.id == "copy_details" && copied);
         if action.id == "copy_details" && copied {
             note = (text::word(language, "error.copied"), false);
         }
         actions.push(ErrorAction {
             id: action.id.as_str().into(),
-            label: action.label_in(language, now).into(),
+            label: if action.id == "sign_in" { sign_in_label(sign_in.as_ref()) } else { action.label_in(language, now) }.into(),
             key: key(&action.id, session, id).into(),
-            primary: actions.is_empty(),
-            busy: matches!(state, Some(RetryState::Sending)),
+            // The first button that mends the failure; copying never does.
+            primary: actions.is_empty() && action.id != "copy_details",
+            busy: matches!(state, Some(RetryState::Sending)) || matches!(sign_in, Some(SignInState::Starting | SignInState::Checking)),
             done,
         });
     }
@@ -167,7 +229,7 @@ fn refresh_at(session: &str, at: Option<i64>, now: i64) {
 /// What decides whether a drawn card changed.
 pub(crate) fn signature(card: &ErrorCard) -> String {
     use slint::Model;
-    let actions: Vec<String> = card.actions.iter().map(|a| format!("{}:{}:{}", a.id, a.busy, a.done)).collect();
+    let actions: Vec<String> = card.actions.iter().map(|a| format!("{}:{}:{}:{}", a.id, a.label, a.busy, a.done)).collect();
     format!("{}|{}|{}|{}|{}", card.count, actions.join(","), card.details_open, card.note, card.sentence)
 }
 
@@ -215,6 +277,21 @@ pub(crate) fn open(app: &App, window: &AppWindow, key: &str) -> bool {
                     });
                 }
                 Err(error) => app.engine.borrow_mut().report_error(&error),
+            }
+            refresh(app);
+        }
+        "sign_in" => {
+            let Some(backend) = error.actions_at(now_ms()).into_iter().find(|a| a.id == "sign_in").map(|a| a.backend) else { return true };
+            let state = app.engine.borrow().backend_sign_in(session, &backend);
+            match state {
+                Some(SignInState::Browser { url, .. }) => open_page(&url),
+                Some(SignInState::NeedsCode { url }) => match crate::platform::clipboard::text() {
+                    Some(code) if !code.trim().is_empty() && !code.contains("://") => {
+                        app.engine.borrow_mut().send_backend_sign_in_code(session, &backend, &code);
+                    }
+                    _ => open_page(&url),
+                },
+                _ => app.engine.borrow_mut().start_backend_sign_in(session, &backend),
             }
             refresh(app);
         }

@@ -115,6 +115,8 @@ pub(crate) struct Updates {
     snooze_writes: HashMap<String, SnoozeWrite>,
     snooze_error: String,
     background_jobs: Vec<Value>,
+    /// Why the newest read of the jobs failed; empty once one goes well.
+    jobs_error: String,
     artifacts: Vec<Value>,
     libraries: libraries::Libraries,
     media: Option<media::Watch>,
@@ -420,6 +422,12 @@ impl Engine {
     pub fn attention_count(&self) -> usize {
         self.attention_items().len()
     }
+    /// Why the jobs could not be read, or empty: a failed read is not the
+    /// same as a computer that runs nothing.
+    pub fn background_jobs_error(&self) -> &str {
+        &self.updates.jobs_error
+    }
+
     pub fn background_jobs(&self) -> &[Value] {
         &self.updates.background_jobs
     }
@@ -653,8 +661,7 @@ impl Engine {
     /// An agent's processes (jobs, sub-agents, helpers) for its popover.
     pub fn agent_processes(&self, session: &str) -> Option<Object> {
         on_peer!(self.peer_ref(session), |engine, local| engine.agent_processes(local));
-        let now = chrono::Utc::now().timestamp_millis();
-        clarp_core::roster::describe_agent_processes(&self.roster, &self.updates.jobs, session, now)
+        clarp_core::roster::describe_agent_processes(&self.roster, &self.updates.jobs, session)
     }
 
     /// Capture manual library demand before the feature registry is reset.

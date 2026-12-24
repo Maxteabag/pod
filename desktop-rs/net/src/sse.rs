@@ -246,7 +246,7 @@ async fn stream_loop(state: Arc<Mutex<State>>, http: reqwest::Client, timing: Ss
             Ok(Err(error)) => Some(SseSignal::Error(error.to_string())),
             Ok(Ok(response)) if !response.status().is_success() => {
                 let status = response.status().as_u16();
-                let message = format!("Event stream failed: HTTP {}", response.status().as_u16());
+                let message = format!("event stream failed: {}", response.status().as_u16());
                 Some(if clarp_core::outage::transient(status) { SseSignal::Error(message) } else { SseSignal::Rejected { status, message } })
             }
             Ok(Ok(mut response)) => {

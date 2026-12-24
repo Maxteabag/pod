@@ -3,7 +3,6 @@ import { ProcessJob, ProcessHelper } from "../processes.slint";
 // Feature bridge for the Processes popover (keeps AppWindow free of Processes props/callbacks).
 export global ProcessesBridge {
     in property <string> name;
-    in property <string> count;
     in property <[ProcessJob]> jobs;
     in property <[ProcessHelper]> helpers;
     in property <string> note;
@@ -19,7 +18,6 @@ export global ProcessesBridge {
     in property <string> output-owner;
     in property <[string]> output-lines;
     in property <int> output-back;
-    in property <[string]> output-events;
     in property <string> output-note;
     in property <string> output-outcome;
 

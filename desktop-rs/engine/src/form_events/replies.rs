@@ -42,11 +42,7 @@ impl Engine {
             }
             Err((message, status)) => {
                 entry.delivery.stopped = is_permanent(status);
-                entry.settle(Err(if status > 0 {
-                    format!("{message} (HTTP {status})")
-                } else {
-                    message.to_owned()
-                }));
+                entry.settle(Err(clarp_core::failure_text::plain(message, status)));
                 drop(owner);
                 self.form_events_due(key, self.form_event_token);
             }

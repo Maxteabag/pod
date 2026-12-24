@@ -31,18 +31,18 @@ impl Engine {
 
     /// True when a panel owned the failure; the rest become the engine's error.
     pub(crate) fn panels_failure(&mut self, tag: &str, message: &str, status: u16) -> bool {
-        let detail = if status > 0 { format!("{message} (HTTP {status})") } else { message.to_owned() };
+        let detail = clarp_core::failure_text::plain(message, status);
         if self.artifact_summary_failure(tag, message, status) {
             return true;
         }
         self.artifact_library_reply(tag, Err(&detail))
             || self.native_failure(tag, &detail, status)
             || self.stories_failure(tag, &detail, status)
-            || self.updates_failure(tag, &detail, status)
+            || self.updates_failure(tag, message, status, &detail)
             || self.intentions_failure(tag, message, status, &detail)
             || self.module_catalogue_failure(tag, &detail, status)
             || self.pulse_lab_failure(tag, &detail, status)
-            || self.provider_failure(tag, &detail, status)
+            || self.provider_failure(tag, message, status, &detail)
             || self.dashboards_failure(tag, &detail)
             || self.avatar_failure(tag, &detail)
             || self.profile_failure(tag, message, status, &detail)

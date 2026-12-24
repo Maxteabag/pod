@@ -1,7 +1,7 @@
 //! Pure headless presenter for Background Processes & Helper Agents.
 
 use clarp_core::json::{self, Object};
-use clarp_core::tr;
+use clarp_core::{time_format, tr};
 use serde_json::Value;
 
 use crate::ports::{Presenter, ProcessesDataPort};
@@ -37,8 +37,10 @@ pub struct ProcessJobVm {
     pub id: String,
     pub title: String,
     pub detail: String,
+    /// How long it has run ("5 min"), for the page that shows one job.
     pub elapsed: String,
-    pub heartbeat: String,
+    /// "No sign for 4 min" once a running job is late; empty while healthy.
+    pub silence: String,
     pub sub_agent: bool,
     pub can_stop: bool,
     pub outcome: String,
@@ -58,7 +60,6 @@ pub struct ProcessOutputVm {
     pub progress: String,
     pub lines: Vec<String>,
     pub back: usize,
-    pub events: Vec<String>,
     pub note: String,
     pub outcome: String,
     pub owner: String,
@@ -69,7 +70,6 @@ pub struct ProcessesListVm {
     pub jobs: Vec<ProcessJobVm>,
     pub helpers: Vec<ProcessHelperVm>,
     pub name: String,
-    pub count: String,
     pub empty: String,
     pub rows: Vec<ProcessRow>,
 }
@@ -135,48 +135,42 @@ pub fn status_word(status: &str) -> String {
     }
 }
 
-/// "8s ago": how long since a job's last sign of life.
-pub fn format_ago(ms: i64) -> String {
-    // i18n: processes, time since a job's last heartbeat; {} is a short duration ("8s")
-    tr!("{} ago", clarp_core::time_format::compact_duration(ms))
+/// A running job says something at least this often; after that it is late.
+const LATE_MS: i64 = 3 * 60_000;
+
+/// "No sign for 4 min" when a running job has gone quiet, else empty.
+pub fn job_silence(job: &Object, now: i64) -> String {
+    let heartbeat = json::integer(job, "heartbeat_at");
+    let quiet = now - heartbeat;
+    if heartbeat <= 0 || quiet < LATE_MS || !is_active_job(&text(job, "status")) {
+        return String::new();
+    }
+    // i18n: processes, a running job has not reported for a while; {} is a length of time ("4 min")
+    tr!("No sign for {}", time_format::spoken_duration(quiet))
 }
 
-/// A job's last heartbeat and what it reported.
-pub fn heartbeat_line(ago: &str, outcome: &str) -> String {
-    // i18n: processes, a running job's detail; {0} is a time ("8s ago"), {1} what the job reported
-    tr!("Last heard from {0}. {1}", ago, outcome)
-        .trim_end()
-        .to_owned()
-}
-
-/// "running 3m · ♥ 8s ago", "cancelled after 14m".
+/// "Running for 3 min", with "no sign for 4 min" once it is late, or
+/// "Cancelled after 14 min".
 pub fn job_timing(job: &Object, now: i64) -> String {
     let status = text(job, "status");
     let started = json::integer(job, "started_at");
-    let heartbeat = json::integer(job, "heartbeat_at");
-    let word = status_word(&status);
-    let mut parts = vec![word.clone()];
-    if started > 0 {
-        let end = if is_active_job(&status) {
-            now
-        } else {
-            json::integer(job, "finished_at")
-                .max(json::integer(job, "updated_at"))
-                .max(started)
-        };
-        let elapsed = clarp_core::time_format::compact_duration(end - started);
-        parts[0] = if is_active_job(&status) {
-            // i18n: processes, a running job's status and how long it has run; {0} the status ("running"), {1} the time ("3m")
-            tr!("{0} {1}", word, elapsed)
-        } else {
-            // i18n: processes, a finished job's status and how long it ran; {0} the status ("cancelled"), {1} the time ("14m")
-            tr!("{0} after {1}", word, elapsed)
-        };
+    let word = clarp_core::text::sentence_case(&status_word(&status));
+    if started <= 0 || status == "queued" {
+        return word;
     }
-    if is_active_job(&status) && heartbeat > 0 {
-        parts.push(format!("♥ {}", format_ago(now - heartbeat)));
+    if !is_active_job(&status) {
+        let end = json::integer(job, "finished_at")
+            .max(json::integer(job, "updated_at"))
+            .max(started);
+        // i18n: processes, a finished job's status and how long it ran; {0} the status ("Cancelled"), {1} the time ("14 min")
+        return tr!("{0} after {1}", word, time_format::spoken_duration(end - started));
     }
-    parts.join(clarp_core::text::list_comma())
+    // i18n: processes, how long a job has run; {} is a length of time ("5 min")
+    let running = tr!("Running for {}", time_format::spoken_duration(now - started));
+    match job_silence(job, now) {
+        silence if silence.is_empty() => running,
+        silence => format!("{running}{}{}", clarp_core::text::list_comma(), clarp_core::text::lower_first(&silence)),
+    }
 }
 
 /// Human-readable reason why a job's log is unavailable.
@@ -192,8 +186,8 @@ pub fn log_unavailable_message(reason: &str) -> String {
         "forbidden" => tr!("This device may not read process logs."),
         // i18n: process output: the log cannot be read
         "not_a_regular_file" | "unreadable" => tr!("Its log can't be read."),
-        // i18n: process output: no log, with the computer's reason code; {} is that code
-        other => tr!("No log available ({}).", other),
+        // i18n: process output: no log, and no reason this app knows
+        _ => tr!("It has no log to show."),
     }
 }
 
@@ -210,44 +204,6 @@ pub fn tail_log(log: &str, back: usize) -> (Vec<String>, usize) {
             .collect(),
         most,
     )
-}
-
-/// "10:02:03  running" for each of the timeline's changes, newest last.
-pub fn format_timeline(detail: &Object) -> Vec<String> {
-    json::array(detail, "timeline")
-        .iter()
-        .filter_map(Value::as_object)
-        .map(|entry| {
-            let at = chrono::DateTime::from_timestamp_millis(json::integer(entry, "observed_at"))
-                .map(|t| t.with_timezone(&chrono::Local).format("%H:%M:%S").to_string())
-                .unwrap_or_default();
-            let status = text(entry, "status");
-            let what = [
-                if status.is_empty() {
-                    status
-                } else {
-                    status_word(&status)
-                },
-                text(entry, "note"),
-            ]
-            .into_iter()
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join(clarp_core::text::list_comma());
-            format!("{at}  {what}")
-        })
-        .collect()
-}
-
-/// "3 running", or "nothing running".
-pub fn format_running_count(n: usize) -> String {
-    if n == 0 {
-        // i18n: processes panel, count beside the title: no job runs
-        tr!("nothing running")
-    } else {
-        // i18n: processes panel, count beside the title: how many jobs run; {n} is the count
-        tr!("{n} running" | "{n} running" % n)
-    }
 }
 
 /// Looks up a job from the listed background jobs or from its fetched detail.
@@ -273,13 +229,6 @@ pub fn project_job_row(
 ) -> ProcessJobVm {
     let id = text(job, "job_id");
     let sub_agent = text(job, "kind") == "sub-agent";
-    let kind = match text(job, "kind").as_str() {
-        // i18n: processes panel, a background job that watches other work
-        "watcher" => tr!("Watcher"),
-        // i18n: processes panel, kind of a helper job
-        "sub-agent" => tr!("Helper"),
-        other => other.to_owned(),
-    };
     let status = text(job, "status");
     let owner = if all {
         port.chat_name(&text(job, "session"))
@@ -292,25 +241,20 @@ pub fn project_job_row(
     } else {
         String::new()
     };
-    let detail: Vec<String> = [owner, kind, state, text(job, "detail")]
+    let detail: Vec<String> = [owner, state, text(job, "detail")]
         .into_iter()
         .filter(|p| !p.is_empty())
         .collect();
     let started = json::integer(job, "started_at");
-    let heartbeat = json::integer(job, "heartbeat_at");
     ProcessJobVm {
         title: job_title(job),
         detail: detail.join(clarp_core::text::list_comma()),
         elapsed: if started > 0 && is_active_job(&status) {
-            clarp_core::time_format::compact_duration(now - started)
+            time_format::spoken_duration(now - started)
         } else {
             String::new()
         },
-        heartbeat: if heartbeat > 0 && is_active_job(&status) {
-            format_ago(now - heartbeat)
-        } else {
-            String::new()
-        },
+        silence: job_silence(job, now),
         sub_agent,
         can_stop: is_stoppable_job(job),
         outcome: port.job_outcome(&id).to_owned(),
@@ -324,20 +268,13 @@ pub fn project_processes_list(
     session: &str,
     now_ms: i64,
 ) -> ProcessesListVm {
-    let (jobs, helpers, name, count, empty) = if session.is_empty() {
+    let (jobs, helpers, name, empty) = if session.is_empty() {
         let jobs: Vec<ProcessJobVm> = port
             .background_jobs()
             .iter()
             .filter_map(Value::as_object)
             .map(|j| project_job_row(port, j, now_ms, true))
             .collect();
-        let running = port
-            .background_jobs()
-            .iter()
-            .filter_map(Value::as_object)
-            .filter(|j| is_active_job(&text(j, "status")))
-            .count();
-        let count = format_running_count(running);
         // i18n: processes panel, empty state of all background jobs
         let empty = if jobs.is_empty() {
             // i18n: Running processes, empty state when no background jobs are present
@@ -346,7 +283,7 @@ pub fn project_processes_list(
             String::new()
         };
         // i18n: processes panel title when it lists every agent's jobs
-        (jobs, Vec::new(), tr!("Background jobs"), count, empty)
+        (jobs, Vec::new(), tr!("Background jobs"), empty)
     } else {
         let processes = port.agent_processes(session).unwrap_or_default();
         let jobs: Vec<ProcessJobVm> = json::array(&processes, "jobs")
@@ -355,10 +292,7 @@ pub fn project_processes_list(
             .map(|row| {
                 let id = text(row, "jobId");
                 let job = listed_job(port, &id).unwrap_or_else(|| row.clone());
-                let mut view = project_job_row(port, &job, now_ms, false);
-                view.elapsed = text(row, "elapsed");
-                view.heartbeat = text(row, "heartbeat");
-                view
+                project_job_row(port, &job, now_ms, false)
             })
             .collect();
         let helpers: Vec<ProcessHelperVm> = json::array(&processes, "helpers")
@@ -393,14 +327,7 @@ pub fn project_processes_list(
         } else {
             String::new()
         };
-        let total = count("total");
-        (
-            jobs,
-            helpers,
-            port.chat_name(session),
-            format_running_count(total),
-            empty,
-        )
+        (jobs, helpers, port.chat_name(session), empty)
     };
     let rows: Vec<ProcessRow> = jobs
         .iter()
@@ -411,7 +338,6 @@ pub fn project_processes_list(
         jobs,
         helpers,
         name,
-        count,
         empty,
         rows,
     }
@@ -435,7 +361,7 @@ pub fn project_process_output(
     let note = match detail {
         // i18n: process output, while the job's log is read
         None => tr!("Reading its output…"),
-        // i18n: process output: the job's log could not be read; {} is the reason
+        // i18n: process output: the job's log could not be read; {} is the reason, a sentence
         Some(Err(error)) => tr!("Couldn't read its output: {}", error),
         // i18n: process output: the job has written nothing yet
         Some(Ok(_)) if json::boolean(&log, "available") && lines.is_empty() => {
@@ -449,11 +375,6 @@ pub fn project_process_output(
         .and_then(|d| d.as_ref().ok())
         .map(|d| text(&json::object(d, "progress"), "text"))
         .unwrap_or_default();
-    let events = detail
-        .and_then(|d| d.as_ref().ok())
-        .map(format_timeline)
-        .unwrap_or_default();
-    let shown = events.len().saturating_sub(4);
     ProcessOutputVm {
         // i18n: chat list and processes, title of a background job that has none of its own (noun)
         title: job
@@ -465,7 +386,6 @@ pub fn project_process_output(
         progress,
         lines,
         back: clamped_back,
-        events: events[shown..].to_vec(),
         note,
         outcome: port.job_outcome(job_id).to_owned(),
         owner: job
@@ -480,8 +400,8 @@ pub fn confirm_stop_message(target: Option<&ProcessTarget>) -> String {
     match target {
         // i18n: processes panel, confirmation before stopping a job; {} is the job's title
         Some(ProcessTarget::Job { title, .. }) => {
-            // i18n: Running processes, confirmation that only the named run will stop
-            tr!("Stop {}? Only this run stops; a newer one is left alone.", title)
+            // i18n: Running processes, confirmation before the named job is stopped
+            tr!("Stop {}? The work it has not finished is lost.", title)
         }
         // i18n: processes panel, confirmation before stopping a helper agent; {} is its name
         Some(ProcessTarget::Helper { name, .. }) => {

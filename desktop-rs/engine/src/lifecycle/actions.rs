@@ -269,14 +269,12 @@ impl Engine {
             self.changes.push(Change::Launch);
         }
         if tag == "contact-create" {
-            // The Host's own message, without an HTTP suffix: it explains
-            // what to change (a forbidden folder, an occupied contact).
             self.launch.starting_backend.clear();
             self.launch.starting_contact.clear();
             if message == "contact_pool_empty" {
                 self.changes.push(Change::LaunchPoolEmpty);
             } else {
-                self.set_error(message);
+                self.set_error(&clarp_core::failure_text::plain(message, status));
             }
             self.changes.push(Change::Launch);
             return true;

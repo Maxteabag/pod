@@ -21,7 +21,7 @@ use clarp_presenter::artifacts::{
 use clarp_presenter::badges::project_nav_badges;
 use clarp_presenter::ports::BadgeSummaryPort;
 use clarp_presenter::processes::{
-    format_running_count, is_active_job, is_stoppable_job, job_title, status_word,
+    is_active_job, is_stoppable_job, job_title, status_word,
 };
 use clarp_presenter::profile::{index_of, initial_of, name_of, step_choice_index, with_current};
 use clarp_presenter::refresh::{RefreshPlan, compute_compact_width};
@@ -243,8 +243,6 @@ fn processes_helpers_and_status_words() {
     assert_eq!(job_title(json!({}).as_object().unwrap()), "Background job");
     assert_eq!(status_word(""), "unknown");
     assert_eq!(status_word("custom_state"), "custom_state");
-    assert_eq!(format_running_count(0), "nothing running");
-    assert_eq!(format_running_count(3), "3 running");
 }
 
 #[test]

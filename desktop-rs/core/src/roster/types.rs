@@ -6,7 +6,6 @@ use crate::jobs::{JobTracker, is_sub_agent};
 use crate::json::{self, Object};
 use crate::list_ops::ListOp;
 use crate::protocol::display_name;
-use crate::time_format::compact_duration;
 use crate::tr;
 use super::Roster;
 
@@ -164,7 +163,7 @@ pub type Op = ListOp<AgentRow, Role, Signal>;
 
 /// What the process popover lists for one agent: active `jobs` and running
 /// `helpers`, plus the counts behind the list and header indicators.
-pub fn describe_agent_processes(roster: &Roster, jobs: &JobTracker, session: &str, now_ms: i64) -> Option<Object> {
+pub fn describe_agent_processes(roster: &Roster, jobs: &JobTracker, session: &str) -> Option<Object> {
     let agent = roster.find(session)?;
     let job_rows: Vec<Value> = if jobs.loaded() {
         jobs.active_jobs(&agent.agent_id, &agent.session)
@@ -190,8 +189,8 @@ pub fn describe_agent_processes(roster: &Roster, jobs: &JobTracker, session: &st
                     "title": title,
                     "detail": json::string(job, "detail"),
                     "status": json::string(job, "status"),
-                    "elapsed": if started > 0 { compact_duration(now_ms - started) } else { String::new() },
-                    "heartbeat": if heartbeat > 0 { format!("{} ago", compact_duration(now_ms - heartbeat)) } else { String::new() },
+                    "started_at": started,
+                    "heartbeat_at": heartbeat,
                 })
             })
             .collect()

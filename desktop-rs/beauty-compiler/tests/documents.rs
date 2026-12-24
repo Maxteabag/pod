@@ -20,7 +20,6 @@ fn both_import_formats_have_the_same_grammar_and_display_bytes() {
         assert_eq!(a.grammar, b.grammar);
         assert_eq!(a.grammar.duration_ms(true), 0);
         assert!((80..=400).contains(&a.grammar.duration_ms(false)));
-        assert!(a.feedback().contains("Lc"));
     }
 }
 

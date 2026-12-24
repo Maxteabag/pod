@@ -52,6 +52,28 @@ fn stamp(ms: i64) -> String {
     // i18n: Goals and Janitors, when something happened; {0} is a day ("Today", "Dec 5"), {1} a clock time ("09:03")
     tr!("{0} {1}", date, time)
 }
+/// "today at 09:03", or "Dec 5 at 09:03": the same moment inside a sentence.
+fn moment(ms: i64) -> String {
+    let Some(at) = DateTime::from_timestamp_millis(ms).map(|d| d.with_timezone(&Local)) else {
+        return String::new();
+    };
+    let (tag, day) = (i18n::current(), at.date_naive());
+    let date = format::relative_day(tag, day, Local::now().date_naive())
+        .map(|day| day.to_lowercase())
+        .unwrap_or_else(|| format::day_month(tag, day));
+    let time = time_format::clock_time(&at.to_rfc3339(), &Local);
+    // i18n: Goals, when something happens, inside a sentence; {0} is a day ("today", "Dec 5"), {1} a clock time ("09:03")
+    tr!("{0} at {1}", date, time)
+}
+
+/// The provider turned the run away because it had no room for it.
+fn overloaded(said: &str) -> bool {
+    let said = said.to_lowercase();
+    said.contains("overloaded")
+        || said
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|word| matches!(word, "429" | "503" | "529"))
+}
 
 /// What went wrong, for a person to read. The stored words are used when they
 /// are a sentence; codes and dumps stay in the details that can be copied.
@@ -68,12 +90,11 @@ fn failure(why: &str) -> String {
         "The scheduled task failed" => String::new(),
         said => {
             let line = said.lines().next().unwrap_or_default().trim();
-            let plain = line.contains(' ')
-                && line.chars().count() <= 160
-                && line.starts_with(char::is_alphabetic)
-                && clarp_core::ui_text::breaks(line).is_empty();
-            if plain {
+            if line.chars().count() <= 160 && clarp_core::ui_text::is_sentence(line) {
                 line.to_owned()
+            } else if overloaded(said) {
+                // i18n: Janitors, why a run failed: the AI provider had no room for it
+                return tr!("The last run failed. The provider was overloaded.");
             } else {
                 String::new()
             }
@@ -211,7 +232,7 @@ pub fn goal(session: &str, name: &str, v: &Value) -> Option<Row> {
             .as_i64()
             .filter(|t| *t > 0 && !operation.is_empty())
             // i18n: Goals, when the agent continues by itself; {} is a date and time
-            .map(|t| tr!("Continues {}", stamp(t)))
+            .map(|t| tr!("Continues {}", moment(t)))
             .unwrap_or_default(),
         progress: done as f32 / total.max(1) as f32,
         reason,

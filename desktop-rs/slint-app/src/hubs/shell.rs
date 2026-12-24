@@ -87,7 +87,8 @@ impl Shell {
                 Event::Closed(why) => {
                     b.set_connected(false);
                     b.set_note("".into());
-                    b.set_problem(super::trouble("terminal", &why).into());
+                    eprintln!("Computer terminal: {why}");
+                    b.set_problem(super::trouble("terminal").into());
                 }
             }
         }

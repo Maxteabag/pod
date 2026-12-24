@@ -61,6 +61,8 @@ mod queue;
 mod send_while_working;
 mod stop;
 mod stories;
+mod backend_sign_in;
+pub use backend_sign_in::SignInState;
 mod turn_retry;
 pub use turn_retry::RetryState;
 mod notifications;
@@ -251,6 +253,8 @@ enum Message {
     UpdatesFeedDue(updates::Feed),
     /// Coalesced SSE refresh for `/intentions` is due.
     IntentionsDue,
+    /// A tool's sign-in is due to be read again.
+    SignInReadDue(String),
     /// Portraits rounded and written (or not) off the UI thread.
     PortraitsCached(Vec<avatars::Cached>),
     /// A chat's transcript is due to be cached.
@@ -558,6 +562,7 @@ pub struct Engine {
     quiet_failures: HashSet<String>,
     stops: stop::Stops,
     retries: turn_retry::Retries,
+    sign_ins: backend_sign_in::SignIns,
     notifications: notifications::Notifications,
     /// Chats whose "not spoken" banner showed since their voice last worked:
     /// it shows once per chat, not after every reply.
@@ -790,6 +795,7 @@ impl Engine {
             quiet_failures: HashSet::new(),
             stops: stop::Stops::default(),
             retries: turn_retry::Retries::default(),
+            sign_ins: backend_sign_in::SignIns::default(),
             notifications: notifications::Notifications::default(),
             voice_errors_shown: HashSet::new(),
             error_source: String::new(),

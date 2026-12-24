@@ -359,8 +359,8 @@ async fn gateway_failures_resume_and_401_stops_stream_cleanly() {
 
     let errors: Vec<&SseSignal> = seen_signals.iter().filter(|s| matches!(s, SseSignal::Error(_) | SseSignal::Rejected { .. })).collect();
     assert!(matches!(errors[0], SseSignal::Error(m) if m.contains("closed")), "{errors:?}");
-    assert!(matches!(errors[1], SseSignal::Error(m) if m.contains("HTTP 502")), "{errors:?}");
-    assert!(matches!(errors[2], SseSignal::Error(m) if m.contains("HTTP 502")), "{errors:?}");
+    assert!(matches!(errors[1], SseSignal::Error(m) if m.contains("502")), "{errors:?}");
+    assert!(matches!(errors[2], SseSignal::Error(m) if m.contains("502")), "{errors:?}");
     assert!(matches!(errors[3], SseSignal::Rejected { status: 401, .. }), "{errors:?}");
     for resumed in &requests.lock().unwrap()[1..] {
         assert_eq!(header(resumed, "last-event-id"), Some("7"));

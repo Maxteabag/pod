@@ -3,7 +3,10 @@ import { ListView } from "std-widgets.slint";
 import { Palette, Look, ChromeText } from "theme.slint";
 import { Field } from "fields.slint";
 import { SelectBox } from "agent_controls.slint";
-import { IconButton, TextButton } from "kit/buttons.slint";
+import { TextButton } from "kit/buttons.slint";
+import { PageHeader } from "kit/page_header.slint";
+import { LoadProblem } from "kit/load_problem.slint";
+import { RowQuestion } from "kit/question.slint";
 import { Divider } from "kit/cards.slint";
 import { RowMenu } from "kit/row_menu.slint";
 import { ShowMore } from "kit/show_more.slint";
@@ -13,6 +16,9 @@ export global UploadsBridge {
     in property <[UploadRow]> files;
     in property <[string]> agents;
     in property <string> status;
+    // What went wrong, and whether loading the list again may repair it.
+    in property <string> problem;
+    in property <bool> retryable;
     in property <string> confirming;
     in property <bool> busy;
     in-out property <string> query;
@@ -43,7 +49,7 @@ component UploadLine inherits Rectangle {
     in property <UploadRow> file;
     in property <bool> narrow;
     property <bool> confirming: UploadsBridge.confirming == root.file.key;
-    height: Math.max(Grid.u24, body.preferred-height);
+    height: root.confirming ? question.preferred-height : Math.max(Grid.u24, body.preferred-height);
     background: open-touch.has-hover && !root.confirming ? Palette.hover : transparent;
     border-radius: Look.r-control;
     accessible-role: button;
@@ -57,6 +63,7 @@ component UploadLine inherits Rectangle {
         clicked => { UploadsBridge.upload-action("open", root.file.key); }
     }
     body := HorizontalLayout {
+        visible: !root.confirming;
         padding-left: Space.room;
         padding-right: Space.room;
         spacing: Space.large;
@@ -83,7 +90,7 @@ component UploadLine inherits Rectangle {
                 font-weight: 500;
                 overflow: elide;
             }
-            if root.narrow && !root.confirming: Text {
+            if root.narrow: Text {
                 text: root.file.agent;
                 min-width: 0px;
                 color: Palette.muted;
@@ -91,7 +98,7 @@ component UploadLine inherits Rectangle {
                 overflow: elide;
             }
         }
-        if !root.confirming && !root.narrow: Text {
+        if !root.narrow: Text {
             width: UploadColumns.agent;
             text: root.file.agent;
             color: Palette.text;
@@ -99,7 +106,7 @@ component UploadLine inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
         }
-        if !root.confirming: Text {
+        Text {
             width: UploadColumns.size;
             text: root.file.size;
             color: Palette.text;
@@ -107,14 +114,14 @@ component UploadLine inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
         }
-        if !root.confirming && !root.narrow: VerticalLayout {
+        if !root.narrow: VerticalLayout {
             alignment: center;
             TextButton {
                 text: @tr("Send to agent");
                 clicked => { UploadsBridge.upload-action("send", root.file.key); }
             }
         }
-        if !root.confirming: VerticalLayout {
+        VerticalLayout {
             alignment: center;
             RowMenu {
                 // i18n: Uploads, the "…" button at the end of a row; {0} is the file name
@@ -126,19 +133,17 @@ component UploadLine inherits Rectangle {
                 chosen(op) => { UploadsBridge.upload-action(op, root.file.key); }
             }
         }
-        if root.confirming: VerticalLayout {
-            alignment: center;
-            TextButton {
-                text: @tr("Permanently delete file");
-                danger: true;
-                width-limit: root.width * 0.5;
-                clicked => { UploadsBridge.upload-action("confirm", root.file.key); }
-            }
-        }
-        if root.confirming: VerticalLayout {
-            alignment: center;
-            TextButton { text: @tr("Cancel"); clicked => { UploadsBridge.upload-action("cancel", ""); } }
-        }
+    }
+    question := RowQuestion {
+        visible: root.confirming;
+        // i18n: Uploads, asked before a file is deleted; {0} is the file name
+        question: @tr("Delete {0}? Chats that use it lose the file.", root.file.filename);
+        // i18n: Uploads, button (verb) that deletes the file the question names
+        action: @tr("Delete");
+        action-id: "confirm-upload-delete";
+        enabled: !UploadsBridge.busy;
+        confirmed => { UploadsBridge.upload-action("confirm", root.file.key); }
+        cancelled => { UploadsBridge.upload-action("cancel", ""); }
     }
 }
 
@@ -171,41 +176,43 @@ export component Uploads inherits Rectangle {
     background: Palette.screen;
     // The headings leave the button column its width, so the columns line up.
     measure := TextButton { visible: false; text: @tr("Send to agent"); }
+    header := PageHeader {
+        width: parent.width;
+        // i18n: page title (noun): every file sent to the agents
+        title: @tr("Uploads");
+        refreshable: true;
+        busy: UploadsBridge.busy;
+        refresh => { root.refresh(); }
+        close => { UploadsBridge.upload-action("close", ""); }
+        Field {
+            horizontal-stretch: 1;
+            text <=> UploadsBridge.query;
+            placeholder-text: @tr("Search uploads");
+            accessible-label: @tr("Search uploads");
+            search-icon: true;
+            clearable: true;
+            edited(q) => { UploadsBridge.upload-action("filter", ""); }
+        }
+        if !root.narrow: AgentFilter { width: Grid.u90; }
+        if !root.narrow: TypeFilter { width: Grid.u80; }
+    }
     VerticalLayout {
         width: Math.min(parent.width, Grid.u620);
         x: (parent.width - self.width) / 2;
-        height: parent.height;
+        y: header.height;
+        height: parent.height - header.height;
         spacing: Space.room;
         padding: Space.large;
-        HorizontalLayout {
-            spacing: Space.room;
-            Text { font-family: Palette.chrome-family; text: @tr("Uploads"); font-size: ChromeText.body; font-weight: 600; color: Palette.text; vertical-alignment: center; }
-            Field {
-                horizontal-stretch: 1;
-                text <=> UploadsBridge.query;
-                placeholder-text: @tr("Search uploads");
-                accessible-label: @tr("Search uploads");
-                search-icon: true;
-                clearable: true;
-                edited(q) => { UploadsBridge.upload-action("filter", ""); }
-            }
-            if !root.narrow: AgentFilter { width: Grid.u90; }
-            if !root.narrow: TypeFilter { width: Grid.u80; }
-            VerticalLayout {
-                alignment: center;
-                IconButton {
-                    icon: @image-url("icons/refresh.svg");
-                    label: @tr("Refresh");
-                    align-tip-end: true;
-                    enabled: !UploadsBridge.busy;
-                    clicked => { root.refresh(); }
-                }
-            }
-        }
         if root.narrow: HorizontalLayout {
             spacing: Space.room;
             AgentFilter { }
             TypeFilter { }
+        }
+        if UploadsBridge.problem != "": LoadProblem {
+            text: UploadsBridge.problem;
+            retryable: UploadsBridge.retryable;
+            busy: UploadsBridge.busy;
+            retry => { root.refresh(); }
         }
         if UploadsBridge.status != "": Text {
             text: UploadsBridge.status;
