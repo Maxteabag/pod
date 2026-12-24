@@ -433,8 +433,9 @@ pub(super) fn code_reply_clearance(w: &AppWindow, pane: &str, id: &str, opening:
     );
 }
 
-// The fixture merges four paragraphs for drag selection. Do not reserve
-// the entire action column through every line of the combined input.
+// The fixture merges four paragraphs for drag selection. The controls
+// show over the corner while the pointer is on the reply: they take
+// neither an empty band above the text nor a column beside it.
 pub(super) fn long_reply_clearance(w: &AppWindow, pane: &str, id: &str) {
     use i_slint_core::items::TextInput;
     let Some(pill) = reply_pill(w, pane, id) else {
@@ -459,10 +460,10 @@ pub(super) fn long_reply_clearance(w: &AppWindow, pane: &str, id: &str) {
     });
     check(
         prose.is_some_and(|p| {
-            p.2 > 0. && p.3 > 0. && p.1 >= pill.bottom() + 2.
+            p.2 > 0. && p.3 > 0. && p.1 - frame.1 <= (p.0 - frame.0) + 1.
                 && ((p.0 - frame.0) - (frame.right() - p.right())).abs() <= 1.
         }),
-        &format!("long reply {prose:?} uses both margins of {frame:?} below {pill:?}"),
+        &format!("long reply {prose:?} uses both margins of {frame:?} and starts at its top, the controls {pill:?} over its corner"),
     );
 }
 
