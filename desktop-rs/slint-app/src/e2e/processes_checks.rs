@@ -163,7 +163,7 @@ pub fn processes_check(out: String) {
         })),
         ("stopped", Box::new(|_, window, _| {
             let deletes = requests("DELETE", "/background-jobs/w1");
-            if deletes.is_empty() || window.global::<crate::ProcessesBridge>().get_output_outcome() != "Stopped" || !window.global::<crate::ProcessesBridge>().get_output_status().starts_with("cancelled") {
+            if deletes.is_empty() || window.global::<crate::ProcessesBridge>().get_output_outcome() != "Stopped" || !window.global::<crate::ProcessesBridge>().get_output_status().starts_with("Cancelled") {
                 return false;
             }
             check(deletes.len() == 1 && deletes[0]["body"] == json!({"expected_generation": 2}), &format!("y stops this run of the job, by its generation: {deletes:?}"));

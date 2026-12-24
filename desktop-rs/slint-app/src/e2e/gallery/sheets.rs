@@ -344,9 +344,9 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             for words in [
                 "Brand style",
                 "Organization",
-                "Required",
-                "Identifier",
-                "Policy",
+                "Required by your organization",
+                "Source",
+                "Version",
             ] {
                 check(
                     card.as_ref()

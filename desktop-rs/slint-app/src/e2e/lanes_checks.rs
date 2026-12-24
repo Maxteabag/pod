@@ -115,7 +115,7 @@ pub fn kept_processes_check(out: String) {
             if (refusal.is_none() || !back) && elapsed < Duration::from_secs(5) {
                 return false;
             }
-            check(refusal.as_deref() == Some("most must be between 1 and 32"), &format!("the Host's sentence as it came: {refusal:?}"));
+            check(refusal.as_deref() == Some("The computer did not accept this. Check it and try again."), &format!("a plain sentence, without the setting's internal name: {refusal:?}"));
             check(back, "the Host's value shows again");
             shot(&out2, "kept-processes-02-refused");
             let held = json!({"lanes": 3, "memory_mb": 500, "unanswered": 2, "tools": {"claude": {"lanes": 3, "busy": 0, "memory_mb": 500}}});

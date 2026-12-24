@@ -361,7 +361,7 @@ fn html_form_stages(out: &str) -> Vec<Stage> {
             if !status.starts_with("Not sent") && elapsed < Duration::from_secs(3) {
                 return false;
             }
-            check(status.starts_with("Not sent") && status.contains("form version changed"), &format!("a refused answer says why: {status:?}"));
+            check(status.starts_with("Not sent") && status.contains("changed in the meantime"), &format!("a refused answer says why: {status:?}"));
             let _ = &form_url3;
             shot(&out, "artifacts-02-html-form");
             app_now().focus_transcript();

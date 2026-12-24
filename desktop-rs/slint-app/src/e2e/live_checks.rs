@@ -640,7 +640,7 @@ pub fn live_check(out: String) {
             check(message_text(&commentary) == "Let me look at the parser and its tests.", &format!("Always visible keeps the commentary in its place: {:?}", message_text(&commentary)));
             let stopped = live_row("live:cl:msg_02:0").unwrap_or_default();
             check(message_text(&stopped) == "The failure came from an off-by-one", &format!("the stopped answer stays: {:?}", message_text(&stopped)));
-            check(stopped.live.meta == "interrupted", "and says it was interrupted");
+            check(stopped.live.meta == "The reply was stopped.", "and says it was stopped");
             app_now().focus_transcript();
             shot(&out4, "live-04-folded");
             check(live_rows().iter().all(|r| r.live.shimmer.is_empty()) && !any_shimmering(), "nothing shimmers once the turn settled");

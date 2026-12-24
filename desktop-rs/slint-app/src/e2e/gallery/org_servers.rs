@@ -69,7 +69,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             &tr!("{0}, required", tr!("Everyone")),
         );
     label(w, "org-server-row:timetable",
-            &tr!("Entra, on behalf of the user"));
+            &tr!("The user’s Microsoft account"));
         filter(w, "group", "station");
     }));
     stages.push(feeds::capture(out, "servers-02-local", ready, |w| {
@@ -181,7 +181,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             ("required", tr!("skills.policy" => "Required")),
             ("approved", tr!("skills.policy" => "Approved")),
             ("denied", tr!("skills.policy" => "Denied")),
-            ("obo-entra", tr!("Entra, on behalf of the user")),
+            ("obo-entra", tr!("The user’s Microsoft account")),
             ("bearer", tr!("Bearer token")),
             ("none", tr!("mcp.auth" => "None")),
         ] {

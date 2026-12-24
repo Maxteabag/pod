@@ -93,7 +93,7 @@ fn inspect(w: &AppWindow, scene: &str, edit: bool) {
         &format!("{scene} labeled requirement"));
     for (id, expected, heading) in [
         // i18n: Organization settings, name of the person responsible for the attestation
-        ("attestation-owner", ui.get_owner(), tr!("org.attestation" => "Owner")),
+        ("attestation-owner", ui.get_owner(), tr!("org.attestation" => "Responsible")),
         // i18n: Organization settings, date of last review
         ("attestation-reviewed", ui.get_reviewed(), tr!("Reviewed")),
         // i18n: Organization settings, date the attestation expires

@@ -184,7 +184,7 @@ pub(super) fn video_stages(out: &str) -> Vec<Stage> {
             if !gone.starts_with("Couldn't download") {
                 return elapsed > Duration::from_secs(3) && { check(false, &format!("an expired video says so: {gone:?}")); true };
             }
-            check(gone.contains("404"), &format!("an expired video says why, and O tries again: {gone:?}"));
+            check(gone.contains("could not find"), &format!("an expired video says why, and O tries again: {gone:?}"));
             true
         })),
     ]);
@@ -252,7 +252,7 @@ pub(super) fn file_stages(out: &str) -> Vec<Stage> {
             if !gone.starts_with("Couldn't download") {
                 return elapsed > Duration::from_secs(3) && { check(false, &format!("an expired file says so: {gone:?}")); true };
             }
-            check(gone.contains("404"), &format!("an expired file says why: {gone:?}"));
+            check(gone.contains("could not find"), &format!("an expired file says why: {gone:?}"));
             crate::artifact_panel::close(app, window);
             true
         })),
