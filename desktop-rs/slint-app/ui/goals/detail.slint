@@ -1,44 +1,81 @@
-import { Grid } from "@beauty/tokens.slint";
+import { Grid, Space } from "@beauty/tokens.slint";
 import { Palette, ChromeText } from "../theme.slint";
 import { HubBridge as Hub } from "../hub/models.slint";
-import { Glass, Label, Caption, Meter, Pill, Action, Section } from "../hub/kit.slint";
+import { Label, Caption, Meter, Section } from "../hub/kit.slint";
+import { TextButton } from "../kit/buttons.slint";
+import { RowMenu } from "../kit/row_menu.slint";
+import { Divider } from "../kit/cards.slint";
 
-export component Hero inherits Glass {
-    VerticalLayout {
-        padding: Grid.u10; spacing: Grid.u6;
-        HorizontalLayout {
-            spacing: Grid.u6;
-            Caption { text: Hub.item.subtitle; color: Palette.link; font-weight: 650; horizontal-stretch: 1; }
-            Pill { value: Hub.item.status; tone: Hub.item.tone; }
+// i18n-screen: goals
+
+// The opened item: its name, where it stands, and what can be done with it.
+export component Hero inherits VerticalLayout {
+    in property <bool> schedule;
+    spacing: Space.room;
+    HorizontalLayout {
+        spacing: Space.room;
+        Label { text: Hub.item.title; font-weight: 600; font-size: ChromeText.body; wrap: word-wrap; horizontal-stretch: 1; }
+        if Hub.item.copyable: RowMenu {
+            // i18n: Goals and Janitors, the "…" button beside an opened item; {0} is its title
+            label: @tr("More actions for {0}", Hub.item.title);
+            actions: [
+                // i18n: Goals and Janitors, menu item (verb phrase): copies the stored ids and settings, for a bug report
+                { id: "copy-details", label: @tr("Copy details") },
+            ];
+            chosen(op) => { Hub.hub-action(op, ""); }
         }
-        Label { text: Hub.item.title; font-weight: 700; font-size: ChromeText.body * 1.35; wrap: word-wrap; max-height: Grid.u40; }
-        if Hub.item.summary != "": Label { text: Hub.item.summary; wrap: word-wrap; max-height: Grid.u42; }
-        if Hub.page == "goals": Meter { fraction: Hub.item.progress; }
-        HorizontalLayout {
-            spacing: Grid.u4;
-            Caption { text: Hub.item.meta; horizontal-stretch: 1; }
-            if Hub.item.wake != "": Pill { value: Hub.item.wake; }
+    }
+    if !root.schedule: Caption { text: Hub.item.subtitle; }
+    if root.schedule: VerticalLayout {
+        spacing: Space.pin;
+        for time in Hub.first: HorizontalLayout {
+            spacing: Space.room;
+            Label { text: time.label; horizontal-stretch: 0; }
+            Caption { text: time.note; horizontal-stretch: 1; }
         }
-        HorizontalLayout {
-            spacing: Grid.u4;
-            if Hub.item.operation != "": Action { label: Hub.item.operation; verb: "toggle"; chosen: true; available: !Hub.busy; }
-            // i18n: Goal page, button (verb phrase): run the goal at once
-            if Hub.item.key == "module/intentions/hygiene" && Hub.item.tone == "good": Action { label: @tr("Run now"); verb: "sweep"; available: !Hub.busy; }
-            if Hub.item.session != "": Action { label: @tr("Open chat"); verb: "chat"; }
-            Rectangle { horizontal-stretch: 1; }
+    }
+    if Hub.item.reason != "": Label {
+        text: Hub.item.reason;
+        color: Hub.item.tone == "bad" ? Palette.danger : Palette.warning;
+        wrap: word-wrap;
+    }
+    if Hub.item.summary != "": Label { text: Hub.item.summary; wrap: word-wrap; max-height: Grid.u42; }
+    if Hub.page == "goals": Meter { fraction: Hub.item.progress; }
+    if Hub.item.wake != "": Caption { text: Hub.item.wake; }
+    HorizontalLayout {
+        alignment: start;
+        spacing: Space.normal;
+        if Hub.item.operation != "": TextButton {
+            text: Hub.item.operation;
+            primary: Hub.item.resumes;
+            enabled: !Hub.busy;
+            clicked => { Hub.hub-action("toggle", ""); }
+        }
+        if Hub.item.key == "module/intentions/hygiene" && Hub.item.tone == "good": TextButton {
+            // i18n: Janitors, button (verb phrase): run the janitor at once
+            text: @tr("Run now");
+            enabled: !Hub.busy;
+            clicked => { Hub.hub-action("sweep", ""); }
+        }
+        if Hub.item.session != "": TextButton {
+            // i18n: Goals and Janitors, button (verb phrase): opens the agent's chat
+            text: @tr("Open chat");
+            clicked => { Hub.hub-action("chat", ""); }
         }
     }
 }
 export component GoalDetail inherits VerticalLayout {
-    spacing: Grid.u7;
+    spacing: Space.section;
     Hero {}
-    if Hub.item.checkpoint != "": Glass {
-        VerticalLayout {
-            padding: Grid.u9; spacing: Grid.u4;
-            Caption { text: @tr("Latest checkpoint"); color: Palette.link; font-weight: 650; }
-            Label { text: Hub.item.checkpoint; wrap: word-wrap; }
-        }
+    if Hub.item.checkpoint != "": VerticalLayout {
+        spacing: Space.room;
+        Divider {}
+        // i18n: Goals, heading (noun): the agent's newest note about the goal
+        Label { text: @tr("Latest"); font-weight: 600; }
+        Label { text: Hub.item.checkpoint; wrap: word-wrap; }
     }
-    Section { title: @tr("Done when"); lines: Hub.first; empty: @tr("No criteria recorded"); }
-    Section { title: @tr("Steps"); lines: Hub.second; empty: @tr("No steps recorded"); }
+    // i18n: Goals, heading over what must be true before the goal counts as finished
+    if Hub.first.length > 0: Section { title: @tr("Done when"); lines: Hub.first; }
+    // i18n: Goals, heading over the steps of the plan (noun)
+    if Hub.second.length > 0: Section { title: @tr("Steps"); lines: Hub.second; }
 }

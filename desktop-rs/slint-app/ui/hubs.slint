@@ -1,118 +1,187 @@
 import { ScrollView } from "std-widgets.slint";
-import { Grid } from "@beauty/tokens.slint";
-import { Palette, ChromeText, Look } from "theme.slint";
-import { LiquidBackdrop, LiquidPrism } from "liquid_backdrop.slint";
-import { RailIcon } from "navrail.slint";
+import { Grid, Space } from "@beauty/tokens.slint";
+import { Palette, Look } from "theme.slint";
+import { GlassPage } from "glass.slint";
 import { Field } from "fields.slint";
+import { FollowSelect } from "agent_controls.slint";
+import { PageHeader } from "kit/page_header.slint";
+import { Chip } from "kit/chips.slint";
+import { Divider } from "kit/cards.slint";
+import { TextButton } from "kit/buttons.slint";
+import { RowMenu } from "kit/row_menu.slint";
 import { HubBridge as Hub, HubRow } from "hub/models.slint";
-import { Glass, Label, Caption, Action, Meter, Pill } from "hub/kit.slint";
+import { Label, Caption, Meter, StateWord } from "hub/kit.slint";
 import { GoalDetail } from "goals/detail.slint";
 import { JanitorDetail } from "janitors/detail.slint";
 import { ExplorerDetail } from "explorer/detail.slint";
-import { JobDetail } from "processes.slint";
+import { JobDetail, ProcessSpinner } from "processes.slint";
 import { TerminalPanel } from "terminal_surface.slint";
 
-component Entry inherits Glass {
+// i18n-screen: goals, janitors, explorer, processes, computer terminal
+
+component Entry inherits Rectangle {
     in property <HubRow> entry;
     property <bool> selected: Hub.item.key == root.entry.key;
-    border-color: root.selected ? Palette.accent : tap.has-hover ? Palette.link : Palette.border;
-    background: root.selected ? Palette.accent.mix(Palette.raised, 14%) : tap.has-hover ? Palette.hover : Palette.raised.with-alpha(0.84);
-    animate background { duration: Look.t-fast; }
+    border-radius: Look.r-control;
+    background: root.selected ? Palette.control : tap.has-hover ? Palette.hover : transparent;
     accessible-role: button;
     accessible-label: root.entry.title;
+    accessible-description: root.entry.status == "" ? root.entry.subtitle : root.entry.status + ", " + root.entry.subtitle;
     accessible-action-default => { Hub.hub-action("pick", root.entry.key); }
-    VerticalLayout {
-        padding: Grid.u7; spacing: Grid.u4;
-        HorizontalLayout {
-            spacing: Grid.u4;
-            if Hub.page == "explorer": Image {
-                source: root.entry.kind == "folder" ? @image-url("icons/folder.svg") : @image-url("icons/artifacts.svg");
-                width: Grid.u9; height: Grid.u9;
-                colorize: root.entry.kind == "folder" ? Palette.link : Palette.muted;
-            }
-            Label { text: root.entry.title; font-weight: 650; horizontal-stretch: 1; }
-            if root.entry.status != "": Pill { value: root.entry.status; tone: root.entry.tone; }
-        }
-        Caption {
-            text: Hub.page == "explorer" ? root.entry.subtitle + ", " + root.entry.meta : root.entry.subtitle;
-        }
-        if Hub.page == "goals": Meter { fraction: root.entry.progress; }
-        if Hub.page != "explorer" && root.entry.meta != "": Caption { text: root.entry.meta; }
-    }
     tap := TouchArea { mouse-cursor: pointer; clicked => { Hub.hub-action("pick", root.entry.key); } }
+    HorizontalLayout {
+        padding: Space.room;
+        spacing: Space.room;
+        if Hub.page == "explorer" || (Hub.page == "processes" && root.entry.tone != "live"): VerticalLayout {
+            alignment: center;
+            Image {
+                source: root.entry.kind == "folder" ? @image-url("icons/folder.svg")
+                    : Hub.page == "explorer" ? @image-url("icons/document.svg")
+                    : root.entry.tone == "bad" ? @image-url("icons/warning.svg") : @image-url("icons/check.svg");
+                width: Grid.u8;
+                height: Grid.u8;
+                colorize: root.entry.tone == "bad" ? Palette.danger : Palette.muted;
+                accessible-role: none;
+            }
+        }
+        if Hub.page == "processes" && root.entry.tone == "live": VerticalLayout {
+            alignment: center;
+            ProcessSpinner {}
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: Space.pin;
+            Label { text: root.entry.title; font-weight: 500; }
+            if root.entry.subtitle != "": Caption { text: root.entry.subtitle; }
+            if Hub.page == "goals" && root.entry.progress > 0 && root.entry.progress < 1: VerticalLayout {
+                padding-top: Space.pin;
+                Meter { fraction: root.entry.progress; }
+            }
+        }
+        if root.entry.status != "": StateWord { text: root.entry.status; tone: root.entry.tone; }
+        if root.entry.meta != "" && (Hub.page == "explorer" || Hub.page == "processes"): StateWord { text: root.entry.meta; }
+    }
+    Divider { y: parent.height - self.height; }
 }
 
-export component HubSurface inherits Rectangle {
-    background: Palette.screen;
+component SearchField inherits Field {
+    init => { self.focus(); }
+    text <=> Hub.query;
+    clearable: true;
+    search-icon: true;
+    // i18n: Goals, Janitors, Explorer and Processes, hint in the search field (verb)
+    placeholder-text: @tr("Search");
+    edited(q) => { Hub.hub-action("find", q); }
+}
+
+export component HubSurface inherits GlassPage {
     clip: true;
     property <bool> shell: Hub.page == "terminal";
     property <bool> narrow: self.width < Grid.u310;
     property <bool> files: Hub.page == "explorer";
-    property <string> heading: Hub.page == "goals" ? @tr("Goals") : Hub.page == "janitors" ? @tr("Janitors")
-        // i18n: Workspaces, name of the page with a shell on the Host (noun)
-        : root.files ? @tr("Explorer") : root.shell ? @tr("Server terminal") : @tr("Processes");
-    if LiquidPrism.enabled && !LiquidPrism.gpu: LiquidBackdrop { opacity: 0.45; }
-    if LiquidPrism.gpu: Rectangle { background: Palette.window.with-alpha(0.42); }
+    property <bool> open: Hub.item.key != "";
     VerticalLayout {
-        padding: root.narrow ? Grid.u6 : Grid.u12;
-        spacing: Grid.u7;
-        HorizontalLayout {
-            spacing: Grid.u6; height: Grid.u24;
-            RailIcon { icon-key: Hub.page; width: Grid.u13; height: Grid.u13; y: (parent.height - self.height) / 2; colorize: Palette.link; }
-            Label { text: root.heading; font-weight: 750; font-size: ChromeText.body * 1.55; }
-            Caption { text: Hub.host; horizontal-stretch: 1; }
-            if !root.shell: Action { label: @tr("Refresh"); verb: "refresh"; available: !Hub.busy; }
-            Action { label: @tr("Chats"); verb: "close"; }
-        }
-        if !root.shell: HorizontalLayout {
-            spacing: Grid.u4;
-            for choice in Hub.choices: Action {
-                label: choice.label; verb: root.files ? "jump" : "filter";
-                argument: choice.note; chosen: choice.note == Hub.filter;
+        PageHeader {
+            // i18n: page titles (nouns): the agents' goals; the agents that tidy up on a schedule; the files on the computer; its command line; its background jobs
+            title: Hub.page == "goals" ? @tr("Goals") : Hub.page == "janitors" ? @tr("Janitors")
+                : root.files ? @tr("Explorer") : root.shell ? @tr("Computer terminal") : @tr("Processes");
+            refreshable: !root.shell;
+            busy: Hub.busy;
+            refresh => { Hub.hub-action("refresh", ""); }
+            close => { Hub.hub-action("close", ""); }
+            if root.shell: Caption { text: Hub.host; horizontal-stretch: 1; }
+            if !root.shell && !root.narrow: SearchField { horizontal-stretch: 1; }
+            if !root.shell && root.narrow: Rectangle { horizontal-stretch: 1; }
+            if Hub.waiting > 0: Chip {
+                chip-height: Grid.u14;
+                chip-radius: Look.r-chip;
+                label: Hub.waiting-label;
+                count: Hub.waiting;
+                active: Hub.only-waiting;
+                clicked => { Hub.hub-action("waiting", ""); }
             }
-            if !root.narrow: Field {
-                init => { self.focus(); }
-                text <=> Hub.query; clearable: true; search-icon: true;
-                placeholder-text: @tr("Search"); edited(q) => { Hub.hub-action("find", q); }
+            if Hub.choice-ids.length > 0: FollowSelect {
+                horizontal-stretch: 0;
+                model: Hub.choice-labels;
+                option-ids: Hub.choice-ids;
+                index: Hub.choice-index;
+                // i18n: Goals, Janitors and Explorer, accessibility label of the menu that chooses what is listed
+                accessible-label: @tr("Show");
+                selected => { Hub.hub-action(root.files ? "jump" : "filter", Hub.choice-ids[self.current-index]); }
+            }
+            if root.shell: RowMenu {
+                // i18n: Computer terminal, the "…" button in the header
+                label: @tr("More actions");
+                actions: [
+                    // i18n: Computer terminal, menu item (verb): copies everything the terminal printed
+                    { id: "copy", label: @tr("Copy output"), disabled: Hub.content == "" },
+                    // i18n: Computer terminal, menu item (verb): empties the screen
+                    { id: "clear", label: @tr("Clear"), disabled: Hub.content == "" },
+                    // i18n: Computer terminal, menu item (verb): starts the connection again
+                    { id: "reconnect", label: @tr("Reconnect") },
+                ];
+                chosen(op) => { Hub.hub-action(op, ""); }
             }
         }
-        if root.narrow && !root.shell: Field {
-            init => { self.focus(); }
-            text <=> Hub.query; clearable: true; search-icon: true;
-            placeholder-text: @tr("Search"); edited(q) => { Hub.hub-action("find", q); }
-        }
-        if root.files: HorizontalLayout {
-            spacing: Grid.u3;
-            for crumb in Hub.crumbs: Action { label: crumb.label; verb: "crumb"; argument: crumb.note; }
-            Rectangle { horizontal-stretch: 1; }
-        }
-        if Hub.note != "": Caption { text: Hub.note; wrap: word-wrap; color: Palette.link; }
-        if root.shell: TerminalPanel { vertical-stretch: 1; }
-        if !root.shell: HorizontalLayout {
-            vertical-stretch: 1;
-            spacing: Grid.u8;
-            if !root.narrow || Hub.item.key == "": ScrollView {
-                preferred-width: root.narrow || Hub.item.key == "" ? root.width : Math.min(Grid.u180, root.width * 0.36);
-                horizontal-stretch: Hub.item.key == "" ? 1 : 0;
-                content-width: self.visible-width;
-                VerticalLayout {
-                    alignment: start;
-                    spacing: Grid.u5;
-                    for row in Hub.rows: Entry { entry: row; }
-                    if Hub.rows.length == 0 && Hub.note == "": Label { text: @tr("No matching items"); }
+        VerticalLayout {
+            padding: root.narrow ? Space.room : Space.section;
+            spacing: Space.room;
+            if root.narrow && !root.shell: SearchField {}
+            if root.files && Hub.crumbs.length > 1: HorizontalLayout {
+                alignment: start;
+                spacing: Space.small;
+                for crumb[at] in Hub.crumbs: HorizontalLayout {
+                    spacing: Space.small;
+                    cross-axis-alignment: center;
+                    if at > 0: Image {
+                        source: @image-url("icons/chevron-right.svg");
+                        width: Grid.u6;
+                        height: Grid.u6;
+                        colorize: Palette.muted;
+                        accessible-role: none;
+                    }
+                    TextButton { text: crumb.label; clicked => { Hub.hub-action("crumb", crumb.note); } }
                 }
             }
-            if Hub.item.key != "": ScrollView {
-                horizontal-stretch: 1;
-                content-width: self.visible-width;
-                VerticalLayout {
-                    alignment: start;
-                    spacing: Grid.u6;
-                    if root.narrow: Action { label: @tr("Back to list"); verb: "back"; }
-                    if Hub.page == "goals": GoalDetail {}
-                    if Hub.page == "janitors": JanitorDetail {}
-                    if root.files: ExplorerDetail {}
-                    if Hub.page == "processes": JobDetail {}
+            if Hub.problem != "": Label { text: Hub.problem; wrap: word-wrap; color: Palette.danger; }
+            if Hub.note != "": Caption { text: Hub.note; wrap: word-wrap; }
+            if root.shell: TerminalPanel { vertical-stretch: 1; }
+            if !root.shell: HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: Space.section;
+                if !root.narrow || !root.open: ScrollView {
+                    preferred-width: root.narrow || !root.open ? root.width : Math.min(Grid.u180, root.width * 0.36);
+                    horizontal-stretch: root.open ? 0 : 1;
+                    content-width: self.visible-width;
+                    VerticalLayout {
+                        // The scrollbar has a lane of its own beside the rows.
+                        padding-right: Look.reserved-track;
+                        alignment: start;
+                        for row in Hub.rows: Entry { entry: row; }
+                        if Hub.rows.length == 0 && Hub.note == "" && Hub.problem == "": Caption {
+                            // i18n: Goals, Janitors, Explorer and Processes, shown when nothing is listed; the second when a search or filter hides everything
+                            text: Hub.query == "" && Hub.choice-index <= 0 ? @tr("Nothing here yet") : @tr("No matching items");
+                        }
+                    }
+                }
+                if root.open: ScrollView {
+                    horizontal-stretch: 1;
+                    content-width: self.visible-width;
+                    VerticalLayout {
+                        padding-right: Look.reserved-track;
+                        alignment: start;
+                        spacing: Space.room;
+                        if root.narrow: HorizontalLayout {
+                            alignment: start;
+                            // i18n: Goals, Janitors, Explorer and Processes in a narrow window, button that returns from an opened item to the list
+                            TextButton { text: @tr("Back to list"); clicked => { Hub.hub-action("back", ""); } }
+                        }
+                        if Hub.page == "goals": GoalDetail {}
+                        if Hub.page == "janitors": JanitorDetail {}
+                        if root.files: ExplorerDetail {}
+                        if Hub.page == "processes": JobDetail {}
+                    }
                 }
             }
         }

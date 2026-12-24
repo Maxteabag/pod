@@ -1,56 +1,62 @@
 import { ScrollView } from "std-widgets.slint";
-import { Grid } from "@beauty/tokens.slint";
+import { Grid, Space } from "@beauty/tokens.slint";
 import { Palette, ChromeText } from "theme.slint";
 import { Field } from "fields.slint";
 import { HubBridge as Hub } from "hub/models.slint";
-import { Glass, Caption, Action, Pill } from "hub/kit.slint";
+import { TextButton } from "kit/buttons.slint";
+import { Divider } from "kit/cards.slint";
 
-export component TerminalPanel inherits Glass {
-    VerticalLayout {
-        padding: Grid.u9; spacing: Grid.u7;
-        HorizontalLayout {
-            spacing: Grid.u4;
-            Pill { value: Hub.connected ? @tr("Connected") : @tr("Offline"); tone: Hub.connected ? "good" : "quiet"; }
-            Rectangle { horizontal-stretch: 1; }
-            Action { label: @tr("Clear"); verb: "clear"; }
-            Action { label: @tr("Copy output"); verb: "copy"; }
-            Action { label: @tr("Reconnect"); verb: "reconnect"; }
+// i18n-screen: computer_terminal
+
+export component TerminalPanel inherits VerticalLayout {
+    spacing: Space.room;
+    display := ScrollView {
+        vertical-stretch: 1;
+        content-width: self.visible-width;
+        content-height: output.preferred-height;
+        changed content-height => { self.content-y = Math.min(0px, self.visible-height - self.content-height); }
+        output := Text {
+            width: display.visible-width;
+            color: Palette.text;
+            text: Hub.content;
+            font-family: Palette.code-family;
+            font-size: ChromeText.label;
+            wrap: char-wrap;
+            vertical-alignment: top;
         }
-        display := ScrollView {
-            vertical-stretch: 1;
-            content-width: self.visible-width;
-            content-height: output.preferred-height;
-            changed content-height => { self.content-y = Math.min(0px, self.visible-height - self.content-height); }
-            output := Text {
-                width: display.visible-width;
-                color: Palette.text;
-                text: Hub.content;
-                font-family: Palette.code-family;
-                font-size: ChromeText.label;
-                wrap: char-wrap;
-                vertical-alignment: top;
-            }
+    }
+    Divider {}
+    HorizontalLayout {
+        spacing: Space.normal;
+        cross-axis-alignment: center;
+        Image {
+            source: @image-url("icons/chevron-right.svg");
+            width: Grid.u7;
+            height: Grid.u7;
+            colorize: Palette.muted;
+            accessible-role: none;
         }
-        HorizontalLayout {
-            spacing: Grid.u4;
-            Image {
-                y: (parent.height - self.height) / 2;
-                source: @image-url("icons/chevron-right.svg");
-                width: ChromeText.body;
-                height: self.width;
-                colorize: Palette.link;
-                accessible-role: none;
-            }
-            Field {
-                placeholder-text: @tr("Enter a shell command");
-                text <=> Hub.command;
-                enabled: Hub.connected;
-                changed enabled => { if self.enabled { self.focus(); } }
-                init => { if self.enabled { self.focus(); } }
-                accepted => { Hub.hub-action("send", ""); }
-            }
-            Action { label: @tr("Send"); verb: "send"; chosen: true; available: Hub.connected; }
-            Action { label: "Ctrl+C"; verb: "interrupt"; available: Hub.connected; }
+        Field {
+            // i18n: Computer terminal, hint in the empty field where a command is typed
+            placeholder-text: @tr("Enter a shell command");
+            text <=> Hub.command;
+            enabled: Hub.connected;
+            changed enabled => { if self.enabled { self.focus(); } }
+            init => { if self.enabled { self.focus(); } }
+            accepted => { Hub.hub-action("send", ""); }
+        }
+        TextButton {
+            // i18n: Computer terminal, button (verb): stops the command that is running
+            text: @tr("Interrupt");
+            enabled: Hub.connected;
+            clicked => { Hub.hub-action("interrupt", ""); }
+        }
+        TextButton {
+            // i18n: Computer terminal, button (verb): sends the typed command
+            text: @tr("verb" => "Send");
+            primary: true;
+            enabled: Hub.connected && Hub.command != "";
+            clicked => { Hub.hub-action("send", ""); }
         }
     }
 }

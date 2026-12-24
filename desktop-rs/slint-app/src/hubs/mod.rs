@@ -21,6 +21,7 @@ struct Visit {
     page: String,
     rows: Vec<Row>,
     selected: String,
+    filter: &'static str,
     session: String,
     path: String,
     root: String,
@@ -49,7 +50,10 @@ fn view(r: &Row) -> HubRow {
         key: r.key.as_str().into(),
         title: r.title.as_str().into(),
         subtitle: r.subtitle.as_str().into(),
-        status: vm::state_label(&r.status).into(),
+        status: match r.notable() {
+            "" => SharedString::new(),
+            code => vm::state_label(code).into(),
+        },
         meta: r.meta.as_str().into(),
         progress: r.progress,
         tone: r.tone.as_str().into(),
@@ -59,36 +63,62 @@ fn view(r: &Row) -> HubRow {
         checkpoint: r.checkpoint.as_str().into(),
         wake: r.wake.as_str().into(),
         operation: vm::state_label(r.operation).into(),
+        reason: r.reason.as_str().into(),
+        resumes: r.operation == "Resume",
+        copyable: !r.details.is_empty(),
     }
 }
-/// The page's filters or places: the words, and in `note` the code.
-fn choices(page: &str) -> ModelRc<HubLine> {
-    let names: &[&str] = match page {
+/// The page's filters or places, as codes.
+fn choices(page: &str) -> &'static [&'static str] {
+    match page {
         "goals" => &["All", "Active", "Blocked", "Paused", "Completed"],
-        "janitors" => &["All", "Active", "Paused"],
+        "janitors" => &["All", "Active", "Failed", "Paused"],
         "explorer" => &["Home", "GIT", "Shared"],
         _ => &[],
-    };
-    ModelRc::from(
-        names
-            .iter()
-            .map(|code| HubLine {
-                label: vm::state_label(code).into(),
-                note: (*code).into(),
-                marker: SharedString::new(),
-            })
-            .collect::<Vec<_>>()
-            .as_slice(),
-    )
+    }
+}
+/// The filter for what cannot go on without the user.
+fn waiting(page: &str) -> &'static str {
+    match page {
+        "goals" => "Blocked",
+        "janitors" => "Failed",
+        _ => "",
+    }
+}
+fn show_choices(b: &HubBridge, page: &str, current: &str) {
+    let codes = choices(page);
+    let model = |words: Vec<SharedString>| ModelRc::from(words.as_slice());
+    b.set_choice_labels(model(
+        codes.iter().map(|c| vm::state_label(c).into()).collect(),
+    ));
+    b.set_choice_ids(model(codes.iter().map(|c| (*c).into()).collect()));
+    b.set_choice_index(codes.iter().position(|c| *c == current).unwrap_or(0) as i32);
+}
+/// What went wrong in words. A bare code such as "not found" says nothing to
+/// a reader, so the page's own sentence stands in for it.
+fn trouble(page: &str, message: &str) -> String {
+    match page {
+        _ if clarp_core::ui_text::is_sentence(message) => message.to_owned(),
+        // i18n: Explorer, a folder could not be listed
+        "explorer" => tr!("This folder can’t be opened."),
+        // i18n: Computer terminal, the connection to it failed or ended
+        "terminal" => tr!("The terminal couldn’t be opened. Try again."),
+        // i18n: Goals, Janitors and Processes, the list could not be loaded
+        _ => tr!("This list couldn’t be loaded. Try again."),
+    }
 }
 impl Visit {
     fn render(&mut self, b: &HubBridge, auto: bool) {
         let query = b.get_query().trim().to_lowercase();
-        let filter = b.get_filter();
+        let filter = self.filter;
+        let waits = waiting(&self.page);
+        let count = self.rows.iter().filter(|r| r.status == waits).count();
+        b.set_waiting(if waits.is_empty() { 0 } else { count as i32 });
+        b.set_only_waiting(!waits.is_empty() && filter == waits);
         let visible: Vec<_> = self
             .rows
             .iter()
-            .filter(|r| r.matches(&filter, &query))
+            .filter(|r| r.matches(filter, &query))
             .collect();
         let item = visible.iter().find(|r| r.key == self.selected).or_else(|| {
             if auto && self.page != "explorer" {
@@ -137,6 +167,8 @@ impl Visit {
                     status: status.into(),
                     tone: if clarp_presenter::processes::is_active_job(status) {
                         "live"
+                    } else if matches!(status, "failed" | "killed") {
+                        "bad"
                     } else {
                         "quiet"
                     }
@@ -155,6 +187,7 @@ impl Visit {
         self.refresh = Instant::now();
         self.failed = false;
         b.set_note("".into());
+        b.set_problem("".into());
         match self.page.as_str() {
             "terminal" => {
                 self.shell = Some(shell::start(app, b));
@@ -178,8 +211,8 @@ impl Visit {
                 }
                 if self.pending == 0 {
                     self.render(b, false);
-                    // i18n: Goals, the Host has no agents
-                    b.set_note(tr!("No agents on this Host").into());
+                    // i18n: Goals, the computer has no agents
+                    b.set_note(tr!("No agents on this computer").into());
                     return;
                 }
             }
@@ -194,8 +227,8 @@ impl Visit {
             }
             "explorer" => {
                 if self.session.is_empty() {
-                    // i18n: Explorer, the Host has no agents, so no folder can be opened
-                    b.set_note(tr!("Files need an agent on this Host.").into());
+                    // i18n: Explorer, the computer has no agents, so no folder can be opened
+                    b.set_note(tr!("Files need an agent on this computer.").into());
                     return;
                 }
                 self.pending = 1;
@@ -212,12 +245,14 @@ impl Visit {
             ApiReply::Failed { tag, message, .. } => {
                 if let Some(path) = tag.strip_prefix("file:") {
                     if self.selected == path {
-                        b.set_content(message.into());
+                        // i18n: Explorer, a file could not be read
+                        b.set_content(tr!("This file can’t be shown.").into());
                     }
                     return;
                 }
                 self.failed = true;
-                b.set_note(message.into());
+                b.set_note("".into());
+                b.set_problem(trouble(&self.page, &message).into());
                 (tag, Value::Null)
             }
             _ => return,
@@ -231,8 +266,9 @@ impl Visit {
         }
         self.pending = self.pending.saturating_sub(1);
         if let Some(session) = tag.strip_prefix("plan:") {
+            let name = app.engine.borrow().chat_name(session);
             self.rows
-                .extend(array(&v, "plans").filter_map(|p| vm::goal(session, p)));
+                .extend(array(&v, "plans").filter_map(|p| vm::goal(session, &name, p)));
         } else if tag == "list" {
             self.rows.extend(array(&v, "janitors").map(vm::janitor));
             for r in &self.rows {
@@ -244,9 +280,10 @@ impl Visit {
             }
         } else if let Some(session) = tag.strip_prefix("runs:") {
             if let Some(r) = self.rows.iter_mut().find(|r| r.key == session) {
-                r.second = vm::runs(&v);
-                if let Some(last) = r.second.first() {
-                    r.meta.clone_from(&last.0);
+                let (lines, ids) = vm::runs(&v);
+                r.second = lines;
+                if !ids.is_empty() {
+                    r.details = format!("{}\n{ids}", r.details);
                 }
             }
         } else if tag == "workers" {
@@ -301,6 +338,8 @@ fn clear(b: &HubBridge) {
     b.set_query("".into());
     b.set_busy(false);
     b.set_note("".into());
+    b.set_problem("".into());
+    b.set_waiting(0);
 }
 pub fn processes_changed(app: &App, w: &AppWindow) {
     if w.get_surface() != "processes" {
@@ -369,22 +408,18 @@ pub fn open(app: &App, w: &AppWindow, page: &str) {
     let b = w.global::<HubBridge>();
     clear(&b);
     b.set_page(page.into());
-    b.set_choices(choices(page));
-    b.set_filter(
-        if matches!(page, "goals" | "janitors") {
-            "All"
-        } else {
-            ""
-        }
-        .into(),
-    );
+    show_choices(&b, page, "");
+    b.set_waiting_label(match waiting(page) {
+        "" => SharedString::new(),
+        code => vm::state_label(code).into(),
+    });
     let e = app.engine.borrow();
     b.set_host(e.server_name().into());
     let (tx, rx) = mpsc::channel();
     let Some(api) = e.workspace_client(move |reply| {
         let _ = tx.send(reply);
     }) else {
-        b.set_note(tr!("Connect to a Host first.").into());
+        b.set_note(tr!("Connect to a computer first.").into());
         return;
     };
     let session = e
@@ -404,6 +439,7 @@ pub fn open(app: &App, w: &AppWindow, page: &str) {
         page: page.into(),
         session,
         selected: String::new(),
+        filter: choices(page).first().copied().unwrap_or_default(),
         rows: vec![],
         root: String::new(),
         path: String::new(),
@@ -447,9 +483,31 @@ fn handle(verb: SharedString, arg: SharedString) {
         match verb.as_str() {
             "refresh" if !b.get_busy() => s.load(&app, &b),
             "reconnect" if s.page == "terminal" => s.load(&app, &b),
-            "filter" => {
-                b.set_filter(arg);
+            "filter" | "waiting" => {
+                let waits = waiting(&s.page);
+                let wanted = match verb.as_str() {
+                    "waiting" if s.filter != waits => waits,
+                    "waiting" => "All",
+                    _ => arg.as_str(),
+                };
+                let Some(code) = choices(&s.page).iter().find(|c| **c == wanted) else {
+                    return;
+                };
+                s.filter = code;
+                show_choices(&b, &s.page, code);
                 s.render(&b, true);
+            }
+            "copy-details" => {
+                let Some(r) = item else { return };
+                b.set_note(
+                    if crate::platform::clipboard::copy(&r.details).is_ok() {
+                        // i18n: Goals and Janitors, the details were copied
+                        tr!("Copied")
+                    } else {
+                        tr!("The clipboard isn’t available.")
+                    }
+                    .into(),
+                );
             }
             "find" => {
                 b.set_query(arg);
@@ -521,7 +579,7 @@ fn handle(verb: SharedString, arg: SharedString) {
                     b.set_note(
                         {
                             // i18n: Goals and Janitors, its chat cannot be opened
-                            tr!("This chat isn’t on this Host.")
+                            tr!("This chat isn’t on this computer.")
                         }
                         .into(),
                     );
@@ -552,7 +610,7 @@ fn handle(verb: SharedString, arg: SharedString) {
                     b.set_note(
                         {
                             // i18n: Explorer, adding a file to a message without a chat
-                            tr!("Select a chat on this Host first.")
+                            tr!("Select a chat on this computer first.")
                         }
                         .into(),
                     );

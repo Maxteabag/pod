@@ -1,15 +1,23 @@
 export struct HubRow {
     key: string, title: string, subtitle: string, status: string, meta: string,
     progress: float, tone: string, kind: string, summary: string, session: string,
-    checkpoint: string, wake: string, operation: string,
+    checkpoint: string, wake: string, operation: string, reason: string,
+    resumes: bool, copyable: bool,
 }
 export struct HubLine { label: string, note: string, marker: string }
 export global HubBridge {
     in property <string> page;
     in property <string> host;
+    // What the page is doing, and what went wrong.
     in property <string> note;
-    in property <string> filter;
-    in property <[HubLine]> choices;
+    in property <string> problem;
+    in property <[string]> choice-labels;
+    in property <[string]> choice-ids;
+    in property <int> choice-index;
+    // How many of the listed items cannot go on without the user.
+    in property <int> waiting;
+    in property <string> waiting-label;
+    in property <bool> only-waiting;
     in-out property <string> query;
     in property <[HubRow]> rows;
     in property <HubRow> item;

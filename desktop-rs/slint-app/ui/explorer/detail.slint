@@ -1,21 +1,47 @@
 import { Palette } from "../theme.slint";
-import { Grid } from "@beauty/tokens.slint";
+import { Grid, Space } from "@beauty/tokens.slint";
 import { HubBridge as Hub } from "../hub/models.slint";
-import { Glass, Label, Caption, Action } from "../hub/kit.slint";
+import { Label, Caption } from "../hub/kit.slint";
+import { TextButton } from "../kit/buttons.slint";
+import { RowMenu } from "../kit/row_menu.slint";
+import { Divider } from "../kit/cards.slint";
 
-export component ExplorerDetail inherits Glass {
-    VerticalLayout {
-        padding: Grid.u9; spacing: Grid.u6;
-        Label { text: Hub.item.title; font-weight: 700; wrap: word-wrap; }
-        Caption { text: Hub.item.subtitle + ", " + Hub.item.meta; }
-        HorizontalLayout {
-            spacing: Grid.u4;
-            Action { label: @tr("Reference in chat"); verb: "reference"; chosen: true; }
-            if Hub.readable: Action { label: @tr("Save as…"); verb: "save"; }
-            if Hub.readable: Action { label: @tr("Save and open"); verb: "open"; }
-            Rectangle { horizontal-stretch: 1; }
+// i18n-screen: explorer
+
+export component ExplorerDetail inherits VerticalLayout {
+    spacing: Space.room;
+    HorizontalLayout {
+        spacing: Space.room;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Space.pin;
+            Label { text: Hub.item.title; font-weight: 600; wrap: char-wrap; }
+            Caption { text: Hub.item.meta == "" ? Hub.item.subtitle : @tr("{0}, {1}", Hub.item.subtitle, Hub.item.meta); }
         }
-        if Hub.preview.width > 0: Image { source: Hub.preview; height: Grid.u140; image-fit: contain; }
-        Label { text: Hub.content; font-family: Palette.code-family; wrap: char-wrap; vertical-alignment: top; }
+        VerticalLayout {
+            alignment: start;
+            TextButton {
+                // i18n: Explorer, button (verb phrase): puts the file's path in the chat's message
+                text: @tr("Add to chat");
+                clicked => { Hub.hub-action("reference", ""); }
+            }
+        }
+        if Hub.readable: VerticalLayout {
+            alignment: start;
+            RowMenu {
+                // i18n: Explorer, the "…" button beside an opened file; {0} is the file's name
+                label: @tr("More actions for {0}", Hub.item.title);
+                actions: [
+                    // i18n: Explorer, menu item (verb phrase): saves a copy of the file
+                    { id: "save", label: @tr("Save as…") },
+                    // i18n: Explorer, menu item (verb phrase): saves a copy of the file and opens it
+                    { id: "open", label: @tr("Save and open") },
+                ];
+                chosen(op) => { Hub.hub-action(op, ""); }
+            }
+        }
     }
+    Divider {}
+    if Hub.preview.width > 0: Image { source: Hub.preview; height: Grid.u140; image-fit: contain; }
+    Label { text: Hub.content; font-family: Palette.code-family; wrap: char-wrap; vertical-alignment: top; }
 }

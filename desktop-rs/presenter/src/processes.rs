@@ -129,7 +129,7 @@ pub fn status_word(status: &str) -> String {
         "cancelled" => tr!("job status" => "cancelled"),
         // i18n: processes, a job's status: ended by force (lowercase)
         "killed" => tr!("job status" => "killed"),
-        // i18n: processes, a job's status the Host does not give (lowercase)
+        // i18n: processes, a job's status the computer does not give (lowercase)
         "" | "unknown" => tr!("job status" => "unknown"),
         other => other.to_owned(),
     }
@@ -192,7 +192,7 @@ pub fn log_unavailable_message(reason: &str) -> String {
         "forbidden" => tr!("This device may not read process logs."),
         // i18n: process output: the log cannot be read
         "not_a_regular_file" | "unreadable" => tr!("Its log can't be read."),
-        // i18n: process output: no log, with the Host's reason code; {} is that code
+        // i18n: process output: no log, with the computer's reason code; {} is that code
         other => tr!("No log available ({}).", other),
     }
 }
@@ -286,7 +286,8 @@ pub fn project_job_row(
     } else {
         String::new()
     };
-    let state = if status == "queued" || (all && !status.is_empty()) {
+    // A job that runs has a spinner and its time; only another state is named.
+    let state = if status == "queued" || (all && !status.is_empty() && !is_active_job(&status)) {
         status_word(&status)
     } else {
         String::new()
@@ -386,8 +387,9 @@ pub fn project_processes_list(
             // i18n: processes panel, empty state of an agent with no jobs or helpers
             tr!("Nothing running.")
         } else if unlisted > 0 {
-            // i18n: processes panel: jobs the Host counts but has not listed yet; {n} is how many
-            tr!("{n} more reported by the Host, details not loaded yet." | "{n} more reported by the Host, details not loaded yet." % unlisted)
+            // i18n: processes panel: jobs the computer counts but has not listed yet; {n} is how many
+            tr!("{n} more, details not loaded yet."
+                | "{n} more, details not loaded yet." % unlisted)
         } else {
             String::new()
         };
