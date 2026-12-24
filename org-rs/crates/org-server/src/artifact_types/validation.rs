@@ -17,7 +17,7 @@ pub(super) fn definition(id: &str, raw: &Value) -> Result<(), ApiError> {
     Definition::from_catalog(id, raw).map(|_| ()).map_err(|_| {
         ApiError::bad_request(
             "invalid_artifact_type",
-            "expected a portable pod_ui_v1 template",
+            "expected a portable pod_ui_v1 or pod_ui_v2 template",
         )
     })
 }
