@@ -63,13 +63,13 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
     if component == "Switcher"
         && ty == "SettingValue"
         && elements(element)
-            .next()
-            .is_some_and(|row| super::visible_when(&row).as_deref() == Some("result.below"))
+            .take(2)
+            .any(|row| super::visible_when(&row).as_deref() == Some("result.below"))
         && (!super::matches(
             element,
             &[
                 ("limit", "parent.width"),
-                ("two-lines", "root.wrap-settings"),
+                ("two-lines", "root.wrap-settings||result.step-on-value"),
             ],
         ) || !elements(element)
             .last()
@@ -166,20 +166,15 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
                 });
             // An equal fraction of the available width still collapses
             // when a catalog grows. Picker options need actual shaping.
-            if !scroller
-                && !stacked
-                && (matches!(ty, "PickerOption" | "CategoryPill") || (!shares && !bounded))
-            {
+            if !scroller && !stacked && (ty == "PickerOption" || (!shares && !bounded)) {
                 report(
                     "dynamic choices need wrapping rows or a bounded scroller instead of one shrinking horizontal strip",
                 );
             }
         }
     }
-    if matches!(
-        (component, ty),
-        ("PickerGrid", "PickerOption") | ("CategoryGrid", "CategoryPill")
-    ) && let Some(grid) = elements(element).next()
+    if (component, ty) == ("PickerGrid", "PickerOption")
+        && let Some(grid) = elements(element).next()
     {
         let measured = binding(&grid, "minimum").is_some_and(|width| {
             width
@@ -209,7 +204,7 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
     {
         report("the full delivery description must wrap inside a measured action row");
     }
-    if matches!(component, "PickerOption" | "CategoryPill") && ty == "Text" {
+    if component == "PickerOption" && ty == "Text" {
         let inset = binding(element, "x").and_then(|s| length(&s));
         if !inset.is_some_and(|x| x >= 8.)
             || binding(element, "width").as_deref() != Some("Math.max(0px,parent.width-2*self.x)")

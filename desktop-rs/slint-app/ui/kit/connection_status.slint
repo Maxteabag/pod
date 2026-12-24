@@ -6,13 +6,13 @@ import { Palette, ChromeText, ControlLabel } from "../theme.slint";
 // The dialog may be repairing a different Host from the one in the footer.
 export global ConnectionLabels {
     public pure function describe(state: string) -> string {
-        // i18n: Connection dialog, shortcut bar and Host settings. This desktop is connected to the Host.
+        // i18n: Connection dialog, shortcut bar and computer settings. This desktop is connected to the computer.
         if (state == "live") { return @tr("Connected"); }
-        // i18n: Connection status while opening the initial connection to a Host.
+        // i18n: Connection status while opening the initial connection to a computer.
         if (state == "connecting") { return @tr("Connecting…"); }
-        // i18n: Connection status while retrying an interrupted connection to a Host.
+        // i18n: Connection status while retrying an interrupted connection to a computer.
         if (state == "reconnecting") { return @tr("Reconnecting…"); }
-        // i18n: Connection status when the desktop cannot reach the Host.
+        // i18n: Connection status when the desktop cannot reach the computer.
         if (state == "offline") { return @tr("Offline"); }
         // i18n: Connection status when credentials have expired or were refused.
         if (state == "unauthorized") { return @tr("Sign in again"); }

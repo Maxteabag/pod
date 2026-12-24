@@ -103,33 +103,26 @@ impl Surface {
     }
 }
 
-/// A Settings result has a name and scope badge, then a full value beside
-/// or below the name. A visible ellipsis is not proof that the name fits.
+/// A Settings result has a name, then a full value beside or below it. A visible ellipsis is not proof that the name fits.
 pub fn setting_result(
     viewport: Box2,
     name: Box2,
     natural: (f32, f32),
-    scope: Box2,
     value: Box2,
     require_inline: bool,
     scale: f32,
 ) -> bool {
     let eps = tolerance(scale);
-    let inline =
-        scope.right() + 4. <= value.0 && value.1 < name.bottom() && name.1 < value.bottom();
-    let below =
-        name.bottom().max(scope.bottom()) + 2. <= value.1 + eps && (name.0 - value.0).abs() <= eps;
+    let inline = name.right() + 4. <= value.0 && value.1 < name.bottom() && name.1 < value.bottom();
+    let below = name.bottom() + 2. <= value.1 + eps && (name.0 - value.0).abs() <= eps;
     valid(viewport)
-        && [name, scope, value]
+        && [name, value]
             .into_iter()
             .all(|b| valid(b) && viewport.shows(Some(b), scale))
         && natural.0 > 0.
         && natural.1 > 0.
         && name.2 + eps >= natural.0
         && name.3 + eps >= natural.1
-        && name.right() + 4. <= scope.0
-        && name.1 < scope.bottom()
-        && scope.1 < name.bottom()
         && (inline || (!require_inline && below))
 }
 
@@ -137,21 +130,21 @@ pub fn setting_result(
 /// chevron must still fit inside the result that owns them.
 pub fn setting_annotations(
     row: Box2,
-    [title, scope, value]: [Box2; 3],
+    [title, value]: [Box2; 2],
     description: Option<Box2>,
     chevron: Option<Box2>,
     scale: f32,
 ) -> bool {
     let eps = tolerance(scale);
     let below = value.1 >= title.bottom();
-    let text = [Some(title), Some(scope), Some(value), description];
+    let text = [Some(title), Some(value), description];
     valid(row)
         && text
             .into_iter()
             .flatten()
             .all(|b| valid(b) && row.shows(Some(b), scale))
         && description.is_none_or(|note| {
-            title.bottom().max(scope.bottom()) + 1. <= note.1 + eps
+            title.bottom() + 1. <= note.1 + eps
                 && if below {
                     note.bottom() + 1. <= value.1 + eps
                 } else {

@@ -49,36 +49,31 @@ fn a_nearby_frame_is_not_the_selected_tab_rim() {
 fn settings_values_leave_the_name_visible_at_both_widths() {
     let view = Box2(284., 144., 452., 500.);
     let title = Box2(296., 150., 150., 20.);
-    let scope = Box2(454., 151., 48., 18.);
     let tail = Box2(296., 174., 410., 34.);
-    let fits = |name, badge, value, inline| {
-        setting_result(view, name, (131., 19.), badge, value, inline, 1.25)
-    };
-    assert!(fits(title, scope, tail, false));
-    assert!(fits(title, scope, Box2(520., 150., 150., 20.), true));
+    let fits = |name, value, inline| setting_result(view, name, (131., 19.), value, inline, 1.25);
+    assert!(fits(title, tail, false));
+    assert!(fits(title, Box2(520., 150., 150., 20.), true));
     assert!(!fits(
         Box2(296., 150., 13., 20.),
-        Box2(317., 151., 48., 18.),
         Box2(379., 150., 322., 20.),
         false
     ));
-    assert!(!fits(title, scope, tail, true));
-    assert!(!fits(title, scope, Box2(296., 169., 410., 34.), false));
-    assert!(!fits(title, scope, Box2(296., 174., 460., 34.), false));
-    assert!(!fits(title, scope, Box2(306., 174., 410., 34.), false));
-    assert!(!fits(title, Box2(439., 150., 46., 18.), tail, false));
+    assert!(!fits(title, tail, true));
+    assert!(!fits(title, Box2(296., 169., 410., 34.), false));
+    assert!(!fits(title, Box2(296., 174., 460., 34.), false));
+    assert!(!fits(title, Box2(306., 174., 410., 34.), false));
+    assert!(!fits(title, Box2(448., 150., 150., 20.), true));
 }
 
 #[test]
 fn settings_descriptions_and_chevrons_stay_in_their_own_result() {
     let row = Box2(284., 148., 452., 87.);
     let title = Box2(296., 156., 347., 18.);
-    let scope = Box2(657., 158., 38., 14.);
     let note = Box2(296., 176., 405., 16.);
     let value = Box2(296., 194., 405., 33.);
     let arrow = Box2(708., 148., 16., 87.);
     let fits = |note, value, arrow| {
-        setting_annotations(row, [title, scope, value], Some(note), Some(arrow), 1.25)
+        setting_annotations(row, [title, value], Some(note), Some(arrow), 1.25)
     };
     assert!(fits(note, value, arrow));
     assert!(!fits(Box2(296., 170., 405., 16.), value, arrow));

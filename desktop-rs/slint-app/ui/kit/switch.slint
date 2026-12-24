@@ -1,0 +1,40 @@
+import { Grid } from "@beauty/tokens.slint";
+import { Design } from "../design.slint";
+import { Palette, Look } from "../theme.slint";
+
+// The one on/off switch. Its label stands beside it and never changes.
+export component Switch inherits Rectangle {
+    in property <string> label;
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    in property <bool> keyboard-selected;
+    in property <string> control-id;
+    callback toggled(bool);
+    width: Grid.u18;
+    height: Grid.u10;
+    border-radius: Design.card;
+    background: root.checked ? Palette.accent : Palette.control;
+    border-width: Grid.pixel;
+    border-color: root.keyboard-selected ? Palette.chrome-text : root.checked ? Palette.accent : Palette.border;
+    opacity: root.enabled ? 1 : 0.5;
+    accessible-role: switch;
+    accessible-id: root.control-id;
+    accessible-enabled: root.enabled;
+    accessible-label: root.label;
+    accessible-checked: root.checked;
+    accessible-action-default => { if (root.enabled) { root.toggled(!root.checked); } }
+    Rectangle {
+        x: root.checked ? parent.width - self.width - Grid.optical3 : Grid.optical3;
+        y: (parent.height - self.height) / 2;
+        width: Grid.u7;
+        height: Grid.u7;
+        border-radius: Look.inner-radius(parent.border-radius, parent.height, self.y);
+        background: root.checked ? Palette.accent-text : Palette.muted;
+        animate x { duration: Design.feedback; easing: ease-out; }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.toggled(!root.checked); }
+    }
+}

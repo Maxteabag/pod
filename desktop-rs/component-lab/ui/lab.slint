@@ -6,7 +6,7 @@ export { Design }
 import { Palette as WidgetPalette } from "std-widgets.slint";
 import { Palette, Look, ChatLook, ChatText, ChromeText, Motion } from "@clarp-ui/theme.slint";
 import { LiveItem, LiveRow, ToolCard, ToolRow, TurnErrorCard, ErrorCard, ErrorAction, Block, MessageBlock, TranscriptRow, Transcript, MessageRow } from "@clarp-ui/transcript.slint";
-import { StatusPill } from "@clarp-ui/avatar.slint";
+import { AgentState } from "@clarp-ui/avatar.slint";
 import { TypingIndicator } from "@clarp-ui/cells.slint";
 import { IconButton, TextButton, IconTextButton } from "@clarp-ui/kit/buttons.slint";
 import { Chip, Badge, KeyHint } from "@clarp-ui/kit/chips.slint";
@@ -15,7 +15,7 @@ import { CompactWork } from "@clarp-ui/processes.slint";
 import { NavRail, RailItem } from "@clarp-ui/navrail.slint";
 import { TooltipOverlay, TooltipState } from "@clarp-ui/tooltip.slint";
 import { QuickSummonOverlay, QuickSummonBridge, QuickSummonTarget } from "@clarp-ui/quick_summon.slint";
-import { MetricCard, DashToneBadge } from "@clarp-ui/dashboards/cards.slint";
+import { MetricCard } from "@clarp-ui/dashboards/cards.slint";
 import { DashMetricTile } from "@clarp-ui/dashboards/models.slint";
 import { IntentionCard } from "@clarp-ui/intentions/cards.slint";
 import { IntentionRow } from "@clarp-ui/intentions/models.slint";
@@ -84,10 +84,12 @@ export component LabWindow inherits Window {
             measuring: false;
         }
 
-        if root.story == "status-pill": StatusPill {
+        if root.story == "status-pill": Badge {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            status: root.pill-status;
+            dot: true;
+            label: AgentState.word(root.pill-status);
+            tone: AgentState.tone(root.pill-status);
         }
 
         if root.story == "typing-indicator": TypingIndicator {

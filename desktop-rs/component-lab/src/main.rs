@@ -486,20 +486,12 @@ fn render_story(
             window.set_intention_item(IntentionRow {
                 id: "int-1".into(),
                 title: "Ship Wave 3 desktop modularization".into(),
-                status: "active".into(),
-                status_label: "Active".into(),
+                detail: "Rachel, 3 of 4 steps. All desktop tests pass".into(),
                 tone: "accent".into(),
-                owner_label: "Rachel".into(),
                 owner_session: "rachel".into(),
-                checkpoint: "172 zero-Slint tests green".into(),
-                evidence_count: 4,
-                prompt_count: 2,
                 progress: 0.75,
-                progress_label: "75%".into(),
-                live_working: true,
-                updated_label: "2m ago".into(),
+                updated_label: "2 minutes ago".into(),
                 tracked: true,
-                linked_plan_id: "".into(),
                 selected: true,
                 ..Default::default()
             });

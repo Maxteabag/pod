@@ -1,0 +1,16 @@
+// The mark of a kind, in the normal text colour.
+export global KindIcons {
+    public pure function icon(kind: string) -> image {
+        if (kind == "plan" || kind == "html_form" || kind == "render_spec" || kind == "goal") { return @image-url("../icons/checklist.svg"); }
+        if (kind == "release") { return @image-url("../icons/release-tag.svg"); }
+        if (kind == "native_ui") { return @image-url("../icons/rail-dashboards.svg"); }
+        if (kind == "decision") { return @image-url("../icons/decision.svg"); }
+        if (kind == "question") { return @image-url("../icons/question.svg"); }
+        if (kind == "video" || kind == "story") { return @image-url("../icons/play.svg"); }
+        if (kind == "audio" || kind == "podcast") { return @image-url("../icons/rail-sound.svg"); }
+        if (kind == "directory") { return @image-url("../icons/folder.svg"); }
+        if (kind == "code_change") { return @image-url("../icons/branch.svg"); }
+        if (kind == "countdown") { return @image-url("../icons/clock.svg"); }
+        return @image-url("../icons/document.svg");
+    }
+}

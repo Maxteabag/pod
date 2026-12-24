@@ -1,5 +1,6 @@
 import { GlassPopup } from "glass.slint";
 import { ListScrollbar } from "kit/list_scrollbar.slint";
+import { Switch } from "kit/switch.slint";
 import { ChromeText } from "theme.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
@@ -301,34 +302,14 @@ export component ToggleRow inherits HorizontalLayout {
     min-height: Grid.u15;
     Text { text: root.label; color: Palette.chrome-text; font-size: ChromeText.hint; vertical-alignment: center; horizontal-stretch: 1; }
     if root.note != "": Text { text: root.note; color: Palette.muted; font-size: ChromeText.note; vertical-alignment: center; }
-    Rectangle {
+    Switch {
         y: (parent.height - self.height) / 2;
-        width: Grid.u18;
-        height: Grid.u10;
-        border-radius: Design.card;
-        background: root.checked ? Palette.accent : Palette.control;
-        border-width: Grid.pixel;
-        border-color: root.keyboard-selected ? Palette.chrome-text : root.checked ? Palette.accent : Palette.border;
-        accessible-role: switch;
-        accessible-id: root.control-id;
-        accessible-enabled: root.enabled;
-        accessible-label: root.label;
-        accessible-checked: root.checked;
-        accessible-action-default => { if (root.enabled) { root.toggled(!root.checked); } }
-        Rectangle {
-            x: root.checked ? parent.width - self.width - Grid.optical3 : Grid.optical3;
-            y: (parent.height - self.height) / 2;
-            width: Grid.u7;
-            height: Grid.u7;
-            border-radius: Look.inner-radius(parent.border-radius, parent.height, self.y);
-            background: root.checked ? Palette.accent-text : Palette.muted;
-            animate x { duration: Design.feedback; easing: ease-out; }
-        }
-        TouchArea {
-            enabled: root.enabled;
-            mouse-cursor: pointer;
-            clicked => { root.toggled(!root.checked); }
-        }
+        control-id: root.control-id;
+        label: root.label;
+        checked: root.checked;
+        enabled: root.enabled;
+        keyboard-selected: root.keyboard-selected;
+        toggled(on) => { root.toggled(on); }
     }
 }
 

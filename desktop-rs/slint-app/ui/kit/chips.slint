@@ -19,7 +19,7 @@ export component Chip inherits Rectangle {
     in property <length> pad-x: Space.room;
     callback clicked();
 
-    property <string> words: root.count > 0 ? root.label + " " + root.count : root.label;
+    property <string> words: root.count > 0 ? root.label + " (" + root.count + ")" : root.label;
 
     height: root.chip-height;
     min-width: row.preferred-width;
@@ -71,7 +71,7 @@ export component Chip inherits Rectangle {
     }
 }
 
-// A non-interactive semantic badge ("good", "warn", "danger", "accent", "muted").
+// A non-interactive semantic badge ("good", "warn", "bad", "accent", "muted").
 export component Badge inherits Rectangle {
     in property <string> label;
     in property <string> tone: "muted";
@@ -82,13 +82,13 @@ export component Badge inherits Rectangle {
     property <color> fg:
         root.tone == "good" ? Palette.success
         : root.tone == "warn" ? Palette.warning
-        : root.tone == "danger" ? Palette.danger
+        : root.tone == "danger" || root.tone == "bad" ? Palette.danger
         : root.tone == "accent" ? Palette.accent
         : Palette.muted;
 
-    height: Grid.u11;
-    min-width: badge-row.preferred-width;
-    preferred-width: badge-row.preferred-width;
+    height: Math.max(Grid.u11, words.preferred-height + Space.small);
+    width: badge-row.preferred-width;
+    horizontal-stretch: 0;
     border-radius: Look.r-chip;
     background: root.fg.with-alpha(0.14);
     border-width: Grid.pixel;
@@ -107,7 +107,7 @@ export component Badge inherits Rectangle {
             border-radius: Design.fine;
             background: root.fg;
         }
-        ControlLabel {
+        words := ControlLabel {
             slot-height: root.height;
             text: root.label;
             color: root.fg;
@@ -179,6 +179,8 @@ export component KeyHint inherits Rectangle {
 // A passive shortcut badge for the window tooltip.
 export component ShortcutKeycap inherits Rectangle {
     in property <string> key;
+    // The user's own key, not the default one.
+    in property <bool> emphasised;
     preferred-width: glyphs.preferred-width + 2 * Space.tight;
     height: glyphs.preferred-height + 2 * Space.pin;
     border-radius: Design.chip;
@@ -194,7 +196,7 @@ export component ShortcutKeycap inherits Rectangle {
         width: Math.max(0px, parent.width - 2 * self.x);
         height: parent.height;
         text: root.key;
-        color: Palette.chrome-text;
+        color: root.emphasised ? Palette.accent : Palette.chrome-text;
         font-family: Palette.code-family;
         font-size: ChromeText.note;
         horizontal-alignment: center;
