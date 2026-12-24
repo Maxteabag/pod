@@ -14,13 +14,17 @@ fn only_work_on_the_prompt_takes_a_message() {
         update("agent_message_chunk", json!({})),
         update("agent_thought_chunk", json!({})),
         update("plan", json!({})),
-        update("user_message_chunk", json!({})),
         update("tool_call", json!({"toolCallId": "t-new"})),
         update("tool_call_update", json!({"toolCallId": "t-new"})),
     ] {
         assert!(works(&working, &seen), "{working}");
     }
     for by_itself in [
+        update(
+            "agent_message_chunk",
+            json!({"content": {"type": "text", "text": ""}}),
+        ),
+        update("user_message_chunk", json!({})),
         update("usage_update", json!({"used": 0})),
         update("session_info_update", json!({})),
         update("available_commands_update", json!({})),

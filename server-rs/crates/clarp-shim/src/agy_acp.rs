@@ -122,11 +122,19 @@ struct Record {
     seen_tools: BTreeSet<String>,
     /// The prompt was cancelled: what Antigravity asks after that is declined.
     stopping: bool,
-    /// A message whose read is printed before Antigravity's next update: it is at work on the
-    /// prompt that carries it ([`prompts`]).
-    read_next: Option<String>,
-    /// The message whose read was printed, for the prompts to take up.
-    took: Option<String>,
+    /// How many times Antigravity was seen at work ([`works`]): a prompt answered with none of
+    /// it since it became Antigravity's was not worked on ([`prompts`]).
+    work: u64,
+    /// The prompt Antigravity was given last came where nothing ran, and it has not been seen
+    /// at work since: a message for the turn waits until it is, or until it answers.
+    fresh: bool,
+    /// Antigravity did not take a message's prompt: its process is not used for another turn.
+    gave_back: bool,
+    /// The messages whose read is printed before Antigravity's next update: it is at work on
+    /// the prompt that carries them ([`prompts`]).
+    read_next: Vec<String>,
+    /// The messages whose read was printed, for the prompts to take up.
+    took: Vec<String>,
     /// What Antigravity has said in answer since the last answer was settled.
     answer_text: String,
     /// A settled line was printed: the shim has closed the Host's input on it.
@@ -513,6 +521,7 @@ fn run_turn(turn: &mut Turn, order: &Order, cwd: &str) -> Result<Outcome> {
         && turn.stopping.is_none()
         && turn.record.open_tools.is_empty()
         && !turn.record.outliving_tool
+        && !turn.record.gave_back
     {
         turn.reusable = Some((session, initialized));
     }
@@ -599,8 +608,11 @@ pub fn run(program: &str, read_only: bool) -> Result<u8> {
             open_tools: BTreeSet::new(),
             seen_tools: BTreeSet::new(),
             stopping: false,
-            read_next: None,
-            took: None,
+            work: 0,
+            fresh: false,
+            gave_back: false,
+            read_next: Vec::new(),
+            took: Vec::new(),
             answer_text: String::new(),
             settled: false,
             writing: false,

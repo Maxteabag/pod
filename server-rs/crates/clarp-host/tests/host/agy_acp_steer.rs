@@ -225,6 +225,64 @@ fn a_message_reaches_a_running_antigravity_turn_when_antigravity_takes_it_up() {
     }
 }
 
+/// A message Antigravity ends with nothing done is never lost: it runs as a turn of its own
+/// right after, and is answered there. One sent before Antigravity is at work on the turn's own
+/// prompt is given to it only after that prompt, and answered in the same turn.
+#[test]
+fn a_message_antigravity_ends_with_nothing_done_is_still_answered() {
+    let place = Place::new("agy-acp-nothing-done");
+    let agy = place.root.join("agy");
+    program(&agy, FAKE);
+    std::fs::write(place.root.join("scenario"), "steer").unwrap();
+    let world = [
+        ("HOME", place.root.to_str().unwrap()),
+        ("CLARP_AGY_PROGRAM", agy.to_str().unwrap()),
+    ];
+    let host = place.start_in("", &[], &world);
+    let await_file = |name: &str| wait_for(name, || place.root.join(name).exists());
+    for (mode, ready, prompts) in [
+        ("empty", "working-empty", 2),
+        ("freshempty", "prompted-freshempty", 1),
+    ] {
+        let session = format!("acp-nothing-{mode}");
+        host.post(
+            "/agents",
+            json!({"name": session, "session": session, "backend": "agy-acp"}),
+        );
+        host.send(&session, &format!("case-{mode}"), "first");
+        await_file(ready);
+        let add = format!("add-{mode}");
+        let sent = host.send(&session, &add, &add);
+        assert_eq!(sent["queued"], true, "{sent}");
+        wait_for("the message written to the turn", || {
+            host.get(&format!("/turn-queue?session={session}"))["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["id"] == add.as_str() && row["status"] == "started")
+                || prompted(&place.root, &add) > 0
+        });
+        std::fs::write(place.root.join(format!("go-{mode}")), "").unwrap();
+        answered(&host, &session, &format!("separate-{add}"));
+        wait_for("the agent to finish", || host.state(&session) == "done");
+        assert_eq!(prompted(&place.root, &add), prompts, "{mode}");
+        let rows = host.turns(&session);
+        let row = rows
+            .iter()
+            .find(|row| row["id"] == format!("u-{add}"))
+            .unwrap_or_else(|| panic!("{rows:?}"));
+        assert_eq!(
+            row["read_into"].is_null(),
+            mode == "empty",
+            "only the one that was answered in the turn says so: {row}"
+        );
+        assert_eq!(
+            host.get(&format!("/turn-queue?session={session}"))["items"],
+            json!([])
+        );
+    }
+}
+
 /// Waits until the live projection of the agent's turn shows this text.
 fn shown_live(host: &Host, session: &str, text: &str) {
     wait_for(text, || {

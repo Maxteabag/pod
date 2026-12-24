@@ -684,6 +684,56 @@ fn a_message_the_driver_does_not_take_runs_as_its_own_turn_afterwards() {
 }
 
 #[test]
+fn a_message_given_back_by_a_turn_that_said_nothing_runs_next_and_is_answered() {
+    let mut world = World::new("given-back");
+    let mut actor = running(&mut world);
+    let primary = world.primary(1);
+    let turn = world.send_while_running(&mut actor, "2", "what is the word?");
+    let uuid = takeover::prompt_uuid("trace-2").unwrap();
+    assert_eq!(world.steered.len(), 1);
+    assert_eq!(messages(&actor), ["u-1"], "the write is no read");
+
+    // Antigravity ends both prompts with nothing done: the driver says the message was not
+    // taken, and its settled line names the turn's own message alone.
+    world.says(
+        1,
+        &json!({"type": "steer_refused", "uuid": uuid, "reason": "empty_answer"}),
+    );
+    world.says(1, &prompted());
+    world.says(1, &result(&[&primary]));
+    world.hint(&mut actor);
+    assert_eq!(messages(&actor), ["u-1"], "a refusal is no read");
+    world.exits(1, Some(0), None);
+    world.hint(&mut actor);
+
+    assert_eq!(
+        world.took,
+        [1, turn.0],
+        "it runs as soon as the turn is over"
+    );
+    let own = world.primary(turn.0);
+    world.says(turn.0, &bound());
+    world.says(turn.0, &chunk("The word is heron."));
+    world.says(turn.0, &prompted());
+    world.says(turn.0, &result(&[&own]));
+    world.exits(turn.0, Some(0), None);
+    world.hint(&mut actor);
+
+    assert!(world.joined.is_empty(), "it was read into no other turn");
+    assert!(
+        rows(&actor).iter().all(|row| row.read_into.is_none()),
+        "no row says it was"
+    );
+    assert_eq!(messages(&actor), ["u-1", "u-2"]);
+    assert_eq!(
+        replies(&actor),
+        [("The word is heron.".to_string(), turn.0, false)]
+    );
+    let status = actor.status();
+    assert!(status.live.is_none() && status.waiting.is_empty());
+}
+
+#[test]
 fn a_message_with_a_file_is_steered_and_a_slash_command_waits() {
     let mut world = World::new("file");
     let mut actor = running(&mut world);
