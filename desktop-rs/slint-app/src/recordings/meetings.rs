@@ -103,14 +103,14 @@ fn apply_action(app: &Rc<App>, w: &AppWindow, action: &str, id: &str) -> Result<
                 .engine
                 .borrow()
                 .endpoint()
-                .ok_or("Connect to a Host first")?;
+                .ok_or("Connect to a computer first")?;
             let net = Channel::new(base, &token)?;
             let rt = app.engine.borrow().runtime();
             let generation = app
                 .engine
                 .borrow()
                 .voice_generation()
-                .ok_or("Connect to a Host first")?;
+                .ok_or("Connect to a computer first")?;
             b.set_preview_id(id.into());
             b.set_preview("Transcribing…".into());
             b.set_working(true);

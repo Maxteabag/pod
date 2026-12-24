@@ -287,7 +287,7 @@ impl Engine {
                 fs::remove_file(self.recording_directory()?.join(name)).map_err(|e| e.to_string())
             });
             if let Err(e) = removed {
-                // i18n: Recordings, clip kept for automatic retry. {} is the error from the Host.
+                // i18n: Recordings, clip kept for automatic retry. {} is the error from the computer.
                 self.recordings.notice = clarp_core::tr!("Saved locally. Retrying: {}", e);
                 if let Some((id, _)) = name.split_once('_') {
                     self.recordings
@@ -318,12 +318,26 @@ impl Engine {
                         .map(library_item)
                         .collect()
                 }
-                Err(e) => self.recordings.notice = e.into(),
+                Err(e) => {
+                    self.recordings.notice = if clarp_core::ui_text::is_sentence(e) {
+                        e.into()
+                    } else {
+                        // i18n: Recordings and Meetings, the list could not be loaded
+                        clarp_core::tr!("This list couldn’t be loaded. Try again.")
+                    }
+                }
             }
         } else if tag == "recordings:edit" {
             match result {
                 Ok(_) => self.recordings.refresh = true,
-                Err(e) => self.recordings.notice = e.into(),
+                Err(e) => {
+                    self.recordings.notice = if clarp_core::ui_text::is_sentence(e) {
+                        e.into()
+                    } else {
+                        // i18n: Recordings, a new title, note or tag could not be saved
+                        clarp_core::tr!("The change couldn’t be saved. Try again.")
+                    }
+                }
             }
         }
         true

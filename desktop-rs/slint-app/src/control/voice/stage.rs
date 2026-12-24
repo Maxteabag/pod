@@ -41,7 +41,7 @@ pub(in crate::control) fn wire(w: &AppWindow) {
                 _ => {}
             }
             let Some(generation) = app.engine.borrow().voice_generation() else {
-                b.set_problem("Connect to a Host first".into());
+                b.set_problem("Connect to a computer first".into());
                 return;
             };
             let Some((base, token)) = app.engine.borrow().endpoint() else {
@@ -145,7 +145,7 @@ async fn act(app: &App, net: &Channel, g: u64, action: &str, s: &str) -> Result<
             if app.engine.borrow().roster().find(s).is_none()
                 || clarp_core::all_hosts::is_peer_session(s)
             {
-                return Err("Choose an agent on this Host".into());
+                return Err("Choose an agent on this computer".into());
             }
             let add = active().is_some();
             let c = cmd(if add { "call.add_agent" } else { "call.start" }, s);
@@ -353,13 +353,17 @@ pub(in crate::control) fn sync(app: &App, w: &AppWindow) {
             }
             let held = c.controls.held();
             let status = if held {
-                "On hold"
+                // i18n: Calls, what an agent on the line does (a state)
+                clarp_core::tr!("On hold")
             } else if m.speaking {
-                "Speaking"
+                // i18n: Calls, what an agent on the line does (a state)
+                clarp_core::tr!("Speaking")
             } else if c.controls.muted() {
-                "Muted"
+                // i18n: Calls, an agent on the line cannot hear you (a state)
+                clarp_core::tr!("Muted")
             } else {
-                "Listening"
+                // i18n: Calls, what an agent on the line does (a state)
+                clarp_core::tr!("Listening")
             };
             people.push(StageAgent {
                 status: status.into(),
@@ -370,21 +374,22 @@ pub(in crate::control) fn sync(app: &App, w: &AppWindow) {
         }
     });
     let status = if speaking {
-        "Speaking"
+        clarp_core::tr!("Speaking")
     } else if b.get_muted() {
-        "Microphone muted"
+        // i18n: Calls, your own microphone is off (a state)
+        clarp_core::tr!("Microphone muted")
     } else if !people.is_empty() && people.iter().all(|p| p.held) {
-        "On hold"
+        clarp_core::tr!("On hold")
     } else {
-        "Listening"
+        clarp_core::tr!("Listening")
     };
     b.set_level(level);
     b.set_caption(caption.into());
     b.set_status(status.into());
     b.set_handoff(handoff.into());
-    if w.get_surface() == "calls" {
-        let query = b.get_query().to_lowercase();
-        let choices = engine
+    let query = b.get_query().to_lowercase();
+    let choices: Option<Vec<StageAgent>> = (w.get_surface() == "calls").then(|| {
+        engine
             .roster()
             .agents()
             .iter()
@@ -396,8 +401,19 @@ pub(in crate::control) fn sync(app: &App, w: &AppWindow) {
             .filter(|a| {
                 a.name.to_lowercase().contains(&query) || a.session.to_lowercase().contains(&query)
             })
-            .collect();
-        sync_model_rc(&b.get_choices(), choices, |v| b.set_choices(v));
+            .collect()
+    });
+    // Asking for a portrait changes the engine, so its reader goes first.
+    drop(engine);
+    let faces = |mut agents: Vec<StageAgent>| {
+        for agent in &mut agents {
+            agent.portrait = crate::avatar_view::portrait(app, &agent.session, 34.0);
+        }
+        agents
+    };
+    if let Some(choices) = choices {
+        sync_model_rc(&b.get_choices(), faces(choices), |v| b.set_choices(v));
     }
+    let people = faces(people);
     sync_model_rc(&b.get_people(), people, |v| b.set_people(v));
 }

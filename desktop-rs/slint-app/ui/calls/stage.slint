@@ -2,8 +2,11 @@ import { Grid } from "@beauty/tokens.slint";
 import { Palette, Look, ChromeText, ChatLook } from "../theme.slint";
 import { LiquidPrism } from "../liquid_backdrop.slint";
 import { TextButton } from "../kit/buttons.slint";
+import { ToggleRow } from "../agent_controls.slint";
 
-export struct StageAgent { session: string, name: string, initial: string, status: string, held: bool, speaking: bool }
+// i18n-screen: calls
+
+export struct StageAgent { session: string, name: string, initial: string, portrait: image, status: string, held: bool, speaking: bool }
 export global StageBridge {
     in property <[StageAgent]> people;
     in property <[StageAgent]> choices;
@@ -58,7 +61,11 @@ export component Orb inherits Rectangle {
     in property <float> level;
     property <angle> phase: ChatLook.reduced-motion ? 0deg : animation-tick() / 7800ms * 360deg;
     property <color> ice: oracle ? Palette.warning.brighter(0.48) : Palette.success.brighter(0.56);
-    property <color> base: oracle ? Palette.accent : Palette.link;
+    // On light paper the same light is drawn thinner: paler ink, a weaker
+    // halo and a smaller shadow. Shape and movement stay.
+    property <color> base: Palette.light ? root.ink.mix(Palette.window, 78%) : root.ink;
+    property <color> ink: oracle ? Palette.accent : Palette.link;
+    property <float> halo: Palette.light ? 0.62 : 1;
     property <length> size: Math.min(self.width, self.height) * (0.55 + 0.11 * level + 0.024 * Math.sin(phase));
     animate size { duration: Look.t-fast; }
     for i in 4: Rectangle {
@@ -68,8 +75,8 @@ export component Orb inherits Rectangle {
         y: (parent.height - self.height) / 2;
         border-radius: self.width / 2;
         border-width: Grid.pixel;
-        border-color: root.base.with-alpha(0.30 - i * 0.065);
-        background: root.base.with-alpha(0.04);
+        border-color: root.base.with-alpha((0.30 - i * 0.065) * root.halo);
+        background: root.base.with-alpha(0.04 * root.halo);
     }
     Rectangle {
         width: root.size;
@@ -77,9 +84,9 @@ export component Orb inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         border-radius: self.width / 2;
-        background: @linear-gradient(145deg + 35deg * Math.sin(root.phase), Palette.accent-text, root.ice 15%, root.base 52%, Palette.accent.darker(0.62) 79%, root.ice);
-        drop-shadow-blur: Grid.u17;
-        drop-shadow-color: root.base.with-alpha(0.62);
+        background: @linear-gradient(145deg + 35deg * Math.sin(root.phase), Palette.accent-text, root.ice 15%, root.base 52%, Palette.accent.darker(Palette.light ? 0.24 : 0.62) 79%, root.ice);
+        drop-shadow-blur: Palette.light ? Grid.u11 : Grid.u17;
+        drop-shadow-color: root.base.with-alpha(0.62 * root.halo);
         border-width: Grid.pixel;
         border-color: Palette.accent-text.with-alpha(0.68);
         clip: true;
@@ -103,9 +110,13 @@ export component Actions inherits HorizontalLayout {
         primary: StageBridge.muted;
         clicked => { StageBridge.stage-action("mute", ""); }
     }
-    TextButton {
-        text: StageBridge.speaker ? @tr("Speaker on") : @tr("Speaker off");
-        clicked => { StageBridge.stage-action("speaker", ""); }
+    ToggleRow {
+        horizontal-stretch: 0;
+        control-id: "call-speaker";
+        // i18n: Call page, switch: play the call through the loudspeaker (noun)
+        label: @tr("Speaker");
+        checked: StageBridge.speaker;
+        toggled => { StageBridge.stage-action("speaker", ""); }
     }
     TextButton {
         text: @tr("End call");
@@ -122,14 +133,14 @@ export component CenterStage inherits Pane {
         spacing: Grid.u5;
         Label {
             // i18n: Call page, choice: talk without holding a key (adjective)
-            text: root.here ? StageBridge.elapsed : root.oracle ? @tr("Hands free") : @tr("Voice");
+            text: root.here ? StageBridge.elapsed : root.oracle ? @tr("Hands free") : "";
             horizontal-alignment: center;
             color: Palette.muted;
             font-size: ChromeText.small;
         }
         Orb { oracle: root.oracle; level: root.here ? StageBridge.level : 0; vertical-stretch: 1; }
-        Label {
-            text: root.oracle && root.here && StageBridge.handoff != "" ? StageBridge.handoff : root.oracle ? @tr("Oracle") : StageBridge.people.length > 1 ? @tr("Group call") : root.here && StageBridge.people.length > 0 ? StageBridge.people[0].name : @tr("Calls");
+        if root.oracle || (root.here && StageBridge.people.length > 0): Label {
+            text: root.oracle && root.here && StageBridge.handoff != "" ? StageBridge.handoff : root.oracle ? @tr("Oracle") : StageBridge.people.length > 1 ? @tr("Group call") : StageBridge.people[0].name;
             font-size: Grid.u14;
             horizontal-alignment: center;
         }

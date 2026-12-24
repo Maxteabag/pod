@@ -19,6 +19,9 @@ use serde_json::{Value, json};
 use slint::ComponentHandle;
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
+/// A recording longer than this is not thrown away without a question.
+const DISCARD_ASKS_AFTER_MS: u64 = 5_000;
+
 thread_local! {
     static MIC:RefCell<Option<Capture>>=const { RefCell::new(None) };
     static TIMER:slint::Timer=slint::Timer::default();
@@ -83,11 +86,7 @@ fn recording_detail(clip: &Value, language: &str, clock_format: format::Clock) -
             let time = format::time(language, at.time(), clock_format);
             format!("{day} {time}")
         });
-    let filename = ["original_filename", "filename"]
-        .into_iter()
-        .filter_map(|key| clip[key].as_str())
-        .find(|name| !name.trim().is_empty());
-    [duration.as_deref(), recorded.as_deref(), filename]
+    [recorded.as_deref(), duration.as_deref()]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()
@@ -129,7 +128,9 @@ fn update(app: &App, w: &AppWindow) {
                     bridge.set_problem(tr!("Microphone stopped").into())
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
-                    bridge.set_elapsed(clock(mic.elapsed()).into());
+                    let elapsed = mic.elapsed();
+                    bridge.set_elapsed(clock(elapsed).into());
+                    bridge.set_worth_asking(elapsed > DISCARD_ASKS_AFTER_MS);
                     bridge.set_paused(mic.paused());
                     bridge.set_saving(mic.stopping());
                     bridge.set_capturing(true);
@@ -178,7 +179,7 @@ fn update(app: &App, w: &AppWindow) {
         .map(|v| RecordingRow {
             key: v["id"].as_str().unwrap_or_default().into(),
             title: v["title"].as_str().filter(|s| !s.trim().is_empty()).map_or_else(
-                // i18n: Recordings, fallback title when the Host supplied none
+                // i18n: Recordings, fallback title when the computer supplied none
                 || tr!("Recording").into(),
                 Into::into,
             ),
@@ -232,7 +233,8 @@ pub fn apply(cmd: DesktopCommand, app: &Rc<App>, w: &AppWindow, p: &Value) -> Re
             if matches!(cmd, ClipStopSave | ClipDiscard) {
                 if mic.meeting && cmd == ClipStopSave {
                     if app.engine.borrow().recording_directory()? != mic.directory {
-                        return Err("Switch back to the meeting Host to save".into());
+                        // i18n: Meetings, saving while the app shows another computer than the one the meeting was started on
+                        return Err(tr!("Switch back to the meeting’s computer to save it."));
                     }
                     mic.metadata(meetings::metadata(w));
                 }
@@ -240,7 +242,8 @@ pub fn apply(cmd: DesktopCommand, app: &Rc<App>, w: &AppWindow, p: &Value) -> Re
             } else {
                 if cmd == ClipResume && app.engine.borrow().recording_directory()? != mic.directory
                 {
-                    return Err("Switch back to the recording Host to resume".into());
+                    // i18n: Recordings, resuming while the app shows another computer than the one the recording was started on
+                    return Err(tr!("Switch back to the recording’s computer to resume it."));
                 }
                 mic.pause(cmd == ClipPause)
             }
@@ -306,7 +309,8 @@ pub fn apply(cmd: DesktopCommand, app: &Rc<App>, w: &AppWindow, p: &Value) -> Re
                 ClipSendToAgent => {
                     let session = app.active_session();
                     if session.is_empty() || clarp_core::all_hosts::is_peer_session(&session) {
-                        return Err("Select a chat on this Host first".into());
+                        // i18n: Uploads and Recordings, attaching a file without a suitable chat open
+                        return Err(tr!("Select a chat on this computer first."));
                     }
                     let mut draft = app.active_draft();
                     if !draft.is_empty() {
@@ -368,18 +372,21 @@ mod tests {
         let describe = |v: Value| recording_detail(&v, "en", format::Clock::H24);
         assert_eq!(describe(json!({"recorded_at_ms":0})), "");
         assert_eq!(describe(json!({"duration_ms":0})), "00:00");
-        assert_eq!(describe(json!({"duration_ms":-1, "filename":"bird.wav"})), "bird.wav");
+        assert_eq!(
+            describe(json!({"duration_ms":-1, "filename":"bird.wav"})),
+            ""
+        );
         let clip = json!({"duration_ms":61000, "original_filename":" ", "filename":"bird.wav"});
-        assert_eq!(describe(clip), "01:01, bird.wav");
+        assert_eq!(describe(clip), "01:01");
     }
 
     #[test]
     fn recording_detail_uses_local_date_and_selected_clock() {
-        let clip = json!({"recorded_at_ms":1773742920000_i64, "original_filename":"Dawn.wav"});
+        let clip = json!({"recorded_at_ms":1773742920000_i64, "duration_ms":61000, "original_filename":"Dawn.wav"});
         let at = chrono::DateTime::from_timestamp_millis(1773742920000).unwrap().with_timezone(&chrono::Local);
         let nb = recording_detail(&clip, "nb", format::Clock::H24);
         assert!(nb.starts_with(&format::date("nb", at.date_naive())));
-        assert!(nb.ends_with(&format!("{}, Dawn.wav", at.format("%H:%M"))));
+        assert!(nb.ends_with(&format!("{}, 01:01", at.format("%H:%M"))));
         assert_ne!(nb, recording_detail(&clip, "en", format::Clock::H24));
         assert_ne!(nb, recording_detail(&clip, "nb", format::Clock::H12));
     }
