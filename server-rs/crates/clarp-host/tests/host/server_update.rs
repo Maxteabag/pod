@@ -421,7 +421,7 @@ fi
         restarted.ask("GET", UPDATE, None).1["status_message"]
             .as_str()
             .unwrap()
-            .contains("failed")
+            .contains("did not finish")
     );
     server.join().unwrap();
 
