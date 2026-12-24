@@ -356,7 +356,7 @@ pub(crate) async fn begins(
     }
     if !tool.eq_ignore_ascii_case(CLAUDE) {
         let why = "Taking up or forking a past session is built for Claude Code, Codex and \
-                   Antigravity on this Host, and for no other tool yet.";
+                   Antigravity on this computer, and for no other tool yet.";
         return Err(refused(StatusCode::BAD_REQUEST, "resume_unsupported", why));
     }
     let root = projects(&crate::config::home());

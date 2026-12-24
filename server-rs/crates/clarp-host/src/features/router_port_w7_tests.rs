@@ -411,7 +411,7 @@ impl OracleControlPort for MockOracleControlPort {
             if chosen == "elevenlabs" && !self.eleven_enabled {
                 return Err(ApiError::new(
                     StatusCode::CONFLICT,
-                    "Eleven Realtime is disabled on this Host",
+                    "Eleven Realtime is disabled on this computer",
                 ));
             }
             *self.voice.lock().unwrap() = chosen.to_string();

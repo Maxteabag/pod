@@ -188,7 +188,7 @@ pub fn reason(failure: &Failure, said: &str) -> String {
             .to_string(),
         Failure::Unknown => format!("Antigravity no longer has this conversation: {said}"),
         Failure::SignedOut => format!(
-            "Antigravity is not logged in on this Host; sign in by running agy on the Host. ({said})"
+            "Antigravity is not logged in on this computer; sign in by running agy there. ({said})"
         ),
         Failure::Api {
             code,

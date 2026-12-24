@@ -262,7 +262,7 @@ pub(in crate::edge) async fn send_as_with(
         // words for it.
         return Err(ApiError::plain(
             StatusCode::CONFLICT,
-            "Heartbeats are disabled on this Host",
+            "Heartbeats are disabled on this computer",
         ));
     }
     let origin = match (sender.is_some(), named.as_str()) {

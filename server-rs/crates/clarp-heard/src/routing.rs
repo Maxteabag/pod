@@ -25,7 +25,7 @@ pub const DEFAULT_WORD: &str = "default";
 
 /// Refusal message returned when a local-only agent (`cloud_speech` off) has no local engine.
 pub const CLOUD_EARS_OFF: &str = "This agent's conversation stays off cloud speech, and \
-    this Host has no speech engine of its own to hear it. Type the message instead.";
+    this computer has no speech engine of its own to hear it. Type the message instead.";
 
 /// Returns `true` when `model` resolves to the Host's own local transcription engine.
 pub fn is_own_engine_alias(model: &str, own_id: Option<&str>) -> bool {

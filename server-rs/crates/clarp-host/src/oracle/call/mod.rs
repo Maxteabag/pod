@@ -390,7 +390,7 @@ async fn socket(
     if choice["selected"] == "muse" && choice["provider"] != "muse" {
         return line::refused(
             StatusCode::SERVICE_UNAVAILABLE,
-            "Muse Realtime Voice unavailable on this Host",
+            "Muse Realtime Voice unavailable on this computer",
         );
     }
     let dial = match access.selected(&choice) {

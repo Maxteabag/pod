@@ -444,7 +444,7 @@ pub(crate) fn revised(
             let Some(kept) = (ctx.page)(page_before) else {
                 return Err(Refused {
                     why: super::Why::Integrity,
-                    message: "the report's page is not kept on this Host".to_string(),
+                    message: "the report's page is not kept on this computer".to_string(),
                 });
             };
             merged.insert("content".to_string(), Value::String(kept));

@@ -165,7 +165,7 @@ pub(super) const RECORDINGS: Package = package(
     &[surface(
         "library",
         "Recordings",
-        "Record audio, sync automatically to the Host, play and search recordings, and give agents access to audio files with pod-recordings.",
+        "Record audio, sync automatically to the computer, play and search recordings, and give agents access to audio files with pod-recordings.",
     )],
     &["pod-recordings"],
 );

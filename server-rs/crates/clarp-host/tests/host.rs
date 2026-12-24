@@ -99,6 +99,8 @@ mod conversation_steer;
 mod coordination;
 #[path = "host/cross_origin_read.rs"]
 mod cross_origin_read;
+#[path = "host/curated_vocabulary.rs"]
+mod curated_vocabulary;
 #[path = "host/decision_undo.rs"]
 mod decision_undo;
 #[path = "host/delivery.rs"]
@@ -323,8 +325,6 @@ mod terminal_turn;
 mod tools_owner_free;
 #[path = "host/transcription_agent.rs"]
 mod transcription_agent;
-#[path = "host/curated_vocabulary.rs"]
-mod curated_vocabulary;
 #[path = "host/transcription_errors.rs"]
 mod transcription_errors;
 #[path = "host/transcription_inventory.rs"]
@@ -21646,7 +21646,7 @@ fn what_an_agent_says_aloud_becomes_a_clip_the_apps_fetch_and_play() {
         ),
         (
             &json!(stranger),
-            &json!("Not spoken: Gemini TTS is not set up on this Host."),
+            &json!("Not spoken: Gemini TTS is not set up on this computer."),
             &json!("not_configured"),
             &json!("not_configured"),
             &json!("gemini")
@@ -24809,7 +24809,7 @@ fn a_screen_of_something_this_host_has_not_is_answered_and_a_change_to_it_refuse
     );
     assert_eq!(
         said["message"],
-        "This Host reads the account seats and moves none. The account in use is changed where \
+        "This computer reads the account seats and moves none. The account in use is changed where \
          the logins of this machine are kept."
     );
     assert_eq!(
@@ -26336,7 +26336,7 @@ fn an_agent_that_asked_for_it_is_given_a_heartbeat_and_what_it_answers_is_counte
     );
     assert_eq!(
         (refused.status, refused.text().as_str()),
-        (409, "Heartbeats are disabled on this Host")
+        (409, "Heartbeats are disabled on this computer")
     );
 }
 
@@ -31101,7 +31101,7 @@ else:sys.exit(2)
                 (
                     409,
                     json!({"ok":false,"error":"logins_kept_elsewhere","provider":provider,"alias":"backup",
-                    "message":"This Host reads the account seats and moves none. The account in use is changed where the logins of this machine are kept."}),
+                    "message":"This computer reads the account seats and moves none. The account in use is changed where the logins of this machine are kept."}),
                 )
             } else {
                 (
@@ -33370,7 +33370,7 @@ fn a_host_that_puts_the_logins_in_place_itself_leaves_a_waiting_turn_to_its_sele
     );
     assert_eq!(
         left["message"],
-        "Worker waits for an account. This Host's selector takes it up when one serves it."
+        "Worker waits for an account. It continues when one is free."
     );
     assert!(waits());
     // Its stand-in has no confirmed switch to report.
@@ -39392,7 +39392,7 @@ fn the_oracles_contact_and_its_voice_are_chosen_kept_and_held_against_the_agents
     // which this Host has no key: the first speaks, and why is said.
     let voice = |host: &Host| host.get("/oracle/voice-provider");
     let pick = |host: &Host, body: Value| host.ask("POST", "/oracle/voice-provider", Some(&body));
-    let needs_key = "Gemini Live needs a Gemini API key on this Host";
+    let needs_key = "Gemini Live needs a Gemini API key on this computer";
     let told = |provider: &str, selected: &str, available: &[&str], why: Option<&str>| {
         json!({
             "provider": provider, "selected": selected, "default": "openai",
@@ -40484,7 +40484,7 @@ fn a_call_of_the_oracle_is_carried_between_a_phone_a_voice_and_the_fleet() {
         ),
         (
             "podcast_artifact=a-1",
-            "Podcast detours are not available on this Host",
+            "Podcast detours are not available on this computer",
         ),
         (
             "thread_id=a&thread_id=b",

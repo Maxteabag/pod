@@ -4,7 +4,15 @@ use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 
 #[derive(Default)]
-pub(super) struct Releases(Mutex<Option<(Instant, Option<String>)>>);
+pub(super) struct Releases(Mutex<Option<(Instant, Option<Release>)>>);
+
+/// The newest published release.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Release {
+    pub(super) sha: String,
+    /// When it was published, where the release's own server said.
+    pub(super) released_at_ms: Option<i64>,
+}
 
 fn setting(primary: &str, legacy: &str, default: &str) -> String {
     [primary, legacy]
@@ -22,7 +30,7 @@ pub(super) fn tag() -> String {
 }
 
 impl Releases {
-    pub(super) async fn latest(&self, force: bool) -> Option<String> {
+    pub(super) async fn latest(&self, force: bool) -> Option<Release> {
         let started = Instant::now();
         let mut cache = self.0.lock().await;
         if let Some((at, result)) = &*cache
@@ -48,7 +56,13 @@ fn commit(text: &str) -> Option<String> {
         .then(|| sha.to_ascii_lowercase())
 }
 
-fn fetch() -> Option<String> {
+fn epoch_ms(http_date: &str) -> Option<i64> {
+    let at = httpdate::parse_http_date(http_date).ok()?;
+    let since = at.duration_since(std::time::UNIX_EPOCH).ok()?;
+    i64::try_from(since.as_millis()).ok()
+}
+
+fn fetch() -> Option<Release> {
     let repo = repository();
     let tag = tag();
     // Loopback overrides affect metadata only. Never use this URL for executable downloads.
@@ -81,14 +95,23 @@ fn fetch() -> Option<String> {
             .call()
     };
     match get(format!("{base}/{repo}/releases/download/{tag}/COMMIT")) {
-        Ok(mut reply) => commit(
-            &reply
+        Ok(mut reply) => {
+            let released_at_ms = reply
+                .headers()
+                .get("last-modified")
+                .and_then(|at| at.to_str().ok())
+                .and_then(epoch_ms);
+            let text = reply
                 .body_mut()
                 .with_config()
                 .limit(128)
                 .read_to_string()
-                .ok()?,
-        ),
+                .ok()?;
+            Some(Release {
+                sha: commit(&text)?,
+                released_at_ms,
+            })
+        }
         Err(ureq::Error::StatusCode(404)) => {
             let mut reply = get(format!("{api}/repos/{repo}/releases/tags/{tag}")).ok()?;
             let release: serde_json::Value = reply
@@ -98,8 +121,26 @@ fn fetch() -> Option<String> {
                 .read_json()
                 .ok()?;
             let note = release["body"].as_str()?.split_once("built from ")?.1;
-            commit(note.get(..40)?)
+            Some(Release {
+                sha: commit(note.get(..40)?)?,
+                released_at_ms: None,
+            })
         }
         Err(_) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{commit, epoch_ms};
+
+    #[test]
+    fn a_release_s_date_is_read_from_the_server_s_own_header() {
+        assert_eq!(
+            epoch_ms("Thu, 24 Dec 2026 12:48:21 GMT"),
+            Some(1_798_116_501_000)
+        );
+        assert_eq!(epoch_ms("yesterday"), None);
+        assert!(commit("not a commit").is_none());
     }
 }

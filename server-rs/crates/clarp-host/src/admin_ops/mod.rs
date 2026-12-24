@@ -581,10 +581,7 @@ pub(crate) async fn update(app: &App, args: &[String]) -> ToolAnswer {
         return ToolAnswer::said(2, "usage: pod-admin update");
     }
     match crate::server_update::launch(app).await {
-        Ok(body) => ToolAnswer::printed(
-            0,
-            body["message"].as_str().unwrap_or("Host update accepted."),
-        ),
+        Ok(body) => ToolAnswer::printed(0, body["message"].as_str().unwrap_or("Pod is updating.")),
         Err(why) if why.status() == axum::http::StatusCode::CONFLICT => ToolAnswer::said(
             crate::tools::NOT_HERE,
             format!("pod-admin update: {}", why.message()),

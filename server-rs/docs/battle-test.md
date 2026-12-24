@@ -1329,7 +1329,7 @@ commit that is installed (`Planted rules (Rust)`). Asked at the door, as the adm
 | `GET /oracle/delegations?all=1` | no delegation, before and after |
 | `GET /oracle/v2` without an upgrade | 426, `WebSocket upgrade required` |
 | `GET /oracle/v2?delegation_strategy=other` | 400, `Unsupported Oracle delegation strategy` |
-| `GET /oracle/v2?podcast_artifact=a-1` | 400, `Podcast detours are not available on this Host` |
+| `GET /oracle/v2?podcast_artifact=a-1` | 400, `Podcast detours are not available on this computer` |
 
 The relay was back 64 ms after the start, and the Host's 23 agents were as before (`verify-rows.py`).
 

@@ -469,7 +469,7 @@ pub fn assign(
                 return Err(Unassigned {
                     status: 409,
                     error: "contact_unavailable",
-                    message: "This contact already has an active session.",
+                    message: "This agent already has an active chat.",
                 });
             }
             Ok(Assigned::Take(contact.name.to_string()))

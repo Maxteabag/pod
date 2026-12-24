@@ -193,7 +193,7 @@ async fn reword(
     if wire::is_goal_wake(&waiting) {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
-            "a goal's check-in is the Host's own and cannot be edited",
+            "a goal's check-in is Pod's own and cannot be edited",
         ));
     }
     // Not aloud where nothing on this Host could speak the agent (issue 802).

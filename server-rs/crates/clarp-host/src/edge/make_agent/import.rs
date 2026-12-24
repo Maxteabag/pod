@@ -227,7 +227,7 @@ pub(in crate::edge) async fn import_agent(
     let plans = request.plans;
     let taken = match elsewhere {
         Some(id) => Ok(Err(format!(
-            "another agent on this Host has an artifact with the id {id}"
+            "another agent on this computer has an artifact with the id {id}"
         ))),
         None => {
             let target = member.clone();

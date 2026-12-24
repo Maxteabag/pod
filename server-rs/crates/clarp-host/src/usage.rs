@@ -57,7 +57,7 @@ const TOOLS: [&str; 8] = [
 const LOOKED_OVER_EVERY: u32 = 200;
 /// What is said where an app looks for how much of an account is left.
 const NOT_ASKED: &str =
-    "This Host counts what its own turns used and asks no provider how much of an account is left";
+    "This computer counts what its own turns used and asks no provider how much of an account is left";
 
 /// What is on its way to whoever keeps count.
 #[derive(Debug, PartialEq)]

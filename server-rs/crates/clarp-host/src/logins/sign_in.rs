@@ -34,7 +34,7 @@ use crate::edge::{ApiError, App};
 
 /// What a Host that does not keep this machine's tools answers a change with.
 pub const NOT_KEPT: &str =
-    "This Host does not keep this machine's tools; sign the tool in or out on the Host that does.";
+    "This computer does not keep its own tools; sign the tool in or out where they are kept.";
 
 /// Whether this Host keeps the tools of its machine: it changes their logins.
 pub fn keeps(app: &App) -> bool {

@@ -417,7 +417,7 @@ pub async fn switch(app: &App, asked: &Value) -> resume::Answer {
     }
     let body = serde_json::json!({
         "ok": false, "error": "logins_kept_elsewhere", "provider": tool, "alias": alias,
-        "message": "This Host reads the account seats and moves none. The account in use is \
+        "message": "This computer reads the account seats and moves none. The account in use is \
                     changed where the logins of this machine are kept.",
     });
     (409, body)
@@ -517,7 +517,7 @@ pub(crate) async fn resume_as(app: &App, asked: &Value, by: &str) -> resume::Ans
         if app.config.accounts == Accounts::Select {
             let name = agent.name;
             let why = format!(
-                "{name} waits for an account. This Host's selector takes it up when one serves it."
+                "{name} waits for an account. It continues when one is free."
             );
             let body =
                 serde_json::json!({ "ok": false, "error": "waiting_for_account", "message": why });

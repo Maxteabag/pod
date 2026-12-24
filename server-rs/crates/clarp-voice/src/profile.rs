@@ -3,7 +3,7 @@
 use serde_json::Value;
 
 /// Message recorded when speech output is disabled on the Host.
-pub const SPEECH_OFF_MESSAGE: &str = "speech out is turned off on this Host";
+pub const SPEECH_OFF_MESSAGE: &str = "speech out is turned off on this computer";
 
 /// Message recorded when an agent's words stay off cloud speech providers.
 pub const CLOUD_SPEECH_OFF_MESSAGE: &str = "cloud speech is turned off for this agent";

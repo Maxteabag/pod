@@ -499,7 +499,7 @@ impl std::fmt::Display for Refusal {
             Self::NotOffline(turn) => write!(f, "turn {} does not wait for the network", turn.0),
             Self::NotPaused => write!(f, "the agent is not paused"),
             Self::AtWork => write!(f, "a turn of the agent runs"),
-            Self::AlreadyAtWork => write!(f, "the agent has already worked on this Host"),
+            Self::AlreadyAtWork => write!(f, "the agent has already worked on this computer"),
             Self::NoCompactionOwed(turn) => {
                 write!(f, "turn {} is no compaction whose outcome is owed", turn.0)
             }

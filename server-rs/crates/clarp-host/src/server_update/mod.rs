@@ -21,8 +21,8 @@ use std::sync::{
 const INSTALL: &str = "curl -fsSL https://raw.githubusercontent.com/Maxteabag/pod/main/server-rs/tools/install-from-release | bash";
 const AUTO_UPDATE: &str = "host.auto_update";
 const PATH: &str = "/server-update";
-pub(crate) const AUTH_REQUIRED: &str = "Authenticated Host bearer token required.";
-const OFFLINE: &str = "Could not check for Host updates. Check your connection and try again.";
+pub(crate) const AUTH_REQUIRED: &str = "Sign in to this computer again, then try once more.";
+const OFFLINE: &str = "Could not check for updates. Check your connection and try again.";
 
 #[derive(Default)]
 pub struct Updates {
@@ -70,7 +70,10 @@ async fn status(
     } else {
         app.server_updates.releases.latest(force).await
     };
-    let sha = latest.as_deref().map(prefix).unwrap_or_default();
+    let sha = latest
+        .as_ref()
+        .map(|release| prefix(&release.sha))
+        .unwrap_or_default();
     let available = !sha.is_empty() && !prefix(version).eq_ignore_ascii_case(sha);
     let install = runner::installation(&app);
     let updating = app.server_updates.starting.load(Ordering::Acquire)
@@ -78,21 +81,21 @@ async fn status(
             .as_ref()
             .is_some_and(|install| install.running().is_some());
     let attempt = if updating {
-        Some("Updating Host…".into())
+        Some("Updating Pod…".into())
     } else {
         install.as_ref().and_then(runner::Installation::message)
     };
     let message = attempt.unwrap_or_else(|| {
         if version.is_empty() {
-            "Use the Pod Host installer to update this development build.".into()
+            "This is a development build. Update it with the Pod installer.".into()
         } else if latest.is_none() {
             OFFLINE.into()
         } else if install.is_none() {
-            "In-app updates are disabled or managed externally. Use the Host installer.".into()
+            "Pod cannot update itself on this computer. Use the Pod installer.".into()
         } else if available {
-            format!("Release {sha} is available.")
+            "An update is available.".into()
         } else {
-            "Your Host is up to date.".into()
+            "Pod is up to date.".into()
         }
     });
     body["auto_update"] = json!(auto_update(&app));
@@ -100,6 +103,7 @@ async fn status(
     body["image_version"] = json!("");
     body["checked"] = json!(latest.is_some());
     body["latest_version"] = json!(sha);
+    body["latest_released_at_ms"] = json!(latest.as_ref().and_then(|release| release.released_at_ms));
     body["update_available"] = json!(latest.as_ref().map(|_| available));
     body["can_update_in_app"] = json!(install.is_some());
     body["in_app_update_supported"] = json!(install.is_some());
@@ -212,7 +216,7 @@ pub(crate) async fn launch(app: &App) -> Reply {
 
 async fn launch_inner(app: &App, automatic: bool) -> Reply {
     let Some(install) = runner::installation(app) else {
-        let message = "In-app Host updates are not supported. Run the Pod Host installer on the Host machine.";
+        let message = "Pod cannot update itself here. Run the Pod installer on the computer.";
         return Err(ApiError::custom(
             StatusCode::CONFLICT,
             message,
@@ -235,11 +239,12 @@ async fn launch_inner(app: &App, automatic: bool) -> Reply {
         .releases
         .latest(false)
         .await
-        .ok_or_else(|| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, OFFLINE))?;
+        .ok_or_else(|| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, OFFLINE))?
+        .sha;
     if prefix(&sha).eq_ignore_ascii_case(prefix(&app.config.deployed_version)) {
         return Ok(Json(json!({
             "ok":true, "updating":false, "latest_version":prefix(&sha),
-            "message":"Your Host is up to date."
+            "message":"Pod is up to date."
         })));
     }
     let target = sha.clone();
@@ -256,17 +261,17 @@ async fn launch_inner(app: &App, automatic: bool) -> Reply {
     match launched {
         Ok(Ok(Some(true))) => accepted(
             &sha,
-            "Host update started. Pod will reconnect automatically in a moment.",
+            "Pod is updating. It reconnects by itself in a moment.",
         ),
         Ok(Ok(Some(false))) => accepted(&sha, BUSY),
         Ok(Ok(None)) => Ok(Json(json!({
-            "ok":true, "updating":false, "message":"Automatic update disabled or release already attempted."
+            "ok":true, "updating":false, "message":"Automatic updates are off, or this update was already tried."
         }))),
         error => {
             eprintln!("clarp-host: update launch failed: {error:?}");
             Err(ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                "Could not start the Host update. Check logs/self-update.log.",
+                "Could not start the update. Try again.",
             ))
         }
     }

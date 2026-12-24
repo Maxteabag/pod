@@ -54,7 +54,7 @@ pub(super) fn owner(app: &App, by: Principal, headers: &HeaderMap) -> Result<(),
     if by.is_agent_request(headers) || !by.connector_owner(app) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
-            "Module settings require the Host owner",
+            "Module settings require the owner of this computer",
         ));
     }
     Ok(())

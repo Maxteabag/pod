@@ -629,10 +629,10 @@ impl Voices<'_> {
         let voice = first_said(&[self.voice, self.of_oracle.unwrap_or(""), self.usual]);
         let voice = voice.unwrap_or("Kore");
         let fallback = (choice != current).then_some(match choice {
-            "elevenlabs" if self.elevenlabs.is_none() => "Eleven Realtime is disabled on this Host",
-            "elevenlabs" => "Eleven Realtime needs an ElevenLabs API key on this Host",
-            "muse" => "Muse Realtime Voice needs a Meta Model API key on this personal Host",
-            _ => "Gemini Live needs a Gemini API key on this Host",
+            "elevenlabs" if self.elevenlabs.is_none() => "Eleven Realtime is disabled on this computer",
+            "elevenlabs" => "Eleven Realtime needs an ElevenLabs API key on this computer",
+            "muse" => "Muse Realtime Voice needs a Meta Model API key on this personal computer",
+            _ => "Gemini Live needs a Gemini API key on this computer",
         });
         let mut status = json!({
             "provider": current, "selected": choice, "default": VOICES[0],

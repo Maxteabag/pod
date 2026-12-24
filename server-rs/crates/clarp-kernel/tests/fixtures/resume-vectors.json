@@ -2043,7 +2043,7 @@
      "at": 1800000180000,
      "body": {
       "error": "delivery_unconfirmed",
-      "message": "The prompt for this stop is saved in Worker's chat, but Worker did not start and the Host cannot send it again. Open Worker's chat and send a message to continue.",
+      "message": "The prompt for this stop is saved in Worker's chat, but Worker did not start and Pod cannot send it again. Open Worker's chat and send a message to continue.",
       "ok": false,
       "saved": true
      },
@@ -2265,7 +2265,7 @@
      "at": 1800000180000,
      "body": {
       "error": "delivery_unconfirmed",
-      "message": "The prompt for this stop is saved in Worker's chat, but Worker did not start and the Host cannot send it again. Open Worker's chat and send a message to continue.",
+      "message": "The prompt for this stop is saved in Worker's chat, but Worker did not start and Pod cannot send it again. Open Worker's chat and send a message to continue.",
       "ok": false,
       "saved": true
      },

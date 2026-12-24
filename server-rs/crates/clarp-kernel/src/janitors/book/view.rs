@@ -76,7 +76,7 @@ impl Book {
         if named(successor.0) {
             // What a janitor kept for the agents it watched (their labels) is handed to
             // another: nothing is kept for them here yet.
-            let why = "Handing a janitor's work to a successor is not built on this Host yet";
+            let why = "Handing a janitor's work to a successor is not built on this computer yet";
             return Err(refused(501, "not_built", why));
         }
         self.fence(&id, now_ms);

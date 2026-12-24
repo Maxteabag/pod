@@ -30,7 +30,7 @@ fn providers() -> Value {
         let catalog_backend = clarp_backend::canonical_id(tool);
         json!({
             "id": tool, "label": label,
-            "detail": format!("Runs an isolated {label} request on this Host."),
+            "detail": format!("Asks {label} on this computer."),
             "kind": "backend", "catalog_backend": catalog_backend,
             "installed": program.is_some_and(|program| logins::installed(&program)),
             "effort_options": null,

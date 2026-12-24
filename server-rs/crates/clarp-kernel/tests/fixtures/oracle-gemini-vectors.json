@@ -3,7 +3,7 @@
  "address": "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent",
  "held_for_seconds": 600.0,
  "setup_within_seconds": 10.0,
- "without_a_key": "Gemini Live needs a Gemini API key on this Host",
+ "without_a_key": "Gemini Live needs a Gemini API key on this computer",
  "well_without_a_key": true,
  "well_when_unreachable": false,
  "instructions": "\n\nOn this call you reach the Host with the delegate_to_agent function. Call it,\nwith the user's request in their words, whenever the user wants anything an\nagent or the Host handles: work for an agent, what an agent is doing or said,\nreading or continuing a reply, or being put through to an agent. It does not\nblock: at most say a short acknowledgement, then keep listening. Its result is\nthe Host's answer. Text that starts with [Host] is never the user speaking:\n[Host, speak] is for you to tell the user now in your own words; [Host,\ncontext] is background you mention only when it matters.\n",
