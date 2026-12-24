@@ -441,9 +441,9 @@ pub fn contacts(engine: &Engine, query: &str) -> Vec<Item> {
         .map(|name| Item {
             kind: Kind::Contact,
             target: name.to_owned(),
-            // i18n: command palette, row that starts a saved contact (imperative); {} is the contact's name
+            // i18n: command palette, row that starts a saved agent (imperative); {} is the agent's name
             label: clarp_core::tr!("Start {}", name),
-            // i18n: command palette, detail under a contact row: a new session on a backend in the home folder (~ stays); {} is the backend
+            // i18n: command palette, detail under an agent row: a new session on a backend in the home folder (~ stays); {} is the backend
             detail: clarp_core::tr!("New chat, {}, ~", backend),
             key: String::new(),
             group: "contact",
@@ -467,7 +467,7 @@ pub fn hosts(engine: &Engine, query: &str) -> Vec<Item> {
         .filter(|host| needle.is_empty() || [host.label(), host.url.clone()].iter().any(|f| f.to_lowercase().contains(&needle)))
         .map(|host| Item {
             kind: Kind::Host,
-            // i18n: command palette, row that switches to another saved Host (imperative); {} is the Host's name
+            // i18n: command palette, row that switches to another saved computer (imperative); {} is the computer's name
             label: clarp_core::tr!("Switch to {}", host.label()),
             detail: host.url.clone(),
             target: host.url,
@@ -645,7 +645,7 @@ mod tests {
             row("choice", "voice-provider", "Voice engine", "Kokoro", false),
             row("action", "connection", "studio", "http://host, connected", false),
             row("action", "theme-studio", "Theme Studio", "", false),
-            row("info", "", "Host version", "1.0", false),
+            row("info", "", "Pod version on the computer", "1.0", false),
         ]);
         let shown: Vec<(&str, &str, &str)> = items.iter().map(|i| (i.target.as_str(), i.label.as_str(), i.value.as_str())).collect();
         assert_eq!(

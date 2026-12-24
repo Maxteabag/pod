@@ -6,31 +6,6 @@ import { DashMetricTile } from "models.slint";
 
 // i18n-screen: dashboards
 
-export component DashToneBadge inherits Rectangle {
-    in property <string> label;
-    in property <string> tone;
-    property <color> tint:
-        root.tone == "good" ? Palette.success
-        : root.tone == "warn" ? Palette.warning
-        : root.tone == "bad" ? Palette.danger
-        : root.tone == "accent" ? Palette.accent
-        : Palette.muted;
-    height: Math.max(Grid.u11, txt.preferred-height + Space.normal);
-    width: txt.preferred-width + Grid.u8;
-    border-radius: Look.r-chip;
-    background: root.tint.with-alpha(0.16);
-    border-width: Design.stroke;
-    border-color: root.tint.with-alpha(0.32);
-    txt := Text {
-        text: root.label;
-        color: root.tint;
-        font-size: ChromeText.note;
-        font-weight: Design.weight;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-}
-
 export component MetricCard inherits Rectangle {
     in property <DashMetricTile> tile;
     property <color> tint:

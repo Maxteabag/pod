@@ -2,6 +2,7 @@
 //! and deterministic tie-break ordering (`Ctrl+K` palette & Settings page).
 
 pub mod commands;
+pub mod icons;
 pub mod settings_entries;
 
 pub use commands::ENTRIES;

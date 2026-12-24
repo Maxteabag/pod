@@ -5,9 +5,12 @@ import { ListView } from "std-widgets.slint";
 import { Field } from "fields.slint";
 import { ThemeSample, ThemeSwatch } from "theme-sample.slint";
 import { Palette, Look, ChromeText } from "theme.slint";
+import { RailIcon } from "navrail.slint";
 
 export struct SwitcherRow {
     kind: string,
+    // What the row draws in front of its name.
+    icon: string,
     sample: ThemeSample,
     label: string,
     detail: string,
@@ -82,18 +85,15 @@ component StepHint inherits Text {
 
 // The palette and dedicated searches share this list. Up/Down move,
 // Enter chooses, Escape or a click outside closes.
-// Each row says what it does under its name; a setting shows its value,
-// and Enter on a setting with choices lists them here.
+// Each row has its icon and its name; a setting shows its value, and Enter
+// on a setting with choices lists them here.
 export component Switcher inherits Rectangle {
     in property <[SwitcherRow]> rows;
     in-out property <int> current;
     // i18n: quick switcher (Ctrl+K), placeholder of the search field: what can be found by typing
-    in property <string> placeholder: @tr("Command, setting or Host");
+    in property <string> placeholder: @tr("Search commands, settings and computers");
     // i18n: quick switcher, empty state when nothing matches the typed text
-    in property <string> empty-text: @tr("No matching command, setting or Host");
-    // What the keys do, under the list.
-    // i18n: quick switcher, key help under the list; ↑↓, Enter and Esc are key names left as is; move/run/switch/close are verbs
-    in property <string> hint: @tr("Up/Down move, Enter run or switch, Esc close");
+    in property <string> empty-text: @tr("No matching command, setting or computer");
     // A value pill is highlighted when it says the setting is on or the row
     // is the current choice; the value comes from Rust in either language.
     // i18n: quick switcher, value pill on a setting row: the setting is switched on (adjective)
@@ -119,7 +119,10 @@ export component Switcher inherits Rectangle {
     property <bool> compact: !root.theme-picker && root.tabs.length == 0
         && panel.width < 27 * ChromeText.body + Grid.u50;
     property <bool> wrap-settings: root.compact && panel.width < 13 * ChromeText.body + Grid.u40;
+    // A name says enough for most rows; a few have a word more beside it.
+    property <bool> one-line: !root.compact && !root.theme-picker && root.tabs.length == 0;
     property <length> row-height: root.theme-picker ? Math.max(Grid.u31, 58 * Look.unit)
+        : root.one-line ? Math.max(Grid.u18, 1.5 * ChromeText.body + Space.medium)
         : Math.max(Grid.u23, 2 * ChromeText.body + Space.medium)
             + (root.compact ? 1.5 * ChromeText.note + Space.section : 0px)
             + (root.wrap-settings ? 1.5 * (ChromeText.body + ChromeText.note) : 0px);
@@ -166,18 +169,10 @@ export component Switcher inherits Rectangle {
     TouchArea { clicked => { root.dismissed(); } }
     panel := GlassPopup {
         opened: root.visible;
-        // Keep a short key guide on one line when the window has room.
-        // Longer guides wrap at the same width used for measurement.
-        guide := Text {
-            visible: false;
-            font-size: ChromeText.note;
-            text: root.hint;
-        }
-        property <length> guide-width: Math.ceil(guide.preferred-width / Grid.u2) * Grid.u2 + 2 * Space.medium;
         // Larger type also needs room for a setting name, its full
         // value and the two adjustment hints, even in a filtered list.
         property <length> target-width: Math.min(Grid.u430,
-            Math.max(Grid.u290, Grid.u290 * (Look.unit / Grid.pixel), self.guide-width));
+            Math.max(Grid.u290, Grid.u290 * (Look.unit / Grid.pixel)));
         width: Math.max(0px, Math.min(root.width - Grid.u16, self.target-width));
         property <length> tab-height: Math.max(Grid.u14, 1.5 * ChromeText.detail + Space.small);
         property <length> fixed: 2 * Space.room + Grid.u20 + Space.small
@@ -189,23 +184,14 @@ export component Switcher inherits Rectangle {
             Math.max(root.height - Grid.u40, self.one-row)));
         property <length> help-space: Math.max(0px, self.ceiling - self.one-row);
         property <length> note-space: Math.min(self.help-space, note-size.preferred-height);
-        property <length> hint-space: Math.min(self.help-space - self.note-space, hint-size.preferred-height);
         property <length> rows-room: self.ceiling - self.fixed
-            - (root.note == "" ? 0px : self.note-space + Space.small)
-            - (root.hint == "" ? 0px : self.hint-space + Space.small);
+            - (root.note == "" ? 0px : self.note-space + Space.small);
         height: self.ceiling - Math.max(0px, self.rows-room - Math.min(
             Math.max(1, root.rows.length), Math.max(1, Math.floor(self.rows-room / root.row-height))) * root.row-height);
         note-size := Text {
             visible: false;
             width: parent.width - 2 * Space.room;
             text: root.note;
-            font-size: ChromeText.note;
-            wrap: word-wrap;
-        }
-        hint-size := Text {
-            visible: false;
-            width: parent.width - 2 * Space.room;
-            text: root.hint;
             font-size: ChromeText.note;
             wrap: word-wrap;
         }
@@ -316,8 +302,12 @@ export component Switcher inherits Rectangle {
                     changed content-height => { root.reveal-current(); }
                     for row[index] in root.rows: result := Rectangle {
                         property <bool> below: root.compact && row.value != "" && !row.sample.present && row.kind != "agent";
+                        // The word more, on the row's own line.
+                        property <bool> beside: root.one-line && row.detail != "" && row.kind != "agent" && row.kind != "message";
                         property <bool> show-step: row.adjustable && index == root.current;
                         property <bool> step-on-detail: self.below && row.detail != "";
+                        // Without a detail line the signs sit beside the value, so the name keeps its full width.
+                        property <bool> step-on-value: self.below && row.detail == "";
                         property <bool> positive: row.value == "On" || row.value == "Current"
                             || row.value == root.on-text || row.value == root.current-text;
                         height: root.row-height;
@@ -354,17 +344,14 @@ export component Switcher inherits Rectangle {
                                 unread: row.group == "unread";
                                 active: row.group == "active";
                             }
-                            if !row.sample.present && row.kind == "host": Image { y: (parent.height - self.height) / 2; source: @image-url("icons/swap.svg"); width: ChromeText.body; height: ChromeText.body; colorize: Palette.faint; accessible-role: none; }
-                            // The wrapped value needs the full lane. Its leading
-                            // chevron is decorative, the step hints stay visible.
-                            if !row.sample.present && row.kind != "agent" && row.kind != "host"
-                                && !(result.below && root.wrap-settings): Image {
+                            // The wrapped value needs the full lane.
+                            if !row.sample.present && row.kind != "agent" && row.icon != ""
+                                && !(result.below && root.wrap-settings): RailIcon {
                                 y: (parent.height - self.height) / 2;
-                                source: row.kind == "contact" ? @image-url("icons/compose.svg")
-                                    : row.kind == "message" ? @image-url("icons/rail-chats.svg") : @image-url("icons/chevron-right.svg");
+                                icon-key: row.icon;
                                 width: ChromeText.body;
                                 height: self.width;
-                                colorize: Palette.faint;
+                                colorize: index == root.current ? Palette.text : Palette.muted;
                                 accessible-role: none;
                             }
                             if row.kind == "agent": HorizontalLayout {
@@ -397,7 +384,7 @@ export component Switcher inherits Rectangle {
                             }
                             if row.kind != "agent": VerticalLayout {
                                 alignment: center;
-                                horizontal-stretch: 1;
+                                horizontal-stretch: result.beside ? 0 : 1;
                                 min-width: 0px;
                                 spacing: result.below ? Space.pin : 0px;
                                 if row.kind != "message": Text {
@@ -421,7 +408,7 @@ export component Switcher inherits Rectangle {
                                         default-font-size: ChromeText.detail;
                                     }
                                 }
-                                if row.detail != "" && row.kind != "message": HorizontalLayout {
+                                if row.detail != "" && row.kind != "message" && !result.beside: HorizontalLayout {
                                     spacing: Space.room;
                                     Text {
                                         min-width: 0px;
@@ -437,18 +424,33 @@ export component Switcher inherits Rectangle {
                                     }
                                     if result.show-step && result.step-on-detail: StepHint { }
                                 }
-                                if result.below: Rectangle {
-                                    height: chip.height + Space.tight;
-                                    chip := SettingValue {
-                                        x: 0px;
-                                        y: Space.tight;
-                                        accessible-id: "switcher-value:" + index;
-                                        value: row.value;
-                                        positive: result.positive;
-                                        limit: parent.width;
-                                        two-lines: root.wrap-settings;
+                                if result.below: HorizontalLayout {
+                                    spacing: Space.room;
+                                    Rectangle {
+                                        horizontal-stretch: 1;
+                                        min-width: 0px;
+                                        height: chip.height + Space.tight;
+                                        chip := SettingValue {
+                                            x: 0px;
+                                            y: Space.tight;
+                                            accessible-id: "switcher-value:" + index;
+                                            value: row.value;
+                                            positive: result.positive;
+                                            limit: parent.width;
+                                            two-lines: root.wrap-settings || result.step-on-value;
+                                        }
                                     }
+                                    if result.show-step && result.step-on-value: StepHint { }
                                 }
+                            }
+                            if result.beside: Text {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                text: row.detail;
+                                color: Palette.muted;
+                                font-size: ChromeText.detail;
+                                vertical-alignment: center;
+                                overflow: elide;
                             }
                             if row.value != "" && !result.below: SettingValue {
                                 y: (parent.height - self.height) / 2;
@@ -457,7 +459,7 @@ export component Switcher inherits Rectangle {
                                 positive: result.positive;
                                 limit: panel.width * (row.sample.present ? 0.3 : 0.55);
                             }
-                            if result.show-step && !result.step-on-detail: StepHint { }
+                            if result.show-step && !result.below: StepHint { }
                             if row.key != "": Rectangle {
                                 y: (parent.height - self.height) / 2;
                                 height: Math.max(Grid.u11, key-cap.preferred-height + Space.small);
@@ -495,15 +497,6 @@ export component Switcher inherits Rectangle {
                     accessible-role: text;
                     accessible-id: "switcher-note";
                     accessible-label: root.note;
-                }
-                if root.hint != "": Text {
-                    height: panel.hint-space;
-                    overflow: elide;
-                    text: root.hint;
-                    color: Palette.faint;
-                    font-size: ChromeText.note;
-                    horizontal-alignment: center;
-                    wrap: word-wrap;
                 }
             }
         }

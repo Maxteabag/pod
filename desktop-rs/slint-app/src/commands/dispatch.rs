@@ -70,8 +70,6 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             window.set_switcher_placeholder(tr!("Recent agents").into());
             // i18n: Ctrl+R recent agents list, shown when there is no other agent to go back to
             window.set_switcher_empty(tr!("No other recent agents").into());
-            // i18n: Ctrl+R recent agents list, the key hint line at the bottom; key names stay, the words say what each key does (verbs)
-            window.set_switcher_hint(tr!("Up/Down move, Enter open, Esc close").into());
             refresh_switcher(app, window);
         }
         "escape" if app.switcher.borrow().open && !app.switcher.borrow().picker.is_empty() => close_picker(app, window),
@@ -143,7 +141,6 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             app.switcher.borrow_mut().tab = 0;
             window.set_switcher_placeholder(crate::search_view::placeholder().into());
             window.set_switcher_empty("".into());
-            window.set_switcher_hint("".into());
             if !words.trim().is_empty() {
                 app.switcher.borrow_mut().query = words.clone();
                 window.invoke_set_switcher_query(words.into());

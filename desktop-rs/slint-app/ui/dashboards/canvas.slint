@@ -4,7 +4,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Field } from "../fields.slint";
 import { Palette, ChromeText } from "../theme.slint";
 import { NativeBridge } from "models.slint";
-import { DashToneBadge } from "cards.slint";
+import { Badge } from "../kit/chips.slint";
 import { NativeBody } from "body.slint";
 import { NativeButton } from "controls.slint";
 
@@ -170,7 +170,7 @@ export component NativeCanvas inherits VerticalLayout {
                     wrap: word-wrap;
                     horizontal-stretch: 1;
                 }
-                if NativeBridge.badge != "": DashToneBadge { label: NativeBridge.badge; tone: NativeBridge.tone; }
+                if NativeBridge.badge != "": Badge { label: NativeBridge.badge; tone: NativeBridge.tone; }
             }
             if NativeBridge.subtitle != "": Text {
                 text: NativeBridge.subtitle;

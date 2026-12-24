@@ -29,8 +29,7 @@ fn to_slint_row(r: clarp_presenter::loaded_skills::InspectorRowVm) -> LoadedSkil
         version: r.version.into(),
         source: r.source.into(),
         scope_label: r.scope_label.into(),
-        badge_label: r.badge_label.into(),
-        badge_tone: r.badge_tone.into(),
+        origin: r.origin.into(),
         locked: r.locked,
         policy: r.policy.into(),
         meta: r.meta.into(),
@@ -93,16 +92,10 @@ pub fn sync(app: &App, window: &AppWindow) {
 
     bridge.set_host_label(host_label.into());
     bridge.set_session_label(session_label.into());
-    bridge.set_managed_host(engine.is_managed_session(&session));
     bridge.set_loading(engine.loaded_skills_loading_for_session(&session));
     bridge.set_supported(engine.loaded_skills_supported_for_session(&session));
     bridge.set_error(engine.loaded_skills_error_for_session(&session).into());
     bridge.set_all_count(vm.all_count as i32);
-    bridge.set_org_count(vm.org_count as i32);
-    bridge.set_group_count(vm.group_count as i32);
-    bridge.set_managed_count(vm.managed_count as i32);
-    bridge.set_personal_count(vm.personal_count as i32);
-    bridge.set_mcp_count(vm.mcp_count as i32);
 
     let selected_key = SELECTED_ITEM.with(|s| s.borrow().clone());
     if let Some((ref sel_kind, ref sel_id)) = selected_key {

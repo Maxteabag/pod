@@ -29,14 +29,14 @@ export component NativeButton inherits Rectangle {
         : touch.has-hover ? Palette.hover : Palette.control;
     accessible-role: button;
     accessible-label: root.text;
-    accessible-id: "native-control:" + root.text;
+    accessible-id: "native-control:" + (root.text == "" ? "open" : root.text);
     accessible-enabled: root.enabled;
     accessible-action-default => { if (root.enabled) { root.clicked(); } }
     if root.icon.width > 0: Image {
         source: root.icon;
         width: ChromeText.detail;
         height: ChromeText.detail;
-        x: Grid.u3;
+        x: root.text == "" ? (parent.width - self.width) / 2 : Grid.u3;
         colorize: label.color;
         accessible-role: none;
     }

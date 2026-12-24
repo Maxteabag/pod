@@ -132,15 +132,8 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 && d.get_selected_id().is_empty()
         },
         |w| {
-            check_text(w, "No custom dashboards on this Host yet");
-            check_text(
-                w,
-                concat!(
-                    "Drop JSON specs or HTML dashboards into your Host's dashboards directory, ",
-                    "or ask any Pod agent to build a live dashboard for you.",
-                ),
-            );
-            check_text(w, "/tmp/dashboards");
+            check_text(w, "No dashboards yet");
+            check_text(w, "Ask an agent to make one.");
         },
     ));
 }

@@ -50,13 +50,9 @@ pub fn open_switcher(app: &App, window: &AppWindow) {
     window.set_switcher_tabs(ModelRc::default());
     window.set_switcher_note("".into());
     // i18n: Ctrl+K command palette, placeholder of the search field: what it finds
-    window.set_switcher_placeholder(tr!("Command, setting or Host").into());
+    window.set_switcher_placeholder(tr!("Search commands, settings and computers").into());
     // i18n: Ctrl+K command palette, shown when nothing matches the search
-    window.set_switcher_empty(tr!("No matching command, setting or Host").into());
-    window.set_switcher_hint(
-        // i18n: Ctrl+K command palette, the key hint line at the bottom; key names stay, the words say what each key does
-        tr!("Up/Down move, Enter runs a command, switches a setting or lists its choices, Esc close").into(),
-    );
+    window.set_switcher_empty(tr!("No matching command, setting or computer").into());
     window.set_switcher_open(true);
     window.invoke_show_switcher();
     refresh_switcher(app, window);
@@ -83,13 +79,6 @@ pub fn open_picker(app: &App, window: &AppWindow, id: &str) {
     window.set_switcher_placeholder(tr!("{}: choose one", label).into());
     // i18n: Ctrl+K, shown when none of a setting's options matches the search
     window.set_switcher_empty(tr!("No matching choice").into());
-    window.set_switcher_hint(if has_preset_picker(id) && window.get_surface() == "settings" {
-        // i18n: Settings theme picker, the keys below the list
-        tr!("Up/Down move, Enter chooses, Esc close").into()
-    } else {
-        // i18n: Ctrl+K, the key hint line while a setting's options are listed
-        tr!("Up/Down move, Enter chooses, Esc back to everything").into()
-    });
     window.set_switcher_open(true);
     window.invoke_show_switcher();
     refresh_switcher(app, window);
@@ -112,14 +101,10 @@ pub(super) fn close_picker(app: &App, window: &AppWindow) {
     }
     app.switcher.borrow_mut().picker.clear();
     // i18n: Ctrl+K command palette, placeholder of the search field: what it finds
-    window.set_switcher_placeholder(tr!("Command, setting or Host").into());
+    window.set_switcher_placeholder(tr!("Search commands, settings and computers").into());
     // i18n: Ctrl+K command palette, shown when nothing matches the search
-    window.set_switcher_empty(tr!("No matching command, setting or Host").into());
+    window.set_switcher_empty(tr!("No matching command, setting or computer").into());
     app.switcher.borrow_mut().query.clear();
-    window.set_switcher_hint(
-        // i18n: Ctrl+K command palette, the key hint line at the bottom; key names stay, the words say what each key does
-        tr!("Up/Down move, Enter runs a command, switches a setting or lists its choices, Esc close").into(),
-    );
     window.invoke_show_switcher();
     refresh_switcher(app, window);
 }
@@ -132,6 +117,32 @@ pub fn roster_note(engine: &clarp_engine::Engine) -> (String, String) {
     // ("{Host} isn't answering · since 09:14", host_down_view), which
     // opens its page; its chats stay, shown offline.
     (state.note(clarp_engine::roster_freshness::local_clock), state.detail())
+}
+
+/// What a row draws in front of its name.
+fn icon(item: &switcher::Item) -> &'static str {
+    match item.kind {
+        switcher::Kind::Agent => "",
+        switcher::Kind::Contact => "agent",
+        switcher::Kind::Message => "chats",
+        switcher::Kind::Host => "computer",
+        // A choice's options differ in their names only.
+        switcher::Kind::Command if item.target.starts_with("settingpick:") => "",
+        switcher::Kind::Command => clarp_presenter::catalogue::icons::icon(item.entry),
+    }
+}
+
+/// The word a row has beside its name: an agent's last message, a choice's
+/// explanation, and what a command does where its name does not say it.
+fn detail(item: &switcher::Item) -> String {
+    let named = item.kind == switcher::Kind::Command && !item.target.starts_with("settingpick:");
+    if item.detail.is_empty()
+        && (!named || clarp_presenter::catalogue::icons::explained(item.entry))
+    {
+        item.description.clone()
+    } else {
+        item.detail.clone()
+    }
 }
 
 /// Rebuilds the results (a query typed, or the roster changed while open).
@@ -170,17 +181,18 @@ pub fn refresh_switcher(app: &App, window: &AppWindow) {
     } else if contacts_only {
         switcher::contacts(&app.engine.borrow(), &query)
     } else {
-        if query.trim().chars().count() >= crate::search_view::HINT_FROM {
-            // i18n: command palette (Ctrl+K), note under the results pointing to message search; "Ctrl+Shift+F" is a key name
-            note = clarp_core::tr!("Ctrl+Shift+F searches the messages of every chat.");
-        }
         let settings: Vec<switcher::SettingRow> = crate::settings_view::rows(app)
             .into_iter()
             // A connector action belongs to the visible account and list revision.
             .filter(|r| !r.id.starts_with("connector:"))
             .map(|r| (r.kind.to_string(), r.id.to_string(), r.label.to_string(), r.detail.to_string(), r.on))
             .collect();
-        switcher::results(&app.engine.borrow(), &query, toggles(app), &settings)
+        let found = switcher::results(&app.engine.borrow(), &query, toggles(app), &settings);
+        if found.is_empty() && query.trim().chars().count() >= crate::search_view::HINT_FROM {
+            // i18n: command palette (Ctrl+K), note when nothing matches, pointing to message search; "Ctrl+Shift+F" is a key name
+            note = clarp_core::tr!("Ctrl+Shift+F searches the messages of every chat.");
+        }
+        found
     };
     if picker.is_empty() && (recent_only || contacts_only) {
         note = roster_note(&app.engine.borrow()).0;
@@ -220,6 +232,7 @@ pub fn refresh_switcher(app: &App, window: &AppWindow) {
                 switcher::Kind::Message => "message".into(),
                 switcher::Kind::Host => "host".into(),
             },
+            icon: icon(item).into(),
             snippet: if item.kind == switcher::Kind::Message { crate::view::styled(&item.detail, false) } else { slint::StyledText::default() },
             label: if item.entry == "chatheader" {
                 // i18n: command palette action, toggle the header of each chat pane
@@ -235,8 +248,7 @@ pub fn refresh_switcher(app: &App, window: &AppWindow) {
                     .map(crate::catalogue::themes::sample).unwrap_or_default(),
                 _ => Default::default(),
             },
-            // An agent’s last message, else what it does.
-            detail: if item.detail.is_empty() { item.description.clone() } else { item.detail.clone() }.into(),
+            detail: detail(item).into(),
             key: item.key.clone().into(),
             group: item.group.into(),
             value: item.value.clone().into(),

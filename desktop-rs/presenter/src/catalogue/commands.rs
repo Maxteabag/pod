@@ -66,20 +66,20 @@ pub const ENTRIES: &[Entry] = &[
     ),
     e(
         "quick-new-agent",
-        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Creates a new contact and opens a chat with it.
-        en::tr!("New contact & chat"),
+        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Creates a new agent and opens a chat with it.
+        en::tr!("New agent and chat"),
         "agent",
-        // i18n: Ctrl+K command palette, the line under the command “New contact & chat” saying what it does
-        en::tr!("Creates a new contact and opens a chat with it."),
+        // i18n: Ctrl+K command palette, the line under the command “New agent & chat” saying what it does
+        en::tr!("Creates a new agent and opens a chat with it."),
         &["new session", "hub", "create", "add contact", "new persona"],
     ),
     e(
         "rename-agent",
-        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Changes the open contact's name.
-        en::tr!("Rename contact"),
+        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Changes the open agent's name.
+        en::tr!("Rename agent"),
         "agent",
-        // i18n: Ctrl+K command palette, the line under the command “Rename contact” saying what it does
-        en::tr!("Changes the open contact's name."),
+        // i18n: Ctrl+K command palette, the line under the command “Rename agent” saying what it does
+        en::tr!("Changes the open agent's name."),
         &["rename", "name", "title", "relabel", "persona"],
     ),
     e(
@@ -102,20 +102,20 @@ pub const ENTRIES: &[Entry] = &[
     ),
     e(
         "new-contact",
-        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Starts one of your idle contacts in a new session.
-        en::tr!("Start an idle contact"),
+        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Starts one of your idle agents in a new session.
+        en::tr!("Start an idle agent"),
         "agent",
-        // i18n: Ctrl+K command palette, the line under the command “Start an idle contact” saying what it does
-        en::tr!("Starts one of your idle contacts in a new chat."),
+        // i18n: Ctrl+K command palette, the line under the command “Start an idle agent” saying what it does
+        en::tr!("Starts one of your idle agents in a new chat."),
         &["new session", "hub", "contact", "wake", "resume"],
     ),
     e(
         "agent-terminal",
-        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens the agent's CLI, run by its Host, in a terminal.
+        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens the agent's CLI, run by its computer, in a terminal.
         en::tr!("Open agent in terminal"),
         "agent",
         // i18n: Ctrl+K command palette, the line under the command “Open agent in terminal” saying what it does
-        en::tr!("Opens the agent's CLI, run by its Host, in a terminal."),
+        en::tr!("Opens the agent's CLI, run on its computer, in a terminal."),
         &["terminal", "cli", "shell", "console", "native"],
     ),
     e(
@@ -282,11 +282,13 @@ pub const ENTRIES: &[Entry] = &[
     ),
     e(
         "send-queued",
-        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Hands the open chat's first waiting message to the agent now: read into its running turn where the Host offers that (Steer now), else sent ahead of the queue.
+        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Hands the open chat's first waiting message to the agent now: read into its running turn where the computer offers that (Steer now), else sent ahead of the queue.
         en::tr!("Send waiting message now"),
         "agent",
         // i18n: Ctrl+K command palette, the line under the command “Send waiting message now” saying what it does
-        en::tr!("Hands the open chat's first waiting message to the agent now: read into its running turn where the Host offers that (Steer now), else sent ahead of the queue."),
+        en::tr!(
+            "Hands the open chat's first waiting message to the agent now: read into its running turn where that is possible (Steer now), else sent ahead of the queue."
+        ),
         &["send now", "steer", "queue", "waiting", "interrupt", "now"],
     ),
     e(
@@ -534,12 +536,22 @@ pub const ENTRIES: &[Entry] = &[
     ),
     e(
         "chat-view",
-        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Shows the open chat the other way: Conversation (your messages, the replies, cards; the work behind Show work) or Session (everything as it ran). On a Host that offers it.
+        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Shows the open chat the other way: Conversation (your messages, the replies, cards; the work behind Show work) or Session (everything as it ran). On a computer that offers it.
         en::tr!("Conversation or Session view"),
         "view",
         // i18n: Ctrl+K command palette, the line under the command “Conversation or Session view” saying what it does
-        en::tr!("Shows the open chat the other way: Conversation (your messages, the replies, cards; the work behind Show work) or Session (everything as it ran). On a Host that offers it."),
-        &["conversation view", "casual view", "session view", "chat view", "clean chat", "casual", "only replies"],
+        en::tr!(
+            "Shows the open chat the other way: Conversation (your messages, the replies, cards; the work behind Show work) or Session (everything as it ran)."
+        ),
+        &[
+            "conversation view",
+            "casual view",
+            "session view",
+            "chat view",
+            "clean chat",
+            "casual",
+            "only replies",
+        ],
     ),
     e(
         "select-text",
@@ -561,11 +573,11 @@ pub const ENTRIES: &[Entry] = &[
     ),
     e(
         "search-messages",
-        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Finds words in the messages of every chat (the Host searches them all where it can, else this computer's chats) and jumps to the message.
+        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Finds words in the messages of every chat (the computer searches them all where it can, else this computer's chats) and jumps to the message.
         en::tr!("Search messages"),
         "view",
         // i18n: Ctrl+K command palette, the line under the command “Search messages” saying what it does
-        en::tr!("Finds words in the messages of every chat (the Host searches them all where it can, else this computer's chats) and jumps to the message."),
+        en::tr!("Finds words in the messages of every chat and jumps to the message."),
         &["find", "find in chats", "text", "history", "transcript", "grep", "look up"],
     ),
     e(
@@ -579,20 +591,20 @@ pub const ENTRIES: &[Entry] = &[
     ),
     e(
         "refresh",
-        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Loads the open chat again from the Host.
+        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Loads the open chat again from the computer.
         en::tr!("Refresh conversation"),
         "view",
         // i18n: Ctrl+K command palette, the line under the command “Refresh conversation” saying what it does
-        en::tr!("Loads the open chat again from the Host."),
+        en::tr!("Loads the open chat again."),
         &["reload", "update", "sync", "fetch"],
     ),
     e(
         "refresh-agents",
-        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Fetches the agent list from the Host now, also while it is retrying after a failure.
+        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Fetches the agent list from the computer now, also while it is retrying after a failure.
         en::tr!("Refresh agents"),
         "view",
         // i18n: Ctrl+K command palette, the line under the command “Refresh agents” saying what it does
-        en::tr!("Fetches the agent list from the Host now, also while it is retrying after a failure."),
+        en::tr!("Fetches the agent list now, also while it is retrying after a failure."),
         &["reload", "refresh", "roster", "sync", "agent list", "contacts", "stale"],
     ),
     e(
@@ -664,7 +676,7 @@ pub const ENTRIES: &[Entry] = &[
         en::tr!("Uploads"),
         "destination",
         // i18n: description of the Uploads directory
-        en::tr!("Browse files uploaded to chats on this Host."),
+        en::tr!("Browse files uploaded to chats on this computer."),
         &["attachments", "uploads", "files"],
     ),
     e(
@@ -687,11 +699,11 @@ pub const ENTRIES: &[Entry] = &[
     ),
     e(
         "dashboards",
-        // i18n: Ctrl+K command palette, a command's name (a noun: the place in the app it goes to). What it does: Opens custom Host dashboards.
+        // i18n: Ctrl+K command palette, a command's name (a noun: the place in the app it goes to). What it does: Opens custom computer dashboards.
         en::tr!("Dashboards"),
         "destination",
         // i18n: Ctrl+K command palette, the line under the command “Dashboards” saying what it does
-        en::tr!("Opens custom native and HTML dashboards served by your Host."),
+        en::tr!("Opens your dashboards."),
         &["dashboards", "custom dashboards", "metrics", "panels", "widgets"],
     ),
     e(
@@ -741,11 +753,11 @@ pub const ENTRIES: &[Entry] = &[
     ),
     e(
         "release-agent",
-        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Ends the open agent's session and frees its contact.
+        // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Ends the open agent's session and frees its agent.
         en::tr!("Release agent"),
         "agent",
         // i18n: Ctrl+K command palette, the line under the command “Release agent” saying what it does
-        en::tr!("Ends the open chat and frees its contact."),
+        en::tr!("Ends the open chat and frees its agent."),
         &["end", "free", "finish", "close agent", "dismiss"],
     ),
     e(
