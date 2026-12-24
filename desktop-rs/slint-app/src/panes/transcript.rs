@@ -320,6 +320,23 @@ impl App {
         }
     }
 
+    /// Every ten seconds: after midnight "Today" is "Yesterday", so the
+    /// shown chats with day lines from another date are presented again.
+    pub fn tick_day_lines(&self) {
+        let today = chrono::Local::now().date_naive();
+        let stale: Vec<Change> = {
+            let Ok(panes) = self.pane_state.try_borrow() else { return };
+            panes
+                .iter()
+                .filter(|p| p.view.shown && p.presented_with.is_some_and(|(_, _, clock, ..)| clock.is_some_and(|(_, day)| day != today)))
+                .map(|p| Change::Conversation(p.session.clone()))
+                .collect()
+        };
+        if !stale.is_empty() {
+            self.refresh(&stale);
+        }
+    }
+
     /// Fast O(1) tail-only streaming path for `Change::Live(session)`-only ticks:
     /// when the live turn's entry keys, durable-row takeovers, and absorbed/hidden
     /// sets are unchanged, patches only the changed live row (and its tail block)
@@ -729,6 +746,9 @@ impl App {
         if !always {
             self.fold_thinking_runs(pane, &mut fresh, &mut rows);
         }
+        if stamps {
+            open_days(&mut fresh, &mut rows, &chrono::Local::now());
+        }
         pane.rows.keep_live(&kept.iter().map(String::as_str).collect());
         pane.last_live_shape = live.as_ref().map(|l| LiveShape::of(l, projection.is_some()));
         pane.had_live_error = errors.live.is_some();
@@ -788,7 +808,7 @@ impl App {
         let busy = conversation && engine.roster().find(session).is_some_and(|a| a.busy);
         // A stall puts the box in even where no turn would (#249).
         let stalled = busy && engine.roster().find(session).and_then(clarp_core::stall::stop_offered).is_some();
-        let clock = self.prefs.borrow().timestamps.then(crate::look::clock_key);
+        let clock = self.prefs.borrow().timestamps.then(|| (crate::look::clock_key(), chrono::Local::now().date_naive()));
         (engine.chat_activity_mode(session), engine.show_when_ready(), clock, line, (conversation, busy, stalled))
     }
 }

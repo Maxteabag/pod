@@ -88,6 +88,7 @@ pub(crate) fn start_turn_clock() {
             ticks.set((ticks.get() + 1) % 10);
             if ticks.get() == 0 {
                 app.tick_availability();
+                app.tick_day_lines();
             }
             crate::queue_strip::tick(&app);
             crate::triage::tick(&app);

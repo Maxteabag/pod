@@ -154,8 +154,9 @@ pub(crate) struct StashedChat {
     identity: Option<(String, String, String)>,
 }
 
-// A hidden clock has no format dependency.
-type PresentationKey = (i32, bool, Option<(bool, &'static str)>, bool, (bool, bool, bool));
+// A hidden clock has no format dependency. The date is the one the day
+// lines were named against.
+type PresentationKey = (i32, bool, Option<((bool, &'static str), chrono::NaiveDate)>, bool, (bool, bool, bool));
 
 pub struct PaneState {
     pub id: String,
@@ -412,6 +413,28 @@ fn box_work(
 /// leaves a box, or changes band, is drawn again.
 fn boxed_signature(signature: &str, edge: &str) -> String {
     if edge.is_empty() { signature.to_owned() } else { format!("{signature}|box:{edge}") }
+}
+
+/// Names the day on each row that opens one, by the row shown above it with
+/// a time of its own: rows a view leaves out are not in `rows`, and live and
+/// folded rows carry no time. Opened work belongs to the reply above it and
+/// can be older, so its box neither opens a day nor counts as the row above.
+fn open_days<Tz: chrono::TimeZone>(fresh: &mut [Shown], rows: &mut [MessageRow], now: &chrono::DateTime<Tz>) {
+    let mut previous = String::new();
+    for ((source, _, signature, _), row) in fresh.iter_mut().zip(rows) {
+        if row.stamp.is_empty() || !row.work_box.is_empty() {
+            continue;
+        }
+        let timestamp = &source.message.timestamp;
+        let day = clarp_core::time_format::day_separator(timestamp, &previous, now);
+        if !day.is_empty() {
+            // In the presentation prefix (`row_signature`): a renamed day is
+            // drawn again, but is no news below the reader.
+            signature.insert_str(0, &format!("{day}@"));
+            row.day = day.into();
+        }
+        previous.clone_from(timestamp);
+    }
 }
 
 /// The live failed turn's card while no `/log` row says it yet

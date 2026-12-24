@@ -30,6 +30,46 @@ export component MessageTime inherits Text {
     overflow: elide;
 }
 
+// The day the messages below it are from, between two hairlines.
+export component DayDivider inherits Rectangle {
+    in property <string> day;
+    in property <string> row-id;
+    in property <length> gap-below;
+    property <length> line-width: Math.max(0px, (root.width - label.width) / 2 - Space.medium * ChatText.scale);
+    property <length> line-y: Math.floor(label.height / Grid.u1) * Grid.pixel;
+    height: label.height + root.gap-below;
+    Rectangle {
+        x: 0px;
+        y: root.line-y;
+        width: root.line-width;
+        height: Grid.pixel;
+        background: Palette.rule;
+    }
+    label := Text {
+        x: (parent.width - self.width) / 2;
+        y: 0px;
+        width: Math.min(parent.width, self.preferred-width);
+        height: self.preferred-height;
+        text: root.day;
+        color: Palette.faint;
+        font-family: Palette.chrome-family;
+        font-size: ChatText.note;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+        accessible-role: text;
+        accessible-id: root.row-id == "" ? "" : "day:" + root.row-id;
+        accessible-label: self.text;
+    }
+    Rectangle {
+        x: parent.width - self.width;
+        y: root.line-y;
+        width: root.line-width;
+        height: Grid.pixel;
+        background: Palette.rule;
+    }
+}
+
 // The byline gets a bounded rectangle from TranscriptRow. Its length never
 // determines how wide the prose is or how the row wraps in a narrow pane.
 export component MessageByline inherits Rectangle {

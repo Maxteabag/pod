@@ -1,7 +1,7 @@
 use clarp_core::{prefs, presentation, protocol::Message, settings::Settings};
 use slint::{Model, VecModel};
 
-use super::{PaneState, boxed_signature, live_source, row_signature};
+use super::{PaneState, boxed_signature, live_source, open_days, row_signature};
 use crate::MessageRow;
 use crate::scroll_book::HeightBook;
 use crate::view::{RowCache, sync_rows};
@@ -222,4 +222,95 @@ fn a_new_revision_on_the_last_live_row_still_counts_as_news() {
     pane.shown[0] = live_source(&entry);
     pane.record_tail();
     assert!(pane.view.news);
+}
+
+/// Rows as `messages` hands them to `open_days`, and the day each opens at
+/// 09:00 on 24 December 2026, two hours east of UTC. An empty `work_box`
+/// is a row outside opened work.
+fn days(rows: &[(&str, &str)]) -> (Vec<String>, Vec<String>) {
+    use chrono::TimeZone;
+    let zone = chrono::FixedOffset::east_opt(2 * 3600).unwrap();
+    let now = zone.with_ymd_and_hms(2026, 12, 24, 9, 0, 0).unwrap();
+    let (mut fresh, mut shown): (Vec<crate::view::Shown>, Vec<MessageRow>) = rows
+        .iter()
+        .map(|(timestamp, work_box)| {
+            let source = presentation::PresentedRow {
+                message: Message {
+                    timestamp: (*timestamp).into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let row = MessageRow {
+                stamp: if timestamp.is_empty() { "" } else { "10:00" }.into(),
+                work_box: (*work_box).into(),
+                ..Default::default()
+            };
+            ((source, false, signature(&row), String::new()), row)
+        })
+        .unzip();
+    open_days(&mut fresh, &mut shown, &now);
+    (
+        shown.iter().map(|r| r.day.to_string()).collect(),
+        fresh.into_iter().map(|f| f.2).collect(),
+    )
+}
+
+#[test]
+fn only_the_first_shown_row_of_a_day_names_it() {
+    let (named, _) = days(&[
+        ("2026-06-12T08:00:00Z", ""),
+        ("2026-06-12T09:00:00Z", ""),
+        // Local midnight, not UTC's, turns the day.
+        ("2026-12-22T22:30:00Z", ""),
+        ("2026-12-23T21:30:00Z", ""),
+        ("2026-12-23T22:30:00Z", ""),
+        ("2026-12-24T06:00:00Z", ""),
+    ]);
+    assert_eq!(named, ["June 12", "", "Yesterday", "", "Today", ""]);
+}
+
+#[test]
+fn rows_without_a_time_and_opened_work_do_not_open_or_reset_a_day() {
+    let (named, _) = days(&[
+        ("", ""),
+        ("2026-12-23T12:00:00Z", ""),
+        ("", ""),
+        ("2026-12-23T13:00:00Z", ""),
+        ("2026-12-24T06:00:00Z", ""),
+        ("2026-12-23T14:00:00Z", "top"),
+        ("2026-12-23T15:00:00Z", "bottom"),
+        ("2026-12-24T06:30:00Z", ""),
+    ]);
+    assert_eq!(named, ["", "Yesterday", "", "", "Today", "", "", ""]);
+}
+
+#[test]
+fn a_row_left_out_of_the_view_leaves_its_day_to_the_next_shown_row() {
+    let all = [
+        ("2026-12-23T12:00:00Z", ""),
+        ("2026-12-24T05:00:00Z", ""),
+        ("2026-12-24T06:00:00Z", ""),
+    ];
+    assert_eq!(days(&all).0, ["Yesterday", "Today", ""]);
+    assert_eq!(days(&[all[0], all[2]]).0, ["Yesterday", "Today"]);
+}
+
+#[test]
+fn a_renamed_day_redraws_the_row_without_reporting_news() {
+    let mut pane = PaneState::new("pane");
+    pane.report.follows = false;
+    let at = "2026-12-24T06:00:00Z";
+    let (_, opens) = days(&[(at, "")]);
+    let (_, follows) = days(&[(at, ""), (at, "")]);
+    assert_ne!(
+        opens[0], follows[1],
+        "an older page above moves the day line up"
+    );
+    pane.shown
+        .push((Default::default(), false, opens[0].clone(), "reply".into()));
+    pane.record_tail();
+    pane.shown[0].2 = follows[1].clone();
+    pane.record_tail();
+    assert!(!pane.view.news);
 }
