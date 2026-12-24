@@ -154,6 +154,10 @@ fn update(app: &App, w: &AppWindow) {
     let engine = app.engine.borrow();
     let state = engine.recordings();
     bridge.set_pending(state.pending > 0);
+    bridge.set_loaded(state.loaded);
+    if bridge.get_load_problem() != state.list_error.as_str() {
+        bridge.set_load_problem(state.list_error.as_str().into());
+    }
     bridge.set_status(if !state.notice.is_empty() {
         state.notice.as_str().into()
     } else if state.uploading.is_some() {

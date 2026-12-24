@@ -38,14 +38,12 @@ export global SkillsInspectorBridge {
     in property <[LoadedSkillRow]> rows;
     in property <bool> has-selection;
     in property <LoadedSkillRow> selected-row;
-    in property <bool> copied-id;
 
     callback open-for-session(string);
     callback set-filter(string);
     callback set-query(string);
     callback select-row(string, string);
     callback clear-selection();
-    callback copy-selected-id();
     callback refresh();
     callback close();
 }
@@ -85,8 +83,8 @@ component SourceMenu inherits FollowSelect {
         @tr("Managed"),
         // i18n: Skills & tools, menu option: the user's own skills
         @tr("Personal"),
-        // i18n: Skills & tools, menu option: tools from connected servers
-        @tr("MCP tools"),
+        // i18n: Skills & tools, menu option: connected MCP servers (noun, plural)
+        @tr("MCP servers"),
     ];
     option-ids: self.ids;
     index: SkillsInspectorBridge.filter == "org" ? 1 : SkillsInspectorBridge.filter == "group" ? 2
@@ -122,6 +120,15 @@ export component SkillsInspector inherits Modal {
         // Header
         HorizontalLayout {
             spacing: Space.room;
+            if SkillsInspectorBridge.has-selection: IconButton {
+                y: (parent.height - self.height) / 2;
+                accessible-id: "skills-back";
+                size: Grid.u14;
+                icon: @image-url("icons/chevron-left.svg");
+                // i18n: Skills & tools, arrow beside the title that returns to the full list (adverb)
+                label: @tr("Back");
+                clicked => { SkillsInspectorBridge.clear-selection(); }
+            }
             VerticalLayout {
                 horizontal-stretch: 1;
                 spacing: Space.pin;
@@ -228,22 +235,6 @@ export component SkillsInspector inherits Modal {
                 padding-right: Space.large;
                 padding-bottom: Space.normal;
 
-                HorizontalLayout {
-                    spacing: Space.normal;
-                    TextButton {
-                        accessible-id: "skills-back";
-                        // i18n: Loaded Skills & Tools detail view, button returning to the full list of skills
-                        text: @tr("Back to list");
-                        clicked => { SkillsInspectorBridge.clear-selection(); }
-                    }
-                    Rectangle { horizontal-stretch: 1; }
-                    TextButton {
-                        // i18n: Loaded Skills & Tools detail view, button copying the skill or MCP server identifier
-                        text: SkillsInspectorBridge.copied-id ? @tr("Copied") : @tr("Copy ID");
-                        clicked => { SkillsInspectorBridge.copy-selected-id(); }
-                    }
-                }
-
                 Rectangle {
                     accessible-role: groupbox;
                     accessible-id: "skill-detail";
@@ -280,11 +271,10 @@ export component SkillsInspector inherits Modal {
                                 name: @tr("Source");
                                 value: SkillsInspectorBridge.selected-row.scope-label;
                             }
-                            if SkillsInspectorBridge.selected-row.policy != "": Fact {
-                                column: root.column;
-                                // i18n: Skills & tools, the opened item: what the organization decided about it
-                                name: @tr("Policy");
-                                value: SkillsInspectorBridge.selected-row.policy;
+                            if SkillsInspectorBridge.selected-row.policy != "": Label {
+                                text: SkillsInspectorBridge.selected-row.policy;
+                                font-size: ChromeText.detail;
+                                wrap: word-wrap;
                             }
                             if SkillsInspectorBridge.selected-row.version != "": Fact {
                                 column: root.column;
@@ -297,13 +287,6 @@ export component SkillsInspector inherits Modal {
                                 // i18n: Skills & tools, the opened tool: how it is reached and signed in to
                                 name: @tr("Connection");
                                 value: SkillsInspectorBridge.selected-row.meta;
-                                code: true;
-                            }
-                            Fact {
-                                column: root.column;
-                                // i18n: Skills & tools, the opened item: its technical name, which can be copied
-                                name: @tr("Identifier");
-                                value: SkillsInspectorBridge.selected-row.id;
                                 code: true;
                             }
                         }

@@ -72,10 +72,6 @@ export global PublicationsBridge {
     callback close-player();
 }
 
-component PublicationHint inherits KeyHint {
-    height: Math.max(Grid.u10, self.preferred-height + Space.tight);
-}
-
 // An agent's publications, newest first: one list for everything it
 // published, a kind at a time if chosen. J/K or the arrows move, Enter
 // opens, 0-7 choose the kind, End reads older, R reloads, Esc closes.
@@ -314,56 +310,13 @@ export component PublicationsPanel inherits Rectangle {
                             vertical-alignment: center;
                             horizontal-stretch: 1;
                         }
-                        if PublicationsBridge.has-more && !PublicationsBridge.loading: KeyHint {
+                        if PublicationsBridge.has-more && !PublicationsBridge.loading: TextButton {
                             y: (parent.height - self.height) / 2;
-                            key: "End";
-                            // i18n: publications panel, key hint beside End at the end of the list (verb phrase): load older publications
-                            label: @tr("Load older");
-                            emphasised: true;
+                            // i18n: publications panel, button at the end of the list (verb phrase): load older publications
+                            text: @tr("Load older");
                             clicked => { PublicationsBridge.load-older(); }
                         }
                     }
-                }
-            }
-            Rectangle { height: Grid.pixel; background: Palette.border; }
-            // Keep each shortcut with its description. Use a second line
-            // before scrolling, even when all six key names fit by themselves.
-            shortcuts := ScrollView {
-                min-width: 0px;
-                vertical-scrollbar-policy: always-off;
-                property <length> combined: actions.preferred-width + Space.small + navigation.preferred-width;
-                property <bool> stacked: self.combined + 2 * Space.medium > self.visible-width;
-                property <length> required: 2 * Space.medium + (self.stacked
-                    ? Math.max(actions.preferred-width, navigation.preferred-width) : self.combined);
-                content-width: Math.max(self.visible-width, self.required);
-                property <length> rows-height: navigation.y + navigation.height + Space.small;
-                content-height: self.rows-height;
-                height: self.rows-height + (self.required > self.width ? Grid.u10 : 0px);
-                actions := HorizontalLayout {
-                    x: Space.medium;
-                    y: Space.small;
-                    width: self.preferred-width;
-                    height: self.preferred-height;
-                    spacing: Space.small;
-                    // i18n: publications panel, key hint beside J/K at the bottom (verb): move the selection up and down the list
-                    PublicationHint { key: "J/K"; label: @tr("verb" => "Move"); }
-                    // i18n: publications panel, key hint beside Enter (verb): open the selected publication
-                    PublicationHint { key: "Enter"; label: @tr("Open"); clicked => { PublicationsBridge.activate(PublicationsBridge.selected); } }
-                    // i18n: publications panel, key hint beside Del (verb): delete the selected artifact
-                    PublicationHint { key: "Del"; label: @tr("verb" => "Delete"); clicked => { PublicationsBridge.delete(PublicationsBridge.selected); } }
-                }
-                navigation := HorizontalLayout {
-                    x: shortcuts.stacked ? actions.x : actions.x + actions.width + Space.small;
-                    y: shortcuts.stacked ? actions.y + actions.height + Space.tight : actions.y;
-                    width: self.preferred-width;
-                    height: self.preferred-height;
-                    spacing: Space.small;
-                    // i18n: publications panel, key hint beside 0-7 (noun): the number keys pick which kind of publication to list
-                    PublicationHint { key: "0-7"; label: @tr("Kind"); }
-                    // i18n: publications panel, key hint beside End (adjective, short for "load older ones")
-                    PublicationHint { key: "End"; label: @tr("Older"); clicked => { PublicationsBridge.load-older(); } }
-                    // i18n: publications panel, key hint beside Esc (verb): close the panel
-                    PublicationHint { key: "Esc"; label: @tr("Close"); clicked => { PublicationsBridge.close(); } }
                 }
             }
         }

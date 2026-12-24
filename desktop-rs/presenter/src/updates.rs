@@ -47,6 +47,7 @@ pub struct UpdateJobVm {
     pub detail: String,
     pub active: bool,
     pub failed: bool,
+    pub cancelled: bool,
     pub status: String,
     pub progress: f32,
     pub can_cancel: bool,
@@ -292,18 +293,15 @@ pub fn project_attention(port: &(impl UpdatesDataPort + ?Sized), item: &Object) 
     let session = text(item, "session");
     let name = text(item, "agent_name");
     let host = text(item, "host");
-    // Local session names often differ from display names only by case.
-    // A peer route is internal. Its Host label is the useful qualifier.
-    let meta = if !host.is_empty() {
-        if name.is_empty() { host } else { format!("{name} ({host})") }
-    } else if clarp_core::all_hosts::is_peer_session(&session) || session.is_empty()
-        || name.to_lowercase() == session.to_lowercase()
-    {
-        name
-    } else if name.is_empty() {
-        session.clone()
-    } else {
-        format!("{name} ({session})")
+    let known = port.decision_agent(&session);
+    // A session ID is never a name: without a display name the card says
+    // nothing about who asks.
+    let name = if known.is_empty() { name } else { known };
+    let name = if name == session { String::new() } else { name };
+    let meta = match (name.is_empty(), host.is_empty()) {
+        (true, _) => host,
+        (false, true) => name,
+        (false, false) => format!("{name} ({host})"),
     };
     AttentionVm {
         can_snooze: !id.is_empty() && port.can_snooze_decision(&session),
@@ -355,6 +353,7 @@ pub fn project_update_job(port: &(impl UpdatesDataPort + ?Sized), job: &Object) 
         detail: text(job, "detail"),
         active: is_active_job(&status),
         failed: status == "failed",
+        cancelled: matches!(status.as_str(), "cancelled" | "canceled" | "stopped" | "killed"),
         status: notable_status(&status),
         progress: port.background_job_progress(job) as f32,
         can_cancel: job.get("can_cancel") != Some(&Value::Bool(false)),

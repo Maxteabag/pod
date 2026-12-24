@@ -540,7 +540,7 @@ impl Engine {
         let others: Vec<&Watch> = self.host_down.watches.iter().filter(|w| w.url != url).collect();
         let down = watch.down.as_ref();
         let now = Instant::now();
-        host_down::diagnostics(&host_down::Diagnostics {
+        let mut report = host_down::diagnostics(&host_down::Diagnostics {
             platform,
             version,
             build,
@@ -557,6 +557,10 @@ impl Engine {
             others_answering: others.iter().filter(|w| w.down.is_none()).count(),
             others: others.len(),
             network: self.host_down.network.clone(),
-        })
+        });
+        if let Some(problem) = engine.map(|e| e.recordings().upload_problem.trim()).filter(|p| !p.is_empty()) {
+            report.push_str(&format!("\nRecording upload: {problem}"));
+        }
+        report
     }
 }

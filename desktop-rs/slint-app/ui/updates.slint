@@ -11,6 +11,7 @@ import { DecisionSnoozeButtons, IconButton, IconTextButton, TextButton } from "k
 import { Divider, SectionTitle } from "kit/cards.slint";
 import { Label, Caption, Meter } from "kit/labels.slint";
 import { KindIcons } from "kit/kind_icons.slint";
+import { LoadProblem } from "kit/load_problem.slint";
 import { RowMenu } from "kit/row_menu.slint";
 import { TooltipArea } from "tooltip.slint";
 import { AgentAvatar } from "avatar.slint";
@@ -40,6 +41,7 @@ export struct JobView {
     status: string,
     active: bool,
     failed: bool,
+    cancelled: bool,
     // 0..1, or negative when the job reports no progress.
     progress: float,
     can-cancel: bool,
@@ -70,14 +72,12 @@ export struct ArtifactView {
 // full-opacity setting bypass the backdrop pass entirely.
 component UpdateCard inherits Rectangle {
     in property <bool> selected;
-    in property <bool> priority;
     property <bool> frost: Design.glass && Design.surface-opacity < 1;
     backdrop-blur: self.frost && LiquidPrism.gpu ? Grid.u4 : 0px;
     background: self.frost ? Palette.raised.transparentize(Math.min(0.20, 3 * (1 - Design.surface-opacity))) : Palette.raised;
     border-radius: Math.max(Grid.u6, Design.card);
     border-width: self.selected ? Grid.u1 : Grid.pixel;
     border-color: self.selected ? Palette.accent
-        : self.priority ? Palette.accent.with-alpha(0.44)
         : self.frost ? Palette.chrome-text.with-alpha(0.24) : Palette.border;
     animate border-color { duration: Design.feedback; easing: ease-out; }
     if root.frost: Rectangle {
@@ -205,7 +205,8 @@ component JobRow inherits Rectangle {
         cross-axis-alignment: center;
         if root.job.active: ProcessSpinner { size: Grid.u8; running: root.spinning; }
         if !root.job.active: Image {
-            source: root.job.failed ? @image-url("icons/warning.svg") : @image-url("icons/check.svg");
+            source: root.job.failed ? @image-url("icons/warning.svg")
+                : root.job.cancelled ? @image-url("icons/minus.svg") : @image-url("icons/check.svg");
             width: Grid.u8;
             height: Grid.u8;
             colorize: root.job.failed ? Palette.danger : Palette.muted;
@@ -451,7 +452,11 @@ export component Updates inherits GlassPage {
                     border-color: Palette.danger.with-alpha(0.55);
                     VerticalLayout {
                         padding: Space.normal;
-                        Text { text: root.error; color: Palette.danger; font-size: ChromeText.detail; wrap: word-wrap; }
+                        LoadProblem {
+                            text: root.error;
+                            busy: root.loading;
+                            retry => { root.refresh(); }
+                        }
                     }
                 }
                 updates-scroll := ScrollView {
@@ -536,15 +541,15 @@ export component Updates inherits GlassPage {
                                 }
                             }
                         }
+                        // A heading names its section only where sections stand together.
                         // i18n: Updates page, section heading over the items waiting for the user
-                        if root.show-attention && root.attention.length > 0: SectionTitle { color: Palette.chrome-text; text: @tr("Needs attention"); }
+                        if root.filter == UpdateFilter.all && root.attention.length > 0: SectionTitle { color: Palette.chrome-text; text: @tr("Needs attention"); }
                         for line in (root.show-attention ? Math.ceil(root.attention.length / root.columns) : 0): HorizontalLayout {
                             alignment: start;
                             spacing: Space.gutter;
                             for column in Math.min(root.columns, root.attention.length - line * root.columns): decision := UpdateCard {
                                 property <AttentionView> item: root.attention[line * root.columns + column];
                                 width: root.attention.length == 1 ? feed.width - Space.medium : root.column-width;
-                                priority: true;
                                 VerticalLayout {
                                     padding: Space.gutter;
                                     spacing: Space.normal;
@@ -625,7 +630,7 @@ export component Updates inherits GlassPage {
                             }
                         }
                         // i18n: Updates page, section heading over long-running jobs agents started (noun)
-                        if root.show-jobs && root.jobs.length > 0: SectionTitle { color: Palette.chrome-text; text: @tr("Background jobs"); }
+                        if root.filter == UpdateFilter.all && root.jobs.length > 0: SectionTitle { color: Palette.chrome-text; text: @tr("Background jobs"); }
                         if root.show-jobs: VerticalLayout {
                             for job in root.jobs: JobRow {
                                 job: job;
@@ -635,7 +640,7 @@ export component Updates inherits GlassPage {
                             }
                         }
                         // i18n: Updates page, section heading over things agents published lately (reports, files, media; noun)
-                        if root.show-artifacts && root.artifacts.length > 0: SectionTitle { color: Palette.chrome-text; text: @tr("Recent artifacts"); }
+                        if root.filter == UpdateFilter.all && root.artifacts.length > 0: SectionTitle { color: Palette.chrome-text; text: @tr("Recent artifacts"); }
                         if root.show-artifacts: published := VerticalLayout {
                             for artifact[index] in root.artifacts: publication := ArtifactRow {
                                 content-top: published.y + self.y;

@@ -15,6 +15,8 @@ pub struct Recordings {
     pub items: Vec<Value>,
     pub query: String,
     pub notice: String,
+    /// Why the last recording could not be sent, in the machine's own words.
+    pub upload_problem: String,
     pub pending: usize,
     pub uploading: Option<String>,
     retries: std::collections::HashMap<String, Instant>,
@@ -22,6 +24,10 @@ pub struct Recordings {
     next_scan: Option<Instant>,
     refresh: bool,
     list_tag: String,
+    /// The list was read at least once since this computer was chosen.
+    pub loaded: bool,
+    /// Why the newest read failed, "" after one that went well.
+    pub list_error: String,
 }
 
 impl Recordings {
@@ -287,8 +293,10 @@ impl Engine {
                 fs::remove_file(self.recording_directory()?.join(name)).map_err(|e| e.to_string())
             });
             if let Err(e) = removed {
-                // i18n: Recordings, clip kept for automatic retry. {} is the error from the computer.
-                self.recordings.notice = clarp_core::tr!("Saved locally. Retrying: {}", e);
+                // i18n: Recordings, a recording could not be sent yet; it is tried again by itself
+                self.recordings.notice = clarp_core::tr!("Saved on this computer. It will be sent when the connection is back.");
+                // The technical reason is only for Copy diagnostics.
+                self.recordings.upload_problem = e;
                 if let Some((id, _)) = name.split_once('_') {
                     self.recordings
                         .retries
@@ -300,6 +308,7 @@ impl Engine {
                     let _ = fs::remove_file(path);
                 }
                 self.recordings.notice.clear();
+                self.recordings.upload_problem.clear();
                 self.recordings.next_scan = None;
                 self.recordings.refresh = true;
             }
@@ -307,6 +316,8 @@ impl Engine {
             match result {
                 Ok(o) => {
                     self.recordings.rows_changed.set(true);
+                    self.recordings.loaded = true;
+                    self.recordings.list_error.clear();
                     let query = self.recordings.query.trim().to_lowercase();
                     self.recordings.items = o
                         .get("recordings")
@@ -319,11 +330,11 @@ impl Engine {
                         .collect()
                 }
                 Err(e) => {
-                    self.recordings.notice = if clarp_core::ui_text::is_sentence(e) {
+                    self.recordings.list_error = if clarp_core::ui_text::is_sentence(e) {
                         e.into()
                     } else {
                         // i18n: Recordings and Meetings, the list could not be loaded
-                        clarp_core::tr!("This list couldn’t be loaded. Try again.")
+                        clarp_core::tr!("This list couldn’t be loaded.")
                     }
                 }
             }

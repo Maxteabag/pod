@@ -27,8 +27,8 @@ pub enum Watch {
 impl Watch {
     pub fn label(self) -> String {
         match self {
-            // i18n: chat list, a turn has stopped responding
-            Self::Stalled => tr!("Stalled"),
+            // i18n: chat list and chat header, the agent does not answer
+            Self::Stalled => tr!("Not responding"),
             // i18n: chat list, provider has no remaining quota
             Self::Limited => tr!("Quota reached"),
             // i18n: chat list, provider warns the limit is close
@@ -105,15 +105,6 @@ impl<'a> Brief<'a> {
             }
         }
         brief
-    }
-
-    /// One line above the chats while agents work; nothing while they rest.
-    pub fn status(&self) -> String {
-        if self.working == 0 {
-            return String::new();
-        }
-        // i18n: chat list, line above the chats while agents work; {n} is how many, helpers included
-        tr!("{n} agent working" | "{n} agents working" % self.working as i64)
     }
 
     /// A user-requested copy. Leave conversation text and workspace paths out.

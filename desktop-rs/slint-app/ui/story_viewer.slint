@@ -35,7 +35,6 @@ export global StoryViewerBridge {
     in property <string> caption;
     in property <string> media-kind;
     in property <string> artifact-label;
-    in property <string> part-label;
     in property <string> duration-label;
     in property <image> media-image;
     in property <bool> media-loaded;
@@ -106,8 +105,6 @@ export component StoryViewer inherits Rectangle {
         }
         opacity: 0.72 + 0.28 * arrival.progress;
         transform-scale: 0.977 + 0.023 * arrival.progress;
-        border-width: Grid.pixel;
-        border-color: Palette.border;
         clip: true;
         drop-shadow-blur: Grid.u14;
         drop-shadow-color: Palette.shadow.with-alpha(0.502);
@@ -124,6 +121,9 @@ export component StoryViewer inherits Rectangle {
                 vertical-stretch: 0;
                 height: Grid.u2;
                 spacing: Space.tight;
+                accessible-role: text;
+                // i18n: story viewer, spoken for the bars that show how far one is; {0} is this story and {1} how many there are
+                accessible-label: @tr("Story {0} of {1}", StoryViewerBridge.slide-index + 1, StoryViewerBridge.slide-count);
                 for seg in StoryViewerBridge.segments: Rectangle {
                     horizontal-stretch: 1;
                     height: Grid.u2;
@@ -141,7 +141,7 @@ export component StoryViewer inherits Rectangle {
                 }
             }
 
-            // Agent header: avatar, name, timestamp, host, slide count, controls.
+            // Agent header: avatar, name, timestamp, host, controls.
             HorizontalLayout {
                 vertical-stretch: 0;
                 spacing: Space.room;
@@ -174,28 +174,12 @@ export component StoryViewer inherits Rectangle {
                             font-size: ChromeText.small;
                             vertical-alignment: center;
                         }
-                        if StoryViewerBridge.slide-count > 1: Text {
-                            text: (StoryViewerBridge.slide-index + 1) + " / " + StoryViewerBridge.slide-count;
-                            color: Defaults.media-white.with-alpha(0.72);
-                            font-size: ChromeText.note;
-                            vertical-alignment: center;
-                        }
                     }
-                    if StoryViewerBridge.host-label != "" || StoryViewerBridge.part-label != "": HorizontalLayout {
-                        spacing: Space.small;
-                        alignment: start;
-                        if StoryViewerBridge.host-label != "": Text {
-                            text: StoryViewerBridge.host-label;
-                            color: Defaults.media-white.with-alpha(0.72);
-                            font-size: ChromeText.note;
-                            overflow: elide;
-                        }
-                        if StoryViewerBridge.part-label != "": Text {
-                            text: StoryViewerBridge.part-label;
-                            color: Defaults.media-white.with-alpha(0.8);
-                            font-size: ChromeText.note;
-                            font-weight: 600;
-                        }
+                    if StoryViewerBridge.host-label != "": Text {
+                        text: StoryViewerBridge.host-label;
+                        color: Defaults.media-white.with-alpha(0.72);
+                        font-size: ChromeText.note;
+                        overflow: elide;
                     }
                 }
                 if StoryViewerBridge.group-count > 1: HorizontalLayout {

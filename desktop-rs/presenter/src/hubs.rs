@@ -563,7 +563,7 @@ mod tests {
         let row = janitor(&v);
         assert_eq!(row.notable(), "Failed");
         assert_eq!(row.subtitle, "Every night at 03:00");
-        assert_eq!(row.reason, "The last run failed.");
+        assert_eq!(row.reason, "The last run failed. The provider was overloaded.");
         assert!(row.details.contains("0 3 * * *") && row.details.contains("429"));
         let mut paused = v.clone();
         paused["enabled"] = json!(false);

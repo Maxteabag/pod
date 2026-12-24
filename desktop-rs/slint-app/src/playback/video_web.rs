@@ -194,7 +194,8 @@ fn failed(generation: u64, detail: &str) {
         generation,
         mpv::State {
             paused: true,
-            failed: Some(clarp_core::tr!("Couldn't play this video in Clarp")),
+            // i18n: video player, error in the place of the picture
+            failed: Some(clarp_core::tr!("Couldn’t play this video in Pod")),
             ..Default::default()
         },
     );

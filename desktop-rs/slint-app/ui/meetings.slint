@@ -7,6 +7,7 @@ import { Field, Editor } from "fields.slint";
 import { ToggleRow } from "agent_controls.slint";
 import { IconButton, TextButton } from "kit/buttons.slint";
 import { Divider, SectionTitle } from "kit/cards.slint";
+import { LoadProblem } from "kit/load_problem.slint";
 import { PageHeader } from "kit/page_header.slint";
 import { RowMenu } from "kit/row_menu.slint";
 import { ShowMore } from "kit/show_more.slint";
@@ -164,8 +165,12 @@ export component Meetings inherits GlassPage {
             if MeetingBridge.active: Field { text <=> MeetingBridge.tags; placeholder-text: @tr("Tags, comma separated"); }
             if RecordingsBridge.problem != "": Line { text: RecordingsBridge.problem; wrap: word-wrap; color: Palette.danger; }
             if RecordingsBridge.status != "": Line { text: RecordingsBridge.status; wrap: word-wrap; color: Palette.muted; }
-            if MeetingBridge.recent.length == 0: Line {
-                text: RecordingsBridge.query == "" ? @tr("Recorded meetings will appear here.") : @tr("No matching meetings");
+            if RecordingsBridge.load-problem != "": LoadProblem {
+                text: RecordingsBridge.load-problem;
+                retry => { RecordingsBridge.recording-action("search", "", RecordingsBridge.query); }
+            }
+            if RecordingsBridge.loaded && RecordingsBridge.load-problem == "" && MeetingBridge.recent.length == 0: Line {
+                text: RecordingsBridge.query == "" ? @tr("No meetings yet") : @tr("No matching meetings");
                 color: Palette.muted;
             }
             if MeetingBridge.recent.length > 0: SectionTitle { text: @tr("Recent meetings"); }

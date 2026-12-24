@@ -98,6 +98,7 @@ export component ArtifactPanelImageView inherits VerticalLayout {
 }
 
 export component ArtifactPanelSteerBar inherits Rectangle {
+    in property <bool> has-selection;
     vertical-stretch: 0;
     background: Glass.card;
     // Give adjacent presets the same room as the entry in a narrow pane.
@@ -114,6 +115,7 @@ export component ArtifactPanelSteerBar inherits Rectangle {
             width: Math.max(0px, root.width - 2 * root.side);
             height: fix.position.bottom;
             revise := FlowAction {
+                visible: root.has-selection;
                 room: presets.width;
                 icon: @image-url("../icons/edit.svg");
                 // i18n: living canvas highlight-to-rewrite button inserting quoted selection into chat
@@ -181,7 +183,7 @@ export component ArtifactPanelSteerBar inherits Rectangle {
                     selection-foreground-color: Palette.selected-text;
                     accessible-id: "canvas-steer-input";
                     // i18n: living canvas steering input accessibility label
-                    accessible-label: @tr("Ask agent to revise selection");
+                    accessible-label: @tr("Ask the agent for changes");
                     accepted => {
                         ArtifactPanelBridge.steer-canvas(ArtifactPanelBridge.steer-instruction, true);
                     }
@@ -192,7 +194,9 @@ export component ArtifactPanelSteerBar inherits Rectangle {
                     height: parent.height;
                     vertical-alignment: center;
                     // i18n: living canvas steering input placeholder
-                    text: @tr("Ask agent to revise selection or artifact…");
+                    text: root.has-selection ? @tr("What should change in the selected text?")
+                        // i18n: living canvas steering input placeholder, nothing is selected
+                        : @tr("What should change?");
                     color: Palette.faint;
                     font-size: ChromeText.small;
                     overflow: elide;
