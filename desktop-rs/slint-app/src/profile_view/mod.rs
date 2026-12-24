@@ -126,6 +126,7 @@ fn shown_now(window: &AppWindow) -> Shown {
     Shown {
         chat_view: info.chat_view_shown,
         saved_chats: info.saved_chats_shown,
+        queue: !info.queue_text.is_empty(),
         agent_messages: info.agent_messages_shown,
         tool_activity: info.tool_activity_applies,
         backend: info.backend_shown,

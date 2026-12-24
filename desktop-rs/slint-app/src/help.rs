@@ -25,7 +25,6 @@ pub struct Group {
 pub struct Help {
     pub title: String,
     pub groups: Vec<Group>,
-    pub footer: String,
 }
 
 /// How many of the user's own bindings the help lists.
@@ -145,7 +144,7 @@ pub fn help(state: &str, on_card: bool, overrides: &Overrides) -> Help {
             // i18n: Keys help (?), in the chat: what a key does (noun), beside the keys of `focus-sidebar`
             b.action("focus-sidebar", &tr!("Explorer"));
             // i18n: Keys help (?), in the chat: what a key does, beside the keys of `next-attention`
-            b.action("next-attention", &tr!("Next attention"));
+            b.action("next-attention", &tr!("Next item that needs you"));
             // i18n: Keys help (?), in the chat: what a key does, beside the keys of `split-right`
             b.action("split-right", &tr!("Split right"));
             // i18n: Keys help (?), in the chat: what a key does, beside the keys of `close-pane`
@@ -206,26 +205,8 @@ pub fn help(state: &str, on_card: bool, overrides: &Overrides) -> Help {
     }
     if matches!(state, "pane" | "composer" | "sidebar" | "search") {
         // i18n: Keys help (?), shortcut to show only the active chat transcript
-        b.action("toggle-zen-reading", &tr!("Zen reading mode"));
+        b.action("toggle-zen-reading", &tr!("Reading mode"));
     }
-    let mut footer = Vec::new();
-    if let Some(editor) = b.show_keys("edit-keymap") {
-        // i18n: Keyboard help footer, {} opens the shortcut editor.
-        footer.push(tr!("{} (key bindings)", editor));
-    }
-    let commands = b.keys("switcher");
-    // Prefer a custom chord. In the default chat map prefer Ctrl+K over Space.
-    let custom = keymap::user_keys(state, "switcher", overrides);
-    let command = commands.iter().find(|key| custom.contains(key))
-        .or_else(|| commands.iter().find(|key| key.starts_with("Ctrl+")))
-        .or_else(|| commands.first());
-    if let Some(key) = command {
-        // i18n: Keyboard help footer, {} opens the command palette.
-        footer.push(tr!("{} (commands)", keymap::display(key)));
-    }
-    // i18n: Keyboard help footer, either key closes this panel.
-    footer.push(tr!("? or Esc closes"));
-
     // Keep additional custom chords, even when the action already has a row.
     let mut yours = Vec::new();
     for (action, label) in keymap::actions() {
@@ -234,9 +215,7 @@ pub fn help(state: &str, on_card: bool, overrides: &Overrides) -> Help {
         }
         let mut mine = keymap::user_keys(state, action, overrides);
         mine.retain(|key| {
-            let in_groups = b.shown.get(action).is_some_and(|shown| shown.contains(key));
-            let in_footer = action == "switcher" && command == Some(key);
-            !in_groups && !in_footer
+            !b.shown.get(action).is_some_and(|shown| shown.contains(key))
         });
         if !mine.is_empty() {
             mine.truncate(2);
@@ -252,8 +231,7 @@ pub fn help(state: &str, on_card: bool, overrides: &Overrides) -> Help {
         b.groups.push(Group { title: tr!("help group" => "Yours"), items: yours });
     }
     b.groups.retain(|g| !g.items.is_empty());
-    let footer = footer.join(clarp_core::text::list_comma());
-    Help { title, groups: b.groups, footer }
+    Help { title, groups: b.groups }
 }
 
 #[cfg(test)]
@@ -289,8 +267,8 @@ mod tests {
         assert!(has(&classic, "Ctrl+. / Ctrl+C", "Stop the agent"), "{:?}", items(&classic));
         assert!(!items(&classic).iter().any(|(k, l)| k.contains("Esc") && l.to_ascii_lowercase().contains("stop")), "{:?}", items(&classic));
         // Where an agent's jobs are, from the chat and the explorer.
-        assert!(has(&classic, "Ctrl+Shift+F11", "Zen reading mode"));
-        assert!(has(&chat, "Ctrl+Shift+F11", "Zen reading mode"));
+        assert!(has(&classic, "Ctrl+Shift+F11", "Reading mode"));
+        assert!(has(&chat, "Ctrl+Shift+F11", "Reading mode"));
         assert!(has(&classic, "Ctrl+Shift+P", "Jobs and helpers"), "{:?}", items(&classic));
         assert!(has(&help("sidebar", false, &none), "Shift+P / Ctrl+Shift+P", "Jobs and helpers"));
         assert!(has(&help("updates", false, &none), "Ctrl+Shift+P", "Jobs"));
@@ -309,24 +287,6 @@ mod tests {
         // A rebound action shows the user's key first.
         let link = keymap::add(&Overrides::new(), "link-hints", "main", "Ctrl+Shift+L").unwrap();
         assert!(has(&help("pane", false, &link), "Ctrl+Shift+L / F", "Open a link"));
-    }
-
-    #[test]
-    fn footer_only_names_reachable_shortcuts() {
-        let mut map = Overrides::new();
-        for action in ["switcher", "edit-keymap"] {
-            for key in keymap::keys_in("pane", action, &map) {
-                map = keymap::remove(&map, action, "pane", &key);
-            }
-        }
-        assert_eq!(help("pane", false, &map).footer, "? or Esc closes");
-        let remapped = keymap::add(&map, "switcher", "pane", "Alt+F8").unwrap();
-        assert_eq!(help("pane", false, &remapped).footer, "Alt+F8 (commands), ? or Esc closes");
-        let extra = keymap::add(&Overrides::new(), "switcher", "pane", "Alt+F8").unwrap();
-        let footer = help("pane", false, &extra).footer;
-        assert!(footer.contains("Alt+F8 (commands)"), "{footer}");
-        let space = keymap::remove(&Overrides::new(), "switcher", "pane", "Ctrl+K");
-        assert!(help("pane", false, &space).footer.contains("Space (commands)"));
     }
 
     #[test]
@@ -350,16 +310,7 @@ mod tests {
     fn help_omits_a_default_reassigned_to_another_action() {
         let map = keymap::from_settings(&serde_json::json!({"mute": {"main": {"add": ["Ctrl+K"]}}}));
         let shown = help("pane", false, &map);
-        assert!(shown.footer.contains("Space (commands)"));
         assert!(has(&shown, "Space", "Commands"));
         assert!(has(&shown, "Ctrl+K", "Mute"));
-    }
-
-    #[test]
-    fn the_footer_says_where_everything_is() {
-        let none = Overrides::new();
-        // Read as Ctrl (macOS shows Cmd).
-        let classic = help("sidebar", false, &none).footer.replace("Cmd+", "Ctrl+");
-        assert!(classic.contains("Ctrl+K (commands)") && classic.contains("Esc closes"), "{classic}");
     }
 }

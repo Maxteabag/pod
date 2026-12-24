@@ -309,8 +309,8 @@ pub fn disclosure_copy(disclosure_id: &str) -> (String, String) {
         ),
         DISCLOSURE_APPEARANCE_LAYOUT => (
             // i18n: Settings > Appearance, collapsible disclosure row for optional window bars and avatar sizes
-            tr!("Layout bars & sidebar options…"),
-            // i18n: Settings > Appearance, description under Layout bars & sidebar options disclosure
+            tr!("Sidebar and activity bar…"),
+            // i18n: Settings > Appearance, description under the "Sidebar and activity bar…" disclosure
             tr!("Show or hide optional toolbars and adjust sidebar portrait size."),
         ),
         DISCLOSURE_CHATS_ADVANCED => (

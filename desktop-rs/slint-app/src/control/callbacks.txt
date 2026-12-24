@@ -16,8 +16,6 @@ AgentDialogs waiting_act void string,string,string
 AppWindow archive_toggled void bool
 AppWindow attach void string
 AppWindow balance void -
-AppWindow brief_copy void -
-AppWindow brief_decisions_open void -
 AppWindow cancel_transcription void string
 AppWindow chat_chosen void string
 AppWindow chat_hover void string,bool
@@ -217,10 +215,10 @@ IntentionsBridge set_status void string,string
 IntentionsBridge toggle_uncaptured void -
 IntentionsBridge triage void string,string,string
 KeymapBridge clicked void string
-KeymapBridge context_step void int
+KeymapBridge context_chosen void int
 KeymapBridge export_profile void -
 KeymapBridge filter_edited void string
-KeymapBridge import_profile void string
+KeymapBridge import_profile void -
 KeymapBridge rebind void string
 KeymapBridge reset void -
 LaunchHub activate_row void int
@@ -237,7 +235,7 @@ LaunchHub directory_edited void string
 LaunchHub directory_move void int
 LaunchHub effort_chosen void int
 LaunchHub instant_choose_persona void int
-LaunchHub instant_cycle_backend void -
+LaunchHub instant_choose_provider void int
 LaunchHub instant_pick_directory void -
 LaunchHub instant_starter void string
 LaunchHub instant_submit void string
@@ -420,6 +418,7 @@ ProfileBridge pick_transit void string
 ProfileBridge queue void -
 ProfileBridge relaunch void -
 ProfileBridge release void -
+ProfileBridge retry void -
 ProfileBridge set_agent_messages void int
 ProfileBridge set_chat_view void int
 ProfileBridge set_effort void int
@@ -476,7 +475,6 @@ ScrollBook relayout void string
 ScrollBook shown void string,string,length,length
 SkillsInspectorBridge clear_selection void -
 SkillsInspectorBridge close void -
-SkillsInspectorBridge copy_selected_id void -
 SkillsInspectorBridge open_for_session void string
 SkillsInspectorBridge refresh void -
 SkillsInspectorBridge select_row void string,string

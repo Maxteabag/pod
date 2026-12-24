@@ -17,10 +17,9 @@ export global OrchestratorBridge {
     in-out property <int> provider-index;
     in-out property <int> effort-index;
     in-out property <string> model;
-    in-out property <int> timeout-ms: 30000;
+    in-out property <int> timeout-seconds: 30;
     in property <bool> loading;
     in property <bool> loaded;
-    in property <string> last-decision;
     in property <[string]> providers: ["claude", "codex", "agy", "opencode"];
     in property <[string]> provider-labels: ["Claude", "Codex", "Antigravity", "OpenCode"];
     in-out property <bool> show-advanced;
@@ -50,12 +49,12 @@ export global OrchestratorBridge {
 // delegations that name matching cannot.
 export component OrchestratorDialog inherits Modal {
     card-width: Grid.u295;
-    card-height: OrchestratorBridge.show-advanced ? Grid.u305 : Grid.u205;
+    card-height: content.preferred-height;
     dismissed => { OrchestratorBridge.close(); }
     // Holds the keyboard while the lazily-mounted dialog shows so Escape reaches the window.
     holder := FocusScope { width: 0; height: 0; }
     init => { holder.focus(); }
-    VerticalLayout {
+    content := VerticalLayout {
         padding: Space.panel;
         spacing: Space.medium;
         HorizontalLayout {
@@ -73,8 +72,8 @@ export component OrchestratorDialog inherits Modal {
             toggled(on) => { OrchestratorBridge.enabled = on; }
         }
         ToggleRow {
-            // i18n: Auto-routing dialog, label beside the switch: use AI routing only when name matching finds no agent
-            label: @tr("Fallback only");
+            // i18n: Auto-routing dialog, label beside the switch: automatic routing runs only when the message names no agent
+            label: @tr("Only when I don’t name an agent");
             checked: OrchestratorBridge.fallback-only;
             toggled(on) => { OrchestratorBridge.fallback-only = on; }
         }
@@ -102,8 +101,8 @@ export component OrchestratorDialog inherits Modal {
             border-radius: Design.chip;
             background: adv-touch.has-hover ? Palette.hover : transparent;
             accessible-role: button;
-            // i18n: Auto-routing dialog, disclosure button revealing confidence threshold, model override, and timeout
-            accessible-label: @tr("Advanced tuning");
+            // i18n: Auto-routing dialog, disclosure button that shows how sure the model must be, the model and the time limit
+            accessible-label: @tr("More options");
             accessible-action-default => { OrchestratorBridge.show-advanced = !OrchestratorBridge.show-advanced; }
             HorizontalLayout {
                 cross-axis-alignment: center;
@@ -115,15 +114,14 @@ export component OrchestratorDialog inherits Modal {
                     source: OrchestratorBridge.show-advanced ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron-right.svg");
                     width: ChromeText.detail;
                     height: ChromeText.detail;
-                    colorize: Palette.accent;
+                    colorize: Palette.muted;
                     accessible-role: none;
                 }
                 Text {
-                    // i18n: Auto-routing dialog, disclosure button revealing confidence threshold, model override, and timeout
-                    text: @tr("Advanced tuning");
-                    color: Palette.accent;
+                    // i18n: Auto-routing dialog, disclosure button that shows how sure the model must be, the model and the time limit
+                    text: @tr("More options");
+                    color: Palette.text;
                     font-size: ChromeText.detail;
-                    font-weight: 500;
                     vertical-alignment: center;
                 }
             }
@@ -149,41 +147,28 @@ export component OrchestratorDialog inherits Modal {
                 accessible-label: @tr("Confidence");
             }
             // i18n: Auto-routing dialog, label over the field that names a model to use instead of the provider's default (noun)
-            Text { text: @tr("Model override"); color: Palette.chrome-text; font-size: ChromeText.detail; }
+            Text { text: @tr("Model"); color: Palette.chrome-text; font-size: ChromeText.detail; }
             Field {
                 text <=> OrchestratorBridge.model;
-                // i18n: Auto-routing dialog, placeholder of the model override field: empty means the provider's default model (noun/adjective)
+                // i18n: Auto-routing dialog, placeholder of the model field: empty means the provider's default model (noun/adjective)
                 placeholder-text: @tr("Default");
-                // i18n: Auto-routing dialog, accessibility label of the model override field (noun)
-                accessible-label: @tr("Model override");
+                // i18n: Auto-routing dialog, accessibility label of the model field (noun)
+                accessible-label: @tr("Model");
             }
-            // i18n: Auto-routing dialog, label over the timeout box (noun); ms is milliseconds
-            Text { text: @tr("Timeout (ms)"); color: Palette.chrome-text; font-size: ChromeText.detail; }
+            // i18n: Auto-routing dialog, label over the box with the longest time routing may take (noun)
+            Text { text: @tr("Timeout (seconds)"); color: Palette.chrome-text; font-size: ChromeText.detail; }
             HorizontalLayout {
                 alignment: start;
                 SpinBox {
                     width: Grid.u80;
-                    minimum: 250;
-                    maximum: 60000;
-                    step-size: 250;
-                    value <=> OrchestratorBridge.timeout-ms;
-                    // i18n: Auto-routing dialog, accessibility label of the timeout box (noun); ms is milliseconds
-                    accessible-label: @tr("Timeout (ms)");
+                    minimum: 1;
+                    maximum: 60;
+                    value <=> OrchestratorBridge.timeout-seconds;
+                    // i18n: Auto-routing dialog, accessibility label of the box with the longest time routing may take (noun)
+                    accessible-label: @tr("Timeout (seconds)");
                 }
             }
         }
-        if OrchestratorBridge.last-decision != "": Rectangle {
-            border-radius: Design.control;
-            background: Palette.window;
-            border-width: Grid.pixel;
-            border-color: Palette.rule;
-            VerticalLayout {
-                padding: Space.room;
-                // i18n: Orchestrator dialog, line at the bottom; {} is what the routing model decided last (which agent it picked and why)
-                Text { text: @tr("Last decision: {}", OrchestratorBridge.last-decision); color: Palette.muted; font-size: ChromeText.small; wrap: word-wrap; }
-            }
-        }
-        Rectangle { vertical-stretch: 1; }
         HorizontalLayout {
             spacing: Space.normal;
             alignment: end;

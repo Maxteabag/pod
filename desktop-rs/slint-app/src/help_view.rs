@@ -57,7 +57,6 @@ pub fn open(app: &App, window: &AppWindow) {
     let dialogs = window.global::<DialogsBridge>();
     dialogs.set_help_title(help.title.into());
     dialogs.set_help_groups(ModelRc::new(VecModel::from(groups)));
-    dialogs.set_help_footer(help.footer.into());
     commands::open_overlay(app, window, OVERLAY);
 }
 

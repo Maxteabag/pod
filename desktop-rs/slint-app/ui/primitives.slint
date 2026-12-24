@@ -146,33 +146,33 @@ export component MessageBubble inherits Rectangle {
     // Only the verified surface gets the material opacity. Text and actions
     // stay opaque. The recessed readout uses a solid sunken backing.
     backdrop-blur: LiquidPrism.gpu && !root.highlighted && (root.card || root.prompt) && root.arrival > 0 ? Grid.u3 : 0px;
-    background: root.highlighted ? (root.edge-mark ? transparent : Palette.accent.with-alpha(0.14))
+    // A match keeps the shape of its message and takes the highlight tint.
+    property <bool> filled: root.card || root.prompt || (Design.log && root.outgoing);
+    property <color> surface: root.outgoing ? Palette.bubble
+        : Design.tactile || Design.recessed ? Palette.sunken : Palette.raised;
+    background: root.highlighted ? (!root.filled ? transparent
+            : Palette.accent.mix(Design.log ? Palette.window : root.surface, 0.18))
         : LiquidPrism.gpu && (root.card || root.prompt) ? (root.outgoing ? Palette.bubble : Palette.raised).with-alpha((Palette.light ? 0.69 : 0.58) * root.arrival)
         : Design.log && root.outgoing ? Palette.accent.with-alpha(0.075)
         : root.outgoing ? Palette.bubble.transparentize(1 - Design.surface-opacity * root.arrival)
         : !root.card ? transparent
         : Design.tactile || Design.recessed ? Palette.sunken
         : Palette.raised.transparentize(1 - Design.surface-opacity);
-    // Only inset cards have room for an outline at this text scale.
     // The reading lane reserves at least 4px on tiny splits and 16px otherwise.
-    property <bool> edge-mark: !root.card || Design.borderless || root.width < Grid.u75
-        || Math.min(Design.message-x, Design.message-y) * ChatText.scale < Space.small;
     property <length> mark-outset: root.width < Grid.u75 ? Space.tight : Space.room;
-    property <bool> glass-rim: Design.glass && (root.card || root.prompt) && !Design.borderless && !root.highlighted;
+    property <bool> glass-rim: Design.glass && (root.card || root.prompt) && !Design.borderless;
     property <color> glint: Palette.light ? Palette.sunken : Palette.chrome-text;
-    border-width: root.highlighted && !root.edge-mark ? Math.max(Grid.u1, Design.stroke)
-        : root.glass-rim ? Design.stroke * root.arrival : 0px;
-    border-color: root.highlighted ? Palette.accent
-        : Palette.chrome-text.with-alpha(Palette.light ? 0.18 : 0.25);
-    property <length> corner: !root.card ? (root.highlighted || root.prompt ? Design.inner : 0px) : Design.tactile ? Design.inner : Design.radius;
+    border-width: root.glass-rim ? Design.stroke * root.arrival : 0px;
+    border-color: Palette.chrome-text.with-alpha(Palette.light ? 0.18 : 0.25);
+    property <length> corner: !root.card ? (root.prompt ? Design.inner : 0px) : Design.tactile ? Design.inner : Design.radius;
     border-radius: root.corner * root.arrival + Design.radius * (1 - root.arrival);
     // Only the silhouette casts a shadow. Glyphs draw after the backdrop.
     drop-shadow-blur: root.elevated ? Math.min(Design.blur, Grid.u5) : 0px;
     drop-shadow-offset-y: root.elevated ? Design.elevation : 0px;
     drop-shadow-color: root.elevated ? Palette.shadow.with-alpha((Palette.light ? 0.16 : 0.32) * root.arrival) : transparent;
-    if root.highlighted && root.edge-mark: Rectangle {
-        // Paint in the margins without reflowing a single line. A log may
-        // have a clock in the left gutter, so put its rail on the right.
+    if root.highlighted && !root.filled: Rectangle {
+        // A message without a surface of its own is tinted out into the
+        // margins, without reflowing a single line.
         property <length> lead: Design.log ? Math.min(root.mark-outset, Space.small * ChatText.scale) : root.mark-outset;
         property <length> extra: Math.min(Space.tight, Look.message-spacing * Look.zoom / 2);
         x: -self.lead;
@@ -181,14 +181,6 @@ export component MessageBubble inherits Rectangle {
         height: parent.height + 2 * self.extra;
         background: Palette.accent.with-alpha(0.14);
         border-radius: Math.min(Design.inner, self.lead, Space.small);
-        Rectangle {
-            width: root.width < Grid.u75 ? Grid.pixel : Space.pin;
-            x: root.outgoing || Design.log ? parent.width - self.width : 0px;
-            y: Math.min(parent.border-radius, parent.height / 6);
-            height: parent.height - 2 * self.y;
-            border-radius: self.width / 2;
-            background: Palette.accent;
-        }
     }
     if root.glass-rim && !LiquidPrism.gpu: Rectangle {
         x: root.border-radius;

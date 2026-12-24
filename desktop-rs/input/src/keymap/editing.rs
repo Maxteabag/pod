@@ -373,15 +373,15 @@ pub fn to_settings(overrides: &Overrides) -> Value {
 /// the one-chord version 1) and returns its bindings: known actions and
 /// contexts, real keys, no reserved editing key, and no clash.
 pub fn import(text: &str) -> Result<Overrides, String> {
-    let value: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
-    // i18n: Keymap import, error: the file is not a keymap Clarp can read
-    let object = value.as_object().ok_or_else(|| tr!("Unsupported keymap"))?;
+    // i18n: Keymap import, error: the chosen file holds something else than key bindings
+    let unreadable = || tr!("This file has no key bindings to import.");
+    let value: Value = serde_json::from_str(text).map_err(|_| unreadable())?;
+    let object = value.as_object().ok_or_else(unreadable)?;
     let supported = object.keys().all(|k| k == "version" || k == "bindings");
     let bindings = object.get("bindings").and_then(Value::as_object);
     let version = object.get("version").and_then(Value::as_i64);
     let (true, Some(version @ (1 | 2)), Some(bindings)) = (supported, version, bindings) else {
-        // i18n: Keymap import, error: the file is not a keymap Clarp can read
-        return Err(tr!("Unsupported keymap"));
+        return Err(unreadable());
     };
     for (action, contexts) in bindings {
         let readable = match (version, contexts) {

@@ -72,18 +72,10 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 check(groups.row_count() > 0, &format!("{name} contains keyboard groups"));
                 if last {
                     sheets::page(w, Key::End, false);
-                    let footer = dialog.get_help_footer();
-                    println!("help footer {case} {footer}");
-                    let editor = !matches!(case, "edit-keymap" | "neither");
-                    let commands = !matches!(case, "switcher" | "neither");
-                    let editor_key = if case == "custom" { "Ctrl+Alt+Shift+F9" } else { "Ctrl+Alt+," };
-                    let command_key = if case == "custom" { "Alt+F8" } else { "Ctrl+K" };
+                    // Whatever the keys are, one button leads to them.
                     check(
-                        footer.split('·').count() == 1 + usize::from(editor) + usize::from(commands)
-                            && footer.contains(keymap::display(editor_key).as_str()) == editor
-                            && footer.contains(keymap::display(command_key).as_str()) == commands
-                            && footer.contains('?'),
-                        &format!("{case} footer follows active bindings"),
+                        in_window(w, labelled(&clarp_core::tr!("Edit shortcuts"))),
+                        &format!("{case} help offers the shortcut editor"),
                     );
                     if case == "custom" {
                         let mut keys = Vec::new();

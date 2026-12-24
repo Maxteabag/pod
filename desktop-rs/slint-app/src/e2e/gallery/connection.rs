@@ -1,5 +1,6 @@
-//! Measure the actual connection status, including the dot and its backdrop.
-//! The Host stays live. Other states and the presence of a device key are
+//! Measure the connection status of the shortcut bar, including the dot and
+//! its backdrop, and read the words of the connection dialog.
+//! The Host stays live. Other states and the presence of an access key are
 //! exercised on the presentation bridge only, with no credential changes.
 mod body;
 pub(super) mod scope;
@@ -50,17 +51,86 @@ fn shortcut_hints(w: &AppWindow, tree: &ItemRc, footer: &Rect, status: &Rect) {
     );
 }
 
-fn inspect(w: &AppWindow, dialog: bool, state: &str, words: &str) {
-    let id = if dialog {
-        "connection-status"
-    } else {
-        "shortcut-status"
+/// The dialog names the state in words only while something is off, and the
+/// main button says what it does or is doing.
+fn inspect_dialog(w: &AppWindow, state: &str, words: &str) {
+    let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    let translated = |words: &str| clarp_core::i18n::translate("", words, "", None, &[]);
+    let shown = |id: &str| {
+        chrome_layout_checks::descendant(&tree, id).is_some_and(|node| node.is_visible())
     };
-    let frame = if dialog {
-        "connection-card"
-    } else {
-        "shortcut-footer"
+    let Some(parent) = area("connection-card") else {
+        return check(false, "the connection card is absent");
     };
+    let size = w.window().size().to_logical(w.window().scale_factor());
+    let window = (0., 0., size.width, size.height);
+    let busy = matches!(state, "connecting" | "pairing");
+    let said = shown("connection-status");
+    check(
+        said == (state != "live" && !busy),
+        &format!("{state} shows a status line: {said}"),
+    );
+    let mut occupied = Vec::new();
+    if said && let Some(item) = element("connection-status") {
+        let r = rect(&item);
+        let label = translated(words);
+        let text = chrome_layout_checks::descendant(&tree, "connection-status")
+            .and_then(|node| errorbar::label_bounds(&node, &label));
+        check(
+            item.accessible_label().as_deref() == Some(label.as_str())
+                && text.is_some()
+                && within(&r, &parent),
+            &format!("{state} reads {label:?} at {text:?} in {r:?}"),
+        );
+        occupied.push(r);
+    }
+    for action in ["connection-cancel", "connection-forget", "connection-submit"] {
+        if action == "connection-cancel" && state == "live" {
+            check(!shown(action), "nothing to cancel on the connected computer");
+            continue;
+        }
+        let Some(button) = element(action) else {
+            check(false, &format!("missing {action}"));
+            continue;
+        };
+        let expected = action == "connection-cancel" || !busy;
+        check(
+            button.accessible_enabled() == Some(expected),
+            &format!("{state} {action} enabled={expected}"),
+        );
+        let caption = button.accessible_label().unwrap_or_default();
+        if action == "connection-submit" {
+            let main = translated(match state {
+                "live" => "Done",
+                _ if busy => words,
+                _ => "Connect",
+            });
+            check(
+                caption == main.as_str(),
+                &format!("{state} main button reads {caption:?}, expected {main:?}"),
+            );
+        }
+        let b = rect(&button);
+        let ink = chrome_layout_checks::descendant(&tree, action)
+            .and_then(|node| errorbar::label_bounds(&node, &caption));
+        check(
+            !caption.is_empty()
+                && ink.is_some_and(|i| i.0 - b.0 >= 11.5 && b.0 + b.2 - i.0 - i.2 >= 11.5),
+            &format!("{action} {caption:?} fits {b:?} with text in {ink:?}"),
+        );
+        let fits = within(&b, &parent)
+            && within(&b, &window)
+            && occupied
+                .iter()
+                .all(|a: &Rect| a.0 + a.2 + 5.5 <= b.0 || a.1 + a.3 + 5.5 <= b.1);
+        check(fits, &format!("{action} {b:?} clears the status and other actions"));
+        occupied.push(b);
+    }
+}
+
+fn inspect(w: &AppWindow, state: &str, words: &str) {
+    let id = "shortcut-status";
+    let frame = "shortcut-footer";
     let Some(item) = element(id) else {
         return check(false, &format!("{state} missing {id}"));
     };
@@ -85,52 +155,9 @@ fn inspect(w: &AppWindow, dialog: bool, state: &str, words: &str) {
         within(&r, &parent) && within(&r, &(0., 0., size.width, size.height)),
         &format!("{id} {r:?} inside {frame} {parent:?}"),
     );
-    if dialog {
-        let mut occupied = vec![r];
-        for action in [
-            "connection-cancel",
-            "connection-forget",
-            "connection-submit",
-        ] {
-            let Some(button) = element(action) else {
-                check(false, &format!("missing {action}"));
-                continue;
-            };
-            let expected =
-                action == "connection-cancel" || !matches!(state, "connecting" | "pairing");
-            check(
-                button.accessible_enabled() == Some(expected),
-                &format!("{state} {action} enabled={expected}"),
-            );
-            let caption = button.accessible_label().unwrap_or_default();
-            let b = rect(&button);
-            let ink = chrome_layout_checks::descendant(&tree, action)
-                .and_then(|node| errorbar::label_bounds(&node, &caption));
-            check(
-                !caption.is_empty()
-                    && ink.is_some_and(|i| i.0 - b.0 >= 11.5 && b.0 + b.2 - i.0 - i.2 >= 11.5),
-                &format!("{action} {caption:?} fits {b:?} with text in {ink:?}"),
-            );
-            let fits = within(&b, &parent)
-                && within(&b, &(0., 0., size.width, size.height))
-                && occupied
-                    .iter()
-                    .all(|a| a.0 + a.2 + 5.5 <= b.0 || a.1 + a.3 + 5.5 <= b.1);
-            check(
-                fits,
-                &format!("{action} {b:?} clears status and other actions"),
-            );
-            occupied.push(b);
-        }
-    } else {
-        shortcut_hints(w, &tree, &parent, &r);
-    }
+    shortcut_hints(w, &tree, &parent, &r);
     let palette = w.global::<Palette>();
-    let paper = rgb(if dialog {
-        palette.get_raised()
-    } else {
-        palette.get_sunken()
-    });
+    let paper = rgb(palette.get_sunken());
     let dot = rgb(if state == "live" {
         palette.get_success()
     } else {
@@ -245,7 +272,11 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                             &format!("Host setting begins with {label:?}"),
                         );
                     }
-                    inspect(w, dialog, state, words);
+                    if dialog {
+                        inspect_dialog(w, state, words);
+                    } else {
+                        inspect(w, state, words);
+                    }
                     if dialog || matches!(state, "live" | "unauthorized") {
                         let prefix = if dialog { "connection" } else { "shortcut" };
                         shot(&out, &format!("{prefix}-{state}"));
@@ -261,7 +292,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         Box::new(|_, w, _| {
             w.global::<ConnectionBridge>()
                 .set_dialog_state("live".into());
-            native_ui_checks::click("connection-cancel")
+            native_ui_checks::click("connection-submit")
         }),
     ));
 }

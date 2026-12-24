@@ -85,15 +85,23 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
     }
     let parts = || node.descendants().filter(|n| n.kind() == K::Element);
     let expected = match component {
-        "ConnectionPage" => Some((r#""connection-status""#, "root.state")),
-        "ShortcutBar" => Some((r#""shortcut-status""#, "root.connection")),
+        "ConnectionPage" => Some((
+            "Text",
+            r#""connection-status""#,
+            ("text", "ConnectionLabels.describe(root.state)"),
+        )),
+        "ShortcutBar" => Some((
+            "ConnectionStatus",
+            r#""shortcut-status""#,
+            ("state", "root.connection"),
+        )),
         _ => None,
     };
-    if let Some((id, state)) = expected {
+    if let Some((element, id, state)) = expected {
         let Some(status) = parts().find(|n| {
-            kind(n) == "ConnectionStatus" && matches(n, &[("accessible-id", id), ("state", state)])
+            kind(n) == element && matches(n, &[("accessible-id", id), state])
         }) else {
-            report("show the shared connection status for this Host");
+            report("show the shared connection status words for this Host");
             return;
         };
         if component == "ShortcutBar" {

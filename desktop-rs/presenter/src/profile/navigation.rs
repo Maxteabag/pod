@@ -147,7 +147,9 @@ pub fn stops(shown: &Shown) -> Vec<Stop> {
     for id in ["publications", "images"] {
         add(id.into(), "publications");
     }
-    add("queue".into(), "queue");
+    if shown.queue {
+        add("queue".into(), "queue");
+    }
     if shown.saved_chats {
         add("saved-chats".into(), "queue");
     }

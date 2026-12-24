@@ -8,6 +8,7 @@ import { NativeBridge, DashBand, DashColumn, DashChoice, DashboardListItem, Dash
 import { NativeBody } from "dashboards/body.slint";
 import { Badge } from "kit/chips.slint";
 import { Label, Caption } from "kit/labels.slint";
+import { LoadProblem } from "kit/load_problem.slint";
 import { PageHeader } from "kit/page_header.slint";
 
 export { NativeBridge, DashBand, DashColumn, DashChoice, DashboardListItem, DashMetricTile, DashProgressRow, DashChartBar, DashListRow, DashPillItem, DashActionButton, DashTableRow, DashBlockView, DashboardsBridge }
@@ -62,18 +63,16 @@ export component Dashboards inherits GlassPage {
 
         // Global error / toast banners
         if DashboardsBridge.error != "": Rectangle {
-            height: Grid.u18;
+            vertical-stretch: 0;
             background: Palette.danger-surface;
-            HorizontalLayout {
+            VerticalLayout {
+                padding: Space.normal;
                 padding-left: Space.large;
-                padding-right: Space.medium;
-                Text {
+                padding-right: Space.large;
+                LoadProblem {
                     text: DashboardsBridge.error;
-                    color: Palette.danger;
-                    font-size: ChromeText.detail;
-                    vertical-alignment: center;
-                    overflow: elide;
-                    horizontal-stretch: 1;
+                    busy: DashboardsBridge.loading;
+                    retry => { DashboardsBridge.refresh-active(); }
                 }
             }
         }
@@ -316,7 +315,7 @@ export component Dashboards inherits GlassPage {
                             alignment: start;
 
                             // Empty hub state
-                            if DashboardsBridge.selected-id == "" && !DashboardsBridge.loading: Rectangle {
+                            if DashboardsBridge.selected-id == "" && !DashboardsBridge.loading && DashboardsBridge.error == "": Rectangle {
                                 width: Math.max(0px, dashboard-view.visible-width - 2 * Space.inset);
                                 min-height: Grid.u90;
                                 VerticalLayout {

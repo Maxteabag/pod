@@ -115,8 +115,8 @@ fn more_actions_must_wrap_to_the_available_width() {
     let header = include_str!("../../slint-app/ui/artifact_panel/header.slint");
     rejects(
         header,
-        "room: formats.width;",
-        "room: Grid.unbounded;",
+        "PanelMenuRow {\n                    room: options.width;",
+        "PanelMenuRow {\n                    room: Grid.unbounded;",
         "wrap the audio action",
     );
     let pills = include_str!("../../slint-app/ui/kit/flow_action.slint");

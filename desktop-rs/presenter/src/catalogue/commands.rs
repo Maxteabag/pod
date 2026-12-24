@@ -103,9 +103,9 @@ pub const ENTRIES: &[Entry] = &[
     e(
         "new-contact",
         // i18n: Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Starts one of your idle agents in a new session.
-        en::tr!("Start an idle agent"),
+        en::tr!("Chat with an available agent"),
         "agent",
-        // i18n: Ctrl+K command palette, the line under the command “Start an idle agent” saying what it does
+        // i18n: Ctrl+K command palette, the line under the command “Chat with an available agent” saying what it does
         en::tr!("Starts one of your idle agents in a new chat."),
         &["new session", "hub", "contact", "wake", "resume"],
     ),
@@ -193,9 +193,9 @@ pub const ENTRIES: &[Entry] = &[
     e(
         "toggle-zen-reading",
         // i18n: command palette, toggle a view with only the active chat transcript
-        en::tr!("Zen reading mode"),
+        en::tr!("Reading mode"),
         "layout",
-        // i18n: command palette, description of Zen reading mode
+        // i18n: command palette, description of Reading mode
         en::tr!("Show only the active chat transcript. Toggle again or press Esc to restore the layout."),
         &["zen", "reading", "focus", "distraction free"],
     ),

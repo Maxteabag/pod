@@ -61,7 +61,7 @@ fn signals(row: &Node, report: &mut impl FnMut(&str)) {
     });
     if !neutral_name
         || binding(row, "shimmering").as_deref()
-            != Some("root.chat.busy&&root.on-screen&&ChatLook.window-shown&&!root.quiet")
+            != Some("root.chat.busy&&!root.chat.stalled&&root.on-screen&&ChatLook.window-shown&&!root.quiet")
     {
         report("E: shimmer the chat name with neutral ink and respect reduced motion");
     }
@@ -70,7 +70,7 @@ fn signals(row: &Node, report: &mut impl FnMut(&str)) {
         != Some("root.chat.running-helpers+root.chat.running-processes")
         || !toggle.is_some_and(|n| {
             kind(n) == "Button"
-                && visible_when(n).as_deref() == Some("root.chat.fold-count>0||root.work-count>0")
+                && visible_when(n).as_deref() == Some("(root.chat.fold-count>0&&!root.all-done)||root.work-count>0")
                 && binding(n, "ink").is_some_and(|ink| {
                     ink.contains("Palette.muted") && !ink.contains("Palette.accent")
                 })

@@ -93,7 +93,7 @@ fn defective_layouts_fail_even_if_documented_in_comments() {
             "triage labels",
         ),
         (
-            r#"ListSwitch { accessible-id: "list-rooms"; label: @tr("Agent conversations"); }"#,
+            r#"ListSwitch { accessible-id: "list-rooms"; label: root.compact ? @tr("Rooms") : @tr("Agent conversations"); }"#,
             "compact rooms",
         ),
         (

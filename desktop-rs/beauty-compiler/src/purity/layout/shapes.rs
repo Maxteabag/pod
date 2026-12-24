@@ -324,18 +324,16 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
     }
     let Some(parent) = elements(node).next() else {
         if component == "MessageBubble"
-            && get("border-width").is_some_and(|expr| expr.contains("root.highlighted"))
-            && (!get("border-width")
-                .is_some_and(|expr| expr.contains("root.highlighted&&!root.edge-mark"))
-                || !get("edge-mark").is_some_and(|expr| {
-                    expr.starts_with("!root.card||Design.borderless||root.width<Grid.u75")
-                }))
+            && ["border-width", "border-color", "corner"]
+                .iter()
+                .any(|name| get(name).is_some_and(|expr| expr.contains("root.highlighted")))
         {
-            report("search outlines must clear flush message text");
+            report("a search match keeps the shape of its message and only takes the tint");
         }
-        if component == "MessageBubble" && get("edge-mark").is_some() {
-            // The tightest split reserves four pixels. Elsewhere leave eight
-            // between the inner edge of a two-pixel rail and the text lane.
+        if component == "MessageBubble" && get("mark-outset").is_some() {
+            // The tightest split reserves four pixels for the tint of a
+            // message without a surface. Elsewhere it reaches well clear of
+            // the text lane, and no strip marks its edge.
             let clear = get("mark-outset").is_some_and(|value| {
                 value
                     .strip_prefix("root.width<Grid.u75?")
@@ -348,21 +346,16 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
             if !clear
                 || !node.descendants().any(|halo| {
                     halo.kind() == super::K::Element
-                        && super::visible_when(&halo).as_deref() == Some("root.highlighted&&root.edge-mark")
+                        && super::visible_when(&halo).as_deref() == Some("root.highlighted&&!root.filled")
                         && super::matches(&halo, &[
                             ("x", "-self.lead"),
                             ("lead", "Design.log?Math.min(root.mark-outset,Space.small*ChatText.scale):root.mark-outset"),
                             ("width", "parent.width+self.lead+root.mark-outset"),
                         ])
-                        && halo.children().filter_map(|n| n.child_node(super::K::Element)).any(|rail| {
-                            super::matches(&rail, &[
-                                ("x", "root.outgoing||Design.log?parent.width-self.width:0px"),
-                                ("width", "root.width<Grid.u75?Grid.pixel:Space.pin"),
-                            ])
-                        })
+                        && halo.children().filter_map(|n| n.child_node(super::K::Element)).next().is_none()
                 })
             {
-                report("move the search tint and rail out into the reading gutter");
+                report("move the search tint out into the reading gutter, without an edge strip");
             }
         }
         if component == "ArtifactCard"

@@ -60,6 +60,9 @@ pub fn wire(window: &AppWindow) {
             }
         });
     });
+    bridge.bind_retry(|| {
+        with_session(|app, _, session| app.engine.borrow_mut().load_agent_profile(session))
+    });
     bridge.bind_open_files(|| {
         with_session(|app, _, session| {
             let url = app.engine.borrow_mut().agent_files_url(session);

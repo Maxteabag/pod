@@ -91,7 +91,7 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             // i18n: Keys (key context “Everywhere”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It opens the app updates (install another build)
             b("update-preview", &["Ctrl+Alt+U"], tr!("verb" => "Update"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the next agent that is waiting for you.
-            b("next-attention", &["Ctrl+J"], tr!("Next attention"), true, Attention, false),
+            b("next-attention", &["Ctrl+J"], tr!("Next item that needs you"), true, Attention, false),
             // No keys of their own: for the user to bind (and the switcher).
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the next agent in the list.
             b("next-agent", &[], tr!("Next agent"), false, Rows, false),
@@ -219,7 +219,7 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("composer-menu", &["Ctrl+Alt+O"], tr!("Add context, files, or modes"), false, Agent, false),
 
             // i18n: customizable shortcut to show only the active chat transcript
-            b("toggle-zen-reading", &["Ctrl+Shift+F11"], tr!("Zen reading mode"), false, Always, false),
+            b("toggle-zen-reading", &["Ctrl+Shift+F11"], tr!("Reading mode"), false, Always, false),
             // Ctrl+E / Ctrl+H reach the explorer and the chat from anywhere,
             // typing included (no Escape first).
             // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It puts the keyboard on the explorer (the list of chats)
@@ -289,7 +289,7 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
         ],
         "navigation" => vec![
             // i18n: Keys (key context “Chat and explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the next agent that is waiting for you.
-            b("next-attention", &["N", "Ctrl+J"], tr!("Next attention"), true, Attention, false),
+            b("next-attention", &["N", "Ctrl+J"], tr!("Next item that needs you"), true, Attention, false),
             // i18n: Keys (key context “Chat and explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It puts the keyboard on the explorer (the list of chats)
             b("focus-sidebar", &["E", "Ctrl+E"], tr!("Explorer"), false, Always, false),
             // i18n: Keys (key context “Chat and explorer”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It puts the keyboard on the chat

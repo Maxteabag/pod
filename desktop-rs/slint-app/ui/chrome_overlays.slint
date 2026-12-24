@@ -4,6 +4,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Design } from "design.slint";
 import { Space, Grid, Defaults } from "@beauty/tokens.slint";
 import { Palette, ChromeText } from "theme.slint";
+import { TextButton } from "kit/buttons.slint";
 
 export struct Hint {
     label: string,
@@ -197,8 +198,8 @@ component ShortcutGroup inherits VerticalLayout {
 export component HelpOverlay inherits Rectangle {
     in property <string> title;
     in property <[HelpGroup]> groups;
-    in property <string> footer;
     callback close();
+    callback edit-shortcuts();
     background: Defaults.media-black.with-alpha(0.502);
     TouchArea { clicked => { root.close(); } }
     keys := VerticalLayout {
@@ -276,7 +277,15 @@ export component HelpOverlay inherits Rectangle {
                         section: group;
                     }
                 }
-                Text { text: root.footer; color: Palette.muted; font-size: ChromeText.note; wrap: word-wrap; }
+                HorizontalLayout {
+                    alignment: end;
+                    TextButton {
+                        accessible-id: "help-edit-shortcuts";
+                        // i18n: Keys help (?), button that opens the page where keys can be changed (verb phrase)
+                        text: @tr("Edit shortcuts");
+                        clicked => { root.edit-shortcuts(); }
+                    }
+                }
             }
         }
     }

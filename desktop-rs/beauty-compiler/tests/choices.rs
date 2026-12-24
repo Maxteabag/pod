@@ -201,19 +201,18 @@ fn release_artwork_cannot_share_the_remove_agent_bin() {
 }
 
 #[test]
-fn unpadded_replies_need_a_search_mark_outside_the_ink() {
+fn a_search_match_keeps_the_shape_of_its_message() {
     let old = "component MessageBubble inherits Rectangle {
         border-width: root.highlighted ? Space.pin : 0px;
     }";
-    assert!(inspect(old).unwrap_err().contains("clear flush"));
+    assert!(inspect(old).unwrap_err().contains("keeps the shape"));
 }
 
 #[test]
-fn search_tint_and_accent_rail_both_leave_room_for_letters() {
+fn a_search_tint_leaves_room_for_letters_and_draws_no_strip() {
     let src = include_str!("../../slint-app/ui/primitives.slint");
     inspect(src).unwrap();
     for (at, bad) in [
-        ("!root.card || Design.borderless", "!root.card"),
         ("Space.tight : Space.room", "Space.tight : Space.tight"),
         ("x: -self.lead", "x: 0px"),
         (
@@ -221,10 +220,9 @@ fn search_tint_and_accent_rail_both_leave_room_for_letters() {
             "parent.width",
         ),
         (
-            "parent.width - self.width : 0px",
-            "parent.width - self.width - Space.normal : Space.normal",
+            "border-radius: Math.min(Design.inner, self.lead, Space.small);",
+            "border-radius: Math.min(Design.inner, self.lead, Space.small); Rectangle { width: Space.pin; background: Palette.accent; }",
         ),
-        ("Grid.pixel : Space.pin", "Grid.pixel : Space.medium"),
     ] {
         let changed = src.replace(at, bad);
         assert_ne!(src, changed);

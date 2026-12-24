@@ -534,7 +534,7 @@ pub(in crate::e2e) fn settings_check(out: String) {
 fn sidebar_confirmation(w: &AppWindow, visible: bool) {
     use slint::ComponentHandle;
     let note = w.global::<crate::ArtifactPanelBridge>().get_save_toast();
-    let expected = if visible { "Chats, Sidebar, On" } else { "Chats, Sidebar, Off" };
+    let expected = if visible { "Sidebar shown" } else { "Sidebar hidden" };
     check(w.get_sidebar_visible() == visible && note == expected && w.get_settings_search_focused()
         && control("sidebar-row:rachel").is_none(),
         &format!("Ctrl+B confirms {expected:?} without taking Settings focus, got {note:?}"));

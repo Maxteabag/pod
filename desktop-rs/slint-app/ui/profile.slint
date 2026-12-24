@@ -217,16 +217,27 @@ export component AgentProfile inherits Modal {
                         border-radius: Design.control;
                         border-width: Grid.pixel;
                         border-color: Palette.danger.with-alpha(0.4);
-                        VerticalLayout {
+                        HorizontalLayout {
                             padding-left: Space.large;
                             padding-right: Space.large;
                             padding-top: Space.room;
                             padding-bottom: Space.room;
+                            spacing: Space.normal;
                             Text {
                                 text: root.info.error;
                                 color: Palette.danger;
                                 font-size: ChromeText.small;
                                 wrap: word-wrap;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                            }
+                            TextButton {
+                                accessible-id: "profile-retry";
+                                y: (parent.height - self.height) / 2;
+                                // i18n: button that reads the profile once more after it could not be loaded
+                                text: @tr("Try again");
+                                clicked => { ProfileBridge.retry(); }
                             }
                         }
                     }
@@ -375,8 +386,8 @@ export component AgentProfile inherits Modal {
                                 horizontal-stretch: 1;
                                 VerticalLayout {
                                     horizontal-stretch: 1;
-                                    // i18n: agent profile, switch label (noun): Clarp wakes the agent now and then to check on its work by itself
-                                    ToggleRow { label: @tr("Heartbeat"); note: root.info.heartbeat-note; checked: root.info.heartbeat; toggled(on) => { ProfileBridge.set-heartbeat(on); } }
+                                    // i18n: agent profile, switch label (verb phrase): the agent is woken now and then to look at its work without being asked
+                                    ToggleRow { label: @tr("Check in on its own"); note: root.info.heartbeat-note; checked: root.info.heartbeat; toggled(on) => { ProfileBridge.set-heartbeat(on); } }
                                     // The heartbeat's recent checks, under its switch.
                                     for line in ProfileBridge.heartbeat-history: HorizontalLayout {
                                         spacing: Space.normal;
@@ -513,7 +524,7 @@ export component AgentProfile inherits Modal {
                     chat-section := SettingSection {
                         // i18n: agent profile, section title (noun phrase): facts about the chat the profile was opened from, and actions on it
                         title: @tr("This chat");
-                        SettingRow {
+                        if root.info.folder != "": SettingRow {
                             // i18n: agent profile, row label (noun): the folder on the computer the agent works in; the path follows
                             label: @tr("Folder");
                             label-width: root.label-width;
@@ -580,7 +591,7 @@ export component AgentProfile inherits Modal {
                                 TextButton { text: @tr("Images"); clicked => { PublicationsBridge.open(ProfileBridge.info.session); PublicationsBridge.choose-filter(1); } }
                             }
                         }
-                        SettingRow {
+                        if root.info.queue-text != "": SettingRow {
                             // i18n: agent profile, row label (noun: the messages waiting to be sent to the agent)
                             label: @tr("Queued messages");
                             label-width: root.label-width;

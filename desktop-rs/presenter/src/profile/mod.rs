@@ -50,6 +50,8 @@ pub struct Stop {
 /// What the profile shows that the keyboard can reach, top to bottom.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Shown {
+    /// Messages wait for the agent.
+    pub queue: bool,
     pub saved_chats: bool,
     pub chat_view: bool,
     pub agent_messages: bool,
@@ -478,8 +480,8 @@ pub fn project_profile(
         initial: initial_of(&name),
         backend: if tiered { String::new() } else { backend.clone() },
         tiered,
-        // i18n: agent profile, the agent's folder when the computer does not say it
-        folder: first_non_empty(&[value("working_directory")], &tr!("Unavailable")),
+        // Empty hides the row: the computer did not say it.
+        folder: value("working_directory"),
         state: first_non_empty(std::slice::from_ref(&state), "offline"),
         model_index,
         effort_index,
@@ -494,26 +496,22 @@ pub fn project_profile(
         },
         context_used: match tokens {
             Some(tokens) => {
-                let tag = clarp_core::i18n::current();
-                let used = clarp_core::i18n::format::number(tag, tokens);
+                let number = |n| clarp_core::i18n::format::number(clarp_core::i18n::current(), n);
                 if window_size > 0 {
-                    // i18n: agent profile, context gauge: tokens used of the model's window; {0} used, {1} the window
-                    tr!(
-                        "{0} / {1} tokens",
-                        used,
-                        clarp_core::i18n::format::number(tag, window_size)
-                    )
+                    let share = tokens as f64 / window_size as f64 * 100.0;
+                    // i18n: agent profile, context gauge: how much of what the model can remember is filled; {} is a whole number
+                    tr!("{}% used", number(share.round() as i64))
                 } else {
-                    // i18n: agent profile, context gauge: tokens used when the window size is not known; {} used
-                    tr!("{} / unknown tokens", used)
+                    // i18n: agent profile, context gauge when the size of the model's memory is not known; {} is a number of tokens
+                    tr!("{} tokens used", number(tokens))
                 }
             }
             None => String::new(),
         },
         compacting: state == "compacting",
         queue_text: if queue == 0 {
-            // i18n: agent profile, queue row: no messages wait for the agent
-            tr!("Nothing waiting")
+            // Empty hides the row.
+            String::new()
         } else {
             // i18n: chat, line above the composer: how many of the user's messages wait behind the running turn; {n} is the count
             tr!("{n} waiting" | "{n} waiting" % queue)
@@ -522,7 +520,7 @@ pub fn project_profile(
         plan_loading: port.profile_loading(),
         plan_title: text_obj(plan, "title"),
         plan_progress,
-        // i18n: agent profile, beside the Heartbeat switch: the heartbeat is set but sleeping (adjective)
+        // i18n: agent profile, beside the switch for checking in: the heartbeat is set but sleeping (adjective)
         heartbeat_note: if scheduled("dormant") {
             // i18n: Agent profile, status shown when the agent is dormant
             tr!("Dormant")

@@ -24,13 +24,6 @@ export component Sidebar inherits Surface {
     in property <int> archived-count;
     in property <int> unread-rooms;
     // The triage chips' counts: working, needing you, snoozed.
-    in property <bool> brief-copied;
-    in property <string> brief-line;
-    in property <int> brief-watch;
-    in property <int> brief-decisions;
-    property <bool> brief-acts: root.brief-decisions > 0 || root.brief-watch > 0 || root.scope == "watch";
-    callback brief-copy();
-    callback brief-decisions-open();
     in property <int> triage-working;
     in property <int> triage-needs;
     in property <int> triage-snoozed;
@@ -286,7 +279,7 @@ export component Sidebar inherits Surface {
             }
             ScopePill {
                 // i18n: chat list compact view switcher: agent-to-agent conversations
-                label: @tr("Rooms");
+                label: @tr("Agent conversations");
                 count: root.rooms.length;
                 icon: @image-url("icons/rooms.svg");
                 on: root.showing-pairs;
@@ -295,7 +288,7 @@ export component Sidebar inherits Surface {
             ScopePill {
                 // i18n: chat list compact view switcher: archived chats
                 label: @tr("Archived");
-                icon: @image-url("icons/restore.svg");
+                icon: @image-url("icons/history.svg");
                 on: root.showing-archive;
                 clicked => { root.show-archive(true); }
             }
@@ -365,80 +358,12 @@ export component Sidebar inherits Surface {
                     // i18n: chat list, filter pill above the chats: shows the chats whose agent is busy right now
                     work-filter := ScopePill { icon-only: scopes.icons; icon: @image-url("icons/work.svg"); label: @tr("Working"); count: root.triage-working; on: root.scope == "working"; accessible-id: "scope-working"; shortcut-action: "list-working"; clicked => { root.choose-scope("working"); } }
                     // i18n: chat list, filter pill above the chats: shows the chats waiting for the user's answer or attention
-                    attention-filter := ScopePill { icon-only: scopes.icons; icon: @image-url("icons/rail-updates.svg"); label: root.width < Grid.u124 ? @tr("Needs") : @tr("Needs you"); full-label: @tr("Needs you"); count: root.triage-needs; on: root.scope == "needs-you"; accessible-id: "scope-needs-you"; shortcut-action: "list-needs-you"; clicked => { root.choose-scope("needs-you"); } }
+                    attention-filter := ScopePill { icon-only: scopes.icons; show-icon-count: scopes.width >= Grid.u55; icon: @image-url("icons/rail-updates.svg"); label: root.width < Grid.u124 ? @tr("Needs") : @tr("Needs you"); full-label: @tr("Needs you"); count: root.triage-needs; on: root.scope == "needs-you"; accessible-id: "scope-needs-you"; shortcut-action: "list-needs-you"; clicked => { root.choose-scope("needs-you"); } }
                     // i18n: chat list, filter pill above the chats: shows the chats the user put off until later
                     snooze-filter := ScopePill { icon-only: scopes.icons; icon: @image-url("icons/clock.svg"); label: @tr("Snoozed"); count: root.triage-snoozed; on: root.scope == "snoozed"; accessible-id: "scope-snoozed"; shortcut-action: "list-snoozed"; clicked => { root.choose-scope("snoozed"); } }
                 }
             }
-            // Nothing here while the agents rest: the chats start at once.
-            // Working agents add one line; pending decisions, stalls and
-            // quota warnings add the actions for them.
-            if !root.showing-archive && !root.showing-pairs && (root.brief-line != "" || root.brief-acts): brief := Rectangle {
-                // A short window keeps the actions and drops the line above them.
-                property <bool> short: root.height < Grid.u290;
-                property <bool> lined: root.brief-line != "" && !(self.short && root.brief-acts);
-                property <length> summary-size: root.compact ? ChromeText.note : ChromeText.detail;
-                property <length> line-height: Math.max(Grid.u9, summary.preferred-height + Space.tight);
-                summary := ChromeLabel {
-                    visible: false;
-                    text: root.brief-line;
-                    font-size: brief.summary-size;
-                }
-                property <length> control-height: self.short ? Grid.u16 : Design.target;
-                property <string> hint: decisions.hover-words != "" ? decisions.hover-words
-                    : watch.hover-words != "" ? watch.hover-words : copy-brief.hover-words;
-                min-width: 0px;
-                height: (self.lined ? self.line-height : 0px)
-                    + (root.brief-acts ? self.control-height + (self.lined ? Space.pin : 0px) : 0px);
-                Rectangle {
-                    visible: actions.visible;
-                    x: actions.x;
-                    y: actions.y;
-                    width: actions.width;
-                    height: actions.height;
-                    border-radius: Design.inner;
-                    background: Design.ruled || Design.borderless ? transparent : Palette.control;
-                }
-                actions := HorizontalLayout {
-                    visible: root.brief-acts;
-                    x: 0px;
-                    y: brief.lined ? brief.line-height + Space.pin : 0px;
-                    width: parent.width;
-                    height: brief.control-height;
-                    spacing: Space.pin;
-                    // i18n: opens pending requests for decisions
-                    decisions := ScopePill { height: parent.height; show-icon-count: true; icon: @image-url("icons/decision.svg"); label: @tr("Decisions"); count: root.brief-decisions; accessible-id: "front-desk-decisions"; clicked => { root.brief-decisions-open(); } }
-                    // i18n: shows workers that stalled or have quota warnings
-                    watch := ScopePill { height: parent.height; show-icon-count: true; icon: @image-url("icons/watch.svg"); label: @tr("Watch"); count: root.brief-watch; on: root.scope == "watch"; accessible-id: "front-desk-watch"; shortcut-action: root.scope == "watch" ? "list-all" : "list-watch"; clicked => { root.choose-scope(root.scope == "watch" ? "all" : "watch"); } }
-                    // i18n: copy a front desk summary to the clipboard
-                    copy-brief := ScopePill { height: parent.height; icon: @image-url("icons/copy.svg"); label: root.brief-copied ? @tr("Copied") : @tr("Copy brief"); accessible-id: "front-desk-copy"; shortcut-action: "copy-brief"; accessible-description: root.brief-line; clicked => { root.brief-copy(); } }
-                }
-                // The pointer's hint takes the line's place, or floats above
-                // the actions when there is no line.
-                Rectangle {
-                    y: brief.lined ? 0px : -self.height - Space.pin;
-                    width: parent.width;
-                    height: brief.line-height;
-                    visible: brief.lined || brief.hint != "";
-                    background: brief.lined ? transparent : Palette.raised;
-                    ChromeLabel {
-                        x: 0px;
-                        y: 0px;
-                        width: parent.width;
-                        height: parent.height;
-                        text: brief.hint == "" ? root.brief-line : brief.hint;
-                        color: Palette.muted;
-                        font-size: brief.summary-size;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                        accessible-id: "front-desk-summary";
-                        accessible-role: text;
-                        accessible-label: self.text;
-                        overflow: elide;
-                    }
-                }
-            }
-            if root.scope == "unread" || root.scope == "done": HorizontalLayout {
+            if root.scope == "unread" || root.scope == "done" || root.scope == "watch": HorizontalLayout {
                 alignment: start;
                 spacing: Space.small;
                 Rectangle {
@@ -449,17 +374,18 @@ export component Sidebar inherits Surface {
                     border-width: Design.stroke;
                     border-color: Palette.accent.with-alpha(0.4);
                     accessible-role: button;
-                    accessible-id: root.scope == "unread" ? "scope-unread" : "scope-done";
-                    // i18n: Sidebar, accessible name identifying the unread or completed chat list
-                    accessible-label: root.scope == "unread" ? @tr("Unread") : @tr("triage filter" => "Done");
+                    accessible-id: "scope-" + root.scope;
+                    accessible-label: extra-scope-name.text;
                     extra-scope-row := HorizontalLayout {
                         padding-left: Space.room;
                         padding-right: Space.normal;
                         spacing: Space.small;
-                        Text {
+                        extra-scope-name := Text {
                             font-family: Palette.chrome-family;
                             // i18n: Sidebar, heading above unread or completed chats
-                            text: root.scope == "unread" ? @tr("Unread") : @tr("triage filter" => "Done");
+                            text: root.scope == "unread" ? @tr("Unread") : root.scope == "done" ? @tr("triage filter" => "Done")
+                                // i18n: Sidebar, heading above the agents that do not respond or are near their usage limit
+                                : @tr("Stalled or limited");
                             color: Palette.chrome-text;
                             font-size: ChromeText.note;
                             font-weight: 600;
@@ -594,9 +520,7 @@ export component Sidebar inherits Surface {
         if !root.showing-archive && !root.showing-pairs && !root.minimal: ListSwitch {
             icon: @image-url("icons/swap.svg");
             // i18n: chat list, row that opens the list of conversations between agents (agent-to-agent rooms) (noun)
-            label: root.compact || root.width < 17 * ChromeText.body ? @tr("Rooms") : @tr("Agent conversations");
-            // i18n: Sidebar link for the conversations between agents when the longer name would be cut off.
-            short-label: @tr("Rooms");
+            label: @tr("Agent conversations");
             // i18n: Sidebar, compact list of rooms. Unread is a count label beside the number.
             unread-label: @tr("Unread");
             // i18n: Sidebar heading above the two counts for conversations between agents.

@@ -2,7 +2,8 @@
 //! context at a time, all from the keyboard. Up/Down move between actions,
 //! Left/Right between contexts, Enter captures a key to add (the same key
 //! twice quickly is a double press), Delete takes one away, R resets the
-//! action there, / finds an action, Tab edits the profile as JSON. A key
+//! action there, / finds an action. The buttons move all keys to and from
+//! a file. A key
 //! another action has is shown as a clash: Enter takes it over.
 
 use std::cell::RefCell;
@@ -110,7 +111,6 @@ fn current_action(editor: &Editor) -> Option<&'static str> {
 pub fn open(app: &App, window: &AppWindow) {
     STATE.with(|s| *s.borrow_mut() = Editor::default());
     CAPTURE_TIMER.with(slint::Timer::stop);
-    window.global::<crate::KeymapBridge>().set_profile(keymap::export(&crate::commands::overrides(app)).into());
     crate::commands::open_overlay(app, window, "keymap");
     window.invoke_open_keymap();
     render(app, window);
@@ -151,7 +151,9 @@ pub fn render(app: &App, window: &AppWindow) {
         let bridge = window.global::<crate::KeymapBridge>();
         crate::model_sync::sync_model_rc(&bridge.get_rows(), rows, |m| bridge.set_rows(m));
         bridge.set_current(editor.current as i32);
-        bridge.set_context(keymap::context_name(context).into());
+        let names: Vec<slint::SharedString> = CONTEXTS.iter().map(|(id, _)| keymap::context_name(id).into()).collect();
+        crate::model_sync::sync_model_rc(&bridge.get_contexts(), names, |m| bridge.set_contexts(m));
+        bridge.set_context_index(editor.context.min(CONTEXTS.len() - 1) as i32);
         bridge.set_changes(overrides.len() as i32);
         bridge.set_filtering(editor.filtering);
         bridge.set_filter(editor.filter.as_str().into());
@@ -165,8 +167,8 @@ pub fn render(app: &App, window: &AppWindow) {
 /// something now.
 pub fn hints(app: &App, window: &AppWindow) -> Vec<(String, String)> {
     let pair = |k: &str, l: String| (k.to_owned(), l);
-    if window.get_keymap_json_focused() {
-        // i18n: key-binding editor, shortcut bar while the profile JSON is edited: Esc goes back to the list of actions
+    if window.get_keymap_typing() {
+        // i18n: key-binding editor, shortcut bar while the search field is typed in: Esc goes back to the list of actions
         return vec![pair("Esc", tr!("Back to the actions"))];
     }
     let overrides = crate::commands::overrides(app);
@@ -225,8 +227,6 @@ pub fn hints(app: &App, window: &AppWindow) -> Vec<(String, String)> {
         out.extend([
             // i18n: key-binding editor, shortcut bar: / filters the actions (verb)
             pair("/", tr!("verb" => "Find")),
-            // i18n: key-binding editor, shortcut bar: Tab edits the key bindings as JSON text (noun: the profile as JSON)
-            pair("Tab", tr!("Profile JSON")),
             // i18n: key-binding editor, shortcut bar: Esc closes the editor (verb)
             pair("Esc", tr!("verb" => "Close")),
         ]);
@@ -236,7 +236,6 @@ pub fn hints(app: &App, window: &AppWindow) -> Vec<(String, String)> {
 
 fn save(app: &App, window: &AppWindow, overrides: &keymap::Overrides) {
     crate::commands::save_overrides(app, overrides);
-    window.global::<crate::KeymapBridge>().set_profile(keymap::export(overrides).into());
     crate::commands::refresh_keys(app, window);
 }
 
@@ -280,7 +279,7 @@ fn runs(key: &str, action: &str, context: &str) -> String {
 
 /// A key while the editor is open: true when the editor used it.
 pub fn key(app: &App, window: &AppWindow, text: &str, chord: &str, plain: bool) -> bool {
-    if window.get_keymap_json_focused() {
+    if window.get_keymap_typing() {
         if chord != "Escape" {
             return false;
         }
@@ -400,7 +399,6 @@ pub fn key(app: &App, window: &AppWindow, text: &str, chord: &str, plain: bool) 
                 editor.filter.clear();
                 editor.current = 0;
             }
-            "Tab" => window.invoke_keymap_focus_json(),
             "Escape" => close = true,
             _ => {}
         }
@@ -448,8 +446,8 @@ pub fn rebind(app: &App, window: &AppWindow, action: &str) {
     render(app, window);
 }
 
-/// Steps the active context backward (-1) or forward (+1) from mouse controls.
-pub fn step_context(app: &App, window: &AppWindow, delta: i32) {
+/// Shows the keys of the place chosen in the menu.
+pub fn choose_context(app: &App, window: &AppWindow, index: i32) {
     STATE.with(|s| {
         let mut editor = s.borrow_mut();
         editor.capturing = false;
@@ -458,12 +456,7 @@ pub fn step_context(app: &App, window: &AppWindow, delta: i32) {
         editor.deleting = false;
         editor.status.clear();
         editor.error.clear();
-        let len = CONTEXTS.len();
-        editor.context = if delta < 0 {
-            (editor.context + len - 1) % len
-        } else {
-            (editor.context + 1) % len
-        };
+        editor.context = usize::try_from(index).unwrap_or_default().min(CONTEXTS.len() - 1);
     });
     render(app, window);
 }
@@ -485,10 +478,61 @@ pub fn set_filter(app: &App, window: &AppWindow, text: &str) {
     render(app, window);
 }
 
-/// The profile imported (or reset): the rows show it.
+/// The keys imported (or reset): the rows show them.
 pub fn imported(app: &App, window: &AppWindow) {
     crate::commands::refresh_keys(app, window);
+    report(app, window, String::new(), String::new());
+}
+
+/// What came of an import or export, under the rows.
+pub fn report(app: &App, window: &AppWindow, status: String, error: String) {
+    CAPTURE_TIMER.with(slint::Timer::stop);
+    STATE.with(|s| {
+        let mut editor = s.borrow_mut();
+        (editor.capturing, editor.captured, editor.clash, editor.deleting) = (false, None, None, false);
+        (editor.status, editor.error) = (status, error);
+    });
     render(app, window);
+}
+
+/// Back on the window's thread, if the editor is still open.
+fn settle(then: impl FnOnce(&App, &AppWindow) + Send + 'static) {
+    let _ = slint::invoke_from_event_loop(move || {
+        if let (Some(app), Some(window)) = (crate::app(), crate::window())
+            && window.get_overlay() == "keymap"
+        {
+            then(&app, &window);
+        }
+    });
+}
+
+/// Asks for a file and takes the key bindings in it. The chooser is the
+/// desktop's portal dialog, off the window's thread.
+pub fn import_file(app: &App) {
+    app.engine.borrow().runtime().spawn_blocking(|| {
+        let Some(path) = rfd::FileDialog::new().add_filter("JSON", &["json"]).pick_file() else { return };
+        let text = std::fs::read_to_string(&path);
+        settle(move |app, window| match text {
+            Ok(text) => crate::commands::keymap_import(app, window, &text),
+            // i18n: key-binding editor, error: the chosen file could not be opened
+            Err(_) => report(app, window, String::new(), tr!("The file could not be read.")),
+        });
+    });
+}
+
+/// Asks where to save, and writes the key bindings there.
+pub fn export_file(app: &App) {
+    let text = keymap::export(&crate::commands::overrides(app));
+    app.engine.borrow().runtime().spawn_blocking(move || {
+        let Some(path) = rfd::FileDialog::new().set_file_name("key-bindings.json").save_file() else { return };
+        let written = std::fs::write(&path, text);
+        settle(move |app, window| match written {
+            // i18n: key-binding editor, status after the keys were written to a file
+            Ok(()) => report(app, window, tr!("Key bindings saved."), String::new()),
+            // i18n: key-binding editor, error: the key bindings could not be written to the chosen file
+            Err(_) => report(app, window, String::new(), tr!("The file could not be saved.")),
+        });
+    });
 }
 
 #[cfg(test)]

@@ -43,9 +43,10 @@ export component SelectBox inherits Rectangle {
     border-radius: Design.control;
     border-width: Grid.pixel;
     border-color: focus-scope.has-focus ? Palette.accent
-        : touch.has-hover && root.enabled ? Palette.accent.with-alpha(0.55)
+        : !root.enabled ? Palette.rule
+        : touch.has-hover ? Palette.accent.with-alpha(0.55)
         : Palette.border;
-    background: !root.enabled ? Palette.sunken
+    background: !root.enabled ? transparent
         : touch.has-hover ? Palette.hover
         : Palette.control;
     accessible-role: combobox;
