@@ -3,11 +3,13 @@ import { RailItem } from "../navrail.slint";
 export struct ActivityTile {
     id: string,
     name: string,
-    description: string,
     icon: string,
 }
 
 export global NavBridge {
+    // The bar differs from the default one, and a reset can be taken back.
+    in property <bool> activity-custom;
+    in property <bool> activity-undo;
     in property <[RailItem]> primary-items;
     in property <[RailItem]> footer-items;
     in property <[RailItem]> sidebar-footer-items;

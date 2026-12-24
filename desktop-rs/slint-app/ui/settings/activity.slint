@@ -5,39 +5,36 @@ import { IconButton, TextButton } from "../kit/buttons.slint";
 import { Segment, Segmented } from "../kit/segmented.slint";
 import { ActivityTile, NavBridge } from "../features/nav_bridge.slint";
 import { RailIcon } from "../navrail.slint";
-import { LiquidPrism } from "../liquid_backdrop.slint";
+import { Divider, SectionTitle } from "../kit/cards.slint";
+
+// i18n-screen: activity bar settings
 
 component FeatureRow inherits Rectangle {
     in property <ActivityTile> tile;
     in property <int> position: -1;
     property <bool> pinned: root.position >= 0;
-    height: Math.max(Grid.u28, body.preferred-height);
-    border-radius: Look.r-control;
-    border-width: Grid.pixel;
-    border-color: Palette.rule;
-    background: LiquidPrism.gpu ? Palette.raised.with-alpha(0.82) : Palette.raised;
+    height: Math.max(Grid.u22, body.preferred-height);
+    accessible-role: list-item;
+    accessible-label: root.tile.name;
     body := HorizontalLayout {
-        padding: Space.normal;
-        spacing: Space.normal;
+        padding-left: Space.small;
+        spacing: Space.room;
         cross-axis-alignment: center;
-        Rectangle {
-            width: Grid.u17;
+        RailIcon {
+            icon-key: root.tile.icon;
+            width: Grid.u9;
             height: self.width;
-            border-radius: Look.r-control;
-            background: root.pinned ? Palette.accent.with-alpha(0.14) : Palette.control;
-            RailIcon {
-                icon-key: root.tile.icon;
-                width: Grid.optical19;
-                height: self.width;
-                colorize: Palette.text;
-            }
+            colorize: Palette.text;
         }
-        VerticalLayout {
+        Text {
             horizontal-stretch: 1;
-            min-width: 0;
-            spacing: Space.pin;
-            Text { text: root.tile.name; color: Palette.text; font-size: ChromeText.hint; font-weight: 600; overflow: elide; }
-            Text { text: root.tile.description; color: Palette.chrome-text; font-size: ChromeText.note; overflow: elide; }
+            min-width: 0px;
+            text: root.tile.name;
+            color: Palette.text;
+            font-family: Palette.chrome-family;
+            font-size: ChromeText.hint;
+            vertical-alignment: center;
+            overflow: elide;
         }
         if root.pinned: IconButton {
             icon: @image-url("../icons/chevron-up.svg");
@@ -51,13 +48,15 @@ component FeatureRow inherits Rectangle {
             enabled: root.position + 1 < NavBridge.pinned.length;
             clicked => { NavBridge.edit-activity("down", root.tile.id); }
         }
-        TextButton {
-            text: root.pinned ? @tr("Remove") : @tr("Pin");
-            accessible-label: root.pinned ? @tr("Remove {}", root.tile.name) : @tr("Pin {}", root.tile.name);
+        IconButton {
+            icon: root.pinned ? @image-url("../icons/close.svg") : @image-url("../icons/plus.svg");
+            label: root.pinned ? @tr("Remove {}", root.tile.name) : @tr("Add {}", root.tile.name);
+            align-tip-end: true;
             accessible-id: (root.pinned ? "unpin-" : "pin-") + root.tile.id;
             clicked => { NavBridge.edit-activity(root.pinned ? "remove" : "pin", root.tile.id); }
         }
     }
+    Divider { y: parent.height - self.height; }
 }
 
 component TileList inherits ScrollView {
@@ -70,34 +69,19 @@ component TileList inherits ScrollView {
     column := VerticalLayout {
         width: root.visible-width;
         height: self.preferred-height;
-        padding-right: Space.normal;
-        spacing: Space.small;
-        if !root.pinned && root.dashboards.length > 0: Text {
-            // i18n: Activity bar settings, heading over the dashboards the person has made
-            text: @tr("Custom dashboards");
-            color: Palette.muted;
-            font-family: Palette.chrome-family;
-            font-size: ChromeText.note;
-            font-weight: 600;
-        }
-        if !root.pinned && root.dashboards.length > 0: VerticalLayout {
-            spacing: Space.small;
-            for tile in root.dashboards: FeatureRow {
-                tile: tile;
-                position: -1;
-            }
-        }
-        if !root.pinned && root.dashboards.length > 0 && root.items.length > 0: Text {
-            // i18n: Activity bar settings, heading over the features that come with the app
-            text: @tr("Built-in features");
-            color: Palette.muted;
-            font-family: Palette.chrome-family;
-            font-size: ChromeText.note;
-            font-weight: 600;
-        }
+        padding-right: Look.reserved-track;
         for tile[i] in root.items: FeatureRow {
             tile: tile;
             position: root.pinned ? i : -1;
+        }
+        if !root.pinned && root.dashboards.length > 0: SectionTitle {
+            height: Grid.u22;
+            vertical-alignment: bottom;
+            // i18n: Activity bar settings, heading over the dashboards the person has made
+            text: @tr("Your dashboards");
+        }
+        if !root.pinned: VerticalLayout {
+            for tile in root.dashboards: FeatureRow { tile: tile; }
         }
     }
 }
@@ -121,7 +105,27 @@ export component ActivityEditor inherits Rectangle {
             }
             TextButton {
                 text: @tr("Reset to defaults");
+                enabled: NavBridge.activity-custom;
                 clicked => { NavBridge.edit-activity("reset", ""); }
+            }
+        }
+        if NavBridge.activity-undo: HorizontalLayout {
+            alignment: start;
+            spacing: Space.room;
+            cross-axis-alignment: center;
+            Text {
+                // i18n: Activity bar settings, said after "Reset to defaults", beside an Undo button
+                text: @tr("The activity bar is back to its defaults.");
+                color: Palette.text;
+                font-family: Palette.chrome-family;
+                font-size: ChromeText.hint;
+                vertical-alignment: center;
+            }
+            TextButton {
+                // i18n: Activity bar settings, button (verb): brings back the bar as it was before the reset
+                text: @tr("Undo");
+                accessible-id: "activity-undo";
+                clicked => { NavBridge.edit-activity("undo", ""); }
             }
         }
         if root.compact: HorizontalLayout {

@@ -103,8 +103,8 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("choose-font", &[], tr!("Choose font…"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It goes back to the reading theme's own typeface and size.
             b("reset-font", &[], tr!("Reset font to theme default"), false, Always, false),
-            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It the Clarp Host this window talks to, and its address and state.
-            b("connection", &["Ctrl+Alt+H"], tr!("Host connection"), false, Always, false),
+            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It the computer this window talks to, and its address and state.
+            b("connection", &["Ctrl+Alt+H"], tr!("Computer connection"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows every chat in the explorer.
             b("list-all", &[], tr!("Agents: all chats"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows only chats with unread messages in the explorer.
@@ -163,14 +163,14 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("chatheader", &["Ctrl+Shift+H"], tr!("Show/hide header"), false, Always, false),
             // i18n: Keys, global shortcut to show or hide the keyboard hints and shortcut bar.
             b("shortcut-bar", &["Ctrl+Shift+K"], tr!("Show/hide keys"), false, Always, false),
-            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It creates a new contact and opens a chat with it.
-            b("quick-new-agent", &["Ctrl+Shift+N"], tr!("New contact & chat"), false, Always, false),
-            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It changes the open contact's name.
-            b("rename-agent", &["F2"], tr!("Rename contact"), false, Always, false),
+            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It creates a new agent and opens a chat with it.
+            b("quick-new-agent", &["Ctrl+Shift+N"], tr!("New agent and chat"), false, Always, false),
+            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It changes the open agent's name.
+            b("rename-agent", &["F2"], tr!("Rename agent"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It starts a new chat.
             b("new", &["Ctrl+N"], tr!("New chat"), false, Always, false),
-            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It starts one of your idle contacts in a new session.
-            b("new-contact", &["Ctrl+Alt+N"], tr!("Start contact"), false, Always, false),
+            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It starts one of your idle agents in a new session.
+            b("new-contact", &["Ctrl+Alt+N"], tr!("Start agent"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the settings page.
             b("settings", &["Ctrl+,", "Ctrl+4"], tr!("Settings"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It goes to the chats.
@@ -183,19 +183,19 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("updates", &["Ctrl+2"], tr!("Updates"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action (noun), in the shortcut bar, Keys help (?) and the key-binding editor. It lists the agents you opened last, newest first.
             b("recent-agents", &["Ctrl+R"], tr!("keys" => "Recent"), true, Always, false),
-            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It finds words in the messages of every chat (the Host searches them all where it can, else this computer's chats) and jumps to the message.
+            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It finds words in the messages of every chat (the computer searches them all where it can, else this computer's chats) and jumps to the message.
             b("search-messages", &["Ctrl+Shift+F"], tr!("Search messages"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the find bar of the open chat (where no chat shows, it searches every chat).
             b("find-in-chat", &["Ctrl+F"], tr!("search.in_chat" => "Search in chat"), false, Always, false),
-            // i18n: Keys (key context “Everywhere”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It loads the open chat again from the Host.
+            // i18n: Keys (key context “Everywhere”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It loads the open chat again from the computer.
             b("refresh", &["F5"], tr!("verb" => "Refresh"), false, Always, false),
-            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It fetches the agent list from the Host now, also while it is retrying after a failure.
+            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It fetches the agent list from the computer now, also while it is retrying after a failure.
             b("refresh-agents", &["Shift+F5"], tr!("Refresh agents"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It turns spoken replies off or on
             b("mute", &["Ctrl+M"], tr!("verb" => "Mute"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows how tool calls appear in the chat
             b("tools", &["Ctrl+Shift+T"], tr!("Tools"), false, Always, false),
-            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It turns the Host's tool explanations on or off
+            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It turns the computer's tool explanations on or off
             b("toggle-explanations", &["Ctrl+Shift+X"], tr!("Tool explanations"), false, Always, false),
             // The chat's zoom on the browser's keys; the whole window's
             // scale (the chats with it) on Ctrl+Alt+PageUp/PageDown/0.
@@ -233,7 +233,7 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It lets Clarp pick the agent for the message
             b("auto-assign-agent", &["Ctrl+Shift+A"], tr!("Auto assign"), false, Agent, false),
             // The queue strip's first Send now, from the chat or the composer.
-            // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It hands the open chat's first waiting message to the agent now: read into its running turn where the Host offers that (Steer now), else sent ahead of the queue.
+            // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It hands the open chat's first waiting message to the agent now: read into its running turn where the computer offers that (Steer now), else sent ahead of the queue.
             b("send-queued", &["Ctrl+Shift+Return"], tr!("Send now"), true, Queued, false),
             // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It leaves where the keyboard is, back to the place this label names
             b("escape", &["Escape"], tr!("Navigate"), false, Always, false),
@@ -270,9 +270,9 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("loaded-skills", &["Ctrl+Alt+I"], tr!("Skills & tools"), false, Agent, false),
             b("chat-artifacts", &["Ctrl+Alt+A"], tr!("Chat artifacts"), false, Agent, false),
             b("chat-menu", &["Ctrl+Shift+I"], tr!("Chat menu"), false, Agent, false),
-            // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the agent's CLI, run by its Host, in a terminal.
+            // i18n: Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the agent's CLI, run by its computer, in a terminal.
             b("agent-terminal", &["Ctrl+Alt+T"], tr!("Terminal"), false, Agent, false),
-            // i18n: Keys (key context “Chats”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It ends the open agent's session and frees its contact.
+            // i18n: Keys (key context “Chats”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It ends the open agent's session and frees its agent.
             b("release-agent", &["Ctrl+Shift+R"], tr!("verb" => "Release"), false, Agent, false),
             // Stops the agent from anywhere; the bar names it while it works.
             // i18n: Keys (key context “Chats”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It interrupts what the open agent is doing.
@@ -376,7 +376,7 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             // other way, as its own choice.
             // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens or folds the work of a finished turn in Conversation view (the message the keyboard is on, else the latest turn), or the running turn's Running box.
             b("show-work", &["W"], tr!("Show work"), false, Agent, false),
-            // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows the open chat the other way: Conversation (your messages, the replies, cards; the work behind Show work) or Session (everything as it ran). On a Host that offers it.
+            // i18n: Keys (key context “Chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows the open chat the other way: Conversation (your messages, the replies, cards; the work behind Show work) or Session (everything as it ran). On a computer that offers it.
             b("chat-view", &["C"], tr!("Conversation / Session"), false, Agent, false),
             // i18n: chat key for creating an independent branch at the selected message
             b("fork-message", &["Ctrl+Shift+B"], tr!("Fork from here"), false, Agent, false),
@@ -461,7 +461,7 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("settings-search-cancel", &["Escape"], tr!("verb" => "Clear"), true, Always, false),
         ],
         "updates" => vec![
-            // i18n: Keys (key context “Updates”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It loads the open chat again from the Host.
+            // i18n: Keys (key context “Updates”): the name of a key's action (verb, an action), in the shortcut bar, Keys help (?) and the key-binding editor. It loads the open chat again from the computer.
             b("refresh", &["F5"], tr!("verb" => "Refresh"), true, Always, false),
             // Every job, with its output and a stop.
             // i18n: Keys (key context “Updates”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows the selected agent's background jobs and running helpers: open a job's output, stop a job or a helper. On Updates, every job.
@@ -472,7 +472,7 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("help-keys", &["?"], tr!("Keys"), true, Always, false),
         ],
         "artifacts" => vec![
-            // i18n: Keys (key context “Artifacts”): refreshes the global artifacts library from the Host
+            // i18n: Keys (key context “Artifacts”): refreshes the global artifacts library from the computer
             b("refresh", &["F5"], tr!("verb" => "Refresh"), true, Always, false),
             // i18n: Keys (key context “Artifacts”): leaves the artifacts library back to chats
             b("escape", &["Escape"], tr!("Chats"), true, Always, false),
@@ -523,8 +523,8 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("launch-effort", &["Ctrl+E"], tr!("Effort"), true, Always, true),
             // i18n: Keys (key context “New chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It picks the folder the agent works in
             b("launch-directory", &["Ctrl+D"], tr!("Directory"), true, Always, true),
-            // i18n: Keys (key context “New chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It creates a new contact
-            b("launch-new-contact", &["Ctrl+N"], tr!("New contact"), true, Always, true),
+            // i18n: Keys (key context “New chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It creates a new agent
+            b("launch-new-contact", &["Ctrl+N"], tr!("New agent"), true, Always, true),
             // i18n: Keys (key context “New chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It shows every option
             b("launch-show-all", &["Ctrl+T"], tr!("Show all"), true, Always, true),
             // i18n: Keys (key context “New chat”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It starts a new chat in another folder.
@@ -677,7 +677,7 @@ pub const CONTEXTS: &[(&str, &str)] = &[
     ("intentions", crate::en::tr!("Intentions")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): intentions search field
     ("intentions-search", crate::en::tr!("Intentions search")),
-    // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): custom Host dashboards
+    // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): custom computer dashboards
     ("dashboards", crate::en::tr!("Dashboards")),
     // i18n: Key-binding editor and Keys help, the name of a key context (where a key works): self-hosted organization workspace
     ("organization", crate::en::tr!("Organization")),

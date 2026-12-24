@@ -129,11 +129,20 @@ pub fn render(app: &App, window: &AppWindow) {
             .iter()
             .enumerate()
             .map(|(index, (action, label))| {
-                let keys = keymap::keys_in(context, action, &overrides);
+                let caps: Vec<slint::SharedString> = keymap::keys_in(context, action, &overrides)
+                    .iter()
+                    .map(|k| keymap::display(k).into())
+                    .collect();
                 KeymapRow {
                     action: (*action).into(),
                     label: label.as_str().into(),
-                    keys: if keys.is_empty() { "—".into() } else { keys.iter().map(|k| keymap::display(k)).collect::<Vec<_>>().join(clarp_core::text::list_comma()).into() },
+                    // i18n: key-binding editor, in place of the keys of an action that has none
+                    keys: if caps.is_empty() {
+                        tr!("Not set").into()
+                    } else {
+                        caps.join(clarp_core::text::list_comma()).into()
+                    },
+                    caps: caps.as_slice().into(),
                     custom: keymap::customised(&overrides, action, context),
                     current: index == editor.current,
                 }
@@ -143,7 +152,7 @@ pub fn render(app: &App, window: &AppWindow) {
         crate::model_sync::sync_model_rc(&bridge.get_rows(), rows, |m| bridge.set_rows(m));
         bridge.set_current(editor.current as i32);
         bridge.set_context(keymap::context_name(context).into());
-        // i18n: key-binding editor, the position of the current action in the list; {0} its number, {1} how many actions are listed
+        bridge.set_changes(overrides.len() as i32);
         bridge.set_filtering(editor.filtering);
         bridge.set_filter(editor.filter.as_str().into());
         bridge.set_status(editor.status.clone().into());
