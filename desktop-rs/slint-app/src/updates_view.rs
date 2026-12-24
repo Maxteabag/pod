@@ -238,6 +238,8 @@ pub fn show(app: &App, window: &AppWindow) {
         .map(|a| ArtifactView {
             id: a.id.into(),
             kind: a.kind.into(),
+            raw_kind: a.raw_kind.into(),
+            agent: a.agent.into(),
             failed: a.failed,
             outcome: a.outcome.into(),
             title: a.title.into(),

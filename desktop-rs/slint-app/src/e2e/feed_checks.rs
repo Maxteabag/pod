@@ -92,7 +92,7 @@ pub(super) fn updates_check(out: String) {
             }
             check(window.get_updates_focused() && crate::e2e::key_scope(window) == "updates", &format!("Ctrl+2 opens the Updates with the keyboard in them ({}, {})", window.get_updates_focused(), crate::e2e::key_scope(window)));
             let jobs: Vec<crate::JobView> = updates.get_jobs().iter().collect();
-            check(jobs.len() == 1 && jobs[0].active && (jobs[0].progress - 0.25).abs() < 0.01 && jobs[0].status == "Running", "the job shows running with its progress");
+            check(jobs.len() == 1 && jobs[0].active && (jobs[0].progress - 0.25).abs() < 0.01 && jobs[0].status.is_empty(), "the job shows running with its progress");
             let artifacts: Vec<crate::ArtifactView> = updates.get_artifacts().iter().collect();
             check(artifacts[0].kind == "Artifact" && updates.get_active_jobs() == 1, "a generic publication and one active job");
             check(updates.get_attention().iter().all(|d| d.meta == "Mike"), "no duplicate session name");
@@ -112,6 +112,7 @@ pub(super) fn updates_check(out: String) {
                 };
             }
             check(true, "the running job turns one spinner in Updates");
+            headless::pace(headless::Pacing { partial: true, hz: 0 });
             live_checks::mark();
             true
         })),
@@ -119,7 +120,9 @@ pub(super) fn updates_check(out: String) {
             if elapsed < Duration::from_millis(1200) {
                 return false;
             }
-            let (fps, cpu, over) = live_checks::since_mark();
+            let fps = live_checks::painted_since_mark();
+            let (_, cpu, over) = live_checks::since_mark();
+            headless::pace(headless::Pacing::default());
             // The shared clock turns spinners ten times a second (motion.rs).
             check(fps > live_checks::NO_SHIMMER_FPS && fps <= 13.0, &format!("the spinners turn, at most ten times a second: {fps:.0} frames/s, CPU {cpu:.0}% over {over:.1?}"));
             shot(&out5, "updates-03-spinner-terminal");

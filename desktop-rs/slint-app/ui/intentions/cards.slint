@@ -1,289 +1,100 @@
-import { LiquidPrism } from "../liquid_backdrop.slint";
-import { Glass } from "../glass.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
-import { Design } from "../design.slint";
-import { Palette, Look, ChromeText } from "../theme.slint";
+import { Palette, Look } from "../theme.slint";
 import { TextButton } from "../kit/buttons.slint";
-import { SelectBox } from "../agent_controls.slint";
+import { Divider } from "../kit/cards.slint";
+import { Label, Caption, Meter, StateWord } from "../kit/labels.slint";
+import { RowMenu } from "../kit/row_menu.slint";
 import { IntentionRow, IntentionsBridge } from "models.slint";
 
 // i18n-screen: intentions
 
-export component TonePill inherits Rectangle {
-    in property <string> label;
-    in property <string> tone;
-    property <color> tint:
-        root.tone == "danger" ? Palette.danger
-        : root.tone == "warning" ? Palette.warning
-        : root.tone == "accent" ? Palette.accent
-        : root.tone == "success" ? Palette.success
-        : Palette.muted;
-    height: Grid.u11;
-    width: pill-text.preferred-width + Grid.u8;
-    border-radius: Look.r-chip;
-    background: root.tint.with-alpha(0.11);
-    border-width: Grid.pixel;
-    border-color: root.tint.with-alpha(0.32);
-    pill-text := Text {
-        font-family: Palette.chrome-family;
-        text: root.label;
-        color: Palette.text;
-        font-size: ChromeText.note;
-        font-weight: 600;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-}
-
-export component StatusChoiceChip inherits Rectangle {
-    in property <string> label;
-    in property <string> status-code;
-    in property <bool> active;
-    in property <bool> enabled: true;
-    callback picked(string);
-    height: Grid.u13;
-    width: st-label.preferred-width + Grid.u9;
-    border-radius: Look.r-chip;
-    background: root.active ? Palette.accent
-        : touch.has-hover && root.enabled ? Palette.hover
-        : Palette.control;
-    border-width: Grid.pixel;
-    border-color: root.active ? Palette.accent : Palette.border;
-    accessible-role: button;
-    accessible-label: root.label;
-    accessible-enabled: root.enabled;
-    accessible-action-default => { if (root.enabled && !root.active) { root.picked(root.status-code); } }
-    st-label := Text {
-        text: root.label;
-        color: !root.enabled ? Palette.faint : root.active ? Palette.accent-text : Palette.chrome-text;
-        font-size: ChromeText.note;
-        font-weight: 600;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-    touch := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: root.enabled ? pointer : default;
-        clicked => { if (!root.active) { root.picked(root.status-code); } }
-    }
-}
-
+// One request on two lines. A click opens it. Only a question whose answer
+// waits for the user has a button; the rest is under "…".
 export component IntentionCard inherits Rectangle {
     in property <IntentionRow> item;
-    property <bool> triage: root.item.actionable && IntentionsBridge.actions-available;
-    property <string> target;
-    property <int> target-index: -1;
-    property <string> row-id: root.item.id;
-    changed row-id => { root.target = ""; root.target-index = -1; }
-    property <bool> target-valid: root.target-index >= 0 && root.target-index < IntentionsBridge.targets.length
-        && IntentionsBridge.targets[root.target-index] == root.target;
     callback select(string);
     callback open-chat(string);
     callback dismiss(string);
     callback promote(string, string);
-    property <color> accent-tint:
-        root.item.tone == "danger" ? Palette.danger
-        : root.item.tone == "warning" ? Palette.warning
-        : root.item.tone == "accent" ? Palette.accent
-        : root.item.tone == "success" ? Palette.success
-        : Palette.muted;
-    background: root.item.selected ? Palette.control : touch.has-hover ? Palette.hover : Glass.card;
-    border-width: root.item.selected ? Grid.optical1_5 : Grid.pixel;
-    border-color: root.item.selected ? Palette.accent : touch.has-hover ? Palette.accent.with-alpha(0.55) : Palette.border;
-    border-radius: Look.r-card;
+    property <bool> open: root.item.tracked && !root.item.finished;
+    property <bool> follows-up: root.open && IntentionsBridge.actions-available && root.item.owner-session != "";
+    height: Math.max(Grid.u26, line.preferred-height);
+    border-radius: Look.r-control;
+    background: root.item.selected ? Palette.control : touch.has-hover ? Palette.hover : transparent;
     accessible-role: list-item;
-    accessible-label: root.item.title + ", " + root.item.status-label + ", " + root.item.owner-label;
+    accessible-label: root.item.title;
+    accessible-description: root.item.state == "" ? root.item.detail : root.item.state + ", " + root.item.detail;
     accessible-action-default => { root.select(root.item.id); }
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.select(root.item.id); }
     }
-    VerticalLayout {
-        padding: Space.gutter;
-        spacing: Space.normal;
-        HorizontalLayout {
-            spacing: Space.normal;
-            cross-axis-alignment: center;
-            TonePill {
-                // i18n: Intention cards, status of a suggested item that is not being tracked yet
-                label: !root.item.tracked ? @tr("Suggested")
-                    // i18n: Intention cards, status of a question the agent has answered
-                    : root.item.question && root.item.status == "done" ? @tr("Answered") : root.item.status-label;
-                tone: root.item.tracked ? root.item.tone : "muted";
-            }
-            if root.item.live-working: Rectangle {
-                width: Grid.u4;
-                height: Grid.u4;
-                border-radius: Design.chip;
-                background: Palette.success;
-            }
-            Rectangle {
-                horizontal-stretch: 1;
-                height: Grid.u11;
-                HorizontalLayout {
-                    spacing: Space.tight;
-                    cross-axis-alignment: center;
-                    Image {
-                        width: Grid.u7;
-                        height: self.width;
-                        source: @image-url("../icons/agent.svg");
-                        colorize: Palette.chrome-text;
-                    }
-                    Text {
-                        text: root.item.owner-label;
-                        color: Palette.text;
-                        font-size: ChromeText.detail;
-                        font-weight: 600;
-                        overflow: elide;
-                        horizontal-stretch: 1;
-                    }
+    line := HorizontalLayout {
+        padding: Space.room;
+        spacing: Space.large;
+        cross-axis-alignment: center;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Space.pin;
+            Label { text: root.item.title; font-weight: 500; }
+            Caption { text: root.item.detail; }
+            if root.item.progress > 0 && root.item.progress < 1: VerticalLayout {
+                padding-top: Space.pin;
+                Meter {
+                    fraction: root.item.progress;
+                    accessible-label: root.item.title;
                 }
             }
-            if root.item.updated-label != "": Text {
-                text: root.item.updated-label;
-                color: Palette.chrome-text;
-                font-size: ChromeText.note;
-                vertical-alignment: center;
-            }
         }
-        Text {
-            text: root.item.title;
-            max-lines: 2;
-            overflow: elide;
-            color: Palette.text;
-            font-size: ChromeText.copy;
-            font-weight: 600;
-            wrap: word-wrap;
+        if root.item.state != "": StateWord {
+            text: root.item.state;
+            tone: root.item.tone == "danger" ? "bad" : root.item.tone == "warning" ? "warn" : "";
         }
-        if root.item.unrouted || root.item.active-workers > 0 || root.item.active-jobs > 0: HorizontalLayout {
-            spacing: Space.normal;
-            alignment: start;
-            if root.item.unrouted: Text {
-                // i18n: Intention cards, a quick chat message no agent was chosen for
-                text: @tr("Unrouted quick chat");
-                color: Palette.warning;
-                font-size: ChromeText.note;
-            }
-            if root.item.active-workers > 0: Text {
-                // i18n: Helpers currently working for this agent
-                text: @tr("{n} helper" | "{n} helpers" % root.item.active-workers);
-                color: Palette.chrome-text;
-                font-size: ChromeText.note;
-            }
-            if root.item.active-jobs > 0: Text {
-                // i18n: Background jobs for the agent and helpers
-                text: @tr("{n} job" | "{n} jobs" % root.item.active-jobs);
-                color: Palette.chrome-text;
-                font-size: ChromeText.note;
-            }
+        if root.item.updated-label != "": Caption {
+            horizontal-stretch: 0;
+            min-width: self.preferred-width;
+            text: root.item.updated-label;
         }
-        if root.item.live-summary != "" || root.item.checkpoint != "": Text {
-            text: root.item.checkpoint != "" ? root.item.checkpoint : root.item.live-summary;
-            color: Palette.chrome-text;
-            font-size: ChromeText.hint;
-            wrap: word-wrap;
-            max-lines: 2;
-            overflow: elide;
+        if root.item.answered && IntentionsBridge.actions-available: TextButton {
+            // i18n: Intentions list, answers "Is it enough?" about an agent's answer and finishes the question
+            text: @tr("Yes, done");
+            enabled: !IntentionsBridge.mutating;
+            clicked => { IntentionsBridge.triage(root.item.id, "done", ""); }
         }
-        if root.item.progress >= 0: HorizontalLayout {
-            spacing: Space.room;
-            Rectangle {
-                horizontal-stretch: 1;
-                height: Grid.u3;
-                y: Grid.optical5;
-                border-radius: Design.fine;
-                background: Glass.inset;
-                Rectangle {
-                    x: 0;
-                    y: 0;
-                    width: parent.width * Math.clamp(root.item.progress, 0, 1);
-                    height: parent.height;
-                    border-radius: Design.fine;
-                    background: root.accent-tint;
+        RowMenu {
+            // i18n: Intentions list, the "…" button at the end of a row; {0} is its title
+            label: @tr("More actions for {0}", root.item.title);
+            enabled: !IntentionsBridge.mutating;
+            actions: !root.item.tracked
+                ? [
+                    // i18n: Intentions list, row menu (verb): adds suggested work to the list
+                    { id: "track", label: @tr("Track") },
+                    { id: "chat", label: @tr("Open chat"), disabled: root.item.chat-target == "" },
+                ]
+                : root.item.finished
+                ? [{ id: "chat", label: @tr("Open chat"), disabled: root.item.chat-target == "" }]
+                : [
+                    { id: "chat", label: @tr("Open chat"), disabled: root.item.chat-target == "" },
+                    // i18n: Intentions list, row menu (verbs): sends the question to the agent again; asks the agent to go on
+                    { id: root.item.question ? "reask" : "resume", label: root.item.question ? @tr("Ask again") : @tr("Resume"), disabled: !root.follows-up },
+                    { id: "done", label: @tr("Mark done") },
+                    // i18n: Intentions list, row menu (verb): the user does not want this one
+                    { id: "dismiss", label: @tr("Dismiss") },
+                ];
+            chosen(op) => {
+                if (op == "chat") {
+                    root.open-chat(root.item.chat-target);
+                } else if (op == "track") {
+                    root.promote(root.item.id, root.item.linked-plan-id);
+                } else if (op == "dismiss") {
+                    root.dismiss(root.item.id);
+                } else if (op == "done" && !IntentionsBridge.actions-available) {
+                    IntentionsBridge.set-status(root.item.id, "done");
+                } else {
+                    IntentionsBridge.triage(root.item.id, op, "");
                 }
-            }
-            if root.item.progress-label != "": Text {
-                text: root.item.progress-label;
-                color: Palette.chrome-text;
-                font-size: ChromeText.note;
-                font-weight: 600;
-                vertical-alignment: center;
-            }
-        }
-        if !root.triage || root.item.evidence-count > 0 || root.item.prompt-count > 0: HorizontalLayout {
-            spacing: Space.normal;
-            cross-axis-alignment: center;
-            if root.item.evidence-count > 0: Text {
-                // i18n: Intention cards, count of supporting items attached to the request
-                text: @tr("{n} evidence" | "{n} evidence" % root.item.evidence-count);
-                color: Palette.text;
-                font-size: ChromeText.note;
-                font-weight: 600;
-                vertical-alignment: center;
-            }
-            if root.item.prompt-count > 0: Text {
-                // i18n: Intention cards, count of messages that led to the request
-                text: @tr("{n} prompt" | "{n} prompts" % root.item.prompt-count);
-                color: Palette.chrome-text;
-                font-size: ChromeText.note;
-                vertical-alignment: center;
-            }
-            Rectangle { horizontal-stretch: 1; }
-            if !root.item.tracked: TextButton {
-                height: Grid.u13;
-                // i18n: Intention cards, button adding a suggested item to the tracked list
-                text: @tr("Track");
-                clicked => { root.promote(root.item.id, root.item.linked-plan-id); }
-            }
-            if !root.triage && root.item.chat-target != "": TextButton {
-                accessible-id: "intention-chat:" + root.item.id;
-                height: Grid.u13;
-                // i18n: Intention cards, button returning to the related conversation
-                text: @tr("Chat");
-                clicked => { root.open-chat(root.item.chat-target); }
-            }
-            if !root.triage && root.item.tracked && root.item.status != "closed" && root.item.status != "dismissed": TextButton {
-                height: Grid.u13;
-                // i18n: Intention cards, button removing a suggestion from view
-                text: @tr("Dismiss");
-                clicked => { root.dismiss(root.item.id); }
-            }
-        }
-        if root.triage && root.item.owner-session == "": SelectBox {
-            model: IntentionsBridge.targets;
-            current-index <=> root.target-index;
-            source-id: root.item.id;
-            // i18n: Choose where to send an unassigned intention
-            placeholder-text: @tr("Select an agent");
-            selected(session) => { root.target = session; }
-        }
-        if root.triage: HorizontalLayout {
-            cross-axis-alignment: center;
-            spacing: Space.normal;
-            TextButton {
-                // i18n: Send a follow-up to the selected agent
-                text: root.item.question ? @tr("Re-ask") : @tr("Resume");
-                enabled: !IntentionsBridge.mutating && (root.item.owner-session != "" || root.target-valid);
-                clicked => { IntentionsBridge.triage(root.item.id, root.item.question ? "reask" : "resume", root.item.owner-session == "" ? root.target : ""); }
-            }
-            TextButton {
-                // i18n: User marks this intention complete
-                text: @tr("Done");
-                enabled: !IntentionsBridge.mutating;
-                clicked => { IntentionsBridge.triage(root.item.id, "done", ""); }
-            }
-            TextButton {
-                // i18n: Close this intention
-                text: @tr("Dismiss");
-                enabled: !IntentionsBridge.mutating;
-                clicked => { IntentionsBridge.triage(root.item.id, "dismiss", ""); }
-            }
-            Rectangle { horizontal-stretch: 1; }
-            if root.item.chat-target != "": TextButton {
-                accessible-id: "intention-chat:" + root.item.id;
-                text: @tr("Chat");
-                clicked => { root.open-chat(root.item.chat-target); }
             }
         }
     }
+    Divider { y: parent.height - self.height; }
 }

@@ -33,27 +33,18 @@ fn chat_target(chat: IntentionChat) -> SharedString {
 
 fn to_slint_row(r: IntentionRowVm) -> IntentionRow {
     IntentionRow {
-        question: r.question,
-        actionable: r.actionable,
-        unrouted: r.unrouted,
-        live_summary: r.live_summary.into(),
-        active_workers: r.active_workers,
-        active_jobs: r.active_jobs,
         id: r.id.into(),
         title: r.title.into(),
-        status: r.status.into(),
-        status_label: r.status_label.into(),
+        state: r.state.into(),
+        detail: r.detail.into(),
         tone: r.tone.into(),
-        owner_label: r.owner_label.into(),
+        progress: r.progress,
+        updated_label: r.updated_label.into(),
+        question: r.question,
+        answered: r.answered,
+        finished: r.finished,
         owner_session: r.owner_session.into(),
         chat_target: chat_target(r.chat),
-        checkpoint: r.checkpoint.into(),
-        evidence_count: r.evidence_count,
-        prompt_count: r.prompt_count,
-        progress: r.progress,
-        progress_label: r.progress_label.into(),
-        live_working: r.live_working,
-        updated_label: r.updated_label.into(),
         tracked: r.tracked,
         linked_plan_id: r.linked_plan_id.into(),
         selected: r.selected,
@@ -246,6 +237,7 @@ pub fn show(app: &App, window: &AppWindow) {
         presenter::project_intentions_surface(&*engine, Utc::now())
     };
     let bridge = window.global::<IntentionsBridge>();
+    bridge.set_count_unanswered(unanswered as i32);
     let rows: Vec<IntentionRow> = vm.items.into_iter().map(to_slint_row).collect();
     let uncaptured: Vec<IntentionRow> = vm.uncaptured.into_iter().map(to_slint_row).collect();
 
@@ -313,7 +305,6 @@ pub fn show(app: &App, window: &AppWindow) {
             .into_iter()
             .map(|h| IntentionHistoryView {
                 status_label: h.status_label.into(),
-                tone: h.tone.into(),
                 actor: h.actor.into(),
                 note: h.note.into(),
                 time_label: h.time_label.into(),
@@ -328,16 +319,12 @@ pub fn show(app: &App, window: &AppWindow) {
         bridge.set_sel_answer(sel.answer.into());
         bridge.set_sel_summary(sel.summary.into());
         bridge.set_sel_status(sel.status.into());
-        bridge.set_sel_status_label(sel.status_label.into());
-        bridge.set_sel_tone(sel.tone.into());
+        bridge.set_sel_line(sel.line.into());
         bridge.set_sel_tracked(sel.tracked);
-        bridge.set_sel_owner_label(sel.owner_label.into());
         bridge.set_sel_chat_target(chat_target(sel.chat));
-        bridge.set_sel_live_state(sel.live_state.into());
         bridge.set_sel_workers(sel.workers.into());
         bridge.set_sel_checkpoint(sel.checkpoint.into());
         bridge.set_sel_progress(sel.progress);
-        bridge.set_sel_progress_label(sel.progress_label.into());
         bridge.set_sel_updated_label(sel.updated_label.into());
         bridge.set_sel_linked_plan_id(sel.linked_plan_id.into());
         model_sync::sync_model_rc(&bridge.get_sel_prompts(), prompts, |m| {

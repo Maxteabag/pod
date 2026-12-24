@@ -1,26 +1,18 @@
 export struct IntentionRow {
-    actionable: bool,
-    question: bool,
-    unrouted: bool,
-    live-summary: string,
-    active-workers: int,
-    active-jobs: int,
     id: string,
     title: string,
-    status: string,
-    status-label: string,
+    // What it needs from the user, or empty.
+    state: string,
+    detail: string,
     tone: string,
-    owner-label: string,
-    owner-session: string,
-    chat-target: string,
-    checkpoint: string,
-    evidence-count: int,
-    prompt-count: int,
     // 0..1, or negative when no real step/checkpoint progress exists.
     progress: float,
-    progress-label: string,
-    live-working: bool,
     updated-label: string,
+    question: bool,
+    answered: bool,
+    finished: bool,
+    owner-session: string,
+    chat-target: string,
     tracked: bool,
     linked-plan-id: string,
     selected: bool,
@@ -41,7 +33,6 @@ export struct IntentionEvidenceView {
 
 export struct IntentionHistoryView {
     status-label: string,
-    tone: string,
     actor: string,
     note: string,
     time-label: string,
@@ -78,20 +69,18 @@ export global IntentionsBridge {
     in property <bool> sel-assigned;
     in property <string> sel-answer;
     in property <string> kind: "all";
+    in property <int> count-unanswered;
     in property <int> count-questions;
     in property <int> count-tasks;
     callback choose-kind(string);
     in property <string> sel-status;
-    in property <string> sel-status-label;
-    in property <string> sel-tone;
+    // "Rachel, 2 of 4 steps, active"
+    in property <string> sel-line;
     in property <bool> sel-tracked;
-    in property <string> sel-owner-label;
     in property <string> sel-chat-target;
-    in property <string> sel-live-state;
     in property <string> sel-workers;
     in property <string> sel-checkpoint;
     in property <float> sel-progress: -1;
-    in property <string> sel-progress-label;
     in property <string> sel-updated-label;
     in property <string> sel-linked-plan-id;
     in property <[IntentionPromptView]> sel-prompts;

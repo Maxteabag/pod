@@ -8,7 +8,11 @@ import { Space, Grid } from "@beauty/tokens.slint";
 import { ScrollView, Spinner } from "std-widgets.slint";
 import { Palette, Look } from "theme.slint";
 import { DecisionSnoozeButtons, IconButton, IconTextButton, TextButton } from "kit/buttons.slint";
-import { SectionTitle } from "kit/cards.slint";
+import { Divider, SectionTitle } from "kit/cards.slint";
+import { Label, Caption, Meter } from "kit/labels.slint";
+import { KindIcons } from "kit/kind_icons.slint";
+import { RowMenu } from "kit/row_menu.slint";
+import { TooltipArea } from "tooltip.slint";
 import { AgentAvatar } from "avatar.slint";
 import { ProcessSpinner } from "processes.slint";
 import { StoryBubble } from "story_viewer.slint";
@@ -46,6 +50,8 @@ export struct JobView {
 export struct ArtifactView {
     id: string,
     kind: string,
+    raw-kind: string,
+    agent: string,
     outcome: string,
     failed: bool,
     title: string,
@@ -65,14 +71,12 @@ export struct ArtifactView {
 component UpdateCard inherits Rectangle {
     in property <bool> selected;
     in property <bool> priority;
-    in property <bool> danger;
     property <bool> frost: Design.glass && Design.surface-opacity < 1;
     backdrop-blur: self.frost && LiquidPrism.gpu ? Grid.u4 : 0px;
     background: self.frost ? Palette.raised.transparentize(Math.min(0.20, 3 * (1 - Design.surface-opacity))) : Palette.raised;
     border-radius: Math.max(Grid.u6, Design.card);
     border-width: self.selected ? Grid.u1 : Grid.pixel;
     border-color: self.selected ? Palette.accent
-        : self.danger ? Palette.danger.with-alpha(0.60)
         : self.priority ? Palette.accent.with-alpha(0.44)
         : self.frost ? Palette.chrome-text.with-alpha(0.24) : Palette.border;
     animate border-color { duration: Design.feedback; easing: ease-out; }
@@ -85,48 +89,22 @@ component UpdateCard inherits Rectangle {
     }
 }
 
-// Keep the text on the theme's high contrast ink. Colour reinforces
-// the written state through a dot and a tinted background.
-component StatusPill inherits Rectangle {
-    in property <string> label;
-    in property <color> tint: Palette.accent;
-    in property <bool> dot: true;
-    horizontal-stretch: 0;
-    height: Math.max(Grid.u12, ChromeText.detail * 1.8);
-    border-radius: self.height / 2;
-    background: root.tint.with-alpha(0.12);
-    border-width: Grid.pixel;
-    border-color: root.tint.with-alpha(0.25);
-    HorizontalLayout {
-        padding-left: Space.room;
-        padding-right: Space.room;
-        spacing: Space.small;
-        cross-axis-alignment: center;
-        if root.dot: Rectangle {
-            width: Grid.u3;
-            height: self.width;
-            border-radius: Grid.u2;
-            background: root.tint;
-        }
-        Text {
-            font-family: Palette.chrome-family;
-            text: root.label;
-            color: Palette.text;
-            font-size: ChromeText.detail;
-            font-weight: 600;
-            overflow: elide;
-        }
-    }
-}
-
-component ArtifactCard inherits UpdateCard {
+// A published item. A click opens it; the rest is under "…".
+component ArtifactRow inherits Rectangle {
     in property <ArtifactView> artifact;
-    property <length> action-limit: (root.width - 2 * Space.gutter - 2 * Space.normal) / 3;
+    in property <bool> selected;
+    in property <length> content-top;
     callback open(string);
     callback chat(string);
+    callback delete(string);
+    callback cancel-delete();
     callback scroll-visible(length, length);
-    in property <length> content-top;
     property <bool> scroll-pending;
+    property <bool> asking: root.artifact.can-delete && root.artifact.confirm-delete;
+    // What went wrong, else how far it has come or when it is.
+    property <string> state: root.artifact.outcome != "" ? root.artifact.outcome
+        : root.artifact.progress != "" ? root.artifact.progress : root.artifact.countdown;
+    property <string> source: root.artifact.agent == "" ? root.artifact.kind : @tr("{0}, {1}", root.artifact.kind, root.artifact.agent);
     changed selected => { root.scroll-pending = root.selected; }
     Timer {
         interval: 1ms;
@@ -136,90 +114,135 @@ component ArtifactCard inherits UpdateCard {
             root.scroll-visible(root.content-top, root.height);
         }
     }
-    callback delete(string);
-    callback cancel-delete();
-    danger: root.artifact.failed || root.artifact.confirm-delete;
-    VerticalLayout {
-        padding: Space.gutter;
-        spacing: Space.normal;
-        HorizontalLayout {
-            spacing: Space.small;
-            StatusPill { label: root.artifact.kind; dot: false; }
-            Rectangle { horizontal-stretch: 1; }
-            if root.artifact.outcome != "": StatusPill {
-                label: root.artifact.outcome;
-                tint: root.artifact.failed ? Palette.danger : Palette.accent;
+    height: Math.max(Grid.u26, line.preferred-height);
+    border-radius: Look.r-control;
+    background: root.selected ? Palette.control : touch.has-hover && root.artifact.readable ? Palette.hover : transparent;
+    touch := TooltipArea {
+        tip: root.artifact.summary;
+        tip-align: "start";
+        tip-below: true;
+        mouse-cursor: root.artifact.readable ? pointer : default;
+        clicked => { if (root.artifact.readable) { root.open(root.artifact.id); } }
+    }
+    line := HorizontalLayout {
+        padding-left: Space.room;
+        padding-right: Space.room;
+        padding-top: Space.small;
+        padding-bottom: Space.small;
+        spacing: Space.large;
+        cross-axis-alignment: center;
+        Image {
+            source: KindIcons.icon(root.artifact.raw-kind);
+            width: Grid.u8;
+            height: Grid.u8;
+            colorize: Palette.text;
+            accessible-role: none;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            Label { text: root.artifact.title; font-weight: 500; }
+            if !root.asking: Caption {
+                // i18n: Updates page, artifact row, after the kind when this app cannot show an interactive form
+                text: root.artifact.form ? root.source + ". " + @tr("Interactive form unavailable") : root.source;
+                font-size: ChromeText.small;
+            }
+            // i18n: Updates page, question in the row before an artifact is deleted
+            if root.asking: Caption { text: @tr("Delete this for good?"); font-size: ChromeText.small; }
+        }
+        if root.state != "" && !root.asking: Caption {
+            min-width: Math.min(self.preferred-width, Grid.u100);
+            text: root.state;
+            color: root.artifact.failed ? Palette.danger : Palette.muted;
+            horizontal-alignment: right;
+        }
+        if !root.asking: RowMenu {
+            // i18n: Updates page, the "…" button at the end of an artifact row; {0} is its title
+            label: @tr("More actions for {0}", root.artifact.title);
+            enabled: !root.artifact.deleting;
+            actions: [
+                // i18n: Updates page, row menu (verb phrase): open the chat the artifact came from
+                { id: "chat", label: @tr("Open chat"), disabled: root.artifact.session == "" },
+                // i18n: Updates page, row menu (verb): asks, then removes the artifact
+                { id: "delete", label: @tr("verb" => "Delete"), danger: true, disabled: !root.artifact.can-delete },
+            ];
+            chosen(op) => {
+                if (op == "chat") { root.chat(root.artifact.session); } else { root.delete(root.artifact.id); }
             }
         }
-        Text { text: root.artifact.title; color: Palette.text; font-size: ChromeText.copy; font-weight: 600; wrap: word-wrap; }
-        if root.artifact.summary != "": Text {
-            text: root.artifact.summary;
-            color: Palette.chrome-text;
-            font-size: ChromeText.hint;
-            wrap: word-wrap;
-            overflow: elide;
-            max-height: ChromeText.hint * 3.9;
+        if root.asking: TextButton {
+            // i18n: Updates page, artifact row, cancels the deletion
+            text: @tr("Cancel");
+            enabled: !root.artifact.deleting;
+            clicked => { root.cancel-delete(); }
         }
-        if root.artifact.progress != "" || root.artifact.countdown != "": HorizontalLayout {
-            alignment: start;
-            StatusPill {
-                label: root.artifact.progress != "" ? root.artifact.progress : root.artifact.countdown;
-                tint: Palette.warning;
+        if root.asking: TextButton {
+            // i18n: Updates page, artifact row, confirmation button (verb phrase): permanently deletes the artifact
+            text: root.artifact.deleting ? @tr("Deleting…") : @tr("Confirm delete");
+            danger: true;
+            enabled: !root.artifact.deleting;
+            clicked => { root.delete(root.artifact.id); }
+        }
+    }
+    Divider { y: parent.height - self.height; }
+}
+
+component JobRow inherits Rectangle {
+    in property <JobView> job;
+    in property <bool> spinning;
+    callback output(string);
+    callback cancel(string);
+    height: Math.max(Grid.u26, line.preferred-height);
+    border-radius: Look.r-control;
+    background: touch.has-hover ? Palette.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.job.title;
+    accessible-description: root.job.status == "" ? root.job.detail : root.job.status + ", " + root.job.detail;
+    accessible-action-default => { root.output(root.job.id); }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.output(root.job.id); } }
+    line := HorizontalLayout {
+        padding: Space.room;
+        spacing: Space.large;
+        cross-axis-alignment: center;
+        if root.job.active: ProcessSpinner { size: Grid.u8; running: root.spinning; }
+        if !root.job.active: Image {
+            source: root.job.failed ? @image-url("icons/warning.svg") : @image-url("icons/check.svg");
+            width: Grid.u8;
+            height: Grid.u8;
+            colorize: root.job.failed ? Palette.danger : Palette.muted;
+            accessible-role: none;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Space.pin;
+            Label { text: root.job.title; font-weight: 500; }
+            if root.job.status != "" || root.job.detail != "": Caption {
+                // i18n: Updates page, a job's state and its own words; {0} is the state ("Failed"), {1} the words
+                text: root.job.status == "" ? root.job.detail : root.job.detail == "" ? root.job.status : @tr("{0}: {1}", root.job.status, root.job.detail);
+                color: root.job.failed ? Palette.danger : Palette.muted;
+                wrap: word-wrap;
+            }
+            if root.job.active && root.job.progress >= 0: Meter {
+                fraction: root.job.progress;
+                accessible-label: root.job.title;
             }
         }
-        if root.artifact.form: Text {
-            // i18n: Updates page, artifact card, note on a form artifact: this app cannot show interactive forms
-            text: @tr("Interactive form unavailable");
-            color: Palette.chrome-text;
-            font-size: ChromeText.detail;
-            wrap: word-wrap;
-        }
-        Rectangle { vertical-stretch: 1; }
-        HorizontalLayout {
-            spacing: Space.normal;
-            if root.artifact.readable && !root.artifact.confirm-delete: TextButton {
-                width-limit: root.action-limit;
-                // i18n: Updates page, artifact card, button (verb, imperative): open the artifact to read it
-                text: @tr("Read");
-                // i18n: Updates page, artifact card, accessibility label of the Read button (verb, imperative: open it to read it, not the past tense); {} is the artifact's title
-                accessible-label: @tr("verb" => "Read {}", root.artifact.title);
-                clicked => { root.open(root.artifact.id); }
-            }
-            // i18n: Updates page, artifact card, button (verb phrase): open the chat the artifact came from
-            if root.artifact.session != "" && !root.artifact.confirm-delete: TextButton {
-                width-limit: root.action-limit;
-                text: @tr("Open chat");
-                clicked => { root.chat(root.artifact.session); }
-            }
-            Rectangle { horizontal-stretch: 1; }
-            if root.artifact.can-delete && !root.artifact.confirm-delete: TextButton {
-                width-limit: root.action-limit;
-                // i18n: Updates page, artifact card, destructive button (verb): removes the artifact from Clarp
-                text: root.artifact.deleting ? @tr("Deleting…") : @tr("verb" => "Delete");
-                danger: true;
-                enabled: !root.artifact.deleting;
-                clicked => { root.delete(root.artifact.id); }
-            }
-            if root.artifact.can-delete && root.artifact.confirm-delete: HorizontalLayout {
-                spacing: Space.small;
-                TextButton {
-                    width-limit: (root.width - 2 * Space.gutter - Space.small) / 2;
-                    // i18n: Updates page, artifact card, confirmation button (verb phrase): permanently deletes the artifact
-                    text: root.artifact.deleting ? @tr("Deleting…") : @tr("Confirm delete");
-                    danger: true;
-                    enabled: !root.artifact.deleting;
-                    clicked => { root.delete(root.artifact.id); }
-                }
-                TextButton {
-                    width-limit: (root.width - 2 * Space.gutter - Space.small) / 2;
-                    // i18n: Updates page, artifact card, cancels armed deletion
-                    text: @tr("Cancel");
-                    enabled: !root.artifact.deleting;
-                    clicked => { root.cancel-delete(); }
-                }
+        RowMenu {
+            // i18n: Updates page, the "…" button at the end of a job row; {0} is its title
+            label: @tr("More actions for {0}", root.job.title);
+            actions: root.job.active && root.job.can-cancel
+                ? [
+                    // i18n: Updates page, job row menu (verb phrase): shows what the job has printed
+                    { id: "output", label: @tr("Show output") },
+                    // i18n: Updates page, job row menu (verb phrase): stops the job
+                    { id: "cancel", label: @tr("Cancel background job"), danger: true, disabled: root.job.pending },
+                ]
+                : [{ id: "output", label: @tr("Show output") }];
+            chosen(op) => {
+                if (op == "cancel") { root.cancel(root.job.id); } else { root.output(root.job.id); }
             }
         }
     }
+    Divider { y: parent.height - self.height; }
 }
 
 enum UpdateFilter { all, attention, jobs, artifacts }
@@ -247,6 +270,7 @@ export component Updates inherits GlassPage {
     callback delete-artifact(string, string);
     callback cancel-delete-artifact();
     callback close();
+    // Kept while the app is open, also when the page is not shown.
     property <UpdateFilter> filter: UpdateFilter.all;
     property <bool> show-attention: self.filter == UpdateFilter.all || self.filter == UpdateFilter.attention;
     property <bool> show-jobs: self.filter == UpdateFilter.all || self.filter == UpdateFilter.jobs;
@@ -257,7 +281,6 @@ export component Updates inherits GlassPage {
         && (!self.show-attention || (self.attention.length == 0 && self.snoozed.length == 0))
         && (!self.show-jobs || self.jobs.length == 0)
         && (!self.show-artifacts || self.artifacts.length == 0);
-    changed visible => { if (!root.visible) { root.filter = UpdateFilter.all; } }
     changed filter => {
         root.selected-artifact = -1;
         updates-scroll.content-y = 0px;
@@ -386,13 +409,15 @@ export component Updates inherits GlassPage {
                     spacing: Space.small;
                     for option in [
                         { value: UpdateFilter.all, key: "all", label: @tr("All") },
-                        { value: UpdateFilter.attention, key: "attention", label: @tr("Attention") },
+                        { value: UpdateFilter.attention, key: "attention", label: @tr("Needs attention") },
                         { value: UpdateFilter.jobs, key: "jobs", label: @tr("Jobs") },
                         { value: UpdateFilter.artifacts, key: "artifacts", label: @tr("Artifacts") }
                     ]: Chip {
                         label: option.label;
                         accessible-id: "updates-filter-" + option.key;
                         active: root.filter == option.value;
+                        // Only what waits for the user is counted.
+                        count: option.value == UpdateFilter.attention ? root.attention.length : 0;
                         chip-height: Grid.u15;
                         chip-radius: Grid.u8;
                         label-size: ChromeText.label;
@@ -535,20 +560,13 @@ export component Updates inherits GlassPage {
                                         }
                                     }
                                     if decision.item.question != "": Text { text: decision.item.question; color: Palette.chrome-text; font-size: ChromeText.control; wrap: word-wrap; }
-                                    if decision.item.context != "": Rectangle {
-                                        background: Palette.sunken.with-alpha(0.54);
-                                        border-radius: Design.inner;
-                                        VerticalLayout {
-                                            padding: Space.normal;
-                                            Text {
-                                                text: decision.item.context;
-                                                color: Palette.chrome-text;
-                                                font-size: ChromeText.hint;
-                                                wrap: word-wrap;
-                                                overflow: elide;
-                                                max-height: Grid.u30;
-                                            }
-                                        }
+                                    if decision.item.context != "": Text {
+                                        text: decision.item.context;
+                                        color: Palette.chrome-text;
+                                        font-size: ChromeText.hint;
+                                        wrap: word-wrap;
+                                        overflow: elide;
+                                        max-height: Grid.u30;
                                     }
                                     if root.columns > 1: Rectangle { vertical-stretch: 1; }
                                     if decision.item.can-snooze: DecisionSnoozeButtons {
@@ -581,8 +599,8 @@ export component Updates inherits GlassPage {
                             alignment: start;
                             IconTextButton {
                                 icon: root.snoozed-open ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron-right.svg");
-                                // i18n: Updates, collapsible heading over snoozed decisions. {} is the count.
-                                text: @tr("Snoozed ({})", root.snoozed.length);
+                                // i18n: Updates, collapsible heading over snoozed decisions.
+                                text: @tr("Snoozed");
                                 clicked => { root.snoozed-open = !root.snoozed-open; }
                             }
                         }
@@ -606,85 +624,36 @@ export component Updates inherits GlassPage {
                                 }
                             }
                         }
-                        // i18n: Updates page, section heading over long-running jobs agents started (noun
+                        // i18n: Updates page, section heading over long-running jobs agents started (noun)
                         if root.show-jobs && root.jobs.length > 0: SectionTitle { color: Palette.chrome-text; text: @tr("Background jobs"); }
-                        for job in (root.show-jobs ? root.jobs : []): UpdateCard {
-                            danger: job.failed;
-                            VerticalLayout {
-                                padding: Space.gutter;
-                                spacing: Space.room;
-                                HorizontalLayout {
-                                    cross-axis-alignment: center;
-                                    spacing: Space.normal;
-                                    if job.active: ProcessSpinner { size: Grid.u8; running: root.visible; }
-                                    VerticalLayout {
-                                        horizontal-stretch: 1;
-                                        spacing: Space.pin;
-                                        Text { text: job.title; color: Palette.text; font-size: ChromeText.body; font-weight: 600; overflow: elide; }
-                                        if job.detail != "": Text { text: job.detail; color: Palette.chrome-text; font-size: ChromeText.hint; wrap: word-wrap; }
-                                    }
-                                    StatusPill {
-                                        label: job.status;
-                                        tint: job.failed ? Palette.danger : job.active ? Palette.accent : Palette.success;
-                                    }
-                                    IconTextButton {
-                                        icon: @image-url("icons/terminal.svg");
-                                        text: @tr("Logs");
-                                        // i18n: Updates page, background job row, button that shows the job's output (noun phrase)
-                                        tip: @tr("Job output");
-                                        clicked => { root.job-output(job.id); }
-                                    }
-                                    if job.active && job.can-cancel: IconTextButton {
-                                        icon: @image-url("icons/close.svg");
-                                        text: @tr("Cancel");
-                                        // i18n: Updates page, background job row, button (verb phrase): stop the job
-                                        tip: @tr("Cancel background job");
-                                        danger: true;
-                                        enabled: !job.pending;
-                                        clicked => { root.cancel-job(job.id); }
-                                    }
-                                }
-                                if job.active && job.progress >= 0: Rectangle {
-                                    height: Grid.u3;
-                                    accessible-role: progress-indicator;
-                                    accessible-label: job.title;
-                                    accessible-value: Math.round(100 * Math.clamp(job.progress, 0, 1));
-                                    accessible-value-minimum: 0;
-                                    accessible-value-maximum: 100;
-                                    border-radius: Grid.u2;
-                                    background: Palette.chrome-text.with-alpha(0.16);
-                                    Rectangle {
-                                        x: 0px;
-                                        width: parent.width * Math.clamp(job.progress, 0, 1);
-                                        border-radius: Grid.u2;
-                                        background: Palette.accent;
-                                        animate width { duration: Design.duration; easing: ease-out; }
-                                    }
-                                }
+                        if root.show-jobs: VerticalLayout {
+                            for job in root.jobs: JobRow {
+                                job: job;
+                                spinning: root.visible;
+                                output(id) => { root.job-output(id); }
+                                cancel(id) => { root.cancel-job(id); }
                             }
                         }
-                        // i18n: Updates page, section heading over things agents published lately (reports, files, media; noun
+                        // i18n: Updates page, section heading over things agents published lately (reports, files, media; noun)
                         if root.show-artifacts && root.artifacts.length > 0: SectionTitle { color: Palette.chrome-text; text: @tr("Recent artifacts"); }
-                        for line in (root.show-artifacts ? Math.ceil(root.artifacts.length / root.columns) : 0): row := HorizontalLayout {
-                            alignment: start;
-                            spacing: Space.gutter;
-                            for column in Math.min(root.columns, root.artifacts.length - line * root.columns): publication := ArtifactCard {
-                                property <int> index: line * root.columns + column;
-                                width: root.column-width;
-                                content-top: row.y + self.y;
-                                artifact: root.artifacts[self.index];
-                                accessible-role: groupbox;
-                                accessible-id: "updates-publication:" + self.index;
+                        if root.show-artifacts: published := VerticalLayout {
+                            for artifact[index] in root.artifacts: publication := ArtifactRow {
+                                content-top: published.y + self.y;
+                                artifact: artifact;
+                                accessible-role: button;
+                                accessible-id: "updates-publication:" + index;
                                 accessible-label: self.artifact.title;
-                                selected: self.index == root.selected-artifact;
+                                accessible-enabled: self.artifact.readable;
+                                accessible-action-default => { if (self.artifact.readable) { self.open(self.artifact.id); } }
+                                selected: index == root.selected-artifact;
                                 scroll-visible(top, height) => { root.ensure-publication(top, height); }
                                 open(id) => {
-                                    root.selected-artifact = publication.index;
+                                    root.selected-artifact = index;
                                     root.open-report(id, publication.artifact.session);
                                 }
                                 chat(session) => { root.open-chat(session); }
                                 delete(id) => {
-                                    root.selected-artifact = publication.index;
+                                    root.selected-artifact = index;
                                     root.delete-artifact(id, publication.artifact.session);
                                 }
                                 cancel-delete => { root.cancel-delete-artifact(); }
