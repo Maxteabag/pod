@@ -24,7 +24,7 @@ msgstr "Sladdinger: {}"
 
 #. Organization shared agents, instructions shown before the member selects an agent
 msgid "Select a shared agent to chat."
-msgstr "Velg en delt agent for å starte en samtale."
+msgstr "Velg en delt agent for å chatte."
 
 #. Shared agents, successful transfer with agent name and identifier
 msgid "Shared agent {0} ({1})."

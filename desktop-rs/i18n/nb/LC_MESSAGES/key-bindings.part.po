@@ -12,7 +12,7 @@ msgstr "Reduser størrelsen på grensesnittet"
 
 #. Key bindings editor
 msgid "Filter actions…"
-msgstr "Filtrer handlinger …"
+msgstr "Filtrer handlinger…"
 
 #. Key bindings editor
 msgid "Filter key bindings"
@@ -108,7 +108,7 @@ msgstr "Forrige profilrad"
 
 #. Key bindings editor
 msgid "Profile JSON (import / export)"
-msgstr "Profil-JSON (import og eksport)"
+msgstr "Profil som JSON (import og eksport)"
 
 #. Keyboard shortcut action
 msgid "Reset chat zoom"

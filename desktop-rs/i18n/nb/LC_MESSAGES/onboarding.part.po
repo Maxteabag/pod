@@ -38,11 +38,11 @@ msgstr "Velg en agent automatisk"
 
 #. Instant New Chat Canvas close button (returns to active chat)
 msgid "Back to chat"
-msgstr "Tilbake til samtalen"
+msgstr "Tilbake til chatten"
 
 #. Quick chat setup, tooltip for returning to chat with the Escape key
 msgid "Back to chat · Esc"
-msgstr "Tilbake til samtalen · Esc"
+msgstr "Tilbake til chatten · Esc"
 
 #. Welcome, sample reply showing how a chat can turn notes into tasks
 msgid ""
@@ -86,7 +86,7 @@ msgstr "Velg et rom for å lese samtalen."
 
 #. Welcome, button to close the local sample conversation
 msgid "Close demo"
-msgstr "Lukk demo"
+msgstr "Lukk demoen"
 
 #. Connection page, placeholder for organization domain or URL to discover a Managed Host
 msgid "Company address (e.g. acme.com)"
@@ -98,7 +98,7 @@ msgstr "Datamaskinens adresse"
 
 #. Quick chat setup, error when the user requests a new chat while disconnected
 msgid "Connect a computer before starting a chat."
-msgstr "Koble til en datamaskin før du starter en samtale."
+msgstr "Koble til en datamaskin før du starter en chat."
 
 #. Personal computer setup, heading above approval controls
 msgid "Connect a personal computer"
@@ -106,7 +106,7 @@ msgstr "Koble til en privat datamaskin"
 
 #. Organization Add Managed Host button to provision a managed Host using the active org session
 msgid "Connect my computer"
-msgstr "Koble til maskinen min"
+msgstr "Koble til datamaskinen min"
 
 #. Organization, signed-in status badge when the member role has not loaded yet.
 msgid "Connected"
@@ -114,7 +114,7 @@ msgstr "Tilkoblet"
 
 #. Organization, next steps for a signed-in member
 msgid "Connected to {}. Open Rooms or Agents to start chatting."
-msgstr "Koblet til {}. Åpne Rom eller Agenter for å starte en samtale."
+msgstr "Koblet til {}. Åpne Rom eller Agenter for å begynne å chatte."
 
 #. Organization rooms, transient status while opening the live message stream
 msgid "Connecting"
@@ -126,7 +126,7 @@ msgstr "Kobler til {}…"
 
 #. Quick chat setup, fallback error when session creation fails
 msgid "Couldn’t start the chat. Try again."
-msgstr "Kunne ikke starte samtalen. Prøv igjen."
+msgstr "Kunne ikke starte chatten. Prøv igjen."
 
 #. Organization owner setup, button to register the first owner and this device
 msgid "Create owner account"
@@ -138,7 +138,7 @@ msgstr "Enhetsnøkkel"
 
 #. Connection page, placeholder of the optional device token field (not required for local Hosts)
 msgid "Device key (optional on this computer)"
-msgstr "Enhetsnøkkel (valgfritt på denne maskinen)"
+msgstr "Enhetsnøkkel (valgfritt på denne datamaskinen)"
 
 #. Organization rooms, room type option for a direct conversation
 msgid "Direct"
@@ -197,11 +197,11 @@ msgstr "Fant {}. Sjekk teamnavnet før du blir med."
 #. Organization, invite sign-in after looking up a company address
 msgid "Found {}. Use your invite to join, then choose Connect my computer."
 msgstr ""
-"Fant {}. Bruk invitasjonen til å bli med, og velg deretter Koble til maskinen min."
+"Fant {}. Bruk invitasjonen til å bli med, og velg deretter Koble til datamaskinen min."
 
 #. Organization, waiting for a computer to be assigned
 msgid "Getting your work computer ready…"
-msgstr "Gjør klar jobbmaskinen din…"
+msgstr "Gjør klar jobbdatamaskinen din…"
 
 #. Welcome, sample email reply. No message is sent.
 msgid ""
@@ -255,7 +255,7 @@ msgstr "Flere valg…"
 
 #. New Session dialog, title (noun: a new chat to start)
 msgid "New chat"
-msgstr "Ny samtale"
+msgstr "Ny chat"
 
 #. Organization rooms, empty state pointing to the room creation form below
 msgid "No rooms yet. Create one below."
@@ -271,7 +271,7 @@ msgstr "Dette trinnet er bare for den som setter opp teamet."
 
 #. empty chat pane welcome subtitle
 msgid "Open a chat in the sidebar or start one below."
-msgstr "Åpne en samtale i sidefeltet eller start en ny nedenfor."
+msgstr "Åpne en chat i sidepanelet, eller start en ny nedenfor."
 
 #. Organization owner setup, label for the owner's one-time setup credential
 msgid "Owner setup key"
@@ -279,7 +279,7 @@ msgstr "Oppsettsnøkkel for eier"
 
 #. First-run onboarding button (verb phrase): open remote pairing / connection dialog
 msgid "Pair another computer"
-msgstr "Koble til en annen maskin"
+msgstr "Koble til en annen datamaskin"
 
 #. Pairing field, hint for the one-time secret
 msgid "Pairing link or code"
@@ -287,7 +287,7 @@ msgstr "Lenke eller kode for sammenkobling"
 
 #. Connection status during exchange of the one-time pairing code
 msgid "Pairing…"
-msgstr "Kobler sammen…"
+msgstr "Sammenkobler…"
 
 #. Connection page, line over the pairing code field: pair a remote Host using a one-time code or pairing link
 msgid "Paste a pairing link, or enter the address above and a one-time code below."
@@ -383,7 +383,7 @@ msgstr "Send · høyreklikk for å styre eller legge i kø"
 
 #. Welcome, button to reveal local installation instructions
 msgid "Set up this computer"
-msgstr "Sett opp denne maskinen"
+msgstr "Sett opp denne datamaskinen"
 
 #. Connection page first-run card heading above one-line install command
 msgid "Setting up your own computer?"
@@ -403,7 +403,7 @@ msgstr "Logg inn på nytt"
 
 #. Organization, no saved access to renew
 msgid "Sign in again to renew access."
-msgstr "Logg inn igjen for å fornye tilgangen."
+msgstr "Logg inn på nytt for å fornye tilgangen."
 
 #. Connection page, section heading for adding an organization-managed Host by domain or URL
 msgid "Sign in through work"
@@ -419,11 +419,11 @@ msgstr "Logg ut"
 
 #. Instant New Chat Canvas status line while creating the agent session
 msgid "Starting a chat with {}…"
-msgstr "Starter en samtale med {}…"
+msgstr "Starter en chat med {}…"
 
 #. First-run onboarding subtitle explaining local install or remote pairing
 msgid "Try a sample chat or connect to the computer that runs Pod."
-msgstr "Prøv en eksempelsamtale eller koble til maskinen som kjører Pod."
+msgstr "Prøv en eksempelchat eller koble til datamaskinen som kjører Pod."
 
 #. empty chat, example request when voice is unavailable
 msgid "Try asking for a meeting agenda in the message box below."

@@ -1,6 +1,6 @@
 #. Appearance, chat pane header visibility
 msgid "Chat header"
-msgstr "Samtaleoverskrift"
+msgstr "Chatoverskrift"
 
 #. Appearance, chat pane and window controls
 msgid "Let the desktop show through. Lower opacity can reduce readability."
@@ -9,7 +9,7 @@ msgstr ""
 
 #. Appearance, chat pane and window controls
 msgid "Show the name, status and controls above each chat."
-msgstr "Vis navn, status og kontroller over hver samtale."
+msgstr "Vis navn, status og kontroller over hver chat."
 
 #. Appearance, chat pane and window controls
 msgid "Show/hide header"

@@ -28,11 +28,11 @@ msgstr "Legg til medlem"
 
 #. Organization policies, group row button that opens the form for adding someone (verb phrase)
 msgid "Add member…"
-msgstr "Legg til medlem …"
+msgstr "Legg til medlem…"
 
 #. Organization Model Routing, button that opens the form for a new profile (verb phrase)
 msgid "Add profile…"
-msgstr "Legg til profil …"
+msgstr "Legg til profil…"
 
 #. Organization Skills tab form title when editing an existing skill vs creating a new skill
 #. Organization Skills form primary save button (verb phrase)
@@ -41,7 +41,7 @@ msgstr "Legg til ferdighet"
 
 #. Organization > Skills, button that opens the form for a new skill (verb phrase)
 msgid "Add skill…"
-msgstr "Legg til ferdighet …"
+msgstr "Legg til ferdighet…"
 
 #. Organization directory sync, button submitting a new account to the directory
 msgid "Add user"
@@ -58,7 +58,7 @@ msgstr "Adresse"
 
 #. Module details, tokens a module's instructions add to each turn; {} is the number
 msgid "Adds about {} tokens to each turn"
-msgstr "Legger til omtrent {} tokens i hver runde"
+msgstr "Legger til omtrent {} tokens i hver svarrunde"
 
 #. Organization > Connection, heading above the steps for administrators (noun)
 msgid "Administrator setup"
@@ -181,7 +181,7 @@ msgstr "Autorisasjonsendepunkt"
 
 #. Organization MCP server form, field label; the value is write-only
 msgid "Authorization header (optional)"
-msgstr "Autorisasjonshode (valgfritt)"
+msgstr "Authorization-header (valgfritt)"
 
 #. Settings > Reset font to theme default, the row's value: what the reset goes back to; {0} the theme's font, {1} its size in pixels
 msgid "Back to {0}, {1} px"
@@ -305,7 +305,7 @@ msgstr "Etterlevelse"
 
 #. quiet org policy badge in composer/header when confidential_local policy is active
 msgid "Confidential, local"
-msgstr "Konfidensielt, lokalt"
+msgstr "Fortrolig, lokalt"
 
 #. Organization settings, security of connector and issuer URLs
 msgid "Connector HTTPS: {}"
@@ -353,7 +353,7 @@ msgstr "Opprett rom"
 
 #. Organization shared runners, button that issues the single-use enrollment token
 msgid "Create runner token"
-msgstr "Opprett token for kjøremaskin"
+msgstr "Opprett token for maskinen"
 
 #. Select text page, key help under the title; Ctrl+A, Ctrl+C and Esc are key names left as is; "all" = select all, copy and close are verbs
 msgid "Ctrl+A all, Ctrl+C copy, Esc close"
@@ -380,7 +380,7 @@ msgstr "Dataregion"
 
 #. decisions counted by card and messages by queued item
 msgid "Decisions {0}, queued {1}, offline {2}"
-msgstr "Avgjørelser {0}, i kø {1}, frakoblet {2}"
+msgstr "Avgjørelser: {0}, i kø: {1}, frakoblet: {2}"
 
 #. composer mode chip: Deep Research mode
 msgid "Deep research"
@@ -388,7 +388,7 @@ msgstr "Grundig undersøkelse"
 
 #. Message composer menu, accessibility label for choosing an in-depth research task
 msgid "Deep research mode"
-msgstr "Dybdeanalysemodus"
+msgstr "Modus for grundig undersøkelse"
 
 #. Module details, the model a janitor uses: the default one of a provider; {} is the provider's name
 msgid "Default of {}"
@@ -417,11 +417,11 @@ msgstr "Slette {}? Alle i organisasjonen mister tilgangen."
 #. Organization MCP tab, row menu action; asks before deleting the server (verb)
 #. Organization Skills tab, row menu action; asks before deleting the skill (verb)
 msgid "Delete…"
-msgstr "Slett …"
+msgstr "Slett…"
 
 #. Organization lists, mark on an item that is blocked by policy and also turned off
 msgid "Denied and disabled"
-msgstr "Avvist og deaktivert"
+msgstr "Nektet og deaktivert"
 
 #. Settings > About, title of the desktop app's software update card.
 msgid "Desktop update"
@@ -463,7 +463,7 @@ msgstr "Rediger regler"
 
 #. Organization policies, button that opens the rules form (verb phrase)
 msgid "Edit rules…"
-msgstr "Rediger regler …"
+msgstr "Rediger regler…"
 
 #. Organization Skills tab form title when editing an existing skill vs creating a new skill
 msgid "Edit skill"
@@ -479,7 +479,7 @@ msgstr "Skriv inn et navn og en ID for gruppen."
 
 #. Organization, creating a shared runner without a name
 msgid "Enter a runner name."
-msgstr "Skriv inn et navn på kjøremaskinen."
+msgstr "Skriv inn et navn på maskinen."
 
 #. Shared artifacts, missing publication fields
 msgid "Enter a title, content and who can see it."
@@ -499,7 +499,7 @@ msgstr "Skriv inn enhetskoden."
 
 #. Organization, sign-in without a usable address
 msgid "Enter your organization’s https:// address before signing in."
-msgstr "Skriv inn organisasjonens https://-adresse før du logger på."
+msgstr "Skriv inn organisasjonens https://-adresse før du logger inn."
 
 #. Organization MCP server, requests sign in with Microsoft Entra as the member who makes them
 msgid "Entra, on behalf of the user"
@@ -507,11 +507,11 @@ msgstr "Entra, på vegne av brukeren"
 
 #. Module details, when a janitor runs; {0} is the interval ("5m"), {1} how long the agent must have been idle ("10m")
 msgid "Every {0}, when idle for {1}"
-msgstr "Hver {0}, etter {1} uten aktivitet"
+msgstr "Intervall: {0}, etter {1} uten aktivitet"
 
 #. Module details, when a janitor runs; {} is the interval ("5m")
 msgid "Every {}"
-msgstr "Hver {}"
+msgstr "Intervall: {}"
 
 #. Organization lists, filter choice: items for the whole organization
 #. Organization forms, choice: the rule or item applies to every member
@@ -560,7 +560,7 @@ msgstr "Følg innstillingene: {}"
 
 #. font picker title; {} is the reading theme's name
 msgid "Font for the {} theme"
-msgstr "Skrift for the temaet {}"
+msgstr "Skrift for temaet {}"
 
 #. a fork still holds its copy after the source was removed or changed
 #. the fork's original chat was switched or removed
@@ -621,7 +621,7 @@ msgstr "Håndheving av gruppebudsjett: {}"
 
 #. Organization single sign-on, hint naming the token claim that lists groups, keep groups as a literal key
 msgid "Group claim"
-msgstr "Gruppekrav"
+msgstr "Gruppefelt"
 
 #. Organization settings, name of the groups.*.data_classification control with its target ID
 msgid "Group data classification: {}"
@@ -867,7 +867,7 @@ msgstr "Navn, arbeidsområde og leverandør er påkrevd"
 
 #. command palette, detail under a contact row: a new session on a backend in the home folder (~ stays); {} is the backend
 msgid "New chat, {}, ~"
-msgstr "Ny økt, {}, ~"
+msgstr "Ny chat, {}, ~"
 
 #. Organization group administration, heading for the new group form.
 msgid "New group"
@@ -875,7 +875,7 @@ msgstr "Ny gruppe"
 
 #. Organization policies, button that opens the form for a new group (noun phrase)
 msgid "New group…"
-msgstr "Ny gruppe …"
+msgstr "Ny gruppe…"
 
 #. Artifacts Library, button beside the menu of libraries (noun phrase: add a library)
 msgid "New library"
@@ -915,7 +915,7 @@ msgstr "Ingen profiler ennå."
 
 #. Quick summon, a new chat could not be started immediately
 msgid "No provider available for a new chat"
-msgstr "Ingen tilgjengelig leverandør for en ny samtale"
+msgstr "Ingen tilgjengelig leverandør for en ny chat"
 
 #. Janitors, one that has not run
 msgid "No runs yet"
@@ -964,15 +964,15 @@ msgstr "Bare når den startes"
 #. Settings page and Ctrl+K, the line under the setting “Open New chat on launch”
 msgid "Open New chat each time Pod starts instead of resuming the last chat."
 msgstr ""
-"Åpne Ny samtale hver gang Pod starter, i stedet for å fortsette den siste samtalen."
+"Åpne Ny chat hver gang Pod starter, i stedet for å fortsette den siste chatten."
 
 #. Settings page and Ctrl+K, a setting's name (a switch); New chat is the page that starts a chat
 msgid "Open New chat on launch"
-msgstr "Åpne Ny samtale ved oppstart"
+msgstr "Åpne Ny chat ved oppstart"
 
 #. Settings page and Ctrl+K, the line under the preference “Open New chat on launch”
 msgid "Open New chat when Pod launches instead of resuming the last chat"
-msgstr "Åpne Ny samtale når Pod starter, i stedet for å fortsette den siste samtalen"
+msgstr "Åpne Ny chat når Pod starter, i stedet for å fortsette den siste chatten"
 
 #. Uploads, accessibility label for a row; {0} is the file name
 msgid "Open {0}"
@@ -982,7 +982,7 @@ msgstr "Åpne {0}"
 msgid ""
 "Opens the open agent's profile: its artifacts and images, files, terminal, voice, plan, prompt history, model and provider."
 msgstr ""
-"Åpner profilen til den åpne agenten: artefakter og bilder, filer, terminal, stemme, plan, prompthistorikk, modell og leverandør."
+"Åpner profilen til den åpne agenten: artefakter og bilder, filer, terminal, stemme, plan, tidligere meldinger, modell og leverandør."
 
 #. quiet org policy badge when external sharing is restricted
 msgid "Organization internal"
@@ -1042,7 +1042,7 @@ msgstr "Pod"
 
 #. Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Replies and finished work stay silent; questions and calls still pop up.
 msgid "Popups for decisions only"
-msgstr "Varsler bare for beslutninger"
+msgstr "Varsler bare for avgjørelser"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Installs another build of this app, newer or older.
 msgid "Preview versions: update or roll back"
@@ -1098,7 +1098,7 @@ msgstr "Nylige artefakter"
 
 #. Privacy and connectors panel, recent usage meter summary (tokens, audio seconds, cost)
 msgid "Recent usage: {0} tokens, {1} audio, {2}"
-msgstr "Nylig bruk: {0} tokens, {1} lyd, {2}"
+msgstr "Nylig forbruk: {0} tokens, {1} lyd, {2}"
 
 #. Organization policy, speech must be recognized on the member's own computer
 msgid "Recognized on this computer"
@@ -1121,7 +1121,7 @@ msgstr "Gjenværende medlemstilgang: {}"
 
 #. Message composer, accessibility label for turning off in-depth research
 msgid "Remove deep research mode"
-msgstr "Fjern grundig undersøkelse"
+msgstr "Fjern modus for grundig undersøkelse"
 
 #. Organization > Managed Hosts, question in the row before removing; {0} is the Host's name, {1} the group's
 msgid "Remove {0}? The {1} group loses access."
@@ -1137,7 +1137,7 @@ msgstr "Fjerne {}? Alle som bruker organisasjonens standard, mister tilgangen."
 
 #. Organization Managed hosts tab, row menu action; asks before removing the Host (verb)
 msgid "Remove…"
-msgstr "Fjern …"
+msgstr "Fjern…"
 
 #. Settings page and Ctrl+K, the line under the setting “Popups for decisions only” saying what it does
 msgid "Replies and finished work stay silent; questions and calls still pop up."
@@ -1158,7 +1158,7 @@ msgstr "Be om endringer"
 
 #. Organization > MCP, after denying a request
 msgid "Request denied."
-msgstr "Forespørselen er avslått."
+msgstr "Forespørselen er nektet."
 
 #. Canvas actions, confirmation that an audio summary was requested
 msgid "Requested audio overview"
@@ -1217,16 +1217,16 @@ msgid ""
 "Runner ID: {0}\n"
 "Token: {1}"
 msgstr ""
-"Kjøremaskin-ID: {0}\n"
+"Maskin-ID: {0}\n"
 "Token: {1}"
 
 #. Organization shared runners, label for the shared computer's name
 msgid "Runner name"
-msgstr "Navn på kjøremaskin"
+msgstr "Navn på maskinen"
 
 #. Organization, a shared runner's token was made
 msgid "Runner token created."
-msgstr "Token for kjøremaskin er opprettet."
+msgstr "Token for maskinen er opprettet."
 
 #. Organization Model Routing, label of where a profile's model runs (verb)
 msgid "Runs"
@@ -1254,7 +1254,7 @@ msgstr "Lagre regler"
 
 #. Organization single sign-on, button applying edits to OpenID Connect settings
 msgid "Save sign-in settings"
-msgstr "Lagre påloggingsinnstillinger"
+msgstr "Lagre innloggingsinnstillinger"
 
 #. Recordings, prefix of the notice shown when an upload fails
 #. Recordings, clip kept for automatic retry. {} is the error from the Host.
@@ -1308,7 +1308,7 @@ msgstr "Bestemt av organisasjonen din"
 
 #. Organization owner setup, heading for creation of the first owner account
 msgid "Set up organization owner"
-msgstr "Konfigurer organisasjonseier"
+msgstr "Sett opp organisasjonens eier"
 
 #. Settings page, section heading: problems found in the settings file and the result of an export or import
 msgid "Settings file"
@@ -1339,7 +1339,7 @@ msgstr "Delte agenter"
 
 #. Organization shared runners, heading for computers that run tasks for groups
 msgid "Shared runners"
-msgstr "Delte kjøremaskiner"
+msgstr "Delte maskiner"
 
 #. Organization settings, template digest compared with the last recorded publication
 msgid "Shared template integrity: {}"
@@ -1367,19 +1367,19 @@ msgstr "Innlogging"
 
 #. Organization, single sign-on settings were read
 msgid "Sign-in settings loaded."
-msgstr "Påloggingsinnstillinger er lastet inn."
+msgstr "Innloggingsinnstillinger er lastet inn."
 
 #. Organization, single sign-on settings were saved
 msgid "Sign-in settings saved."
-msgstr "Påloggingsinnstillinger er lagret."
+msgstr "Innloggingsinnstillinger er lagret."
 
 #. Organization, after signing out
 msgid "Signed out."
-msgstr "Logget av."
+msgstr "Logget ut."
 
 #. Organization single sign-on, heading for configuring the identity provider
 msgid "Single sign-on (SSO)"
-msgstr "Engangspålogging (SSO)"
+msgstr "Enkel pålogging (SSO)"
 
 #. Organization settings, name of the skills.*.digest_matches control with its target ID
 msgid "Skill content integrity: {}"
@@ -1422,11 +1422,11 @@ msgstr "Tale og stemme"
 
 #. Settings > Workspace mode, an option: Chats, Updates and Notifications
 msgid "Standard (Chats and Updates)"
-msgstr "Standard (Samtaler og oppdateringer)"
+msgstr "Standard (Chatter og Oppdateringer)"
 
 #. Chat, status while the managed workspace starts
 msgid "Starting the agent…"
-msgstr "Starter agenten …"
+msgstr "Starter agenten…"
 
 #. Janitors, the review is being started by hand
 msgid "Starting the review…"
@@ -1434,7 +1434,7 @@ msgstr "Starter gjennomgangen…"
 
 #. Ctrl+K command palette, the line under the command “New chat” saying what it does
 msgid "Starts a new chat."
-msgstr "Starter en ny samtale."
+msgstr "Starter en ny chat."
 
 #. Settings page, section heading: what happens when the app opens (noun)
 msgid "Startup"
@@ -1497,7 +1497,7 @@ msgstr "Denne datamaskinen"
 
 #. Organization, revoking this computer when it has no membership
 msgid "This computer isn’t signed in to the organization."
-msgstr "Denne datamaskinen er ikke logget på organisasjonen."
+msgstr "Denne datamaskinen er ikke logget inn i organisasjonen."
 
 #. Organization, after revoking this computer
 msgid "This computer no longer has access."
@@ -1531,7 +1531,7 @@ msgstr "Tokenendepunkt"
 
 #. copied brief, the working agents (helpers included), the helpers among them and the unread chats
 msgid "Total active {0}, helpers {1}, unread {2}"
-msgstr "Totalt aktive {0}, hjelpere {1}, ulest {2}"
+msgstr "Aktive totalt: {0}, hjelpere: {1}, uleste: {2}"
 
 #. Settings > Experiments, tool explanations status: explanations being written; {} is how many
 msgid "Translating {}"
@@ -1562,7 +1562,7 @@ msgstr "Oppdatering tilgjengelig: {}"
 
 #. Settings > About, an update is verified and can be installed by restarting.
 msgid "Update ready, restart Pod"
-msgstr "Oppdateringen er klar — start Pod på nytt"
+msgstr "Oppdateringen er klar, start Pod på nytt"
 
 #. Organization Skills form primary save button (verb phrase)
 msgid "Update skill"
@@ -1649,7 +1649,7 @@ msgstr "Tale spilles av, {} venter"
 
 #. Chat, status after the workspace puts a turn in its own queue
 msgid "Waiting for its turn"
-msgstr "Venter på tur"
+msgstr "Venter i køen"
 
 #. Goals, a criterion the user dropped; {} is the reason
 msgid "Waived: {}"
@@ -1723,7 +1723,7 @@ msgstr "på eller av, standard {}"
 
 #. agent profile, phase of a move to another backend (lowercase)
 msgid "starting the new chat"
-msgstr "starter den nye samtalen"
+msgstr "starter den nye chatten"
 
 #. Artifacts Library, menu choice: {0} is a kind of artifact or a library, {1} how many it holds
 msgid "{0} ({1})"
@@ -1743,7 +1743,7 @@ msgstr "{0} venter, {1} pågår"
 
 #. chat, folded row for a prompt another agent sent into this chat, accessibility label; {0} is the sending agent's name (stays as it is), {1} the prompt's first line
 msgid "{0} prompted: {1}"
-msgstr "{0} sendte en prompt: {1}"
+msgstr "{0} sendte en melding: {1}"
 
 #. Artifact details, version label with the revision first and the build number second
 msgid "{0}, build {1}"
@@ -1804,8 +1804,8 @@ msgstr[1] "{n} i kø, satt på pause"
 #. artifacts gallery footer: how many are shown while older ones load; {n} is the count
 msgid "{n} shown, loading older…"
 msgid_plural "{n} shown, loading older…"
-msgstr[0] "{n} vises, laster inn eldre …"
-msgstr[1] "{n} vises, laster inn eldre …"
+msgstr[0] "{n} vises, laster inn eldre…"
+msgstr[1] "{n} vises, laster inn eldre…"
 
 #. artifacts gallery footer: how many are shown, more exist (End loads them); {n} is the count
 msgid "{n} shown, older ones not loaded yet"
@@ -1825,7 +1825,7 @@ msgstr "{} (krever godkjenning)"
 
 #. Organization, a user was let back in; {} is the name
 msgid "{} has access again."
-msgstr "{} har tilgang igjen."
+msgstr "{} har tilgang på nytt."
 
 #. Organization, a user was shut out; {} is the name
 msgid "{} no longer has access."
@@ -1833,7 +1833,7 @@ msgstr "{} har ikke lenger tilgang."
 
 #. chat, folded row for a prompt another agent sent into this chat, before the prompt's first line; {} is the sending agent's name (verb, past: "Arnold prompted: …")
 msgid "{} prompted:"
-msgstr "{} sendte en prompt:"
+msgstr "{} sendte en melding:"
 
 #. Settings > Font size, the row's value when it is the reading theme's own size; {} is the size in pixels
 msgid "{} px, theme default"

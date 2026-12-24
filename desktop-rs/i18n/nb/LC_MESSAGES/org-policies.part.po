@@ -14,7 +14,7 @@ msgstr "Fortrolig (lokalt)"
 #. Organization policy, how to enforce the rule.
 msgctxt "org.policy"
 msgid "Deny"
-msgstr "Avvis"
+msgstr "Nekt"
 
 #. Organization policy, how to enforce the rule.
 msgctxt "org.policy"
