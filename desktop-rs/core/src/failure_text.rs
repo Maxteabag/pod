@@ -23,7 +23,7 @@ pub fn plain(message: &str, status: u16) -> String {
         // i18n: error on any page: the computer's answer was damaged on the way
         200..300 => tr!("The computer’s answer could not be read. Try again."),
         // i18n: error on any page: the computer refused what was entered or chosen
-        400 | 422 => tr!("The computer did not accept this. Check what you entered and try again."),
+        400 | 422 => tr!("The computer did not accept this. Check it and try again."),
         // i18n: error on any page: this device's sign-in is no longer valid
         401 => tr!("Sign in to this computer again."),
         // i18n: error on any page: the computer refused because this device has fewer rights

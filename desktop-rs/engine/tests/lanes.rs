@@ -32,7 +32,7 @@ fn lane_settings_are_read_changed_refused_and_read_again_on_the_event() {
     // Out of range: said plainly, and the computer's value back.
     d.engine.set_lane_setting("most", json!(40));
     d.until("the refusal", |e| !e.lane_settings_error().is_empty());
-    assert_eq!(d.engine.lane_settings_error(), "The computer did not accept this. Check what you entered and try again.");
+    assert_eq!(d.engine.lane_settings_error(), "The computer did not accept this. Check it and try again.");
     d.until("the Host's value back", |e| most_of(e) == Some(12.0));
 
     // Another device changes a switch: the event reads it all again.
@@ -95,7 +95,7 @@ fn auto_limits_are_read_switched_and_a_fixed_limit_set_switches_to_fixed() {
     // A refusal is said plainly.
     d.engine.set_lane_setting("reserve_percent", json!(60));
     d.until("the refusal", |e| !e.lane_settings_error().is_empty());
-    assert_eq!(d.engine.lane_settings_error(), "The computer did not accept this. Check what you entered and try again.");
+    assert_eq!(d.engine.lane_settings_error(), "The computer did not accept this. Check it and try again.");
     d.until("the Host's value back", |e| e.lane_settings().and_then(|a| clarp_engine::lanes::number(a, "reserve_percent")) == Some(20.0));
 
     // A fixed limit set in auto: the request names only it, the Host switches to fixed.

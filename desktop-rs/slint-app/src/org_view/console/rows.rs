@@ -31,7 +31,7 @@ pub(super) fn manageable(p: &Person, cfg: &OrgConfig) -> bool {
 }
 
 fn person(p: &Person, names: &Directory) -> MemberRow {
-    let groups: Vec<&str> = p.groups.iter().map(|slug| names.group(slug)).collect();
+    let groups: Vec<String> = p.groups.iter().map(|slug| names.group(slug)).collect();
     MemberRow {
         id: p.id.clone().into(),
         name: p.name.clone().into(),
@@ -222,7 +222,7 @@ fn member_names(members: &[Member]) -> BTreeMap<&str, String> {
         .collect()
 }
 
-fn person(id: &str, names: &BTreeMap<&str, String>) -> String {
+fn known_name(id: &str, names: &BTreeMap<&str, String>) -> String {
     names
         .get(id)
         .cloned()
@@ -232,7 +232,7 @@ fn person(id: &str, names: &BTreeMap<&str, String>) -> String {
 
 fn target_name(t: &Target, names: &BTreeMap<&str, String>, directory: &Directory) -> String {
     match t {
-        Target::User(id) => person(id, names),
+        Target::User(id) => known_name(id, names),
         Target::Group(slug) => directory.group(slug),
     }
 }
@@ -267,7 +267,7 @@ fn usage_rows(usage: &[Usage], names: &BTreeMap<&str, String>) -> Vec<UsageRow> 
     lines
         .into_iter()
         .map(|((kind, user), sum)| UsageRow {
-            user: person(user, names).into(),
+            user: known_name(user, names).into(),
             service: service(kind).into(),
             units: units(kind, &sum).into(),
             cost: cost(sum.usd, sum.nok),

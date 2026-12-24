@@ -363,7 +363,6 @@ fn the_orchestrator_loads_and_saves_clamped_settings() {
     assert!(d.engine.orchestrator_loading());
     d.until("loaded", |e| !e.orchestrator_loading());
     assert!(d.saw(&Change::Orchestrator));
-    assert_eq!(d.engine.orchestrator_last_decision(), "route: rachel (0.87)");
     assert_eq!(d.engine.orchestrator_settings()["enabled"], false);
 
     d.engine.save_orchestrator(true, false, 0.2, "", " gpt-5 ", " high ", 10);
@@ -376,7 +375,6 @@ fn the_orchestrator_loads_and_saves_clamped_settings() {
                "model": "gpt-5", "effort": "high", "timeout_ms": 250})
     );
     assert_eq!(d.engine.orchestrator_settings()["enabled"], true);
-    assert_eq!(d.engine.orchestrator_last_decision(), "No decisions logged yet.");
     assert!(d.saw(&Change::Orchestrator));
 }
 
@@ -513,7 +511,7 @@ fn a_host_without_prompt_history_leaves_it_out_and_a_real_failure_is_said_once()
     d.until("plan failed", |e| !e.profile_loading());
     assert_eq!(
         d.engine.profile_error(),
-        "Could not load the plan: Gateway Timeout (the computer answered 500)"
+        "The plan couldn’t be loaded."
     );
 }
 

@@ -32,7 +32,7 @@ fn a_chats_view_is_written_kept_given_way_and_refused() {
     // A refused write keeps the choice on this device and says so.
     host.control("/__control/chat-view", json!({"refuse": true}));
     d.engine.set_chat_view("rachel", "conversation");
-    d.until("the refusal", |e| e.error().starts_with("Not saved on"));
+    d.until("the refusal", |e| e.error() == "Saved only on this computer.");
     assert_eq!(e_view(&d), "conversation");
     assert_eq!(d.engine.chat_view_menu_value("rachel"), "conversation");
 }
