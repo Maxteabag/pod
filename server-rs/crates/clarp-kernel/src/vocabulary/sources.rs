@@ -26,6 +26,34 @@ pub fn term(text: &str, pack: &str) -> Term {
     }
 }
 
+/// The terms of the agent's own chat, in the order they are given. Half of what an engine
+/// takes is theirs; the rest goes to what the user wrote down and the agents' names first, and
+/// to these where that leaves room.
+pub fn chat_pack(name: &str, terms: &[String], budget: &super::Budget) -> Pack {
+    let floor = if budget.unit == "terms" {
+        budget.capacity / 2
+    } else {
+        25
+    };
+    let count = terms.len() as f64;
+    let terms = terms
+        .iter()
+        .enumerate()
+        .map(|(at, text)| Term {
+            rarity: 0.9,
+            recency: 1.0 - at as f64 / count,
+            ..term(text, name)
+        })
+        .collect();
+    Pack {
+        name: name.into(),
+        terms,
+        priority: 0.3,
+        floor,
+        enabled: true,
+    }
+}
+
 fn salient(s: &str) -> impl Iterator<Item = &str> {
     WORD.find_iter(s)
         .map(|m| m.as_str())
@@ -205,8 +233,8 @@ pub fn identifiers(paths: &[String]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::Sources;
-    use crate::vocabulary::rank;
+    use super::{Sources, chat_pack, term};
+    use crate::vocabulary::{DEEPGRAM_KEYTERM_TOKENS, Pack, budget_for, compile, rank};
     use serde_json::{Value, json};
 
     #[test]
@@ -225,5 +253,48 @@ mod tests {
         let pack = packs.iter().find(|pack| pack.name == "agents").unwrap();
         let scores: Vec<_> = pack.terms.iter().map(|term| rank(term, pack)).collect();
         assert_eq!(json!(scores), story["scores"]);
+    }
+
+    fn listed(audit: &Value) -> Vec<&str> {
+        let included = audit["included"].as_array().into_iter().flatten();
+        included.filter_map(|term| term["text"].as_str()).collect()
+    }
+
+    #[test]
+    fn a_chats_terms_keep_their_order_and_leave_room_for_what_the_user_wrote_down() {
+        let terms: Vec<String> = (0..100).map(|n| format!("Term{n}")).collect();
+        let budget = budget_for("elevenlabs", "scribe_v2");
+        let alone = compile(&[chat_pack("curated", &terms, &budget)], &budget);
+        assert_eq!(listed(&alone), terms);
+        let glossary = Pack {
+            name: "glossary".into(),
+            terms: (0..40)
+                .map(|n| term(&format!("Own{n}"), "glossary"))
+                .collect(),
+            priority: 1.5,
+            floor: 3,
+            enabled: true,
+        };
+        let both = compile(&[glossary, chat_pack("curated", &terms, &budget)], &budget);
+        let both = listed(&both);
+        assert_eq!(both.len(), 100);
+        assert_eq!(both.iter().filter(|t| t.starts_with("Own")).count(), 40);
+        assert!(terms[..60].iter().all(|term| both.contains(&term.as_str())));
+    }
+
+    #[test]
+    fn a_list_for_deepgram_stays_within_its_terms_and_its_tokens() {
+        let budget = budget_for("deepgram", "nova-3");
+        let short: Vec<String> = (0..80).map(|n| format!("Ab{n}")).collect();
+        assert_eq!(
+            listed(&compile(&[chat_pack("chat", &short, &budget)], &budget)),
+            short[..50]
+        );
+        let long: Vec<String> = (0..80).map(|n| format!("Ringerikskraft{n:02}")).collect();
+        let audit = compile(&[chat_pack("chat", &long, &budget)], &budget);
+        let kept = listed(&audit);
+        assert_eq!(kept, long[..31]);
+        assert!(kept.iter().map(|term| term.len()).sum::<usize>() <= DEEPGRAM_KEYTERM_TOKENS);
+        assert_eq!(audit["dropped"][0]["reason"], "over budget");
     }
 }

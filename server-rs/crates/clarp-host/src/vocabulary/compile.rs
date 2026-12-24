@@ -7,13 +7,14 @@ use clarp_kernel::{
     vocabulary::{
         self, Pack,
         book::Book,
-        sources::{Sources, term},
+        sources::{Sources, chat_pack, term},
     },
 };
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
 struct Context {
+    chat: super::curator::Chat,
     workspace: std::sync::Arc<super::workspace::Cache>,
     book: Book,
     recent: Vec<String>,
@@ -55,8 +56,18 @@ impl Context {
         if let Some((_, _, more)) = assigned {
             packs.extend(more);
         }
+        let budget = vocabulary::budget_for(&self.provider, &self.model);
+        let (chat, terms) = self.chat.terms(budget.capacity);
+        // The words of the last recordings stand in for a chat nothing is known of. They
+        // hold what was misheard as well, so they are left out where the chat is there.
+        let recent = if terms.is_empty() {
+            self.recent
+        } else {
+            packs.push(chat_pack(chat, &terms, &budget));
+            Vec::new()
+        };
         let mut sources = Sources {
-            recent_transcripts: self.recent,
+            recent_transcripts: recent,
             corrections: self.book.corrections(),
             ..Sources::default()
         };
@@ -65,8 +76,7 @@ impl Context {
             self.workspace.fill(&mut sources, &self.cwd);
         }
         packs.extend(sources.packs());
-        let mut audit =
-            vocabulary::compile(&packs, &vocabulary::budget_for(&self.provider, &self.model));
+        let mut audit = vocabulary::compile(&packs, &budget);
         let pf = profile.map(|(id, _)| id);
         // The preview counts every pack in first-appearance order, included terms before drops.
         audit["packs"] = json!(clarp_vocabulary::runs::summarize_pack_totals(&audit));
@@ -106,7 +116,14 @@ pub async fn compile(
     let (provider, model) =
         clarp_vocabulary::runs::select_provider_model(selected, app.config.whisper_model.as_str());
     let (book, recent) = app.ears.vocab.inputs(&app.fleet, session).await?;
+    let chat = match dir.by_session(session) {
+        Some(member) if vocabulary::budget_for(provider, model).capacity > 0 => {
+            super::curator::chat(app, &dir, member, trace.is_some()).await
+        }
+        _ => super::curator::Chat::default(),
+    };
     let ctx = Context {
+        chat,
         workspace: app.ears.workspace.clone(),
         book,
         recent,

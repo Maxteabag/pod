@@ -341,6 +341,16 @@ impl Backend for Claude {
         } else {
             ""
         };
+        let (system, prompt) = if reading.schema.is_empty() {
+            (reading.instructions.as_str(), reading.asked.clone())
+        } else {
+            let prompt = format!(
+                "{}\n{}\nReturn only the assistant answer as one JSON object matching this \
+                 exact schema: {}",
+                reading.instructions, reading.asked, reading.schema
+            );
+            (READ_SYSTEM_PROMPT, prompt)
+        };
         let mut args: Vec<String> = [
             "-p",
             "--no-session-persistence",
@@ -351,7 +361,7 @@ impl Backend for Claude {
             "--setting-sources",
             "",
             "--system-prompt",
-            READ_SYSTEM_PROMPT,
+            system,
         ]
         .iter()
         .map(|arg| (*arg).to_string())
@@ -366,11 +376,6 @@ impl Backend for Claude {
                 args.push(value.clone());
             }
         }
-        let prompt = format!(
-            "{}\n{}\nReturn only the assistant answer as one JSON object matching this \
-             exact schema: {}",
-            reading.instructions, reading.asked, reading.schema
-        );
         Some(Apart {
             launch: Launch {
                 prompt_as_file: false,

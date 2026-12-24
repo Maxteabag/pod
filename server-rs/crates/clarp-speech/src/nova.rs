@@ -19,6 +19,22 @@ pub const DEFAULT_MODEL: &str = "nova-3";
 /// Explicit general-domain Nova-3 variant supported by Deepgram `/v1/listen`.
 pub const GENERAL_MODEL: &str = "nova-3-general";
 
+/// The most words one request may ask Nova to listen for.
+const MOST_TERMS: usize = 50;
+/// Nova takes 500 tokens over all of them and refuses the clip over that. No token is shorter
+/// than a byte.
+const MOST_BYTES: usize = 500;
+
+/// The first of these words that one request may carry. A list made for another engine comes
+/// here whole when that engine failed.
+fn within_limits(words: Vec<String>) -> impl Iterator<Item = String> {
+    let mut bytes = 0;
+    words.into_iter().take(MOST_TERMS).take_while(move |word| {
+        bytes += word.len();
+        bytes <= MOST_BYTES
+    })
+}
+
 pub struct Nova {
     key: Key,
     /// The model, by Deepgram's own name (`nova-3`).
@@ -68,11 +84,7 @@ impl Nova {
             ("smart_format", "true".to_string()),
             ("language", asked.language.unwrap_or("en").to_string()),
         ];
-        named.extend(
-            terms(asked.listen_for)
-                .into_iter()
-                .map(|term| ("keyterm", term)),
-        );
+        named.extend(within_limits(terms(asked.listen_for)).map(|term| ("keyterm", term)));
         let named: Vec<String> = named
             .iter()
             .map(|(name, value)| format!("{name}={}", in_an_address(value)))
@@ -166,6 +178,18 @@ mod tests {
 
     fn with_key() -> Key {
         Box::new(|| Some("key-for-the-test".to_string()))
+    }
+
+    #[test]
+    fn a_list_made_for_another_engine_is_cut_to_what_nova_takes() {
+        let nova = Nova::new("nova-3", with_key());
+        let count = |list: &str| {
+            nova.asked_for(&asked(list, None))
+                .matches("&keyterm=")
+                .count()
+        };
+        assert_eq!(count(&"Clarp, ".repeat(100)), MOST_TERMS);
+        assert_eq!(count(&"Ringerikskraft og Tromsø, ".repeat(50)), 20);
     }
 
     #[test]

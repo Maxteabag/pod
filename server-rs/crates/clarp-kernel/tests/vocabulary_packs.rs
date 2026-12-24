@@ -39,10 +39,12 @@ fn the_full_guidance_roster_enters_the_agents_pack_before_provider_selection() {
     assert_eq!(json!(terms), route["active_agent_names"]);
     assert_eq!(json!(terms), story["pack"]);
     for case in story["providers"].as_array().unwrap() {
-        let budget = vocabulary::budget_for(
+        let mut budget = vocabulary::budget_for(
             case["provider"].as_str().unwrap(),
             case["model"].as_str().unwrap(),
         );
+        // The reference counts terms alone. The limit on their tokens is tested by itself.
+        budget.max_bytes = None;
         assert_eq!(vocabulary::compile(&packs, &budget), case["audit"]);
     }
 }

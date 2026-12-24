@@ -5,7 +5,9 @@
 //! framing & retention sweeps, and run indexing can be compiled and unit-tested in isolation.
 
 pub mod audio;
+pub mod curator;
 pub mod judge;
+pub mod names;
 pub mod runs;
 
 pub use audio::{
