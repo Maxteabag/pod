@@ -69,11 +69,11 @@ pub fn banner_check(out: String) {
             true
         })),
         ("failed", Box::new(move |_, window, elapsed| {
-            if !window.get_error().contains("422") || elapsed < Duration::from_millis(300) {
+            if !window.get_error().starts_with(REFUSAL) || elapsed < Duration::from_millis(300) {
                 return false;
             }
             check(
-                window.get_error().starts_with(REFUSAL) && !window.get_error().contains("Gateway Timeout"),
+                window.get_error() == REFUSAL,
                 "the banner shows the current transcript refusal",
             );
             check(window.get_error_dismiss_key() == "Esc", &format!("the banner shows its dismiss key: {:?}", window.get_error_dismiss_key()));
@@ -91,7 +91,7 @@ pub fn banner_check(out: String) {
             true
         })),
         ("failed-again", Box::new(|_, window, elapsed| {
-            if !window.get_error().contains("422") || elapsed < Duration::from_millis(300) {
+            if !window.get_error().starts_with(REFUSAL) || elapsed < Duration::from_millis(300) {
                 return false;
             }
             check(crate::commands::run(&super::app_now(), window, "dismiss-error"), "the switcher's Dismiss command runs");

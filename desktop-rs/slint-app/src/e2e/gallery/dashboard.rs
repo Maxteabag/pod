@@ -252,8 +252,8 @@ fn publications(w: &AppWindow, index: usize) {
     });
     if index == 0 {
         check(
-            hints == 6,
-            &format!("six shortcut hints in the footer ({hints})"),
+            hints == 0,
+            &format!("no shortcut hints under the page ({hints})"),
         );
     }
     check(

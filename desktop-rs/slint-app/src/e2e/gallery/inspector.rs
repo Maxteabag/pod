@@ -73,8 +73,8 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 check(selected.name == expected && (selected.kind == "mcp") == (filter == "mcp"),
                     &format!("{scene} selected item"));
                 let (scope, policy) = match filter {
-                    "org" => (tr!("Organization"), tr!("skills.policy" => "Required")),
-                    "group" => (tr!("Group: {}", "design"), tr!("skills.policy" => "Approved")),
+                    "org" => (tr!("Organization"), tr!("Required by your organization")),
+                    "group" => (tr!("Group: {}", "design"), tr!("Approved by your organization")),
                     "managed" => (tr!("Managed by Pod"), String::new()),
                     "mcp" => (tr!("Personal"), String::new()),
                     _ => unreachable!(),

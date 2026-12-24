@@ -465,7 +465,7 @@ pub fn host_search_check(out: String) {
             let note = window.get_switcher_note().to_string();
             check(note == crate::search_view::indexing(), &format!("it says, quietly, that older history is still being indexed: {note}"));
             let tabs: Vec<String> = window.get_switcher_tabs().iter().map(|t| t.to_string()).collect();
-            check(tabs == ["2", "0", "2"] && window.get_switcher_tabs_more(), &format!("the tabs count what they hold, more to load: {tabs:?}"));
+            check(tabs == ["2", "", "2"] && window.get_switcher_tabs_more(), &format!("the tabs count what they hold, more to load: {tabs:?}"));
             let last = window.get_switcher_rows().iter().last().map(|r| r.label.to_string()).unwrap_or_default();
             check(last == "Load more messages", &format!("a row loads more: {last}"));
             shot(&out1, "host-search-01-results");

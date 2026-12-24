@@ -91,7 +91,7 @@ pub(super) fn switcher_check(out: String) {
         })),
         ("idle contact", Box::new(|_, window, _| {
             if !window.get_switcher_open() { return false; }
-            check(first(window) == "contact:Start Artifact Designer", "Ctrl+Alt+N still finds idle contacts");
+            check(first(window) == "contact:Artifact Designer", "Ctrl+Alt+N still finds idle contacts");
             headless::press(Key::Escape);
             true
         })),
