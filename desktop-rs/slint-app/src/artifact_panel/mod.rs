@@ -577,8 +577,9 @@ pub fn sync_webview(app: &App, window: &AppWindow) {
     // native child. Avoid opening a journal just to present a fallback.
     if on_preview_tab && !covered && !panel_webview::is_alive() && !panel_webview::is_supported(window) {
         bridge.set_webview_active(false);
-        if bridge.get_webview_hint() != panel_webview::UNAVAILABLE_HINT {
-            bridge.set_webview_hint(panel_webview::UNAVAILABLE_HINT.into());
+        let hint = panel_webview::unavailable_hint();
+        if bridge.get_webview_hint() != hint {
+            bridge.set_webview_hint(hint.into());
         }
         return;
     }
@@ -595,8 +596,8 @@ pub fn sync_webview(app: &App, window: &AppWindow) {
 
 fn apply_webview_outcome(bridge: &ArtifactPanelBridge<'_>, outcome: MountOutcome) {
     let (next_active, next_hint) = match outcome {
-        MountOutcome::Active => (true, ""),
-        MountOutcome::Hidden | MountOutcome::TornDown => (false, ""),
+        MountOutcome::Active => (true, String::new()),
+        MountOutcome::Hidden | MountOutcome::TornDown => (false, String::new()),
         MountOutcome::Fallback(hint) => (false, hint),
     };
     if next_active { reader::reset(bridge); }

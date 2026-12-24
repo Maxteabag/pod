@@ -586,12 +586,14 @@ pub fn evaluate_privacy(
 
     let status = if let Some(ref actual) = clean_measurement {
         if !is_valid_hex_measurement(actual) {
-            VerificationStatus::Tampered("Invalid hardware attestation measurement format".into())
+            // i18n: Privacy and connectors page, why the privacy check failed
+            VerificationStatus::Tampered(crate::tr!("Invalid hardware attestation measurement format"))
         } else if let Some(ref expected) = clean_expected
             && actual != expected
         {
             VerificationStatus::Tampered(
-                "Hardware attestation measurement does not match pinned policy".into(),
+                // i18n: Privacy and connectors page, why the privacy check failed: the hardware is not the one that was approved
+                crate::tr!("Hardware attestation measurement does not match pinned policy"),
             )
         } else if device_key.as_ref().is_some_and(|k| k.managed && k.unlocked) {
             VerificationStatus::Verified
@@ -599,7 +601,8 @@ pub fn evaluate_privacy(
             VerificationStatus::Unverified
         }
     } else if clean_expected.is_some() {
-        VerificationStatus::Tampered("Expected hardware attestation proof was missing".into())
+        // i18n: Privacy and connectors page, why the privacy check failed
+        VerificationStatus::Tampered(crate::tr!("Expected hardware attestation proof was missing"))
     } else if device_key.as_ref().is_some_and(|k| k.managed && k.unlocked) {
         VerificationStatus::Verified
     } else {

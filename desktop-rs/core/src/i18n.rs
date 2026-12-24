@@ -140,6 +140,12 @@ fn lookup(tag: &str, context: &str, text: &str) -> Option<&'static [&'static str
     Some(entries[at].2)
 }
 
+/// Whether `tag`'s catalog has a translation of `text` in `context` (empty
+/// for none). English, the source, always counts.
+pub fn has_translation(tag: &str, context: &str, text: &str) -> bool {
+    tag == LANGUAGES[0].tag || lookup(tag, context, text).is_some_and(|forms| !forms.is_empty() && forms.iter().all(|f| !f.is_empty()))
+}
+
 /// Whether `tag`'s catalog translates the entry whose context is `context`
 /// (a semantic key used as the context, as the turn-error strings are).
 /// English, the source, always counts. A caller with words of its own for an

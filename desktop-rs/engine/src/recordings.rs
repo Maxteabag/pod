@@ -94,13 +94,15 @@ impl Engine {
     pub fn recording_directory(&self) -> Result<PathBuf, String> {
         let id = self.server_id();
         if id.is_empty() {
-            return Err("Connect to a Host before recording".into());
+            // i18n: Recordings, error when recording is started with no computer connected
+            return Err(clarp_core::tr!("Connect to a computer before recording"));
         }
         let base = self
             .settings
             .path()
             .and_then(Path::parent)
-            .ok_or("No storage for recordings")?;
+            // i18n: Recordings, error when there is no folder to save them in
+            .ok_or_else(|| clarp_core::tr!("No storage for recordings"))?;
         let key = id.as_bytes().iter().fold(String::new(), |mut s, b| {
             use std::fmt::Write;
             let _ = write!(s, "{b:02x}");

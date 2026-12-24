@@ -103,7 +103,7 @@ pub fn to_physical_bounds(
 
 /// Result of reconciling the embedded WebView with the current panel state.
 #[allow(dead_code)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MountOutcome {
     /// Child WebView is live and visible over the preview body.
     Active,
@@ -112,10 +112,14 @@ pub enum MountOutcome {
     /// WebView is not needed and has been completely dropped.
     TornDown,
     /// Display backend or build does not support embedded child WebViews.
-    Fallback(&'static str),
+    Fallback(String),
 }
 
-pub const UNAVAILABLE_HINT: &str = "Embedded preview unavailable on this display backend: open in browser";
+/// What the preview says where no web page can be embedded.
+pub fn unavailable_hint() -> String {
+    // i18n: Artifact panel, in place of the preview when this display can't show a web page inside the app
+    clarp_core::tr!("The preview can’t be shown here. Open it in your browser.")
+}
 
 /// Clamps user artifact zoom to a sane range (`0.5`..=`3.0`).
 pub fn clamp_zoom(zoom: f64) -> f64 {
@@ -556,7 +560,7 @@ mod imp {
                 .build_as_child(w)
             })
         })).map_err(|_| "WebView panicked while mounting".to_owned())?
-            .ok_or_else(|| UNAVAILABLE_HINT.to_owned())?.map_err(|e| e.to_string())
+            .ok_or_else(unavailable_hint)?.map_err(|e| e.to_string())
     }
 
     #[cfg(target_os = "linux")]
@@ -823,13 +827,13 @@ mod imp {
 
         // Lazy spawn: only reached when visible, enabled, and supported.
         if !is_supported(window) {
-            return MountOutcome::Fallback(UNAVAILABLE_HINT);
+            return MountOutcome::Fallback(unavailable_hint());
         }
 
         #[cfg(target_os = "linux")]
         if let Err(error) = ensure_gtk() {
             eprintln!("clarp-slint: GTK init failed for embedded webview: {error}");
-            return MountOutcome::Fallback(UNAVAILABLE_HINT);
+            return MountOutcome::Fallback(unavailable_hint());
         }
 
         let allowed_url = std::sync::Arc::new(std::sync::Mutex::new(std::sync::Arc::<str>::from(url)));
@@ -914,7 +918,7 @@ mod imp {
             }
             Err(error) => {
                 eprintln!("clarp-slint: embedded webview unavailable: {error}");
-                MountOutcome::Fallback(UNAVAILABLE_HINT)
+                MountOutcome::Fallback(unavailable_hint())
             }
 
         }
@@ -969,7 +973,7 @@ mod imp {
         } else if !visible {
             MountOutcome::Hidden
         } else {
-            MountOutcome::Fallback(UNAVAILABLE_HINT)
+            MountOutcome::Fallback(unavailable_hint())
         }
     }
 }

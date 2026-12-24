@@ -2,6 +2,7 @@
 
 const byId = id => document.getElementById(id);
 const book = JSON.parse(byId("book").textContent);
+const words = book.words;
 const chapters = book.chapters;
 const audio = document.querySelector("audio");
 const slider = byId("position");
@@ -19,6 +20,11 @@ function send(event) {
     window.ipc?.postMessage(JSON.stringify(event));
 }
 
+// The words come from the app, in its language; {0} is the first value.
+function fill(text, values) {
+    return text.replace(/\{(\d)\}/g, (_, at) => String(values[at]));
+}
+
 function clock(seconds) {
     const whole = Math.max(0, Math.floor(seconds));
     const hours = Math.floor(whole / 3600);
@@ -32,7 +38,7 @@ function select(index) {
     if (selected >= 0) buttons[selected].removeAttribute("aria-current");
     selected = index;
     buttons[index].setAttribute("aria-current", "true");
-    byId("current").textContent = `Chapter ${index + 1} of ${chapters.length} · ${chapters[index].title}`;
+    byId("current").textContent = fill(words.current, [index + 1, chapters.length, chapters[index].title]);
     byId("prev").disabled = index === 0;
     byId("next").disabled = index === chapters.length - 1;
 }
@@ -44,7 +50,7 @@ function updateTransport() {
     slider.max = slider.disabled ? "1" : String(duration);
     slider.value = slider.disabled ? "0" : String(position);
     byId("time").textContent = clock(position) + (slider.disabled ? "" : " / " + clock(duration));
-    byId("play").textContent = wantsPlayback ? "Pause" : "Play";
+    byId("play").textContent = wantsPlayback ? words.pause : words.play;
 }
 
 function save(force = false) {
@@ -140,6 +146,18 @@ const buttons = chapters.map((chapter, index) => {
     return button;
 });
 
+document.documentElement.lang = words.language;
+document.title = book.title;
+byId("prev").textContent = words.previous;
+byId("next").textContent = words.next;
+byId("back").textContent = words.back;
+byId("forward").textContent = words.forward;
+byId("speed-label").textContent = words.speed;
+byId("chapters-heading").textContent = words.chapters;
+byId("position").setAttribute("aria-label", words.position);
+byId("transport").setAttribute("aria-label", words.controls);
+byId("back").setAttribute("aria-label", words.backLabel);
+byId("forward").setAttribute("aria-label", words.forwardLabel);
 byId("error").textContent = book.error;
 byId("title").textContent = book.title;
 byId("author").textContent = book.author;

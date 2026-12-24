@@ -404,30 +404,40 @@ pub fn parse_org_bundle_skills(bundle: &Value) -> Vec<SkillItem> {
     out
 }
 
+/// The badge of a skill that lives on this computer.
+fn local() -> String {
+    // i18n: message field, the list after "/": badge on a skill found on this computer
+    tr!("skill" => "Local")
+}
+
 pub fn builtin_fallback_skills() -> Vec<SkillItem> {
     vec![
         SkillItem {
             name: "plan".into(),
-            description: "Scope and outline a step-by-step plan before editing".into(),
-            badge: "Local".into(),
+            // i18n: message field, the list after "/": what the skill "plan" does
+            description: tr!("Scope and outline a step-by-step plan before editing"),
+            badge: local(),
             source_rank: 2,
         },
         SkillItem {
             name: "review".into(),
-            description: "Review uncommitted changes for bugs and edge cases".into(),
-            badge: "Local".into(),
+            // i18n: message field, the list after "/": what the skill "review" does
+            description: tr!("Review uncommitted changes for bugs and edge cases"),
+            badge: local(),
             source_rank: 2,
         },
         SkillItem {
             name: "summarize".into(),
-            description: "Produce a crisp summary with key takeaways and next steps".into(),
-            badge: "Local".into(),
+            // i18n: message field, the list after "/": what the skill "summarize" does
+            description: tr!("Produce a crisp summary with key takeaways and next steps"),
+            badge: local(),
             source_rank: 2,
         },
         SkillItem {
             name: "debug".into(),
-            description: "Investigate a failing build, test, or error log".into(),
-            badge: "Local".into(),
+            // i18n: message field, the list after "/": what the skill "debug" does
+            description: tr!("Investigate a failing build, test, or error log"),
+            badge: local(),
             source_rank: 2,
         },
     ]
@@ -445,19 +455,21 @@ pub fn discover_skills(workspace: &str) -> Vec<SkillItem> {
         }
     }
     if let Some(home) = clarp_core::dirs::home() {
+        // i18n: message field, the list after "/": badge on a skill the app itself keeps up to date
+        let managed = tr!("skill" => "Managed");
         read_skills_dir(&home.join(".config/pod/org-skills"), "Org", 0, &mut out, &mut seen);
         read_skills_dir(&home.join(".config/clarp/org-skills"), "Org", 0, &mut out, &mut seen);
-        read_skills_dir(&home.join(".gemini/config/skills"), "Managed", 1, &mut out, &mut seen);
-        read_skills_dir(&home.join(".config/clarp/skills"), "Managed", 1, &mut out, &mut seen);
-        read_skills_dir(&home.join(".agents/skills"), "Local", 2, &mut out, &mut seen);
-        read_skills_dir(&home.join(".claude/skills"), "Local", 2, &mut out, &mut seen);
+        read_skills_dir(&home.join(".gemini/config/skills"), &managed, 1, &mut out, &mut seen);
+        read_skills_dir(&home.join(".config/clarp/skills"), &managed, 1, &mut out, &mut seen);
+        read_skills_dir(&home.join(".agents/skills"), &local(), 2, &mut out, &mut seen);
+        read_skills_dir(&home.join(".claude/skills"), &local(), 2, &mut out, &mut seen);
     }
 
     let trimmed = workspace.trim();
     if !trimmed.is_empty() && trimmed != "~" {
         let base = Path::new(trimmed);
-        read_skills_dir(&base.join(".agents/skills"), "Local", 2, &mut out, &mut seen);
-        read_skills_dir(&base.join("skills"), "Local", 2, &mut out, &mut seen);
+        read_skills_dir(&base.join(".agents/skills"), &local(), 2, &mut out, &mut seen);
+        read_skills_dir(&base.join("skills"), &local(), 2, &mut out, &mut seen);
     }
 
     if out.is_empty() {

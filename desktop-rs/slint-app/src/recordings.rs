@@ -212,7 +212,8 @@ pub fn apply(cmd: DesktopCommand, app: &Rc<App>, w: &AppWindow, p: &Value) -> Re
     if !matches!(cmd, ClipStopSave | ClipDiscard)
         && !app.features.borrow().is_command_allowed("recordings")
     {
-        return Err("Recordings unavailable".into());
+        // i18n: Recordings, error when the feature is not available
+        return Err(tr!("Recordings unavailable"));
     }
     w.global::<RecordingsBridge>().set_problem("".into());
     app.engine.borrow_mut().recordings_tick(false);
@@ -220,7 +221,8 @@ pub fn apply(cmd: DesktopCommand, app: &Rc<App>, w: &AppWindow, p: &Value) -> Re
         ClipOpen => open(app, w),
         ClipStart => {
             if MIC.with_borrow(Option::is_some) {
-                return Err("Already recording".into());
+                // i18n: Recordings and meetings, error when a recording is already being made
+                return Err(tr!("Already recording"));
             }
             if playback::recording_active() {
                 playback::close()
@@ -233,7 +235,8 @@ pub fn apply(cmd: DesktopCommand, app: &Rc<App>, w: &AppWindow, p: &Value) -> Re
             let mic = slot
                 .as_ref()
                 .filter(|m| !m.stopping())
-                .ok_or("No active recording")?;
+                // i18n: Recordings, error when pausing or stopping with nothing being recorded
+                .ok_or_else(|| tr!("No active recording"))?;
             if matches!(cmd, ClipStopSave | ClipDiscard) {
                 if mic.meeting && cmd == ClipStopSave {
                     if app.engine.borrow().recording_directory()? != mic.directory {

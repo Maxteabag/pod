@@ -66,10 +66,14 @@ fn parse_hero_action(value: &Value, default_style: &str) -> Option<NativeActionI
             action.id.clone()
         } else {
             match action.kind.as_str() {
-                "refresh" => "Refresh".to_owned(),
-                "open_chat" => "Open chat".to_owned(),
-                "send_agent" => "Send".to_owned(),
-                "open_url" => "Open link".to_owned(),
+                // i18n: Dashboards, a button that gets the newest numbers, when the dashboard gave it no text
+                "refresh" => crate::tr!("Refresh"),
+                // i18n: Dashboards, a button that opens an agent's chat, when the dashboard gave it no text
+                "open_chat" => crate::tr!("Open chat"),
+                // i18n: Dashboards, a button that sends a message, when the dashboard gave it no text
+                "send_agent" => crate::tr!("Send"),
+                // i18n: Dashboards, a button that opens a web page, when the dashboard gave it no text
+                "open_url" => crate::tr!("Open link"),
                 other => other.to_owned(),
             }
         }

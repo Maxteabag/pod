@@ -1,7 +1,13 @@
 //! Browser handoff for desktop SSO. The surrounding timeout owns the
 //! listener, so cancelling sign-in cannot leave a blocking accept running.
+use clarp_core::tr;
 use std::net::TcpListener;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+
+fn unreadable() -> String {
+    // i18n: Organization sign-in, the browser's answer was not one the app can use
+    tr!("The browser’s sign-in answer could not be read. Try again.")
+}
 
 fn parse(line: &str, expected: &str) -> Result<(String, String), String> {
     let mut parts = line.split_ascii_whitespace();
@@ -10,26 +16,28 @@ fn parse(line: &str, expected: &str) -> Result<(String, String), String> {
         .filter(|&method| method == "GET")
         .and_then(|_| parts.next())
         .filter(|path| path.starts_with("/callback?"))
-        .ok_or("Unexpected sign-in callback path.")?;
+        .ok_or_else(unreadable)?;
     let parsed = url::Url::parse(&format!("http://127.0.0.1{target}"))
-        .map_err(|_| "Malformed sign-in callback URL.")?;
+        .map_err(|_| unreadable())?;
     let mut code = None;
     let mut state = None;
     for (key, value) in parsed.query_pairs() {
         match key.as_ref() {
             "code" if code.is_none() => code = Some(value.into_owned()),
             "state" if state.is_none() => state = Some(value.into_owned()),
-            "code" | "state" => return Err("Duplicate sign-in parameter.".into()),
-            "error" => return Err(format!("Identity provider returned error: {value}")),
+            "code" | "state" => return Err(unreadable()),
+            // i18n: Organization sign-in, the sign-in service refused; the value is its own error
+            "error" => return Err(tr!("The sign-in service returned an error: {}", value)),
             _ => {}
         }
     }
     if expected.is_empty() || state.as_deref() != Some(expected) {
-        return Err("SSO state mismatch; sign-in aborted.".into());
+        // i18n: Organization sign-in, the browser answered for another sign-in than this one, so it was stopped
+        return Err(tr!("The browser’s answer was for another sign-in, so this one was stopped. Try again."));
     }
     let code = code
         .filter(|s| !s.is_empty())
-        .ok_or("Missing sign-in code.")?;
+        .ok_or_else(unreadable)?;
     Ok((code, expected.to_owned()))
 }
 
@@ -49,17 +57,19 @@ pub(super) async fn receive(
     let result = if line.ends_with('\n') {
         parse(&line, expected)
     } else {
-        Err("Incomplete sign-in request.".into())
+        Err(unreadable())
     };
     let (status, body) = if result.is_ok() {
         (
             "200 OK",
-            "Return to Pod Desktop to finish signing in. You can close this tab.",
+            // i18n: the page the browser shows after signing in to an organization
+            tr!("Return to Pod Desktop to finish signing in. You can close this tab."),
         )
     } else {
         (
             "400 Bad Request",
-            "Sign-in was not completed. Return to Pod Desktop.",
+            // i18n: the page the browser shows when signing in to an organization failed
+            tr!("Sign-in was not completed. Return to Pod Desktop."),
         )
     };
     let response = format!(

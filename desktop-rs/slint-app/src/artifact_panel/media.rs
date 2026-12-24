@@ -178,14 +178,17 @@ pub(super) fn open(app: &App, window: &AppWindow, row: &Value, kind: MediaKind) 
     super::sync_webview(app, window);
 }
 
+fn failed() -> String {
+    // i18n: Artifact panel, in place of a video or a recording that can't be played
+    clarp_core::tr!("Couldn't preview this media. Use Open externally to open the original file.")
+}
+
 pub(super) fn sync(
     app: &App,
     window: &AppWindow,
     visible: bool,
     bounds: PreviewBounds,
 ) -> Option<MountOutcome> {
-    const FAILED: &str =
-        "Could not display this media. Use Open externally to open the original file.";
     if MOUNTING.get() {
         return Some(MountOutcome::Hidden);
     }
@@ -233,7 +236,7 @@ pub(super) fn sync(
         }
         MountOutcome::Hidden
     } else if visit.failed || visit.source.is_none() || !panel_webview::is_supported(window) {
-        MountOutcome::Fallback(FAILED)
+        MountOutcome::Fallback(failed())
     } else {
         let result = (|| -> Result<(), String> {
             if visit.server.is_none() {
@@ -243,19 +246,18 @@ pub(super) fn sync(
                 });
                 visit.server = Some(Server::start_canvas(
                     &crate::platform::runtime::handle(),
-                    visit.source.as_ref().ok_or(FAILED)?.clone(),
+                    visit.source.as_ref().ok_or_else(failed)?.clone(),
                     CanvasPage {
                         kind: visit.kind,
                         caption: visit.caption.clone(),
                         poster: visit.poster.clone(),
                         audiobook,
-                        // i18n: shown when the embedded player reports a load or codec error
-                        error: clarp_core::tr!("Couldn't preview this media. Use Open externally to open the original file."),
+                        error: failed(),
                     },
                 ).map_err(|e| e.to_string())?);
             }
             if visit.child.is_none() {
-                let page = visit.server.as_ref().ok_or(FAILED)?.page.clone();
+                let page = visit.server.as_ref().ok_or_else(failed)?.page.clone();
                 let issuing_page = page.clone();
                 visit.child = Some(VideoChild::new(native, bounds, &page, move |body| {
                     #[cfg(feature = "e2e")]
@@ -311,7 +313,7 @@ pub(super) fn sync(
                     child.set_zoom(window, f64::from(super::normalize_zoom(zoom)));
                 }
             }
-            visit.child.as_mut().ok_or(FAILED)?.update(native, bounds)
+            visit.child.as_mut().ok_or_else(failed)?.update(native, bounds)
         })();
         match result {
             Ok(()) => MountOutcome::Active,
@@ -320,7 +322,7 @@ pub(super) fn sync(
                 visit.child = None;
                 visit.server = None;
                 visit.failed = true;
-                MountOutcome::Fallback(FAILED)
+                MountOutcome::Fallback(failed())
             }
         }
     };

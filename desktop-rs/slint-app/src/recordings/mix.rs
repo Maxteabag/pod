@@ -35,7 +35,8 @@ impl Mixed {
             ])
             .stdout(Stdio::piped())
             .spawn()
-            .map_err(|_| "System audio requires FFmpeg and PulseAudio")?;
+            // i18n: Meetings, error when the computer's own sound can't be recorded; FFmpeg and PulseAudio are programs
+            .map_err(|_| clarp_core::tr!("System audio requires FFmpeg and PulseAudio"))?;
         let samples = BufReader::new(process.stdout.take().unwrap());
         Ok(Self { process, samples })
     }

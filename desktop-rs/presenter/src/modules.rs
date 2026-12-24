@@ -236,15 +236,10 @@ pub fn tokens(tokens: Option<u64>) -> String {
 }
 
 pub fn run_line(run: &clarp_engine::modules::JanitorRun) -> String {
-    use chrono::{DateTime, Local, Utc};
-    let at = DateTime::<Utc>::from_timestamp_millis(run.timestamp_ms).map_or_else(
-        || tr!("Unknown time"),
-        |time| {
-            time.with_timezone(&Local)
-                .format("%b %d %H:%M:%S")
-                .to_string()
-        },
-    );
+    let mut at = clarp_core::time_format::day_and_time(run.timestamp_ms, &chrono::Local::now());
+    if at.is_empty() {
+        at = tr!("Unknown time");
+    }
     // i18n: Module details, one run of a janitor; {0} is when, {1} how it went, {2} the number of tokens it used
     let line = tr!(
         "{0}, {1}, {2} tokens",

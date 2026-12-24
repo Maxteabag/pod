@@ -52,7 +52,8 @@ fn apply_discovery(window: &AppWindow, base_url: &str, disc: &OrgDiscovery) {
         String::new()
     } else {
         let labels: Vec<&str> = disc.routing_profiles.iter().map(|p| p.label.as_str()).collect();
-        format!("Routing profiles: {}", labels.join(clarp_core::text::list_comma()))
+        // i18n: Organization, the ways the organization sends work to AI models; the value is their names
+        clarp_core::tr!("Routing profiles: {}", labels.join(clarp_core::text::list_comma()))
     };
     gov.set_discovered_profiles_summary(profiles_summary.into());
 
@@ -154,14 +155,16 @@ pub(super) fn run_oidc_login(window: &AppWindow, base_url: String, provision_aft
     let listener = match TcpListener::bind("127.0.0.1:0") {
         Ok(l) => l,
         Err(err) => {
-            set_managed_error(window, format!("Could not start local SSO callback listener: {err}"));
+            // i18n: Organization, single sign-on could not start on this computer; the value is the reason
+            set_managed_error(window, clarp_core::tr!("Could not start single sign-on: {}", err));
             return;
         }
     };
     let port = match listener.local_addr() {
         Ok(addr) => addr.port(),
         Err(err) => {
-            set_managed_error(window, format!("Could not determine local callback port: {err}"));
+            // i18n: Organization, single sign-on could not start on this computer; the value is the reason
+            set_managed_error(window, clarp_core::tr!("Could not start single sign-on: {}", err));
             return;
         }
     };
@@ -241,7 +244,9 @@ pub(super) fn run_oidc_login(window: &AppWindow, base_url: String, provision_aft
                     });
                     window.global::<OrgBridge>().set_server_url(base_url.clone().into());
                     let token = session.access_token.clone();
-                    save_auth_session(&window, session, "Signed in via Organization SSO.");
+                    // i18n: Organization, confirmation after single sign-on
+                    let done = clarp_core::tr!("Signed in via Organization SSO.");
+                    save_auth_session(&window, session, &done);
                     if provision_after {
                         let authed = OrgHttpClient::new(base_url, token);
                         let rt = app.engine.borrow().runtime();
@@ -264,7 +269,8 @@ pub(super) fn run_discover_and_add(window: &AppWindow, raw_domain: &str) {
     }
     let base_url = normalize_org_domain_or_url(raw_domain);
     if base_url.is_empty() {
-        set_managed_error(window, "Enter your organization domain or URL (e.g. acme.com).");
+        // i18n: Organization, the address field was empty; acme.com is an example
+        set_managed_error(window, clarp_core::tr!("Enter your organization domain or URL (e.g. acme.com)."));
         return;
     }
     let Some(app) = crate::app() else { return };
@@ -365,7 +371,8 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
             return;
         };
         if !cfg.has_session() {
-            set_managed_error(&window, "Sign in to your organization first.");
+            // i18n: Organization, a computer was asked for before signing in
+            set_managed_error(&window, clarp_core::tr!("Sign in to your organization first."));
             return;
         }
         spawn_provision(&window, runtime, client);
@@ -381,7 +388,8 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
             org_client::normalize_org_base_url(&window.global::<OrgBridge>().get_server_url())
         };
         if target.is_empty() {
-            set_managed_error(&window, "Enter an organization domain or server URL first.");
+            // i18n: Organization, single sign-on was started with the address field empty
+            set_managed_error(&window, clarp_core::tr!("Enter your organization’s address first."));
             return;
         }
         let _ = SharedString::new();

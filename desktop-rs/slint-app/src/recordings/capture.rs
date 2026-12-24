@@ -1,6 +1,7 @@
 //! Stream PCM to a private staging file. Rename only after fixing and
 //! syncing the WAV header, so the retry scanner never sees partial audio.
 use clarp_core::audio::{PcmFormat, RecordingLease, encode_wav};
+use clarp_core::tr;
 use std::{
     fs,
     io::{self, BufWriter, Seek, Write},
@@ -65,7 +66,8 @@ impl Capture {
     pub fn start(dir: PathBuf, meeting: bool, mix: bool) -> Result<Self, String> {
         let mut lease = RecordingLease::new(None);
         if !lease.acquire("recordings") {
-            return Err("Microphone in use".into());
+            // i18n: Recordings and calls, error when something else in the app holds the microphone
+            return Err(tr!("Microphone in use"));
         }
         let state = Arc::new(State::default());
         let worker = state.clone();
@@ -91,7 +93,8 @@ impl Capture {
 fn capture(dir: PathBuf, state: &State, mix: bool) -> Result<bool, String> {
     let input = std::env::var("CLARP_AUDIO_INPUT").unwrap_or_default();
     if input == "none" {
-        return Err("No microphone".into());
+        // i18n: Recordings, error: this computer has no microphone
+        return Err(tr!("No microphone is available"));
     }
     let fixture = input.strip_prefix("file:");
     let (source, format): (Box<dyn Iterator<Item = f32>>, PcmFormat) = if mix {
@@ -164,13 +167,19 @@ fn capture(dir: PathBuf, state: &State, mix: bool) -> Result<bool, String> {
             std::thread::sleep(std::time::Duration::from_millis(10))
         }
         if !state.stop.load(Ordering::Acquire) {
-            return Err(io::Error::other("Microphone disconnected"));
+            return Err(io::Error::other(
+                // i18n: Recordings, error when the microphone went away while recording
+                tr!("Microphone disconnected"),
+            ));
         }
         if !state.save.load(Ordering::Relaxed) {
             return Ok(false);
         }
         if count == 0 {
-            return Err(io::Error::other("No audio captured"));
+            return Err(io::Error::other(
+                // i18n: Recordings, error when the recording holds no sound at all
+                tr!("No audio captured"),
+            ));
         }
         let mut header = encode_wav(&[0, 0], format);
         header[4..8].copy_from_slice(&(count + 36).to_le_bytes());

@@ -3,6 +3,8 @@ use std::{io::Write as _, path::PathBuf, sync::Arc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use clarp_core::tr;
+
 use super::{CanvasPage, Route, VideoSource};
 
 #[derive(Clone)]
@@ -65,6 +67,39 @@ impl Resume {
     }
 }
 
+/// The page's own words, in the app's language.
+fn words() -> serde_json::Value {
+    json!({
+        "language": clarp_core::i18n::current(),
+        // i18n: audiobook player, button: starts at the chapter before this one
+        "previous": tr!("Previous chapter"),
+        // i18n: audiobook player, button: goes to the chapter after this one
+        "next": tr!("Next chapter"),
+        // i18n: audiobook player, short button: jumps back 15 seconds
+        "back": tr!("−15s"),
+        // i18n: audiobook player, short button: jumps ahead 15 seconds
+        "forward": tr!("+15s"),
+        // i18n: audiobook player, spoken name of the button that jumps back
+        "backLabel": tr!("Back 15 seconds"),
+        // i18n: audiobook player, spoken name of the button that jumps ahead
+        "forwardLabel": tr!("Forward 15 seconds"),
+        // i18n: audiobook player, button: starts playing (verb)
+        "play": tr!("Play"),
+        // i18n: audiobook player, button: stops for now (verb)
+        "pause": tr!("Pause"),
+        // i18n: audiobook player, in front of the list of playback speeds
+        "speed": tr!("Speed"),
+        // i18n: audiobook player, heading of the list of chapters
+        "chapters": tr!("Chapters"),
+        // i18n: audiobook player, spoken name of the slider
+        "position": tr!("Playback position"),
+        // i18n: audiobook player, spoken name of the row of buttons
+        "controls": tr!("Playback controls"),
+        // i18n: audiobook player, the chapter playing; {0} is its number, {1} how many there are, {2} its title
+        "current": tr!("Chapter {0} of {1}: {2}"),
+    })
+}
+
 impl Audiobook {
     pub(super) fn html(&self, route: &Route, canvas: &CanvasPage) -> String {
         let chapters: Vec<_> = self
@@ -91,6 +126,7 @@ impl Audiobook {
             "title": self.title,
             "author": self.author,
             "error": canvas.error,
+            "words": words(),
             "poster": canvas.poster.as_ref().map(|_| &route.poster),
             "chapters": chapters,
             "resume": self.resume.filter(|resume| resume.valid(chapters.len())),

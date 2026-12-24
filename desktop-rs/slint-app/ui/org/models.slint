@@ -160,7 +160,8 @@ export global OrgBridge {
 
     // Tier 1: Device Code Approval & Start
     in-out property <string> device-user-code;
-    in-out property <string> device-host-name: "Personal computer";
+    // i18n: Organization, the name this computer is signed in under when none was written
+    in-out property <string> device-host-name: @tr("Personal computer");
     in property <string> device-flow-result;
 
     // Tier 1: Create Invite (admin)

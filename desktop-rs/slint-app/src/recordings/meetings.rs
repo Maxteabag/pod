@@ -37,9 +37,10 @@ pub(super) fn metadata(w: &AppWindow) -> Value {
     );
     let title = b.get_title();
     let title = if title.trim().is_empty() {
-        chrono::Local::now()
-            .format("Meeting %b %d, %H:%M")
-            .to_string()
+        let now = chrono::Local::now();
+        let when = clarp_core::time_format::day_and_time(now.timestamp_millis(), &now);
+        // i18n: Meetings, the title a meeting gets when none was written; the value is the day and time
+        tr!("Meeting {}", when)
     } else {
         title.trim().to_owned()
     };
@@ -61,12 +62,14 @@ pub(super) fn wire(w: &AppWindow) {
 }
 fn apply_action(app: &Rc<App>, w: &AppWindow, action: &str, id: &str) -> Result<(), String> {
     if w.get_surface() != "meetings" || !app.features.borrow().is_command_allowed("recordings") {
-        return Err("Enable Recordings to save meetings".into());
+        // i18n: Meetings, error when the Recordings feature is off
+        return Err(tr!("Enable Recordings to save meetings"));
     }
     let b = w.global::<MeetingBridge>();
     if action == "start" {
         if MIC.with_borrow(Option::is_some) {
-            return Err("Already recording".into());
+            // i18n: Recordings and meetings, error when a recording is already being made
+            return Err(tr!("Already recording"));
         }
         if playback::recording_active() {
             playback::close()
@@ -88,7 +91,8 @@ fn apply_action(app: &Rc<App>, w: &AppWindow, action: &str, id: &str) -> Result<
         .iter()
         .find(|v| v["id"] == id)
         .cloned()
-        .ok_or("Meeting unavailable")?;
+        // i18n: Meetings, error when the chosen meeting is no longer there
+        .ok_or_else(|| tr!("Meeting unavailable"))?;
     match action {
         "send" => DesktopCommandRegistry::recording("send_to_agent", json!({"id":id})),
         "open" => {
@@ -103,16 +107,19 @@ fn apply_action(app: &Rc<App>, w: &AppWindow, action: &str, id: &str) -> Result<
                 .engine
                 .borrow()
                 .endpoint()
-                .ok_or("Connect to a computer first")?;
+                // i18n: Meetings, error when a transcript is asked for with no computer connected
+                .ok_or_else(|| tr!("Connect to a computer first"))?;
             let net = Channel::new(base, &token)?;
             let rt = app.engine.borrow().runtime();
             let generation = app
                 .engine
                 .borrow()
                 .voice_generation()
-                .ok_or("Connect to a computer first")?;
+                // i18n: Meetings, error when a transcript is asked for with no computer connected
+                .ok_or_else(|| tr!("Connect to a computer first"))?;
             b.set_preview_id(id.into());
-            b.set_preview("Transcribing…".into());
+            // i18n: Meetings, in place of the transcript while it is being made
+            b.set_preview(tr!("Transcribing…").into());
             b.set_working(true);
             let id = id.to_owned();
             let app = app.clone();
@@ -126,7 +133,8 @@ fn apply_action(app: &Rc<App>, w: &AppWindow, action: &str, id: &str) -> Result<
                     return;
                 }
                 b.set_working(false);
-                match task.unwrap_or_else(|_| Err("Transcription stopped".into())) {
+                // i18n: Meetings, error when making the transcript was interrupted
+                match task.unwrap_or_else(|_| Err(tr!("Transcription stopped"))) {
                     Ok(text) => b.set_preview(text.into()),
                     Err(e) => {
                         b.set_preview_id("".into());

@@ -311,13 +311,7 @@ impl Context<'_> {
 
 /// Formats an accepted form timestamp into a short local clock label.
 pub fn answered_when(accepted: &Accepted) -> String {
-    chrono::DateTime::from_timestamp_millis(accepted.accepted_at)
-        .map(|at| {
-            at.with_timezone(&chrono::Local)
-                .format("%b %-d at %H:%M")
-                .to_string()
-        })
-        .unwrap_or_default()
+    clarp_core::time_format::day_and_time(accepted.accepted_at, &chrono::Local::now())
 }
 
 /// Flattens a form into display rows directly (useful for tests and headless inspection).

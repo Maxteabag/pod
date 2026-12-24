@@ -576,7 +576,10 @@ pub(super) fn run_export_action(app: &Rc<App>, window: &AppWindow, action: &str)
             match std::fs::write(&path, raw.as_bytes()) {
                 // i18n: Canvas actions, confirmation after exporting the original content, the value is the filename
                 Ok(()) => show_save_toast(window, &clarp_core::tr!("Saved {}", filename)),
-                Err(err) => app.engine.borrow_mut().report_error(&format!("Export failed: {err}")),
+                Err(err) => app.engine.borrow_mut().report_error(
+                    // i18n: Canvas actions, the file could not be saved; the value is the reason
+                    &clarp_core::tr!("Export failed: {}", err),
+                ),
             }
         }
         "save-html" => {
@@ -594,7 +597,10 @@ pub(super) fn run_export_action(app: &Rc<App>, window: &AppWindow, action: &str)
             match std::fs::write(&path, html_doc.as_bytes()) {
                 // i18n: Canvas actions, confirmation after exporting HTML, the value is the filename
                 Ok(()) => show_save_toast(window, &clarp_core::tr!("Saved {}", filename)),
-                Err(err) => app.engine.borrow_mut().report_error(&format!("Export failed: {err}")),
+                Err(err) => app.engine.borrow_mut().report_error(
+                    // i18n: Canvas actions, the file could not be saved; the value is the reason
+                    &clarp_core::tr!("Export failed: {}", err),
+                ),
             }
         }
         "download-original" if bridge.get_can_save_file() => {
