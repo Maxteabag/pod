@@ -475,8 +475,8 @@ impl Engine {
                 self.profile.loading = false;
                 // A Host without plans has none to show: no error.
                 if status != 404 {
-                    self.profile.error = // i18n: agent profile, error where the agent's plan is shown
-                        tr!("The plan couldn’t be loaded.");
+                    // i18n: agent profile, error where the agent's plan is shown
+                    self.profile.error = tr!("The plan couldn’t be loaded.");
                 }
                 self.changes.push(Change::Profile);
             }
@@ -493,8 +493,8 @@ impl Engine {
                 if status == 404 {
                     self.profile.prompts_missing = true;
                 } else {
-                    self.profile.error = // i18n: agent profile, error where the agent's earlier prompts are listed
-                        tr!("The earlier prompts couldn’t be loaded.");
+                    // i18n: agent profile, error where the agent's earlier prompts are listed
+                    self.profile.error = tr!("The earlier prompts couldn’t be loaded.");
                 }
                 self.changes.push(Change::Profile);
             }

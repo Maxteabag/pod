@@ -458,6 +458,7 @@ component JanitorCard inherits Rectangle {
                 clicked => { ModulesBridge.open-editor(root.janitor.id); }
             }
             if root.janitor.customized: ModuleButton {
+                // i18n: Janitors page, button on a janitor the user has changed: puts its settings back
                 text: @tr("Reset to defaults");
                 accessible-id: "module-reset:" + root.janitor.id;
                 enabled: root.ready;

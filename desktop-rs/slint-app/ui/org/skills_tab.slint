@@ -30,6 +30,7 @@ component SkillFilter inherits HorizontalLayout {
         horizontal-stretch: 0;
         width: Grid.u80;
         accessible-label: @tr("Used by");
+        // i18n: Organization Skills, choices of the "Used by" filter: every skill, those for everyone, those for groups
         model: [@tr("filter" => "All"), @tr("Everyone"), @tr("Groups")];
         option-ids: ["all", "org", "group"];
         index: OrgBridge.index-of(self.option-ids, OrgGovBridge.skills-scope-filter);

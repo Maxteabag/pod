@@ -160,6 +160,7 @@ component ConnectorItemRow inherits VerticalLayout {
         if root.asking && root.item.connected: RowQuestion {
             // i18n: Privacy and connectors page, question before removing the agents' access to a service; {} is the service
             question: @tr("Disconnect {}? Your agents can no longer use it.", root.item.name);
+            // i18n: Privacy and connectors page, button that removes the agents' access after the question
             action: @tr("Disconnect");
             action-id: "provider-connector-confirm:" + root.item.id;
             enabled: !ProviderBridge.connectors-busy;

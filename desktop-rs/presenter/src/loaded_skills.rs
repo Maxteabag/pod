@@ -173,6 +173,7 @@ fn policy_sentence(policy: &str, locked: bool) -> String {
     match policy {
         // i18n: Skills & tools, the opened item: members cannot turn it off
         "required" => tr!("Required by your organization"),
+        // i18n: Skills & tools, the opened item: members cannot turn it off
         "" if locked => tr!("Required by your organization"),
         // i18n: Skills & tools, the opened item: members may use it
         "approved" => tr!("Approved by your organization"),

@@ -242,6 +242,7 @@ export component Recordings inherits GlassPage {
             if RecordingsBridge.loaded && RecordingsBridge.load-problem == "" && RecordingsBridge.clips.length == 0
                 && (RecordingsBridge.query != "" || (!RecordingsBridge.pending && !RecordingsBridge.capturing)): Text {
                 font-family: Palette.chrome-family;
+                // i18n: recordings page, shown when the list is empty (or when a search finds none)
                 text: RecordingsBridge.query == "" ? @tr("No recordings yet") : @tr("No matching recordings");
                 font-size: ChromeText.body;
                 color: Palette.muted;

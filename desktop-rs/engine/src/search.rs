@@ -601,6 +601,7 @@ impl Engine {
         host.error = match status {
             // i18n: search results, after a computer's name: its chat is kept from this device's search (lowercase)
             403 if message.contains("bound_conversation") || message.contains("bound") => tr!("this chat's words are not searched for this device"),
+            // i18n: search results, after a computer's name: no connection to it (lowercase)
             0 => tr!("could not be reached"),
             _ => clarp_core::failure_text::plain(message, status),
         };
