@@ -42,19 +42,19 @@ pub fn no_results() -> String {
     // i18n: search page and find bar, the line shown when no message or chat matches the words
     clarp_core::tr!("search.no_results" => "No results")
 }
-/// Ctrl+K points to message search from this many characters typed.
+/// Ctrl+K, finding nothing, points to message search from this many characters typed.
 pub const HINT_FROM: usize = 3;
 /// The row that asks the Hosts for older matches.
 pub const LOAD_MORE: &str = "search-load-more";
 /// What it says while the Hosts are asked.
 pub fn searching() -> String {
-    // i18n: search page, the line shown while the Hosts are asked for the words typed
+    // i18n: search page, the line shown while the computers are asked for the words typed
     clarp_core::tr!("search.searching" => "Searching…")
 }
 
 /// While a Host still reads older history into its index.
 pub fn indexing() -> String {
-    // i18n: search page, quiet note under the results while the Host still indexes older messages (some are not found yet)
+    // i18n: search page, quiet note under the results while the computer still indexes older messages (some are not found yet)
     clarp_core::tr!("search.indexing" => "Still indexing…")
 }
 /// The Hosts are asked this long after the last key typed.
@@ -310,7 +310,7 @@ pub fn found(engine: &mut Engine, query: &str) -> Found {
         said.push(indexing());
     }
     for error in &results.errors {
-        // i18n: search page, note under the results: a Host whose search failed; {0} is "<Host>: why"
+        // i18n: search page, note under the results: a computer whose search failed; {0} is "<computer>: why"
         said.push(clarp_core::tr!("search.not_searched" => "Not searched: {0}", error));
     }
     Found { items, note: said.join(" "), empty: no_results() }

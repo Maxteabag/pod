@@ -537,7 +537,11 @@ impl Engine {
             Kind::Content => {
                 let Some(content) = item.get("content").and_then(Value::as_str) else {
                     // i18n: artifact card, why it did not load, after "Not loaded:" (lowercase)
-                    return self.hydration_failed(&id, &request.key, &tr!("the Host sent the artifact without its content"));
+                    return self.hydration_failed(
+                        &id,
+                        &request.key,
+                        &tr!("the computer sent the artifact without its content"),
+                    );
                 };
                 let updated_at = item.get("updated_at").and_then(Value::as_i64).unwrap_or(0);
                 let version = item.get("version").cloned().unwrap_or(Value::Null);
@@ -558,7 +562,13 @@ impl Engine {
                             self.send_hydration(request);
                         } else {
                             // i18n: artifact card, why it did not load, after "Not loaded:" (lowercase): the content arrived damaged
-                            self.hydration_failed(&id, &request.key, &tr!("its content does not match the Host's hash"));
+                            self.hydration_failed(
+                                &id,
+                                &request.key,
+                                &tr!(
+                                    "its content does not match what the computer said it would be"
+                                ),
+                            );
                         }
                         return true;
                     }
@@ -570,9 +580,17 @@ impl Engine {
                 }
             }
             Kind::History => {
-                let Some(plan) = summary::extract_hydrated_plan(&item).filter(|p| p.get("goal").and_then(|g| g.get("history")).is_some_and(Value::is_array)) else {
+                let Some(plan) = summary::extract_hydrated_plan(&item).filter(|p| {
+                    p.get("goal")
+                        .and_then(|g| g.get("history"))
+                        .is_some_and(Value::is_array)
+                }) else {
                     // i18n: artifact card, why a plan did not load, after "Not loaded:" (lowercase)
-                    return self.hydration_failed(&id, &request.key, &tr!("the Host sent the plan without its history"));
+                    return self.hydration_failed(
+                        &id,
+                        &request.key,
+                        &tr!("the computer sent the plan without its history"),
+                    );
                 };
                 match &request.digest {
                     Some(_) => {
@@ -589,9 +607,15 @@ impl Engine {
             Kind::Plan => {
                 let Some(plan) = summary::extract_hydrated_plan(&item) else {
                     // i18n: artifact card, why a plan did not load, after "Not loaded:" (lowercase)
-                    return self.hydration_failed(&id, &request.key, &tr!("the Host sent the plan without its details"));
+                    return self.hydration_failed(
+                        &id,
+                        &request.key,
+                        &tr!("the computer sent the plan without its details"),
+                    );
                 };
-                self.artifact_summary.cache.insert(request.key.clone(), Entry::plan(&id, plan));
+                self.artifact_summary
+                    .cache
+                    .insert(request.key.clone(), Entry::plan(&id, plan));
             }
         }
         self.artifact_summary.failed.remove(&id);
@@ -623,7 +647,7 @@ impl Engine {
                 // i18n: error banner, the artifact meant when it has no title; or its title in quotation marks (use the language's own quotation marks)
                 let named = if title.is_empty() { tr!("This artifact") } else { tr!("“{}”", title) };
                 // i18n: error banner: an artifact the user had open is gone; {} is "This artifact" or its quoted title
-                self.set_error(&tr!("{} was deleted on the Host", named));
+                self.set_error(&tr!("{} was deleted on the computer", named));
             }
             self.remove_deleted_artifact(&id);
             return true;

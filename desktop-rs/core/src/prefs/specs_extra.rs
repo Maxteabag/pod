@@ -259,8 +259,10 @@ pub(super) const SPECS_B: &[Spec] = &[
         key: "modules/recordings",
         // i18n: Settings, optional microphone recording library
         label: en::tr!("Recordings"),
-        // i18n: Settings, automatic uploads go to the paired Host
-        description: en::tr!("Record audio and upload saved clips to your Host. Auto follows workspace mode."),
+        // i18n: Settings, automatic uploads go to the paired computer
+        description: en::tr!(
+            "Record audio and keep the clips on your computer. Auto follows workspace mode."
+        ),
         aliases: &["microphone", "recordings module", "voice notes"],
         section: BEHAVIOUR,
         kind: Kind::Choice {
@@ -473,11 +475,17 @@ pub(super) const SPECS_B: &[Spec] = &[
     Spec {
         name: "credentialsremovecommand",
         key: "credentials/removeCommand",
-        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Optional command run when forgetting a paired Host's device token
+        // i18n: Settings page and Ctrl+K, a preference's name, the row label. What it does: Optional command run when forgetting a paired computer's device token
         label: en::tr!("Credential remove command"),
         // i18n: Settings page and Ctrl+K, the line under the preference “Credential remove command” saying what it does.
-        description: en::tr!("Optional command run when forgetting a paired Host's device token"),
-        aliases: &["remove command", "delete token command", "forget token command"],
+        description: en::tr!(
+            "Optional command run when forgetting a paired computer's device token"
+        ),
+        aliases: &[
+            "remove command",
+            "delete token command",
+            "forget token command",
+        ],
         section: BEHAVIOUR,
         kind: Kind::Text { default: "" },
         scope: G,

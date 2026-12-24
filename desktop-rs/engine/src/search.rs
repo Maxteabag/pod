@@ -416,7 +416,7 @@ impl Engine {
         find.ids.clear();
         find.epochs.clear();
         find.error = if status == 0 {
-            // i18n: find bar, after "Not searched:": the chat's Host did not answer; {} is the network's reason
+            // i18n: find bar, after "Not searched:": the chat's computer did not answer; {} is the network's reason
             clarp_core::tr!("search.unreachable_host" => "could not be reached ({})", message)
         } else {
             message.to_owned()
@@ -433,9 +433,15 @@ impl Engine {
         let (engine, local) = match self.peer_ref(session) {
             Some(Some((engine, local))) => (engine, local),
             Some(None) => {
-                // i18n: find bar, after "Not searched:": the paired Host holding this chat is not connected
-                let error = clarp_core::tr!("search.host_not_read" => "this chat's Host is not read");
-                return ChatFindResults { query: query.to_owned(), answered: true, error, ..ChatFindResults::default() };
+                // i18n: find bar, after "Not searched:": the paired computer holding this chat is not connected
+                let error =
+                    clarp_core::tr!("search.host_not_read" => "this chat's computer is not read");
+                return ChatFindResults {
+                    query: query.to_owned(),
+                    answered: true,
+                    error,
+                    ..ChatFindResults::default()
+                };
             }
             None => (self, session),
         };
@@ -593,9 +599,9 @@ impl Engine {
         host.pending = false;
         host.answered = true;
         host.error = match status {
-            // i18n: search results, after a Host's name: its chat is kept from this device's search (lowercase)
+            // i18n: search results, after a computer's name: its chat is kept from this device's search (lowercase)
             403 if message.contains("bound_conversation") || message.contains("bound") => tr!("this chat's words are not searched for this device"),
-            // i18n: search results, after a Host's name: the Host did not answer; {} is the error (lowercase)
+            // i18n: search results, after a computer's name: the computer did not answer; {} is the error (lowercase)
             0 => tr!("could not be reached ({})", message),
             _ => message.to_owned(),
         };

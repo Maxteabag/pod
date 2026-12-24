@@ -61,7 +61,7 @@ pub(super) fn run(out: String) {
                     return false;
                 }
                 check(
-                    rail.accessible_label().as_deref() == Some("Settings, Host update available"),
+                    rail.accessible_label().as_deref() == Some("Settings, Pod update available"),
                     "Settings rail button has an accessible update label and a count of one",
                 );
                 let gets = requests("GET", PATH);
@@ -162,7 +162,7 @@ pub(super) fn run(out: String) {
                 }
                 check(
                     menu.accessible_description()
-                        .is_some_and(|text| text.ends_with("Host update available")),
+                        .is_some_and(|text| text.ends_with("Pod update available")),
                     "the scope menu announces the available update",
                 );
                 true
@@ -210,7 +210,7 @@ pub(super) fn run(out: String) {
                     return false;
                 }
                 check(
-                    update.accessible_label().as_deref() == Some("Update Pod Host"),
+                    update.accessible_label().as_deref() == Some("Update Pod"),
                     "update button is visible",
                 );
                 let Some(toggle) = element(window, AUTO_UPDATE) else {
@@ -251,7 +251,8 @@ pub(super) fn run(out: String) {
                 check(
                     window
                         .get_setting_rows()
-                        .row_data(0)
+                        .iter()
+                        .find(|r| r.kind != "section")
                         .is_some_and(|r| r.id == "host-software-update"),
                     "Settings search finds the Software Update card first",
                 );
@@ -290,7 +291,7 @@ pub(super) fn run(out: String) {
                     .borrow()
                     .host_update()
                     .status_message
-                    .starts_with("Host update started.")
+                    .starts_with("Updating Pod.")
                 {
                     return false;
                 }

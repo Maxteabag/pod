@@ -10,7 +10,8 @@ use crate::{AppWindow, DashboardsBridge};
 fn chevrons(w: &AppWindow) -> Vec<ElementHandle> {
     ElementQuery::from_root(w)
         .match_predicate(|e| {
-            e.accessible_id().is_some_and(|id| id == "native-control:>")
+            e.accessible_id()
+                .is_some_and(|id| id == "native-control:open")
                 && e.size().width > 0.0
                 && e.size().height > 0.0
         })

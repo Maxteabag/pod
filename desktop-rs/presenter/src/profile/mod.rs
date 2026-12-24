@@ -478,7 +478,7 @@ pub fn project_profile(
         initial: initial_of(&name),
         backend: if tiered { String::new() } else { backend.clone() },
         tiered,
-        // i18n: agent profile, the agent's folder when the Host does not say it
+        // i18n: agent profile, the agent's folder when the computer does not say it
         folder: first_non_empty(&[value("working_directory")], &tr!("Unavailable")),
         state: first_non_empty(std::slice::from_ref(&state), "offline"),
         model_index,

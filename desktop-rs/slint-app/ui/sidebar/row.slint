@@ -51,7 +51,7 @@ export struct ChatRow {
     folded: bool,
     // An archived agent: Restore instead of opening.
     archived: bool,
-    // Its Host badge ("Show the Host on each chat", #651), "" for none.
+    // Its Host badge ("Show the computer on each chat", #651), "" for none.
     host: string,
     // "Moved to <Host>" for an agent that moved (Host contract 125).
     moved: string,
@@ -437,7 +437,7 @@ export component Row inherits Rectangle {
         + (root.has-branches ? root.chat.session + ", " + root.lineage : "");
     // "Rachel on workstation" when the row names its Host (as on iOS).
     accessible-label: root.chat.host != ""
-        // i18n: chat list, accessibility label of a chat row that shows which Host the agent runs on; {0} is the agent's name, {1} the Host machine's name (e.g. "Rachel on workstation")
+        // i18n: chat list, accessibility label of a chat row that shows which computer the agent runs on; {0} is the agent's name, {1} the computer machine's name (e.g. "Rachel on workstation")
         ? @tr("{0} on {1}", root.chat.name, root.chat.host)
         : root.chat.name;
     touch := TouchArea {

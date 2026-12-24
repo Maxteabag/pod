@@ -119,7 +119,6 @@ fn inspect(w: &AppWindow, labels: &[&str], inline: bool) {
         };
         let frame = area(&cell);
         let painted = |s: &str| label_bounds(&cell, s).map(|(x, y, w, h)| Box2(x, y, w, h));
-        let scope = painted(&row.scope_label);
         let detail = painted(&row.detail);
         let note = row
             .essential
@@ -134,22 +133,22 @@ fn inspect(w: &AppWindow, labels: &[&str], inline: bool) {
             list_width.is_some_and(|v| v <= width + 1.0),
             &format!("no lateral scrolling for {label}: {list_width:?} in {width}"),
         );
-        let fits = match (title, natural, scope, detail) {
-            (Some(a), Some(size), Some(b), Some(c)) => {
+        let fits = match (title, natural, detail) {
+            (Some(a), Some(size), Some(c)) => {
                 bounds.shows(Some(frame), scale)
-                    && setting_result(frame, a, size, b, c, inline, scale)
+                    && setting_result(frame, a, size, c, inline, scale)
                     && (inline || c.1 >= a.bottom())
                     && last.is_none_or(|end: f32| end <= frame.1 + 0.51 / scale)
                     && (!row.essential || note.is_some())
                     && (row.kind != "action" || chevron.is_some())
-                    && setting_annotations(frame, [a, b, c], note, chevron, scale)
+                    && setting_annotations(frame, [a, c], note, chevron, scale)
             }
             _ => false,
         };
         check(
             fits,
             &format!(
-                "{label} shows its complete name {natural:?} in {title:?}, scope {scope:?} and value {detail:?} with description {note:?} and chevron {chevron:?} in row {frame:?}, viewport {bounds:?}, inline required {inline}"
+                "{label} shows its complete name {natural:?} in {title:?} and value {detail:?} with description {note:?} and chevron {chevron:?} in row {frame:?}, viewport {bounds:?}, inline required {inline}"
             ),
         );
         last = Some(frame.bottom());

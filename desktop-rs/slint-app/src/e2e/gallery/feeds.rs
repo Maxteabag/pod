@@ -184,6 +184,8 @@ pub(super) fn organization(w: &AppWindow) {
     org.set_invite_groups("rail, passenger-research".into());
     org.set_invite_rooms("winter-timetable".into());
     let c = w.global::<crate::OrgConsole>();
+    c.set_invite_open(true);
+    c.set_budget_open(true);
     c.set_verified_url(org.get_server_url());
     c.set_role_label("Owner".into());
     let roles = model(vec!["Member".into(), "Administrator".into()]);

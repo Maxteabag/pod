@@ -322,7 +322,7 @@ pub(super) fn run(out: String) {
                 {
                     return false;
                 }
-                let Some((x, y, width, height)) = labelled("Read Primary notes") else {
+                let Some((x, y, width, height)) = labelled("Primary notes") else {
                     return false;
                 };
                 check(

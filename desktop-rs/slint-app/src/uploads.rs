@@ -178,17 +178,23 @@ pub fn wire(w: &AppWindow) {
 fn client(app: &App, session: &str) -> Result<(MediaPairing, Uploads), String> {
     let engine = app.engine.borrow();
     if !engine.uploads_supported(session) {
-        // i18n: Uploads, waiting for the Host to confirm support or using an older Host
-        return Err(tr!("Reconnect to the Host. If Uploads is still unavailable, update the Host."));
+        // i18n: Uploads, waiting for the computer to confirm support or using an older computer
+        return Err(tr!(
+            "Reconnect to the computer. If Uploads is still unavailable, update Pod on it."
+        ));
     }
     let pairing = engine
         .media_pairing_for(session)
-        // i18n: Uploads, there is no paired Host for this conversation
-        .ok_or_else(|| tr!("Connect to a Host first"))?;
+        // i18n: Uploads, there is no paired computer for this conversation
+        .ok_or_else(|| tr!("Connect to a computer first"))?;
     Ok((
         pairing,
-        // i18n: Uploads, the paired Host has no usable address
-        Uploads::new(engine.endpoint_for(session).ok_or_else(|| tr!("Host unavailable"))?)?,
+        // i18n: Uploads, the paired computer has no usable address
+        Uploads::new(
+            engine
+                .endpoint_for(session)
+                .ok_or_else(|| tr!("Computer unavailable"))?,
+        )?,
     ))
 }
 
@@ -294,7 +300,7 @@ fn load(app: &App, w: &AppWindow, delete: Option<String>) {
         }
     };
     b.set_busy(true);
-    // i18n: Uploads, waiting for the Host to send the file list
+    // i18n: Uploads, waiting for the computer to send the file list
     b.set_status(tr!("Loading uploads…").into());
     platform::runtime::handle().spawn(async move {
         let result = async {
@@ -340,7 +346,7 @@ pub fn action(app: &Rc<App>, w: &AppWindow, op: &str, id: &str) -> Result<(), St
         || STATE.with_borrow(|s| s.pairing != engine.media_pairing_for(""))
     {
         // i18n: Uploads, file action unavailable
-        return Err(tr!("Uploads unavailable on this Host"));
+        return Err(tr!("Uploads unavailable on this computer"));
     }
     drop(engine);
     if op == "filter" {

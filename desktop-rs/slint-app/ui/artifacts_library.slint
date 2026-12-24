@@ -6,6 +6,7 @@ import { Palette, Look } from "theme.slint";
 import { Field } from "fields.slint";
 import { IconButton, TextButton } from "kit/buttons.slint";
 import { Divider } from "kit/cards.slint";
+import { KindIcons } from "kit/kind_icons.slint";
 import { RowMenu } from "kit/row_menu.slint";
 import { ShowMore } from "kit/show_more.slint";
 import { SelectBox } from "agent_controls.slint";
@@ -80,23 +81,6 @@ export global ArtifactsLibraryBridge {
     callback cancel-delete-artifact();
 }
 
-// The mark of a kind, in the normal text colour.
-global KindIcons {
-    public pure function icon(kind: string) -> image {
-        if (kind == "plan" || kind == "html_form" || kind == "render_spec" || kind == "goal") { return @image-url("icons/checklist.svg"); }
-        if (kind == "release") { return @image-url("icons/release-tag.svg"); }
-        if (kind == "native_ui") { return @image-url("icons/rail-dashboards.svg"); }
-        if (kind == "decision") { return @image-url("icons/decision.svg"); }
-        if (kind == "question") { return @image-url("icons/question.svg"); }
-        if (kind == "video" || kind == "story") { return @image-url("icons/play.svg"); }
-        if (kind == "audio" || kind == "podcast") { return @image-url("icons/rail-sound.svg"); }
-        if (kind == "directory") { return @image-url("icons/folder.svg"); }
-        if (kind == "code_change") { return @image-url("icons/branch.svg"); }
-        if (kind == "countdown") { return @image-url("icons/clock.svg"); }
-        return @image-url("icons/document.svg");
-    }
-}
-
 // One column plan for every row.
 global LibraryColumns {
     out property <length> state: Grid.u60;
@@ -147,7 +131,7 @@ export component MoveLibraryEditor inherits VerticalLayout {
         }
     }
     if ArtifactsLibraryBridge.move-libraries.length == 0: Text {
-        text: @tr("No other libraries on this Host");
+        text: @tr("No other libraries on this computer");
         color: Palette.muted;
         font-size: ChromeText.small;
     }
@@ -553,7 +537,7 @@ export component ArtifactsLibrary inherits GlassPage {
                     horizontal-stretch: 1;
                 }
                 TextButton {
-                    // i18n: Artifacts Library, button beside an error that asks the Host for the list again (verb)
+                    // i18n: Artifacts Library, button beside an error that asks the computer for the list again (verb)
                     text: @tr("Try again");
                     enabled: !ArtifactsLibraryBridge.loading;
                     clicked => { ArtifactsLibraryBridge.refresh(); }

@@ -369,6 +369,18 @@ pub(super) fn views_compared(small: &Views, large: &Views) {
         }
     }
     let when = format!("Font size {}px to {}px", small.size, large.size);
-    texts_scaled(&small.switcher, &large.switcher, 1.0, &["Command, setting or Host"], &format!("{when} leaves Ctrl+K"));
-    texts_scaled(&small.settings, &large.settings, 1.0, &["Settings", "Search settings"], &format!("{when} leaves Settings"));
+    texts_scaled(
+        &small.switcher,
+        &large.switcher,
+        1.0,
+        &["Search commands, settings and computers"],
+        &format!("{when} leaves Ctrl+K"),
+    );
+    texts_scaled(
+        &small.settings,
+        &large.settings,
+        1.0,
+        &["Settings", "Search settings"],
+        &format!("{when} leaves Settings"),
+    );
 }

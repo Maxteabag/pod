@@ -228,7 +228,7 @@ impl Engine {
                     view.note.clear();
                 }
                 _ => {
-                    // i18n: form card, note above Send: the answers did not reach the Host
+                    // i18n: form card, note above Send: the answers did not reach the computer
                     view.note = tr!("Could not send. Check the connection and try again.");
                 }
             }
@@ -263,7 +263,7 @@ impl Engine {
             eprintln!("render spec: event=receipt outcome={} code={}", if code.is_some() { "refused" } else { "unknown" }, code.unwrap_or("none"));
             let Some(code) = code.filter(|_| status > 0) else {
                 // Outcome unknown: the same id goes out again on the next Send.
-                // i18n: form card, note above Send: the answers did not reach the Host
+                // i18n: form card, note above Send: the answers did not reach the computer
                 entry.view.note = tr!("Could not send. Check the connection and try again.");
                 self.changes.push(Change::Updates);
                 return true;
@@ -286,16 +286,25 @@ impl Engine {
                 }
                 Meaning::AppTooOld => {
                     entry.view.closed = true;
-                    // i18n: form card, note: the Host is too old for this app's answers
-                    entry.view.note = tr!("This Host does not take form answers from the desktop yet.");
+                    // i18n: form card, note: the computer is too old for this app's answers
+                    entry.view.note =
+                        tr!("Update Pod on this computer to answer forms from the desktop.");
                 }
                 // i18n: form card, note above Send: an answer is not valid
-                Meaning::Answer => entry.view.note = tr!("The Host did not take these answers. Check them and send again."),
-                // i18n: form card, note above Send: the Host had a fault
-                Meaning::HostFault => entry.view.note = tr!("The Host cannot check forms right now. Try again later."),
+                Meaning::Answer => {
+                    entry.view.note =
+                        tr!("The computer did not take these answers. Check them and send again.")
+                }
+                // i18n: form card, note above Send: the computer had a fault
+                Meaning::HostFault => {
+                    entry.view.note =
+                        tr!("The computer cannot check forms right now. Try again later.")
+                }
                 Meaning::Other if code == "reused_id" => read_again = true,
                 // i18n: form card, note above Send: any other refusal
-                Meaning::Other => entry.view.note = tr!("The Host refused the form. Try again later."),
+                Meaning::Other => {
+                    entry.view.note = tr!("The computer refused the form. Try again later.")
+                }
             }
             self.changes.push(Change::Updates);
             if read_again {

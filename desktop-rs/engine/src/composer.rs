@@ -167,7 +167,8 @@ impl Engine {
     /// Reuse a primary Host upload without opening or transferring its bytes.
     pub fn attach_upload(&mut self, session: &str, path: &str) -> Result<(), String> {
         if session.is_empty() || clarp_core::all_hosts::is_peer_session(session) {
-            return Err("Select a chat on this Host first".into());
+            // i18n: Uploads and Recordings, attaching a file without a suitable chat open
+            return Err(clarp_core::tr!("Select a chat on this computer first."));
         }
         let file = clarp_core::attachments::uploaded_file(path).ok_or("Invalid upload")?;
         let mut attachments = self.attachments(session);
@@ -300,7 +301,7 @@ impl Engine {
             slot["status"] = json!("failed");
             self.store_attachments(&session, attachments);
             if object.is_some() {
-                // i18n: composer, error banner: the Host's answer to an upload lacked the file's place
+                // i18n: composer, error banner: the computer's answer to an upload lacked the file's place
                 self.set_error(&tr!("Upload completed without a file path"));
             }
             return true;

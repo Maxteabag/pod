@@ -103,7 +103,7 @@ impl Agent {
 /// A provider id as the user knows it.
 fn provider_name(provider: &str) -> String {
     if provider.is_empty() {
-        // i18n: composer warning and meter, in place of a backend's name when the Host names none
+        // i18n: composer warning and meter, in place of a backend's name when the computer names none
         tr!("This provider")
     } else {
         backend_name(provider).to_owned()

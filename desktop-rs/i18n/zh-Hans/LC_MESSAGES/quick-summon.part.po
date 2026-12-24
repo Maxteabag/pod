@@ -10,9 +10,6 @@ msgstr "无法截取窗口"
 msgid "Sent to {}"
 msgstr "已发送至{}"
 
-msgid "Connect to a Host before sending"
-msgstr "请先连接 Host 再发送"
-
 msgid "Type a prompt or attach a screenshot"
 msgstr "请输入消息或附上截图"
 

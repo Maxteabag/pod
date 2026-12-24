@@ -152,8 +152,8 @@ impl Engine {
         let endpoint = match Url::parse(&self.base_url) {
             Ok(url) if url.host_str().is_some_and(|h| !h.is_empty()) => url,
             _ => {
-                // i18n: pairing dialog, error: the Host address is not a web address
-                self.set_error(&clarp_core::tr!("Enter a valid Pod server URL"));
+                // i18n: pairing dialog, error: the computer address is not a web address
+                self.set_error(&clarp_core::tr!("Enter a valid Pod address"));
                 return;
             }
         };

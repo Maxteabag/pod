@@ -673,7 +673,7 @@ impl Conversation {
         let event = json!({
             "activity_status": "running",
             "activity_action": "thinking",
-            // i18n: chat, working indicator shown at once after the user sends, before the Host reports (verb, ongoing)
+            // i18n: chat, working indicator shown at once after the user sends, before the computer reports (verb, ongoing)
             "activity_summary": tr!("Working"),
         });
         self.apply_activity_event(event.as_object().expect("literal object"));

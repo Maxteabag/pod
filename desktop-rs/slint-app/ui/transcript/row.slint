@@ -879,7 +879,7 @@ export component TranscriptRow inherits TranscriptLane {
                     : root.message.stopped
                         // i18n: chat, status under the user's own message: it was not sent because the user stopped it
                         ? @tr("Not sent (stopped)")
-                        // i18n: Chat, the organization stored the message before Host delivery
+                        // i18n: Chat, the organization stored the message before computer delivery
                         : root.message.edge-status == "buffered_at_edge" ? @tr("Sending…")
                         // i18n: Chat, status while the managed workspace starts
                         : root.message.edge-status == "waking" ? @tr("Starting the agent…")
@@ -889,7 +889,7 @@ export component TranscriptRow inherits TranscriptLane {
                         : root.message.edge-status == "host_queued" ? @tr("Waiting for its turn")
                         // i18n: Chat, status after the agent’s workspace accepts a turn
                         : root.message.edge-status == "edge_delivered" ? @tr("Delivered to agent")
-                        // i18n: Chat, status while sending directly to the Host
+                        // i18n: Chat, status while sending directly to the computer
                         : @tr("Sending…");
                 color: root.message.failed ? Palette.danger : root.message.stopped ? Palette.warning.with-alpha(0.85) : Palette.faint;
                 font-family: root.meta-family;

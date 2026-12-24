@@ -4,9 +4,6 @@ msgstr "Conectores"
 msgid "Finish signing in using your browser."
 msgstr "Termina de iniciar sesión en el navegador."
 
-msgid "Connector request failed. Refresh and try again."
-msgstr "Falló la solicitud del conector. Actualiza y vuelve a intentarlo."
-
 msgid "Could not start browser sign-in."
 msgstr "No se pudo iniciar sesión en el navegador."
 
@@ -16,17 +13,8 @@ msgstr "Se rechazó el inicio de sesión."
 msgid "Sign-in timed out. Try again."
 msgstr "Se agotó el tiempo para iniciar sesión. Vuelve a intentarlo."
 
-msgid "No connectors configured."
-msgstr "No hay conectores configurados."
-
 msgid "Disconnect"
 msgstr "Desconectar"
-
-msgid "Scopes: {}"
-msgstr "Ámbitos: {}"
-
-msgid "Expires {0} at {1}"
-msgstr "Caduca el {0} a las {1}"
 
 msgid "Return to the desktop app to check the connection."
 msgstr "Vuelve a la aplicación de escritorio para comprobar la conexión."

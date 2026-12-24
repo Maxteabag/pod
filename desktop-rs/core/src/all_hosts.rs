@@ -123,9 +123,9 @@ pub fn host_badges(setting: bool, paired_hosts: usize) -> bool {
 pub fn moved_line(agent: &Agent) -> String {
     match (agent.moved_to_host.as_str(), agent.moved_to.as_str()) {
         ("", "") => String::new(),
-        // i18n: chat list, quiet line of an agent moved to another Host; {} is that Host's id
+        // i18n: chat list, quiet line of an agent moved to another computer; {} is that computer's id
         ("", id) => tr!("Moved to {}", id),
-        // i18n: chat list, quiet line of an agent moved to another Host; {} is that Host's name
+        // i18n: chat list, quiet line of an agent moved to another computer; {} is that computer's name
         (host, _) => tr!("Moved to {}", host),
     }
 }

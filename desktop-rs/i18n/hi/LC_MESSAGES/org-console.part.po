@@ -6,10 +6,6 @@ msgstr "स्वीकृत"
 msgid "Access changed. Check your connection or sign in again."
 msgstr "पहुँच बदल गई है। कनेक्शन जाँचें या फिर से साइन इन करें।"
 
-#. Members, access has ended but shutdown is unconfirmed. Keep Host as a product name.
-msgid "Access revoked. Host shutdown is pending."
-msgstr "पहुँच वापस ले ली गई है। Host बंद होने की पुष्टि अभी बाकी है।"
-
 #. Members, badge for an enabled account
 msgid "Active"
 msgstr "सक्रिय"
@@ -29,10 +25,6 @@ msgstr "भूमिका बदलें"
 #. Members, confirm a change from the current role to another for this account
 msgid "Change {0} from {1} to {2}?"
 msgstr "क्या {0} की भूमिका {1} से बदलकर {2} करें?"
-
-#. Members, missing organization identifier needed to build the link
-msgid "Check the server on Overview before inviting members."
-msgstr "सदस्यों को आमंत्रित करने से पहले अवलोकन में सर्वर जाँचें।"
 
 #. Members, button copies the full organization join link
 msgid "Copy link"
@@ -70,14 +62,6 @@ msgstr "क्या {} की पहुँच बंद करें?"
 msgid "Display name"
 msgstr "प्रदर्शित नाम"
 
-#. Members, email address of the person being invited
-msgid "Email address"
-msgstr "ईमेल पता"
-
-#. Members, button to disable or re-enable this account
-msgid "Enable"
-msgstr "सक्षम करें"
-
 #. Usage and budgets, validation for an invalid monthly cap
 msgid "Enter a non-negative USD amount."
 msgstr "USD में शून्य या उससे अधिक राशि डालें।"
@@ -109,14 +93,6 @@ msgstr "समूह व्यवस्थापक"
 #. Usage and budgets, group identified by its slug
 msgid "Group: {}"
 msgstr "समूह: {}"
-
-#. Members, list of group slugs
-msgid "Groups: {}"
-msgstr "समूह: {}"
-
-#. Members, assigned managed Host's name or identifier
-msgid "Host: {}"
-msgstr "Host: {}"
 
 #. Members, confirms the code can no longer be redeemed
 msgid "Invitation revoked"
@@ -178,10 +154,6 @@ msgstr "सदस्य"
 msgid "Monthly budget"
 msgstr "मासिक बजट"
 
-#. Members, this member has no managed Host
-msgid "No Host assigned"
-msgstr "कोई Host असाइन नहीं है"
-
 #. Usage and budgets, no caps have been configured
 msgid "No budgets set"
 msgstr "कोई बजट तय नहीं है"
@@ -242,10 +214,6 @@ msgstr "क्या {} का आमंत्रण वापस लें?"
 msgid "Revoked"
 msgstr "वापस लिया गया"
 
-#. Members, optional list of rooms to grant with this invitation
-msgid "Room IDs (optional)"
-msgstr "रूम आईडी (वैकल्पिक)"
-
 #. Usage and budgets, create or update a monthly limit
 msgid "Save budget"
 msgstr "बजट सहेजें"
@@ -269,12 +237,6 @@ msgstr "{1} USD में से {0} खर्च हुए"
 #. Usage, speech synthesis service
 msgid "Text to speech"
 msgstr "टेक्स्ट से वाणी"
-
-#. Members, warning shown for both disabling access and offboarding. Keep Host as a product name.
-msgid ""
-"This signs them out, revokes their invitations and access, and suspends their personal managed Host."
-msgstr ""
-"इससे सदस्य साइन आउट हो जाएगा, उसके आमंत्रण और पहुँच रद्द हो जाएँगे और उसका व्यक्तिगत प्रबंधित Host निलंबित हो जाएगा।"
 
 #. Organization, server returned a role this app cannot assign
 msgid "Unknown role"

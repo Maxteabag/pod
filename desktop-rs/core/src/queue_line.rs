@@ -69,7 +69,7 @@ pub fn refusal_line(words: &str) -> String {
         "" => String::new(),
         // i18n: chat, line under the waiting messages after Send now could neither steer, stop the turn nor send
         STILL_WAITING => tr!("Still waiting: this turn can't take it or be stopped now"),
-        // i18n: chat, line under the waiting messages after the Host refused Send now; {} is the Host's own reason
+        // i18n: chat, line under the waiting messages after the computer refused Send now; {} is the computer's own reason
         words => tr!("Not sent now: {}", words),
     }
 }

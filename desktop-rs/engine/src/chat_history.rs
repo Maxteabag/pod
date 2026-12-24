@@ -100,7 +100,7 @@ impl Engine {
                 server: self.server_id.clone(),
                 agent: current.agent_id.clone(),
                 conversation: current.conversation_id.clone(),
-                // i18n: loading the active contact's list of conversations
+                // i18n: loading the active agent's list of conversations
                 status: tr!("Loading conversations…"),
                 ..Picker::default()
             },
@@ -148,7 +148,7 @@ impl Engine {
         picker.ready = false;
         picker.choices.clear();
         picker.tag = format!("{WRITE}{}", Uuid::new_v4());
-        // i18n: the Host is saving the current chat before switching
+        // i18n: the computer is saving the current chat before switching
         picker.status = tr!("Switching conversations…");
         self.api.post_json(&picker.tag, &url, body, None);
         self.changes.push(Change::Composer(session.into()));
@@ -188,7 +188,7 @@ impl Engine {
             self.force_snapshot();
             return true;
         }
-        // i18n: the Host did not return a matching history
+        // i18n: the computer did not return a matching history
         picker.status = tr!("Could not load this agent’s conversations.");
         let Some(object) = object else { return true };
         let Some(active) = object.get("active") else {

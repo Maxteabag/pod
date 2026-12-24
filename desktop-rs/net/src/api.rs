@@ -690,8 +690,15 @@ impl ApiClient {
         let generation = self.media_generation();
         let Some(mut url) = endpoint.base.as_ref().and_then(|base| resolve(base, path)) else {
             drop(endpoint);
-            // i18n: error banner: no Host address is saved on this computer
-            self.deliver(generation, ApiReply::Failed { tag, message: tr!("No Host endpoint is configured"), status: 0 });
+            // i18n: error banner: no computer address is saved on this computer
+            self.deliver(
+                generation,
+                ApiReply::Failed {
+                    tag,
+                    message: tr!("No computer address is set"),
+                    status: 0,
+                },
+            );
             return;
         };
         if !query.is_empty() {
@@ -741,8 +748,11 @@ impl ApiClient {
 /// A timeout says how long it waited; anything else is reqwest's own words.
 fn request_error(error: &reqwest::Error, timeout: Option<Duration>) -> String {
     match timeout {
-        // i18n: error banner and tooltips: a request to the Host timed out; {} is a number of seconds ("1.5")
-        Some(timeout) if error.is_timeout() => tr!("The Host did not answer within {} s", timeout.as_secs_f32()),
+        // i18n: error banner and tooltips: a request to the computer timed out; {} is a number of seconds ("1.5")
+        Some(timeout) if error.is_timeout() => tr!(
+            "The computer did not answer within {} s",
+            timeout.as_secs_f32()
+        ),
         _ => error.to_string(),
     }
 }

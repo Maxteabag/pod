@@ -137,8 +137,8 @@ impl Engine {
     pub fn assign_contact(&mut self, session: &str, mode: &str, name: &str) {
         on_peer!(self.peer_mut(session), |engine, local| engine.assign_contact(local, mode, name));
         if session.is_empty() || !self.connected {
-            // i18n: error banner: assigning a contact needs a connected Host and a chosen agent
-            self.set_error(&tr!("Connect and select an agent before assigning a contact"));
+            // i18n: error banner: assigning an agent needs a connected computer and a chosen agent
+            self.set_error(&tr!("Connect and select a chat before assigning an agent"));
             return;
         }
         self.set_error("");

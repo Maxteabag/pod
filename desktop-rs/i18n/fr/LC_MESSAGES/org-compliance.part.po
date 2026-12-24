@@ -149,10 +149,6 @@ msgid "Exposed gateway credentials"
 msgstr "Identifiants de passerelle exposés"
 
 #. Organization settings, compliance checks and owner reviews
-msgid "Pending Host shutdowns"
-msgstr "Arrêts de Host en attente"
-
-#. Organization settings, compliance checks and owner reviews
 msgid "Active organization owners"
 msgstr "Propriétaires actifs de l’organisation"
 
@@ -247,10 +243,6 @@ msgstr "{0} sur {1} à examiner"
 #. Organization settings, removing a framework deletes recorded reviews
 msgid "Remove these frameworks and delete their recorded reviews?"
 msgstr "Supprimer ces référentiels et les examens enregistrés correspondants ?"
-
-#. Organization settings, policy and server editors
-msgid "Server ID already in use. Edit the listed server or choose another ID."
-msgstr "Cet identifiant de serveur est déjà utilisé. Modifiez le serveur de la liste ou choisissez un autre identifiant."
 
 #. Organization settings, compliance dashboard
 msgid "Without it: {}"

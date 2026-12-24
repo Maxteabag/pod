@@ -6,10 +6,6 @@ msgstr "Aceptada"
 msgid "Access changed. Check your connection or sign in again."
 msgstr "El acceso ha cambiado. Comprueba la conexión o vuelve a iniciar sesión."
 
-#. Members, access has ended but shutdown is unconfirmed. Keep Host as a product name.
-msgid "Access revoked. Host shutdown is pending."
-msgstr "Acceso revocado. El apagado del Host sigue pendiente."
-
 #. Members, badge for an enabled account
 msgid "Active"
 msgstr "Activa"
@@ -29,10 +25,6 @@ msgstr "Cambiar rol"
 #. Members, confirm a change from the current role to another for this account
 msgid "Change {0} from {1} to {2}?"
 msgstr "¿Cambiar el rol de {0} de {1} a {2}?"
-
-#. Members, missing organization identifier needed to build the link
-msgid "Check the server on Overview before inviting members."
-msgstr "Comprueba el servidor en la vista general antes de invitar a miembros."
 
 #. Members, button copies the full organization join link
 msgid "Copy link"
@@ -70,14 +62,6 @@ msgstr "¿Desactivar el acceso de {}?"
 msgid "Display name"
 msgstr "Nombre visible"
 
-#. Members, email address of the person being invited
-msgid "Email address"
-msgstr "Correo electrónico"
-
-#. Members, button to disable or re-enable this account
-msgid "Enable"
-msgstr "Activar"
-
 #. Usage and budgets, validation for an invalid monthly cap
 msgid "Enter a non-negative USD amount."
 msgstr "Introduce un importe en USD igual o superior a cero."
@@ -109,14 +93,6 @@ msgstr "Administrador de grupo"
 #. Usage and budgets, group identified by its slug
 msgid "Group: {}"
 msgstr "Grupo: {}"
-
-#. Members, list of group slugs
-msgid "Groups: {}"
-msgstr "Grupos: {}"
-
-#. Members, assigned managed Host's name or identifier
-msgid "Host: {}"
-msgstr "Host: {}"
 
 #. Members, confirms the code can no longer be redeemed
 msgid "Invitation revoked"
@@ -178,10 +154,6 @@ msgstr "Miembros"
 msgid "Monthly budget"
 msgstr "Presupuesto mensual"
 
-#. Members, this member has no managed Host
-msgid "No Host assigned"
-msgstr "Sin Host asignado"
-
 #. Usage and budgets, no caps have been configured
 msgid "No budgets set"
 msgstr "No hay presupuestos definidos"
@@ -242,10 +214,6 @@ msgstr "¿Revocar la invitación de {}?"
 msgid "Revoked"
 msgstr "Revocada"
 
-#. Members, optional list of rooms to grant with this invitation
-msgid "Room IDs (optional)"
-msgstr "ID de salas (opcional)"
-
 #. Usage and budgets, create or update a monthly limit
 msgid "Save budget"
 msgstr "Guardar presupuesto"
@@ -269,12 +237,6 @@ msgstr "Gastado: {0} de {1} USD"
 #. Usage, speech synthesis service
 msgid "Text to speech"
 msgstr "Texto a voz"
-
-#. Members, warning shown for both disabling access and offboarding. Keep Host as a product name.
-msgid ""
-"This signs them out, revokes their invitations and access, and suspends their personal managed Host."
-msgstr ""
-"Se cerrará su sesión, se revocarán sus invitaciones y su acceso, y se suspenderá su Host personal administrado."
 
 #. Organization, server returned a role this app cannot assign
 msgid "Unknown role"

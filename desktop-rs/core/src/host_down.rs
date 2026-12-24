@@ -75,12 +75,12 @@ impl Reason {
     pub fn english_body(self) -> &'static str {
         match self {
             Reason::DeviceOffline => "Pod will reconnect when the network is back.",
-            Reason::AuthExpired => "This device is no longer signed in to the Host.",
+            Reason::AuthExpired => "This device is no longer signed in to the computer.",
             Reason::WrongAddress => "The address may have changed.",
             Reason::ServerStopped => "The computer is on, but Pod isn't running on it.",
             Reason::TailscaleOff => "Tailscale doesn't seem to be connected on this device.",
             Reason::HostAsleep => "The computer seems to be off or asleep.",
-            Reason::Unknown => "The Host isn't responding right now.",
+            Reason::Unknown => "The computer isn't responding right now.",
         }
     }
 
@@ -550,7 +550,7 @@ mod tests {
             assert!(!text.contains(private), "diagnostics leak {private}: {text}");
         }
         let auth = diagnostics(&Diagnostics { reason: Reason::AuthExpired, host_version: "", ..diagnostics_input(base) });
-        assert!(auth.contains("Likely reason: auth_expired — This device is no longer signed in to the Host."));
+        assert!(auth.contains("Likely reason: auth_expired — This device is no longer signed in to the computer."));
         assert!(auth.contains("Host version: unknown"));
     }
 

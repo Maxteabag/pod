@@ -1,14 +1,6 @@
-#. Shared agents, optional group filter
-msgid "Filter by group"
-msgstr "Filtrer par groupe"
-
 #. Shared agents, empty catalog or no match for the entered group
 msgid "No shared agents visible for your groups yet."
 msgstr "Aucun agent partagé avec vos groupes pour le moment."
-
-#. Shared agents, empty catalog or no match for the entered group
-msgid "Check the group and refresh to see shared agents."
-msgstr "Vérifiez le groupe et actualisez la liste pour voir les agents partagés."
 
 #. Organization shared agents, instructions shown before the member selects an agent
 msgid "Select a shared agent to chat."
@@ -26,17 +18,9 @@ msgstr "Sans historique"
 msgid "With history"
 msgstr "Avec historique"
 
-#. Shared agents, accessible name for the skills field
-msgid "Skills (comma-separated)"
-msgstr "Compétences (séparées par des virgules)"
-
 #. Shared agents, field containing a redacted summary
 msgid "Summary"
 msgstr "Résumé"
-
-#. Shared agents, optional earlier messages
-msgid "Conversation history (optional, one message per line)"
-msgstr "Extraits facultatifs (un message par ligne)"
 
 #. Shared agents, number of redactions reported after sharing
 msgid "Redactions: {}"

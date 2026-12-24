@@ -257,7 +257,7 @@ fn a_deleted_artifact_is_removed_and_said() {
     d.engine.set_artifact_in_view(Some("form-a"));
     d.until("gone", |e| e.artifact_hydration("form-a") == Hydration::Gone);
     assert!(!ids(&d).contains(&"form-a".to_owned()), "its row is gone");
-    assert!(d.engine.error().contains("“Form form-a” was deleted on the Host"), "and the open view says so: {:?}", d.engine.error());
+    assert!(d.engine.error().contains("“Form form-a” was deleted on the computer"), "and the open view says so: {:?}", d.engine.error());
 }
 
 #[test]

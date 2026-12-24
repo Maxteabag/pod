@@ -206,10 +206,6 @@ msgstr "Rédige un rappel cordial pour demander des retours d’ici vendredi."
 msgid "Edit your message below, then send it."
 msgstr "Modifiez votre message ci-dessous, puis envoyez-le."
 
-#. Quick chat setup, instructions before choosing an editable draft
-msgid "Pick a draft or type your own message. Send when you’re ready."
-msgstr "Choisissez un brouillon ou écrivez votre message. Envoyez-le quand vous le souhaitez."
-
 #. Instant New Chat Canvas status line while creating the agent session
 msgid "Starting a chat with {}…"
 msgstr "Ouverture d’une discussion avec {}…"
@@ -289,14 +285,6 @@ msgstr "Salon suspendu"
 #. Organization rooms, hint for the title of the room
 msgid "Room name"
 msgstr "Nom du salon"
-
-#. Organization rooms, detail title before a room is selected
-msgid "Select a room"
-msgstr "Choisir un salon"
-
-#. Organization rooms, optional field identifying the team that can access the room
-msgid "Team group (optional)"
-msgstr "Groupe de l’équipe (facultatif)"
 
 #. composer, accessibility label and tooltip of the universal "+" context menu button
 msgid "Add context, files, or modes"

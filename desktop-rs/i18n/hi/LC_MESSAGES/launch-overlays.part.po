@@ -25,9 +25,6 @@ msgstr "एजेंट से कुछ भी पूछें…"
 msgid "Attach active window screenshot"
 msgstr "सक्रिय विंडो का स्क्रीनशॉट जोड़ें"
 
-msgid "Close stories"
-msgstr "स्टोरी बंद करें"
-
 msgid "Include active window context"
 msgstr "सक्रिय विंडो का संदर्भ शामिल करें"
 
@@ -37,20 +34,8 @@ msgstr "मीडिया लोड हो रहा है…"
 msgid "Open in main window"
 msgstr "मुख्य विंडो में खोलें"
 
-msgid "Pause story"
-msgstr "स्टोरी रोकें"
-
-msgid "Quick summon"
-msgstr "त्वरित पहुँच"
-
-msgid "Quick summon prompt"
-msgstr "त्वरित पहुँच का संदेश"
-
 msgid "Remove screenshot"
 msgstr "स्क्रीनशॉट हटाएँ"
-
-msgid "Resume story"
-msgstr "स्टोरी फिर से चलाएँ"
 
 msgid "Part {0}/{1}"
 msgstr "भाग {0}/{1}"

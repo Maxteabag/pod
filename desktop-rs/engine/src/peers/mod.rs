@@ -195,12 +195,12 @@ impl Engine {
 
     // ---- the switch --------------------------------------------------------
 
-    /// Whether "Show chats from all Hosts" is on.
+    /// Whether "Show chats from all computers" is on.
     pub fn all_hosts(&self) -> bool {
         self.settings.boolean(all_hosts::SETTING, false)
     }
 
-    /// Turns "Show chats from all Hosts" on or off (a device preference).
+    /// Turns "Show chats from all computers" on or off (a device preference).
     pub fn set_all_hosts(&mut self, on: bool) {
         if self.all_hosts() != on {
             self.settings.set(all_hosts::SETTING, on);
@@ -275,7 +275,7 @@ impl Engine {
         }
     }
 
-    /// "Show the Host on each chat" (on unless set off).
+    /// "Show the computer on each chat" (on unless set off).
     pub fn host_badges_setting(&self) -> bool {
         self.settings.boolean(all_hosts::BADGES_SETTING, true)
     }
@@ -427,9 +427,17 @@ impl Engine {
         let url = normalized_base_url(url);
         let mut candidate = self.peer_engine(&url, "", "");
         candidate.repair_identity = Some(self.peers.list[index].server_id.clone());
-        if url == self.base_url || self.peers.list.iter().any(|p| p.url == url && p.url != original) {
-            // i18n: connection dialog, validation error when a replacement address belongs to another saved Host
-            candidate.set_error(&clarp_core::tr!("Another Host already uses this address."));
+        if url == self.base_url
+            || self
+                .peers
+                .list
+                .iter()
+                .any(|p| p.url == url && p.url != original)
+        {
+            // i18n: connection dialog, validation error when a replacement address belongs to another saved computer
+            candidate.set_error(&clarp_core::tr!(
+                "Another computer already uses this address."
+            ));
         } else if pair {
             candidate.pair_device(&url, secret);
         } else {

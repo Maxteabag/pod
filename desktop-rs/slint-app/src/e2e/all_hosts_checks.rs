@@ -117,7 +117,7 @@ fn peer_relaunch(out: String) -> Stage {
                 if t - when < Duration::from_millis(400) {
                     return false;
                 }
-                let notice = clarp_core::tr!("Switch to this agent’s Host to relaunch it.");
+                let notice = clarp_core::tr!("Switch to this agent’s computer to relaunch it.");
                 check(
                     w.get_overlay().is_empty()
                         && app.engine.borrow().selected_session() == NOVA
@@ -389,7 +389,7 @@ pub fn all_hosts_check(out: String) {
             check(engine.roster().find("rachel").is_some_and(|a| a.latest_state != "offline"), "and its rows are as they were");
             drop(engine);
             shot(&out_gone, "all-hosts-03-unreachable");
-            // "Show the Host on each chat" off: no row and no header names
+            // "Show the computer on each chat" off: no row and no header names
             // a Host, also with several Hosts listed; the moved line stays.
             check(crate::look::step_setting(&app_now(), window, "host-badges", 1), "the badge setting is on the settings page");
             true

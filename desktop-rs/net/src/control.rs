@@ -48,7 +48,7 @@ impl Channel {
                 .header("content-type", "application/json")
                 .body(data.to_string());
         }
-        let res = req.send().await.map_err(|_| "Host unavailable")?;
+        let res = req.send().await.map_err(|_| "Computer unavailable")?;
         if !res.status().is_success() {
             return Err(format!("Host returned {}", res.status()));
         }

@@ -238,7 +238,7 @@ impl Engine {
                 self.updates
                     .move_decision(id, write.revision, None, write.revision);
             }
-            // i18n: error when the Host could not change a decision's reminder.
+            // i18n: error when the computer could not change a decision's reminder.
             let message = error.map_or_else(
                 || tr!("Could not confirm the snooze"),
                 |detail| tr!("Could not change snooze: {}", detail),

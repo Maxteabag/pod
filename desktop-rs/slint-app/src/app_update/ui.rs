@@ -256,7 +256,6 @@ pub(crate) fn row(auto_download: bool) -> Option<SettingRow> {
             // i18n: Settings > About, title of the desktop app's software update card.
             label: tr!("Desktop update").into(),
             scope: SettingScope::Client.wire().into(),
-            scope_label: SettingScope::Client.badge_label().into(),
             software_update: SoftwareUpdateCardData {
                 current: current.into(),
                 release: update

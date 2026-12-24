@@ -313,9 +313,16 @@ impl Engine {
             self.set_error(&tr!("Choose a provider for the new chat"));
             return false;
         }
-        if backend == ANTIGRAVITY_ACP && !self.backend_options().iter().any(|choice| choice["id"] == backend) {
+        if backend == ANTIGRAVITY_ACP
+            && !self
+                .backend_options()
+                .iter()
+                .any(|choice| choice["id"] == backend)
+        {
             // i18n: error banner when starting an agent (Antigravity is a product name)
-            self.set_error(&tr!("Antigravity is unavailable for new chats on this Host"));
+            self.set_error(&tr!(
+                "Antigravity is unavailable for new chats on this computer"
+            ));
             return false;
         }
         true
@@ -607,14 +614,22 @@ impl Engine {
             return false;
         }
         if !self.connected {
-            // i18n: error banner: a contact (a saved agent persona) cannot start while the Host is not connected
-            self.set_error(&tr!("Connect to the Host before starting a contact"));
+            // i18n: error banner: an agent (a saved agent persona) cannot start while the computer is not connected
+            self.set_error(&tr!("Connect to a computer before starting an agent"));
             return false;
         }
         let wanted = name.trim().to_lowercase();
-        let Some(contact) = self.launch.contacts.iter().find(|c| c.name.to_lowercase() == wanted).map(|c| c.name.clone()) else {
-            // i18n: error banner: the contact already has a running chat
-            self.set_error(&tr!("This contact is no longer idle; choose its existing chat"));
+        let Some(contact) = self
+            .launch
+            .contacts
+            .iter()
+            .find(|c| c.name.to_lowercase() == wanted)
+            .map(|c| c.name.clone())
+        else {
+            // i18n: error banner: the agent already has a running chat
+            self.set_error(&tr!(
+                "This agent is no longer idle; choose its existing chat"
+            ));
             return false;
         };
         let backend = backend.trim();
@@ -700,8 +715,8 @@ impl Engine {
         if session.is_empty() {
             self.launch.starting_contact.clear();
             self.changes.push(Change::Launch);
-            // i18n: error banner after starting an agent: the Host's answer lacked the new session
-            self.set_error(&tr!("The Host did not return the new chat."));
+            // i18n: error banner after starting an agent: the computer's answer lacked the new session
+            self.set_error(&tr!("The computer did not return the new chat."));
             return;
         }
         let created = json::object(object, "agent");

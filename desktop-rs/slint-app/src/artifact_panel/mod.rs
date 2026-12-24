@@ -640,7 +640,7 @@ pub fn save_message_as_artifact(app: &Rc<App>, window: &AppWindow, pane_id: &str
 }
 
 fn recipient_unavailable(window: &AppWindow) {
-    // i18n: the original chat or Host pairing is no longer available
+    // i18n: the original chat or computer pairing is no longer available
     show_save_toast(window, &clarp_core::tr!("Chat unavailable. Reopen the original item."));
 }
 

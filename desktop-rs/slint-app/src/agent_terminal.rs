@@ -37,9 +37,13 @@ pub fn arguments(args: &[String], settings: &Settings) -> Option<Result<(String,
         },
         None => primary_host(settings),
     };
-    let valid = url::Url::parse(&host).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some_and(|h| !h.is_empty()));
+    let valid = url::Url::parse(&host).is_ok_and(|u| {
+        matches!(u.scheme(), "http" | "https") && u.host_str().is_some_and(|h| !h.is_empty())
+    });
     if !valid {
-        return Some(Err(format!("{host} is not a Pod server URL (https://host[:port])")));
+        return Some(Err(format!(
+            "{host} is not a Pod address (https://host[:port])"
+        )));
     }
     Some(Ok((session, host)))
 }
@@ -92,7 +96,7 @@ pub fn run(parsed: Result<(String, String), String>, settings: Settings) -> i32 
     // Keys are read on a thread of their own: the same channel brings the
     // Enter that closes the window after a refusal.
     let mut keys = terminal::read_into_channel(std::io::stdin());
-    // i18n: agent terminal window, first line while it connects; {0} is the agent's session name, {1} the Host's address
+    // i18n: agent terminal window, first line while it connects; {0} is the agent's session name, {1} the computer's address
     println!("{}", clarp_core::tr!("Opening {0}'s terminal on {1}…", session, host));
     let opened = runtime.block_on(async {
         let token = token_for(&host, &settings).await;
@@ -220,7 +224,7 @@ mod tests {
             assert!(matches!(arguments(&args(list), &settings), Some(Err(message)) if message.starts_with("usage:")), "{list:?}");
         }
         for url in ["ftp://host", "https://"] {
-            assert!(matches!(arguments(&args(&["--agent-terminal", "r", "--host", url]), &settings), Some(Err(m)) if m.contains("not a Pod server URL")), "{url}");
+            assert!(matches!(arguments(&args(&["--agent-terminal", "r", "--host", url]), &settings), Some(Err(m)) if m.contains("not a Pod address")), "{url}");
         }
     }
 }

@@ -46,13 +46,15 @@ impl SettingScope {
         }
     }
 
-    /// Short localized tag shown beside rows during cross-scope search.
-    pub fn badge_label(self) -> String {
+    /// The heading over this scope's settings among search results. `name`
+    /// is the connected computer's own name.
+    pub fn heading(self, name: &str) -> String {
         match self {
-            // i18n: Settings search result badge (noun): setting belongs to this desktop computer
-            Self::Client => tr!("settings scope" => "Client"),
-            // i18n: Settings search result badge (noun): setting belongs to the connected Pod Host
-            Self::Host => tr!("settings scope" => "Host"),
+            // i18n: Settings search, heading over the settings of the computer this app runs on
+            Self::Client => tr!("On this computer"),
+            // i18n: Settings, the computer the agents run on when its name is not known
+            Self::Host if name.trim().is_empty() => tr!("Connected computer"),
+            Self::Host => name.trim().to_owned(),
         }
     }
 }
@@ -336,16 +338,16 @@ pub fn disclosure_copy(disclosure_id: &str) -> (String, String) {
             tr!("Jump badges, sidebar arrow preview, scroll step speed, and double-press timing."),
         ),
         DISCLOSURE_CLIENT_ADVANCED => (
-            // i18n: Settings > Client & File, collapsible disclosure row for local credentials, shared filesystem, diagnostics, and settings file tools
-            tr!("Advanced client & file…"),
-            // i18n: Settings > Client & File, description under Advanced client & file disclosure
+            // i18n: Settings > App and settings file, collapsible row for local credentials, shared filesystem, diagnostics, and settings file tools
+            tr!("Advanced…"),
+            // i18n: Settings > App and settings file, description under Advanced
             tr!("Credential storage, shared filesystem override, scroll bug recorder, and settings import/export."),
         ),
         DISCLOSURE_HOST_ADVANCED => (
-            // i18n: Settings > Connected Host, collapsible disclosure row for Host-side warm tool processes and memory limits
+            // i18n: Settings > connected computer, collapsible disclosure row for tools kept running and memory limits
             tr!("Kept processes & limits…"),
-            // i18n: Settings > Connected Host, description under Kept processes & limits disclosure
-            tr!("Warm tool processes kept running on the Host between messages, memory caps, and live load."),
+            // i18n: Settings > connected computer, description under Kept processes & limits disclosure
+            tr!("Tools kept running between messages, memory limits and the current load."),
         ),
         _ => (String::new(), String::new()),
     }
@@ -387,27 +389,27 @@ pub fn categories(
             // i18n: Settings page, category under This computer for keyboard shortcuts (noun)
             ("keyboard", tr!("Keyboard")),
             // i18n: Settings page, category under This computer for app info, credentials, diagnostics and the settings file (noun phrase)
-            ("client", tr!("Client and file")),
+            ("client", tr!("App and settings file")),
         ]),
         SettingScope::Host => {
             out.extend([
-                // i18n: Settings page, category under Connected Host for its connection, skills and kept processes (noun phrase)
-                ("processes", tr!("Host and processes")),
-                // i18n: Settings page, category under Connected Host for chats and notifications (noun phrase)
+                // i18n: Settings page, category under the connected computer for its connection, skills and kept processes (noun phrase)
+                ("processes", tr!("Computer and processes")),
+                // i18n: Settings page, category under the connected computer for chats and notifications (noun phrase)
                 ("chats", tr!("Chats and alerts")),
-                // i18n: Settings page, category under Connected Host for speech recognition and voices (noun phrase)
+                // i18n: Settings page, category under the connected computer for speech recognition and voices (noun phrase)
                 ("speech", tr!("Speech and voice")),
-                // i18n: Settings page, category under Connected Host for its health and version (noun)
+                // i18n: Settings page, category under the connected computer for its health and version (noun)
                 ("status", tr!("Status")),
-                // i18n: Settings page, category under Connected Host for its installed modules (noun)
+                // i18n: Settings page, category under the connected computer for its installed modules (noun)
                 ("modules", tr!("Modules")),
             ]);
             if pulse_lab {
-                // i18n: Settings page, category under Connected Host for the Pulse Lab experiments (product name)
+                // i18n: Settings page, category under the connected computer for the Pulse Lab experiments (product name)
                 out.push(("pulse_lab", tr!("Pulse Lab")));
             }
             if provider {
-                // i18n: Settings page, category under Connected Host for privacy checks and connected services (noun phrase)
+                // i18n: Settings page, category under the connected computer for privacy checks and connected services (noun phrase)
                 out.push(("provider", tr!("Privacy and connectors")));
             }
         }

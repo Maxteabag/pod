@@ -498,7 +498,9 @@ fn voice() -> Vec<Setting> {
                 let Some(app) = app.upgrade() else { return };
                 let mut engine = app.engine.borrow_mut();
                 if engine.media_pairing_for("").as_ref() != Some(&pairing) {
-                    engine.report_error(&tr!("The paired Host changed before the key could be saved"));
+                    engine.report_error(&tr!(
+                        "The connected computer changed before the key could be saved"
+                    ));
                     return;
                 }
                 match contents {
@@ -646,7 +648,8 @@ fn host() -> Vec<Setting> {
             .label_from(|app| {
                 let engine = app.engine.borrow();
                 if engine.server_name().is_empty() {
-                    "Pod Host".to_owned()
+                    // i18n: Settings, the row that opens the connection, before the computer has said its name
+                    tr!("Computer connection")
                 } else {
                     engine.server_name().to_owned()
                 }
@@ -663,7 +666,7 @@ fn host() -> Vec<Setting> {
             }),
         Setting::action(entry::ORCHESTRATOR, "HOST", run_command("orchestrator"))
             .when(|app| !app.engine.borrow().is_managed_host())
-            // i18n: Settings > Host, the auto-routing row's label (noun): routes messages to the best-matching agent
+            // i18n: Settings > computer, the auto-routing row's label (noun): routes messages to the best-matching agent
             .label_from(|_| tr!("Auto-routing")),
         Setting::action(
             entry::LOADED_SKILLS,
@@ -674,7 +677,7 @@ fn host() -> Vec<Setting> {
             let engine = app.engine.borrow();
             let count = engine.loaded_skills_count_for_session(engine.selected_session());
             if count > 0 {
-                // i18n: Settings > Connected Host > Skills & Tools, count of loaded skills and MCP servers; {} is the count
+                // i18n: Settings > Connected computer > Skills & Tools, count of loaded skills and MCP servers; {} is the count
                 tr!("{} loaded", count)
             } else {
                 String::new()

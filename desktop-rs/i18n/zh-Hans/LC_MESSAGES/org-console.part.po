@@ -6,10 +6,6 @@ msgstr "已接受"
 msgid "Access changed. Check your connection or sign in again."
 msgstr "访问权限已更改。请检查连接或重新登录。"
 
-#. Members, access has ended but shutdown is unconfirmed. Keep Host as a product name.
-msgid "Access revoked. Host shutdown is pending."
-msgstr "访问权限已撤销。Host 关闭尚待确认。"
-
 #. Members, badge for an enabled account
 msgid "Active"
 msgstr "已启用"
@@ -29,10 +25,6 @@ msgstr "更改角色"
 #. Members, confirm a change from the current role to another for this account
 msgid "Change {0} from {1} to {2}?"
 msgstr "将 {0} 的角色从“{1}”更改为“{2}”？"
-
-#. Members, missing organization identifier needed to build the link
-msgid "Check the server on Overview before inviting members."
-msgstr "邀请成员前，请在概览中检查服务器。"
 
 #. Members, button copies the full organization join link
 msgid "Copy link"
@@ -70,14 +62,6 @@ msgstr "停用 {} 的访问权限？"
 msgid "Display name"
 msgstr "显示名称"
 
-#. Members, email address of the person being invited
-msgid "Email address"
-msgstr "电子邮箱"
-
-#. Members, button to disable or re-enable this account
-msgid "Enable"
-msgstr "启用"
-
 #. Usage and budgets, validation for an invalid monthly cap
 msgid "Enter a non-negative USD amount."
 msgstr "请输入大于或等于零的美元金额。"
@@ -109,14 +93,6 @@ msgstr "群组管理员"
 #. Usage and budgets, group identified by its slug
 msgid "Group: {}"
 msgstr "群组：{}"
-
-#. Members, list of group slugs
-msgid "Groups: {}"
-msgstr "群组：{}"
-
-#. Members, assigned managed Host's name or identifier
-msgid "Host: {}"
-msgstr "Host：{}"
 
 #. Members, confirms the code can no longer be redeemed
 msgid "Invitation revoked"
@@ -178,10 +154,6 @@ msgstr "成员"
 msgid "Monthly budget"
 msgstr "月度预算"
 
-#. Members, this member has no managed Host
-msgid "No Host assigned"
-msgstr "未分配 Host"
-
 #. Usage and budgets, no caps have been configured
 msgid "No budgets set"
 msgstr "尚未设置预算"
@@ -242,10 +214,6 @@ msgstr "撤销对 {} 的邀请？"
 msgid "Revoked"
 msgstr "已撤销"
 
-#. Members, optional list of rooms to grant with this invitation
-msgid "Room IDs (optional)"
-msgstr "房间 ID（可选）"
-
 #. Usage and budgets, create or update a monthly limit
 msgid "Save budget"
 msgstr "保存预算"
@@ -269,11 +237,6 @@ msgstr "已用 {0} USD，限额 {1} USD"
 #. Usage, speech synthesis service
 msgid "Text to speech"
 msgstr "文本转语音"
-
-#. Members, warning shown for both disabling access and offboarding. Keep Host as a product name.
-msgid ""
-"This signs them out, revokes their invitations and access, and suspends their personal managed Host."
-msgstr "此操作会将该成员登出，撤销其邀请和访问权限，并暂停其个人托管 Host。"
 
 #. Organization, server returned a role this app cannot assign
 msgid "Unknown role"

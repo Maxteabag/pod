@@ -86,7 +86,7 @@ export component SoftwareUpdateCard inherits Rectangle {
             font-size: ChromeText.detail;
         }
         if root.update.command != "": Text {
-            text: @tr("Run this command on the Host to install the update.");
+            text: @tr("Run this command on the computer to install the update.");
             wrap: word-wrap;
             color: Palette.muted;
             font-size: ChromeText.detail;
@@ -102,7 +102,7 @@ export component SoftwareUpdateCard inherits Rectangle {
             alignment: start;
             ToggleRow {
                 // i18n: Settings > About, toggle for automatically downloading desktop updates.
-                label: root.desktop ? @tr("Auto-download updates") : @tr("Auto-update Host");
+                label: root.desktop ? @tr("Auto-download updates") : @tr("Update Pod automatically");
                 control-id: root.auto-id;
                 checked: root.update.auto-update;
                 enabled: root.update.can-auto-update;
@@ -124,14 +124,14 @@ export component SoftwareUpdateCard inherits Rectangle {
                 // i18n: Settings > About, action to restart Pod Desktop and install the verified update.
                 text: root.desktop ? (root.update.restart-ready ? @tr("Restart to update")
                     // i18n: Settings > About, action to download an available desktop update.
-                    : @tr("Download update")) : root.update.updating ? @tr("Updating…") : @tr("Update Pod Host");
+                    : @tr("Download update")) : root.update.updating ? @tr("Updating…") : @tr("Update Pod");
                 accessible-id: root.install-id;
                 primary: true;
                 enabled: root.update.can-update;
                 clicked => { root.action(root.install-id); }
             }
             if root.update.command != "": TextButton {
-                // i18n: Host software update card, action to copy the command that installs the update.
+                // i18n: computer software update card, action to copy the command that installs the update.
                 text: @tr("Copy command");
                 accessible-id: "host-update-copy";
                 clicked => { root.action("host-update-copy"); }

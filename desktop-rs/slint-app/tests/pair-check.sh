@@ -117,7 +117,7 @@ expect "and saves nothing" unsaved tokenless
 
 pair hostless studio 123456
 expect "a URL that is not one fails" status hostless 1
-expect "and names it" said hostless err "is not a Pod server URL"
+expect "and names it" said hostless err "is not a Pod address"
 
 pair codeless "$url"
 expect "a missing code prints the usage" said codeless err "usage: clarp-slint --pair"

@@ -193,14 +193,14 @@ impl Journal {
             .as_deref()
             .is_some_and(|saved| saved != origin)
         {
-            return Err("Pending events belong to another Host connection.".into());
+            return Err("Pending events belong to another computer connection.".into());
         }
         let log = match form {
             Some((artifact, version)) => EventLog::open(&dir, artifact, version)?,
             None => EventLog::reopen(&dir)?.ok_or("The event checkpoint is missing.")?,
         };
         if log.origin().is_some_and(|recorded| recorded != origin) {
-            return Err("Pending events belong to another Host connection.".into());
+            return Err("Pending events belong to another computer connection.".into());
         }
         let artifact = log.artifact_id().to_owned();
         let version = log.version().clone();

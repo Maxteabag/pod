@@ -187,6 +187,8 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         "remove only the test Host",
         Box::new(|app, w, _| {
             if saved(w).is_some() {
+                // The page asks by name before the computer leaves the list.
+                native_ui_checks::click("connection-confirm");
                 return false;
             }
             let hosts = app.engine.borrow().saved_hosts();

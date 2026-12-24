@@ -14,7 +14,7 @@ use clarp_core::tr;
 /// The device token in a `/pairing/exchange` reply.
 pub fn device_token(reply: &Object) -> Result<String, String> {
     let token = reply.get("device").and_then(Value::as_object).and_then(|d| d.get("token")).and_then(Value::as_str).unwrap_or_default();
-    // i18n: pairing dialog, error: the Host's answer lacked this computer's sign-in key
+    // i18n: pairing dialog, error: the computer's answer lacked this computer's sign-in key
     if token.is_empty() { Err(tr!("Pairing response did not contain a device credential")) } else { Ok(token.to_owned()) }
 }
 
@@ -41,15 +41,15 @@ pub async fn exchange(base: &Url, code: &str, device_name: &str) -> Result<Strin
         // i18n: pairing dialog, error: {0} is the address tried, {1} the technical reason
         .map_err(|error| tr!("Could not reach {0}: {1}", endpoint, error))?;
     let status = response.status();
-    // i18n: pairing dialog, error: the Host's answer could not be read; {} is the technical reason
+    // i18n: pairing dialog, error: the computer's answer could not be read; {} is the technical reason
     let body = response.bytes().await.map_err(|error| tr!("Could not read the pairing reply: {}", error))?;
     if !status.is_success() {
-        // i18n: pairing dialog, error when the Host gives no reason; {} is the HTTP status number
+        // i18n: pairing dialog, error when the computer gives no reason; {} is the HTTP status number
         return Err(error_message(&body, &tr!("Pairing failed with HTTP {}", status.as_u16())));
     }
     match serde_json::from_slice::<Value>(&body) {
         Ok(Value::Object(reply)) => device_token(&reply),
-        // i18n: pairing dialog, error: the Host's answer was not in the expected format (JSON stays as it is)
+        // i18n: pairing dialog, error: the computer's answer was not in the expected format (JSON stays as it is)
         _ => Err(tr!("The pairing reply was not JSON")),
     }
 }

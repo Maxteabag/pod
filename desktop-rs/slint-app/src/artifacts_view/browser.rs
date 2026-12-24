@@ -587,10 +587,11 @@ pub fn settle_hydration(app: &App) {
     }
 }
 
-
 pub(crate) fn unavailable(app: &App) {
-    // i18n: an artifact was removed or multiple Hosts listed the same id
-    app.engine.borrow_mut().report_error(&tr!("This artifact is unavailable. Open it on its original Host."));
+    // i18n: an artifact was removed or multiple computers listed the same id
+    app.engine.borrow_mut().report_error(&tr!(
+        "This artifact is unavailable. Open it on the computer it came from."
+    ));
     slint::Timer::single_shot(Duration::ZERO, pump);
 }
 

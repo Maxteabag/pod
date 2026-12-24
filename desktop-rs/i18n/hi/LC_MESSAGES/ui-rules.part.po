@@ -18,15 +18,6 @@ msgstr "कार्रवाई आवश्यक, {1} में से {0}"
 msgid "Active: {0}. Accepted: {1}"
 msgstr "सक्रिय: {0}। स्वीकृत: {1}"
 
-#. Organization Managed hosts tab, title of the form for a new Host (verb phrase)
-#. Organization Managed Hosts form submit button (verb phrase)
-msgid "Add Host"
-msgstr "Host जोड़ें"
-
-#. Organization > Managed hosts, button that opens the form for a new Host (verb phrase)
-msgid "Add Host…"
-msgstr "Host जोड़ें…"
-
 #. Organization MCP tab form title when editing vs adding an MCP server
 msgid "Add MCP server"
 msgstr "MCP सर्वर जोड़ें"
@@ -42,14 +33,6 @@ msgstr "सदस्य जोड़ें…"
 #. Organization Model Routing, button that opens the form for a new profile (verb phrase)
 msgid "Add profile…"
 msgstr "प्रोफ़ाइल जोड़ें…"
-
-#. Organization MCP form primary save button (verb phrase)
-msgid "Add server"
-msgstr "सर्वर जोड़ें"
-
-#. Organization > MCP servers, button that opens the form for a new server (verb phrase)
-msgid "Add server…"
-msgstr "सर्वर जोड़ें…"
 
 #. Organization Skills tab form title when editing an existing skill vs creating a new skill
 #. Organization Skills form primary save button (verb phrase)
@@ -84,10 +67,6 @@ msgstr "व्यवस्थापक सेटअप"
 #. Module settings, when a janitor runs
 msgid "After the agent replies"
 msgstr "एजेंट के जवाब देने के बाद"
-
-#. Janitor settings, label of the field: run once the chat has been idle this long
-msgid "After this long idle (seconds)"
-msgstr "इतनी देर निष्क्रिय रहने के बाद (सेकंड)"
 
 #. Module settings, when a janitor runs
 msgid "After you send a message"
@@ -141,10 +120,6 @@ msgstr "जवाब दिया गया: {}"
 msgid "Answering other agents, {} ahead of you"
 msgstr "दूसरे एजेंटों को जवाब दे रहा है, आपसे पहले {}"
 
-#. error banner when starting an agent (Antigravity is a product name)
-msgid "Antigravity is unavailable for new chats on this Host"
-msgstr "इस Host पर नई चैट के लिए Antigravity उपलब्ध नहीं है"
-
 #. Organization policy, speech may be recognized by any service
 msgid "Any service"
 msgstr "कोई भी सेवा"
@@ -166,10 +141,6 @@ msgstr "स्वीकृत करें और चलाएँ"
 #. Personal Host enrollment, button confirming the code from the other computer
 msgid "Approve code"
 msgstr "कोड स्वीकृत करें"
-
-#. Organization, a device code was made and must now be approved
-msgid "Approve the code to connect the Host."
-msgstr "Host कनेक्ट करने के लिए कोड स्वीकृत करें।"
 
 #. Organization, a device was approved; {} is its Host
 msgid "Approved {}."
@@ -236,10 +207,6 @@ msgstr "ब्लॉक की गई वेबसाइटें"
 msgid "Budgets"
 msgstr "बजट"
 
-#. Activity bar settings, heading over the features that come with the app
-msgid "Built-in features"
-msgstr "अंतर्निहित सुविधाएँ"
-
 #. chat list and chat header, the agent is busy and the user's message waits behind others; {n} is how many
 msgid "Busy, {n} message ahead of you"
 msgid_plural "Busy, {n} messages ahead of you"
@@ -296,10 +263,6 @@ msgstr "आपके संगठन ने चुना"
 msgid "Cited sources"
 msgstr "उद्धृत स्रोत"
 
-#. Settings page, category under This computer for app info, credentials, diagnostics and the settings file (noun phrase)
-msgid "Client and file"
-msgstr "क्लाइंट और फ़ाइल"
-
 #. Shared artifacts, show or hide the draft without submitting it
 msgid "Close form"
 msgstr "फ़ॉर्म बंद करें"
@@ -343,17 +306,6 @@ msgstr "अनुपालन"
 #. quiet org policy badge in composer/header when confidential_local policy is active
 msgid "Confidential, local"
 msgstr "गोपनीय, लोकल"
-
-#. Organization policy, members' data is confidential and never leaves their own Host
-msgid "Confidential, stays on this Host"
-msgstr "गोपनीय, इसी Host पर रहता है"
-
-msgid "Connect to a Host first."
-msgstr "पहले Host से कनेक्ट करें।"
-
-#. Pulse Lab empty state when Host has not returned tiers yet
-msgid "Connect to a Host that offers Pulse Lab."
-msgstr "Pulse Lab देने वाले Host से कनेक्ट करें।"
 
 #. Organization settings, security of connector and issuer URLs
 msgid "Connector HTTPS: {}"
@@ -414,10 +366,6 @@ msgstr "मौजूदा वर्शन: {}"
 msgid "Current: {}"
 msgstr "मौजूदा: {}"
 
-#. Activity bar settings, heading over the dashboards the person has made
-msgid "Custom dashboards"
-msgstr "कस्टम डैशबोर्ड"
-
 #. Organization settings, a custom attestation identified by a user-defined ID
 msgid "Custom review: {}"
 msgstr "कस्टम समीक्षा: {}"
@@ -449,10 +397,6 @@ msgstr "{} का डिफ़ॉल्ट"
 #. Organization Model Routing profile editor toggle for default profile
 msgid "Default profile"
 msgstr "डिफ़ॉल्ट प्रोफ़ाइल"
-
-#. Organization > MCP servers, button that deletes the server named in the question (verb phrase)
-msgid "Delete server"
-msgstr "सर्वर हटाएँ"
 
 #. Organization > Skills, button that deletes the skill named in the question (verb phrase)
 msgid "Delete skill"
@@ -529,10 +473,6 @@ msgstr "कौशल संपादित करें"
 msgid "Edit tags"
 msgstr "टैग संपादित करें"
 
-#. Ctrl+K command palette, the line under the command “Release agent” saying what it does
-msgid "Ends the open chat and frees its contact."
-msgstr "खुली चैट खत्म करता है और उसके संपर्क को खाली करता है।"
-
 #. New group form, missing name or ID.
 msgid "Enter a name and an ID for the group."
 msgstr "समूह का नाम और ID दर्ज करें।"
@@ -545,17 +485,9 @@ msgstr "रनर का नाम डालें।"
 msgid "Enter a title, content and who can see it."
 msgstr "शीर्षक, सामग्री और कौन देख सकता है, यह डालें।"
 
-#. Shared agents, required fields before sharing
-msgid "Enter an agent name and a group ID."
-msgstr "एजेंट का नाम और समूह ID दर्ज करें।"
-
 #. Organization policy editor, error when only one of the two is filled in
 msgid "Enter both the rule and its ID, or leave both empty."
 msgstr "नियम और उसका ID दोनों दर्ज करें, या दोनों खाली छोड़ें।"
-
-#. quick-summon footer key help; Enter, Tab, Ctrl+Enter and Esc are key names kept as is
-msgid "Enter send, Tab switch agent, Ctrl+Enter open in Pod, Esc close"
-msgstr "Enter भेजें, Tab एजेंट बदलें, Ctrl+Enter Pod में खोलें, Esc बंद करें"
 
 #. Organization, adding a user to directory sync
 msgid "Enter the SCIM token and the user’s email."
@@ -573,14 +505,6 @@ msgstr "साइन इन करने से पहले संगठन क
 msgid "Entra, on behalf of the user"
 msgstr "Entra, उपयोगकर्ता की ओर से"
 
-#. Janitor settings, label of the field for the time between runs
-msgid "Every (seconds)"
-msgstr "हर (सेकंड)"
-
-#. New Session dialog, contact list: every contact already has a chat; Show all is a toggle in the dialog
-msgid "Every contact is in a chat. Show all to open one"
-msgstr "हर संपर्क की चैट खुली है। कोई खोलने के लिए 'सभी दिखाएं' चुनें"
-
 #. Module details, when a janitor runs; {0} is the interval ("5m"), {1} how long the agent must have been idle ("10m")
 msgid "Every {0}, when idle for {1}"
 msgstr "हर {0}, {1} निष्क्रिय रहने पर"
@@ -589,20 +513,11 @@ msgstr "हर {0}, {1} निष्क्रिय रहने पर"
 msgid "Every {}"
 msgstr "हर {}"
 
-#. Janitors, how often one runs, in hours
-msgid "Every {} h"
-msgstr "हर {} घंटे"
-
 #. Organization lists, filter choice: items for the whole organization
 #. Organization forms, choice: the rule or item applies to every member
 #. Organization lists, an item every member can use
 msgid "Everyone"
 msgstr "सभी"
-
-#. Organization Managed hosts form, the Host serves everyone who has no other Host
-#. Organization > Managed hosts, the Host serves members who have no other Host
-msgid "Everyone without their own Host"
-msgstr "वे सभी जिनका अपना Host नहीं है"
 
 #. Welcome, a sample message asking for an email
 msgid "Example: Draft a friendly reminder to send feedback by Friday."
@@ -622,10 +537,6 @@ msgstr "प्रयोग"
 msgid "File unavailable: {}"
 msgstr "फ़ाइल उपलब्ध नहीं है: {}"
 
-#. Explorer, the Host has no agents, so no folder can be opened
-msgid "Files need an agent on this Host."
-msgstr "फ़ाइलों के लिए इस Host पर एजेंट चाहिए।"
-
 #. Artifacts Library, accessibility label for the menu that shows one kind of artifact
 msgid "Filter by kind"
 msgstr "प्रकार के अनुसार फ़िल्टर करें"
@@ -638,10 +549,6 @@ msgstr "स्थिति के अनुसार फ़िल्टर क�
 #. Uploads, accessibility label for the menu that shows one type of file
 msgid "Filter by type"
 msgstr "प्रकार के अनुसार फ़िल्टर करें"
-
-#. Organization MCP servers, search field (verb phrase)
-msgid "Filter servers"
-msgstr "सर्वर फ़िल्टर करें"
 
 #. Organization Skills, search field (verb phrase)
 msgid "Filter skills"
@@ -703,10 +610,6 @@ msgstr "लक्ष्य और योजनाएँ"
 msgid "Group ID"
 msgstr "समूह ID"
 
-#. Members, enter short group identifiers separated by commas
-msgid "Group IDs, comma-separated"
-msgstr "समूह ID, अल्पविराम से अलग"
-
 #. Organization policies, switch: the person being added may manage the group (noun)
 msgid "Group administrator"
 msgstr "समूह व्यवस्थापक"
@@ -754,28 +657,8 @@ msgstr "सहायक"
 msgid "Helpers"
 msgstr "सहायक"
 
-#. Pulse Lab, how many tokens a tier uses
-msgid "High usage"
-msgstr "ज़्यादा इस्तेमाल"
-
 msgid "Home"
 msgstr "होम"
-
-#. Settings page, category under Connected Host for its connection, skills and kept processes (noun phrase)
-msgid "Host and processes"
-msgstr "Host और प्रक्रियाएँ"
-
-#. Organization > Managed hosts, after removing one
-msgid "Host removed."
-msgstr "Host हटाया गया।"
-
-#. Settings page, section heading: how the Host is doing (its diagnostics); Host is the product noun
-msgid "Host status"
-msgstr "Host की स्थिति"
-
-#. Organization Managed Hosts form, label of the optional secret for the Host
-msgid "Host token (optional)"
-msgstr "Host टोकन (वैकल्पिक)"
 
 #. chat, in place of an image that could not be loaded; {} is the image's description from the message
 msgid "Image unavailable: {}"
@@ -832,10 +715,6 @@ msgstr "आखिरी संपर्क {0}। {1}"
 msgid "Last run: {}"
 msgstr "पिछला रन: {}"
 
-#. Pulse Lab, facts about a tier; {} are when it last ran, the tokens it used in 24 hours, and "Every 30 min"
-msgid "Last run: {}. {} tokens in 24 hours. {}"
-msgstr "पिछला रन: {}। 24 घंटे में {} टोकन। {}"
-
 msgid "Latest release: {}"
 msgstr "नवीनतम रिलीज़: {}"
 
@@ -847,21 +726,9 @@ msgstr "नवीनतम, अपडेट फिर से चालू कर
 msgid "Layout"
 msgstr "लेआउट"
 
-#. Module settings, what an empty model field means
-msgid "Leave the model empty to use the Host default."
-msgstr "Host का डिफ़ॉल्ट इस्तेमाल करने के लिए मॉडल खाली छोड़ें।"
-
-#. story viewer, keyboard hint line at bottom
-msgid "Left/Right navigate, Space pause, Esc close"
-msgstr "बाएँ/दाएँ नेविगेट करें, स्पेस रोकें, Esc बंद करें"
-
 #. Organization directory sync, button to fetch users from the directory
 msgid "List users"
 msgstr "उपयोगकर्ता दिखाएँ"
-
-#. Dashboard library, row badge identifying a live data command, the value is its refresh interval
-msgid "Live, {}"
-msgstr "लाइव, {}"
 
 #. Organization single sign-on, button to fetch the saved sign-in configuration
 msgid "Load settings"
@@ -897,10 +764,6 @@ msgid_plural "Log verified, {n} records checked"
 msgstr[0] "लॉग सत्यापित, {n} रिकॉर्ड जाँचा गया"
 msgstr[1] "लॉग सत्यापित, {n} रिकॉर्ड जाँचे गए"
 
-#. Settings and Organization, heading for MCP connections using browser sign-in.
-msgid "MCP connectors"
-msgstr "MCP कनेक्टर"
-
 #. Loaded Skills & Tools detail view item type value (MCP Server vs Skill)
 msgid "MCP server"
 msgstr "MCP सर्वर"
@@ -920,15 +783,6 @@ msgstr "MCP टूल की मंज़ूरियाँ: {}"
 #. Loaded Skills & Tools inspector filter chip for active MCP tool servers; {} is the count
 msgid "MCP tools"
 msgstr "MCP टूल"
-
-#. Organization settings, name of the managed_hosts.*.https control with its target ID
-msgid "Managed Host HTTPS: {}"
-msgstr "प्रबंधित Host HTTPS: {}"
-
-#. Organization Managed Hosts tab card title (noun phrase)
-#. Organization navigation, page with the Hosts the organization runs for members (noun phrase)
-msgid "Managed hosts"
-msgstr "प्रबंधित Host"
 
 #. Settings page, section heading: organization-managed Host status and routing profiles
 msgid "Managed organization"
@@ -986,10 +840,6 @@ msgstr "मॉडल रूटिंग"
 #. Organization Model Routing, after saving
 msgid "Model routing saved."
 msgstr "मॉडल रूटिंग सहेजी गई।"
-
-#. Pulse Lab, how many tokens a tier uses
-msgid "Moderate usage"
-msgstr "मध्यम इस्तेमाल"
 
 #. composer "+" menu section caption for mode toggle chips
 msgid "Modes"
@@ -1051,17 +901,9 @@ msgstr "आगे: {}"
 msgid "No active jobs or helpers"
 msgstr "कोई सक्रिय जॉब या सहायक नहीं"
 
-#. Goals, the Host has no agents
-msgid "No agents on this Host"
-msgstr "इस Host पर कोई एजेंट नहीं"
-
 #. empty chat pane welcome heading
 msgid "No chat open"
 msgstr "कोई चैट खुली नहीं है"
-
-#. Organization Managed hosts, empty list
-msgid "No managed hosts yet."
-msgstr "अभी कोई प्रबंधित Host नहीं है।"
 
 #. Organization forms, no member has the typed name or email
 msgid "No members match"
@@ -1132,10 +974,6 @@ msgstr ""
 #. quiet org policy badge when external sharing is restricted
 msgid "Organization internal"
 msgstr "संगठन के अंदर"
-
-#. Organization rooms, heading above the list of shared conversations
-msgid "Organization rooms"
-msgstr "संगठन के कमरे"
 
 #. Organization settings, responsible person, completed review and expiry in UTC
 msgid "Owner: {0}. Reviewed: {1}. Expires: {2}"
@@ -1209,9 +1047,6 @@ msgstr "गोपनीयता"
 msgid "Privacy and connectors"
 msgstr "गोपनीयता और कनेक्टर"
 
-msgid "Privacy and connectors are only active on managed Pod Hosts."
-msgstr "गोपनीयता और कनेक्टर केवल प्रबंधित Pod Host पर सक्रिय हैं।"
-
 #. Privacy and connectors page, result of the check: it failed or found that something was changed
 msgid "Privacy check failed"
 msgstr "गोपनीयता जाँच विफल रही"
@@ -1240,12 +1075,6 @@ msgstr "आर्टिफ़ैक्ट प्रकाशित करें"
 msgid "Publish shared artifact"
 msgstr "साझा आर्टिफ़ैक्ट प्रकाशित करें"
 
-#. Pulse Lab settings, warning about cost
-msgid ""
-"Pulse Lab reads your whole Pod history with large models and can use up a subscription quickly."
-msgstr ""
-"Pulse Lab बड़े मॉडल से आपका पूरा Pod इतिहास पढ़ता है और सदस्यता की सीमा जल्दी खत्म कर सकता है।"
-
 #. Intentions filter for questions and answers
 msgid "Questions"
 msgstr "प्रश्न"
@@ -1272,10 +1101,6 @@ msgstr "पंजीकृत {}"
 #. Organization settings, name of the members.*.remaining_access control with its target ID
 msgid "Remaining member access: {}"
 msgstr "सदस्य का शेष ऐक्सेस: {}"
-
-#. Organization > Managed Hosts, button that removes the Host named in the question (verb phrase)
-msgid "Remove Host"
-msgstr "Host हटाएँ"
 
 #. Message composer, accessibility label for turning off in-depth research
 msgid "Remove deep research mode"
@@ -1337,10 +1162,6 @@ msgstr "कमरा फिर शुरू करें"
 #. Janitors, the review was started by hand
 msgid "Review started."
 msgstr "समीक्षा शुरू हो गई।"
-
-#. Organization connection, button to revoke this device's access
-msgid "Revoke device"
-msgstr "डिवाइस का ऐक्सेस हटाएँ"
 
 #. Organization overview, label of the member's role (noun)
 msgid "Role"
@@ -1440,10 +1261,6 @@ msgstr "शेड्यूल किए गए काम"
 msgid "Seems stuck, no progress for {} min"
 msgstr "अटका हुआ लगता है, {} मिनट से कोई प्रगति नहीं"
 
-#. Explorer, adding a file to a message without a chat
-msgid "Select a chat on this Host first."
-msgstr "पहले इस Host पर कोई चैट चुनें।"
-
 #. select-text page title; {} is the chat's name
 msgid "Select text: {}"
 msgstr "टेक्स्ट चुनें: {}"
@@ -1459,10 +1276,6 @@ msgstr "एजेंट को भेजें"
 #. Organization policy, hint in the fields for blocked tools and websites
 msgid "Separate with commas"
 msgstr "अल्पविराम से अलग करें"
-
-#. Workspaces, name of the page with a shell on the Host (noun)
-msgid "Server terminal"
-msgstr "सर्वर टर्मिनल"
 
 #. Privacy and connectors page, label of the address of the service the Host runs on
 msgid "Service address"
@@ -1484,10 +1297,6 @@ msgstr "सेटिंग्स फ़ाइल"
 msgid "Settings for"
 msgstr "किसकी सेटिंग"
 
-#. Activity bar, tooltip of the settings button while the Host has an update
-msgid "Settings, Host update available"
-msgstr "सेटिंग, Host अपडेट उपलब्ध"
-
 #. navigation rail, tooltip shown when a desktop update is staged and Settings opens its update card.
 msgid "Settings, desktop update ready"
 msgstr "सेटिंग्स, Pod Desktop अपडेट तैयार है"
@@ -1496,20 +1305,12 @@ msgstr "सेटिंग्स, Pod Desktop अपडेट तैयार �
 msgid "Share agent"
 msgstr "एजेंट साझा करें"
 
-#. Organization shared agents, heading for giving teammates access to a local agent
-msgid "Share local agent"
-msgstr "स्थानीय एजेंट साझा करें"
-
 #. Native artifact canvas. Button to share a type with the organization.
 msgid "Share with organization"
 msgstr "संगठन के साथ साझा करें"
 
 msgid "Shared"
 msgstr "साझा"
-
-#. Settings > Experiments, tool explanations status: they come from the Host, shared by every client, written by the Codex Spark model at low effort (keep Codex Spark)
-msgid "Shared Host, Codex Spark, low"
-msgstr "शेयर किया गया Host, Codex Spark, low"
 
 #. Organization, heading above shared agents
 msgid "Shared agents"
@@ -1603,10 +1404,6 @@ msgstr "एजेंट शुरू हो रहा है…"
 msgid "Starting the review…"
 msgstr "समीक्षा शुरू हो रही है…"
 
-#. Ctrl+K command palette, the line under the command “Start an idle contact” saying what it does
-msgid "Starts one of your idle contacts in a new chat."
-msgstr "आपके किसी निष्क्रिय संपर्क को नई चैट में शुरू करता है।"
-
 #. Settings page, section heading: what happens when the app opens (noun)
 msgid "Startup"
 msgstr "स्टार्टअप"
@@ -1644,14 +1441,6 @@ msgstr "अस्थायी फ़ोर्क, मुख्य सेशन {
 msgid "Temporary fork, Main working"
 msgstr "अस्थायी फ़ोर्क, मुख्य सेशन सक्रिय"
 
-#. error banner after starting an agent: the Host's answer lacked the new session
-msgid "The Host did not return the new chat."
-msgstr "Host ने नई चैट नहीं लौटाई।"
-
-#. confirmation message before releasing an agent
-msgid "The chat ends and its contact is free again."
-msgstr "चैट खत्म हो जाती है और उसका संपर्क फिर से खाली हो जाता है।"
-
 #. Server terminal, pasting failed
 msgid "The clipboard isn’t available."
 msgstr "क्लिपबोर्ड उपलब्ध नहीं है।"
@@ -1666,17 +1455,9 @@ msgid_plural "Thinking, {n} steps"
 msgstr[0] "सोच रहा है, {n} चरण"
 msgstr[1] "सोच रहा है, {n} चरण"
 
-#. agent profile, error moving an agent
-msgid "This Host doesn't offer that provider"
-msgstr "यह Host वह प्रोवाइडर नहीं देता"
-
 #. agent profile, section title (noun phrase): facts about the chat the profile was opened from, and actions on it
 msgid "This chat"
 msgstr "यह चैट"
-
-#. Goals and Janitors, its chat cannot be opened
-msgid "This chat isn’t on this Host."
-msgstr "यह चैट इस Host पर नहीं है।"
 
 #. Settings page, menu choice (noun phrase): settings saved locally on this desktop computer
 msgid "This computer"
@@ -1720,10 +1501,6 @@ msgstr "टोकन एंडपॉइंट"
 msgid "Total active {0}, helpers {1}, unread {2}"
 msgstr "कुल सक्रिय {0}, सहायक {1}, अपठित {2}"
 
-#. Intention details, button (verb phrase): start tracking this live activity
-msgid "Track as intention"
-msgstr "इरादे के रूप में ट्रैक करें"
-
 #. Settings > Experiments, tool explanations status: explanations being written; {} is how many
 msgid "Translating {}"
 msgstr "व्याख्या लिखी जा रही है {}"
@@ -1744,40 +1521,9 @@ msgstr "टाइपोग्राफ़ी"
 msgid "UI toolkit attribution"
 msgstr "UI टूलकिट श्रेय"
 
-#. Intentions list, heading for recent activity without a linked intention
-msgid "Unlinked live activity"
-msgstr "बिना लिंक की लाइव गतिविधि"
-
-#. Intention cards, a quick chat message no agent was chosen for
-msgid "Unrouted quick chat"
-msgstr "बिना एजेंट की क्विक चैट"
-
 #. Settings > Keyboard, the keys that move around the settings page; key names stay as they are, "search" and "default" say what / and Delete do
 msgid "Up/Down / Tab, Home / End, / search, Delete default"
 msgstr "Up/Down / Tab, Home / End, / खोजें, Delete डिफ़ॉल्ट"
-
-#. Ctrl+K, the key hint line while a setting's options are listed
-msgid "Up/Down move, Enter chooses, Esc back to everything"
-msgstr "Up/Down ऊपर-नीचे, Enter चुनता है, Esc सब पर वापस"
-
-#. Settings theme picker, the keys below the list
-msgid "Up/Down move, Enter chooses, Esc close"
-msgstr "ऊपर/नीचे ले जाएँ, Enter चुनता है, Esc बंद करता है"
-
-#. Ctrl+R recent agents list, the key hint line at the bottom; key names stay, the words say what each key does (verbs)
-#. contact picker, hint line: arrows move, Enter opens, Esc closes (keys stay as they are)
-msgid "Up/Down move, Enter open, Esc close"
-msgstr "Up/Down ऊपर-नीचे, Enter खोलें, Esc बंद करें"
-
-#. quick switcher, key help under the list; ↑↓, Enter and Esc are key names left as is; move/run/switch/close are verbs
-msgid "Up/Down move, Enter run or switch, Esc close"
-msgstr "Up/Down ऊपर-नीचे, Enter चलाएं या स्विच करें, Esc बंद करें"
-
-#. Ctrl+K command palette, the key hint line at the bottom; key names stay, the words say what each key does
-msgid ""
-"Up/Down move, Enter runs a command, switches a setting or lists its choices, Esc close"
-msgstr ""
-"Up/Down ऊपर-नीचे, Enter कमांड चलाता है, सेटिंग बदलता है या उसके विकल्प दिखाता है, Esc बंद करें"
 
 msgid "Update available: {}"
 msgstr "अपडेट उपलब्ध: {}"
@@ -1785,10 +1531,6 @@ msgstr "अपडेट उपलब्ध: {}"
 #. Settings > About, an update is verified and can be installed by restarting.
 msgid "Update ready, restart Pod"
 msgstr "अपडेट तैयार है — Pod फिर से शुरू करें"
-
-#. Organization MCP form primary save button (verb phrase)
-msgid "Update server"
-msgstr "सर्वर अपडेट करें"
 
 #. Organization Skills form primary save button (verb phrase)
 msgid "Update skill"
@@ -1853,10 +1595,6 @@ msgstr "अखंडता जाँचें"
 msgid "Verify privacy"
 msgstr "गोपनीयता सत्यापित करें"
 
-#. Pulse Lab, how many tokens a tier uses
-msgid "Very high usage"
-msgstr "बहुत ज़्यादा इस्तेमाल"
-
 #. artifacts gallery, tiny badge on a video tile (abbreviation, max 4 letters)
 msgid "Vid"
 msgstr "वीडियो"
@@ -1876,10 +1614,6 @@ msgstr "आवाज़ चल रही है, 1 बाकी"
 #. video overlay, badge when an agent voice clip is playing and several clips wait; {} is how many
 msgid "Voice playing, {} waiting"
 msgstr "आवाज़ चल रही है, {} बाकी"
-
-#. Janitor settings, label of the field for the pause before a run
-msgid "Wait before running (seconds)"
-msgstr "चलाने से पहले रुकें (सेकंड)"
 
 #. Chat, status after the workspace puts a turn in its own queue
 msgid "Waiting for its turn"
@@ -2128,16 +1862,6 @@ msgstr "कब चलता है"
 msgctxt "notify.event.helper_report.detail"
 msgid "A helper reported back to the agent that started it (synced across devices)"
 msgstr "एक सहायक ने उसे शुरू करने वाले एजेंट को रिपोर्ट दी (सभी डिवाइस पर सिंक)"
-
-#. Activity event, member identifier.
-msgctxt "org.activity"
-msgid "Member: {}"
-msgstr "सदस्य: {}"
-
-#. Activity event, name or identifier of the affected resource.
-msgctxt "org.activity"
-msgid "Resource: {}"
-msgstr "संसाधन: {}"
 
 #. Organization navigation, page with the server address and ways to sign in (noun)
 msgctxt "org.navigation"

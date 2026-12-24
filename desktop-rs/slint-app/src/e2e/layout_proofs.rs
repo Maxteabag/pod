@@ -235,7 +235,7 @@ pub(super) fn scope(w: &AppWindow, expected: &str) {
         .as_ref().and_then(|m| m.accessible_value())
         .unwrap_or_default();
     let words = if expected == "host" {
-        "Connected Host"
+        "Connected computer"
     } else {
         "This computer"
     };

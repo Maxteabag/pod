@@ -25,7 +25,7 @@ impl Engine {
             object.insert("expected_revision".into(), json!(revision));
         }
         self.updates.pending_actions.insert(key);
-        // i18n: card status while its answer goes to the Host
+        // i18n: card status while its answer goes to the computer
         self.updates.put_artifact_status(artifact_id.to_owned(), (tr!("Sending…"), StatusTone::Plain));
         self.changes.push(Change::Updates);
         let path = format!("/decisions/{}/{action}", clarp_core::endpoint::percent_encode_segment(decision_id));
@@ -69,7 +69,7 @@ impl Engine {
         let tag = self.updates.next_artifact_tag("artifact-discard", artifact_id);
         let discard = Discard { scope: self.native_scope(), tag: Some(tag.clone()) };
         self.updates.discards.insert(artifact_id.to_owned(), discard);
-        // i18n: card status while its deletion goes to the Host
+        // i18n: card status while its deletion goes to the computer
         self.updates.pending_artifact_status(artifact_id, tr!("Deleting…"));
         self.changes.push(Change::Updates);
         let path = format!("/artifacts/{}/discard", clarp_core::endpoint::percent_encode_segment(artifact_id));
@@ -98,7 +98,7 @@ impl Engine {
 
     pub(super) fn post_html_form(&mut self, artifact_id: &str, version: Value, answers: Value) {
         let submission = uuid::Uuid::new_v4().to_string();
-        // i18n: card status while its answer goes to the Host
+        // i18n: card status while its answer goes to the computer
         self.updates.pending_artifact_status(artifact_id, tr!("Sending…"));
         self.changes.push(Change::Updates);
         let path = format!("/artifacts/{}/submit", clarp_core::endpoint::percent_encode_segment(artifact_id));

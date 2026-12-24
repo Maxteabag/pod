@@ -323,8 +323,8 @@ fn open_item(app: &crate::App, request: Request, card: Option<card::Card>) {
                     }
                 }
             } else {
-                // i18n: media player note: the Host that holds this media is not connected
-                bridge.set_message(clarp_core::tr!("Not connected to its Host").into());
+                // i18n: media player note: the computer that holds this media is not connected
+                bridge.set_message(clarp_core::tr!("Not connected to its computer").into());
             }
         }
     }

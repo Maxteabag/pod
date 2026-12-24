@@ -275,8 +275,9 @@ fn settings_client_vs_host_scope_classification_and_categories() {
     assert_eq!(SettingScope::from_wire(""), SettingScope::Client);
     assert_eq!(SettingScope::Client.wire(), SCOPE_CLIENT);
     assert_eq!(SettingScope::Host.wire(), SCOPE_HOST);
-    assert_eq!(SettingScope::Client.badge_label(), "Client");
-    assert_eq!(SettingScope::Host.badge_label(), "Host");
+    assert_eq!(SettingScope::Client.heading("studio"), "On this computer");
+    assert_eq!(SettingScope::Host.heading("studio"), "studio");
+    assert_eq!(SettingScope::Host.heading(""), "Connected computer");
 
     // Client-local settings (`settings.json`, keymap, local credentials, shared-fs override).
     for (id, section) in [

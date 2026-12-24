@@ -3,11 +3,7 @@
 //! accessible name, so a text lookup alone would miss these regressions.
 use super::*;
 use crate::AppWindow;
-use i_slint_core::{
-    item_tree::ItemRc,
-    items::{ComplexText, SimpleText},
-    window::WindowInner,
-};
+use i_slint_core::{item_tree::ItemRc, window::WindowInner};
 
 fn fits(label: &ItemRc, words: &str) -> bool {
     let bounds = row_overlap_checks::rect(label);
@@ -58,36 +54,8 @@ pub(in crate::e2e) fn chip(w: &AppWindow, id: &str, text: &str) {
     );
 }
 
-/// The regular English keyboard guide should fit one line on a laptop.
-/// On narrower windows or larger type, keep the whole wrapped explanation.
+/// The first command shows its key.
 pub(super) fn guide(w: &AppWindow) {
-    let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
     let first = w.get_switcher_rows().row_data(0).expect("first command");
     chip(w, "switcher-key:0", &first.key);
-    let hint = w.get_switcher_hint();
-    let mut shown = None;
-    row_overlap_checks::visit(&tree, &mut |item| {
-        if shown.is_some() || !item.is_visible() {
-            return true;
-        }
-        let matches = item
-            .downcast::<SimpleText>()
-            .is_some_and(|t| t.as_pin_ref().text() == hint)
-            || item
-                .downcast::<ComplexText>()
-                .is_some_and(|t| t.as_pin_ref().text() == hint);
-        if matches {
-            shown = errorbar::label_bounds(item, &hint).zip(options::text_size(item, &hint));
-        }
-        matches
-    });
-    let window = w.window().size().to_logical(w.window().scale_factor());
-    check(
-        !hint.is_empty()
-            && shown.is_some_and(|(area, natural)| {
-                within(&area, &(0., 0., window.width, window.height))
-                    && (natural.0 > 600. || window.width < 670. || area.3 <= natural.1 + 1.)
-            }),
-        &format!("switcher guidance uses one line when it fits {shown:?}"),
-    );
 }

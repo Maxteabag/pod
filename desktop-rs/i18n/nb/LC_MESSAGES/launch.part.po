@@ -1,12 +1,6 @@
 msgid "Create chat"
 msgstr "Opprett chat"
 
-msgid "New contact…"
-msgstr "Ny kontakt …"
-
-msgid "Switch to this agent’s Host to relaunch it."
-msgstr "Bytt til agentens Host for å starte agenten på nytt."
-
 msgid "The agent changed. Reopen its profile to relaunch it."
 msgstr "Agenten er endret. Åpne profilen igjen for å starte agenten på nytt."
 

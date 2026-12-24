@@ -13,9 +13,6 @@ msgstr "Aktiv"
 msgid "Off"
 msgstr "Av"
 
-msgid "Host default"
-msgstr "Host-standard"
-
 msgid "Never run"
 msgstr "Aldri kjørt"
 
@@ -30,9 +27,6 @@ msgstr "{} t siden"
 
 msgid "{} d ago"
 msgstr "{} d siden"
-
-msgid "Every {} min"
-msgstr "Hvert {}. min"
 
 msgid "Open"
 msgstr "Åpne"

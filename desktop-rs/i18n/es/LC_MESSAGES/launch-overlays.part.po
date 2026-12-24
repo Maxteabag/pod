@@ -25,9 +25,6 @@ msgstr "Pregúntale algo a un agente…"
 msgid "Attach active window screenshot"
 msgstr "Adjuntar captura de la ventana activa"
 
-msgid "Close stories"
-msgstr "Cerrar historias"
-
 msgid "Include active window context"
 msgstr "Incluir el contexto de la ventana activa"
 
@@ -37,20 +34,8 @@ msgstr "Cargando contenido multimedia…"
 msgid "Open in main window"
 msgstr "Abrir en la ventana principal"
 
-msgid "Pause story"
-msgstr "Pausar historia"
-
-msgid "Quick summon"
-msgstr "Acceso rápido"
-
-msgid "Quick summon prompt"
-msgstr "Mensaje de acceso rápido"
-
 msgid "Remove screenshot"
 msgstr "Quitar captura"
-
-msgid "Resume story"
-msgstr "Reanudar historia"
 
 msgid "Part {0}/{1}"
 msgstr "Parte {0}/{1}"

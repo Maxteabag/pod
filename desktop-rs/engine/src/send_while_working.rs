@@ -197,7 +197,7 @@ impl Engine {
             self.send_while_working.mode = Some(before);
             self.changes.push(Change::Preferences);
         }
-        // i18n: error banner: the Send while working choice was not saved on the Host; {0} is that setting's name, {1} the Host's reason
+        // i18n: error banner: the Send while working choice was not saved on the computer; {0} is that setting's name, {1} the computer's reason
         self.set_error(&tr!("{0} not saved: {1}", sww::title(), message));
         true
     }

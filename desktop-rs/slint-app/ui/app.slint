@@ -380,11 +380,9 @@ export component AppWindow inherits Window {
 
     // ---- quick switcher
     // i18n: quick switcher (Ctrl+K), placeholder of the search field: what can be found by typing
-    in property <string> switcher-placeholder: @tr("Command, setting or Host");
+    in property <string> switcher-placeholder: @tr("Search commands, settings and computers");
     // i18n: quick switcher, empty state when nothing matches the typed text
-    in property <string> switcher-empty: @tr("No matching command, setting or Host");
-    // i18n: quick switcher, key help under the list; ↑↓, Enter and Esc are key names left as is; move/run/switch/close are verbs
-    in property <string> switcher-hint: @tr("Up/Down move, Enter run or switch, Esc close");
+    in property <string> switcher-empty: @tr("No matching command, setting or computer");
     in property <bool> switcher-open;
     in property <[SwitcherRow]> switcher-rows;
     in property <string> switcher-note;
@@ -695,15 +693,15 @@ export component AppWindow inherits Window {
                             width: parent.width; height: parent.height;
                             refresh => { UploadsBridge.upload-action("refresh", ""); }
                         }
-                        if root.surface == "calls": Calls { width: parent.width; height: parent.height; }
+                        if root.surface == "calls": Calls { width: parent.width; height: parent.height; close => { root.surface-chosen("chats"); } }
                         if root.surface == "oracle": Oracle { width: parent.width; height: parent.height; }
-                        if root.surface == "meetings": Meetings { width: parent.width; height: parent.height; }
+                        if root.surface == "meetings": Meetings { width: parent.width; height: parent.height; close => { root.surface-chosen("chats"); } }
                         if root.surface == "chats" && StageBridge.mode != "": CallPill {
                             width: Math.min(Grid.u190, parent.width);
                             x: (parent.width - self.width) / 2;
                             y: Grid.u4;
                         }
-                        if root.surface == "recordings": Recordings { width: parent.width; height: parent.height; }
+                        if root.surface == "recordings": Recordings { width: parent.width; height: parent.height; close => { root.surface-chosen("chats"); } }
                         if root.hub-open: HubSurface { width: parent.width; height: parent.height; }
                         intentions-surface := Intentions {
                             visible: root.surface == "intentions";
@@ -809,7 +807,6 @@ export component AppWindow inherits Window {
                 visible: root.switcher-open;
                 placeholder: root.switcher-placeholder;
                 empty-text: root.switcher-empty;
-                hint: root.switcher-hint;
                 note: root.switcher-note;
                 tabs: root.switcher-tabs;
                 tabs-more: root.switcher-tabs-more;

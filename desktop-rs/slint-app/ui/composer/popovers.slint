@@ -415,7 +415,7 @@ export component ComposerModelMenuBody inherits GlassPopup {
                     choose(i) => { root.choose-picker-item(i); }
                 }
                 if MentionBridge.model-labels.length > 0: Text {
-                    // i18n: composer model popover caption: abstract routing profile list on a Managed Host, else AI model list
+                    // i18n: composer model popover caption: abstract routing profile list on a Managed computer, else AI model list
                     text: MentionBridge.managed-mode ? @tr("Tier") : @tr("Model");
                     color: Palette.faint;
                     font-size: ChromeText.micro;
@@ -481,7 +481,7 @@ export component ComposerModelMenuBody inherits GlassPopup {
                 }
                 if MentionBridge.model-labels.length == 0: Text {
                     // i18n: composer model popover empty notice when catalog has not loaded
-                    text: MentionBridge.managed-mode ? @tr("No tiers available") : @tr("Using server default model");
+                    text: MentionBridge.managed-mode ? @tr("No tiers available") : @tr("Using the default model");
                     color: Palette.muted;
                     font-size: ChromeText.small;
                     overflow: elide;

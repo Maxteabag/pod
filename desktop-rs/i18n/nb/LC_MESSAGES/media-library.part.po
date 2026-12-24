@@ -35,20 +35,12 @@ msgid "Tags separated by commas"
 msgstr "Etiketter skilt med komma"
 
 #. Desktop uploads and audio recordings library
-msgid "Permanently delete recording"
-msgstr "Slett opptaket permanent"
-
-#. Desktop uploads and audio recordings library
 msgid "Recordings"
 msgstr "Opptak"
 
 #. Desktop uploads and audio recordings library
 msgid "Recording"
 msgstr "Opptak"
-
-#. Desktop uploads and audio recordings library
-msgid "Search titles, notes, tags and filenames"
-msgstr "Søk i titler, notater, etiketter og filnavn"
 
 #. Desktop uploads and audio recordings library
 msgid "Search recordings"
@@ -71,18 +63,6 @@ msgid "Microphone stopped"
 msgstr "Mikrofonen stoppet"
 
 #. Desktop uploads and audio recordings library
-msgid "Reconnect to the Host. If Uploads is still unavailable, update the Host."
-msgstr "Koble til Hosten på nytt. Oppdater Hosten hvis Opplastinger fortsatt er utilgjengelig."
-
-#. Desktop uploads and audio recordings library
-msgid "Connect to a Host first"
-msgstr "Koble til en Host først"
-
-#. Desktop uploads and audio recordings library
-msgid "Host unavailable"
-msgstr "Hosten er utilgjengelig"
-
-#. Desktop uploads and audio recordings library
 msgid "Invalid upload filename"
 msgstr "Ugyldig filnavn"
 
@@ -101,10 +81,6 @@ msgstr "Ukjent eller ubekreftet filhandling"
 #. Desktop uploads and audio recordings library
 msgid "Open Uploads first"
 msgstr "Åpne Opplastinger først"
-
-#. Desktop uploads and audio recordings library
-msgid "Uploads unavailable on this Host"
-msgstr "Opplastinger er ikke tilgjengelige på denne Hosten"
 
 #. Desktop uploads and audio recordings library
 msgid "Wait for uploads to finish loading"

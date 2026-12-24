@@ -1,12 +1,6 @@
 msgid "Create chat"
 msgstr "创建聊天"
 
-msgid "New contact…"
-msgstr "新建联系人…"
-
-msgid "Switch to this agent’s Host to relaunch it."
-msgstr "请切换到此智能体所在的 Host，然后重新启动智能体。"
-
 msgid "The agent changed. Reopen its profile to relaunch it."
 msgstr "智能体已更改。请重新打开其个人资料以重新启动智能体。"
 

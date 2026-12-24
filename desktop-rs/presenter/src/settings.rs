@@ -147,7 +147,7 @@ pub fn section_title(section: &str) -> String {
         "EXPERIMENTS" => tr!("Experiments"),
         // i18n: Settings page, section heading: what happens when the app opens (noun)
         "STARTUP" => tr!("Startup"),
-        // i18n: Settings page, section heading: whether new agents get a contact's name and persona
+        // i18n: Settings page, section heading: whether new agents get an agent's name and persona
         "AGENT IDENTITY" => tr!("Agent identity"),
         // i18n: Settings page, section heading: how the app looks (noun)
         "APPEARANCE" => tr!("Appearance"),
@@ -163,21 +163,21 @@ pub fn section_title(section: &str) -> String {
         "NOTIFICATIONS" => tr!("Notifications"),
         // i18n: Settings page, section heading: how the app behaves (noun)
         "BEHAVIOUR" => tr!("Behaviour"),
-        // i18n: Settings page, section heading: the Clarp Host this window talks to; Host is the product noun
-        "HOST" => tr!("Host"),
-        // i18n: Settings page, section heading: the skills and tools agents have loaded, and the connectors, on the connected Host
+        // i18n: Settings page, section heading: the computer this window talks to
+        "HOST" => tr!("Computer"),
+        // i18n: Settings page, section heading: the skills and tools agents have loaded, and the connectors, on the connected computer
         "SKILLS & TOOLS" => tr!("Skills & connectors"),
-        // i18n: Settings page, section heading: organization-managed Host status and routing profiles
+        // i18n: Settings page, section heading: organization-managed computer status and routing profiles
         "MANAGED ORGANIZATION" => tr!("Managed organization"),
-        // i18n: Settings page, section heading: the Host's tool processes kept running between messages
+        // i18n: Settings page, section heading: the computer's tool processes kept running between messages
         "KEPT PROCESSES" => tr!("Kept processes"),
-        // i18n: Settings page, section heading: how the Host is doing (its diagnostics); Host is the product noun
-        "HOST STATUS" => tr!("Host status"),
+        // i18n: Settings page, section heading: how the computer is doing (its diagnostics)
+        "HOST STATUS" => tr!("Computer status"),
         // i18n: Settings page, section heading: keyboard settings and key bindings (noun)
         "KEYBOARD" => tr!("Keyboard"),
         // i18n: Settings page, section heading: the settings file and actions on every setting
         "ALL SETTINGS" => tr!("All settings"),
-        // i18n: Settings page, section heading: the app's and the Host's versions
+        // i18n: Settings page, section heading: the app's and the computer's versions
         "ABOUT" => tr!("About"),
         // i18n: Settings page, section heading: diagnostic recorders for reporting bugs (noun)
         "DIAGNOSTICS" => tr!("Diagnostics"),
@@ -354,9 +354,20 @@ pub fn tts_provider_choices(tts: &Object, with_none: bool) -> Vec<Choice> {
             .into_iter()
             .find(|l| !l.is_empty())
             .unwrap_or_else(|| id.clone());
-        out.push(Choice::new(id, label));
+        out.push(Choice::new(id, voice_brand(label)));
     }
     out
+}
+
+/// A voice provider's name as the provider writes it.
+fn voice_brand(name: String) -> String {
+    match name.to_ascii_lowercase().as_str() {
+        "elevenlabs" => "ElevenLabs".into(),
+        "openai" => "OpenAI".into(),
+        "kokoro" => "Kokoro".into(),
+        "gemini" => "Gemini".into(),
+        _ => name,
+    }
 }
 
 /// Formats the active TTS provider's display label.
@@ -370,8 +381,14 @@ pub fn format_tts_provider_detail(tts: &Object) -> String {
         .into_iter()
         .find(|c| c.value == now)
         .map(|c| c.label);
-    // i18n: Settings > Voice provider, the row's value when the Host has not said which provider it uses
-    label.unwrap_or_else(|| if now.is_empty() { tr!("Unknown") } else { now })
+    // i18n: Settings > Voice provider, the row's value when the computer has not said which provider it uses
+    label.unwrap_or_else(|| {
+        if now.is_empty() {
+            tr!("Unknown")
+        } else {
+            voice_brand(now)
+        }
+    })
 }
 
 /// Description shown under a transcription engine option in Settings.
@@ -386,8 +403,8 @@ fn transcription_engine_about(id: &str, weight: &str) -> String {
             tr!("Cloud speech-to-text")
         }
         _ if !weight.is_empty() => {
-            // i18n: Settings > Transcription engine, description under a local speech-to-text engine running on the Host
-            tr!("Local on Host")
+            // i18n: Settings > Transcription engine, description under a local speech-to-text engine running on the computer
+            tr!("Local on the computer")
         }
         _ => String::new(),
     }
@@ -428,7 +445,7 @@ pub fn format_transcription_engine_detail(caps: &TranscriptionCapabilities) -> S
         caps.default_model.as_str()
     };
     if active.is_empty() {
-        // i18n: Settings > Transcription engine, the row's value when the Host has not said which engine it uses
+        // i18n: Settings > Transcription engine, the row's value when the computer has not said which engine it uses
         return tr!("Unknown");
     }
     if let Some(model) = caps.models.iter().find(|m| m.id == active) {

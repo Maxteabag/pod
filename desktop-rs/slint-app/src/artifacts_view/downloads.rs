@@ -127,7 +127,7 @@ pub(crate) fn settle_files(app: &App) {
                     false
                 }
                 TranscriptImageReply::Received(Err(error)) => {
-                    // i18n: artifact card status: the file could not be downloaded from the Host; {} is the reason
+                    // i18n: artifact card status: the file could not be downloaded from the computer; {} is the reason
                     engine.set_artifact_status(id, &tr!("Couldn't download it: {}", error));
                     false
                 }
@@ -323,7 +323,7 @@ pub(super) fn download(app: &App, row: &Value, purpose: &str) {
         if request.is_none() && transfer.is_none() {
             return;
         }
-        // i18n: artifact card status while its file downloads from the Host
+        // i18n: artifact card status while its file downloads from the computer
         engine.set_artifact_status(&id, &tr!("Downloading…"));
         pending.insert(
             id,
@@ -422,10 +422,16 @@ fn local_folder(base: &std::path::Path, relative: &str) -> Option<url::Url> {
 fn remote_folder(app: &App, row: &Value) {
     let id = text(row, "artifact_id");
     let relative = text(row, "relative_path");
-    // i18n: folder card status, in place of the agent's working folder in a path ("On the Host: the agent's folder/docs")
-    let root = if row["root"] == "home" { "~".to_owned() } else { tr!("the agent's folder") };
-    // i18n: folder card status: the folder is only on the Host; {0} is its root ("~" or the agent's folder), {1} the path under it
-    app.engine.borrow_mut().set_artifact_status(&id, &tr!("On the Host: {0}/{1}", root, relative));
+    // i18n: folder card status, in place of the agent's working folder in a path ("On the computer: the agent's folder/docs")
+    let root = if row["root"] == "home" {
+        "~".to_owned()
+    } else {
+        tr!("the agent's folder")
+    };
+    // i18n: folder card status: the folder is only on the computer; {0} is its root ("~" or the agent's folder), {1} the path under it
+    app.engine
+        .borrow_mut()
+        .set_artifact_status(&id, &tr!("On the computer: {0}/{1}", root, relative));
 }
 
 /// Only the publishing Host can authorize local path resolution. A slow

@@ -56,7 +56,6 @@ pub(super) fn row() -> SettingRow {
         },
         on: expanded,
         scope: SettingScope::Client.wire().into(),
-        scope_label: SettingScope::Client.badge_label().into(),
         ..SettingRow::default()
     }
 }
