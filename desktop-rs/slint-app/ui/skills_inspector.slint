@@ -167,6 +167,7 @@ export component SkillsInspector inherits Modal {
             height: root.browsing ? Math.max(search.preferred-height, 1.5 * ChromeText.label + Space.normal) : 0px;
             clip: true;
             search := Field {
+                x: 0px;
                 width: parent.width - source.width - Space.normal;
                 height: parent.height;
                 text <=> SkillsInspectorBridge.query;

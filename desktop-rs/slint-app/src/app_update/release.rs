@@ -62,6 +62,7 @@ impl Asset {
 pub(super) struct Candidate {
     pub(super) sha: String,
     pub(super) filename: String,
+    pub(super) released_at_ms: i64,
 }
 
 fn newest(release: &Release, package: Package, current: &str) -> Option<Candidate> {
@@ -95,6 +96,7 @@ fn newest(release: &Release, package: Package, current: &str) -> Option<Candidat
     Some(Candidate {
         sha: sha.to_ascii_lowercase(),
         filename: zip.name.clone(),
+        released_at_ms: zip.created_at.timestamp_millis(),
     })
 }
 

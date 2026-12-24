@@ -58,6 +58,17 @@ pub fn open_switcher(app: &App, window: &AppWindow) {
     refresh_switcher(app, window);
 }
 
+/// "Choose a theme"; a setting whose name does not fit that sentence says it
+/// beside a plain verb.
+fn choose(id: &str, label: &str) -> String {
+    match id {
+        // i18n: Ctrl+K, placeholder while the themes are listed
+        "reading-theme" => tr!("Choose a theme"),
+        // i18n: Ctrl+K, placeholder while a setting's options are listed; {} is the setting's name
+        _ => tr!("Choose a value for {}", label),
+    }
+}
+
 /// Enter on a setting with choices: the switcher lists its options, the
 /// current one marked; Escape goes back to everything.
 pub fn open_picker(app: &App, window: &AppWindow, id: &str) {
@@ -75,16 +86,14 @@ pub fn open_picker(app: &App, window: &AppWindow, id: &str) {
         state.tab = 0;
     }
     window.set_switcher_tabs(ModelRc::default());
-    // i18n: Ctrl+K, placeholder while a setting's options are listed; {} is the setting's name
-    window.set_switcher_placeholder(tr!("{}: choose one", label).into());
+    window.set_switcher_placeholder(choose(id, &label).into());
     // i18n: Ctrl+K, shown when none of a setting's options matches the search
     window.set_switcher_empty(tr!("No matching choice").into());
     window.set_switcher_open(true);
     window.invoke_show_switcher();
     refresh_switcher(app, window);
     // The current option is where the keyboard starts.
-    // The pill's word, in English or (once the switcher translates it) the app's language.
-    // i18n: quick switcher, value pill on a row: this is the one in use now (adjective); the same word as the pill drawn by switcher.slint
+    // i18n: quick switcher, the word behind the check mark on a row: this is the one in use now (adjective)
     let current_word = tr!("Current");
     let current = app.switcher.borrow().items.iter().position(|i| i.value == "Current" || i.value == current_word.as_str());
     if let Some(index) = current {
@@ -171,7 +180,7 @@ pub fn refresh_switcher(app: &App, window: &AppWindow) {
         let (items, counts) = crate::search_view::tabbed(tab, chats, found.items);
         window.set_switcher_tabs_more(counts.more);
         let language = clarp_core::i18n::current();
-        let counts: Vec<slint::SharedString> = [counts.all, counts.chats, counts.messages].into_iter().map(|n| clarp_core::i18n::format::number(language, n as i64).into()).collect();
+        let counts: Vec<slint::SharedString> = [counts.all, counts.chats, counts.messages].into_iter().map(|n| if n == 0 { slint::SharedString::new() } else { clarp_core::i18n::format::number(language, n as i64).into() }).collect();
         crate::model_sync::sync_model_rc(&window.get_switcher_tabs(), counts, |m| window.set_switcher_tabs(m));
         window.set_switcher_tab(tab as i32);
         items
@@ -252,14 +261,24 @@ pub fn refresh_switcher(app: &App, window: &AppWindow) {
             key: item.key.clone().into(),
             group: item.group.into(),
             value: item.value.clone().into(),
-            // A setting with choices (a number's steps too): + and - step it.
-            adjustable: item.target.starts_with("settingpicker:"),
+            setting: item.target.starts_with("settingpicker:"),
+            adjustable: steps(&item.target),
         })
         .collect();
     state.items = items;
     drop(state);
     crate::model_sync::sync_model_rc(&window.get_switcher_rows(), rows, |m| window.set_switcher_rows(m));
     window.set_switcher_current(current);
+}
+
+/// + and - change this row in place: a setting whose value is a number. A
+/// choice opens its list instead.
+fn steps(target: &str) -> bool {
+    use clarp_core::prefs::Kind;
+    target
+        .strip_prefix("settingpicker:")
+        .and_then(crate::look::pref_of)
+        .is_some_and(|spec| matches!(spec.kind, Kind::Number { .. }))
 }
 
 /// The search page shows tab `tab` (0 All, 1 Chats, 2 Messages).
@@ -322,8 +341,7 @@ pub(super) fn surface_takes_keyboard(window: &AppWindow) -> bool {
 /// open on it with its new value.
 pub fn switcher_adjusted(app: &Rc<App>, window: &AppWindow, index: i32, delta: i32) {
     let Some(item) = usize::try_from(index).ok().and_then(|i| app.switcher.borrow().items.get(i).cloned()) else { return };
-    let Some(id) = item.target.strip_prefix("settingpicker:") else { return };
-    // A number steps from where it is; a choice to its next option.
+    let Some(id) = item.target.strip_prefix("settingpicker:").filter(|_| steps(&item.target)) else { return };
     crate::settings_view::change(app, window, id, delta);
     refresh_switcher(app, window);
 }

@@ -7,7 +7,9 @@ import { HubBridge as Hub, HubLine } from "models.slint";
 export { Label, Caption, Meter, StateWord }
 
 component LineMark inherits Image {
+    // "" draws nothing and keeps the column, so every line starts in one place.
     in property <string> marker;
+    visible: root.marker != "";
     source: root.marker == "done" ? @image-url("../icons/check.svg")
         : root.marker == "current" ? @image-url("../icons/chevron-right.svg")
         : root.marker == "failed" ? @image-url("../icons/warning.svg")
@@ -33,7 +35,7 @@ export component Section inherits VerticalLayout {
     if root.lines.length == 0: Caption { text: root.empty; }
     for line in root.lines: HorizontalLayout {
         spacing: Space.room;
-        if !root.table || line.marker != "": VerticalLayout {
+        VerticalLayout {
             alignment: start;
             padding-top: Grid.u1;
             LineMark { marker: line.marker; }

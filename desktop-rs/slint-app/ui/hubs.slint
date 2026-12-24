@@ -8,6 +8,7 @@ import { PageHeader } from "kit/page_header.slint";
 import { Chip } from "kit/chips.slint";
 import { Divider } from "kit/cards.slint";
 import { TextButton } from "kit/buttons.slint";
+import { LoadProblem } from "kit/load_problem.slint";
 import { RowMenu } from "kit/row_menu.slint";
 import { HubBridge as Hub, HubRow } from "hub/models.slint";
 import { Label, Caption, Meter, StateWord } from "hub/kit.slint";
@@ -118,8 +119,6 @@ export component HubSurface inherits GlassPage {
                     { id: "copy", label: @tr("Copy output"), disabled: Hub.content == "" },
                     // i18n: Computer terminal, menu item (verb): empties the screen
                     { id: "clear", label: @tr("Clear"), disabled: Hub.content == "" },
-                    // i18n: Computer terminal, menu item (verb): starts the connection again
-                    { id: "reconnect", label: @tr("Reconnect") },
                 ];
                 chosen(op) => { Hub.hub-action(op, ""); }
             }
@@ -144,7 +143,11 @@ export component HubSurface inherits GlassPage {
                     TextButton { text: crumb.label; clicked => { Hub.hub-action("crumb", crumb.note); } }
                 }
             }
-            if Hub.problem != "": Label { text: Hub.problem; wrap: word-wrap; color: Palette.danger; }
+            if Hub.problem != "": LoadProblem {
+                text: Hub.problem;
+                busy: Hub.busy;
+                retry => { Hub.hub-action("retry", ""); }
+            }
             if Hub.note != "": Caption { text: Hub.note; wrap: word-wrap; }
             if root.shell: TerminalPanel { vertical-stretch: 1; }
             if !root.shell: HorizontalLayout {

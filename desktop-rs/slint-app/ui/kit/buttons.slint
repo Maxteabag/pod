@@ -76,12 +76,13 @@ export component IconTextButton inherits LiquidControl {
     min-width: row.preferred-width;
     border-radius: Look.r-control;
     border-width: Grid.pixel;
-    border-color: root.primary ? Palette.accent
+    border-color: !root.enabled ? Palette.rule
+        : root.primary ? Palette.accent
         : root.danger ? Palette.danger.with-alpha(0.35)
         : touch.has-hover && root.enabled ? Palette.accent.with-alpha(0.45)
         : Palette.border;
     backdrop-blur: LiquidPrism.gpu && root.enabled && !root.primary && !root.danger ? Grid.u2 : 0px;
-    background: !root.enabled ? Palette.sunken
+    background: !root.enabled ? transparent
         : root.primary ? (touch.pressed ? Palette.accent.darker(0.14) : touch.has-hover ? Palette.accent.darker(0.06) : Palette.accent)
         : root.danger ? (touch.pressed ? Palette.danger-surface.darker(0.12) : touch.has-hover ? Palette.danger-surface : Palette.control)
         : touch.pressed ? Palette.control.darker(0.12) : touch.has-hover ? (LiquidPrism.gpu ? Palette.hover.with-alpha(0.54) : Palette.hover)
@@ -103,7 +104,7 @@ export component IconTextButton inherits LiquidControl {
             width: Grid.u7;
             height: Grid.u7;
             y: (parent.height - self.height) / 2;
-            colorize: !root.enabled ? Palette.muted
+            colorize: !root.enabled ? Palette.faint
                 : root.primary ? Palette.accent-text
                 : root.danger ? Palette.danger
                 : Palette.chrome-text;
@@ -111,7 +112,7 @@ export component IconTextButton inherits LiquidControl {
         ControlLabel {
             slot-height: root.height;
             text: root.text;
-            color: !root.enabled ? Palette.muted
+            color: !root.enabled ? Palette.faint
                 : root.primary ? Palette.accent-text
                 : root.danger ? Palette.danger
                 : Palette.chrome-text;
@@ -147,12 +148,13 @@ export component TextButton inherits LiquidControl {
     horizontal-stretch: 0;
     border-radius: Look.r-control;
     border-width: Grid.pixel;
-    border-color: root.primary ? (root.enabled ? Palette.accent : Palette.border)
+    border-color: !root.enabled ? Palette.rule
+        : root.primary ? Palette.accent
         : root.danger ? Palette.danger.with-alpha(0.35)
         : touch.has-hover && root.enabled ? Palette.accent.with-alpha(0.45)
         : Palette.border;
     backdrop-blur: LiquidPrism.gpu && root.enabled && !root.primary && !root.danger ? Grid.u2 : 0px;
-    background: !root.enabled ? Palette.sunken
+    background: !root.enabled ? transparent
         : root.primary ? (touch.pressed ? Palette.accent.darker(0.14) : touch.has-hover ? Palette.accent.darker(0.06) : Palette.accent)
         : root.danger ? (touch.pressed ? Palette.danger-surface.darker(0.12) : touch.has-hover ? Palette.danger-surface : Palette.control)
         : touch.pressed ? Palette.control.darker(0.12) : touch.has-hover ? (LiquidPrism.gpu ? Palette.hover.with-alpha(0.54) : Palette.hover)
@@ -170,7 +172,7 @@ export component TextButton inherits LiquidControl {
         wrap: root.bounded ? word-wrap : no-wrap;
         slot-height: root.height;
         text: root.text;
-        color: !root.enabled ? Palette.muted
+        color: !root.enabled ? Palette.faint
             : root.primary ? Palette.accent-text
             : root.danger ? Palette.danger
             : Palette.chrome-text;

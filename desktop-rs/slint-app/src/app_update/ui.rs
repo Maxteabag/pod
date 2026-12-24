@@ -10,14 +10,15 @@ use slint::{ComponentHandle, Timer, TimerMode};
 use super::install::Install;
 use super::release::Checker;
 use super::stage::{self, Outcome, Staged};
-use super::{AUTO, AUTO_SETTING, BUILD_SHA, CHECK, DOWNLOAD, RESTART, short_sha};
+use super::{AUTO, AUTO_SETTING, BUILD_SHA, CHECK, DOWNLOAD, RESTART};
 use crate::{App, AppWindow, SettingRow, SoftwareUpdateCardData};
 
 enum Status {
     Idle,
     Checking,
     Current,
-    Available(String),
+    /// When the build came out, in epoch milliseconds.
+    Available(i64),
     Failed,
     RestartFailed,
     Restarting,
@@ -142,9 +143,9 @@ fn check(window: &AppWindow, download_requested: bool) {
                         update.staged = None;
                         Status::Current
                     }
-                    Ok(Outcome::Available(sha)) => {
+                    Ok(Outcome::Available(released_at_ms)) => {
                         update.staged = None;
-                        Status::Available(sha)
+                        Status::Available(released_at_ms)
                     }
                     Ok(Outcome::AlreadyStaged) => Status::Idle,
                     Ok(Outcome::Ready(staged)) => {
@@ -239,17 +240,14 @@ pub(crate) fn row(auto_download: bool) -> Option<SettingRow> {
                 // i18n: Settings > About, an update is verified and can be installed by restarting.
                 tr!("Update ready, restart Pod")
             }
-            Status::Available(sha) => {
-                // i18n: Settings > About, status for an available desktop build; {} is a short commit SHA.
-                tr!("Build {} is available", short_sha(sha))
-            }
+            Status::Available(released_at_ms) => clarp_presenter::settings::update_available_line(Some(*released_at_ms)),
             Status::Current => {
                 // i18n: Settings > About, no new desktop version is available.
                 tr!("Pod Desktop is up to date")
             }
             Status::Idle => String::new(),
         };
-        let current = format!("{}, {}", env!("CARGO_PKG_VERSION"), short_sha(BUILD_SHA));
+        let failed = matches!(update.status, Status::Failed | Status::RestartFailed);
         Some(SettingRow {
             id: CHECK.into(),
             kind: CHECK.into(),
@@ -257,14 +255,8 @@ pub(crate) fn row(auto_download: bool) -> Option<SettingRow> {
             label: tr!("Desktop update").into(),
             scope: SettingScope::Client.wire().into(),
             software_update: SoftwareUpdateCardData {
-                current: current.into(),
-                release: update
-                    .staged
-                    .as_ref()
-                    .map_or("", |staged| short_sha(&staged.sha))
-                    .into(),
-                message: message.into(),
-                available: ready,
+                status: message.into(),
+                failed,
                 checking,
                 can_check: !checking,
                 can_update: available && !checking,

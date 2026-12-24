@@ -481,7 +481,7 @@ export component Settings inherits GlassPage {
                         desktop: row.kind == "desktop-software-update";
                         title: row.label;
                         keyboard-current: parent.is-current && keys.has-focus;
-                        background: self.keyboard-current ? Focus.cursor : Palette.control;
+                        background: self.keyboard-current ? Focus.cursor : transparent;
                         auto-selected: root.update-action == 2;
                         action(id) => {
                             root.moved(index);

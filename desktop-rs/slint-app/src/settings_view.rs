@@ -156,11 +156,9 @@ fn host_update_row(app: &App) -> Option<SettingRow> {
         label: tr!("Software update").into(),
         scope: SettingScope::Host.wire().into(),
         software_update: crate::SoftwareUpdateCardData {
-            current: card.current.into(),
-            release: card.release.into(),
-            message: card.message.into(),
+            status: card.status.into(),
+            failed: card.failed,
             command: card.command.into(),
-            available: state.update_available,
             checking: state.checking,
             updating: state.updating,
             can_check: card.can_check,
@@ -360,15 +358,12 @@ fn information(app: &App, section: &str, scope: SettingScope) -> Vec<SettingRow>
             if !build.is_empty() {
                 detail.push_str(&format!(", {build}"));
             }
-            if let Some(update) = crate::app_update::row(engine.settings().boolean(crate::app_update::AUTO_SETTING, true)) {
-                vec![update, changelog::row()]
-            } else {
-                vec![
-                    // i18n: Settings > About, information row label (noun): this desktop app; the value is its version.
-                    info(&tr!("Pod Desktop"), &detail, SettingScope::Client),
-                    changelog::row(),
-                ]
-            }
+            let mut rows: Vec<SettingRow> =
+                crate::app_update::row(engine.settings().boolean(crate::app_update::AUTO_SETTING, true)).into_iter().collect();
+            // i18n: Settings > About, information row label (noun): this desktop app; the value is its version.
+            rows.push(info(&tr!("Pod Desktop"), &detail, SettingScope::Client));
+            rows.push(changelog::row());
+            rows
         }
         _ => Vec::new(),
     }

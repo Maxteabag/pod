@@ -45,7 +45,7 @@ export component ThemeStudio inherits Modal {
                 // i18n: Settings, Theme Studio, notice when the app has no persistent settings file
                 ? @tr("Applying replaces your custom theme for this session only.")
                 // i18n: Settings, Theme Studio, explanation above the theme source editor
-                : @tr("Edit a copy or paste a theme. Applying replaces your saved custom theme."))
+                : @tr("Applying replaces your custom theme."))
                 // i18n: Settings, Theme Studio, warning before replacing an existing theme with personal overrides
                 + (Studio.has-overrides ? " " + @tr("By applying, you agree to clear this custom theme’s colour and font overrides. Other themes keep theirs.") : "");
             font-size: ChromeText.label;
@@ -83,18 +83,16 @@ export component ThemeStudio inherits Modal {
                 VerticalLayout {
                     horizontal-stretch: 1;
                     Text { text: Studio.name; color: Studio.sample.ink; font-family: Studio.sample.family; font-size: ChromeText.heading; overflow: elide; }
-                    Text { text: Studio.sample.tagline; color: Studio.sample.link; font-family: Studio.sample.family; font-size: ChromeText.detail; overflow: elide; }
+                    Text { text: Studio.sample.tagline; color: Studio.sample.ink-muted; font-family: Studio.sample.family; font-size: ChromeText.detail; overflow: elide; }
                 }
             }
         }
-        Text {
+        if Studio.feedback != "": Text {
             accessible-id: "studio-feedback";
             text: Studio.feedback;
             color: Studio.valid && !Studio.save-failed ? Palette.success : Palette.danger;
             font-size: ChromeText.label;
             wrap: word-wrap;
-            overflow: elide;
-            height: 60 * Look.unit;
         }
         HorizontalLayout {
             alignment: end;
