@@ -1,6 +1,7 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Palette, ChromeText } from "../theme.slint";
 import { TextButton } from "../kit/buttons.slint";
+import { RowQuestion } from "../kit/question.slint";
 import { RowMenu } from "../kit/row_menu.slint";
 import { ToggleRow } from "../agent_controls.slint";
 import { Field } from "../fields.slint";
@@ -26,6 +27,9 @@ component RoutingField inherits OrgField {
 
 component ProfileRow inherits VerticalLayout {
     in property <OrgRoutingProfileItem> profile;
+    property <bool> asking;
+    property <string> shown: root.profile.id;
+    changed shown => { root.asking = false; }
     accessible-role: groupbox;
     accessible-id: "routing-row:" + root.profile.id;
     accessible-label: root.profile.title;
@@ -57,8 +61,19 @@ component ProfileRow inherits VerticalLayout {
             label: @tr("More actions for {0}", root.profile.title);
             // i18n: Organization Model Routing profile row action (verb); the change waits for Save
             actions: [{ id: "remove", label: @tr("Remove"), danger: true, disabled: false }];
-            chosen => { OrgGovBridge.remove-routing-profile(root.profile.id); }
+            chosen => { root.asking = true; }
         }
+    }
+    if root.asking: RowQuestion {
+        // i18n: Organization Model Routing, question before removing a profile; {} is its name
+        question: @tr("Remove {}? Members can no longer choose it once you save.", root.profile.title);
+        action: @tr("Remove");
+        action-id: "routing-remove-confirm:" + root.profile.id;
+        confirmed => {
+            root.asking = false;
+            OrgGovBridge.remove-routing-profile(root.profile.id);
+        }
+        cancelled => { root.asking = false; }
     }
     if root.profile.description != "": Text { text: root.profile.description; color: Palette.chrome-text; font-size: ChromeText.detail; wrap: word-wrap; }
     // i18n: Organization Model Routing, label of the model a profile uses (noun)

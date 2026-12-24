@@ -112,6 +112,7 @@ KeymapEditor.rebind string void ui.keymap.rebind
 KeymapEditor.reset - void ui.keymap.reset
 LinkButton.clicked - void window.pointer
 ListSwitch.clicked - void window.pointer
+LoadProblem.retry - void window.pointer
 Meetings.close - void sheet.dismiss
 Modal.dismissed - void sheet.dismiss
 NativeButton.clicked - void window.pointer
@@ -162,6 +163,8 @@ ProcessPopover.job_opened string void ui.processes.job_opened
 ProcessPopover.stop_asked string,string void ui.processes.stop_asked
 QuestionButtons.cancelled - void window.pointer
 QuestionButtons.confirmed - void window.pointer
+QueueActions.act - void window.pointer
+QueueActions.manage - void window.pointer
 QueueStrip.act string,string void ui.agentdialogs.waiting_act
 QueueStrip.manage - void ui.agentdialogs.queue_open
 Radio.clicked - void window.pointer
@@ -256,6 +259,7 @@ TranscriptScrollbar.reader_scrolled - void window.pointer
 TranscriptScrollbar.released_at_end - void window.pointer
 TranscriptScrollbar.scroll_by length,string void window.pointer
 TranscriptScrollbar.seek length void window.pointer
+UpdateButtons.action string void ui.appwindow.setting_changed
 Updates.cancel_delete_artifact - void ui.updates.cancel_delete_artifact
 Updates.cancel_job string void ui.updates.cancel_job
 Updates.close - void sheet.dismiss

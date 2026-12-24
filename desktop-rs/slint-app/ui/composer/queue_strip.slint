@@ -1,8 +1,8 @@
-import { TooltipArea } from "../tooltip.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
 import { Palette, Look, Motion } from "../theme.slint";
+import { TextButton } from "../kit/buttons.slint";
 
 // The waiting line's action: a filled pill with an icon and its word
 // ("Steer now").
@@ -48,9 +48,57 @@ component ChipAction inherits Rectangle {
     touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
+// The waiting line's two actions side by side, or one above the other where
+// the pane is too narrow for both.
+component QueueActions inherits Rectangle {
+    in property <string> pane-id;
+    in property <string> chip-kind;
+    in property <string> chip-label;
+    in property <string> reason;
+    in property <bool> acting;
+    // The width there is for the two.
+    in property <length> room;
+    callback act();
+    callback manage();
+    property <bool> has-action: root.chip-kind != "";
+    out property <length> natural-width: manage-button.min-width + (root.has-action ? action.natural-width + Space.small : 0px);
+    property <bool> tall: root.has-action && root.natural-width > root.room;
+    width: Math.min(root.natural-width, root.room);
+    height: root.tall ? action.height + Space.tight + manage-button.height : Math.max(action.height, manage-button.height);
+    action := ChipAction {
+        visible: root.has-action;
+        width: root.has-action ? Math.min(self.natural-width, root.room) : 0px;
+        x: 0px;
+        y: root.tall ? 0px : (root.height - self.height) / 2;
+        icon: root.acting ? @image-url("../icons/refresh.svg")
+            : root.chip-kind == "steer" ? @image-url("../icons/steer.svg")
+            : root.chip-kind == "send" ? @image-url("../icons/send.svg")
+            : @image-url("../icons/stop.svg");
+        spinning: root.acting;
+        text: root.chip-label;
+        tip: root.reason != "" ? root.reason : root.chip-kind == "steer"
+            // i18n: chat, tooltip of the "Steer now" pill in the waiting-messages line: reads the waiting messages into the agent's running turn
+            ? @tr("Read into this turn")
+            : root.chip-label;
+        accessible-id: "steer-chip-action:" + root.pane-id;
+        clicked => { if (root.has-action && !root.acting) { root.act(); } }
+    }
+    manage-button := TextButton {
+        x: root.width - self.width;
+        y: root.tall ? action.height + Space.tight : (root.height - self.height) / 2;
+        height: Grid.u12;
+        // i18n: chat, button in the waiting-messages line (verb: opens the list to edit or send the waiting messages)
+        text: @tr("Manage");
+        accessible-id: "queue-manage:" + root.pane-id;
+        // i18n: chat, accessibility label of the Manage button in the waiting-messages line (an action: open the list to edit or send the waiting messages)
+        accessible-label: @tr("Manage waiting messages");
+        clicked => { root.manage(); }
+    }
+}
+
 // The messages waiting behind the running turn, above the composer (#920),
-// on one line when space allows: a capsule with a clock, "N waiting"
-// (the user's own waiting messages), a dot and a filled pill. "Steer now"
+// in one box as wide as the composer: a clock, "N waiting" (the user's own
+// waiting messages), a filled pill and Manage. "Steer now"
 // reads them into the running turn, the newest first asked so the Host
 // reads the older ones in first; where the turn cannot take them the pill
 // is "Stop and send", with a dim line before it saying why.
@@ -86,137 +134,97 @@ export component QueueStrip inherits Rectangle {
         padding-bottom: Space.tight;
         spacing: Space.pin;
         if root.count > 0: lane := Rectangle {
-            // Keep Manage beside the capsule while the count and action
-            // each fit there on their own line.
-            property <length> beside: self.width - manage-link.width - Space.normal;
-            property <bool> below: self.beside < Math.max(summary.preferred-width, action.natural-width + 2 * Space.tight);
-            property <length> room: Math.max(Grid.pixel, self.below ? self.width : self.beside);
-            property <length> line: Math.max(Grid.u12, manage-text.preferred-height + Space.tight);
-            height: self.below ? chip.height + Space.pin + manage-link.height : chip.height;
-            chip := Rectangle {
-                x: 0;
-                y: 0;
-                property <bool> has-action: root.chip-kind != "";
-                measure-detail := Text {
-                    visible: false;
-                    text: root.reason;
-                    font-size: ChromeText.note;
-                }
-                property <length> summary-width: summary.preferred-width
-                    + (root.reason != "" ? Space.small + Math.min(Grid.u130, measure-detail.preferred-width) : 0);
-                property <length> inline-width: self.summary-width + (self.has-action ? Space.normal + action.natural-width : 0);
-                property <bool> stacked: self.has-action && self.inline-width > parent.room;
-                property <bool> separate-reason: root.reason != "" && self.summary-width > parent.room;
-                property <length> summary-height: self.separate-reason
-                    ? parent.line + Math.clamp(detail.preferred-height + Space.tight, parent.line, 3 * parent.line) : parent.line;
-                width: Math.min(parent.room, self.inline-width);
-                height: self.stacked ? self.summary-height + action.height + Space.tight
-                    : Math.max(self.summary-height, action.height + 2 * Space.tight);
-                border-radius: Design.card;
-                background: Palette.raised;
-                border-width: Grid.pixel;
-                border-color: Palette.border;
-                accessible-role: groupbox;
-                accessible-id: "steer-chip:" + root.pane-id;
-                // i18n: chat, accessibility label of the waiting-messages capsule above the composer; {n} is how many of the user's messages wait behind the running turn
-                accessible-label: @tr("{n} message waiting" | "{n} messages waiting" % root.count);
-                accessible-description: root.chip-label + (root.reason != "" ? ", " + root.reason : "");
-                // Keep the count and reason above the action when stacked.
-                // The group exposes both in full even on the narrowest split.
-                summary := HorizontalLayout {
-                    x: 0;
-                    y: 0;
-                    width: Math.min(self.preferred-width, parent.width);
-                    height: parent.stacked || parent.separate-reason ? lane.line : parent.height;
-                    padding-left: Space.normal;
-                    padding-right: Space.pin;
-                    spacing: Space.small;
-                    Image {
-                        source: @image-url("../icons/clock.svg");
-                        width: Grid.u6;
-                        height: Grid.u6;
-                        y: (parent.height - self.height) / 2;
-                        colorize: Palette.muted;
+            property <length> inner-width: self.width - Space.normal - Space.tight;
+            property <length> text-width: summary.preferred-width
+                + (root.reason != "" ? Space.small + Math.min(Grid.u130, measure-reason.preferred-width) : 0px);
+            // The actions take a line of their own where the words need the width.
+            property <bool> stacked: self.text-width + Space.normal + side-actions.natural-width > self.inner-width;
+            height: lines.preferred-height;
+            border-radius: Design.card;
+            background: Palette.raised;
+            border-width: Grid.pixel;
+            border-color: Palette.border;
+            accessible-role: groupbox;
+            accessible-id: "steer-chip:" + root.pane-id;
+            // i18n: chat, accessibility label of the waiting-messages line above the composer; {n} is how many of the user's messages wait behind the running turn
+            accessible-label: @tr("{n} message waiting" | "{n} messages waiting" % root.count);
+            accessible-description: root.chip-label + (root.reason != "" ? ", " + root.reason : "");
+            measure-reason := Text {
+                visible: false;
+                text: root.reason;
+                font-size: ChromeText.note;
+            }
+            lines := VerticalLayout {
+                padding: Space.tight;
+                padding-left: Space.normal;
+                spacing: Space.tight;
+                Rectangle {
+                    height: lane.stacked ? Math.max(Grid.u12, summary.preferred-height) : Math.max(Grid.u12, side-actions.height);
+                    summary := HorizontalLayout {
+                        x: 0px;
+                        width: self.preferred-width;
+                        height: parent.height;
+                        spacing: Space.small;
+                        Image {
+                            source: @image-url("../icons/clock.svg");
+                            width: Grid.u6;
+                            height: Grid.u6;
+                            y: (parent.height - self.height) / 2;
+                            colorize: Palette.muted;
+                        }
+                        Text {
+                            // i18n: chat, waiting-messages line above the composer, short count of the user's messages waiting behind the running turn; {n} is how many
+                            text: @tr("{n} waiting" | "{n} waiting" % root.count);
+                            color: Palette.muted;
+                            font-size: ChromeText.note;
+                            vertical-alignment: center;
+                            accessible-role: none;
+                        }
                     }
-                    Text {
-                        // i18n: chat, waiting-messages capsule above the composer, short count of the user's messages waiting behind the running turn; {n} is how many
-                        text: @tr("{n} waiting" | "{n} waiting" % root.count);
-                        overflow: elide;
+                    if root.reason != "" && !lane.stacked: Text {
+                        x: summary.width + Space.small;
+                        width: Math.max(Grid.pixel, parent.width - self.x - side-actions.width - Space.normal);
+                        height: parent.height;
+                        text: root.reason;
                         color: Palette.muted;
                         font-size: ChromeText.note;
+                        overflow: elide;
                         vertical-alignment: center;
                         accessible-role: none;
                     }
-                    if root.chip-kind != "": Text {
-                        opacity: chip.separate-reason || (chip.stacked && root.reason == "") ? 0 : 1;
-                        text: "·";
-                        color: Palette.faint;
-                        font-size: ChromeText.note;
-                        vertical-alignment: center;
-                        accessible-role: none;
+                    side-actions := QueueActions {
+                        visible: !lane.stacked;
+                        x: parent.width - self.width;
+                        y: (parent.height - self.height) / 2;
+                        room: lane.inner-width;
+                        pane-id: lane.stacked ? "" : root.pane-id;
+                        chip-kind: root.chip-kind;
+                        chip-label: root.chip-label;
+                        reason: root.reason;
+                        acting: root.acting;
+                        act => { root.act(root.chip-kind, root.chip-target); }
+                        manage => { root.manage(); }
                     }
                 }
-                detail := Text {
-                    visible: root.reason != "";
-                    x: chip.separate-reason ? Space.normal : summary.width + Space.small - Space.pin;
-                    y: chip.separate-reason ? lane.line : 0;
-                    width: Math.min(measure-detail.preferred-width, Grid.u130, Math.max(Grid.pixel, chip.width - self.x - Space.pin));
-                    height: chip.separate-reason ? chip.summary-height - lane.line : summary.height;
+                if lane.stacked && root.reason != "": Text {
                     text: root.reason;
-                    wrap: chip.separate-reason ? word-wrap : no-wrap;
-                    color: Palette.faint;
+                    color: Palette.muted;
                     font-size: ChromeText.note;
-                    overflow: elide;
-                    vertical-alignment: center;
+                    wrap: word-wrap;
                     accessible-role: none;
                 }
-                action := ChipAction {
-                    visible: chip.has-action;
-                    border-radius: Look.inner-radius(parent.border-radius, parent.height, Space.tight);
-                    width: chip.has-action ? Math.min(self.natural-width, Math.max(Grid.pixel, chip.width - 2 * Space.tight)) : 0;
-                    x: chip.stacked ? (chip.width - self.width) / 2 : chip.width - self.width - Space.tight;
-                    y: chip.stacked ? chip.summary-height : (chip.height - self.height) / 2;
-                    icon: root.acting ? @image-url("../icons/refresh.svg")
-                        : root.chip-kind == "steer" ? @image-url("../icons/steer.svg")
-                        : root.chip-kind == "send" ? @image-url("../icons/send.svg")
-                        : @image-url("../icons/stop.svg");
-                    spinning: root.acting;
-                    text: root.chip-label;
-                    tip: root.reason != "" ? root.reason : root.chip-kind == "steer"
-                        // i18n: chat, tooltip of the "Steer now" pill in the waiting-messages capsule: reads the waiting messages into the agent's running turn
-                        ? @tr("Read into this turn")
-                        : root.chip-label;
-                    accessible-id: "steer-chip-action:" + root.pane-id;
-                    clicked => {
-                        if (chip.has-action && !root.acting) { root.act(root.chip-kind, root.chip-target); }
+                if lane.stacked: HorizontalLayout {
+                    alignment: end;
+                    QueueActions {
+                        room: lane.inner-width;
+                        pane-id: root.pane-id;
+                        chip-kind: root.chip-kind;
+                        chip-label: root.chip-label;
+                        reason: root.reason;
+                        acting: root.acting;
+                        act => { root.act(root.chip-kind, root.chip-target); }
+                        manage => { root.manage(); }
                     }
-                }
-            }
-            manage-link := Rectangle {
-                width: Math.min(parent.width, manage-text.preferred-width);
-                height: parent.line;
-                x: parent.width - self.width;
-                y: parent.below ? chip.height + Space.pin : (chip.height - self.height) / 2;
-                accessible-role: button;
-                accessible-id: "queue-manage:" + root.pane-id;
-                // i18n: chat, accessibility label of the Manage link beside the waiting-messages capsule (an action: open the list to edit or send the waiting messages)
-                accessible-label: @tr("Manage waiting messages");
-                accessible-action-default => { root.manage(); }
-                manage-text := Text {
-                    // i18n: chat, link beside the waiting-messages capsule (verb: opens the list to edit or send the waiting messages)
-                    text: @tr("Manage");
-                    width: parent.width;
-                    height: parent.height;
-                    wrap: word-wrap;
-                    color: manage-touch.has-hover ? Palette.accent : Palette.link;
-                    font-size: ChromeText.note;
-                    vertical-alignment: center;
-                }
-                manage-touch := TooltipArea {
-                    tip: @tr("Manage waiting messages");
-                    shortcut-action: "manage-queue";
-                    mouse-cursor: pointer;
-                    clicked => { root.manage(); }
                 }
             }
         }
@@ -234,8 +242,8 @@ export component QueueStrip inherits Rectangle {
             accessible-label: root.reason;
         }
         if root.count > 0 && root.paused && !root.busy: Text {
-            // i18n: chat, dim note below the waiting-messages capsule when the queue is paused (the waiting messages are not sent by themselves)
-            text: @tr("queue paused");
+            // i18n: chat, dim note below the waiting messages while they are held back (they are not sent by themselves)
+            text: @tr("The queue is paused.");
             wrap: word-wrap;
             color: Palette.muted;
             font-size: ChromeText.note;

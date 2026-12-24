@@ -8,6 +8,7 @@ import { BudgetsTab } from "org/budgets_tab.slint";
 import { Palette, Look, ChromeText } from "theme.slint";
 import { TextButton, IconButton } from "kit/buttons.slint";
 import { Badge } from "kit/chips.slint";
+import { RowQuestion } from "kit/question.slint";
 import {
     OrgScimUserItem, OrgDirectoryUserItem, OrgGroupItem, OrgRoomItem, OrgRoomMessageItem,
     OrgSharedAgentItem, OrgAgentTurnItem, OrgArtifactItem,
@@ -42,6 +43,8 @@ export component OrgView inherits GlassPage {
     clip: true;
 
     property <bool> wide: root.width >= Grid.u320;
+    // Signing out waits for the answer to the question at the top of the page.
+    property <bool> asks-sign-out;
     // Every page, grouped by what it is for. A page the member's role cannot
     // open stays in the list as hidden, so the order never depends on the role.
     property <[NavEntry]> pages: [
@@ -132,7 +135,7 @@ export component OrgView inherits GlassPage {
                     if OrgBridge.busy: Badge {
                         y: (parent.height - self.height) / 2;
                         // i18n: Organization header, transient status during an organization request
-                        label: @tr("Working...");
+                        label: @tr("Working…");
                         tone: "warn";
                     }
                 }
@@ -143,7 +146,8 @@ export component OrgView inherits GlassPage {
                         height: Grid.u15;
                         // i18n: Organization header, button ending this device's organization session
                         text: @tr("Sign out");
-                        clicked => { OrgBridge.sign-out(); }
+                        accessible-id: "org-sign-out";
+                        clicked => { root.asks-sign-out = true; }
                     }
                     IconButton {
                         y: (parent.height - self.height) / 2;
@@ -197,6 +201,22 @@ export component OrgView inherits GlassPage {
                 option-ids: OrgBridge.page-ids(root.pages);
                 index: OrgBridge.index-of(self.option-ids, OrgBridge.active-tab);
                 selected => { OrgBridge.select-tab(self.option-ids[self.current-index]); }
+            }
+
+            if root.asks-sign-out && OrgBridge.signed-in: RowQuestion {
+                vertical-stretch: 0;
+                question: OrgBridge.org-name != ""
+                    // i18n: Organization, question before ending this computer's session; {} is the organization's name
+                    ? @tr("Sign out of {}? Shared rooms and rules stop working on this computer.", OrgBridge.org-name)
+                    // i18n: Organization, question before ending this computer's session, when its name is not known
+                    : @tr("Sign out of your organization? Shared rooms and rules stop working on this computer.");
+                action: @tr("Sign out");
+                action-id: "org-sign-out-confirm";
+                confirmed => {
+                    root.asks-sign-out = false;
+                    OrgBridge.sign-out();
+                }
+                cancelled => { root.asks-sign-out = false; }
             }
 
             // ---- Status / Error banner

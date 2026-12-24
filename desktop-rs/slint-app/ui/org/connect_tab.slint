@@ -482,27 +482,51 @@ component SignOnForm inherits VerticalLayout {
     }
 }
 
-component DirectoryUser inherits HorizontalLayout {
+component DirectoryUser inherits VerticalLayout {
     in property <OrgScimUserItem> user;
+    property <string> name: root.user.display-name != "" ? root.user.display-name : root.user.email;
+    property <bool> asking;
+    // The list can hand this row another person while the question is open.
+    property <string> shown: root.user.id;
+    changed shown => { root.asking = false; }
     spacing: Space.normal;
-    cross-axis-alignment: center;
-    VerticalLayout {
-        horizontal-stretch: 1;
-        spacing: Space.pin;
-        Text { text: root.user.display-name != "" ? root.user.display-name : root.user.email; color: Palette.text; font-size: ChromeText.hint; font-weight: 600; min-width: 0px; wrap: word-wrap; }
-        if root.user.display-name != "": Text { text: root.user.email; color: Palette.muted; font-size: ChromeText.detail; min-width: 0px; wrap: word-wrap; }
+    HorizontalLayout {
+        spacing: Space.normal;
+        cross-axis-alignment: center;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Space.pin;
+            Text { text: root.name; color: Palette.text; font-size: ChromeText.hint; font-weight: 600; min-width: 0px; wrap: word-wrap; }
+            if root.user.display-name != "": Text { text: root.user.email; color: Palette.muted; font-size: ChromeText.detail; min-width: 0px; wrap: word-wrap; }
+        }
+        // i18n: Organization directory sync, badge for an account that cannot sign in
+        if !root.user.active: OrgMark { text: @tr("Deactivated"); }
+        if !root.asking: TextButton {
+            accessible-id: "scim-user:" + root.user.id;
+            // i18n: Organization directory sync, row action disabling a current account or restoring a disabled one
+            text: root.user.active ? @tr("Deactivate") : @tr("Reactivate");
+            danger: root.user.active;
+            clicked => {
+                if (root.user.active) { root.asking = true; }
+                else { OrgBridge.toggle-scim-user(root.user.id, true); }
+            }
+        }
     }
-    // i18n: Organization directory sync, badge for an account that cannot sign in
-    if !root.user.active: OrgMark { text: @tr("Deactivated"); }
-    TextButton {
-        // i18n: Organization directory sync, row action disabling a current account or restoring a disabled one
-        text: root.user.active ? @tr("Deactivate") : @tr("Reactivate");
-        danger: root.user.active;
-        clicked => { OrgBridge.toggle-scim-user(root.user.id, !root.user.active); }
+    if root.asking && root.user.active: RowQuestion {
+        // i18n: Organization directory sync, question before disabling an account; {} is the person's name
+        question: @tr("Deactivate {}? They can no longer sign in to the organization.", root.name);
+        action: @tr("Deactivate");
+        action-id: "scim-user-confirm:" + root.user.id;
+        confirmed => {
+            root.asking = false;
+            OrgBridge.toggle-scim-user(root.user.id, false);
+        }
+        cancelled => { root.asking = false; }
     }
 }
 
 component DirectoryForm inherits VerticalLayout {
+    property <bool> asks-token;
     property <[string]> roles: ["member", "group_admin", "org_admin"];
     spacing: Space.room;
     for issue in OrgCompliance.for-keys(["auth.scim.active_issuer"]): InlineWarning { entry: issue; }
@@ -516,9 +540,29 @@ component DirectoryForm inherits VerticalLayout {
             Field { text <=> OrgBridge.scim-token; input-type: password; accessible-label: @tr("SCIM bearer token"); }
         }
         // i18n: Organization directory sync, button issuing a new directory integration credential
-        TextButton { text: @tr("Generate token"); enabled: OrgBridge.signed-in; clicked => { OrgBridge.generate-scim-token(); } }
+        TextButton {
+            accessible-id: "scim-token-new";
+            text: @tr("Generate token");
+            enabled: OrgBridge.signed-in && !root.asks-token;
+            clicked => {
+                if (OrgBridge.scim-token != "") { root.asks-token = true; }
+                else { OrgBridge.generate-scim-token(); }
+            }
+        }
         // i18n: Organization directory sync, button to fetch users from the directory
         TextButton { text: @tr("List users"); clicked => { OrgBridge.refresh-scim-users(); } }
+    }
+    if root.asks-token: RowQuestion {
+        // i18n: Organization directory sync, question before replacing the key the directory uses
+        question: @tr("Create a new token? The current one stops working.");
+        // i18n: Organization directory sync, button that confirms the question (verb phrase)
+        action: @tr("Create token");
+        action-id: "scim-token-confirm";
+        confirmed => {
+            root.asks-token = false;
+            OrgBridge.generate-scim-token();
+        }
+        cancelled => { root.asks-token = false; }
     }
     HorizontalLayout {
         spacing: Space.normal;

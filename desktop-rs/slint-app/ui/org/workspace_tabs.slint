@@ -124,13 +124,15 @@ export component OrgRoomsTab inherits HorizontalLayout {
                 }
             }
             if OrgBridge.room-form: VerticalLayout {
+                alignment: start;
+                vertical-stretch: 0;
                 accessible-role: groupbox;
                 accessible-id: "room-form";
                 spacing: root.short-panel ? Space.tight : Space.normal;
                 Rectangle { height: Grid.pixel; background: Palette.rule; }
                 if !root.short-panel: Text { text: @tr("New room"); color: Palette.text; font-size: ChromeText.hint; font-weight: 600; }
                 // i18n: Organization rooms, hint for the title of the room
-                Field { input-id: "room-name"; follow-caret: true; accessible-label: self.placeholder-text; text <=> OrgBridge.new-room-name; placeholder-text: @tr("Room name"); }
+                Field { input-id: "room-name"; vertical-stretch: 0; follow-caret: true; accessible-label: self.placeholder-text; text <=> OrgBridge.new-room-name; placeholder-text: @tr("Room name"); }
                 HorizontalLayout {
                     spacing: Space.small;
                     // i18n: Organization rooms, room type option for a group conversation
@@ -148,6 +150,7 @@ export component OrgRoomsTab inherits HorizontalLayout {
                 TextButton { accessible-id: "room-create";
                     // i18n: Organization rooms, button creating the selected kind of room
                     text: @tr("Create room");
+                    primary: true;
                     enabled: OrgBridge.signed-in && OrgBridge.new-room-name != "";
                     clicked => { OrgBridge.create-room(); }
                 }
@@ -324,8 +327,8 @@ export component OrgRoomsTab inherits HorizontalLayout {
                     width: self.min-width;
                     // i18n: Organization rooms, button sending a message to the current room
                     text: @tr("Send");
-                    primary: true;
-                    enabled: root.writable;
+                    primary: !OrgBridge.room-form;
+                    enabled: root.writable && OrgBridge.room-composer-text != "";
                     clicked => { OrgBridge.send-room-message(); }
                 }
             }
