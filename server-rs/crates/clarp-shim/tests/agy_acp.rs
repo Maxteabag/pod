@@ -900,6 +900,175 @@ fn a_message_antigravity_refuses_is_never_read_and_the_first_answer_stands() {
     assert!(seen.iter().all(|line| read_of(line).is_none()));
 }
 
+/// The messages the driver said were not taken, with why, in order.
+fn refused(seen: &[Value]) -> Vec<(&str, &Value)> {
+    seen.iter()
+        .filter(|line| line["type"] == "steer_refused")
+        .map(|line| (line["uuid"].as_str().unwrap(), &line["reason"]))
+        .collect()
+}
+
+/// The turn of `case`, which runs a tool, with `messages` sent one after the other as the
+/// stand-in takes them in. `release-<case>` is there from the start.
+fn during_a_tool(case: &str, messages: &[&str]) -> Vec<Value> {
+    let place = Place::new(&format!("nothing-{case}"), "steer");
+    std::fs::write(place.dir.join(format!("release-{case}")), "").unwrap();
+    let (mut child, mut input) = place.open(&steering(&place, &format!("case-{case}")), &[]);
+    let mut printed = Printed::of(&mut child);
+    wait_file(&place, &format!("working-{case}"));
+    for uuid in messages {
+        steer(&mut input, uuid, &format!("add-{uuid}"));
+        printed.until("the message sent", |line| {
+            line["clarp"] == "steer" && line["uuid"] == *uuid && line["sent"] == true
+        });
+    }
+    printed.until("the settled answer", |line| line["type"] == "result");
+    drop(input);
+    printed.rest();
+    assert!(child.wait().unwrap().success(), "{:?}", printed.seen);
+    assert_eq!(settled(&printed.seen).len(), 1, "{:?}", printed.seen);
+    printed.seen
+}
+
+#[test]
+fn an_answer_with_nothing_done_for_a_message_is_no_read_of_it() {
+    for (case, why) in [
+        // After the hand-over; the counts it gives are nought.
+        ("empty", "empty_answer"),
+        // While the first prompt goes on, whose own answer is still to come.
+        ("emptyfirst", "empty_answer"),
+        ("emptycancelled", "cancelled"),
+    ] {
+        let seen = during_a_tool(case, &["u-add"]);
+        assert!(
+            seen.iter().all(|line| read_of(line).is_none()),
+            "{case}: {seen:?}"
+        );
+        assert_eq!(refused(&seen), [("u-add", &json!(why))], "{case}");
+        let answer = settled(&seen)[0];
+        assert_eq!(answer["user_message_uuids"], json!(["u-own"]), "{case}");
+        if case == "emptyfirst" {
+            assert_eq!(answer["result"], "first-emptyfirst");
+        }
+    }
+}
+
+#[test]
+fn an_answer_that_spent_tokens_reads_its_message_even_with_nothing_said() {
+    let seen = during_a_tool("emptyspent", &["u-add"]);
+    assert!(refused(&seen).is_empty(), "{seen:?}");
+    assert_eq!(
+        seen.iter().filter_map(read_of).collect::<Vec<_>>(),
+        ["u-add"]
+    );
+    assert_eq!(
+        settled(&seen)[0]["user_message_uuids"],
+        json!(["u-own", "u-add"])
+    );
+}
+
+#[test]
+fn a_message_ended_for_a_newer_one_is_read_or_refused_with_it() {
+    let seen = during_a_tool("emptychain", &["u-1", "u-2"]);
+    assert!(refused(&seen).is_empty(), "{seen:?}");
+    assert_eq!(
+        seen.iter().filter_map(read_of).collect::<Vec<_>>(),
+        ["u-1", "u-2"]
+    );
+    let after = printed_at(&seen, |line| {
+        line["params"]["update"]["content"]["text"] == "after-emptychain"
+    });
+    assert!(printed_at(&seen, |line| read_of(line) == Some("u-2")) < after);
+    assert_eq!(
+        settled(&seen)[0]["user_message_uuids"],
+        json!(["u-own", "u-1", "u-2"])
+    );
+
+    let seen = during_a_tool("emptyall", &["u-1", "u-2"]);
+    assert!(seen.iter().all(|line| read_of(line).is_none()), "{seen:?}");
+    let why = json!("empty_answer");
+    assert_eq!(refused(&seen), [("u-1", &why), ("u-2", &why)]);
+    assert_eq!(settled(&seen)[0]["user_message_uuids"], json!(["u-own"]));
+}
+
+/// The turn of `case`, with a message sent while the conversation is being opened and one
+/// after the turn's own prompt went, before agy is at work on it (`go-<case>`). What the
+/// driver printed, how it ended, and the prompts agy was sent.
+fn before_any_work(case: &str) -> (Vec<Value>, std::process::ExitStatus, Vec<String>) {
+    let place = Place::new(&format!("early-{case}"), "steer");
+    std::fs::write(place.dir.join("slow-open"), "").unwrap();
+    let mut order = steering(&place, &format!("case-{case}"));
+    order.session = "conv-old".into();
+    let (mut child, mut input) = place.open(&order, &[]);
+    let mut printed = Printed::of(&mut child);
+    wait_file(&place, "opening");
+    steer(&mut input, "u-1", "add-one");
+    std::fs::write(place.dir.join("release-open"), "").unwrap();
+    wait_file(&place, &format!("prompted-{case}"));
+    steer(&mut input, "u-2", "add-two");
+    for uuid in ["u-1", "u-2"] {
+        printed.until("the message waiting", |line| {
+            line["clarp"] == "steer" && line["uuid"] == uuid && line["sent"] == false
+        });
+    }
+    std::fs::write(place.dir.join(format!("go-{case}")), "").unwrap();
+    printed.until("the settled answer", |line| line["type"] == "result");
+    drop(input);
+    printed.rest();
+    let status = child.wait().unwrap();
+    let prompts = place
+        .sent_of("session/prompt")
+        .iter()
+        .map(|sent| {
+            let text = &sent["params"]["prompt"][0]["text"];
+            text.as_str().unwrap().to_string()
+        })
+        .collect();
+    (printed.seen, status, prompts)
+}
+
+#[test]
+fn messages_that_come_before_agy_is_at_work_go_once_it_is() {
+    let (seen, status, prompts) = before_any_work("fresh");
+    assert!(status.success(), "{seen:?}");
+    assert_eq!(prompts, ["case-fresh", "add-one", "add-two"]);
+    let working = printed_at(&seen, |line| {
+        line["params"]["update"]["sessionUpdate"] == "tool_call"
+    });
+    let sent = printed_at(&seen, |line| {
+        line["clarp"] == "steer" && line["sent"] == true
+    });
+    assert!(working < sent, "{seen:?}");
+    assert_eq!(
+        seen.iter().filter_map(read_of).collect::<Vec<_>>(),
+        ["u-1", "u-2"]
+    );
+    assert!(refused(&seen).is_empty(), "{seen:?}");
+}
+
+#[test]
+fn messages_that_wait_go_one_by_one_after_a_first_prompt_with_nothing_done() {
+    let (seen, status, prompts) = before_any_work("freshempty");
+    assert!(status.success(), "{seen:?}");
+    assert_eq!(prompts, ["case-freshempty", "add-one", "add-two"]);
+    assert_eq!(
+        seen.iter().filter_map(read_of).collect::<Vec<_>>(),
+        ["u-1", "u-2"]
+    );
+    assert_eq!(pieces(&seen), ["separate-add-one", "separate-add-two"]);
+}
+
+#[test]
+fn messages_that_wait_are_not_sent_after_a_first_prompt_that_failed() {
+    let (seen, status, prompts) = before_any_work("freshfailed");
+    assert_eq!(status.code(), Some(1), "{seen:?}");
+    assert_eq!(prompts, ["case-freshfailed"]);
+    assert!(seen.iter().all(|line| read_of(line).is_none()), "{seen:?}");
+    let uuids: Vec<&str> = refused(&seen).iter().map(|(uuid, _)| *uuid).collect();
+    assert_eq!(uuids, ["u-1", "u-2"]);
+    assert_eq!(settled(&seen)[0]["user_message_uuids"], json!(["u-own"]));
+}
+
 #[test]
 fn a_stop_ends_one_message_read_and_leaves_one_unread() {
     let place = Place::new("steer-stop", "steer");

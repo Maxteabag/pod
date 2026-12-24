@@ -12,6 +12,12 @@ impl Handler for Record {
             self.first_update_ms = Some(ms(self.launched));
             phase("first_update", self.launched)?;
         }
+        let working = update && works(message, &self.seen_tools);
+        if working {
+            self.work += 1;
+            // The prompts have what waited for this to send.
+            self.wake |= std::mem::take(&mut self.fresh);
+        }
         // Antigravity is at work on the prompt whose message waits to be read: the read comes
         // before what it does with it. Only work counts: agy also says, on its own, which
         // commands it offers, what the conversation is called and how full it is, before it has
@@ -58,7 +64,7 @@ impl Handler for Record {
                     self.wake = true;
                 }
             }
-            Cut::Line if update && works(message, &self.seen_tools) => {
+            Cut::Line if working => {
                 self.cut = Cut::Missed;
                 self.wake = true;
             }
@@ -77,18 +83,19 @@ impl Handler for Record {
         }
         let found = words.and_then(|words| self.written.take(words));
         // Where in this update the read goes: before it (0), or after the paragraph break.
-        let read_at = if update && self.read_next.is_some() && works(message, &self.seen_tools) {
+        let read_at = if working && !self.read_next.is_empty() {
             if goes_on { found } else { Some(0) }
         } else {
             None
         };
-        // What ends a message being written, as the Host reads it: a thought or a tool call.
+        // What ends a message being written, as the Host reads it: a thought or a tool call. A
+        // piece with no words in it neither begins nor ends one.
         match kind {
-            Some("agent_message_chunk") if update => {
+            Some("agent_message_chunk") if working => {
                 self.writing = true;
                 self.thinking = false;
             }
-            Some("agent_thought_chunk") if update => {
+            Some("agent_thought_chunk") if working => {
                 self.writing = false;
                 self.thinking = true;
             }
@@ -132,9 +139,9 @@ impl Handler for Record {
         if at > 0 {
             emit(&schema::bounded(&with_words(message, &words[..at])))?;
         }
-        if let Some(uuid) = self.read_next.take() {
+        for uuid in std::mem::take(&mut self.read_next) {
             read_out(&uuid)?;
-            self.took = Some(uuid);
+            self.took.push(uuid);
         }
         if at == 0 {
             emit(&schema::bounded(message))
@@ -224,7 +231,7 @@ impl Turn {
     /// it, what Antigravity asks is declined and no message is read.
     pub(super) fn stop(&mut self, session: &str) -> Result<()> {
         self.record.stopping = true;
-        self.record.read_next = None;
+        self.record.read_next.clear();
         self.record.cut = Cut::None;
         if self.stopping.is_none() {
             self.stopping = Some(Instant::now() + Duration::from_millis(shared::CANCEL_WAIT_MS));

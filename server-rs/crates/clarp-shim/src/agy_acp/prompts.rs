@@ -10,6 +10,16 @@
 //! carried. An error to the newer prompt before either is a refusal: its message is never
 //! read, and the held answer stands.
 //!
+//! An answer alone is no sign that a message was taken. Antigravity can end a prompt at once
+//! with nothing done (seen on 24 Dec 2026): no word, thought or tool call since the prompt
+//! became its own, and no tokens spent. Such an answer to a message not read yet is a refusal
+//! too, and the Host runs the message as a turn of its own. Only where a still newer prompt is
+//! on its way does the message go on with that one, as the work does.
+//!
+//! It was seen where two prompts were sent together with nothing running yet. So a message
+//! that comes before Antigravity is seen at work on such a prompt waits here until it is, or
+//! until the prompt is answered: then the message goes next.
+//!
 //! A message read only after the turn's own message was answered is answered as a prompt of
 //! its own on the same conversation, and its read comes after that answer: the Host makes it a
 //! turn of its own in the same process. The driver goes on until every prompt it sent is
@@ -64,8 +74,12 @@ struct Sent {
     uuid: String,
     /// The messages its answer covers, each of them read (or the turn's own).
     covers: Vec<String>,
-    /// The message it carries, until Antigravity is seen to take it.
-    unread: Option<String>,
+    /// The messages it carries, until Antigravity is seen to take them: its own, after those
+    /// of older prompts that were ended for it with nothing done.
+    unread: Vec<String>,
+    /// How much work was seen (`Record::work`) when it was sent, or when the prompt before it
+    /// was answered: what is seen after that is work on this one.
+    since: u64,
     /// What the answers of the chain it took over spent.
     spent: Value,
     /// The prompt was cancelled for a cut: its answer, whenever it comes, is no Stop.
@@ -94,6 +108,9 @@ struct Prompts<'a> {
     /// A message held for a cut of the reply agy writes, and those that came after it.
     cut: Option<Held>,
     after_cut: Vec<(String, String)>,
+    /// Messages that came before Antigravity was seen at work on a prompt sent where nothing
+    /// ran (`Record::fresh`), in order.
+    early: Vec<(String, String)>,
     /// Whether a reply is cut for a message at all ([`steer::CUT_ENV`]).
     cuts_replies: bool,
     /// How the turn's own message was answered, once it was.
@@ -118,6 +135,7 @@ pub(super) fn converse(
     )?;
     super::phase("prompt", turn.record.launched)?;
     turn.record.prompting = true;
+    turn.record.fresh = true;
     let mut prompts = Prompts {
         session,
         own,
@@ -129,18 +147,20 @@ pub(super) fn converse(
                 .then(|| own.to_string())
                 .into_iter()
                 .collect(),
-            unread: None,
+            unread: Vec::new(),
+            since: turn.record.work,
             spent: Value::Null,
             cut: false,
         }]),
         held: None,
         cut: None,
         after_cut: Vec::new(),
+        early: Vec::new(),
         cuts_replies: steer::cuts_replies(std::env::var(steer::CUT_ENV).ok().as_deref()),
         outcome: None,
         given: BTreeSet::new(),
     };
-    // What the Host sent while the conversation was being opened goes now, in order.
+    // What the Host sent while the conversation was being opened comes first, in order.
     for line in std::mem::take(&mut turn.waiting) {
         prompts.owner(turn, &line)?;
     }
@@ -189,7 +209,10 @@ pub(super) fn converse(
                 turn.stop(session)?;
                 prompts.unhold(turn, "stopped")?;
             }
-            Err(Ended::Woken) => prompts.woken(turn)?,
+            Err(Ended::Woken) => {
+                prompts.took(turn);
+                prompts.woken(turn)?;
+            }
             Err(Ended::Silent) if cut_until.is_some_and(|until| Instant::now() >= until) => {
                 prompts.cut_over(turn)?;
             }
@@ -211,8 +234,8 @@ pub(super) fn converse(
 }
 
 impl Prompts<'_> {
-    /// A line of the Host's: a message for the running turn, sent as a prompt at once. One
-    /// sent to a conversation where nothing runs is read with Antigravity's first update.
+    /// A line of the Host's: a message for the running turn. It goes as a prompt at once,
+    /// unless Antigravity has yet to be seen at work on the prompt it was given last.
     fn owner(&mut self, turn: &mut Turn, line: &Value) -> Result<()> {
         let Some((uuid, text)) = steer::steered(line) else {
             emit(&said(
@@ -236,6 +259,32 @@ impl Prompts<'_> {
             ))?;
             return Ok(());
         }
+        if turn.record.fresh {
+            emit(&said(
+                "steer",
+                json!({"uuid": uuid, "sent": false, "why": "before agy is at work"}),
+            ))?;
+            self.early.push((uuid, text));
+            return Ok(());
+        }
+        self.deliver(turn, uuid, text)
+    }
+
+    /// The messages that waited for Antigravity to be at work go, in order. One sent where
+    /// nothing runs makes those after it wait again.
+    fn deliver_early(&mut self, turn: &mut Turn) -> Result<()> {
+        for (uuid, text) in std::mem::take(&mut self.early) {
+            if turn.record.fresh {
+                self.early.push((uuid, text));
+            } else {
+                self.deliver(turn, uuid, text)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// A message goes: at once, or held to cut the reply agy is writing.
+    fn deliver(&mut self, turn: &mut Turn, uuid: String, text: String) -> Result<()> {
         if self.cut.is_some() {
             // One that comes while a message is held for a cut goes after it, in order.
             emit(&said(
@@ -279,16 +328,18 @@ impl Prompts<'_> {
             && self
                 .flight
                 .front()
-                .is_some_and(|sent| sent.unread.is_none())
+                .is_some_and(|sent| sent.unread.is_empty())
     }
 
-    /// The record saw what the cut waits for: the line end, or agy's stopping to write.
+    /// The record saw what the cut waits for (the line end, or agy's stopping to write), or
+    /// what the early messages wait for (agy at work).
     fn woken(&mut self, turn: &mut Turn) -> Result<()> {
         match turn.record.cut {
-            Cut::Due => self.cut_now(turn),
-            Cut::Missed => self.release(turn, false),
-            Cut::None | Cut::Line | Cut::Cutting => Ok(()),
+            Cut::Due => self.cut_now(turn)?,
+            Cut::Missed => self.release(turn, false)?,
+            Cut::None | Cut::Line | Cut::Cutting => {}
         }
+        self.deliver_early(turn)
     }
 
     /// The prompt agy writes for is cancelled: the cut. What it writes from now on is left
@@ -370,8 +421,8 @@ impl Prompts<'_> {
         Ok(())
     }
 
-    /// A Stop, or the end of the wait: a message held for a cut is not taken, and nothing
-    /// names it but its refusal.
+    /// A Stop, or the end of the wait: a message held for a cut, or for Antigravity to be at
+    /// work, is not taken, and nothing names it but its refusal.
     fn unhold(&mut self, turn: &mut Turn, why: &str) -> Result<()> {
         turn.record.cut = Cut::None;
         turn.record.keep_late = false;
@@ -381,7 +432,15 @@ impl Prompts<'_> {
             .into_iter()
             .map(|(uuid, _)| uuid);
         for uuid in held.into_iter().chain(after) {
-            emit(&json!({"type": "steer_refused", "uuid": uuid, "reason": why}))?;
+            refuse(&uuid, &json!(why))?;
+        }
+        self.refuse_early(why)
+    }
+
+    /// The messages that waited for Antigravity to be at work are not sent.
+    fn refuse_early(&mut self, why: &str) -> Result<()> {
+        for (uuid, _) in std::mem::take(&mut self.early) {
+            refuse(&uuid, &json!(why))?;
         }
         Ok(())
     }
@@ -408,38 +467,38 @@ impl Prompts<'_> {
         };
         emit(&said("steer", json!({"uuid": uuid, "sent": true})))?;
         if self.flight.is_empty() {
-            turn.record.read_next = Some(uuid.clone());
+            turn.record.read_next = vec![uuid.clone()];
+            turn.record.fresh = true;
         }
         self.flight.push_back(Sent {
             id,
             uuid: uuid.clone(),
             covers: Vec::new(),
-            unread: Some(uuid),
+            unread: vec![uuid],
+            since: turn.record.work,
             spent: Value::Null,
             cut: false,
         });
         Ok(())
     }
 
-    /// The record printed the read of the first prompt's message: it takes over the chain.
+    /// The record printed the read of the first prompt's messages: it takes over the chain.
     fn took(&mut self, turn: &mut Turn) {
-        let Some(uuid) = turn.record.took.take() else {
-            return;
-        };
+        let took = std::mem::take(&mut turn.record.took);
         let Some(front) = self.flight.front_mut() else {
             return;
         };
-        if front.unread.as_deref() != Some(uuid.as_str()) {
+        if took.is_empty() || front.unread != took {
             return;
         }
-        front.unread = None;
+        front.unread.clear();
         if let Some(held) = self.held.take() {
             let mut covers = held.covers;
             covers.append(&mut front.covers);
             front.covers = covers;
             front.spent = held.spent;
         }
-        front.covers.push(uuid);
+        front.covers.extend(took);
     }
 
     fn answered(&mut self, turn: &mut Turn, id: u64, mut answer: Answer) -> Result<()> {
@@ -469,16 +528,45 @@ impl Prompts<'_> {
         let Some(at) = self.flight.iter().position(|sent| sent.id == id) else {
             return Ok(());
         };
+        turn.record.fresh = false;
+        let work = turn.record.work;
+        // Why the messages this prompt carries were not taken, if they were not.
+        let refusal = (!self.flight[at].unread.is_empty())
+            .then(|| {
+                let worked = work > self.flight[at].since;
+                refusal(&answer, worked, turn.stopping.is_some())
+            })
+            .flatten();
         // A refusal is no passing over: agy turned the newer prompt away and goes on with the
         // older one, whose answer is still to come.
-        let refused = self.flight[at].unread.is_some()
-            && (matches!(answer, Answer::Error(_)) || turn.stopping.is_some());
-        if refused && at > 0 {
-            if let Some(sent) = self.flight.remove(at)
-                && let Some(uuid) = sent.unread
+        if let Some(why) = &refusal
+            && at > 0
+        {
+            turn.record.gave_back = true;
+            for uuid in self
+                .flight
+                .remove(at)
+                .into_iter()
+                .flat_map(|sent| sent.unread)
             {
-                emit(&json!({"type": "steer_refused", "uuid": uuid, "reason": error_of(&answer)}))?;
+                refuse(&uuid, why)?;
             }
+            return Ok(());
+        }
+        // What is seen from here on is work on the next prompt.
+        for newer in self.flight.iter_mut().skip(at + 1) {
+            newer.since = work;
+        }
+        if refusal.as_ref().is_some_and(|why| why == EMPTY) && self.flight.len() > 1 {
+            // Ended at once for the prompt after it, as agy ends any prompt a newer one comes
+            // for: its messages go on with that one, and are read, or refused, with it.
+            if let Some(mut ended) = self.flight.pop_front()
+                && let Some(next) = self.flight.front_mut()
+            {
+                ended.unread.append(&mut next.unread);
+                next.unread = ended.unread;
+            }
+            self.next_unread(turn);
             return Ok(());
         }
         // A prompt cancelled for a cut leaves the flight with this answer: its own, or one
@@ -511,29 +599,36 @@ impl Prompts<'_> {
             covers.append(&mut sent.covers);
             sent.covers = covers;
         }
-        if let Some(uuid) = sent.unread.take() {
-            let refused = matches!(answer, Answer::Error(_)) || turn.stopping.is_some();
-            if refused {
-                // Antigravity never took it: it is not read, and nothing names it. The line
-                // is for the record; the Host needs none.
-                emit(&json!({"type": "steer_refused", "uuid": uuid, "reason": error_of(&answer)}))?;
-                self.next_unread(turn);
-                if self.flight.is_empty()
-                    && let Some(held) = self.held.take()
-                {
+        if let Some(why) = refusal {
+            // Antigravity never took them: they are not read, and nothing names them. The
+            // lines are for the record; the Host runs what no line says was read.
+            turn.record.gave_back = true;
+            for uuid in &sent.unread {
+                refuse(uuid, &why)?;
+            }
+            self.next_unread(turn);
+            if self.flight.is_empty() {
+                // Those behind it run after it, in the order they were said.
+                self.refuse_early("after a refusal")?;
+                if let Some(held) = self.held.take() {
                     self.settle(turn, held)?;
                 }
-                return Ok(());
             }
-            // Answered: Antigravity took it, even with nothing said between.
-            read_out(&uuid)?;
+            return Ok(());
+        }
+        let unread = std::mem::take(&mut sent.unread);
+        if !unread.is_empty() {
+            // Answered, and worked on: Antigravity took them, even with nothing said between.
+            for uuid in &unread {
+                read_out(uuid)?;
+            }
             if let Some(held) = self.held.take() {
                 let mut covers = held.covers;
                 covers.append(&mut sent.covers);
                 sent.covers = covers;
                 sent.spent = held.spent;
             }
-            sent.covers.push(uuid);
+            sent.covers.extend(unread);
         }
         if passes_cut {
             // What agy wrote after the message went was the message's, since its answer
@@ -555,8 +650,19 @@ impl Prompts<'_> {
         };
         if self.flight.is_empty() {
             // Nothing waits to be read now: a read held for this prompt was printed above.
-            turn.record.read_next = None;
-            self.settle(turn, held)
+            turn.record.read_next.clear();
+            if turn.stopping.is_none() && matches!(held.answer, Answer::Result(_)) {
+                // It was answered before any work was seen, so what waited for that goes now,
+                // and takes the turn over from it.
+                self.deliver_early(turn)?;
+            }
+            if self.flight.is_empty() {
+                self.refuse_early("the prompt before it failed")?;
+                return self.settle(turn, held);
+            }
+            self.held = Some(held);
+            turn.record.since = turn.record.answer_text.len();
+            Ok(())
         } else {
             // A newer prompt is on its way: this answer hands the work to it.
             self.held = Some(held);
@@ -566,14 +672,15 @@ impl Prompts<'_> {
         }
     }
 
-    /// The first prompt's message is read with Antigravity's next update, unless the turn
+    /// The first prompt's messages are read with Antigravity's next update, unless the turn
     /// was stopped: after a Stop nothing more is read.
     fn next_unread(&mut self, turn: &mut Turn) {
         turn.record.read_next = self
             .flight
             .front()
-            .and_then(|sent| sent.unread.clone())
-            .filter(|_| turn.stopping.is_none());
+            .filter(|_| turn.stopping.is_none())
+            .map(|sent| sent.unread.clone())
+            .unwrap_or_default();
     }
 
     /// An answer that ends the chain: printed as Antigravity gave it, with what the whole
@@ -633,26 +740,24 @@ impl Prompts<'_> {
         if let Some(held) = self.held.take() {
             self.settle(turn, held)?;
         }
-        turn.record.read_next = None;
+        turn.record.read_next.clear();
         let stopped = turn.stopping.is_some();
         for sent in self.flight.drain(..) {
-            match sent.unread {
-                // Never taken: nothing reads as its answer.
-                Some(uuid) => emit(&json!({"type": "steer_refused", "uuid": uuid,
-                                           "reason": "unanswered"}))?,
-                // Under way: it failed, and says so for every message it carried. After a
-                // Stop the Host ends those with the turn.
-                None if !stopped => {
-                    let tag = tag(self.own, &sent.covers, &sent.uuid);
-                    let ended = early_for("prompt", how.clone(), &tag)?;
-                    let text = std::mem::take(&mut turn.record.answer_text);
-                    emit(&steer::settled_line(true, &text, &sent.covers))?;
-                    turn.record.settled = true;
-                    if sent.covers.iter().any(|uuid| uuid == self.own) || self.own.is_empty() {
-                        self.outcome.get_or_insert(ended);
-                    }
+            // Never taken: nothing reads as its answer.
+            for uuid in &sent.unread {
+                refuse(uuid, &json!("unanswered"))?;
+            }
+            // Under way: it failed, and says so for every message it carried. After a Stop
+            // the Host ends those with the turn.
+            if sent.unread.is_empty() && !stopped {
+                let tag = tag(self.own, &sent.covers, &sent.uuid);
+                let ended = early_for("prompt", how.clone(), &tag)?;
+                let text = std::mem::take(&mut turn.record.answer_text);
+                emit(&steer::settled_line(true, &text, &sent.covers))?;
+                turn.record.settled = true;
+                if sent.covers.iter().any(|uuid| uuid == self.own) || self.own.is_empty() {
+                    self.outcome.get_or_insert(ended);
                 }
-                None => {}
             }
         }
         if stopped {
@@ -676,10 +781,29 @@ fn tag(own: &str, covers: &[String], answered: &str) -> String {
     }
 }
 
-/// The error a refusal came with, for the record.
-fn error_of(answer: &Answer) -> Value {
+/// The reason of a refusal by an answer with nothing done.
+const EMPTY: &str = "empty_answer";
+
+/// The line that says a message was not taken, and why.
+fn refuse(uuid: &str, why: &Value) -> Result<()> {
+    emit(&json!({"type": "steer_refused", "uuid": uuid, "reason": why}))?;
+    Ok(())
+}
+
+/// Why an answer to a prompt whose messages were not read yet leaves them unread, if it does.
+/// `worked`: Antigravity was seen at work on the prompt.
+fn refusal(answer: &Answer, worked: bool, stopped: bool) -> Option<Value> {
     match answer {
-        Answer::Error(error) => error.clone(),
-        Answer::Result(_) => Value::Null,
+        Answer::Error(error) => Some(error.clone()),
+        Answer::Result(_) if stopped => Some(json!("stopped")),
+        Answer::Result(result) if result["stopReason"] == "cancelled" => Some(json!("cancelled")),
+        Answer::Result(result) => (!worked && !spent_any(&result["usage"])).then(|| json!(EMPTY)),
     }
+}
+
+/// Whether an answer says that tokens were spent on it.
+fn spent_any(usage: &Value) -> bool {
+    usage
+        .as_object()
+        .is_some_and(|usage| usage.values().any(|count| count.as_u64() > Some(0)))
 }

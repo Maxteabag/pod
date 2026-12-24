@@ -14,8 +14,11 @@
 //! running prompt at once as ended, and goes on under the new one with both messages; the
 //! newer prompt's answer answers both. It sends no echo of the new message. So the driver
 //! counts a message as taken when Antigravity is at work after the earlier prompt was answered
-//! (its first update since then), or when the new prompt is itself answered; an error to the
-//! new prompt before either is a refusal, and the message is never read.
+//! (its first update since then), or when the new prompt is itself answered with some sign of
+//! work: words, a thought, a tool call, or tokens spent. An error to the new prompt before
+//! either is a refusal, and so is an answer with no such sign (seen on 24 Dec 2026: two prompts
+//! sent together at a turn's start were both answered at once, with nothing done): the message
+//! is never read, and the Host runs it as a turn of its own.
 
 use serde_json::{Value, json};
 

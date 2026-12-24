@@ -10,7 +10,8 @@
 # `case-stop`, `case-after`, `case-hold`, the paragraph cases in `WRITTEN`, and the cut cases in `CUTS`); a prompt that names `add-...` and no case is a message run as a turn of its
 # own, answered `separate-add-...`. It waits for files beside it (`taken-<mode>`: say a word
 # under the new prompt; `release-<mode>`: answer) and leaves files for the test
-# (`working-<mode>`, `received-<message>`).
+# (`working-<mode>`, `received-<message>`). With a file `slow-open` beside it, it opens a
+# conversation only once `release-open` is there, and leaves `opening`.
 import json, os, re, subprocess, sys, time
 
 here = os.path.dirname(os.path.abspath(__file__))
@@ -240,6 +241,47 @@ def cut(mid, sid, mode):
     result(second["id"], {"stopReason": "end_turn", "usage": {"inputTokens": 10, "outputTokens": 5}})
 
 
+def nothing_done(mode, mid, sid):
+    # Prompts agy ends at once with nothing done and nothing spent (seen on 24 Dec 2026).
+    if mode in ("fresh", "freshempty", "freshfailed"):
+        # Given to an agy where nothing runs, and not worked on until the test says so.
+        touch("prompted-" + mode)
+        wait_file("go-" + mode)
+        if mode == "freshempty":
+            return result(mid, {"stopReason": "end_turn"})
+        if mode == "freshfailed":
+            return error(mid, -32603, "it broke")
+    tool(sid, "in_progress")
+    touch("working-" + mode)
+    second = next_prompt()
+    touch("received-" + said_in(second))
+    if mode == "emptyfirst":
+        # The message is given back while the first prompt goes on.
+        result(second["id"], {"stopReason": "end_turn"})
+        wait_file("release-" + mode)
+        tool(sid, "completed")
+        text(sid, "agent_message_chunk", "first-" + mode)
+        return result(mid, {"stopReason": "end_turn"})
+    result(mid, {"stopReason": "end_turn", "usage": {"inputTokens": 3, "outputTokens": 1}})
+    update(sid, {"sessionUpdate": "usage_update", "used": 0, "size": 1000000})
+    text(sid, "agent_message_chunk", "")
+    if mode == "fresh":
+        text(sid, "agent_message_chunk", "after-" + mode)
+        return result(second["id"], {"stopReason": "end_turn"})
+    if mode == "emptyspent":
+        return result(second["id"], {"stopReason": "end_turn", "usage": {"inputTokens": 9, "outputTokens": 0}})
+    if mode == "emptycancelled":
+        return result(second["id"], {"stopReason": "cancelled"})
+    if mode in ("emptychain", "emptyall"):
+        third = next_prompt()
+        touch("received-" + said_in(third))
+        result(second["id"], {"stopReason": "end_turn"})
+        if mode == "emptychain":
+            text(sid, "agent_message_chunk", "after-" + mode)
+        return result(third["id"], {"stopReason": "end_turn"})
+    result(second["id"], {"stopReason": "end_turn", "usage": {"inputTokens": 0, "outputTokens": 0}})
+
+
 def steering(mid, sid, words):
     found = re.search(r"case-([a-z]+)", words)
     mode = found.group(1) if found else ""
@@ -247,6 +289,8 @@ def steering(mid, sid, words):
         return cut(mid, sid, mode)
     if mode in HELD:
         return held(mid, sid, mode)
+    if mode.startswith(("empty", "fresh")):
+        return nothing_done(mode, mid, sid)
     if mode == "thinking":
         text(sid, "agent_thought_chunk", "Deep reasoning step 1...")
         touch("working-thinking")
@@ -432,6 +476,9 @@ def serve(on_prompt=prompt, new_id=default_session_id):
         if method is None:
             continue
         params = message.get("params") or {}
+        if method in ("session/new", "session/resume") and os.path.exists(os.path.join(here, "slow-open")):
+            touch("opening")
+            wait_file("release-open")
         if method == "initialize":
             result(mid, {"protocolVersion": 1, "agentInfo": {"name": "agy", "version": "1.5.15"},
                          "agentCapabilities": {"loadSession": True,

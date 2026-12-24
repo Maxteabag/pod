@@ -46,14 +46,16 @@ pub(super) fn may_outlive_prompt(call: &schema::ToolCall) -> bool {
     })
 }
 
-/// Whether an update is Antigravity at work on its prompt: what it writes, thinks or plans, a
-/// tool call it begins, or its own echo of the message. Not what it says by itself of the
-/// conversation (its commands, its title, how full it is), and not a tool call begun before:
-/// a command started earlier that ends now (a background build) says nothing of the message.
+/// Whether an update is Antigravity at work on its prompt: what it writes, thinks or plans, or a
+/// tool call it begins. Not a piece with no words in it, nor an echo of the message, which say
+/// only that the prompt came in; not what it says by itself of the conversation (its commands,
+/// its title, how full it is); and not a tool call begun before: a command started earlier that
+/// ends now (a background build) says nothing of the message.
 pub(super) fn works(message: &Value, seen_tools: &BTreeSet<String>) -> bool {
     let update = &message["params"]["update"];
     match update["sessionUpdate"].as_str() {
-        Some("agent_message_chunk" | "agent_thought_chunk" | "plan" | "user_message_chunk") => true,
+        Some("agent_message_chunk" | "agent_thought_chunk") => update["content"]["text"] != "",
+        Some("plan") => true,
         Some("tool_call" | "tool_call_update") => update["toolCallId"]
             .as_str()
             .is_some_and(|id| !id.is_empty() && !seen_tools.contains(id)),
