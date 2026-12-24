@@ -75,7 +75,14 @@ pub(crate) fn run(out: String) {
             window.global::<IntentionsBridge>().invoke_choose_kind("task".into());
             true
         })),
-        ("click task card", Box::new(|_, _, _| click("intention-chat:task"))),
+        ("open task", Box::new(|_, window, _| {
+            let bridge = window.global::<IntentionsBridge>();
+            if bridge.get_sel_id() != "task" {
+                bridge.invoke_select("task".into());
+                return false;
+            }
+            click("intention-detail-chat")
+        })),
         ("latest linked prompt", Box::new(|app, window, _| {
             if !arrived(app, window, "mike-480") {
                 return false;
@@ -85,7 +92,14 @@ pub(crate) fn run(out: String) {
             window.global::<IntentionsBridge>().invoke_choose_kind("question".into());
             true
         })),
-        ("click question card", Box::new(|_, _, _| click("intention-chat:qa"))),
+        ("open question", Box::new(|_, window, _| {
+            let bridge = window.global::<IntentionsBridge>();
+            if bridge.get_sel_id() != "qa" {
+                bridge.invoke_select("qa".into());
+                return false;
+            }
+            click("intention-detail-chat")
+        })),
         ("card answer", Box::new(|app, window, _| {
             if !arrived(app, window, "mike-31") {
                 return false;

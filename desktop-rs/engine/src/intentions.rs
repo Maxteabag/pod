@@ -9,6 +9,7 @@ use clarp_core::intentions::{
 };
 use clarp_core::json::Object;
 use clarp_core::modules::ClarpModule;
+use clarp_core::tr;
 use clarp_net::SseSignal;
 use serde_json::{Value, json};
 
@@ -516,13 +517,26 @@ impl Engine {
                 self.intentions.selected_id = new_id.to_owned();
             }
             self.intentions.notice = match kind {
-                "resume" | "reask" => format!("Follow-up sent to {}", object.get("dispatched_session").and_then(Value::as_str).unwrap_or("agent")),
-                "dismiss" => "Intention dismissed".to_owned(),
-                "delete" => "Intention deleted".to_owned(),
-                "triage" => "Intention triaged".to_owned(),
-                "promote" => "Promoted to saved intention".to_owned(),
-                "merge" => "Merged intentions".to_owned(),
-                _ => "Intention updated".to_owned(),
+                // i18n: Intentions, notice after a follow-up message was sent; {0} is the agent's name
+                "resume" | "reask" => {
+                    match object.get("dispatched_session").and_then(Value::as_str) {
+                        Some(session) if !session.is_empty() => {
+                            tr!("Follow-up sent to {0}", self.chat_name(session))
+                        }
+                        // i18n: Intentions, notice after a follow-up message was sent
+                        _ => tr!("Follow-up sent"),
+                    }
+                }
+                // i18n: Intentions, notice after the user dismissed a request
+                "dismiss" => tr!("Intention dismissed"),
+                // i18n: Intentions, notice after the user deleted a request
+                "delete" => tr!("Intention deleted"),
+                // i18n: Intentions, notice after work found in a chat was added to the list
+                "promote" => tr!("Added to your intentions"),
+                // i18n: Intentions, notice after two requests became one
+                "merge" => tr!("Intentions merged"),
+                // i18n: Intentions, notice after a request was changed
+                _ => tr!("Intention updated"),
             };
             self.changes.push(Change::Intentions);
             self.load_intentions();
@@ -555,7 +569,8 @@ impl Engine {
             {
                 self.intentions.evidence_gate_id = target.to_owned();
                 self.intentions.evidence_gate_message =
-                    "Completion requires attached evidence (commit, PR, build, screenshot, or note). You can override explicitly.".to_owned();
+                    // i18n: Intentions, question shown when the user marks something done and nothing shows the result yet
+                    tr!("Nothing here shows the result yet. Mark it done anyway?");
             } else {
                 self.intentions.error = detail.to_owned();
             }

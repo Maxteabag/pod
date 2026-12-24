@@ -56,6 +56,9 @@ pub struct UpdateJobVm {
 pub struct UpdateArtifactVm {
     pub id: String,
     pub kind: String,
+    /// The stored kind, which picks the icon.
+    pub raw_kind: String,
+    pub agent: String,
     pub failed: bool,
     pub outcome: String,
     pub title: String,
@@ -328,16 +331,16 @@ fn sentence_label(label: &str) -> String {
     first.to_uppercase().chain(chars.flat_map(char::to_lowercase)).collect()
 }
 
-fn update_status(status: &str) -> String {
+/// The word for a state worth naming. Work that runs has a spinner, and a
+/// result that is simply there needs no word.
+fn notable_status(status: &str) -> String {
     match status {
-        // i18n: Updates, status of an artifact available to read.
-        "ready" => tr!("Ready"),
+        "" | "ready" | "completed" | "done" | "success" | "succeeded" | "active" | "running"
+        | "in_progress" => String::new(),
         // i18n: Updates, a job or publication waiting to start.
         "queued" | "waiting" | "pending" => tr!("Waiting"),
-        // i18n: Updates, completed background work.
-        "completed" | "done" => tr!("Done"),
-        // i18n: Updates, work in progress.
-        "active" | "running" | "in_progress" => tr!("Running"),
+        // i18n: Updates, work that did not succeed
+        "failed" | "failure" => tr!("Failed"),
         other => sentence_label(&status_word(other).replace('_', " ")),
     }
 }
@@ -352,7 +355,7 @@ pub fn project_update_job(port: &(impl UpdatesDataPort + ?Sized), job: &Object) 
         detail: text(job, "detail"),
         active: is_active_job(&status),
         failed: status == "failed",
-        status: update_status(&status),
+        status: notable_status(&status),
         progress: port.background_job_progress(job) as f32,
         can_cancel: job.get("can_cancel") != Some(&Value::Bool(false)),
         id,
@@ -422,6 +425,7 @@ pub fn project_update_artifact(
     let confirm_delete = can_delete && !deleting && armed_delete == Some((artifact_id.as_str(), session.as_str()));
     UpdateArtifactVm {
         id: artifact_id,
+        raw_kind: kind.clone(),
         kind: match kind.as_str() {
             // i18n: Updates, category for a publication without a specific type.
             "item" | "unknown" => tr!("Artifact"),
@@ -432,14 +436,8 @@ pub fn project_update_artifact(
             outcome,
             "failed" | "failure" | "timed_out" | "action_required"
         ),
-        outcome: match outcome {
-            "" => String::new(),
-            // i18n: updates, a successful artifact outcome
-            "success" => tr!("Successful"),
-            // i18n: updates, a failed artifact outcome
-            "failure" => tr!("Failed"),
-            other => update_status(other),
-        },
+        outcome: notable_status(outcome),
+        agent: text(artifact, "agent_name"),
         // i18n: Updates, default title for a shared item without its own name
         title: first(artifact, &["file_name", "title"], &tr!("Artifact")),
         summary: text(artifact, "summary"),
