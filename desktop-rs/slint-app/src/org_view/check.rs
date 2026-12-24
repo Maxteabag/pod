@@ -283,7 +283,7 @@ fn state_cleared(w: &AppWindow) {
     let ui = w.global::<OrgCompliance>();
     assert_eq!(ui.get_frameworks().row_count(), 0);
     assert_eq!(ui.get_settings().row_count(), 0);
-    assert!(ui.get_custom_counts().is_empty());
+    assert!(!ui.get_has_custom() && ui.get_custom_badge().is_empty());
     assert_eq!(ui.get_attestations().row_count(), 0);
     assert!(ui.get_owner().is_empty() && ui.get_editing().is_empty());
     assert_eq!(b.get_active_tab(), "connect");

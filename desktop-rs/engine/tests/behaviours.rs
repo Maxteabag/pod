@@ -90,10 +90,10 @@ fn a_failed_settings_read_is_quiet_and_does_not_trigger_another_read() {
     host.control("/__control/fail", json!({"path":path, "status":503, "count":10}));
     d.engine.set_notification_event("not-an-event", false);
     d.until("refusal and one refresh", |e| {
-        e.error().contains("could not do this") && host.requests("GET", path).len() > before
+        e.error().contains("did not accept this") && host.requests("GET", path).len() > before
     });
     d.settle(Duration::from_millis(300));
-    assert!(d.engine.error().contains("could not do this"), "{}", d.engine.error());
+    assert!(d.engine.error().contains("did not accept this"), "{}", d.engine.error());
     assert_eq!(host.requests("GET", path).len(), before + 1);
 }
 
@@ -167,7 +167,7 @@ fn a_stop_says_what_the_host_committed_and_who_stopped_it() {
     host.control("/__control/stop", json!({"respond": {"ok": true, "terminated": 1}}));
     d.engine.stop_session("rachel");
     d.until("the older receipt", |e| !e.stop_notice("rachel").is_empty());
-    assert_eq!(d.engine.stop_notice("rachel"), "Stopped, effects unknown");
+    assert_eq!(d.engine.stop_notice("rachel"), "Stopped. Some of the work may be done.");
     // The runtime refused: no line, only the error.
     host.control("/__control/event", json!({"type": "agent-state", "session": "rachel", "kind": "thinking", "ts": chrono_now() + 3}));
     d.until("cleared once more", |e| e.stop_notice("rachel").is_empty());

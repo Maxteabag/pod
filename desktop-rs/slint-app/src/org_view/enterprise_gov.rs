@@ -527,7 +527,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
         // gets an identifier that is already in the list.
         let id = if edit_id.is_empty() {
             EDITORS.with_borrow(|s| {
-                present::id_from_name(&name, "server", |id| s.gov_mcp_servers.iter().any(|server| server.id == id))
+                gov_presenter::id_from_name(&name, "server", |id| s.gov_mcp_servers.iter().any(|server| server.id == id))
             })
         } else {
             edit_id.clone()

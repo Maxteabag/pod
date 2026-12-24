@@ -275,7 +275,7 @@ fn only_the_old_hosts_exact_refusal_falls_back() {
     let mut d = Driver::new(&host.base);
     d.connect();
     d.until("the list fails", |e| !e.updates_error().is_empty() && !e.updates_loading());
-    assert!(d.engine.updates_error().contains("could not do this"), "another 400 is the user's to see: {:?}", d.engine.updates_error());
+    assert!(d.engine.updates_error().contains("did not accept this"), "another 400 is the user's to see: {:?}", d.engine.updates_error());
     assert_eq!(list_representations(&host), ["summary-v1"], "and is not taken for the old Host");
     assert!(d.engine.artifact_summary_enabled());
     host.control("/__control/fail", json!({"path": "/artifacts", "status": 500}));
@@ -528,6 +528,6 @@ fn a_lone_surrogate_fails_its_item_under_summary_lists_and_the_whole_flat_list()
     host.control("/__control/artifact-summary", json!({"lone_surrogate": ["form-b"]}));
     let mut d = Driver::new(&host.base);
     d.connect();
-    d.until("the flat list fails", |e| e.updates_error().contains("Invalid JSON response") && !e.updates_loading());
+    d.until("the flat list fails", |e| e.updates_error() == "The computer’s answer could not be read. Try again." && !e.updates_loading());
     assert!(d.engine.update_artifacts().is_empty(), "no artifact of the list is shown");
 }
