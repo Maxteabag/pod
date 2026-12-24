@@ -38,21 +38,27 @@ impl Visit {
     pub(super) fn files(&mut self, b: &HubBridge, v: &Value) {
         self.root = field(v, "root_path").into();
         self.rows = array(v, "entries").map(vm::file).collect();
-        let mut parts = vec![("~".to_string(), String::new(), String::new())];
+        let home = vm::state_label("Home");
+        let mut parts = vec![(home, String::new(), String::new())];
         let mut path = String::new();
         for name in self.path.split('/').filter(|x| !x.is_empty()) {
             if !path.is_empty() {
                 path.push('/');
             }
             path.push_str(name);
-            parts.push((format!("›  {name}"), path.clone(), String::new()));
+            parts.push((name.to_owned(), path.clone(), String::new()));
         }
         b.set_crumbs(lines(&parts));
+        show_choices(
+            b,
+            "explorer",
+            self.path.split('/').next().unwrap_or_default(),
+        );
         if v["truncated"] == true {
             self.failed = true;
             b.set_note(
                 {
-                    // i18n: Explorer, the Host listed only part of a folder
+                    // i18n: Explorer, only part of a folder was listed
                     clarp_core::tr!("Some files aren’t shown.")
                 }
                 .into(),

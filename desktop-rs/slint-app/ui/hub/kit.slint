@@ -1,121 +1,59 @@
 import { Grid, Space } from "@beauty/tokens.slint";
-import { Palette, ChromeText, Look } from "../theme.slint";
-import { Design } from "../design.slint";
+import { Palette } from "../theme.slint";
+import { Divider } from "../kit/cards.slint";
+import { Label, Caption, Meter, StateWord } from "../kit/labels.slint";
 import { HubBridge as Hub, HubLine } from "models.slint";
 
-export component Label inherits Text {
-    color: Palette.text;
-    font-size: ChromeText.label;
-    vertical-alignment: center;
-    overflow: elide;
-    min-width: 0px;
+export { Label, Caption, Meter, StateWord }
+
+component LineMark inherits Image {
+    in property <string> marker;
+    source: root.marker == "done" ? @image-url("../icons/check.svg")
+        : root.marker == "current" ? @image-url("../icons/chevron-right.svg")
+        : root.marker == "failed" ? @image-url("../icons/warning.svg")
+        : root.marker == "waived" ? @image-url("../icons/close.svg")
+        : @image-url("../icons/circle-empty.svg");
+    width: Grid.u7;
+    height: Grid.u7;
+    colorize: root.marker == "done" ? Palette.success
+        : root.marker == "failed" ? Palette.danger
+        : root.marker == "current" ? Palette.text : Palette.muted;
+    accessible-role: none;
 }
-export component Caption inherits Label {
-    color: Palette.muted;
-    font-size: ChromeText.detail;
-}
-export component Glass inherits Rectangle {
-    border-radius: Design.card;
-    border-width: Grid.pixel;
-    border-color: Palette.text.with-alpha(Palette.light ? 0.12 : 0.14);
-    background: Palette.raised;
-}
-export component Action inherits Rectangle {
-    in property <string> label;
-    in property <string> verb;
-    in property <string> argument;
-    in property <bool> chosen;
-    in property <bool> available: true;
-    height: Grid.u17;
-    preferred-width: title.preferred-width + Grid.u12;
-    min-width: Grid.u14;
-    horizontal-stretch: 0;
-    opacity: root.available ? 1 : 0.55;
-    border-radius: Look.r-chip;
-    border-width: Grid.pixel;
-    border-color: root.chosen || tap.has-hover ? Palette.accent.with-alpha(0.6) : Palette.border;
-    background: root.chosen ? Palette.accent : tap.has-hover ? Palette.hover : Palette.control.with-alpha(0.84);
-    animate background { duration: Look.t-fast; }
-    accessible-role: button;
-    accessible-label: root.label;
-    accessible-enabled: root.available;
-    accessible-action-default => { if root.available { Hub.hub-action(root.verb, root.argument); } }
-    title := Label {
-        width: parent.width;
-        height: parent.height;
-        text: root.label;
-        color: root.chosen ? Palette.accent-text : Palette.chrome-text;
-        horizontal-alignment: center;
-        font-weight: 600;
-        font-size: ChromeText.detail;
-    }
-    tap := TouchArea {
-        enabled: root.available;
-        mouse-cursor: pointer;
-        clicked => { Hub.hub-action(root.verb, root.argument); }
-    }
-}
-export component Pill inherits Rectangle {
-    in property <string> value;
-    in property <string> tone;
-    property <color> ink: root.tone == "good" ? Palette.success : root.tone == "warn" ? Palette.warning
-        : root.tone == "bad" ? Palette.danger : root.tone == "quiet" ? Palette.muted : Palette.link;
-    preferred-width: title.preferred-width + Grid.u10;
-    horizontal-stretch: 0;
-    height: Grid.u12;
-    background: root.ink.with-alpha(0.13);
-    border-radius: Grid.u6;
-    title := Caption {
-        width: parent.width; height: parent.height;
-        horizontal-alignment: center;
-        text: root.value; color: root.ink; font-weight: 650;
-    }
-}
-export component Meter inherits Rectangle {
-    in property <float> fraction;
-    height: Grid.u3;
-    background: Palette.text.with-alpha(0.09);
-    border-radius: self.height / 2;
-    Rectangle {
-        x: 0px;
-        width: parent.width * Math.clamp(root.fraction, 0, 1);
-        height: parent.height;
-        background: Palette.accent;
-        border-radius: self.height / 2;
-        animate width { duration: Look.t-panel; easing: ease-out; }
-    }
-}
-export component Section inherits Glass {
+// A heading and its lines, under a hairline.
+export component Section inherits VerticalLayout {
     in property <string> title;
     in property <[HubLine]> lines;
     in property <string> empty;
-    VerticalLayout {
-        padding: Grid.u9; spacing: Grid.u7;
-        Label { text: root.title; font-weight: 700; font-size: ChromeText.body; }
-        if root.lines.length == 0: Caption { text: root.empty; }
-        for line in root.lines: HorizontalLayout {
-            spacing: Grid.u5;
-            if line.marker == "done": VerticalLayout {
-                alignment: start;
-                Image {
-                    source: @image-url("../icons/check.svg");
-                    width: Grid.u12;
-                    height: ChromeText.label;
-                    colorize: Palette.success;
-                    accessible-role: none;
-                }
-            }
-            if line.marker != "done": Label {
-                width: Grid.u12; vertical-alignment: top;
-                text: line.marker;
-                color: Palette.link;
-                font-weight: 650;
-            }
-            VerticalLayout {
-                spacing: Grid.u2;
-                Label { text: line.label; wrap: word-wrap; vertical-alignment: top; }
-                if line.note != "": Caption { text: line.note; wrap: word-wrap; }
-            }
+    // The label is a short time or place, with what it says beside it.
+    in property <bool> table;
+    spacing: Space.room;
+    Divider {}
+    Label { text: root.title; font-weight: 600; }
+    if root.lines.length == 0: Caption { text: root.empty; }
+    for line in root.lines: HorizontalLayout {
+        spacing: Space.room;
+        if !root.table || line.marker != "": VerticalLayout {
+            alignment: start;
+            padding-top: Grid.u1;
+            LineMark { marker: line.marker; }
+        }
+        if root.table: Caption {
+            width: Grid.u65;
+            vertical-alignment: top;
+            text: line.label;
+        }
+        if root.table: Label {
+            horizontal-stretch: 1;
+            text: line.note;
+            wrap: word-wrap;
+            vertical-alignment: top;
+        }
+        if !root.table: VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Space.pin;
+            Label { text: line.label; wrap: word-wrap; vertical-alignment: top; }
+            if line.note != "": Caption { text: line.note; wrap: word-wrap; }
         }
     }
 }

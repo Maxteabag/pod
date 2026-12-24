@@ -82,10 +82,12 @@ impl Shell {
                 Event::Online => {
                     b.set_connected(true);
                     b.set_note("".into());
+                    b.set_problem("".into());
                 }
                 Event::Closed(why) => {
                     b.set_connected(false);
-                    b.set_note(why.into());
+                    b.set_note("".into());
+                    b.set_problem(super::trouble("terminal", &why).into());
                 }
             }
         }
@@ -111,7 +113,7 @@ impl Shell {
                 if crate::platform::clipboard::copy(&b.get_content()).is_err() {
                     b.set_note(
                         {
-                            // i18n: Server terminal, pasting failed
+                            // i18n: Computer terminal, pasting failed
                             clarp_core::tr!("The clipboard isn’t available.")
                         }
                         .into(),

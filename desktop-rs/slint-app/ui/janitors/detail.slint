@@ -1,11 +1,13 @@
-import { Grid } from "@beauty/tokens.slint";
+import { Space } from "@beauty/tokens.slint";
 import { HubBridge as Hub } from "../hub/models.slint";
 import { Section } from "../hub/kit.slint";
 import { Hero } from "../goals/detail.slint";
 
+// i18n-screen: janitors
+
 export component JanitorDetail inherits VerticalLayout {
-    spacing: Grid.u7;
-    Hero {}
-    Section { title: @tr("Triggers"); lines: Hub.first; empty: @tr("No triggers attached"); }
-    Section { title: @tr("Recent runs"); lines: Hub.second; empty: @tr("No runs recorded"); }
+    spacing: Space.section;
+    Hero { schedule: true; }
+    // i18n: Janitors, heading over the last times it ran; and the line shown when there are none
+    Section { table: true; title: @tr("Recent runs"); lines: Hub.second; empty: @tr("No runs yet"); }
 }
