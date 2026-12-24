@@ -260,17 +260,16 @@ fn roster_prefers_live_job_counts_and_counts_helpers() {
     let mut tracker = JobTracker::default();
     tracker.apply_list(&obj(json!({"jobs": [job("watch", "p", "running", 10_000, "watch"),
                                           job("helper", "p", "running", 12_000, "sub-agent")]})));
-    let processes = describe_agent_processes(&h.roster, &tracker, "parent", 70_000).unwrap();
+    let processes = describe_agent_processes(&h.roster, &tracker, "parent").unwrap();
     let jobs = processes["jobs"].as_array().unwrap();
     assert_eq!(jobs.len(), 2);
-    assert_eq!(jobs[0]["elapsed"], "1m");
-    assert_eq!(jobs[0]["heartbeat"], "1m ago");
+    assert_eq!(jobs[0]["started_at"], 10_000);
     assert_eq!(jobs[1]["subAgent"], true);
     let helpers = processes["helpers"].as_array().unwrap();
     assert_eq!(helpers.len(), 1);
     assert_eq!(helpers[0]["session"], "worker");
     assert_eq!(processes["total"], 3);
-    assert!(describe_agent_processes(&h.roster, &tracker, "missing", 0).is_none());
+    assert!(describe_agent_processes(&h.roster, &tracker, "missing").is_none());
 
     h.with(Roster::clear_live_job_counts);
     assert_eq!(h.row("parent").background_job_count, 2);

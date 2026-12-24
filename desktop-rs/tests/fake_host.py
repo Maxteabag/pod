@@ -2030,11 +2030,12 @@ class Handler(BaseHTTPRequestHandler):
                 **status,
                 "checked": True,
                 "update_available": available,
+                "latest_released_at_ms": 1798116501000,
                 "update_method": "release" if status["can_update_in_app"] else "installer",
                 "update_command": "pod-host-installer --update",
-                "status_message": ("Updating Host…" if status["updating"]
+                "status_message": ("Updating Pod…" if status["updating"]
                                    else "A new release is available." if available
-                                   else "Your Host is up to date."),
+                                   else "Pod is up to date."),
             })
         if module_contract == "257" and (
             url.path == "/modules" or url.path.startswith("/modules/")
@@ -2186,6 +2187,10 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(404, {"error": "agent_not_found", "message": f"No agent session: {session}"})
                 captured = copy.deepcopy(row)
             return self.notification_reply(200, captured)
+        if url.path == "/backend-auth":
+            # The person has not signed in yet: the page stays open.
+            return self.reply(200, {"tasks": {"claude": {"backend": "claude", "status": "running",
+                "verification_url": "https://example.com/sign-in", "user_code": ""}}})
         if url.path == "/task-plan":
             return self.reply(200, {"plan": {"title": "Ship it", "items": [{"title": "Probe"}]}})
         if url.path == "/agent-heartbeat/status":
@@ -2822,14 +2827,14 @@ class Handler(BaseHTTPRequestHandler):
             record({"method": "POST", "path": url.path, "body": body,
                     "authorization": self.headers.get("Authorization", "")})
             if not self.authorized():
-                return self.reply(403, {"error": "Host owner required."})
+                return self.reply(403, {"error": "Only the owner of this computer can see this."})
             if body != {}:
                 return self.reply(400, {"error": "Expected an empty object."})
             with state_lock:
                 latest = host_update["latest_version"]
                 host_update["updating"] = True
             return self.reply(200, {"ok": True, "updating": True, "latest_version": latest,
-                                    "message": "Host update started. Pod will reconnect automatically in a moment."})
+                                    "message": "Pod is updating. It reconnects by itself in a moment."})
         if url.path == "/__control/module-contract" and module_contract is not None:
             module_contract = str(body["contract"])
             return self.reply(200, {"ok": True})
@@ -3996,6 +4001,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"ok": True})
         if url.path == "/stop":
             return self.reply(200, stop_response)
+        if url.path == "/backend-auth/login":
+            return self.reply(202, {"backend": body.get("backend"), "status": "running", "verification_url": ""})
         if url.path == "/turn-retry":
             # docs/turn-errors.md: the failed turn's message sent again, as
             # the button asked (at a time, fresh, after compacting).

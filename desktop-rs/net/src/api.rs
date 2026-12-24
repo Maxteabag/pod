@@ -759,8 +759,8 @@ fn request_error(error: &reqwest::Error, timeout: Option<Duration>) -> String {
 
 fn http_status_text(status: reqwest::StatusCode) -> String {
     match status.canonical_reason() {
-        Some(reason) => format!("HTTP {} {reason}", status.as_u16()),
-        None => format!("HTTP {}", status.as_u16()),
+        Some(reason) => format!("{} {reason}", status.as_u16()),
+        None => status.as_u16().to_string(),
     }
 }
 

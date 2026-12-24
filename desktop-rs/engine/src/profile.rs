@@ -485,19 +485,20 @@ impl Engine {
         if tag.starts_with("media-list:") || tag.starts_with("media-content:") {
             self.profile.media_list_requests.remove(tag);
             self.profile.media_content_requests.remove(tag);
-            eprintln!("Engine: {tag} failed: {message} (HTTP {status})");
+            eprintln!("Engine: {tag} failed ({status}): {message}");
         } else if let Some(rest) = tag.strip_prefix("profile:") {
             if rest.split(':').next().and_then(|g| g.parse::<u64>().ok()) == Some(self.profile.generation) {
                 self.profile.loading = false;
                 // A Host without plans has none to show: no error.
                 if status != 404 {
-                    self.profile.error = load_failed(Loaded::Plan, message, status);
+                    self.profile.error = // i18n: agent profile, error where the agent's plan is shown
+                        tr!("The plan couldn’t be loaded.");
                 }
                 self.changes.push(Change::Profile);
             }
         } else if tag.starts_with("profile-heartbeat:") {
             // Optional on older Hosts; the profile stays usable without it.
-            eprintln!("Engine: {tag} failed: {message} (HTTP {status})");
+            eprintln!("Engine: {tag} failed ({status}): {message}");
         } else if tag.starts_with("prompt-history:") {
             let request = self.profile.prompt_history_requests.remove(tag);
             if request.is_some_and(|(_, generation, _)| generation == self.profile.prompt_history_generation) {
@@ -508,7 +509,8 @@ impl Engine {
                 if status == 404 {
                     self.profile.prompts_missing = true;
                 } else {
-                    self.profile.error = load_failed(Loaded::Prompts, message, status);
+                    self.profile.error = // i18n: agent profile, error where the agent's earlier prompts are listed
+                        tr!("The earlier prompts couldn’t be loaded.");
                 }
                 self.changes.push(Change::Profile);
             }
@@ -527,45 +529,3 @@ impl Engine {
     }
 }
 
-/// A failed profile request in plain words, said once: what could not load
-/// and what the Host said, without the status twice.
-/// What a profile reads that may fail to load.
-#[derive(Clone, Copy)]
-enum Loaded {
-    Plan,
-    Prompts,
-}
-
-fn load_failed(what: Loaded, message: &str, status: u16) -> String {
-    // In the lines below, {} or {0} is the Host's own error text and {1} or {} its HTTP status number.
-    if status == 0 {
-        return match what {
-            // i18n: agent profile, error: the agent's plan did not load; {} is the error as the network said it
-            Loaded::Plan => tr!("Could not load the plan: {}", message),
-            // i18n: agent profile, error: the agent's earlier prompts did not load; {} is the error as the network said it
-            Loaded::Prompts => tr!("Could not load the prompt history: {}", message),
-        };
-    }
-    let said = message.strip_prefix(&format!("HTTP {status}")).unwrap_or(message).trim();
-    match (what, said.is_empty()) {
-        // i18n: agent profile, error: the agent's plan did not load; {} is the computer's HTTP status number
-        (Loaded::Plan, true) => tr!("Could not load the plan (the computer answered {})", status),
-        // i18n: agent profile, error: the agent's plan did not load; {0} is the computer's reason, {1} its HTTP status number
-        (Loaded::Plan, false) => tr!(
-            "Could not load the plan: {0} (the computer answered {1})",
-            said,
-            status
-        ),
-        // i18n: agent profile, error: the agent's earlier prompts did not load; {} is the computer's HTTP status number
-        (Loaded::Prompts, true) => tr!(
-            "Could not load the prompt history (the computer answered {})",
-            status
-        ),
-        // i18n: agent profile, error: the agent's earlier prompts did not load; {0} is the computer's reason, {1} its HTTP status number
-        (Loaded::Prompts, false) => tr!(
-            "Could not load the prompt history: {0} (the computer answered {1})",
-            said,
-            status
-        ),
-    }
-}

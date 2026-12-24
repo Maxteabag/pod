@@ -85,10 +85,16 @@ pub fn breaks_copy(text: &str) -> Vec<String> {
 /// Whether an error can be shown as it is. A bare code such as "not found"
 /// says nothing to a reader; scripts without capitals or spaces are read too.
 pub fn is_sentence(message: &str) -> bool {
-    message
+    // "Gateway Timeout" is a status in title case, not a sentence.
+    let title = message.is_ascii()
+        && message
+            .split(' ')
+            .all(|word| word.chars().all(char::is_alphabetic) && word.starts_with(char::is_uppercase));
+    !title
+        && message
         .chars()
         .next()
-        .is_some_and(|c| !c.is_ascii_lowercase())
+        .is_some_and(|c| !c.is_ascii_lowercase() && !"{[<".contains(c))
         && (message.contains(' ') || !message.is_ascii())
         && breaks(message).is_empty()
 }

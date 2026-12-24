@@ -182,7 +182,7 @@ impl Engine {
         true
     }
 
-    pub(crate) fn send_while_working_failure(&mut self, tag: &str, message: &str) -> bool {
+    pub(crate) fn send_while_working_failure(&mut self, tag: &str, detail: &str) -> bool {
         if tag.starts_with(READ_PREFIX) {
             if self.send_while_working.pending_read.as_deref() == Some(tag) {
                 self.send_while_working.pending_read = None;
@@ -198,7 +198,7 @@ impl Engine {
             self.changes.push(Change::Preferences);
         }
         // i18n: error banner: the Send while working choice was not saved on the computer; {0} is that setting's name, {1} the computer's reason
-        self.set_error(&tr!("{0} not saved: {1}", sww::title(), message));
+        self.set_error(&tr!("{0} not saved: {1}", sww::title(), detail));
         true
     }
 }

@@ -107,7 +107,7 @@ impl Engine {
                     self.set_avatar_scope(None, false);
                     self.sse.stop();
                 }
-                self.set_error(&message);
+                self.set_error(&clarp_core::failure_text::plain(&message, status));
                 self.error_is_transport = true;
             }
             SseSignal::Event(event) => self.handle_event(&event),

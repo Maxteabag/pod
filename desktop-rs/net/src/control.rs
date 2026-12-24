@@ -50,12 +50,12 @@ impl Channel {
         }
         let res = req.send().await.map_err(|_| "Computer unavailable")?;
         if !res.status().is_success() {
-            return Err(format!("Host returned {}", res.status()));
+            return Err(format!("the computer answered {}", res.status().as_u16()));
         }
         let bytes = res.bytes().await.map_err(|_| "incomplete response")?;
         let value: Value = serde_json::from_slice(&bytes).map_err(|_| "invalid response")?;
         if value["ok"] == false {
-            return Err("Host rejected request".into());
+            return Err("the computer refused the request".into());
         }
         Ok(value)
     }

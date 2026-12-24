@@ -66,7 +66,7 @@ fn a_v1_document_inherits_every_new_role_and_accepts_a_v2_edit() {
     assert_eq!(a.grammar, b.grammar);
     assert_eq!(a.surfaces, b.surfaces);
     assert_eq!(a.grammar.display_face.family(), "Space Grotesk");
-    assert!(a.feedback().contains("wash"));
+    assert!(a.surfaces.summary(&a.grammar).contains("wash"));
     assert!(a.surfaces.min_text_ratio >= 7.);
 }
 

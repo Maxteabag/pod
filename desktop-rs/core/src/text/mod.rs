@@ -53,6 +53,14 @@ pub fn sentence_case(text: &str) -> String {
     })
 }
 
+/// The text with its first letter small, for the middle of a sentence.
+pub fn lower_first(text: &str) -> String {
+    let mut letters = text.chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_lowercase().chain(letters).collect()
+    })
+}
+
 /// A line the Host wrote with dots between its facts, with commas instead.
 pub fn dots_as_commas(text: &str) -> String {
     if !text.contains('·') {

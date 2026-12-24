@@ -85,7 +85,7 @@ fn a_refused_stream_is_said_at_once() {
     host.control("/__control/fail", json!({"path": "/events", "status": 401, "count": 1000}));
     host.control("/__control/outage", json!({"seconds": 0.2}));
     let started = Instant::now();
-    d.until("the refusal", |e| e.error().contains("HTTP 401"));
+    d.until("the refusal", |e| e.error().contains("Sign in to this computer again"));
     assert!(started.elapsed() < Duration::from_secs(10), "not held back by the grace");
 }
 

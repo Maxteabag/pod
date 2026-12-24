@@ -53,8 +53,7 @@ fn to_slint_job(j: ProcessJobVm) -> ProcessJob {
     ProcessJob {
         title: j.title.into(),
         detail: j.detail.into(),
-        elapsed: j.elapsed.into(),
-        heartbeat: j.heartbeat.into(),
+        silence: j.silence.into(),
         sub_agent: j.sub_agent,
         can_stop: j.can_stop,
         outcome: j.outcome.into(),
@@ -206,7 +205,6 @@ pub fn show(app: &App, window: &AppWindow) {
     });
     let bridge = window.global::<crate::ProcessesBridge>();
     bridge.set_name(list_vm.name.into());
-    bridge.set_count(list_vm.count.into());
     crate::model_sync::sync_model_rc(&bridge.get_jobs(), jobs, |m| bridge.set_jobs(m));
     crate::model_sync::sync_model_rc(&bridge.get_helpers(), helpers, |m| bridge.set_helpers(m));
     bridge.set_note((if note.is_empty() { list_vm.empty } else { note }).into());
@@ -229,11 +227,6 @@ pub fn show(app: &App, window: &AppWindow) {
             |m| bridge.set_output_lines(m),
         );
         bridge.set_output_back(out_vm.back as i32);
-        crate::model_sync::sync_model_rc(
-            &bridge.get_output_events(),
-            out_vm.events.into_iter().map(SharedString::from).collect(),
-            |m| bridge.set_output_events(m),
-        );
         bridge.set_output_note(out_vm.note.into());
         bridge.set_output_outcome(out_vm.outcome.into());
         bridge.set_output_owner(out_vm.owner.into());
@@ -500,16 +493,7 @@ pub fn snapshot_for_session(
         .map(|row| {
             let id = text(row, "jobId");
             let job = listed_job(engine, &id).unwrap_or_else(|| row.clone());
-            let mut view = to_slint_job(presenter::project_job_row(engine, &job, now, false));
-            let elapsed = text(row, "elapsed");
-            if !elapsed.is_empty() {
-                view.elapsed = elapsed.into();
-            }
-            let heartbeat = text(row, "heartbeat");
-            if !heartbeat.is_empty() {
-                view.heartbeat = heartbeat.into();
-            }
-            view
+            to_slint_job(presenter::project_job_row(engine, &job, now, false))
         })
         .collect();
     if jobs.is_empty() {

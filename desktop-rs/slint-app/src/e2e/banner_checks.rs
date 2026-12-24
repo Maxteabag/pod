@@ -111,7 +111,7 @@ pub fn banner_check(out: String) {
     run_stages(stages);
 }
 
-const NOT_SPOKEN: &str = "Not spoken: Cartesia Sonic is not set up on this Host.";
+const NOT_SPOKEN: &str = "Not spoken: Cartesia Sonic is not set up on this computer.";
 
 fn tts_error() -> bool {
     control("/__control/event", &json!({"type": "tts-error", "session": "rachel", "message": NOT_SPOKEN})).is_ok()

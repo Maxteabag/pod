@@ -163,8 +163,8 @@ mod tests {
         // A retry on its way is still stale: the list shown is the old one.
         f.started();
         assert!(f.state().is_stale());
-        assert_eq!(f.failed("Gateway Timeout (HTTP 504)"), 2);
-        assert_eq!(f.state().detail(), "Refreshing the agent list failed 2 times: Gateway Timeout (HTTP 504)");
+        assert_eq!(f.failed("The computer took too long to answer. Try again."), 2);
+        assert_eq!(f.state().detail(), "Refreshing the agent list failed 2 times: The computer took too long to answer. Try again.");
         f.started();
         f.succeeded(at + Duration::from_secs(60));
         assert_eq!(f.state(), State::Fresh);

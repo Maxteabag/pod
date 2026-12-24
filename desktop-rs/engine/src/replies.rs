@@ -213,7 +213,7 @@ impl Engine {
         if self.voice_json(tag, object) || self.narrator_json(tag, object) {
             return;
         }
-        if self.host_status_json(tag, object) || self.loaded_skills_json(tag, object) || self.stop_json(tag, object) || self.turn_retry_json(tag, object) || self.host_search_json(tag, object) || self.chat_find_json(tag, object) {
+        if self.host_status_json(tag, object) || self.loaded_skills_json(tag, object) || self.stop_json(tag, object) || self.turn_retry_json(tag, object) || self.sign_in_json(tag, object) || self.host_search_json(tag, object) || self.chat_find_json(tag, object) {
             return;
         }
         if tag.starts_with("tool-details:") {
@@ -386,8 +386,8 @@ impl Engine {
             self.send_answered(client);
             return;
         }
-        let detail = if status > 0 { format!("{message} (HTTP {status})") } else { message.to_owned() };
-        eprintln!("Engine: {tag} failed: {detail}");
+        let detail = clarp_core::failure_text::plain(message, status);
+        eprintln!("Engine: {tag} failed ({status}): {message}");
         // Focus consumes no response data. A broken body after a successful
         // status stays in diagnostics, even if this chat has since reopened.
         // Explicit Host refusals still reach the normal error handler.
@@ -395,7 +395,7 @@ impl Engine {
             return;
         }
         self.stop_failure(tag);
-        if self.history_reply(tag, None) || self.branch_reply(tag, None) || self.turn_retry_failure(tag, message, status) || self.form_events_failure(tag, message, status) || self.host_status_failed(tag, &detail) || self.loaded_skills_failure(tag, &detail, status) || self.narrator_failure(tag, status) || self.live_failure(tag, &detail, status) || self.lanes_failure(tag, message, status) || self.coordination_failure(tag, &detail) || self.transit_failure(tag, message, status) || self.chat_view_failure(tag) || self.send_while_working_failure(tag, message) || self.roster_rows_failure(tag, status) || self.host_search_failure(tag, message, status) || self.chat_find_failure(tag, message, status) {
+        if self.history_reply(tag, None) || self.branch_reply(tag, None) || self.turn_retry_failure(tag, message, status) || self.sign_in_failure(tag, message, status) || self.form_events_failure(tag, message, status) || self.host_status_failed(tag, &detail) || self.loaded_skills_failure(tag, &detail, status) || self.narrator_failure(tag, status) || self.live_failure(tag, &detail, status) || self.lanes_failure(tag, message, status) || self.coordination_failure(tag, &detail) || self.transit_failure(tag, message, status) || self.chat_view_failure(tag) || self.send_while_working_failure(tag, &detail) || self.roster_rows_failure(tag, status) || self.host_search_failure(tag, message, status) || self.chat_find_failure(tag, message, status) {
             return;
         }
         if tag == "desktop-presence" || tag == "application-activity" || tag == "client-event" {
@@ -414,7 +414,7 @@ impl Engine {
         }
         if tag.starts_with("composer-upload:") {
             self.finish_upload(tag, None);
-            self.set_error(&if status > 0 { format!("{message} (HTTP {status})") } else { message.to_owned() });
+            self.set_error(&detail);
             return;
         }
         if let Some((session, message_id)) = self.tool_detail_requests.remove(tag) {
@@ -514,7 +514,7 @@ impl Engine {
                 self.end_preview(&session, client_id);
                 // The Host answered with a reason (e.g. 413 'too long for this
                 // agent'): the bubble says it, so Resend is not pressed blindly.
-                let reason = if status > 0 { message } else { "" };
+                let reason = if status > 0 { detail.as_str() } else { "" };
                 self.with_conversation(&session, |c| c.mark_delivery_failed_because(client_id, reason));
                 self.finish_send_in_flight(&session, client_id);
             }

@@ -17,6 +17,8 @@ pub struct HostUpdateStatus {
     pub auto_update: Option<bool>,
     pub updating: Option<bool>,
     pub latest_version: String,
+    /// When the latest release came out; older computers do not say.
+    pub latest_released_at_ms: Option<i64>,
     pub checked: bool,
     pub update_available: Option<bool>,
     pub can_update_in_app: Option<bool>,

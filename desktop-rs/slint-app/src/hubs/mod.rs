@@ -94,17 +94,18 @@ fn show_choices(b: &HubBridge, page: &str, current: &str) {
     b.set_choice_ids(model(codes.iter().map(|c| (*c).into()).collect()));
     b.set_choice_index(codes.iter().position(|c| *c == current).unwrap_or(0) as i32);
 }
-/// What went wrong in words. A bare code such as "not found" says nothing to
-/// a reader, so the page's own sentence stands in for it.
-fn trouble(page: &str, message: &str) -> String {
+/// What went wrong in words. What the computer said is about a request, not
+/// about the page, so the page's own sentence stands in for it.
+fn trouble(page: &str) -> String {
     match page {
-        _ if clarp_core::ui_text::is_sentence(message) => message.to_owned(),
         // i18n: Explorer, a folder could not be listed
         "explorer" => tr!("This folder can’t be opened."),
-        // i18n: Computer terminal, the connection to it failed or ended
-        "terminal" => tr!("The terminal couldn’t be opened. Try again."),
-        // i18n: Goals, Janitors and Processes, the list could not be loaded
-        _ => tr!("This list couldn’t be loaded. Try again."),
+        // i18n: Computer terminal, the connection to it failed or ended; a "Try again" button follows
+        "terminal" => tr!("The terminal couldn’t be opened."),
+        // i18n: Processes, the list could not be loaded; a "Try again" button follows
+        "processes" => tr!("Processes couldn’t be loaded."),
+        // i18n: Goals and Janitors, the list could not be loaded; a "Try again" button follows
+        _ => tr!("This list couldn’t be loaded."),
     }
 }
 impl Visit {
@@ -159,11 +160,7 @@ impl Visit {
                     title: j.title,
                     subtitle: j.detail,
                     meta: j.elapsed,
-                    summary: if j.heartbeat.is_empty() {
-                        j.outcome
-                    } else {
-                        clarp_presenter::processes::heartbeat_line(&j.heartbeat, &j.outcome)
-                    },
+                    summary: if j.outcome.is_empty() { j.silence } else { j.outcome },
                     status: status.into(),
                     tone: if clarp_presenter::processes::is_active_job(status) {
                         "live"
@@ -177,7 +174,9 @@ impl Visit {
                 }
             })
             .collect();
+        let failed = !e.background_jobs_error().is_empty();
         drop(e);
+        b.set_problem(if failed { trouble("processes").into() } else { SharedString::new() });
         self.render(b, true);
         if let Some(w) = crate::window() {
             crate::motion::sync(app, &w);
@@ -187,7 +186,11 @@ impl Visit {
         self.refresh = Instant::now();
         self.failed = false;
         b.set_note("".into());
-        b.set_problem("".into());
+        // The jobs are the engine's own list, which says itself when a read
+        // failed: clearing it here would blink on every refresh.
+        if self.page != "processes" {
+            b.set_problem("".into());
+        }
         match self.page.as_str() {
             "terminal" => {
                 self.shell = Some(shell::start(app, b));
@@ -243,6 +246,7 @@ impl Visit {
         let (tag, v) = match reply {
             ApiReply::Json { tag, object } => (tag, Value::Object((*object).clone())),
             ApiReply::Failed { tag, message, .. } => {
+                eprintln!("Hub: {tag}: {message}");
                 if let Some(path) = tag.strip_prefix("file:") {
                     if self.selected == path {
                         // i18n: Explorer, a file could not be read
@@ -252,7 +256,7 @@ impl Visit {
                 }
                 self.failed = true;
                 b.set_note("".into());
-                b.set_problem(trouble(&self.page, &message).into());
+                b.set_problem(trouble(&self.page).into());
                 (tag, Value::Null)
             }
             _ => return,
@@ -481,8 +485,7 @@ fn handle(verb: SharedString, arg: SharedString) {
             .iter()
             .find(|r| r.key == s.selected && b.get_item().key == r.key.as_str());
         match verb.as_str() {
-            "refresh" if !b.get_busy() => s.load(&app, &b),
-            "reconnect" if s.page == "terminal" => s.load(&app, &b),
+            "refresh" | "retry" if !b.get_busy() => s.load(&app, &b),
             "filter" | "waiting" => {
                 let waits = waiting(&s.page);
                 let wanted = match verb.as_str() {

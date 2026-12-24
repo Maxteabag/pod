@@ -1,5 +1,5 @@
 //! Software update state belongs to the primary connected Host.
-use clarp_core::{json::Object, tr};
+use clarp_core::{failure_text, json::Object, tr};
 use clarp_net::{HostUpdateStart, HostUpdateStatus};
 use serde_json::{Value, from_value};
 use std::time::{Duration, Instant};
@@ -22,6 +22,7 @@ pub struct HostUpdateState {
     pub checked: bool,
     pub current_version: String,
     pub latest_version: String,
+    pub latest_released_at_ms: Option<i64>,
     pub update_available: bool,
     pub can_update_in_app: bool,
     pub status_message: String,
@@ -44,13 +45,21 @@ impl HostUpdateState {
         self.checked = status.checked;
         self.current_version = status.version;
         self.latest_version = status.latest_version;
+        self.latest_released_at_ms = status.latest_released_at_ms;
         self.update_available = status.checked && status.update_available == Some(true);
         self.can_update_in_app = status
             .can_update_in_app
             .unwrap_or(status.in_app_update_supported);
         self.update_command = status.update_command;
-        if !self.updating || !status.status_message.is_empty() {
-            self.status_message = status.status_message;
+        // An older computer writes about itself in words this app does not
+        // use; the page has its own sentence for each state then.
+        let said = if clarp_core::ui_text::is_sentence(&status.status_message) {
+            status.status_message
+        } else {
+            String::new()
+        };
+        if !self.updating || !said.is_empty() {
+            self.status_message = said;
         }
     }
 
@@ -233,19 +242,19 @@ impl Engine {
                     };
                 } else if self.host_update.supported {
                     // Keep the user's last confirmed status when a refresh fails.
-                    self.host_update.error = message.into();
+                    self.host_update.error = failure_text::plain(message, status);
                 }
             }
             START if self.host_update.starting => {
                 let state = &mut self.host_update;
                 state.updating = false;
-                state.error = message.into();
+                state.error = failure_text::plain(message, status);
                 if matches!(status, 403 | 409) {
                     state.can_update_in_app = false;
                 }
             }
             PATCH if self.host_update.saving_auto_update => {
-                self.host_update.error = message.into();
+                self.host_update.error = failure_text::plain(message, status);
             }
             CHECK | START | PATCH => return true,
             _ => return false,

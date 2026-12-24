@@ -158,7 +158,7 @@ impl Engine {
         true
     }
 
-    pub(crate) fn updates_failure(&mut self, tag: &str, detail: &str, status: u16) -> bool {
+    pub(crate) fn updates_failure(&mut self, tag: &str, message: &str, status: u16, detail: &str) -> bool {
         let Some(tag) = self.current_artifact_tag(tag) else { return true };
         if tag.starts_with("transcript-image:") {
             if let Some(reply) = self.transcript_images.get_mut(tag) {
@@ -176,7 +176,7 @@ impl Engine {
             self.finish_media_check(n, None, status == 404);
             return true;
         }
-        let unsupported = update_feeds::is_unsupported_representation(status, detail);
+        let unsupported = update_feeds::is_unsupported_representation(status, message);
         if let Some(current) = self.current_list(tag) {
             let Some(feed) = current else { return true };
             if feed == Feed::Artifacts && unsupported && !self.updates.plain_artifacts {
@@ -189,6 +189,10 @@ impl Engine {
                 return true;
             }
             self.updates.error = detail.to_owned();
+            if feed == Feed::Jobs {
+                self.updates.jobs_error = detail.to_owned();
+                self.changes.push(Change::Processes);
+            }
             self.finish_list(feed);
         } else if tag.starts_with("artifact-item:") {
             let Some((artifact_id, mut again)) = self.updates.take_item(tag) else { return true };
@@ -512,6 +516,9 @@ impl Engine {
 
     fn apply_job_list(&mut self, object: &Object) {
         let incoming = object.get("jobs").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+        if !std::mem::take(&mut self.updates.jobs_error).is_empty() {
+            self.changes.push(Change::Processes);
+        }
         if self.updates.background_jobs.as_slice() != incoming {
             self.updates.background_jobs = incoming.to_vec();
         }

@@ -75,10 +75,10 @@ fn artifact_reconnect_releases_pending_writes_and_only_refreshes_the_list() {
     engine.discard_artifact("report:7", 4);
     let new = engine.updates.discards["report:7"].tag.clone().unwrap();
     assert_ne!(new, old);
-    assert!(engine.updates_failure(&old, "stale", 409));
+    assert!(engine.updates_failure(&old, "stale", 409, "stale"));
     assert!(engine.updates_json(&old, &Object::new()));
     assert!(engine.update_action_pending("artifact-discard", "report:7"));
-    assert!(engine.updates_failure(&new, "changed", 409));
+    assert!(engine.updates_failure(&new, "changed", 409, "changed"));
     assert!(!engine.update_action_pending("artifact-discard", "report:7"));
     assert_eq!(engine.artifact_status_tone("report:7"), StatusTone::Danger);
     engine.reset_artifact_summary();

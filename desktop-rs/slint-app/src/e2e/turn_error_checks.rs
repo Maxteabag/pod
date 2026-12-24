@@ -133,7 +133,7 @@ pub fn turn_errors_check(out: String) {
             check(!drawn("error-action:fresh_retry:marker-u3"), "an older card no longer offers its retry");
             check(drawn("error-action:compact_retry:marker-u6"), "the newest failure offers Compact and continue");
             check(!drawn("error-action:retry_at:marker-u4"), "an older usage limit offers no scheduled retry");
-            check(!drawn("error-action:sign_in:marker-u5"), "the desktop has no sign-in of its own: left out");
+            check(drawn("error-action:sign_in:marker-u5"), "an ended sign-in offers Sign in");
             check(press("error-action:compact_retry:marker-u6"), "Compact and continue is pressed");
             true
         })),
@@ -159,15 +159,18 @@ pub fn turn_errors_check(out: String) {
             check(copied == fixture()["log_rows"][10]["error"]["copy_text"].as_str().unwrap_or("?"), &format!("the clipboard holds the Host's prompt: {copied:?}"));
             check(label("error-note:marker-u5") == "Diagnostics copied", &format!("the card says it was copied: {:?}", label("error-note:marker-u5")));
             shot(&o5, "turn-errors-05-copied");
+            check(press("error-action:sign_in:marker-u5"), "Sign in on the auth card");
             check(control("/__control/live", &json!({"on": true})).is_ok(), "the Host turns live items on");
             app_now().engine.borrow_mut().reconnect();
             true
         })),
         ("live", Box::new(|app, _, _| {
             let lseq = app.engine.borrow().live_view(SESSION).and_then(|v| v.lseq());
-            if !(app.engine.borrow().live_items() && lseq.is_some()) {
+            let asked = posts("/backend-auth/login");
+            if !(app.engine.borrow().live_items() && lseq.is_some()) || asked.is_empty() {
                 return false;
             }
+            check(asked.len() == 1 && asked[0]["body"]["backend"] == "claude", &format!("Sign in asks the computer to sign that tool in: {asked:?}"));
             let mut op = fixture()["live_turn_op"].clone();
             let at = now_ms();
             op["turn"]["started_at_ms"] = json!(at - 14_000);

@@ -262,11 +262,12 @@ fn processes_tail_timing_log_reasons_and_presenter() {
     assert!(tail_log("", 0).0.is_empty());
 
     let running = json!({"status": "running", "started_at": 1_000, "heartbeat_at": 61_000});
-    assert_eq!(job_timing(running.as_object().unwrap(), 181_000), "running 3m, ♥ 2m ago");
+    assert_eq!(job_timing(running.as_object().unwrap(), 181_000), "Running for 3 min");
+    assert_eq!(job_timing(running.as_object().unwrap(), 301_000), "Running for 5 min, no sign for 4 min");
     let done = json!({"status": "cancelled", "started_at": 1_000, "updated_at": 841_000});
-    assert_eq!(job_timing(done.as_object().unwrap(), 2_000_000), "cancelled after 14m");
+    assert_eq!(job_timing(done.as_object().unwrap(), 2_000_000), "Cancelled after 14 min");
     assert_eq!(log_unavailable_message("forbidden"), "This device may not read process logs.");
-    assert_eq!(log_unavailable_message("odd"), "No log available (odd).");
+    assert_eq!(log_unavailable_message("odd"), "It has no log to show.");
 
     let mut details = HashMap::new();
     details.insert(
@@ -283,7 +284,6 @@ fn processes_tail_timing_log_reasons_and_presenter() {
     };
     let list = ProcessesPresenter.project((&port, "", 61_000));
     assert_eq!(list.jobs.len(), 1);
-    assert_eq!(list.count, "1 running");
     let out = project_process_output(&port, "j1", 0, 61_000);
     assert_eq!(out.title, "Indexer");
     assert_eq!(out.lines, vec!["ok"]);

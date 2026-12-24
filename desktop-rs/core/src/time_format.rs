@@ -5,6 +5,9 @@
 use chrono::{DateTime, Datelike, Days, FixedOffset, NaiveDate, NaiveDateTime, TimeZone};
 
 use crate::i18n::{self, format};
+use crate::tr;
+
+// i18n-screen: shared
 
 static CLOCK_24H: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -176,6 +179,14 @@ where
     }
 }
 
+/// The day of an epoch-milliseconds instant: "24 Dec", with its year when
+/// that is not this one. Empty for a missing or zero instant.
+pub fn day_of<Tz: TimeZone>(epoch_millis: i64, now: &DateTime<Tz>) -> String {
+    let moment = (epoch_millis > 0).then(|| now.timezone().timestamp_millis_opt(epoch_millis).single()).flatten();
+    let Some(day) = moment.map(|moment| moment.date_naive()) else { return String::new() };
+    if day.year() == now.date_naive().year() { format::day_month(i18n::current(), day) } else { format::date(i18n::current(), day) }
+}
+
 /// Short clock time for an ISO-8601 message timestamp, or empty.
 pub fn clock_time<Tz: TimeZone>(timestamp: &str, zone: &Tz) -> String
 where
@@ -217,6 +228,29 @@ pub fn compact_duration(milliseconds: i64) -> String {
         return format::span(tag, format::Span::HoursMinutes, &number(hours), &format!("{:02}", minutes % 60));
     }
     format::span(tag, format::Span::Days, &number(hours / 24), "")
+}
+
+/// A length of time in a sentence: "40 s", "5 min", "2 h 5 min", "3 d".
+/// Negative reads "0 s".
+pub fn spoken_duration(milliseconds: i64) -> String {
+    let seconds = (milliseconds / 1000).max(0);
+    let (hours, minutes) = (seconds / 3600, seconds / 60 % 60);
+    if seconds < 60 {
+        // i18n: a length of time inside a sentence, in seconds (abbreviated)
+        tr!("{} s", number(seconds))
+    } else if hours == 0 {
+        // i18n: a length of time inside a sentence, in minutes (abbreviated)
+        tr!("{} min", number(minutes))
+    } else if hours >= 24 {
+        // i18n: a length of time inside a sentence, in days (abbreviated)
+        tr!("{} d", number(hours / 24))
+    } else if minutes == 0 {
+        // i18n: a length of time inside a sentence, in hours (abbreviated)
+        tr!("{} h", number(hours))
+    } else {
+        // i18n: a length of time inside a sentence; {0} is hours, {1} minutes (abbreviated)
+        tr!("{0} h {1} min", number(hours), number(minutes))
+    }
 }
 
 /// A running turn's time for the chat list, ticking each second: "12s",

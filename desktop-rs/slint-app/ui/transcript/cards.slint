@@ -725,6 +725,8 @@ export component PromptLine inherits Rectangle {
 component ErrorActionContent inherits HorizontalLayout {
     in property <ErrorAction> action;
     in property <bool> stacked;
+    // The filled button's own ink, while it can be pressed.
+    property <bool> filled: root.action.primary && !root.action.busy && !root.action.done;
     padding-left: Space.room * ChatText.scale;
     padding-right: Space.room * ChatText.scale;
     spacing: Space.small * ChatText.scale;
@@ -735,11 +737,11 @@ component ErrorActionContent inherits HorizontalLayout {
         source: @image-url("../icons/check.svg");
         width: Grid.u6 * ChatText.scale;
         height: Grid.u6 * ChatText.scale;
-        colorize: root.action.primary ? Palette.window : Palette.success;
+        colorize: root.filled ? Palette.accent-text : Palette.success;
     }
     if root.action.busy: Text {
         text: "…";
-        color: root.action.primary ? Palette.window : Palette.muted;
+        color: root.filled ? Palette.accent-text : Palette.muted;
         font-size: ChatText.detail;
         vertical-alignment: center;
     }
@@ -748,7 +750,7 @@ component ErrorActionContent inherits HorizontalLayout {
         wrap: root.stacked ? word-wrap : no-wrap;
         min-width: 0;
         horizontal-alignment: center;
-        color: root.action.primary ? Palette.window : Palette.chrome-text;
+        color: root.filled ? Palette.accent-text : Palette.chrome-text;
         font-size: ChatText.detail;
         font-weight: root.action.primary ? 600 : 400;
         vertical-alignment: center;
@@ -758,17 +760,16 @@ component ErrorActionContent inherits HorizontalLayout {
 component ErrorActionButton inherits Rectangle {
     in property <ErrorAction> action;
     in property <string> card-id;
-    in property <color> primary-fill;
-    in property <float> primary-alpha;
     in property <length> column-width;
     property <bool> enabled: !root.action.busy && !root.action.done;
     width: root.column-width > 0 ? root.column-width : action-row.preferred-width;
     height: Math.max(Grid.u13 * ChatText.scale, action-row.preferred-height + Space.tight * ChatText.scale);
     border-radius: Design.chip * ChatText.scale;
     border-width: Grid.pixel;
-    border-color: root.action.primary ? root.primary-fill : Palette.border;
-    background: root.action.primary ? (action-touch.has-hover && self.enabled ? root.primary-fill.with-alpha(Math.min(1, root.primary-alpha + 0.15)) : root.primary-fill.with-alpha(root.action.done ? 0.35 : root.primary-alpha))
-        : action-touch.has-hover && self.enabled ? Palette.hover : Palette.control;
+    border-color: !root.enabled ? Palette.rule : root.action.primary ? Palette.accent : Palette.border;
+    background: !root.enabled ? transparent
+        : root.action.primary ? (action-touch.has-hover ? Palette.accent.darker(0.06) : Palette.accent)
+        : action-touch.has-hover ? Palette.hover : Palette.control;
     accessible-role: button;
     accessible-id: root.card-id == "" ? "" : "error-action:" + root.action.id + ":" + root.card-id;
     accessible-label: root.action.label;
@@ -811,11 +812,6 @@ export component TurnErrorCard inherits Rectangle {
     in property <ErrorCard> card;
     in property <bool> measuring;
     property <color> tone: root.card.severity == "warning" ? Palette.warning : root.card.severity == "info" ? Palette.muted : Palette.danger;
-    // The primary button's fill: the tone, but on a quiet info card the
-    // text colour (muted grey under window-coloured words is too faint in
-    // the light theme), nearly opaque.
-    property <color> primary-fill: root.card.severity == "info" ? Palette.text : root.tone;
-    property <float> primary-alpha: root.card.severity == "info" ? 0.9 : 0.7;
     border-radius: Design.chip * ChatText.scale;
     border-width: Grid.pixel;
     border-color: root.tone.with-alpha(root.card.severity == "info" ? 0.25 : 0.45);
@@ -887,8 +883,6 @@ export component TurnErrorCard inherits Rectangle {
             for entry in root.card.actions: ErrorActionButton {
                 action: entry;
                 card-id: root.measuring ? "" : root.card.id;
-                primary-fill: root.primary-fill;
-                primary-alpha: root.primary-alpha;
             }
         }
         if root.card.actions.length > 0 && root.stack-actions: VerticalLayout {
@@ -896,8 +890,6 @@ export component TurnErrorCard inherits Rectangle {
             for entry in root.card.actions: ErrorActionButton {
                 action: entry;
                 card-id: root.measuring ? "" : root.card.id;
-                primary-fill: root.primary-fill;
-                primary-alpha: root.primary-alpha;
                 column-width: root.action-width;
             }
         }

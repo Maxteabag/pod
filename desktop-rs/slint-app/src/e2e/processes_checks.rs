@@ -111,7 +111,7 @@ pub fn processes_check(out: String) {
             }
             check(window.global::<crate::ProcessesBridge>().get_output_title() == "Watch the build", "Enter opens the job's output");
             let status = window.global::<crate::ProcessesBridge>().get_output_status().to_string();
-            check(status.starts_with("running 5m") && status.contains("♥"), &format!("with how long it has run and its heartbeat: {status}"));
+            check(status.starts_with("Running for 5 min") && !status.contains("♥"), &format!("with how long it has run, in words: {status}"));
             check(lines(window).len() == 18, &format!("the log's newest lines: {}", lines(window).len()));
             check(!requests("GET", "/background-jobs/w1").is_empty(), "read from the Host's job detail");
             shot(&out2, "processes-02-output");

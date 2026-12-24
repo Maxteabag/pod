@@ -28,6 +28,7 @@ use url::Url;
 
 use crate::json::string;
 use crate::settings::Settings;
+use crate::tr;
 
 // ---- Settings persistence keys
 
@@ -263,16 +264,16 @@ pub fn parse_org_join_link(input: &str) -> OrgJoinLink {
 pub fn format_dlp_redaction_summary(redactions_count: usize, redacted_fields: &[String]) -> String {
     if redactions_count == 0 {
         // i18n: Shared agents, status after sharing when the server reported no redactions
-        return crate::tr!("No redactions reported.");
+        return tr!("No redactions reported.");
     }
     // i18n: Shared agents, number of redactions reported after sharing
-    let count = crate::tr!("Redactions: {}", redactions_count);
+    let count = tr!("Redactions: {}", redactions_count);
     let fields: Vec<_> = redacted_fields.iter().filter(|f| !f.trim().is_empty()).map(|field| {
         match field.as_str() {
             // i18n: Shared agents, field containing a redacted summary
-            "summary" => crate::tr!("Summary"),
+            "summary" => tr!("Summary"),
             // i18n: Shared agents, field containing a redacted name
-            "name" => crate::tr!("Agent name"),
+            "name" => tr!("Agent name"),
             other => {
                 let line = other.strip_prefix("transcript[")
                     .and_then(|s| s.strip_suffix("].text"))
@@ -280,7 +281,7 @@ pub fn format_dlp_redaction_summary(redactions_count: usize, redacted_fields: &[
                     .and_then(|i| i.checked_add(1));
                 match line {
                     // i18n: Shared agents, one-based position in the submitted conversation
-                    Some(n) => crate::tr!("Message {}", n),
+                    Some(n) => tr!("Message {}", n),
                     None => other.to_owned(),
                 }
             }
@@ -293,28 +294,36 @@ pub fn format_dlp_redaction_summary(redactions_count: usize, redacted_fields: &[
     }
 }
 
-/// Formats a server error body into a clean human-readable message.
+/// What a refused organization request says to the person: the
+/// organization's own sentence when it sent one, otherwise a plain sentence
+/// for the kind of refusal. Codes and status numbers stay out of it.
 pub fn format_api_error(status: u16, body: &str) -> String {
-    if let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(body) {
-        let msg = string(&obj, "message");
-        let code = string(&obj, "error");
-        if !msg.is_empty() && !code.is_empty() {
-            return format!("{msg} ({code})");
-        }
-        if !msg.is_empty() {
-            return msg;
-        }
-        if !code.is_empty() {
-            return format!("Request rejected ({code}, code {status})");
-        }
+    let (said, code) = match serde_json::from_str::<Value>(body) {
+        Ok(Value::Object(reply)) => (string(&reply, "message"), string(&reply, "error")),
+        _ => (String::new(), String::new()),
+    };
+    if code == "stale_revision" {
+        return changed_elsewhere();
     }
-    let snippet = body.trim();
-    if snippet.is_empty() {
-        format!("Server returned error code {status}")
-    } else if snippet.chars().count() > 160 {
-        let truncated: String = snippet.chars().take(160).collect();
-        format!("Server error ({status}): {truncated}...")
-    } else {
-        format!("Server error ({status}): {snippet}")
+    if let Some(sentence) = [said, code].into_iter().find(|text| crate::ui_text::is_sentence(text.trim())) {
+        return sentence.trim().to_owned();
     }
+    match status {
+        // i18n: error in Organization: the member's session there has ended
+        401 => tr!("Sign in to your organization again."),
+        // i18n: error in Organization: the member's role does not allow the action
+        403 => tr!("Your role in the organization does not allow this."),
+        // i18n: error in Organization: the thing asked for does not exist any more
+        404 | 410 => tr!("This was not found in your organization. It may have been deleted."),
+        // i18n: error in Organization: the organization's service failed or is starting
+        500.. => tr!("Your organization’s service had a problem. Try again."),
+        // i18n: error in Organization: the request was refused and no reason was given
+        _ => tr!("Your organization could not do this. Check what you entered and try again."),
+    }
+}
+
+/// The refusal of a change made from an older copy of the same settings.
+pub fn changed_elsewhere() -> String {
+    // i18n: error in Organization: another person saved the same settings first
+    tr!("Someone else changed this at the same time. Load it again, then make your change.")
 }

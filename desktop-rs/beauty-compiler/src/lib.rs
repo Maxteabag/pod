@@ -2,6 +2,7 @@
 pub mod color;
 #[cfg(feature = "slint-audit")]
 mod dense;
+pub mod fault;
 pub mod generate;
 pub mod geometry;
 pub mod grammar;
@@ -27,24 +28,6 @@ pub struct Verified {
     pub surfaces: surfaces::Proof,
     /// Conservative minimum whole-window opacity, as a percentage.
     pub window_minimum: u8,
-}
-
-impl Verified {
-    pub fn feedback(&self) -> String {
-        let t = &self.spec;
-        let text = t["text"].as_str().unwrap();
-        let window = t["window"].as_str().unwrap();
-        format!(
-            "Text on canvas   Lc {:.1}   ·   {:.2}:1\nCorners   {} + {} = {} px   ·   {} ms\n{}",
-            readability::apca(text, window).abs(),
-            readability::contrast(text, window),
-            self.grammar.inner,
-            self.grammar.inset,
-            t["radius"],
-            self.grammar.duration,
-            self.surfaces.summary(&self.grammar)
-        )
-    }
 }
 
 /// Only a single theme can be installed from a document. The format is

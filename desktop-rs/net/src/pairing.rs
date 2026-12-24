@@ -44,8 +44,8 @@ pub async fn exchange(base: &Url, code: &str, device_name: &str) -> Result<Strin
     // i18n: pairing dialog, error: the computer's answer could not be read; {} is the technical reason
     let body = response.bytes().await.map_err(|error| tr!("Could not read the pairing reply: {}", error))?;
     if !status.is_success() {
-        // i18n: pairing dialog, error when the computer gives no reason; {} is the HTTP status number
-        return Err(error_message(&body, &tr!("Pairing failed with HTTP {}", status.as_u16())));
+        eprintln!("clarp-net: pairing refused ({status})");
+        return Err(clarp_core::failure_text::plain(&error_message(&body, ""), status.as_u16()));
     }
     match serde_json::from_slice::<Value>(&body) {
         Ok(Value::Object(reply)) => device_token(&reply),

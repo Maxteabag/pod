@@ -416,10 +416,10 @@ impl Engine {
         find.ids.clear();
         find.epochs.clear();
         find.error = if status == 0 {
-            // i18n: find bar, after "Not searched:": the chat's computer did not answer; {} is the network's reason
-            clarp_core::tr!("search.unreachable_host" => "could not be reached ({})", message)
+            // i18n: find bar and search results, after a computer's name or "Not searched:": it did not answer (lowercase)
+            tr!("could not be reached")
         } else {
-            message.to_owned()
+            clarp_core::failure_text::plain(message, status)
         };
         self.changes.push(Change::Search);
         true
@@ -601,9 +601,8 @@ impl Engine {
         host.error = match status {
             // i18n: search results, after a computer's name: its chat is kept from this device's search (lowercase)
             403 if message.contains("bound_conversation") || message.contains("bound") => tr!("this chat's words are not searched for this device"),
-            // i18n: search results, after a computer's name: the computer did not answer; {} is the error (lowercase)
-            0 => tr!("could not be reached ({})", message),
-            _ => message.to_owned(),
+            0 => tr!("could not be reached"),
+            _ => clarp_core::failure_text::plain(message, status),
         };
         self.changes.push(Change::Search);
         true
