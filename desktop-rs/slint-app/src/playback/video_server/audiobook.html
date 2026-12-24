@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src 'self'; img-src 'self'; style-src 'nonce-CLARP_NONCE'; script-src 'nonce-CLARP_NONCE'; base-uri 'none'; form-action 'none'">
-<title>Audiobook</title>
+<title></title>
 <style nonce="CLARP_NONCE">
 :root { color-scheme: dark; background: #111216; color: #f4f3f7; font: 16px system-ui, sans-serif; }
 * { box-sizing: border-box; }
@@ -41,15 +41,15 @@ li button[aria-current="true"] { background: #352769; border-color: #9583ea; }
     </div>
   </header>
   <audio preload="metadata"></audio>
-  <input id="position" type="range" min="0" max="1" step="0.1" value="0" aria-label="Playback position" disabled>
+  <input id="position" type="range" min="0" max="1" step="0.1" value="0" disabled>
   <span id="time"></span>
-  <div id="transport" role="group" aria-label="Playback controls">
-    <button id="prev" type="button">Previous chapter</button>
-    <button id="back" type="button" aria-label="Back 15 seconds">−15s</button>
-    <button id="play" type="button">Play</button>
-    <button id="forward" type="button" aria-label="Forward 15 seconds">+15s</button>
-    <button id="next" type="button">Next chapter</button>
-    <label>Speed
+  <div id="transport" role="group">
+    <button id="prev" type="button"></button>
+    <button id="back" type="button"></button>
+    <button id="play" type="button"></button>
+    <button id="forward" type="button"></button>
+    <button id="next" type="button"></button>
+    <label><span id="speed-label"></span>
       <select id="speed">
         <option value="0.75">0.75×</option>
         <option value="1" selected>1×</option>
@@ -61,7 +61,7 @@ li button[aria-current="true"] { background: #352769; border-color: #9583ea; }
     </label>
   </div>
   <p id="error" role="alert" hidden></p>
-  <h2 id="chapters-heading">Chapters</h2>
+  <h2 id="chapters-heading"></h2>
   <ol id="chapters" aria-labelledby="chapters-heading" tabindex="0"></ol>
 </main>
 <script nonce="CLARP_NONCE" type="application/json" id="book">CLARP_DATA</script>

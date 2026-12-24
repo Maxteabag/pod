@@ -243,8 +243,8 @@ pub fn sync_aux_tabs(app: &App, window: &AppWindow) {
                 .get("title")
                 .and_then(Value::as_str)
                 .filter(|s| !s.is_empty())
-                .unwrap_or("Code change")
-                .to_owned();
+                // i18n: Artifact panel, sources: a code change with no title of its own
+                .map_or_else(|| clarp_core::tr!("Code change"), str::to_owned);
             let repo = art.get("repository").and_then(Value::as_str).unwrap_or_default().to_owned();
             let branch = art.get("branch").and_then(Value::as_str).unwrap_or_default();
             let path = if !branch.is_empty() && !repo.is_empty() {

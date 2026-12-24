@@ -368,7 +368,8 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         };
         let host = window.global::<OrgBridge>().get_device_host_name().to_string();
         let name = if host.trim().is_empty() {
-            "Personal computer".to_owned()
+            // i18n: Organization, the name this computer is signed in under when none was written
+            clarp_core::tr!("Personal computer")
         } else {
             host
         };

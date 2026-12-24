@@ -376,6 +376,20 @@ fn form_frame(draft: &Value, event_log: bool, origins: &[String], internal_origi
     // i18n: an opened form or report page, corner box: the page may reach no outside address
     let blocked = tr!("External connections blocked");
     let network_info = format!("<details style=\"margin-left:auto;font:12px sans-serif;color:#c0caf5\"><summary style=\"cursor:pointer\">{network_title}</summary><div style=\"margin-top:4px\">{}</div></details>", if origins.is_empty() { blocked } else { origins.join("<br>") });
+    // A sentence as a string of the page's script.
+    let word = |text: String| json!(text).to_string().replace("</", "<\\/");
+    // i18n: an opened form page, bottom bar: the app refused the answers
+    let not_taken = word(tr!("Pod did not take the answers. Reopen this form."));
+    // i18n: an opened form page, bottom bar: what was typed was not kept
+    let not_saved = word(tr!("Draft not saved. Reopen this form before leaving."));
+    // i18n: an opened form page, bottom bar: the answers were sent
+    let sent = word(tr!("Sent to Pod. The chat shows whether the agent got them."));
+    // i18n: an opened form page, bottom bar: the app was closed
+    let not_running = word(tr!("Pod is not running."));
+    // i18n: an opened form page, bottom bar: button that sends the answers to the agent
+    let send = tr!("Send answers");
+    // i18n: an opened form page, bottom bar: what happens to answers that are not sent yet
+    let kept = tr!("Drafts are kept by Pod until you send.");
     let bridge = format!(
         r#"(() => {{
   let saved = {saved}, custom = null;
@@ -392,10 +406,10 @@ fn form_frame(draft: &Value, event_log: bool, origins: &[String], internal_origi
   const say = (text) => {{ const s = document.getElementById('clarp-status'); if (s) s.textContent = text; }};
   const post = (type, answers) => fetch(location.pathname + '/' + type, {{method: 'POST', headers: {{'Content-Type': 'application/json'}}, body: JSON.stringify(answers)}})
     .then((r) => {{
-      if (!r.ok) say(type === 'submit' ? 'Pod did not take the answers. Reopen this form.' : 'Draft not saved. Reopen this form before leaving.');
-      else if (type === 'submit') say('Sent to Pod. The chat shows whether the agent got them.');
+      if (!r.ok) say(type === 'submit' ? {not_taken} : {not_saved});
+      else if (type === 'submit') say({sent});
     }})
-    .catch(() => say('Pod is not running.'));
+    .catch(() => say({not_running}));
   function uuid() {{
     const bytes = crypto.getRandomValues(new Uint8Array(16));
     bytes[6] = (bytes[6] & 15) | 64; bytes[8] = (bytes[8] & 63) | 128;
@@ -437,8 +451,8 @@ fn form_frame(draft: &Value, event_log: bool, origins: &[String], internal_origi
     );
     let bar = format!(
         "<div id=\"clarp-bar\" style=\"position:fixed;left:0;right:0;bottom:0;padding:10px 16px;background:#1a1b26;color:#e7e1dc;font:14px sans-serif;display:flex;gap:12px;align-items:center\">\
-<button type=\"button\" onclick=\"window.clarpForm.submit()\" style=\"font:inherit;padding:6px 14px\">Send answers</button>\
-<span id=\"clarp-status\">Drafts are kept by Pod until you send.</span>{network_info}</div><div style=\"height:56px\"></div>"
+<button type=\"button\" onclick=\"window.clarpForm.submit()\" style=\"font:inherit;padding:6px 14px\">{send}</button>\
+<span id=\"clarp-status\">{kept}</span>{network_info}</div><div style=\"height:56px\"></div>"
     );
     let start = format!(
         "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\

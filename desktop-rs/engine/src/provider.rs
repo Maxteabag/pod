@@ -336,9 +336,10 @@ impl Engine {
             );
             self.provider.privacy_error.clear();
         } else {
-            self.provider.privacy.status =
-                VerificationStatus::Tampered("The computer's answer about the access key could not be read".into());
-            self.provider.privacy_error = "The computer's answer about the access key could not be read".into();
+            // i18n: Privacy and connectors page, why the privacy check failed
+            let why = clarp_core::tr!("The computer's answer about the access key could not be read");
+            self.provider.privacy.status = VerificationStatus::Tampered(why.clone());
+            self.provider.privacy_error = why;
         }
         true
     }

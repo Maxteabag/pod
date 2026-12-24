@@ -50,7 +50,8 @@ fn dispatch_native_action(app: &Rc<App>, window: &AppWindow, action: &NativeDash
                     .send_to(&action.session, &action.text, true);
                 app.engine
                     .borrow_mut()
-                    .set_dashboards_toast(&format!("Sent to {name}"));
+                    // i18n: Dashboards, confirmation after a button sent a message; the value is the agent
+                    .set_dashboards_toast(&clarp_core::tr!("Sent to {}", name));
             }
         }
         "open_url" => {
@@ -186,7 +187,8 @@ pub fn wire(window: &AppWindow) {
                 Err(why) => {
                     app.engine
                         .borrow_mut()
-                        .set_dashboards_toast(&format!("Could not open HTML dashboard: {why}"));
+                        // i18n: Dashboards, a dashboard page could not be opened in the browser; the value is the reason
+                        .set_dashboards_toast(&clarp_core::tr!("Could not open HTML dashboard: {}", why));
                     pump_now(&app);
                 }
             }
@@ -598,12 +600,12 @@ mod html_bridge {
                         {
                             let name = app.engine.borrow().chat_name(&session);
                             let preview: String = text.chars().take(120).collect();
-                            // ui-text: allow (dashboard confirmation modal title)
-                            let title = format!("Send dashboard message to {name}?");
-                            // ui-text: allow (dashboard confirmation modal body)
-                            let msg = format!("The open dashboard wants to send this message to {name}: \"{preview}\"");
-                            // ui-text: allow (dashboard confirmation modal action verb)
-                            let verb = "Send".to_owned();
+                            // i18n: Dashboards, title of the question before a dashboard page sends a message; the value is the agent
+                            let title = clarp_core::tr!("Send dashboard message to {}?", name);
+                            // i18n: Dashboards, the question itself; {0} is the agent, {1} the start of the message
+                            let msg = clarp_core::tr!("The open dashboard wants to send this message to {0}: “{1}”", name, preview);
+                            // i18n: Dashboards, button that sends the message
+                            let verb = clarp_core::tr!("Send");
                             crate::look::confirm_callback(&app, &window, title, msg, verb, true, move |app, _window| {
                                 if app.engine.borrow().form_event_origin() != owner_origin { return; }
                                 app.engine.borrow_mut().send_to(&session, &text, true);
@@ -625,12 +627,12 @@ mod html_bridge {
                             && app.engine.borrow().selected_dashboard_id() == id
                             && app.engine.borrow().form_event_origin() == owner_origin
                         {
-                            // ui-text: allow (dashboard action confirmation modal title)
-                            let title = format!("Run dashboard action \"{act_copy}\"?");
-                            // ui-text: allow (dashboard action confirmation modal body)
-                            let msg = "This dashboard wants to run an action on the computer it comes from.".to_owned();
-                            // ui-text: allow (dashboard action confirmation modal verb)
-                            let verb = "Run".to_owned();
+                            // i18n: Dashboards, title of the question before a dashboard page runs an action; the value is the action's name
+                            let title = clarp_core::tr!("Run dashboard action “{}”?", act_copy);
+                            // i18n: Dashboards, the question itself
+                            let msg = clarp_core::tr!("This dashboard wants to run an action on the computer it comes from.");
+                            // i18n: Dashboards, button that runs the action
+                            let verb = clarp_core::tr!("dashboard action" => "Run");
                             crate::look::confirm_callback(&app, &window, title, msg, verb, true, move |app, _window| {
                                 if app.engine.borrow().form_event_origin() != owner_origin { return; }
                                 app.engine.borrow_mut().run_dashboard_action(&id, &act_copy, payload);

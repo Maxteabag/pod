@@ -9,6 +9,10 @@ msgstr ""
 msgid " (or 0: {})"
 msgstr " (eller 0: {})"
 
+#. audiobook player, short button: jumps ahead 15 seconds
+msgid "+15s"
+msgstr "+15 s"
+
 #. chat, opened tool output: how many earlier lines are not shown; {n} is the count
 msgid "+{n} earlier line"
 msgid_plural "+{n} earlier lines"
@@ -425,6 +429,10 @@ msgstr "Tillatte verktøy"
 msgid "Allowed tools (comma-separated, empty = all)"
 msgstr "Tillatte verktøy (kommaseparert, tom = alle)"
 
+#. Recordings and meetings, error when a recording is already being made
+msgid "Already recording"
+msgstr "Et opptak pågår allerede"
+
 #. processes, outcome beside a background job after Stop: it had already ended, or it is now stopped (past participle)
 msgid "Already stopped"
 msgstr "Allerede stoppet"
@@ -785,6 +793,10 @@ msgstr "Tilgjengelig"
 msgid "Back"
 msgstr "Tilbake"
 
+#. audiobook player, spoken name of the button that jumps back
+msgid "Back 15 seconds"
+msgstr "15 sekunder tilbake"
+
 msgid "Back to active call"
 msgstr "Tilbake til samtalen som pågår"
 
@@ -1033,6 +1045,14 @@ msgstr "Endrer navnet på den åpne agenten."
 #. New Session dialog, button beside the start folder (verb: choose another folder)
 msgid "Change…"
 msgstr "Endre…"
+
+#. audiobook player, the chapter playing; {0} is its number, {1} how many there are, {2} its title
+msgid "Chapter {0} of {1}: {2}"
+msgstr "Kapittel {0} av {1}: {2}"
+
+#. audiobook player, heading of the list of chapters
+msgid "Chapters"
+msgstr "Kapitler"
 
 #. chat pane, name of the keyboard region on the chat's frame, after its key (noun: the chat transcript)
 #. Keys help (?), in the explorer: what a key does (noun), beside the keys of `focus-pane`
@@ -1605,6 +1625,10 @@ msgstr "Koble til og velg en chat før du tildeler en agent"
 msgid "Connect to Pod"
 msgstr "Koble til Pod"
 
+#. Recordings, error when recording is started with no computer connected
+msgid "Connect to a computer before recording"
+msgstr "Koble til en datamaskin før du tar opp"
+
 #. Quick chat inline warning when no computer is connected
 msgid "Connect to a computer before sending"
 msgstr "Koble til en datamaskin før du sender"
@@ -1803,6 +1827,10 @@ msgstr "Kunne ikke laste inn de tidligere meldingene: {0} (datamaskinen svarte {
 msgid "Could not load the prompt history: {}"
 msgstr "Kunne ikke laste inn de tidligere meldingene: {}"
 
+#. Dashboards, a dashboard page could not be opened in the browser; the value is the reason
+msgid "Could not open HTML dashboard: {}"
+msgstr "Kunne ikke åpne HTML-dashbordet: {}"
+
 #. agent terminal window, error: {0} is the machine name, {1} the technical reason
 msgid "Could not open a secure connection to {0}: {1}."
 msgstr "Kunne ikke åpne en sikker forbindelse til {0}: {1}."
@@ -1849,6 +1877,10 @@ msgstr "Kunne ikke lagre artefaktet: {}"
 #. form card, note above Send: the answers did not reach the Host
 msgid "Could not send. Check the connection and try again."
 msgstr "Kunne ikke sende. Sjekk tilkoblingen, og prøv igjen."
+
+#. Organization, single sign-on could not start on this computer; the value is the reason
+msgid "Could not start single sign-on: {}"
+msgstr "Kunne ikke starte enkel pålogging (SSO): {}"
 
 msgid "Could not start the Pod update."
 msgstr "Kunne ikke starte oppdateringen av Pod."
@@ -2023,6 +2055,10 @@ msgstr "DLP-reserveprofil (pod-private)"
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of errors and failed messages
 msgid "Danger"
 msgstr "Fare"
+
+#. Dashboards, confirmation after deleting one
+msgid "Dashboard deleted"
+msgstr "Dashbordet er slettet"
 
 #. Workspace menu / NavRail / command palette label for Dashboards
 msgid "Dashboards"
@@ -2290,6 +2326,14 @@ msgstr "Last ned originalen"
 msgid "Downloading…"
 msgstr "Laster ned…"
 
+#. an opened form page, bottom bar: what was typed was not kept
+msgid "Draft not saved. Reopen this form before leaving."
+msgstr "Utkastet er ikke lagret. Åpne skjemaet på nytt før du forlater det."
+
+#. an opened form page, bottom bar: what happens to answers that are not sent yet
+msgid "Drafts are kept by Pod until you send."
+msgstr "Pod tar vare på utkastet til du sender."
+
 #. Ctrl+K command palette, the line under the command “Reset zoom” saying what it does
 msgid "Draws the chats at 100% again."
 msgstr "Tegner chattene i 100 % igjen."
@@ -2415,6 +2459,10 @@ msgstr "Ember Halftone"
 msgid "Emerald reeds with a glacial edge."
 msgstr "Smaragdgrønne rifler med en isblå kant."
 
+#. Meetings, error when the Recordings feature is off
+msgid "Enable Recordings to save meetings"
+msgstr "Slå på Opptak for å lagre møter"
+
 #. Auto-routing dialog, label beside the switch that turns automatic AI routing on
 msgid "Enable auto-routing"
 msgstr "Aktiver automatisk ruting"
@@ -2512,6 +2560,14 @@ msgid ""
 msgstr ""
 "Oppgi hvem som er ansvarlig, en gjennomgangsdato senest i dag og en senere utløpsdato, for eksempel {}."
 
+#. Organization, the address field was empty; acme.com is an example
+msgid "Enter your organization domain or URL (e.g. acme.com)."
+msgstr "Skriv inn organisasjonens domene eller URL (f.eks. acme.com)."
+
+#. Organization, single sign-on was started with the address field empty
+msgid "Enter your organization’s address first."
+msgstr "Skriv inn organisasjonens adresse først."
+
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour behind error banners
 msgid "Error background"
 msgstr "Feilbakgrunn"
@@ -2591,6 +2647,14 @@ msgstr "Hver {0} kl. {1}"
 msgid "Every {0}, after {1} without activity"
 msgstr "Intervall: {0}, etter {1} uten aktivitet"
 
+#. Dashboards, how often the open dashboard updates; the value is a number of minutes
+msgid "Every {}m"
+msgstr "Intervall: {} min"
+
+#. Dashboards, how often the open dashboard updates; the value is a number of seconds
+msgid "Every {}s"
+msgstr "Intervall: {} sek"
+
 #. Settings > Experiments, the line describing the Tool detail level "Plain English"
 #. Settings > Experiments, tool explanations at the Plain English level: what it shows
 msgid "Everyday language, no code or paths."
@@ -2618,6 +2682,10 @@ msgstr "Overalt"
 #. chat, key hint on a selected item (imperative verb): fold or unfold it
 msgid "Expand"
 msgstr "Utvid"
+
+#. Privacy and connectors page, why the privacy check failed
+msgid "Expected hardware attestation proof was missing"
+msgstr "Den forventede maskinvareattesten manglet"
 
 #. Settings page and Ctrl+K, the line under the setting “Plain-English tools” saying what it does
 msgid "Explain tool calls in plain English (uses AI)."
@@ -2673,6 +2741,10 @@ msgstr "Utforsker"
 #. Key bindings editor, button (verb): put the current key profile into the box as JSON
 msgid "Export"
 msgstr "Eksporter"
+
+#. Canvas actions, the file could not be saved; the value is the reason
+msgid "Export failed: {}"
+msgstr "Eksporten mislyktes: {}"
 
 #. Key bindings editor, button (verb phrase): asks where to save the key bindings as a file
 msgid "Export file…"
@@ -2873,6 +2945,10 @@ msgstr "Glemme enhetsnøkkelen for {}? Du må sammenkoble på nytt for å koble 
 msgid "Fork"
 msgstr "Forgren"
 
+#. audiobook player, spoken name of the button that jumps ahead
+msgid "Forward 15 seconds"
+msgstr "15 sekunder fram"
+
 #. Settings > Kept processes, information row label (noun): the Host machine's free memory
 msgid "Free memory"
 msgstr "Ledig minne"
@@ -2985,6 +3061,10 @@ msgid ""
 "Hands the open chat's first waiting message to the agent now: read into its running turn where that is possible (Steer now), else sent ahead of the queue."
 msgstr ""
 "Gir den første ventende meldingen i den åpne chatten til agenten nå: leses inn i det pågående svaret der det er mulig (Styr nå), ellers sendes den foran køen."
+
+#. Privacy and connectors page, why the privacy check failed: the hardware is not the one that was approved
+msgid "Hardware attestation measurement does not match pinned policy"
+msgstr "Maskinvareattesten stemmer ikke med den godkjente målingen"
 
 #. Settings page and Ctrl+K, a preference's name, the row label. What it does: Size of a message's top-level headings relative to its text (smaller headings follow)
 msgid "Heading size"
@@ -3326,9 +3406,17 @@ msgstr "Avbrutt"
 msgid "Interrupts what the open agent is doing."
 msgstr "Avbryter det den åpne agenten holder på med."
 
+#. Privacy and connectors page, why the privacy check failed
+msgid "Invalid hardware attestation measurement format"
+msgstr "Maskinvareattesten har ugyldig format"
+
 #. Native artifact view. Load error for an invalid layout.
 msgid "Invalid native artifact"
 msgstr "Ugyldig artefakt"
+
+#. message field, the list after "/": what the skill "debug" does
+msgid "Investigate a failing build, test, or error log"
+msgstr "Undersøk et bygg eller en test som feiler, eller en feillogg"
 
 #. Members, button that opens the form for inviting someone (verb)
 msgid "Invite"
@@ -3845,6 +3933,14 @@ msgstr "Middels"
 msgid "Meeting title (optional)"
 msgstr "Møtetittel (valgfritt)"
 
+#. Meetings, error when the chosen meeting is no longer there
+msgid "Meeting unavailable"
+msgstr "Møtet er ikke tilgjengelig"
+
+#. Meetings, the title a meeting gets when none was written; the value is the day and time
+msgid "Meeting {}"
+msgstr "Møte {}"
+
 #. page title (noun, plural)
 #. Ctrl+K meeting workspace
 msgid "Meetings"
@@ -3899,6 +3995,14 @@ msgstr "Meldinger mellom agenter"
 #. chat list and Running box, the kind of step running now
 msgid "Messaging another agent"
 msgstr "Sender melding til en annen agent"
+
+#. Recordings, error when the microphone went away while recording
+msgid "Microphone disconnected"
+msgstr "Mikrofonen ble koblet fra"
+
+#. Recordings and calls, error when something else in the app holds the microphone
+msgid "Microphone in use"
+msgstr "Mikrofonen er i bruk"
 
 #. Calls, your own microphone is off (a state)
 msgid "Microphone muted"
@@ -4188,6 +4292,10 @@ msgstr "Neste som trenger deg, nummer {}"
 msgid "Next card"
 msgstr "Neste kort"
 
+#. audiobook player, button: goes to the chapter after this one
+msgid "Next chapter"
+msgstr "Neste kapittel"
+
 #. Keys help (?), in the explorer: what a key does, beside the keys of `agent-next`
 msgid "Next chat"
 msgstr "Neste chat"
@@ -4235,6 +4343,10 @@ msgstr "Ingen MCP-servere konfigurert ennå."
 msgid "No MCP servers match these filters."
 msgstr "Ingen MCP-servere samsvarer med filtrene."
 
+#. Recordings, error when pausing or stopping with nothing being recorded
+msgid "No active recording"
+msgstr "Ingen opptak pågår"
+
 #. agent conversations list, empty state when agents have not talked to each other yet
 msgid "No agent conversations"
 msgstr "Ingen agentsamtaler"
@@ -4278,6 +4390,10 @@ msgstr "Ingen artefakter samsvarer med dette filteret"
 #. Artifacts Library, empty state title when no agent has published artifacts yet
 msgid "No artifacts yet"
 msgstr "Ingen artefakter ennå"
+
+#. Recordings, error when the recording holds no sound at all
+msgid "No audio captured"
+msgstr "Ingen lyd ble tatt opp"
 
 #. artifacts gallery, empty state under the Audio filter
 msgid "No audio from this agent"
@@ -4514,6 +4630,10 @@ msgstr "Ingen ferdigheter å velge blant"
 #. sources drawer empty state
 msgid "No sources cited yet"
 msgstr "Ingen kilder er sitert ennå"
+
+#. Recordings, error when there is no folder to save them in
+msgid "No storage for recordings"
+msgstr "Ingen lagringsplass for opptak"
 
 #. Updates page, empty state when nothing needs the user and nothing new was published
 msgid "No updates"
@@ -5270,6 +5390,10 @@ msgstr "Datamaskiner som venter på å slås av"
 msgid "Personal"
 msgstr "Personlig"
 
+#. Organization, the name this computer is signed in under when none was written
+msgid "Personal computer"
+msgstr "Personlig datamaskin"
+
 #. Settings > Appearance, description of the "Hacker" reading theme (font and product names stay as they are)
 msgid ""
 "Phosphor green on black in JetBrains Mono, like an old terminal. Soft green text (not pure #00ff00) to keep the glare down; status colours stay apart for colour-blind eyes."
@@ -5341,6 +5465,14 @@ msgstr "Spill av video"
 msgid "Play/pause"
 msgstr "Spill av/pause"
 
+#. audiobook player, spoken name of the row of buttons
+msgid "Playback controls"
+msgstr "Avspillingskontroller"
+
+#. audiobook player, spoken name of the slider
+msgid "Playback position"
+msgstr "Avspillingsposisjon"
+
 #. audio card, state (verb, ongoing) and its button (imperative verb)
 msgid "Playing"
 msgstr "Spiller av"
@@ -5355,6 +5487,14 @@ msgstr "Pod Desktop bruker Slint under Royalty-Free 2.0-lisensen."
 #. Settings > About, the desktop app's version; {} is the version number
 msgid "Pod Desktop {}"
 msgstr "Pod Desktop {}"
+
+#. an opened form page, bottom bar: the app refused the answers
+msgid "Pod did not take the answers. Reopen this form."
+msgstr "Pod tok ikke imot svarene. Åpne skjemaet på nytt."
+
+#. an opened form page, bottom bar: the app was closed
+msgid "Pod is not running."
+msgstr "Pod kjører ikke."
 
 #. preview versions window, the window's title in the window manager; Clarp is the product name
 msgid "Pod preview versions"
@@ -5455,6 +5595,10 @@ msgstr "Forrige artefakt"
 msgid "Previous card"
 msgstr "Forrige kort"
 
+#. audiobook player, button: starts at the chapter before this one
+msgid "Previous chapter"
+msgstr "Forrige kapittel"
+
 #. Keys help (?), in the explorer: what a key does, beside the keys of `agent-previous`
 msgid "Previous chat"
 msgstr "Forrige chat"
@@ -5495,6 +5639,10 @@ msgstr "Prosesser"
 #. Processes, the list could not be loaded; a "Try again" button follows
 msgid "Processes couldn’t be loaded."
 msgstr "Prosessene kunne ikke lastes inn."
+
+#. message field, the list after "/": what the skill "summarize" does
+msgid "Produce a crisp summary with key takeaways and next steps"
+msgstr "Lag et kort sammendrag med hovedpunkter og neste skritt"
 
 #. Organization model routing, draft profiles and policy editor
 msgid "Profile ID"
@@ -5708,6 +5856,10 @@ msgstr "Møter du tar opp, vises her."
 #. dictation error: the recording was too short to send
 msgid "Recording was too short"
 msgstr "Opptaket var for kort"
+
+#. Recordings, error when the feature is not available
+msgid "Recordings unavailable"
+msgstr "Opptak er ikke tilgjengelig"
 
 #. Ctrl+K command palette, the line under the command “Talk” saying what it does
 msgid "Records your voice and sends it to the open agent."
@@ -6032,6 +6184,11 @@ msgstr "Prøv siste mislykkede melding igjen"
 msgid "Return to Oracle"
 msgstr "Tilbake til Oracle"
 
+#. the page the browser shows after signing in to an organization
+msgid "Return to Pod Desktop to finish signing in. You can close this tab."
+msgstr ""
+"Gå tilbake til Pod Desktop for å fullføre innloggingen. Du kan lukke denne fanen."
+
 #. media player, move playback back to the main window
 msgid "Return to player"
 msgstr "Tilbake til spilleren"
@@ -6043,6 +6200,10 @@ msgstr "Setter hele vinduet tilbake til vanlig skalering."
 #. living canvas revert unsaved edits button
 msgid "Revert"
 msgstr "Forkast"
+
+#. message field, the list after "/": what the skill "review" does
+msgid "Review uncommitted changes for bugs and edge cases"
+msgstr "Se gjennom endringer som ikke er committet, etter feil og grensetilfeller"
 
 #. artifact overflow menu toggle revealing the bottom revise bar
 msgid "Revise"
@@ -6089,6 +6250,10 @@ msgstr "Hvor runde rutekanter, bobler og kort er; 0 er firkantet"
 msgid "Routing profiles"
 msgstr "Rutingprofiler"
 
+#. Organization, the ways the organization sends work to AI models; the value is their names
+msgid "Routing profiles: {}"
+msgstr "Rutingprofiler: {}"
+
 #. Appearance, Crimson Prism theme, description of its typography and palette
 msgid "Ruby glass with a pearl pink crest."
 msgstr "Rubinrødt glass med et perlerosa skjær."
@@ -6096,6 +6261,10 @@ msgstr "Rubinrødt glass med et perlerosa skjær."
 #. Settings > Colours, a colour setting's name, the row label (noun). What it colours: Colour of separators and table lines
 msgid "Rules and separators"
 msgstr "Streker og skillelinjer"
+
+#. Dashboards, title of the question before a dashboard page runs an action; the value is the action's name
+msgid "Run dashboard action “{}”?"
+msgstr "Kjøre dashbordhandlingen «{}»?"
 
 msgid "Run this command on the computer to install the update."
 msgstr "Kjør denne kommandoen på datamaskinen for å installere oppdateringen."
@@ -6237,6 +6406,10 @@ msgstr "Skaler hele grensesnittet i vinduet opp eller ned."
 #. agent profile and overview, a scheduled task without a name (noun)
 msgid "Scheduled task"
 msgstr "Planlagt oppgave"
+
+#. message field, the list after "/": what the skill "plan" does
+msgid "Scope and outline a step-by-step plan before editing"
+msgstr "Avgrens og skisser en trinnvis plan før noe endres"
 
 #. report viewer, key hint at the top beside ↑/↓ (verb): scroll the report
 msgid "Scroll"
@@ -6406,6 +6579,14 @@ msgstr "Send"
 msgid "Send animation"
 msgstr "Sendeanimasjon"
 
+#. an opened form page, bottom bar: button that sends the answers to the agent
+msgid "Send answers"
+msgstr "Send svar"
+
+#. Dashboards, title of the question before a dashboard page sends a message; the value is the agent
+msgid "Send dashboard message to {}?"
+msgstr "Sende melding fra dashbordet til {}?"
+
 #. Native artifact canvas. Button that confirms delivery.
 msgid "Send message"
 msgstr "Send melding"
@@ -6454,6 +6635,10 @@ msgstr "Sendes til {}"
 #. Canvas actions, confirmation that the agent received a request to revise the content
 msgid "Sent revision request"
 msgstr "Forespørselen om endringer er sendt"
+
+#. an opened form page, bottom bar: the answers were sent
+msgid "Sent to Pod. The chat shows whether the agent got them."
+msgstr "Sendt til Pod. Chatten viser om agenten fikk svarene."
 
 #. Settings > Appearance, reading theme name (a proper name for a colour and font style; translate only where it is an ordinary word)
 msgid "Sepia"
@@ -6867,6 +7052,10 @@ msgstr "Logg inn på denne datamaskinen på nytt."
 msgid "Sign in to your organization again."
 msgstr "Logg inn i organisasjonen på nytt."
 
+#. Organization, a computer was asked for before signing in
+msgid "Sign in to your organization first."
+msgstr "Logg inn i organisasjonen først."
+
 #. Organization Add Managed Host button to sign in with SSO / OIDC
 msgid "Sign in with SSO"
 msgstr "Logg inn med SSO"
@@ -6885,9 +7074,17 @@ msgstr "Logge ut av {}? Delte rom og regler slutter å virke på denne datamaski
 msgid "Sign-in did not finish. Try again."
 msgstr "Innloggingen ble ikke fullført. Prøv igjen."
 
+#. the page the browser shows when signing in to an organization failed
+msgid "Sign-in was not completed. Return to Pod Desktop."
+msgstr "Innloggingen ble ikke fullført. Gå tilbake til Pod Desktop."
+
 #. chat, failed-turn card, note: the AI tool is signed in again
 msgid "Signed in"
 msgstr "Logget inn"
+
+#. Organization, confirmation after single sign-on
+msgid "Signed in via Organization SSO."
+msgstr "Logget inn med organisasjonens SSO."
 
 #. video overlay, tooltip of the button that stops queued/playing voice clips
 msgid "Silence voice queue"
@@ -7082,6 +7279,10 @@ msgstr "Snakker"
 #. Settings > Host status, information row label (noun): the Host's speech recognition
 msgid "Speech to text"
 msgstr "Tale til tekst"
+
+#. audiobook player, in front of the list of playback speeds
+msgid "Speed"
+msgstr "Hastighet"
 
 #. Ctrl+K command palette, a command's name (an action; a verb phrase is a command, a noun phrase names what it opens). What it does: Opens a second pane below.
 #. Keys (key context “Chats”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens a second pane below.
@@ -7441,6 +7642,10 @@ msgstr "System"
 msgid "System ({})"
 msgstr "System ({})"
 
+#. Meetings, error when the computer's own sound can't be recorded; FFmpeg and PulseAudio are programs
+msgid "System audio requires FFmpeg and PulseAudio"
+msgstr "Systemlyd krever FFmpeg og PulseAudio"
+
 #. Settings > Host status, information row label (noun): the Host's queue of text-to-speech jobs; TTS is text to speech
 msgid "TTS queue"
 msgstr "TTS-kø"
@@ -7569,6 +7774,16 @@ msgstr "Svarene er for lange til å sendes. Kort ned teksten."
 msgid "The audio owner changed; please retry the playback control"
 msgstr "Et annet vindu har tatt over lyden; prøv avspillingskontrollen igjen"
 
+#. Organization sign-in, the browser answered for another sign-in than this one, so it was stopped
+msgid ""
+"The browser’s answer was for another sign-in, so this one was stopped. Try again."
+msgstr ""
+"Svaret fra nettleseren gjaldt en annen innlogging, så denne ble stoppet. Prøv på nytt."
+
+#. Organization sign-in, the browser's answer was not one the app can use
+msgid "The browser’s sign-in answer could not be read. Try again."
+msgstr "Innloggingssvaret fra nettleseren kunne ikke leses. Prøv på nytt."
+
 #. Recordings, a new title, note or tag could not be saved
 msgid "The change couldn’t be saved. Try again."
 msgstr "Endringen kunne ikke lagres. Prøv igjen."
@@ -7681,6 +7896,10 @@ msgstr "Datamaskinen dette vinduet snakker med, og adressen og statusen dens."
 #. error on any page: the computer did not answer in time
 msgid "The computer took too long to answer. Try again."
 msgstr "Datamaskinen brukte for lang tid på å svare. Prøv igjen."
+
+#. Privacy and connectors page, why the privacy check failed
+msgid "The computer's answer about the access key could not be read"
+msgstr "Svaret fra datamaskinen om tilgangsnøkkelen kunne ikke leses"
 
 #. agent terminal window, error (WebSocket is a technical term, usually kept)
 msgid "The computer's answer to the terminal was not a WebSocket."
@@ -7802,6 +8021,10 @@ msgstr "Mikrofonen kunne ikke startes"
 msgid "The model name must fit within 160 bytes."
 msgstr "Modellnavnet kan være på høyst 160 byte."
 
+#. Dashboards, the question itself; {0} is the agent, {1} the start of the message
+msgid "The open dashboard wants to send this message to {0}: “{1}”"
+msgstr "Det åpne dashbordet vil sende denne meldingen til {0}: «{1}»"
+
 #. Settings page and Ctrl+K, the line under the setting “Orchestrator settings” saying what it does
 msgid "The orchestrator that routes your messages to agents."
 msgstr "Velger hvilken agent som får meldingen din."
@@ -7813,6 +8036,10 @@ msgstr "Svaret på sammenkoblingen var ikke JSON"
 #. agent profile, error where the agent's plan is shown
 msgid "The plan couldn’t be loaded."
 msgstr "Planen kunne ikke lastes inn."
+
+#. Artifact panel, in place of the preview when this display can't show a web page inside the app
+msgid "The preview can’t be shown here. Open it in your browser."
+msgstr "Forhåndsvisningen kan ikke vises her. Åpne den i nettleseren."
 
 #. the selected question or its computer changed before submission
 msgid "The question changed or is unavailable. Review it again."
@@ -7832,6 +8059,10 @@ msgid ""
 "The saved theme or its overrides changed. Apply again to replace the new version."
 msgstr ""
 "Det lagrede temaet eller overstyringene er endret. Bruk temaet på nytt for å erstatte den nye versjonen."
+
+#. Organization sign-in, the sign-in service refused; the value is its own error
+msgid "The sign-in service returned an error: {}"
+msgstr "Innloggingstjenesten svarte med en feil: {}"
 
 #. Settings page and Ctrl+K, the line under the preference “Workspace bar” saying what it does.
 msgid "The strip of workspace tabs across the top"
@@ -7980,6 +8211,10 @@ msgstr "Dette kunne ikke gjøres. Prøv igjen."
 #. Dashboards, a button that opens details brought back nothing to show
 msgid "This could not be opened. Try again."
 msgstr "Dette kunne ikke åpnes. Prøv igjen."
+
+#. Dashboards, the question itself
+msgid "This dashboard wants to run an action on the computer it comes from."
+msgstr "Dette dashbordet vil kjøre en handling på datamaskinen det kommer fra."
 
 #. error on any page: the computer refused because this device has fewer rights
 msgid "This device is not allowed to do that."
@@ -8195,6 +8430,10 @@ msgstr "Transkriberingsmotor"
 #. Settings > Host status, information row label (noun): the model the Host transcribes speech with
 msgid "Transcription model"
 msgstr "Transkriberingsmodell"
+
+#. Meetings, error when making the transcript was interrupted
+msgid "Transcription stopped"
+msgstr "Transkriberingen stoppet"
 
 #. Settings page and Ctrl+K, the line under the setting “Plain-English tool steps” saying what it does
 msgid ""
@@ -9943,6 +10182,10 @@ msgid_plural "→ {n} columns"
 msgstr[0] "→ {n} kolonne"
 msgstr[1] "→ {n} kolonner"
 
+#. audiobook player, short button: jumps back 15 seconds
+msgid "−15s"
+msgstr "−15 s"
+
 #. composer, short label at the left of the live transcript preview while voice is recorded; the dot stays
 msgid "● Live"
 msgstr "● Direkte"
@@ -10052,6 +10295,12 @@ msgstr "Avbrutt"
 msgctxt "countdown"
 msgid "Now"
 msgstr "Nå"
+
+#. Dashboards, button that runs the action
+#. context: dashboard action
+msgctxt "dashboard action"
+msgid "Run"
+msgstr "Kjør"
 
 #. Settings > Experiments, tool explanation level (adjective): between technical and plain
 #. context: detail level
@@ -11762,6 +12011,18 @@ msgstr "Middels"
 msgctxt "size"
 msgid "Small"
 msgstr "Liten"
+
+#. message field, the list after "/": badge on a skill found on this computer
+#. context: skill
+msgctxt "skill"
+msgid "Local"
+msgstr "Lokal"
+
+#. message field, the list after "/": badge on a skill the app itself keeps up to date
+#. context: skill
+msgctxt "skill"
+msgid "Managed"
+msgstr "Administrert"
 
 #. Loaded skills and tools, policy status
 msgctxt "skills.policy"

@@ -55,6 +55,8 @@ struct Literal {
     text: String,
     /// Handed to a translation call, so a reader meets it.
     copy: bool,
+    /// The context it is translated in, for the text of a translation call.
+    context: Option<String>,
 }
 
 /// Whether the literal between `before` and `after` is an argument of `tr!`
@@ -74,6 +76,52 @@ fn translated(before: &str, after: &str) -> bool {
         .and_then(|head| head.trim_end().strip_suffix('"'))
         .and_then(|head| head.rfind('"').map(|quote| &head[..quote]))
         .is_some_and(|head| translated(head, ""))
+}
+
+/// The context of the literal after `before` when it is the text of `tr!` or
+/// `@tr` (empty when the call has none), which with the text is its key in
+/// the catalogs. `None` for a plural, a context or any other literal.
+fn key_context(before: &str, after: &str) -> Option<String> {
+    // Not the end of another macro's name, as in `include_str!(`.
+    let opens = |head: &str| {
+        head.ends_with("@tr(") || head.strip_suffix("tr!(").is_some_and(|h| !h.ends_with(|c: char| c.is_alphanumeric() || c == '_'))
+    };
+    let before = before.trim_end();
+    if after.trim_start().starts_with("=>") {
+        return None;
+    }
+    if opens(before) {
+        return Some(String::new());
+    }
+    let head = before.strip_suffix("=>")?.trim_end().strip_suffix('"')?;
+    let quote = head.rfind('"')?;
+    opens(head[..quote].trim_end()).then(|| head[quote + 1..].to_owned())
+}
+
+/// A literal as the app reads it: its escapes resolved.
+fn unescaped(text: &str) -> String {
+    let mut out = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('n') => out.push('\n'),
+            Some('t') => out.push('\t'),
+            Some('r') => out.push('\r'),
+            Some('u') => {
+                let code: String = chars.by_ref().skip(1).take_while(|c| *c != '}').collect();
+                out.extend(u32::from_str_radix(&code, 16).ok().and_then(char::from_u32));
+            }
+            // A line that goes on: the break and the indent are not text.
+            Some('\n') => while chars.next_if(|c| c.is_whitespace()).is_some() {},
+            Some(other) => out.push(other),
+            None => {}
+        }
+    }
+    out
 }
 
 /// The string literals of Rust or Slint source, comments skipped. Raw
@@ -109,6 +157,7 @@ fn literals(source: &str) -> Vec<Literal> {
                 line,
                 text: source[start..end].to_owned(),
                 copy: translated(&source[..i], &source[(end + close.len()).min(source.len())..]),
+                context: key_context(&source[..i], &source[(end + close.len()).min(source.len())..]),
             });
             line += source[start..end].matches('\n').count();
             i = end + close.len();
@@ -136,6 +185,7 @@ fn literals(source: &str) -> Vec<Literal> {
                 line,
                 text: text.clone(),
                 copy: translated(&source[..i], &source[(j + 1).min(source.len())..]),
+                context: key_context(&source[..i], &source[(j + 1).min(source.len())..]),
             });
             line += text.matches('\n').count();
             i = j + 1;
@@ -221,6 +271,62 @@ fn the_desktop_draws_no_text_the_rubric_refuses() {
         }
     }
     assert!(found.is_empty(), "screen text the rubric refuses:\n{}", found.join("\n"));
+}
+
+/// Every text the desktop draws is in the Norwegian catalog, so a new string
+/// comes with its translation and none is shown in English between the rest.
+#[test]
+fn every_text_has_a_norwegian_translation() {
+    use clarp_core::i18n::has_translation;
+    let root = desktop();
+    let mut paths = Vec::new();
+    for dir in SOURCES {
+        files(&root.join(dir), &mut paths);
+    }
+    paths.sort();
+    let (mut read, mut missing) = (0, Vec::new());
+    for path in &paths {
+        let source = fs::read_to_string(path).expect("source reads");
+        let source = source.split("#[cfg(test)]").next().unwrap_or_default();
+        let name = path.strip_prefix(&root).unwrap_or(path).display();
+        for literal in literals(source) {
+            let Some(context) = &literal.context else { continue };
+            read += 1;
+            let text = unescaped(&literal.text);
+            if !has_translation("nb", &unescaped(context), &text) {
+                missing.push(format!("{name}:{}: {text:?}", literal.line));
+            }
+        }
+    }
+    // The themes' names and descriptions are texts too, one of them a product's name.
+    for file in ["reading_themes.json", "personalities.json"] {
+        let themes = fs::read_to_string(root.join("core/src").join(file)).expect("the themes read");
+        let themes: Vec<serde_json::Value> = serde_json::from_str(&themes).expect("a list of themes");
+        for text in themes.iter().flat_map(|t| [&t["label"], &t["detail"]]).filter_map(|v| v.as_str()) {
+            read += 1;
+            if !text.is_empty() && text != "Teams" && !has_translation("nb", "", text) {
+                missing.push(format!("core/src/{file}: {text:?}"));
+            }
+        }
+    }
+    assert!(read > 3000, "the texts were found: {read}");
+    assert!(
+        missing.is_empty(),
+        "{} texts have no Norwegian translation (docs/i18n.md says how to add them):\n{}",
+        missing.len(),
+        missing.join("\n")
+    );
+}
+
+#[test]
+fn a_text_is_found_with_its_context_and_its_escapes_read() {
+    let source = r#"a("no"); tr!("one\u{2026}"); @tr("verb" => "two"); tr!("three" | "no" % n); tr!("ctx" => "four \"x\"" | "no" % n); from_str("no"); include_str!("no")"#;
+    let keys: Vec<(String, String)> = literals(source)
+        .into_iter()
+        .filter_map(|l| Some((l.context?, unescaped(&l.text))))
+        .collect();
+    let want = [("", "one\u{2026}"), ("verb", "two"), ("", "three"), ("ctx", "four \"x\"")];
+    assert_eq!(keys, want.map(|(c, t)| (c.to_owned(), t.to_owned())));
 }
 
 /// The server's files whose sentences the app shows as they are.

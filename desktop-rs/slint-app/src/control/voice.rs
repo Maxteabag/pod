@@ -128,7 +128,8 @@ pub(super) async fn execute(
         } else {
             let mut lease = clarp_core::audio::RecordingLease::new(None);
             if !lease.acquire("calls") {
-                return Err("Microphone in use".into());
+                // i18n: Recordings and calls, error when something else in the app holds the microphone
+                return Err(clarp_core::tr!("Microphone in use"));
             }
             Rc::new(lease)
         };

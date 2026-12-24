@@ -437,7 +437,8 @@ impl Engine {
                 self.dashboards.selected_id.clear();
                 self.dashboards.active = None;
             }
-            self.dashboards.toast = "Dashboard deleted".to_owned();
+            // i18n: Dashboards, confirmation after deleting one
+            self.dashboards.toast = clarp_core::tr!("Dashboard deleted");
             self.changes.push(Change::Dashboards);
             self.load_dashboards();
             return true;

@@ -178,12 +178,12 @@ pub fn rail_icon_key(id: &str, sf_symbol: &str) -> &'static str {
 pub fn format_refresh_label(secs: u64) -> String {
     if secs < 5 {
         String::new()
-    } else if secs < 60 {
-        format!("Every {secs}s")
     } else if secs.is_multiple_of(60) {
-        format!("Every {}m", secs / 60)
+        // i18n: Dashboards, how often the open dashboard updates; the value is a number of minutes
+        clarp_core::tr!("Every {}m", secs / 60)
     } else {
-        format!("Every {secs}s")
+        // i18n: Dashboards, how often the open dashboard updates; the value is a number of seconds
+        clarp_core::tr!("Every {}s", secs)
     }
 }
 
