@@ -30,6 +30,16 @@ fn fully_visible(item: &ItemRc, scale: f32) -> Option<Box2> {
         .then_some(area)
 }
 
+/// The engine changes behind the open palette, as it does on another device.
+fn next_engine(app: &crate::App, w: &crate::AppWindow, delta: i32) {
+    use crate::catalogue::setting;
+    let row = app.switcher.borrow().items[w.get_switcher_current() as usize].clone();
+    let id = row.target.trim_start_matches("settingpicker:").to_owned();
+    check(setting(&id).is_some(), "the row is a setting");
+    crate::settings_view::change(&app_now(), w, &id, delta);
+    crate::commands::refresh_switcher(app, w);
+}
+
 fn name_and_value(w: &crate::AppWindow, name: &str, value: &str) {
     let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
     let id = format!("switcher-value:{}", w.get_switcher_current());
@@ -64,7 +74,7 @@ fn name_and_value(w: &crate::AppWindow, name: &str, value: &str) {
         labels::chip(w, &id, value);
     }
     // The final delegate root before the list contains the whole result,
-    // including the value and the conditional step hints.
+    // including the value.
     let Some(row) = chrome_layout_checks::ancestors(chip.clone())
         .take_while(|node| node.downcast::<Flickable>().is_none())
         .filter(ItemRc::is_root)
@@ -96,19 +106,18 @@ fn name_and_value(w: &crate::AppWindow, name: &str, value: &str) {
         &format!("selected row {index} {frame:?} inside {viewport:?} at offset {offset}"),
     );
     let name_area = visible_label(&row, name);
-    let steps = visible_label(&row, "−  +");
     check(
-        name_area.zip(steps).is_some_and(|(a, b)| {
+        visible_label(&row, "−  +").is_none(),
+        "a list of engines has no minus and plus",
+    );
+    check(
+        name_area.is_some_and(|a| {
             a.separates(area, 4.)
-                && b.separates(area, 4.)
-                && a.separates(b, 0.)
-                && [a, b, area]
+                && [a, area]
                     .into_iter()
                     .all(|item| frame.shows(Some(item), scale))
         }),
-        &format!(
-            "the full setting name {name_area:?}, hints {steps:?} and {value:?} {area:?} fit in {viewport:?}"
-        ),
+        &format!("the full setting name {name_area:?} and {value:?} {area:?} fit in {viewport:?}"),
     );
 }
 
@@ -182,7 +191,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str, fit: bool) {
         if frame == "value-04-compact" {
             stages.push((
                 "move back to the engine before stepping it down",
-                Box::new(|_, w, elapsed| {
+                Box::new(|app, w, elapsed| {
                     if elapsed < Duration::from_millis(250) {
                         return false;
                     }
@@ -199,7 +208,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str, fit: bool) {
                         w.get_switcher_current() as usize == next,
                         "Down returns to the engine",
                     );
-                    headless::press("-");
+                    next_engine(app, w, -1);
                     w.window().set_size(slint::LogicalSize::new(400., 520.));
                     true
                 }),
@@ -228,7 +237,8 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str, fit: bool) {
                     index == 0 && w.get_switcher_query() == "transcription engine"
                 };
                 check(
-                    selected.adjustable
+                    selected.setting
+                        && !selected.adjustable
                         && query_matches
                         && selected.label == "Transcription engine",
                     "the same engine setting is selected",
@@ -249,10 +259,10 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str, fit: bool) {
                             .parsed_transcription_capabilities()
                             .engine
                             == requested,
-                    "only the adjustment keys change the displayed engine on the private Host",
+                    "only the change itself reaches the private Host",
                 );
                 match frame {
-                    "value-01" => headless::press("+"),
+                    "value-01" => next_engine(app, w, 1),
                     "value-02" => {
                         headless::press_with(&[Key::Control], "a");
                         headless::type_text("engine");

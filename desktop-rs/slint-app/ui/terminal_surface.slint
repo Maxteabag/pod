@@ -25,8 +25,9 @@ export component TerminalPanel inherits VerticalLayout {
             vertical-alignment: top;
         }
     }
-    Divider {}
-    HorizontalLayout {
+    // Nothing can be typed until the terminal is open.
+    if Hub.connected: Divider {}
+    if Hub.connected: HorizontalLayout {
         spacing: Space.normal;
         cross-axis-alignment: center;
         Image {
@@ -40,22 +41,19 @@ export component TerminalPanel inherits VerticalLayout {
             // i18n: Computer terminal, hint in the empty field where a command is typed
             placeholder-text: @tr("Enter a shell command");
             text <=> Hub.command;
-            enabled: Hub.connected;
-            changed enabled => { if self.enabled { self.focus(); } }
-            init => { if self.enabled { self.focus(); } }
+            init => { self.focus(); }
             accepted => { Hub.hub-action("send", ""); }
         }
         TextButton {
             // i18n: Computer terminal, button (verb): stops the command that is running
             text: @tr("Interrupt");
-            enabled: Hub.connected;
             clicked => { Hub.hub-action("interrupt", ""); }
         }
         TextButton {
             // i18n: Computer terminal, button (verb): sends the typed command
             text: @tr("verb" => "Send");
             primary: true;
-            enabled: Hub.connected && Hub.command != "";
+            enabled: Hub.command != "";
             clicked => { Hub.hub-action("send", ""); }
         }
     }

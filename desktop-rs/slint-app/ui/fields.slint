@@ -32,9 +32,9 @@ export component Field inherits Rectangle {
     forward-focus: inner;
     accessible-role: none;
     border-radius: Look.r-control;
-    background: root.enabled ? Palette.control : Palette.sunken;
+    background: root.enabled ? Palette.control : transparent;
     border-width: Grid.pixel;
-    border-color: inner.has-focus ? Palette.accent : Palette.border;
+    border-color: !root.enabled ? Palette.rule : inner.has-focus ? Palette.accent : Palette.border;
     animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     clip: true;
     min-height: root.wrap-value ? Math.max(Grid.u17, inner.preferred-height + Grid.u6) : Grid.u17;

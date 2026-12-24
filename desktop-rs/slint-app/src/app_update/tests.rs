@@ -291,7 +291,7 @@ fn stages_verified_payload_and_reuses_etag_without_downloading_twice() {
         stage::extract_windows,
     )
     .unwrap();
-    assert!(matches!(offered, Outcome::Available(sha) if sha == NEW));
+    assert!(matches!(offered, Outcome::Available(released_at_ms) if released_at_ms > 0));
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
     let outcome =
         stage::check(&mut checker, dir.path(), None, true, stage::extract_windows).unwrap();

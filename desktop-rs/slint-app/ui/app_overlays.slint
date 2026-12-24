@@ -191,7 +191,6 @@ export component AppOverlays inherits Rectangle {
         width: parent.width;
         height: parent.height;
         name: ProcessesBridge.name;
-        count: ProcessesBridge.count;
         jobs: ProcessesBridge.jobs;
         helpers: ProcessesBridge.helpers;
         note: ProcessesBridge.note;
@@ -207,7 +206,6 @@ export component AppOverlays inherits Rectangle {
         output-owner: ProcessesBridge.output-owner;
         output-lines: ProcessesBridge.output-lines;
         output-back: ProcessesBridge.output-back;
-        output-events: ProcessesBridge.output-events;
         output-note: ProcessesBridge.output-note;
         output-outcome: ProcessesBridge.output-outcome;
         helper-opened(session) => { ProcessesBridge.helper-opened(session); }

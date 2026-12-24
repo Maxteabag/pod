@@ -21,7 +21,8 @@ pub(super) struct Staged {
 
 pub(super) enum Outcome {
     Current,
-    Available(String),
+    /// When the build came out, in epoch milliseconds.
+    Available(i64),
     AlreadyStaged,
     Ready(Staged),
 }
@@ -40,7 +41,7 @@ pub(super) fn check(
         return Ok(Outcome::AlreadyStaged);
     }
     if !download {
-        return Ok(Outcome::Available(candidate.sha));
+        return Ok(Outcome::Available(candidate.released_at_ms));
     }
     stage(checker, candidate, folder, extract).map(Outcome::Ready)
 }

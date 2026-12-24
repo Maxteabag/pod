@@ -320,7 +320,7 @@ pub(super) fn run(out: String) {
         (
             "running attempt returned by GET keeps the update button disabled",
             Box::new(|app, window, _| {
-                if app.engine.borrow().host_update().status_message != "Updating Host…" {
+                if app.engine.borrow().host_update().status_message != "Updating Pod…" {
                     return false;
                 }
                 let Some(button) = element(window, UPDATE) else {

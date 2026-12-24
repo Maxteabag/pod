@@ -196,24 +196,11 @@ export component ArtifactPanelJobsTab inherits VerticalLayout {
                             }
                         }
                     }
-                    if job.elapsed != "" || job.heartbeat != "" || job.outcome != "": HorizontalLayout {
+                    if job.silence != "" || job.outcome != "": HorizontalLayout {
                         spacing: Space.normal;
-                        if job.elapsed != "": Text {
-                            text: job.elapsed;
-                            color: Palette.accent;
-                            font-family: Palette.code-family;
-                            font-size: ChromeText.caption;
-                        }
-                        if job.heartbeat != "": Image {
-                            source: @image-url("../icons/heart.svg");
-                            width: ChromeText.caption;
-                            height: ChromeText.caption;
-                            colorize: Palette.faint;
-                            accessible-role: none;
-                        }
-                        if job.heartbeat != "": Text {
-                            text: job.heartbeat;
-                            color: Palette.faint;
+                        if job.silence != "": Text {
+                            text: job.silence;
+                            color: Palette.warning;
                             font-size: ChromeText.caption;
                         }
                         if job.outcome != "": Text {

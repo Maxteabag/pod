@@ -20,7 +20,9 @@ export struct SwitcherRow {
     value: string,
     // A message search result: the words around the match, matches bold.
     snippet: styled-text,
-    // A setting that steps: + and - change it in place.
+    // A setting with a value: Enter lists its choices.
+    setting: bool,
+    // A number: + and - change it in place.
     adjustable: bool,
 }
 
@@ -94,16 +96,16 @@ export component Switcher inherits Rectangle {
     in property <string> placeholder: @tr("Search commands, settings and computers");
     // i18n: quick switcher, empty state when nothing matches the typed text
     in property <string> empty-text: @tr("No matching command, setting or computer");
-    // A value pill is highlighted when it says the setting is on or the row
-    // is the current choice; the value comes from Rust in either language.
+    // A value pill is highlighted when it says the setting is on; the choice
+    // in use has a check. The value comes from Rust in either language.
     // i18n: quick switcher, value pill on a setting row: the setting is switched on (adjective)
     property <string> on-text: @tr("On");
-    // i18n: quick switcher, value pill on a row: this is the one in use now (adjective)
+    // i18n: quick switcher, accessibility label of the check mark on a row: this is the one in use now (adjective)
     property <string> current-text: @tr("Current");
     // Under the results: a short note (a Host still indexing).
     in property <string> note;
     // The search page's tabs: what All, Chats and Messages count (numbers
-    // formatted for the language in use), whether
+    // formatted for the language in use, empty for none), whether
     // more messages can be loaded (their count then reads "20+"), and the
     // one shown.
     in property <[string]> tabs;
@@ -113,7 +115,7 @@ export component Switcher inherits Rectangle {
     out property <string> query: search.text;
     // The theme picker contains only previews. Keep its rows uniformly
     // sized so the keyboard scroll calculation also works far down the list.
-    property <bool> theme-picker: root.rows.length > 0 && root.rows[0].sample.present && !root.rows[0].adjustable;
+    property <bool> theme-picker: root.rows.length > 0 && root.rows[0].sample.present && !root.rows[0].setting;
     // Reserve room for the margins, leading mark and step hints as well
     // as both strings. Keep the pitch stable as the selected value changes.
     property <bool> compact: !root.theme-picker && root.tabs.length == 0
@@ -249,6 +251,12 @@ export component Switcher inherits Rectangle {
                             target-bounds <=> search-pill.target-bounds;
                             highlighted: index == root.tab;
                             property <bool> more: root.tabs-more && index != 1;
+                            // i18n: search page, the tab that shows chats and messages together
+                            property <string> plain: index == 0 ? @tr("All")
+                                // i18n: search page, the tab that shows chats whose name matches
+                                : index == 1 ? @tr("Chats")
+                                // i18n: search page, the tab that shows messages holding the words
+                                : @tr("Messages");
                             // i18n: search page, the All tab; {0} is how many chats and messages match (a number)
                             property <string> all: @tr("search.tab.all" => "All {0}", count);
                             // i18n: search page, the All tab while more messages can be loaded; {0} is how many match so far (reads "20+")
@@ -259,7 +267,7 @@ export component Switcher inherits Rectangle {
                             property <string> messages: @tr("search.tab.messages" => "Messages {0}", count);
                             // i18n: search page, the Messages tab while more can be loaded; {0} is how many so far (reads "20+")
                             property <string> messages-more: @tr("search.tab.messages_more" => "Messages {0}+", count);
-                            property <string> label: index == 0 ? (self.more ? self.all-more : self.all) : index == 1 ? self.chats : (self.more ? self.messages-more : self.messages);
+                            property <string> label: count == "" ? self.plain : index == 0 ? (self.more ? self.all-more : self.all) : index == 1 ? self.chats : (self.more ? self.messages-more : self.messages);
                             width: tab-text.preferred-width + Grid.u10;
                             border-radius: Design.control;
                             background: index == root.tab ? (Glass.shared-pill ? transparent : Palette.control) : tab-touch.has-hover ? Palette.hover : transparent;
@@ -297,36 +305,27 @@ export component Switcher inherits Rectangle {
                 }
                 list := ListView {
                     vertical-stretch: 1;
+                    // One result can be lower than a list's own least height;
+                    // the panel is as high as its rows, and the note comes after.
+                    min-height: 0px;
                     changed visible-height => { root.reveal-current(); }
                     // The viewport can shrink before the new rows have been laid out.
                     changed content-height => { root.reveal-current(); }
                     for row[index] in root.rows: result := Rectangle {
-                        property <bool> below: root.compact && row.value != "" && !row.sample.present && row.kind != "agent";
+                        // The choice in use, marked with a check.
+                        property <bool> in-use: row.value == "Current" || row.value == root.current-text;
+                        property <bool> below: root.compact && !self.in-use && row.value != "" && !row.sample.present && row.kind != "agent";
                         // The word more, on the row's own line.
                         property <bool> beside: root.one-line && row.detail != "" && row.kind != "agent" && row.kind != "message";
                         property <bool> show-step: row.adjustable && index == root.current;
                         property <bool> step-on-detail: self.below && row.detail != "";
                         // Without a detail line the signs sit beside the value, so the name keeps its full width.
                         property <bool> step-on-value: self.below && row.detail == "";
-                        property <bool> positive: row.value == "On" || row.value == "Current"
-                            || row.value == root.on-text || row.value == root.current-text;
+                        property <bool> positive: row.value == "On" || row.value == root.on-text;
                         height: root.row-height;
                         border-radius: Design.control;
                         background: index == root.current ? Palette.control : touch.has-hover ? Palette.hover : transparent;
                         animate background { duration: Design.feedback; easing: ease-out; }
-                        // Crisp left accent indicator on the selected palette row.
-                        Rectangle {
-                            x: Grid.u1;
-                            width: Grid.optical3;
-                            height: index == root.current ? Grid.u11 : Grid.u4;
-                            y: (parent.height - self.height) / 2;
-                            border-radius: Design.fine;
-                            background: Palette.accent;
-                            opacity: index == root.current ? 1 : 0;
-                            animate opacity { duration: Design.feedback; easing: ease-out; }
-                            animate height { duration: Design.feedback; easing: ease-out; }
-                            animate y { duration: Design.feedback; easing: ease-out; }
-                        }
                         HorizontalLayout {
                             padding-left: Space.medium;
                             padding-right: result.below && root.wrap-settings ? Space.gutter : Space.large;
@@ -452,7 +451,17 @@ export component Switcher inherits Rectangle {
                                 vertical-alignment: center;
                                 overflow: elide;
                             }
-                            if row.value != "" && !result.below: SettingValue {
+                            if result.in-use: Image {
+                                y: (parent.height - self.height) / 2;
+                                source: @image-url("icons/check.svg");
+                                width: ChromeText.body;
+                                height: self.width;
+                                colorize: Palette.accent;
+                                accessible-role: image;
+                                accessible-id: "switcher-value:" + index;
+                                accessible-label: root.current-text;
+                            }
+                            if row.value != "" && !result.below && !result.in-use: SettingValue {
                                 y: (parent.height - self.height) / 2;
                                 accessible-id: "switcher-value:" + index;
                                 value: row.value;

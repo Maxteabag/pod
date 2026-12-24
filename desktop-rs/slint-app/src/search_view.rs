@@ -259,7 +259,8 @@ fn who(role: &str) -> String {
 pub fn found(engine: &mut Engine, query: &str) -> Found {
     if !engine.host_search_offered() {
         let (items, results) = items(engine, query, LIMIT);
-        return Found { items, note: note(&results), empty: no_results() };
+        let empty = if query.trim().is_empty() { String::new() } else { no_results() };
+        return Found { items, note: note(&results), empty };
     }
     let results = engine.host_search_results();
     let words = query.trim();

@@ -3,7 +3,6 @@ import { Palette, ChromeText } from "../theme.slint";
 import { HubBridge as Hub } from "../hub/models.slint";
 import { Label, Caption, Meter, Section } from "../hub/kit.slint";
 import { TextButton } from "../kit/buttons.slint";
-import { RowMenu } from "../kit/row_menu.slint";
 import { Divider } from "../kit/cards.slint";
 
 // i18n-screen: goals
@@ -15,14 +14,13 @@ export component Hero inherits VerticalLayout {
     HorizontalLayout {
         spacing: Space.room;
         Label { text: Hub.item.title; font-weight: 600; font-size: ChromeText.body; wrap: word-wrap; horizontal-stretch: 1; }
-        if Hub.item.copyable: RowMenu {
-            // i18n: Goals and Janitors, the "…" button beside an opened item; {0} is its title
-            label: @tr("More actions for {0}", Hub.item.title);
-            actions: [
-                // i18n: Goals and Janitors, menu item (verb phrase): copies the stored ids and settings, for a bug report
-                { id: "copy-details", label: @tr("Copy details") },
-            ];
-            chosen(op) => { Hub.hub-action(op, ""); }
+        if Hub.item.copyable: VerticalLayout {
+            alignment: start;
+            TextButton {
+                // i18n: Goals and Janitors, button (verb phrase): copies the stored ids and settings, for a bug report
+                text: @tr("Copy details");
+                clicked => { Hub.hub-action("copy-details", ""); }
+            }
         }
     }
     if !root.schedule: Caption { text: Hub.item.subtitle; }
@@ -40,7 +38,7 @@ export component Hero inherits VerticalLayout {
         wrap: word-wrap;
     }
     if Hub.item.summary != "": Label { text: Hub.item.summary; wrap: word-wrap; max-height: Grid.u42; }
-    if Hub.page == "goals": Meter { fraction: Hub.item.progress; }
+    if Hub.page == "goals" && Hub.item.progress > 0: Meter { fraction: Hub.item.progress; }
     if Hub.item.wake != "": Caption { text: Hub.item.wake; }
     HorizontalLayout {
         alignment: start;

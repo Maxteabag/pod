@@ -181,11 +181,11 @@ fn check_preview(w: &AppWindow, spec: &Object) {
     let studio = w.global::<Studio>();
     check(
         studio.get_valid()
-            && feedback_shows(w, "Lc")
+            && element(w, "studio-feedback").is_none()
             && studio.get_name() == spec["label"].as_str().unwrap()
             && studio.get_sample().accent == color(spec, "accent"),
         &format!(
-            "{} has a measured preview with its own accent",
+            "{} has a preview with its own accent and nothing to correct",
             spec["label"]
         ),
     );
@@ -282,7 +282,7 @@ pub(super) fn start(out: String) {
                 let target = w
                     .get_switcher_rows()
                     .iter()
-                    .position(|row| row.adjustable && row.sample.present);
+                    .position(|row| row.setting && row.sample.present);
                 activate_row(w.get_switcher_current(), target)
             }),
         ),
@@ -441,10 +441,10 @@ pub(super) fn start(out: String) {
                 let studio = w.global::<Studio>();
                 check(
                     studio.get_valid()
-                        && feedback_shows(w, "Lc")
+                        && element(w, "studio-feedback").is_none()
                         && studio.get_sample().accent
                             == color(reading_theme::theme(PRESET), "accent"),
-                    "initial draft has measured feedback",
+                    "a valid draft has nothing to correct",
                 );
                 shot(&studio_out, "theme-studio");
                 paste(w, &unreadable());
@@ -462,8 +462,8 @@ pub(super) fn start(out: String) {
                 check_source(w, &unreadable());
                 let studio = w.global::<Studio>();
                 check(
-                    !studio.get_valid() && feedback_shows(w, "APCA"),
-                    "invalid text shows measured diagnostic",
+                    !studio.get_valid() && feedback_shows(w, "too hard to read") && !feedback_shows(w, ":1"),
+                    "hard to read text is said in plain words",
                 );
                 shot(&invalid, "theme-rejected");
                 click_apply(w, false);
@@ -503,7 +503,7 @@ pub(super) fn start(out: String) {
                     return false;
                 }
                 check(
-                    !studio.get_valid() && feedback_shows(w, "JSON"),
+                    !studio.get_valid() && feedback_shows(w, "Check line"),
                     "deleting the closing brace invalidates the preview",
                 );
                 headless::press("}");

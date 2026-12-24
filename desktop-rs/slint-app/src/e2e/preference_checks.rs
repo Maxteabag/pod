@@ -281,7 +281,7 @@ pub(super) fn switcher_check(out: String) {
             true
         })),
         ("choices", Box::new(move |_, window, elapsed| {
-            if !window.get_switcher_placeholder().starts_with("Theme") || elapsed < Duration::from_millis(200) {
+            if !window.get_switcher_placeholder().starts_with("Choose") || elapsed < Duration::from_millis(200) {
                 return false;
             }
             check(window.get_switcher_open(), "Enter on it lists its choices in the switcher");
@@ -292,7 +292,7 @@ pub(super) fn switcher_check(out: String) {
             true
         })),
         ("picker escape", Box::new(|_, window, elapsed| {
-            if window.get_switcher_placeholder().starts_with("Theme") || elapsed < Duration::from_millis(200) {
+            if window.get_switcher_placeholder().starts_with("Choose") || elapsed < Duration::from_millis(200) {
                 return false;
             }
             palette_only(window);
@@ -308,7 +308,7 @@ pub(super) fn switcher_check(out: String) {
             true
         })),
         ("choose", Box::new(move |app, window, elapsed| {
-            if !window.get_switcher_placeholder().starts_with("Theme") || elapsed < Duration::from_millis(200) {
+            if !window.get_switcher_placeholder().starts_with("Choose") || elapsed < Duration::from_millis(200) {
                 return false;
             }
             *theme_before.borrow_mut() = app.engine.borrow().reading_theme();

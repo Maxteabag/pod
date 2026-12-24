@@ -7,10 +7,14 @@ use clarp_core::{
     reading_theme::{self, CUSTOM_ID},
     settings::StudioSnapshot,
 };
+use beauty_compiler::fault::{Fault, fault};
+use clarp_core::tr;
 use clarp_engine::Change;
 use slint::ComponentHandle;
 
 use crate::{App, AppWindow, Studio, commands, with_window};
+
+// i18n-screen: settings
 
 const OVERLAY: &str = "theme-studio";
 
@@ -49,6 +53,31 @@ fn preview(window: &AppWindow, source: &str) {
     show_result(window, beauty_compiler::parse(source));
 }
 
+/// Why the draft cannot be used and what to change. The names are the ones
+/// in the document being edited; the measured numbers stay in the build.
+fn plain(error: &str) -> String {
+    match fault(error) {
+        Fault::Syntax { line: Some(line) } => {
+            // i18n: Settings, Theme Studio, the document cannot be read; {} is a line number
+            tr!("The theme can’t be read. Check line {}.", line)
+        }
+        // i18n: Settings, Theme Studio, the document cannot be read; keep both format names
+        Fault::Syntax { line: None } => tr!("The theme can’t be read. Paste a complete JSON or TOML theme."),
+        Fault::Unreadable { ink, paper } => {
+            // i18n: Settings, Theme Studio, two colours are too alike to read text in
+            let advice = tr!("The text is too hard to read on this background. Make the text darker or the background lighter.");
+            // i18n: Settings, Theme Studio, after the sentence about hard to read text; {0} and {1} are the names of the two colours in the document
+            format!("{advice} {}", tr!("Change {0} or {1}.", ink, paper))
+        }
+        Fault::Value { names } if names.is_empty() => {
+            // i18n: Settings, Theme Studio, something in the document is missing or not allowed
+            tr!("A value in this theme can’t be used. Compare it with a theme that works.")
+        }
+        // i18n: Settings, Theme Studio, a value in the document is not allowed; {} is its name in the document, or two names
+        Fault::Value { names } => tr!("This theme can’t be used yet. Change {}.", clarp_core::i18n::format::and_list(clarp_core::i18n::current(), &names)),
+    }
+}
+
 fn show_result(window: &AppWindow, result: Result<beauty_compiler::Verified, String>) {
     let studio = window.global::<Studio>();
     studio.set_pending(false);
@@ -56,13 +85,13 @@ fn show_result(window: &AppWindow, result: Result<beauty_compiler::Verified, Str
     match result {
         Ok(theme) => {
             studio.set_valid(true);
-            studio.set_feedback(theme.feedback().into());
+            studio.set_feedback("".into());
             studio.set_sample(crate::catalogue::themes::preview(&theme.spec));
             studio.set_name(theme.spec["label"].as_str().unwrap().into());
         }
         Err(error) => {
             studio.set_valid(false);
-            studio.set_feedback(error.into());
+            studio.set_feedback(plain(&error).into());
         }
     }
 }

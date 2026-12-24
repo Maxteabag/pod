@@ -4,11 +4,10 @@ import { ToggleRow } from "../agent_controls.slint";
 import { TextButton } from "../kit/buttons.slint";
 
 export struct SoftwareUpdateCardData {
-    current: string,
-    release: string,
-    message: string,
+    // How the software stands, in one line.
+    status: string,
+    failed: bool,
     command: string,
-    available: bool,
     checking: bool,
     updating: bool,
     can-check: bool,
@@ -20,6 +19,41 @@ export struct SoftwareUpdateCardData {
     can-auto-update: bool,
 }
 
+component UpdateButtons inherits HorizontalLayout {
+    in property <SoftwareUpdateCardData> update;
+    in property <bool> desktop;
+    in property <string> update-id;
+    in property <string> install-id;
+    callback action(string);
+    spacing: Space.normal;
+    alignment: end;
+    TextButton {
+        // i18n: Settings, Software update, action to check for updates or indicate a check is in progress.
+        text: root.update.checking ? @tr("Checking…") : @tr("Check for updates");
+        accessible-id: root.desktop ? "desktop-update-check" : "host-update-check";
+        enabled: root.update.can-check;
+        clicked => { root.action(root.update-id); }
+    }
+    if root.update.show-update: TextButton {
+        // i18n: Settings > About, action to restart Pod Desktop and install the verified update.
+        text: root.desktop ? (root.update.restart-ready ? @tr("Restart to update")
+            // i18n: Settings > About, action to download an available desktop update.
+            : @tr("Download update")) : root.update.updating ? @tr("Updating…") : @tr("Update Pod");
+        accessible-id: root.install-id;
+        primary: true;
+        enabled: root.update.can-update;
+        clicked => { root.action(root.install-id); }
+    }
+    if root.update.command != "": TextButton {
+        // i18n: Settings, Software update, action to copy the command that installs the update.
+        text: @tr("Copy command");
+        accessible-id: "host-update-copy";
+        clicked => { root.action("host-update-copy"); }
+    }
+}
+
+// How up to date Pod is, drawn as two ordinary settings rows: the state with
+// its buttons, and the switch that lets it update by itself.
 export component SoftwareUpdateCard inherits Rectangle {
     in property <SoftwareUpdateCardData> update;
     in property <string> title;
@@ -30,60 +64,58 @@ export component SoftwareUpdateCard inherits Rectangle {
     property <string> install-id: root.desktop
         ? (root.update.restart-ready ? "desktop-update-restart" : "desktop-update-download") : "host-update-start";
     out property <string> auto-id: root.desktop ? "desktop-update-auto" : "host-update-auto";
+    // In a narrow page the buttons take a line of their own.
+    property <bool> stacked: root.width < 40 * ChromeText.key;
     callback action(string);
     preferred-height: body.preferred-height;
-    border-radius: Look.r-card;
-    border-width: Grid.pixel;
-    border-color: Palette.border;
-    background: Palette.control;
+    border-radius: Look.r-control;
 
     body := VerticalLayout {
-        padding: Space.gutter;
+        padding: Space.medium;
         spacing: Space.normal;
-        Text {
-            text: root.title;
-            accessible-role: text;
-            accessible-id: root.update-id;
-            accessible-label: self.text;
-            color: Palette.chrome-text;
-            font-family: Palette.chrome-family;
-            font-size: ChromeText.heading;
-            font-weight: 600;
-        }
         HorizontalLayout {
-            spacing: Space.normal;
-            alignment: start;
-            Text {
-                text: root.update.current;
-                min-width: 0;
-                overflow: elide;
-                vertical-alignment: center;
-                color: Palette.muted;
-                font-size: ChromeText.detail;
-            }
-            if root.update.release != "": Rectangle {
-                height: Grid.u10;
-                min-width: 0;
-                preferred-width: release-label.preferred-width + 2 * Space.normal;
-                border-radius: self.height / 2;
-                background: root.update.available ? Palette.accent.with-alpha(0.17) : Palette.sunken;
-                release-label := Text {
-                    x: Space.normal;
-                    width: parent.width - 2 * Space.normal;
-                    text: root.update.release;
-                    overflow: elide;
-                    vertical-alignment: center;
-                    color: root.update.available ? Palette.accent : Palette.muted;
+            spacing: Space.gutter;
+            cross-axis-alignment: center;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: Space.pin;
+                Text {
+                    text: root.title;
+                    accessible-role: text;
+                    accessible-id: root.update-id;
+                    accessible-label: self.text;
+                    color: Palette.text;
+                    font-family: Palette.chrome-family;
+                    font-size: ChromeText.key;
+                    font-weight: 500;
+                    min-width: 0px;
+                    wrap: word-wrap;
+                }
+                if root.update.status != "": Text {
+                    text: root.update.status;
+                    accessible-role: text;
+                    accessible-id: root.update-id + "-status";
+                    accessible-label: self.text;
+                    color: root.update.failed ? Palette.danger : Palette.muted;
                     font-size: ChromeText.detail;
-                    font-weight: 600;
+                    min-width: 0px;
+                    wrap: word-wrap;
                 }
             }
+            if !root.stacked: UpdateButtons {
+                update: root.update;
+                desktop: root.desktop;
+                update-id: root.update-id;
+                install-id: root.install-id;
+                action(id) => { root.action(id); }
+            }
         }
-        if root.update.message != "": Text {
-            text: root.update.message;
-            wrap: word-wrap;
-            color: Palette.chrome-text;
-            font-size: ChromeText.detail;
+        if root.stacked: UpdateButtons {
+            update: root.update;
+            desktop: root.desktop;
+            update-id: root.update-id;
+            install-id: root.install-id;
+            action(id) => { root.action(id); }
         }
         if root.update.command != "": Text {
             text: @tr("Run this command on the computer to install the update.");
@@ -98,44 +130,18 @@ export component SoftwareUpdateCard inherits Rectangle {
             font-family: Palette.code-family;
             font-size: ChromeText.detail;
         }
-        if root.update.show-auto-update: HorizontalLayout {
-            alignment: start;
-            ToggleRow {
-                // i18n: Settings > About, toggle for automatically downloading desktop updates.
-                label: root.desktop ? @tr("Auto-download updates") : @tr("Update Pod automatically");
-                control-id: root.auto-id;
-                checked: root.update.auto-update;
-                enabled: root.update.can-auto-update;
-                keyboard-selected: root.keyboard-current && root.auto-selected;
-                toggled => { root.action(root.auto-id); }
-            }
+        if root.update.show-auto-update: Rectangle {
+            height: Grid.pixel;
+            background: Palette.rule;
         }
-        HorizontalLayout {
-            spacing: Space.normal;
-            alignment: start;
-            TextButton {
-                // i18n: Settings software update card, action to check for updates or indicate a check is in progress.
-                text: root.update.checking ? @tr("Checking…") : @tr("Check for updates");
-                accessible-id: root.desktop ? "desktop-update-check" : "host-update-check";
-                enabled: root.update.can-check;
-                clicked => { root.action(root.update-id); }
-            }
-            if root.update.show-update: TextButton {
-                // i18n: Settings > About, action to restart Pod Desktop and install the verified update.
-                text: root.desktop ? (root.update.restart-ready ? @tr("Restart to update")
-                    // i18n: Settings > About, action to download an available desktop update.
-                    : @tr("Download update")) : root.update.updating ? @tr("Updating…") : @tr("Update Pod");
-                accessible-id: root.install-id;
-                primary: true;
-                enabled: root.update.can-update;
-                clicked => { root.action(root.install-id); }
-            }
-            if root.update.command != "": TextButton {
-                // i18n: computer software update card, action to copy the command that installs the update.
-                text: @tr("Copy command");
-                accessible-id: "host-update-copy";
-                clicked => { root.action("host-update-copy"); }
-            }
+        if root.update.show-auto-update: ToggleRow {
+            // i18n: Settings > About, toggle for automatically downloading desktop updates.
+            label: root.desktop ? @tr("Auto-download updates") : @tr("Update Pod automatically");
+            control-id: root.auto-id;
+            checked: root.update.auto-update;
+            enabled: root.update.can-auto-update;
+            keyboard-selected: root.keyboard-current && root.auto-selected;
+            toggled => { root.action(root.auto-id); }
         }
     }
 }

@@ -96,6 +96,7 @@ pub(crate) fn preview(theme: &Object) -> ThemeSample {
         raised: color("raised"),
         edge: color("border"),
         ink: color("text"),
+        ink_muted: color("mutedText"),
         accent: color("accent"),
         link: color("link"),
         success: color("success"),
