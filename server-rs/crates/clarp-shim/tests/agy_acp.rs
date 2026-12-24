@@ -6,6 +6,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::PathBuf;
 use std::process::{Child, Stdio};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use clarp_acp::agy::{DRIVER, Order};
@@ -14,6 +15,15 @@ use nix::unistd::Pid;
 use serde_json::{Value, json};
 
 const FAKE: &str = include_str!("fake_acp/agy.py");
+
+/// Held while a stand-in is written and while a driver is started. A process started by one
+/// test while another writes its stand-in holds that file open until it runs its own program,
+/// and a file open for writing cannot be run ("Text file busy").
+static STARTING: Mutex<()> = Mutex::new(());
+
+fn starting() -> MutexGuard<'static, ()> {
+    STARTING.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 struct Place {
     dir: PathBuf,
@@ -27,7 +37,9 @@ impl Place {
         std::fs::create_dir_all(dir.join("tmp")).unwrap();
         std::fs::create_dir_all(dir.join("work")).unwrap();
         let agy = dir.join("agy");
+        let writing = starting();
         std::fs::write(&agy, FAKE).unwrap();
+        drop(writing);
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o755)).unwrap();
         std::fs::write(dir.join("scenario"), scenario).unwrap();
@@ -66,6 +78,7 @@ impl Place {
         for (name, value) in more {
             env.insert((*name).into(), (*value).into());
         }
+        let spawning = starting();
         let mut child = clarp_sealed::command(env!("CARGO_BIN_EXE_clarp-shim"), env)
             .args([DRIVER, self.agy.to_str().unwrap()])
             // In a process group of its own, as the shim starts its tool.
@@ -76,6 +89,7 @@ impl Place {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
+        drop(spawning);
         let mut input = child.stdin.take().unwrap();
         input
             // One line: the Host's messages, if any, are the lines after it.
