@@ -1,17 +1,20 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ScrollView } from "std-widgets.slint";
 import { ChromeText, Look, Palette } from "theme.slint";
-import { TextButton } from "kit/buttons.slint";
+import { IconButton, TextButton } from "kit/buttons.slint";
+import { Divider } from "kit/cards.slint";
+import { Switch } from "kit/switch.slint";
+
+// i18n-screen: pulse_lab
 
 export struct PulseLabTierRow {
     id: string,
     dashboard-id: string,
     title: string,
-    how-it-works: string,
-    usage-label: string,
+    description: string,
+    cost: string,
     enabled: bool,
     status: string,
-    telemetry: string,
     last-error: string,
 }
 
@@ -19,7 +22,6 @@ export global PulseLabBridge {
     in property <bool> offered;
     in property <bool> online;
     in property <bool> busy;
-    in property <string> usage-warning;
     in property <string> error;
     in property <[PulseLabTierRow]> tiers;
     callback refresh();
@@ -47,100 +49,61 @@ component PulseDetail inherits Text {
     vertical-alignment: center;
 }
 
-component PulseTierCard inherits Rectangle {
+component PulseTierRow inherits Rectangle {
     in property <PulseLabTierRow> tier;
     property <bool> interactive: !PulseLabBridge.busy && PulseLabBridge.online;
     property <bool> is-running: root.tier.status == "running";
-    border-radius: Look.r-card;
-    border-width: Grid.pixel;
-    border-color: Palette.border;
-    background: Palette.control;
     accessible-role: groupbox;
     accessible-id: "pulse-lab-tier:" + root.tier.id;
     accessible-label: root.tier.title;
 
-    VerticalLayout {
-        padding: Space.medium;
-        spacing: Space.small;
+    HorizontalLayout {
+        padding-top: Space.medium;
+        padding-bottom: Space.medium;
+        spacing: Space.large;
+        cross-axis-alignment: center;
 
-        HorizontalLayout {
-            spacing: Space.normal;
-            alignment: stretch;
-
-            PulseHeading {
-                horizontal-stretch: 1;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Space.pin;
+            PulseDetail {
                 text: root.tier.title;
+                color: Palette.text;
+                font-size: ChromeText.label;
+                font-weight: 500;
             }
-
-            Rectangle {
-                cross-axis-self-alignment: center;
-                width: Grid.u18;
-                height: Grid.u10;
-                border-radius: Grid.u5;
-                border-width: Grid.pixel;
-                border-color: root.tier.enabled ? Palette.accent : Palette.border;
-                background: root.tier.enabled ? Palette.accent : Palette.sunken;
-                opacity: root.interactive ? 1.0 : 0.45;
-                accessible-role: switch;
-                accessible-id: "pulse-lab-toggle:" + root.tier.id;
-                accessible-label: root.tier.title;
-                accessible-checked: root.tier.enabled;
-                accessible-enabled: root.interactive;
-                accessible-action-default => {
-                    if (root.interactive) { PulseLabBridge.toggle-tier(root.tier.id); }
-                }
-
-                Rectangle {
-                    x: root.tier.enabled ? parent.width - self.width - Space.pin : Space.pin;
-                    y: (parent.height - self.height) / 2;
-                    width: Grid.u8;
-                    height: Grid.u8;
-                    border-radius: Grid.u4;
-                    background: Palette.text;
-                    animate x { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                }
-
-                TouchArea {
-                    enabled: root.interactive;
-                    mouse-cursor: pointer;
-                    clicked => { PulseLabBridge.toggle-tier(root.tier.id); }
-                }
+            PulseDetail { text: root.tier.description; color: Palette.chrome-text; }
+            PulseDetail { text: root.is-running ? @tr("Running…") : root.tier.cost; }
+            if root.tier.last-error != "": PulseDetail {
+                text: root.tier.last-error;
+                color: Palette.danger;
             }
         }
-
-        PulseDetail {
-            text: root.tier.how-it-works;
-            color: Palette.chrome-text;
+        if root.tier.enabled: TextButton {
+            // i18n: Pulse Lab, open the item's own page
+            text: @tr("Open");
+            accessible-id: "pulse-lab-open:" + root.tier.id;
+            enabled: PulseLabBridge.online && root.tier.dashboard-id != "";
+            clicked => { PulseLabBridge.open-dashboard(root.tier.dashboard-id); }
         }
-
-        PulseDetail { text: root.tier.usage-label; }
-        PulseDetail { text: root.tier.telemetry; }
-
-        if root.tier.last-error != "": PulseDetail {
-            text: root.tier.last-error;
-            color: Palette.danger;
+        if root.tier.enabled: IconButton {
+            icon: @image-url("icons/refresh.svg");
+            // i18n: Pulse Lab, button that runs the item at once (verb phrase); {} is its name
+            label: @tr("Run {} now", root.tier.title);
+            align-tip-end: true;
+            accessible-id: "pulse-lab-refresh:" + root.tier.id;
+            enabled: root.interactive && !root.is-running;
+            clicked => { PulseLabBridge.refresh-tier(root.tier.id); }
         }
-
-        if root.tier.enabled: HorizontalLayout {
-            padding-top: Space.tight;
-            spacing: Space.small;
-            TextButton {
-                // i18n: Pulse Lab tier card, trigger an immediate refresh
-                text: root.is-running ? @tr("Running…") : @tr("Refresh");
-                accessible-id: "pulse-lab-refresh:" + root.tier.id;
-                enabled: root.interactive && !root.is-running;
-                clicked => { PulseLabBridge.refresh-tier(root.tier.id); }
-            }
-            TextButton {
-                // i18n: Pulse Lab tier card, open the tier's live dashboard
-                text: @tr("Open");
-                accessible-id: "pulse-lab-open:" + root.tier.id;
-                enabled: PulseLabBridge.online && root.tier.dashboard-id != "";
-                clicked => { PulseLabBridge.open-dashboard(root.tier.dashboard-id); }
-            }
-            Rectangle { horizontal-stretch: 1; }
+        Switch {
+            control-id: "pulse-lab-toggle:" + root.tier.id;
+            label: root.tier.title;
+            checked: root.tier.enabled;
+            enabled: root.interactive;
+            toggled => { PulseLabBridge.toggle-tier(root.tier.id); }
         }
     }
+    Divider { y: parent.height - self.height; }
 }
 
 export component PulseLabPanel inherits VerticalLayout {
@@ -149,24 +112,8 @@ export component PulseLabPanel inherits VerticalLayout {
     accessible-id: "pulse-lab-panel";
     accessible-label: @tr("Pulse Lab");
 
-    HorizontalLayout {
-        spacing: Space.normal;
-        VerticalLayout {
-            horizontal-stretch: 1;
-            spacing: Space.pin;
-            PulseHeading {
-                // i18n: Pulse Lab settings section title
-                text: @tr("Pulse Lab");
-            }
-        }
-        TextButton {
-            // i18n: Pulse Lab settings header refresh button
-            text: PulseLabBridge.busy ? @tr("Working…") : @tr("Refresh");
-            accessible-id: "pulse-lab-reload";
-            enabled: !PulseLabBridge.busy && PulseLabBridge.online && PulseLabBridge.offered;
-            clicked => { PulseLabBridge.refresh(); }
-        }
-    }
+    // i18n: Pulse Lab settings section title
+    PulseHeading { text: @tr("Pulse Lab"); }
 
     HorizontalLayout {
         spacing: Space.normal;
@@ -180,9 +127,8 @@ export component PulseLabPanel inherits VerticalLayout {
         }
         PulseDetail {
             horizontal-stretch: 1;
-            text: PulseLabBridge.usage-warning != "" ? PulseLabBridge.usage-warning
-                // i18n: Pulse Lab settings, warning about cost
-                : @tr("Pulse Lab reads your whole Pod history with large models and can use up a subscription quickly.");
+            // i18n: Pulse Lab settings, warning about what it costs
+            text: @tr("Reads your whole Pod history with large models. Can use up a subscription quickly.");
             color: Palette.chrome-text;
         }
     }
@@ -195,17 +141,17 @@ export component PulseLabPanel inherits VerticalLayout {
     ScrollView {
         vertical-stretch: 1;
         horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width;
         VerticalLayout {
-            width: parent.visible-width;
-            spacing: Space.normal;
-            padding-bottom: Space.medium;
+            // Rows keep their own height; spare room stays below the list.
+            alignment: start;
+            padding-right: Look.reserved-track;
             if PulseLabBridge.tiers.length == 0 && !PulseLabBridge.busy: PulseDetail {
-                // i18n: Pulse Lab empty state when Host has not returned tiers yet
-                text: @tr("Connect to a Host that offers Pulse Lab.");
+                // i18n: Pulse Lab, shown when the connected computer does not have it
+                text: @tr("The connected computer does not have Pulse Lab.");
             }
-            for tier in PulseLabBridge.tiers: PulseTierCard {
-                tier: tier;
-            }
+            if PulseLabBridge.tiers.length == 0 && PulseLabBridge.busy: PulseDetail { text: @tr("Loading…"); }
+            for tier in PulseLabBridge.tiers: PulseTierRow { tier: tier; }
         }
     }
 }
