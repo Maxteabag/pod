@@ -132,8 +132,8 @@ pub(super) fn start_state<R>(act: impl FnOnce(&mut StartState) -> R) -> R {
 /// `replace_session`.
 pub fn open_start_agent(app: &Rc<App>, window: &AppWindow, replace_session: &str, name: &str) {
     if clarp_core::all_hosts::is_peer_session(replace_session) {
-        // i18n: Profile, Relaunch opens on the connected Host
-        let hint = tr!("Switch to this agent’s Host to relaunch it.");
+        // i18n: Profile, Relaunch opens on the connected computer
+        let hint = tr!("Switch to this agent’s computer to relaunch it.");
         if overlay_is(app, "profile") {
             crate::profile_view::close(app, window);
         }
@@ -257,7 +257,7 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
             let relaunch = start_state(|s| !s.replace_session.is_empty());
             close_overlay(app, window);
             if relaunch && app.engine.borrow().error().is_empty() {
-                // i18n: Relaunch, a different Host or agent now owns the session
+                // i18n: Relaunch, a different computer or agent now owns the session
                 let hint = tr!("The agent changed. Reopen its profile to relaunch it.");
                 app.engine.borrow_mut().report_error(&hint);
                 // Projection can run inside a pump. Flush the new banner
@@ -343,7 +343,7 @@ pub(super) fn show_start(app: &App, window: &AppWindow) {
     if !matches_draft {
         let pending = waiting_for_host() || app.engine.borrow().model_catalog_pending();
         let status = if pending {
-            // i18n: Start agent dialog, waiting for the Host's providers
+            // i18n: Start agent dialog, waiting for the computer's providers
             tr!("Loading…")
         } else {
             // i18n: Start agent dialog, the saved backend is missing

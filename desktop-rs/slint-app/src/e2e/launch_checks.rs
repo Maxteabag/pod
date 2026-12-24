@@ -184,7 +184,7 @@ pub(super) fn launch_check(out: String) {
                 return false;
             }
             check(hub.get_directory() == "/home/fake/proj" && app.engine.borrow().launch_directory() == "/home/fake/proj", "Enter chooses the folder");
-            // "New contact" is a mouse button.
+            // "New agent" is a mouse button.
             hub.invoke_toggle_new_contact();
             true
         })),
@@ -335,7 +335,7 @@ pub(super) fn launch_check(out: String) {
             }
             let rows: Vec<String> = window.get_switcher_rows().iter().map(|r| format!("{}:{}", r.kind, r.label)).collect();
             check(rows == ["contact:Start Paula", "contact:Start Rosa"], &format!("Ctrl+Alt+N lists only the idle contacts: {rows:?}"));
-            check(window.get_switcher_placeholder() == "Start an idle contact", "and says so");
+            check(window.get_switcher_placeholder() == "Start an idle agent", "and says so");
             shot(&o7, "launch-07-contacts");
             headless::type_text("ro");
             true

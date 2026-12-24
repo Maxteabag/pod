@@ -85,7 +85,7 @@ component ContactRow inherits Rectangle {
             Text { text: root.card.name; color: Palette.text; font-size: ChromeText.key; font-weight: 500; overflow: elide; }
             if root.card.subtitle != "": Text { text: root.card.subtitle; color: Palette.muted; font-size: ChromeText.note; overflow: elide; }
         }
-        // i18n: New chat dialog, beside a contact that already has an open chat
+        // i18n: New chat dialog, beside an agent that already has an open chat
         if root.card.in-chat: Text { text: @tr("In chat"); color: Palette.muted; font-size: ChromeText.note; vertical-alignment: center; }
         Image {
             y: (parent.height - self.height) / 2;
@@ -312,15 +312,15 @@ export component NewSessionHub inherits Modal {
                             spacing: Space.medium;
                             Text {
                                 font-size: ChromeText.body;
-                                // i18n: New Session dialog, warning when the app has no connection to the Host
+                                // i18n: New Session dialog, warning when the app has no connection to the computer
                                 text: @tr("Not connected");
                                 color: Palette.warning;
                                 wrap: word-wrap;
                                 vertical-alignment: center;
                                 horizontal-stretch: 1;
                             }
-                            // i18n: New Session dialog, button that opens the Host connection settings (noun); Host is the product noun and stays untranslated
-                            TextButton { text: @tr("Host connection…"); clicked => { LaunchHub.open-connection(); } }
+                            // i18n: New Session dialog, button that opens the computer connection settings (noun)
+                            TextButton { text: @tr("Computer connection…"); clicked => { LaunchHub.open-connection(); } }
                         }
                         if LaunchHub.connected && LaunchHub.choosing-directory: DirectoryPicker {
                             vertical-stretch: 1;
@@ -334,11 +334,11 @@ export component NewSessionHub inherits Modal {
                                 vertical-stretch: 0;
                                 spacing: Space.room;
                                 if LaunchHub.new-contact: Field {
-                                    // i18n: New Session dialog, placeholder of the field for a new contact's name (noun)
-                                    placeholder-text: @tr("Contact name");
+                                    // i18n: New Session dialog, placeholder of the field for a new agent's name (noun)
+                                    placeholder-text: @tr("Agent name");
                                     text <=> LaunchHub.name;
-                                    // i18n: New Session dialog, accessibility label of the field for a new contact's name (noun)
-                                    accessible-label: @tr("Contact name");
+                                    // i18n: New Session dialog, accessibility label of the field for a new agent's name (noun)
+                                    accessible-label: @tr("Agent name");
                                     edited(text) => { LaunchHub.name-edited(text); }
                                     init => { if (LaunchHub.open && LaunchHub.focus-target == "name") { self.focus(); } }
                                     property <LaunchFocus> area: body.target(self.has-focus, self.absolute-position.y,
@@ -348,13 +348,13 @@ export component NewSessionHub inherits Modal {
                                     changed request => { if (LaunchHub.focus-target == "name") { self.focus(); } }
                                 }
                                 if !LaunchHub.new-contact: Field {
-                                    // i18n: New Session dialog, placeholder of the field that filters the contact cards (an action: search the contacts)
-                                    placeholder-text: @tr("Search contacts");
+                                    // i18n: New Session dialog, placeholder of the field that filters the agent cards (an action: search the agents)
+                                    placeholder-text: @tr("Search agents");
                                     search-icon: true;
                                     clearable: true;
                                     text <=> LaunchHub.query;
-                                    // i18n: New Session dialog, accessibility label of the field that filters the contact cards (an action: search the contacts)
-                                    accessible-label: @tr("Search contacts");
+                                    // i18n: New Session dialog, accessibility label of the field that filters the agent cards (an action: search the agents)
+                                    accessible-label: @tr("Search agents");
                                     edited(text) => { LaunchHub.search-edited(text); }
                                     init => { if (LaunchHub.open && LaunchHub.focus-target == "search") { self.focus(); } }
                                     property <LaunchFocus> area: body.target(self.has-focus, self.absolute-position.y,
@@ -370,7 +370,7 @@ export component NewSessionHub inherits Modal {
                                 if !LaunchHub.new-contact: VerticalLayout {
                                     alignment: center;
                                     CheckPill {
-                                        // i18n: New chat dialog, checkbox beside the contact search: also list contacts that already have a chat
+                                        // i18n: New chat dialog, checkbox beside the agent search: also list agents that already have a chat
                                         text: @tr("Show all");
                                         checked: LaunchHub.show-all;
                                         toggled => { LaunchHub.toggle-show-all(); }
@@ -380,10 +380,10 @@ export component NewSessionHub inherits Modal {
                                     alignment: center;
                                     LinkButton {
                                         text: LaunchHub.new-contact
-                                            // i18n: New chat dialog, button while the new-contact name field shows (an action: go back to picking an existing contact)
-                                            ? @tr("Choose a contact")
-                                            // i18n: New chat dialog, button beside the contact search (an action: create a new contact by typing a name)
-                                            : @tr("New contact…");
+                                            // i18n: New chat dialog, button while the new-agent name field shows (an action: go back to picking an existing agent)
+                                            ? @tr("Choose an agent")
+                                            // i18n: New chat dialog, button beside the agent search (an action: create a new agent by typing a name)
+                                            : @tr("New agent…");
                                         clicked => { LaunchHub.toggle-new-contact(); }
                                     }
                                 }

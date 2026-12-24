@@ -7,6 +7,8 @@ import { Space, Grid, Defaults } from "@beauty/tokens.slint";
 // background-send confirmation toast.
 import { Palette, Look } from "theme.slint";
 import { Field } from "fields.slint";
+import { TooltipArea } from "tooltip.slint";
+import { IconButton, IconTextButton } from "kit/buttons.slint";
 
 export struct QuickSummonTarget {
     session: string,
@@ -56,8 +58,8 @@ export component QuickSummonOverlay inherits Rectangle {
     background: Defaults.media-black.with-alpha(0.400);
     accessible-role: groupbox;
     accessible-id: "quick-summon";
-    // i18n: quick-summon floating spotlight overlay, accessibility label
-    accessible-label: @tr("Quick summon");
+    // i18n: Quick chat floating spotlight overlay, accessibility label
+    accessible-label: @tr("Quick chat");
 
     property <int> focus-seq: QuickSummonBridge.focus-seq;
     property <int> claim-ticks: 10;
@@ -195,7 +197,11 @@ export component QuickSummonOverlay inherits Rectangle {
                             }
                         }
 
-                        target-touch := TouchArea {
+                        target-touch := TooltipArea {
+                            // i18n: Quick chat, tooltip on the agent the message goes to; Tab is a key name
+                            tip: @tr("Switch agent (Tab)");
+                            tip-align: "start";
+                            tip-below: true;
                             mouse-cursor: pointer;
                             clicked => {
                                 QuickSummonBridge.picker-open = !QuickSummonBridge.picker-open;
@@ -219,7 +225,7 @@ export component QuickSummonOverlay inherits Rectangle {
                         accessible-role: checkbox;
                         accessible-id: "quick-summon-open-main";
                         accessible-checked: QuickSummonBridge.open-in-main;
-                        // i18n: quick-summon toggle chip: open the sent conversation in the main window
+                        // i18n: Quick chat toggle chip: open the sent conversation in the main window
                         accessible-label: @tr("Open in main window");
                         accessible-action-default => {
                             QuickSummonBridge.toggle-open-in-main();
@@ -241,7 +247,7 @@ export component QuickSummonOverlay inherits Rectangle {
                             }
 
                             Text {
-                                // i18n: quick-summon toggle chip: open the chat in the main window after sending
+                                // i18n: Quick chat toggle chip: open the chat in the main window after sending
                                 text: @tr("Open in Pod");
                                 color: QuickSummonBridge.open-in-main ? Palette.accent : Palette.muted;
                                 font-size: ChromeText.small;
@@ -250,7 +256,10 @@ export component QuickSummonOverlay inherits Rectangle {
                             }
                         }
 
-                        open-main-touch := TouchArea {
+                        open-main-touch := TooltipArea {
+                            // i18n: Quick chat, tooltip on "Open in Pod"; Ctrl+Enter are key names
+                            tip: @tr("Open the chat after sending (Ctrl+Enter)");
+                            tip-below: true;
                             mouse-cursor: pointer;
                             clicked => {
                                 QuickSummonBridge.toggle-open-in-main();
@@ -259,30 +268,15 @@ export component QuickSummonOverlay inherits Rectangle {
                         }
                     }
 
-                    // Dismiss button.
-                    Rectangle {
-                        width: Grid.u14;
-                        height: Grid.u14;
-                        border-radius: Design.card;
-                        background: close-touch.pressed ? Palette.control : close-touch.has-hover ? Palette.hover : transparent;
-                        animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                        accessible-role: button;
+                    IconButton {
                         accessible-id: "quick-summon-close";
-                        // i18n: quick-summon close button accessibility label
-                        accessible-label: @tr("Close");
-                        accessible-action-default => { QuickSummonBridge.dismiss(); }
-
-                        Image {
-                            source: @image-url("icons/close.svg");
-                            width: Grid.optical13;
-                            height: Grid.optical13;
-                            colorize: close-touch.has-hover ? Palette.text : Palette.muted;
-                        }
-
-                        close-touch := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => { QuickSummonBridge.dismiss(); }
-                        }
+                        icon: @image-url("icons/close.svg");
+                        size: Grid.u14;
+                        tint: Palette.muted;
+                        align-tip-end: true;
+                        // i18n: Quick chat, close button; Esc is a key name
+                        tip: @tr("Close (Esc)");
+                        clicked => { QuickSummonBridge.dismiss(); }
                     }
                 }
 
@@ -372,45 +366,23 @@ export component QuickSummonOverlay inherits Rectangle {
                         horizontal-stretch: 1;
                         font-size: ChromeText.body;
                         text <=> QuickSummonBridge.prompt;
-                        // i18n: quick-summon prompt input placeholder
+                        // i18n: Quick chat prompt input placeholder
                         placeholder-text: @tr("Ask an agent anything…");
-                        // i18n: quick-summon prompt input accessibility label
-                        accessible-label: @tr("Quick summon prompt");
+                        // i18n: Quick chat prompt input accessibility label
+                        accessible-label: @tr("Quick chat message");
                         edited(text) => { QuickSummonBridge.prompt-required = false; }
                         accepted => { QuickSummonBridge.submit(false); }
                     }
 
-                    send-btn := Rectangle {
-                        width: Grid.u22;
-                        height: Grid.u22;
-                        border-radius: Design.card;
-                        property <bool> ready: QuickSummonBridge.can-send && (QuickSummonBridge.prompt != "" || QuickSummonBridge.has-screenshot);
-                        background: self.ready ? (send-touch.pressed ? Palette.accent.darker(0.14) : send-touch.has-hover ? Palette.accent.brighter(8%) : Palette.accent) : Palette.control;
-                        opacity: self.ready ? 1.0 : 0.55;
-                        animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                        animate opacity { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                        accessible-role: button;
+                    IconTextButton {
                         accessible-id: "quick-summon-send";
-                        // i18n: quick-summon send button accessibility label
-                        accessible-label: @tr("Send");
-                        accessible-action-default => {
-                            if (self.ready) {
-                                QuickSummonBridge.submit(false);
-                            }
-                        }
-
-                        Image {
-                            source: @image-url("icons/send.svg");
-                            width: Grid.optical17;
-                            height: Grid.optical17;
-                            colorize: send-btn.ready ? Palette.accent-text : Palette.muted;
-                        }
-
-                        send-touch := TouchArea {
-                            enabled: send-btn.ready;
-                            mouse-cursor: send-btn.ready ? pointer : default;
-                            clicked => { QuickSummonBridge.submit(false); }
-                        }
+                        height: Grid.u22;
+                        icon: @image-url("icons/send.svg");
+                        // i18n: Quick chat, button that sends the message
+                        text: @tr("Send");
+                        primary: true;
+                        enabled: QuickSummonBridge.can-send && (QuickSummonBridge.prompt != "" || QuickSummonBridge.has-screenshot);
+                        clicked => { QuickSummonBridge.submit(false); }
                     }
                 }
 
@@ -433,7 +405,7 @@ export component QuickSummonOverlay inherits Rectangle {
                         accessible-role: checkbox;
                         accessible-id: "quick-summon-context-chip";
                         accessible-checked: QuickSummonBridge.include-window-context;
-                        // i18n: quick-summon active window context toggle chip accessibility label
+                        // i18n: Quick chat active window context toggle chip accessibility label
                         accessible-label: @tr("Include active window context");
                         accessible-action-default => {
                             QuickSummonBridge.toggle-window-context();
@@ -476,57 +448,18 @@ export component QuickSummonOverlay inherits Rectangle {
                     }
 
                     // 1-click active window screenshot capture / attached pill.
-                    if !QuickSummonBridge.has-screenshot: Rectangle {
-                        height: Grid.u14;
-                        width: Math.min(shot-row.preferred-width + Space.normal, parent.width * 0.6);
-                        border-radius: Design.card;
-                        background: shot-touch.pressed ? Palette.control.darker(0.12) : shot-touch.has-hover ? Palette.hover : Palette.control;
-                        border-width: Grid.pixel;
-                        border-color: Palette.rule;
-                        animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                        accessible-role: button;
+                    if !QuickSummonBridge.has-screenshot: IconTextButton {
                         accessible-id: "quick-summon-capture";
-                        // i18n: quick-summon button to capture and attach a screenshot of the active window
-                        accessible-label: @tr("Attach active window screenshot");
-                        accessible-action-default => {
-                            if (!QuickSummonBridge.capturing-screenshot) {
-                                QuickSummonBridge.capture-screenshot();
-                            }
+                        height: Grid.u14;
+                        icon: @image-url("icons/attach.svg");
+                        // i18n: Quick chat screenshot capture chip label (while capturing vs idle)
+                        text: QuickSummonBridge.capturing-screenshot ? @tr("Capturing…") : @tr("Attach window screenshot");
+                        // i18n: Quick chat button to capture and attach a screenshot of the active window
+                        tip: @tr("Attach active window screenshot");
+                        enabled: !QuickSummonBridge.capturing-screenshot;
+                        clicked => {
+                            QuickSummonBridge.capture-screenshot();
                             prompt-input.focus();
-                        }
-
-                        shot-row := HorizontalLayout {
-                            padding-left: Space.room;
-                            padding-right: Space.room;
-                            spacing: Space.small;
-                            alignment: center;
-
-                            Image {
-                                source: @image-url("icons/attach.svg");
-                                width: Grid.u6;
-                                height: Grid.u6;
-                                y: (parent.height - self.height) / 2;
-                                colorize: Palette.muted;
-                            }
-
-                            Text {
-                                // i18n: quick-summon screenshot capture chip label (while capturing vs idle)
-                                text: QuickSummonBridge.capturing-screenshot ? @tr("Capturing…") : @tr("Attach window screenshot");
-                                min-width: 0px;
-                                overflow: elide;
-                                color: QuickSummonBridge.capturing-screenshot ? Palette.accent : Palette.chrome-text;
-                                font-size: ChromeText.small;
-                                vertical-alignment: center;
-                            }
-                        }
-
-                        shot-touch := TouchArea {
-                            enabled: !QuickSummonBridge.capturing-screenshot;
-                            mouse-cursor: pointer;
-                            clicked => {
-                                QuickSummonBridge.capture-screenshot();
-                                prompt-input.focus();
-                            }
                         }
                     }
 
@@ -562,34 +495,18 @@ export component QuickSummonOverlay inherits Rectangle {
                                 horizontal-stretch: 1;
                             }
 
-                            Rectangle {
-                                width: Grid.u10;
-                                height: Grid.u10;
-                                y: (parent.height - self.height) / 2;
-                                border-radius: Design.card;
-                                background: rm-shot-touch.has-hover ? Palette.hover : transparent;
-                                accessible-role: button;
+                            IconButton {
                                 accessible-id: "quick-summon-remove-screenshot";
-                                // i18n: quick-summon remove attached screenshot button accessibility label
-                                accessible-label: @tr("Remove screenshot");
-                                accessible-action-default => {
+                                y: (parent.height - self.height) / 2;
+                                icon: @image-url("icons/close.svg");
+                                size: Grid.u10;
+                                icon-size: Grid.u5;
+                                tint: Palette.muted;
+                                // i18n: Quick chat remove attached screenshot button accessibility label
+                                tip: @tr("Remove screenshot");
+                                clicked => {
                                     QuickSummonBridge.remove-screenshot();
                                     prompt-input.focus();
-                                }
-
-                                Image {
-                                    source: @image-url("icons/close.svg");
-                                    width: Grid.u5;
-                                    height: Grid.u5;
-                                    colorize: Palette.muted;
-                                }
-
-                                rm-shot-touch := TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => {
-                                        QuickSummonBridge.remove-screenshot();
-                                        prompt-input.focus();
-                                    }
                                 }
                             }
                         }
@@ -598,21 +515,11 @@ export component QuickSummonOverlay inherits Rectangle {
 
                 if QuickSummonBridge.prompt-required || QuickSummonBridge.feedback != "": Text {
                     text: QuickSummonBridge.prompt-required
-                        // i18n: Quick summon, inline hint after pressing Enter without a prompt or attachment
+                        // i18n: Quick chat, inline hint after pressing Enter without a prompt or attachment
                         ? @tr("Type a prompt or attach a screenshot")
                         : QuickSummonBridge.feedback;
                     color: Palette.warning;
                     font-size: ChromeText.small;
-                    wrap: word-wrap;
-                }
-
-                // Quiet footer key hints.
-                Text {
-                    // i18n: quick-summon footer key help; Enter, Tab, Ctrl+Enter and Esc are key names kept as is
-                    text: @tr("Enter send, Tab switch agent, Ctrl+Enter open in Pod, Esc close");
-                    color: Palette.faint;
-                    font-size: ChromeText.note;
-                    horizontal-alignment: center;
                     wrap: word-wrap;
                 }
             }

@@ -423,21 +423,21 @@ pub fn project_hub(
     };
     let current_pos = rows.iter().position(|r| r.key == selected_key);
     let empty_text = if !state.query.is_empty() {
-        // i18n: New Session dialog, contact list: nothing matches what was typed
-        tr!("No contact matches")
+        // i18n: New Session dialog, agent list: nothing matches what was typed
+        tr!("No agent matches")
     } else if state.show_all {
-        // i18n: New Session dialog, contact list: there are no saved contacts
-        tr!("No contacts")
+        // i18n: New Session dialog, agent list: there are no saved agents
+        tr!("No agents")
     } else {
-        // i18n: New Session dialog, contact list: every contact already has a chat; Show all is a toggle in the dialog
-        tr!("Every contact is in a chat. Show all to open one")
+        // i18n: New Session dialog, agent list: every agent already has a chat; Show all is a toggle in the dialog
+        tr!("Every agent is in a chat. Show all to open one")
     };
     let in_chat = current_pos.is_some_and(|i| rows[i].in_chat);
     let confirm_label = if starting(port, state) {
         // i18n: New Session dialog, confirm button while the agent starts
         tr!("Starting…")
     } else if !state.new_contact && in_chat {
-        // i18n: New Session dialog, confirm button: open the contact's existing chat (imperative)
+        // i18n: New Session dialog, confirm button: open the agent's existing chat (imperative)
         tr!("Open chat")
     } else {
         // i18n: New Session dialog, confirm button: start a new chat (imperative)

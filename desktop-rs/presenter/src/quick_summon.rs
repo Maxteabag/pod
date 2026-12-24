@@ -399,10 +399,10 @@ pub fn build_targets(port: &dyn QuickSummonDataPort, recent: &[String]) -> Vec<T
             "thinking" | "tool" | "compacting"
         );
         let detail = if is_last_active {
-            // i18n: quick-summon target selector subtitle for the currently active agent
+            // i18n: Quick chat target selector subtitle for the currently active agent
             tr!("Last active")
         } else if busy {
-            // i18n: quick-summon target selector subtitle when an agent is busy
+            // i18n: Quick chat target selector subtitle when an agent is busy
             tr!("Working")
         } else {
             port.session_tier_label(agent).unwrap_or_else(|| backend_name(&agent.backend).to_owned())
@@ -432,9 +432,9 @@ pub fn build_targets(port: &dyn QuickSummonDataPort, recent: &[String]) -> Vec<T
 
     entries.push(TargetEntry {
         session: NEW_CHAT_SESSION.to_owned(),
-        // i18n: quick-summon target option that starts a fresh quick chat
+        // i18n: Quick chat target option that starts a fresh quick chat
         name: tr!("New quick chat"),
-        // i18n: quick-summon subtitle for starting a new quick chat
+        // i18n: Quick chat subtitle for starting a new quick chat
         detail: tr!("New chat"),
         is_new: true,
         busy: false,

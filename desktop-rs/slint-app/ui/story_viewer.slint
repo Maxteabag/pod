@@ -4,7 +4,7 @@ import { Space, Grid, Defaults } from "@beauty/tokens.slint";
 import { Palette, ChromeText } from "theme.slint";
 import { AgentAvatar } from "avatar.slint";
 import { Field } from "fields.slint";
-import { TextButton } from "kit/buttons.slint";
+import { IconButton, IconTextButton, TextButton } from "kit/buttons.slint";
 
 export struct StorySegmentBar {
     fill: float,
@@ -57,29 +57,6 @@ export global StoryViewerBridge {
     callback open-chat();
     callback send-reply(string);
     callback close();
-}
-
-component StageIconBtn inherits Rectangle {
-    in property <image> icon;
-    in property <string> label;
-    callback clicked();
-    width: Grid.u16;
-    height: Grid.u16;
-    border-radius: Design.card;
-    background: touch.has-hover ? Defaults.media-white.with-alpha(0.188) : Defaults.media-white.with-alpha(0.102);
-    accessible-role: button;
-    accessible-label: root.label;
-    accessible-action-default => { root.clicked(); }
-    Image {
-        source: root.icon;
-        width: Grid.optical15;
-        height: Grid.optical15;
-        colorize: Defaults.media-white;
-    }
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
 }
 
 export component StoryViewer inherits Rectangle {
@@ -225,41 +202,41 @@ export component StoryViewer inherits Rectangle {
                     height: Grid.u16;
                     spacing: Space.tight;
                     y: (parent.height - Grid.u16) / 2;
-                    Rectangle {
-                        width: Grid.u14;
-                        height: Grid.u16;
-                        border-radius: Design.card;
-                        background: pg-touch.has-hover ? Defaults.media-white.with-alpha(0.157) : Defaults.media-white.with-alpha(0.078);
-                        accessible-role: button;
+                    IconButton {
+                        icon: @image-url("icons/chevron-left.svg");
+                        size: Grid.u16;
+                        tint: Defaults.media-white;
                         // i18n: story viewer, button to jump to the previous agent's stories
-                        accessible-label: @tr("Previous agent");
-                        Image { source: @image-url("icons/chevron-left.svg"); width: ChromeText.heading; height: self.width; y: (parent.height - self.height) / 2; colorize: Defaults.media-white; accessible-role: none; }
-                        pg-touch := TouchArea { mouse-cursor: pointer; clicked => { StoryViewerBridge.prev-group(); } }
+                        tip: @tr("Previous agent");
+                        clicked => { StoryViewerBridge.prev-group(); }
                     }
-                    Rectangle {
-                        width: Grid.u14;
-                        height: Grid.u16;
-                        border-radius: Design.card;
-                        background: ng-touch.has-hover ? Defaults.media-white.with-alpha(0.157) : Defaults.media-white.with-alpha(0.078);
-                        accessible-role: button;
+                    IconButton {
+                        icon: @image-url("icons/chevron-right.svg");
+                        size: Grid.u16;
+                        tint: Defaults.media-white;
                         // i18n: story viewer, button to jump to the next agent's stories
-                        accessible-label: @tr("Next agent");
-                        Image { source: @image-url("icons/chevron-right.svg"); width: ChromeText.heading; height: self.width; y: (parent.height - self.height) / 2; colorize: Defaults.media-white; accessible-role: none; }
-                        ng-touch := TouchArea { mouse-cursor: pointer; clicked => { StoryViewerBridge.next-group(); } }
+                        tip: @tr("Next agent");
+                        clicked => { StoryViewerBridge.next-group(); }
                     }
                 }
-                StageIconBtn {
+                IconButton {
+                    size: Grid.u16;
+                    tint: Defaults.media-white;
+                    align-tip-end: true;
                     y: (parent.height - self.height) / 2;
                     icon: StoryViewerBridge.paused ? @image-url("icons/play.svg") : @image-url("icons/pause.svg");
-                    // i18n: story viewer, toggle auto-advance playback
-                    label: StoryViewerBridge.paused ? @tr("Resume story") : @tr("Pause story");
+                    // i18n: story viewer, toggle auto-advance playback; Space is a key name
+                    tip: StoryViewerBridge.paused ? @tr("Resume story (Space)") : @tr("Pause story (Space)");
                     clicked => { StoryViewerBridge.toggle-pause(); }
                 }
-                StageIconBtn {
+                IconButton {
+                    size: Grid.u16;
+                    tint: Defaults.media-white;
+                    align-tip-end: true;
                     y: (parent.height - self.height) / 2;
                     icon: @image-url("icons/close.svg");
-                    // i18n: story viewer, close button
-                    label: @tr("Close stories");
+                    // i18n: story viewer, close button; Esc is a key name
+                    tip: @tr("Close stories (Esc)");
                     clicked => { StoryViewerBridge.close(); }
                 }
             }
@@ -463,39 +440,11 @@ export component StoryViewer inherits Rectangle {
                         if StoryViewerBridge.source-url != "": HorizontalLayout {
                             alignment: start;
                             padding-top: Space.tight;
-                            Rectangle {
-                                height: Grid.u13;
-                                width: link-row.preferred-width + Grid.u9;
-                                border-radius: Design.card;
-                                background: link-touch.has-hover ? Defaults.media-white.with-alpha(0.188) : Defaults.media-white.with-alpha(0.110);
-                                accessible-role: button;
-                                // i18n: story viewer, button to open an external URL attached to a story
-                                accessible-label: @tr("Open link" | "Open links" % 1);
-                                link-row := HorizontalLayout {
-                                    padding-left: Space.room;
-                                    padding-right: Space.room;
-                                    spacing: Space.small;
-                                    alignment: center;
-                                    Image {
-                                        source: @image-url("icons/external-link.svg");
-                                        width: Grid.u6;
-                                        height: Grid.u6;
-                                        y: (parent.height - self.height) / 2;
-                                        colorize: Defaults.media-white;
-                                    }
-                                    Text {
-                                        // i18n: Story viewer, action to follow the story's link
-                                        text: @tr("Open link" | "Open links" % 1);
-                                        color: Defaults.media-white;
-                                        font-size: ChromeText.small;
-                                        font-weight: 600;
-                                        vertical-alignment: center;
-                                    }
-                                }
-                                link-touch := TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => { StoryViewerBridge.open-link(); }
-                                }
+                            IconTextButton {
+                                icon: @image-url("icons/external-link.svg");
+                                // i18n: Story viewer, action to follow the story's link
+                                text: @tr("Open link" | "Open links" % 1);
+                                clicked => { StoryViewerBridge.open-link(); }
                             }
                         }
                     }
@@ -551,15 +500,6 @@ export component StoryViewer inherits Rectangle {
                     text: @tr("Open chat");
                     clicked => { StoryViewerBridge.open-chat(); }
                 }
-            }
-
-            // Quiet keyboard hint line.
-            HorizontalLayout {
-                vertical-stretch: 0;
-                alignment: center;
-                spacing: Space.gutter;
-                // i18n: story viewer, keyboard hint line at bottom
-                Text { text: @tr("Left/Right navigate, Space pause, Esc close"); color: Defaults.media-white.with-alpha(0.75); font-size: ChromeText.note; }
             }
         }
 
