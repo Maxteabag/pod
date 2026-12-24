@@ -1,3 +1,11 @@
+#. Provider & Privacy panel, placeholder before credit balance is fetched
+msgid "Balance unavailable"
+msgstr "Saldo utilgjengelig"
+
+#. Provider & Privacy panel, PAYG credit balance display
+msgid "Balance: {}"
+msgstr "Saldo: {}"
+
 #. Provider & Privacy panel, fallback badge before provider manifest is loaded
 msgid "Managed Pod"
 msgstr "Administrert Pod"
@@ -6,18 +14,6 @@ msgstr "Administrert Pod"
 msgid "Managed by your organization"
 msgstr "Administrert av organisasjonen din"
 
-#. Provider & Privacy panel, PAYG credit balance display
-msgid "Balance: {}"
-msgstr "Saldo: {}"
-
-#. Provider & Privacy panel, placeholder before credit balance is fetched
-msgid "Balance unavailable"
-msgstr "Saldo utilgjengelig"
-
 #. Verify Privacy panel, button while verifying
 msgid "Verifying…"
 msgstr "Bekrefter…"
-
-#. Verify Privacy panel, button to expand details
-msgid "Details"
-msgstr "Detaljer"

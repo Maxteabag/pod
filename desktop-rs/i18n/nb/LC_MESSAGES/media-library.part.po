@@ -1,86 +1,86 @@
 #. Desktop uploads and audio recordings library
-msgid "Permanently delete file"
-msgstr "Slett filen permanent"
-
-#. Desktop uploads and audio recordings library
-msgid "Uploads"
-msgstr "Opplastinger"
-
-#. Desktop uploads and audio recordings library
-msgid "Search uploads"
-msgstr "Søk i opplastinger"
+msgid "Cannot create download folder"
+msgstr "Kan ikke opprette nedlastingsmappen"
 
 #. Desktop uploads and audio recordings library
 msgid "Filter by agent"
 msgstr "Filtrer etter agent"
 
 #. Desktop uploads and audio recordings library
-msgid "No matching uploads"
-msgstr "Ingen treff i opplastinger"
+msgid "Invalid upload filename"
+msgstr "Ugyldig filnavn"
 
 #. Desktop uploads and audio recordings library
 msgid "Loading uploads…"
 msgstr "Laster inn opplastinger …"
 
 #. Desktop uploads and audio recordings library
-msgid "Notes"
-msgstr "Notater"
-
-#. Desktop uploads and audio recordings library
-msgid "Recording title"
-msgstr "Tittel på opptaket"
-
-#. Desktop uploads and audio recordings library
-msgid "Tags separated by commas"
-msgstr "Etiketter skilt med komma"
-
-#. Desktop uploads and audio recordings library
-msgid "Recordings"
-msgstr "Opptak"
-
-#. Desktop uploads and audio recordings library
-msgid "Recording"
-msgstr "Opptak"
-
-#. Desktop uploads and audio recordings library
-msgid "Search recordings"
-msgstr "Søk i opptak"
-
-#. Desktop uploads and audio recordings library
-msgid "Record"
-msgstr "Ta opp"
-
-#. Desktop uploads and audio recordings library
-msgid "Saved recordings will appear here."
-msgstr "Lagrede opptak vises her."
+msgid "Microphone stopped"
+msgstr "Mikrofonen stoppet"
 
 #. Desktop uploads and audio recordings library
 msgid "No matching recordings"
 msgstr "Ingen opptak samsvarer med søket"
 
 #. Desktop uploads and audio recordings library
-msgid "Microphone stopped"
-msgstr "Mikrofonen stoppet"
+msgid "No matching uploads"
+msgstr "Ingen treff i opplastinger"
 
 #. Desktop uploads and audio recordings library
-msgid "Invalid upload filename"
-msgstr "Ugyldig filnavn"
+msgid "Notes"
+msgstr "Notater"
 
 #. Desktop uploads and audio recordings library
-msgid "Cannot create download folder"
-msgstr "Kan ikke opprette nedlastingsmappen"
+msgid "Open Uploads first"
+msgstr "Åpne Opplastinger først"
 
 #. Desktop uploads and audio recordings library
-msgid "Unknown upload"
-msgstr "Finner ikke den opplastede filen"
+msgid "Permanently delete file"
+msgstr "Slett filen permanent"
+
+#. Desktop uploads and audio recordings library
+msgid "Record"
+msgstr "Ta opp"
+
+#. Desktop uploads and audio recordings library
+msgid "Recording"
+msgstr "Opptak"
+
+#. Desktop uploads and audio recordings library
+msgid "Recording title"
+msgstr "Tittel på opptaket"
+
+#. Desktop uploads and audio recordings library
+msgid "Recordings"
+msgstr "Opptak"
+
+#. Desktop uploads and audio recordings library
+msgid "Saved recordings will appear here."
+msgstr "Lagrede opptak vises her."
+
+#. Desktop uploads and audio recordings library
+msgid "Search recordings"
+msgstr "Søk i opptak"
+
+#. Desktop uploads and audio recordings library
+msgid "Search uploads"
+msgstr "Søk i opplastinger"
+
+#. Desktop uploads and audio recordings library
+msgid "Tags separated by commas"
+msgstr "Etiketter skilt med komma"
 
 #. Desktop uploads and audio recordings library
 msgid "Unknown or unconfirmed upload action"
 msgstr "Ukjent eller ubekreftet filhandling"
 
 #. Desktop uploads and audio recordings library
-msgid "Open Uploads first"
-msgstr "Åpne Opplastinger først"
+msgid "Unknown upload"
+msgstr "Finner ikke den opplastede filen"
+
+#. Desktop uploads and audio recordings library
+msgid "Uploads"
+msgstr "Opplastinger"
 
 #. Desktop uploads and audio recordings library
 msgid "Wait for uploads to finish loading"

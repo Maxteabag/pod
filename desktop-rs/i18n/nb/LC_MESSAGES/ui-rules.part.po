@@ -961,6 +961,19 @@ msgstr "Én person"
 msgid "Only when started"
 msgstr "Bare når den startes"
 
+#. Settings page and Ctrl+K, the line under the setting “Open New chat on launch”
+msgid "Open New chat each time Pod starts instead of resuming the last chat."
+msgstr ""
+"Åpne Ny samtale hver gang Pod starter, i stedet for å fortsette den siste samtalen."
+
+#. Settings page and Ctrl+K, a setting's name (a switch); New chat is the page that starts a chat
+msgid "Open New chat on launch"
+msgstr "Åpne Ny samtale ved oppstart"
+
+#. Settings page and Ctrl+K, the line under the preference “Open New chat on launch”
+msgid "Open New chat when Pod launches instead of resuming the last chat"
+msgstr "Åpne Ny samtale når Pod starter, i stedet for å fortsette den siste samtalen"
+
 #. Uploads, accessibility label for a row; {0} is the file name
 msgid "Open {0}"
 msgstr "Åpne {0}"
@@ -1376,6 +1389,14 @@ msgstr "Innholdsintegritet for ferdighet: {}"
 msgid "Skill deleted."
 msgstr "Ferdigheten er slettet."
 
+#. Settings page, section heading: the skills and tools agents have loaded, and the connectors, on the connected Host
+msgid "Skills & connectors"
+msgstr "Ferdigheter og koblinger"
+
+#. Settings page, chat header and menu, Keys and Ctrl+K: the skills and MCP tools an agent has loaded (noun phrase)
+msgid "Skills & tools"
+msgstr "Ferdigheter og verktøy"
+
 #. Settings > Agent picture size, an option: the size's name and its size in pixels
 msgid "Small, 36 px"
 msgstr "Liten, 36 px"
@@ -1410,6 +1431,10 @@ msgstr "Starter agenten …"
 #. Janitors, the review is being started by hand
 msgid "Starting the review…"
 msgstr "Starter gjennomgangen…"
+
+#. Ctrl+K command palette, the line under the command “New chat” saying what it does
+msgid "Starts a new chat."
+msgstr "Starter en ny samtale."
 
 #. Settings page, section heading: what happens when the app opens (noun)
 msgid "Startup"
@@ -1918,27 +1943,3 @@ msgstr "Dybdeanalyse"
 msgctxt "routing.profile"
 msgid "Private (local)"
 msgstr "Privat (lokal)"
-
-#. Settings page, chat header and menu, Keys and Ctrl+K: the skills and MCP tools an agent has loaded (noun phrase)
-msgid "Skills & tools"
-msgstr "Ferdigheter og verktøy"
-
-#. Settings page and Ctrl+K, a setting's name (a switch); New chat is the page that starts a chat
-msgid "Open New chat on launch"
-msgstr "Åpne Ny samtale ved oppstart"
-
-#. Settings page and Ctrl+K, the line under the setting “Open New chat on launch”
-msgid "Open New chat each time Pod starts instead of resuming the last chat."
-msgstr "Åpne Ny samtale hver gang Pod starter, i stedet for å fortsette den siste samtalen."
-
-#. Settings page and Ctrl+K, the line under the preference “Open New chat on launch”
-msgid "Open New chat when Pod launches instead of resuming the last chat"
-msgstr "Åpne Ny samtale når Pod starter, i stedet for å fortsette den siste samtalen"
-
-#. Ctrl+K command palette, the line under the command “New chat” saying what it does
-msgid "Starts a new chat."
-msgstr "Starter en ny samtale."
-
-#. Settings page, section heading: the skills and tools agents have loaded, and the connectors, on the connected Host
-msgid "Skills & connectors"
-msgstr "Ferdigheter og koblinger"

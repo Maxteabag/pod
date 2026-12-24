@@ -1,20 +1,20 @@
 msgid "Another chat is starting. Try again shortly."
 msgstr "En annen chat starter. Prøv igjen om litt."
 
-msgid "Window screenshot"
-msgstr "Vindusbilde"
-
 msgid "Could not capture window screenshot"
 msgstr "Kunne ikke ta skjermbilde av vinduet"
 
 msgid "Sent to {}"
 msgstr "Sendt til {}"
 
-msgid "Type a prompt or attach a screenshot"
-msgstr "Skriv en melding eller legg ved et skjermbilde"
-
 msgid "Starting new chat…"
 msgstr "Starter ny chat …"
 
+msgid "Type a prompt or attach a screenshot"
+msgstr "Skriv en melding eller legg ved et skjermbilde"
+
 msgid "Uploading screenshot…"
 msgstr "Laster opp skjermbilde …"
+
+msgid "Window screenshot"
+msgstr "Vindusbilde"

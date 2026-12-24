@@ -1,12 +1,10 @@
-#. Loaded policy data classification.
-msgctxt "org.policy"
-msgid "Public"
-msgstr "Offentlig"
+#. New group membership confirmation.
+msgid "Added member to group {}."
+msgstr "Medlemmet er lagt til i gruppen {}."
 
-#. Loaded policy data classification.
-msgctxt "org.policy"
-msgid "Internal"
-msgstr "Internt"
+#. Confirmation after creating a group.
+msgid "Created group {}."
+msgstr "Gruppen {} er opprettet."
 
 #. Confidential data must remain on this device.
 msgctxt "org.policy"
@@ -20,18 +18,20 @@ msgstr "Avvis"
 
 #. Organization policy, how to enforce the rule.
 msgctxt "org.policy"
-msgid "Require approval"
-msgstr "Krev godkjenning"
-
-#. Organization policy, how to enforce the rule.
-msgctxt "org.policy"
 msgid "Instruction"
 msgstr "Instruks"
 
-#. Confirmation after creating a group.
-msgid "Created group {}."
-msgstr "Gruppen {} er opprettet."
+#. Loaded policy data classification.
+msgctxt "org.policy"
+msgid "Internal"
+msgstr "Internt"
 
-#. New group membership confirmation.
-msgid "Added member to group {}."
-msgstr "Medlemmet er lagt til i gruppen {}."
+#. Loaded policy data classification.
+msgctxt "org.policy"
+msgid "Public"
+msgstr "Offentlig"
+
+#. Organization policy, how to enforce the rule.
+msgctxt "org.policy"
+msgid "Require approval"
+msgstr "Krev godkjenning"

@@ -1,16 +1,16 @@
 msgid "Create chat"
 msgstr "Opprett chat"
 
-msgid "The agent changed. Reopen its profile to relaunch it."
-msgstr "Agenten er endret. Åpne profilen igjen for å starte agenten på nytt."
-
-msgid "Use folder"
-msgstr "Bruk mappe"
+#. Title of the queue dialog for the current agent.
+msgid "Queued messages"
+msgstr "Meldinger i kø"
 
 #. Rename contact dialog, action to save a new name.
 msgid "Rename"
 msgstr "Gi nytt navn"
 
-#. Title of the queue dialog for the current agent.
-msgid "Queued messages"
-msgstr "Meldinger i kø"
+msgid "The agent changed. Reopen its profile to relaunch it."
+msgstr "Agenten er endret. Åpne profilen igjen for å starte agenten på nytt."
+
+msgid "Use folder"
+msgstr "Bruk mappe"

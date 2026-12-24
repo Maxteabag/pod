@@ -1,10 +1,14 @@
-#. Key bindings editor
-msgid "Previous context"
-msgstr "Forrige kontekst"
+#. Keyboard shortcut action
+msgid "Chat artifacts"
+msgstr "Artefakter i chatten"
 
-#. Key bindings editor
-msgid "Next context"
-msgstr "Neste kontekst"
+#. Keyboard shortcut action
+msgid "Choose model"
+msgstr "Velg modell"
+
+#. Keyboard shortcut action
+msgid "Decrease interface size"
+msgstr "Reduser størrelsen på grensesnittet"
 
 #. Key bindings editor
 msgid "Filter actions…"
@@ -14,113 +18,25 @@ msgstr "Filtrer handlinger …"
 msgid "Filter key bindings"
 msgstr "Filtrer hurtigtaster"
 
-#. Key bindings editor
-msgid "Profile JSON (import / export)"
-msgstr "Profil-JSON (import og eksport)"
-
-#. Key bindings editor
-msgid "Intentions search"
-msgstr "Intensjonssøk"
-
 #. Keyboard shortcut action
-msgid "Stop audio playback"
-msgstr "Stopp lydavspilling"
-
-#. Keyboard shortcut action
-msgid "Next artifact card"
-msgstr "Neste artefaktkort"
-
-#. Keyboard shortcut action
-msgid "Previous artifact card"
-msgstr "Forrige artefaktkort"
-
-#. Keyboard shortcut action
-msgid "Open selected artifact"
-msgstr "Åpne valgt artefakt"
-
-#. Keyboard shortcut action
-msgid "Select next chat in sidebar"
-msgstr "Velg neste chat i sidepanelet"
-
-#. Keyboard shortcut action
-msgid "Select previous chat in sidebar"
-msgstr "Velg forrige chat i sidepanelet"
-
-#. Keyboard shortcut action
-msgid "Open selected chat"
-msgstr "Åpne valgt chat"
-
-#. Keyboard shortcut action
-msgid "Next profile row"
-msgstr "Neste profilrad"
-
-#. Keyboard shortcut action
-msgid "Previous profile row"
-msgstr "Forrige profilrad"
-
-#. Keyboard shortcut action
-msgid "Next profile card"
-msgstr "Neste profilkort"
-
-#. Keyboard shortcut action
-msgid "Previous profile card"
-msgstr "Forrige profilkort"
-
-#. Keyboard shortcut action
-msgid "Open selected profile item"
-msgstr "Åpne valgt profilelement"
-
-#. Keyboard shortcut action
-msgid "Previous profile option"
-msgstr "Forrige profilvalg"
-
-#. Keyboard shortcut action
-msgid "Next profile option"
-msgstr "Neste profilvalg"
-
-#. Keyboard shortcut action
-msgid "Update preview build"
-msgstr "Oppdater forhåndsversjonen"
+msgid "Flip split"
+msgstr "Bytt delingsretning"
 
 #. Keyboard shortcut action
 msgid "Focus chat pane"
 msgstr "Flytt fokus til chatruten"
 
 #. Keyboard shortcut action
-msgid "Zoom in on chat"
-msgstr "Zoom inn i chatten"
-
-#. Keyboard shortcut action
-msgid "Zoom out of chat"
-msgstr "Zoom ut i chatten"
-
-#. Keyboard shortcut action
-msgid "Reset chat zoom"
-msgstr "Tilbakestill chatzoom"
-
-#. Keyboard shortcut action
 msgid "Increase interface size"
 msgstr "Øk størrelsen på grensesnittet"
 
-#. Keyboard shortcut action
-msgid "Decrease interface size"
-msgstr "Reduser størrelsen på grensesnittet"
+#. Key bindings editor
+msgid "Intentions search"
+msgstr "Intensjonssøk"
 
 #. Keyboard shortcut action
-msgid "Snooze chat until later today"
-msgstr "Slumre chatten til senere i dag"
-
-#. Keyboard shortcut action
-msgid "Search chats"
-msgstr "Søk i chatter"
-
-#. Keyboard shortcut action
-msgid "Choose model"
-msgstr "Velg modell"
-
-#. Keyboard shortcut action
-msgid "Workspace menu"
-msgstr "Arbeidsområdemeny"
+msgid "Move pane down"
+msgstr "Flytt ruten ned"
 
 #. Keyboard shortcut action
 msgid "Move pane left"
@@ -135,17 +51,101 @@ msgid "Move pane up"
 msgstr "Flytt ruten opp"
 
 #. Keyboard shortcut action
-msgid "Move pane down"
-msgstr "Flytt ruten ned"
+msgid "Next artifact card"
+msgstr "Neste artefaktkort"
+
+#. Key bindings editor
+msgid "Next context"
+msgstr "Neste kontekst"
 
 #. Keyboard shortcut action
-msgid "Flip split"
-msgstr "Bytt delingsretning"
+msgid "Next profile card"
+msgstr "Neste profilkort"
 
 #. Keyboard shortcut action
-msgid "Chat artifacts"
-msgstr "Artefakter i chatten"
+msgid "Next profile option"
+msgstr "Neste profilvalg"
+
+#. Keyboard shortcut action
+msgid "Next profile row"
+msgstr "Neste profilrad"
 
 #. Keyboard shortcut action
 msgid "Open in floating player"
 msgstr "Åpne i flytende spiller"
+
+#. Keyboard shortcut action
+msgid "Open selected artifact"
+msgstr "Åpne valgt artefakt"
+
+#. Keyboard shortcut action
+msgid "Open selected chat"
+msgstr "Åpne valgt chat"
+
+#. Keyboard shortcut action
+msgid "Open selected profile item"
+msgstr "Åpne valgt profilelement"
+
+#. Keyboard shortcut action
+msgid "Previous artifact card"
+msgstr "Forrige artefaktkort"
+
+#. Key bindings editor
+msgid "Previous context"
+msgstr "Forrige kontekst"
+
+#. Keyboard shortcut action
+msgid "Previous profile card"
+msgstr "Forrige profilkort"
+
+#. Keyboard shortcut action
+msgid "Previous profile option"
+msgstr "Forrige profilvalg"
+
+#. Keyboard shortcut action
+msgid "Previous profile row"
+msgstr "Forrige profilrad"
+
+#. Key bindings editor
+msgid "Profile JSON (import / export)"
+msgstr "Profil-JSON (import og eksport)"
+
+#. Keyboard shortcut action
+msgid "Reset chat zoom"
+msgstr "Tilbakestill chatzoom"
+
+#. Keyboard shortcut action
+msgid "Search chats"
+msgstr "Søk i chatter"
+
+#. Keyboard shortcut action
+msgid "Select next chat in sidebar"
+msgstr "Velg neste chat i sidepanelet"
+
+#. Keyboard shortcut action
+msgid "Select previous chat in sidebar"
+msgstr "Velg forrige chat i sidepanelet"
+
+#. Keyboard shortcut action
+msgid "Snooze chat until later today"
+msgstr "Slumre chatten til senere i dag"
+
+#. Keyboard shortcut action
+msgid "Stop audio playback"
+msgstr "Stopp lydavspilling"
+
+#. Keyboard shortcut action
+msgid "Update preview build"
+msgstr "Oppdater forhåndsversjonen"
+
+#. Keyboard shortcut action
+msgid "Workspace menu"
+msgstr "Arbeidsområdemeny"
+
+#. Keyboard shortcut action
+msgid "Zoom in on chat"
+msgstr "Zoom inn i chatten"
+
+#. Keyboard shortcut action
+msgid "Zoom out of chat"
+msgstr "Zoom ut i chatten"
