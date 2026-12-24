@@ -50,8 +50,6 @@ fn fleet_brief_distinguishes_decisions_helpers_and_provider_state() {
         (brief.decisions, brief.ask.len(), brief.watch.len()),
         (2, 1, 4)
     );
-    assert_eq!(brief.status(), "49 agents working");
-    assert_eq!(Brief::default().status(), "");
     assert_eq!(brief.watch["s-11"], Watch::Stalled);
     assert_eq!(brief.watch["s-25"], Watch::Near);
     assert_eq!(brief.watch["s-26"], Watch::Limited);

@@ -226,6 +226,7 @@ pub fn show(app: &App, window: &AppWindow) {
             detail: j.detail.into(),
             active: j.active,
             failed: j.failed,
+            cancelled: j.cancelled,
             status: j.status.into(),
             progress: j.progress,
             can_cancel: j.can_cancel,

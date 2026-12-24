@@ -49,7 +49,6 @@ pub fn open(app: &Rc<App>, window: &AppWindow, session: Option<&str>) {
     bridge.set_filter(FILTER_ALL.into());
     bridge.set_query(SharedString::new());
     bridge.set_has_selection(false);
-    bridge.set_copied_id(false);
     app.engine.borrow_mut().load_skills_and_mcp(&target);
     pump_now(app);
     sync(app, window);
@@ -110,7 +109,6 @@ pub fn sync(app: &App, window: &AppWindow) {
         } else {
             SELECTED_ITEM.with(|s| *s.borrow_mut() = None);
             bridge.set_has_selection(false);
-            bridge.set_copied_id(false);
         }
     } else {
         bridge.set_has_selection(false);
@@ -143,7 +141,6 @@ pub fn wire(window: &AppWindow) {
     bridge.bind_select_row(|kind, id| {
         if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
             SELECTED_ITEM.with(|s| *s.borrow_mut() = Some((kind.to_string(), id.to_string())));
-            window.global::<SkillsInspectorBridge>().set_copied_id(false);
             sync(&app, &window);
         }
     });
@@ -152,18 +149,8 @@ pub fn wire(window: &AppWindow) {
             SELECTED_ITEM.with(|s| *s.borrow_mut() = None);
             let bridge = window.global::<SkillsInspectorBridge>();
             bridge.set_has_selection(false);
-            bridge.set_copied_id(false);
             sync(&app, &window);
             window.invoke_focus_skills_inspector();
-        }
-    });
-    bridge.bind_copy_selected_id(|| {
-        if let Some(window) = crate::window() {
-            let bridge = window.global::<SkillsInspectorBridge>();
-            let id = bridge.get_selected_row().id.to_string();
-            if !id.is_empty() && crate::platform::clipboard::copy(&id).is_ok() {
-                bridge.set_copied_id(true);
-            }
         }
     });
     bridge.bind_refresh(|| {

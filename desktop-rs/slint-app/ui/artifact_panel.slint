@@ -541,6 +541,9 @@ export component ArtifactSidePanel inherits Rectangle {
                 cursor-moved(offset) => {
                     ArtifactPanelBridge.cursor-offset = offset;
                 }
+                property <bool> picked: self.has-selection;
+                init => { ArtifactPanelBridge.text-selected = false; }
+                changed picked => { ArtifactPanelBridge.text-selected = self.picked; }
             }
         }
 
@@ -891,7 +894,9 @@ export component ArtifactSidePanel inherits Rectangle {
 
         // 1h. Living Canvas Highlight-to-Rewrite Steering Bar (hidden by default for clean reading;
         // shown when the user toggles Revise in the overflow menu or enters Edit mode)
-        if root.active-body && root.on-canvas && ArtifactPanelBridge.mode != "list" && ArtifactPanelBridge.editable && (ArtifactPanelBridge.revise-open || ArtifactPanelBridge.editing): ArtifactPanelSteerBar { }
+        if root.active-body && root.on-canvas && ArtifactPanelBridge.mode != "list" && ArtifactPanelBridge.editable && (ArtifactPanelBridge.revise-open || ArtifactPanelBridge.editing): ArtifactPanelSteerBar {
+            has-selection: root.show-source-view && ArtifactPanelBridge.text-selected;
+        }
 
         // =====================================================================
         // AUXILIARY TABS: DIFFS · JOBS · TERMINAL · SOURCES

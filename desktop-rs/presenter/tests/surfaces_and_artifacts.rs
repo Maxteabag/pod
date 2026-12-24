@@ -57,6 +57,10 @@ impl UpdatesDataPort for FakeUpdatesPort {
 
     fn can_snooze_decision(&self, _: &str) -> bool { false }
 
+    fn decision_agent(&self, session: &str) -> String {
+        if session == "rachel" { "Rachel".into() } else { String::new() }
+    }
+
     fn attention_items(&self) -> &[Value] {
         &self.attention
     }
@@ -111,7 +115,7 @@ fn updates_presenter_filters_ci_runs_and_projects_armed_delete() {
             "status": "running",
             "progress": 0.5,
             "can_cancel": true
-        })],
+        }), json!({"job_id": "job-2", "title": "Sync", "status": "cancelled"})],
         artifacts: vec![
             json!({"artifact_id": "doc-1", "type": "document", "title": "Spec", "status": "completed"}),
             json!({"artifact_id": "ci-1", "type": "workflow_run", "status": "completed", "conclusion": "failure"}),
@@ -131,6 +135,7 @@ fn updates_presenter_filters_ci_runs_and_projects_armed_delete() {
     assert_eq!(vm.attention[0].meta, "Ada (host-a)");
     assert_eq!(vm.jobs[0].status, "", "the spinner says that it runs");
     assert!(vm.jobs[0].active);
+    assert!(vm.jobs[1].cancelled && !vm.jobs[1].failed && !vm.jobs[0].cancelled);
     assert_eq!(vm.artifacts.len(), 2);
     assert_eq!(vm.artifacts[0].kind, "Document");
     assert_eq!(vm.artifacts[0].outcome, "", "a normal result has no label");
@@ -161,7 +166,7 @@ fn updates_omit_missing_artifact_outcomes_and_keep_real_statuses() {
 }
 
 #[test]
-fn updates_presenter_shows_a_distinct_session_or_host_without_echoing_the_name() {
+fn updates_presenter_names_the_agent_and_never_its_session() {
     let port = FakeUpdatesPort {
         attention: vec![
             json!({"agent_name": "Mike", "session": "mike"}),
@@ -169,6 +174,8 @@ fn updates_presenter_shows_a_distinct_session_or_host_without_echoing_the_name()
             json!({"agent_name": "Mike", "session": "@remote/mike"}),
             json!({"agent_name": "Mike", "session": "@remote/mike", "host": "Office"}),
             json!({"session": "rachel"}),
+            json!({"session": "build-7f3a"}),
+            json!({"agent_name": "build-7f3a", "session": "build-7f3a"}),
         ],
         jobs: vec![],
         artifacts: vec![],
@@ -176,7 +183,7 @@ fn updates_presenter_shows_a_distinct_session_or_host_without_echoing_the_name()
     };
     let vm = UpdatesPresenter.project((&port, None));
     let labels: Vec<_> = vm.attention.iter().map(|a| a.meta.as_str()).collect();
-    assert_eq!(labels, ["Mike", "Mike (mike-2)", "Mike", "Mike (Office)", "rachel"]);
+    assert_eq!(labels, ["Mike", "Mike", "Mike", "Mike (Office)", "Rachel", "", ""]);
 }
 
 #[test]

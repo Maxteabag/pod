@@ -466,7 +466,6 @@ fn mark_active_seen_and_render(app: &Rc<App>, window: &AppWindow) {
     bridge.set_caption(vm.caption.into());
     bridge.set_media_kind(vm.media_kind.into());
     bridge.set_artifact_label(vm.artifact_label.into());
-    bridge.set_part_label(vm.part_label.into());
     bridge.set_duration_label(vm.duration_label.into());
     bridge.set_source_url(vm.source_url.into());
     bridge.set_paused(vm.paused);

@@ -227,7 +227,7 @@ pub fn processes_check(out: String) {
             if !posts("/stop").iter().any(|p| p["body"]["session"] == "mike") || window.global::<crate::ProcessesBridge>().get_note() == "Asked Mike to stop." {
                 return false;
             }
-            check(window.global::<crate::ProcessesBridge>().get_note() == "Mike: Stopped, effects unknown", &format!("Enter stops the helper's turn and says what the Host did: {:?}", window.global::<crate::ProcessesBridge>().get_note()));
+            check(window.global::<crate::ProcessesBridge>().get_note() == "Mike: Stopped. Some of the work may be done.", &format!("Enter stops the helper's turn and says what the Host did: {:?}", window.global::<crate::ProcessesBridge>().get_note()));
             headless::press(Key::Escape);
             true
         })),

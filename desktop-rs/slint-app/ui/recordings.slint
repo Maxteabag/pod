@@ -7,6 +7,7 @@ import { IconButton, IconTextButton, TextButton } from "kit/buttons.slint";
 import { Divider } from "kit/cards.slint";
 import { RowMenu } from "kit/row_menu.slint";
 import { RowQuestion } from "kit/question.slint";
+import { LoadProblem } from "kit/load_problem.slint";
 import { PageHeader } from "kit/page_header.slint";
 import { ShowMore } from "kit/show_more.slint";
 import { MediaPlayer, PlaybackBridge } from "playback.slint";
@@ -16,6 +17,9 @@ export global RecordingsBridge {
     in property <[RecordingRow]> clips;
     in property <string> status;
     in property <string> problem;
+    // The list itself: read at least once, and why the newest read failed.
+    in property <bool> loaded;
+    in property <string> load-problem;
     in property <string> elapsed;
     // Long enough that throwing it away needs a question.
     in property <bool> worth-asking;
@@ -231,10 +235,14 @@ export component Recordings inherits GlassPage {
                 height: Grid.u88;
                 reduced-motion: ChatLook.reduced-motion;
             }
-            if RecordingsBridge.clips.length == 0
+            if RecordingsBridge.load-problem != "": LoadProblem {
+                text: RecordingsBridge.load-problem;
+                retry => { RecordingsBridge.recording-action("search", "", RecordingsBridge.query); }
+            }
+            if RecordingsBridge.loaded && RecordingsBridge.load-problem == "" && RecordingsBridge.clips.length == 0
                 && (RecordingsBridge.query != "" || (!RecordingsBridge.pending && !RecordingsBridge.capturing)): Text {
                 font-family: Palette.chrome-family;
-                text: RecordingsBridge.query == "" ? @tr("Saved recordings will appear here.") : @tr("No matching recordings");
+                text: RecordingsBridge.query == "" ? @tr("No recordings yet") : @tr("No matching recordings");
                 font-size: ChromeText.body;
                 color: Palette.muted;
                 horizontal-alignment: center;

@@ -34,7 +34,6 @@ pub struct StorySlideVm {
     pub caption: String,
     pub media_kind: String,
     pub artifact_label: String,
-    pub part_label: String,
     pub duration_label: String,
     pub source_url: String,
     pub paused: bool,
@@ -109,17 +108,6 @@ pub fn format_duration(duration_ms: Option<i64>) -> String {
     format!("{}:{:02}", secs / 60, secs % 60)
 }
 
-/// Formats multi-part slide indicator (`Part p/total`) when `total > 1`.
-pub fn part_label(part_index: Option<i64>, part_count: Option<i64>) -> String {
-    match (part_index, part_count) {
-        (Some(p), Some(total)) if total > 1 && (1..=total).contains(&p) => {
-            // i18n: Story viewer header, current part {0} out of {1} in a multi-part story.
-            clarp_core::tr!("Part {0}/{1}", p, total)
-        }
-        _ => String::new(),
-    }
-}
-
 /// Extracts a Host-relative path (`/foo/...`, never protocol-relative `//...`).
 pub fn host_relative_path(raw: &str) -> Option<&str> {
     let trimmed = raw.trim();
@@ -175,8 +163,8 @@ pub fn project_slide(
         title: slide.title.clone(),
         caption: slide.summary.clone(),
         media_kind: slide.media_kind.as_str().to_owned(),
-        artifact_label: card_label(&slide.artifact_type),
-        part_label: part_label(slide.part_index, slide.part_count),
+        // The viewer only holds stories; other kinds are named.
+        artifact_label: if slide.artifact_type == "story" { String::new() } else { card_label(&slide.artifact_type) },
         duration_label: format_duration(slide.duration_ms),
         source_url: slide.source_url.clone().unwrap_or_default(),
         paused,
@@ -286,18 +274,11 @@ mod tests {
     }
 
     #[test]
-    fn format_duration_and_part_label_handle_edge_cases() {
+    fn format_duration_handles_edge_cases() {
         assert_eq!(format_duration(None), "");
         assert_eq!(format_duration(Some(900)), "");
         assert_eq!(format_duration(Some(5_000)), "0:05");
         assert_eq!(format_duration(Some(125_000)), "2:05");
-        assert_eq!(part_label(Some(2), Some(4)), "Part 2/4");
-        assert_eq!(part_label(Some(1), Some(1)), "");
-        assert_eq!(part_label(None, Some(3)), "");
-        assert_eq!(part_label(Some(0), Some(3)), "");
-        assert_eq!(part_label(Some(-1), Some(3)), "");
-        assert_eq!(part_label(Some(4), Some(3)), "");
-        assert_eq!(part_label(Some(3), Some(3)), "Part 3/3");
     }
 
     #[test]
@@ -334,7 +315,6 @@ mod tests {
         assert_eq!(vm.session, "agent-a");
         assert_eq!(vm.slide_index, 1);
         assert_eq!(vm.slide_count, 2);
-        assert_eq!(vm.part_label, "Part 2/4");
         assert_eq!(vm.duration_label, "1:35");
         assert_eq!(vm.source_url, "https://example.com/report");
         assert!(vm.paused);

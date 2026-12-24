@@ -1,11 +1,25 @@
 import { Grid } from "@beauty/tokens.slint";
-import { Palette } from "theme.slint";
+import { GlassPage } from "glass.slint";
+import { PageHeader } from "kit/page_header.slint";
 import { CenterStage } from "calls/stage.slint";
-export component Oracle inherits Rectangle {
-    background: Palette.screen;
-    CenterStage {
-        oracle: true;
-        width: Math.min(Grid.u310, parent.width - Grid.u24);
-        height: Math.min(Grid.u320, parent.height - Grid.u24);
+
+// i18n-screen: calls
+export component Oracle inherits GlassPage {
+    callback close();
+    VerticalLayout {
+        header := PageHeader {
+            // i18n: page title: the voice call that brings in agents (a name, left as is)
+            title: @tr("Oracle");
+            close => { root.close(); }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        body := Rectangle {
+            vertical-stretch: 1;
+            CenterStage {
+                oracle: true;
+                width: Math.min(Grid.u310, parent.width - Grid.u24);
+                height: Math.min(Grid.u320, parent.height - Grid.u24);
+            }
+        }
     }
 }

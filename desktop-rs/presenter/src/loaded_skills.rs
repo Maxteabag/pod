@@ -168,6 +168,20 @@ pub(crate) fn policy_label(policy: &str, locked: bool) -> String {
     }
 }
 
+/// What the organization decided about a skill or server, as a sentence.
+fn policy_sentence(policy: &str, locked: bool) -> String {
+    match policy {
+        // i18n: Skills & tools, the opened item: members cannot turn it off
+        "required" => tr!("Required by your organization"),
+        "" if locked => tr!("Required by your organization"),
+        // i18n: Skills & tools, the opened item: members may use it
+        "approved" => tr!("Approved by your organization"),
+        // i18n: Skills & tools, the opened item: members may not use it
+        "denied" => tr!("Blocked by your organization"),
+        _ => policy.to_owned(),
+    }
+}
+
 fn searchable_row(mut row: InspectorRowVm, needle: &str) -> Option<InspectorRowVm> {
     // Match both the original metadata and the labels visible in the inspector.
     let badge = source_label(&row.source, &row.badge_label);
@@ -199,7 +213,7 @@ fn searchable_row(mut row: InspectorRowVm, needle: &str) -> Option<InspectorRowV
     };
     row.badge_label = badge;
     row.scope_label = scope;
-    row.policy = policy;
+    row.policy = policy_sentence(&row.policy, row.locked);
     Some(row)
 }
 
@@ -390,7 +404,7 @@ mod tests {
             assert_eq!(row.id, "sk_grp");
             assert_eq!(row.badge_label, "Group: East-Team");
             assert_eq!(row.scope_label, "North, Équipe");
-            assert_eq!(row.policy, "Approved");
+            assert_eq!(row.policy, "Approved by your organization");
             assert!(!row.locked);
         }
     }
@@ -406,7 +420,7 @@ mod tests {
         let vm = project_loaded_inspector(&skills, &tools, FILTER_ORG, "required");
         assert_eq!((vm.org_count, vm.mcp_count, vm.rows.len()), (1, 1, 1));
         assert_eq!(vm.rows[0].id, "sk_org");
-        assert_eq!(vm.rows[0].policy, "Required");
+        assert_eq!(vm.rows[0].policy, "Required by your organization");
         let tool = project_loaded_inspector(&skills, &tools, FILTER_MCP, "http");
         assert_eq!(tool.rows.len(), 1);
         assert_eq!(tool.rows[0].meta, "obo_entra");

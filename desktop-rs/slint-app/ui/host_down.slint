@@ -1,3 +1,4 @@
+import { PodMark } from "kit/pod_mark.slint";
 import { ChromeText } from "theme.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
@@ -84,15 +85,15 @@ export global HostDownBridge {
         // i18n: computer-down panel title; {0} is the computer's name; this device (not the computer) was signed out and must be paired again (statement)
         if (panel.reason == "auth_expired") { return @tr("host_down.auth_expired.title" => "Signed out of {0}", panel.host); }
         // i18n: computer-down panel title; {0} is the computer's name; the saved address now leads elsewhere (statement)
-        if (panel.reason == "wrong_address") { return @tr("host_down.wrong_address.title" => "{0} isn't at this address", panel.host); }
+        if (panel.reason == "wrong_address") { return @tr("host_down.wrong_address.title" => "{0} isn’t at this address", panel.host); }
         // i18n: computer-down panel title; {0} is the computer's name; the computer answers but Clarp is not running (statement)
-        if (panel.reason == "server_stopped") { return @tr("host_down.server_stopped.title" => "{0} isn't answering", panel.host); }
+        if (panel.reason == "server_stopped") { return @tr("host_down.server_stopped.title" => "{0} isn’t answering", panel.host); }
         // i18n: computer-down panel title; {0} is the computer's name; Tailscale seems off on this device (statement)
-        if (panel.reason == "tailscale_off") { return @tr("host_down.tailscale_off.title" => "{0} isn't answering", panel.host); }
+        if (panel.reason == "tailscale_off") { return @tr("host_down.tailscale_off.title" => "{0} isn’t answering", panel.host); }
         // i18n: computer-down panel title; {0} is the computer's name; its computer seems off or asleep (statement)
-        if (panel.reason == "host_asleep") { return @tr("host_down.host_asleep.title" => "{0} isn't answering", panel.host); }
+        if (panel.reason == "host_asleep") { return @tr("host_down.host_asleep.title" => "{0} isn’t answering", panel.host); }
         // i18n: computer-down panel title; {0} is the computer's name; no answer for an unknown reason (statement)
-        return @tr("host_down.unknown.title" => "{0} isn't answering", panel.host);
+        return @tr("host_down.unknown.title" => "{0} isn’t answering", panel.host);
     }
     public pure function body(panel: HostDownPanel) -> string {
         // i18n: computer-down panel, sentence under the title when this computer has no network
@@ -102,13 +103,13 @@ export global HostDownBridge {
         // i18n: computer-down panel, sentence under the title when the computer is not at its saved address
         if (panel.reason == "wrong_address") { return @tr("host_down.wrong_address.body" => "The address may have changed."); }
         // i18n: computer-down panel, sentence under the title: the computer is reachable but the Clarp program is not running
-        if (panel.reason == "server_stopped") { return @tr("host_down.server_stopped.body" => "The computer is on, but Pod isn't running on it."); }
+        if (panel.reason == "server_stopped") { return @tr("host_down.server_stopped.body" => "The computer is on, but Pod isn’t running on it."); }
         // i18n: computer-down panel, sentence under the title: the Tailscale VPN seems disconnected on this computer
-        if (panel.reason == "tailscale_off") { return @tr("host_down.tailscale_off.body" => "Tailscale doesn't seem to be connected on this device."); }
+        if (panel.reason == "tailscale_off") { return @tr("host_down.tailscale_off.body" => "Tailscale doesn’t seem to be connected on this device."); }
         // i18n: computer-down panel, sentence under the title: the computer seems switched off or sleeping
         if (panel.reason == "host_asleep") { return @tr("host_down.host_asleep.body" => "The computer seems to be off or asleep."); }
         // i18n: computer-down panel, sentence under the title; {0} is the computer's name
-        return @tr("host_down.unknown.body" => "{0} isn't responding right now.", panel.host);
+        return @tr("host_down.unknown.body" => "{0} isn’t responding right now.", panel.host);
     }
     public pure function status-line(panel: HostDownPanel) -> string {
         // i18n: computer-down panel, title and status line for ~2 s when the computer answers again (state, not a button)
@@ -134,20 +135,21 @@ export global HostDownBridge {
     }
     public pure function list-row(row: HostDownRow) -> string {
         // i18n: chat list, quiet row for a computer that does not answer (opens its panel); {0} is the computer's name, {1} a relative time such as '2 hours ago'
-        return @tr("host_down.list_row" => "{0} isn't answering, {1}", row.host, row.when);
+        return @tr("host_down.list_row" => "{0} isn’t answering, {1}", row.host, row.when);
     }
 }
 
 component DownIcon inherits Image {
     in property <string> kind;
     in property <bool> warning;
-    source: root.kind == "moon" ? @image-url("icons/down-moon.svg")
+    source: root.kind == "back" ? @image-url("icons/check.svg")
+        : root.kind == "moon" ? @image-url("icons/down-moon.svg")
         : root.kind == "plug" ? @image-url("icons/down-plug.svg")
         : root.kind == "key" ? @image-url("icons/down-key.svg")
         : root.kind == "signpost" ? @image-url("icons/down-signpost.svg")
         : root.kind == "network" ? @image-url("icons/down-network.svg")
         : @image-url("icons/down-cloud-off.svg");
-    colorize: root.warning ? Palette.warning : Palette.muted;
+    colorize: root.kind == "back" ? Palette.success : root.warning ? Palette.warning : Palette.muted;
 }
 
 // The quiet status line, with its small dot (never a larger spinner).
@@ -269,7 +271,7 @@ export component HostDownCard inherits Rectangle {
         spacing: Space.tight;
         HorizontalLayout {
             spacing: Space.normal;
-            DownIcon { kind: root.panel.back ? "" : root.panel.icon; warning: root.panel.warning && !root.panel.back; width: Grid.u8; height: Grid.u8; }
+            DownIcon { kind: root.panel.back ? "back" : root.panel.icon; warning: root.panel.warning && !root.panel.back; width: Grid.u8; height: Grid.u8; }
             Text {
                 text: HostDownBridge.title(root.panel);
                 color: Palette.chrome-text;
@@ -325,12 +327,8 @@ export component HostDownPage inherits Rectangle {
                 VerticalLayout {
                     width: Math.min(Grid.u280, root.width - Grid.u24);
                     spacing: Space.room;
-                    if root.panel.first-run && !root.panel.back: Image {
-                        width: Grid.u20;
-                        height: Grid.u20;
-                        source: @image-url("icons/clarp.svg");
-                    }
-                    if !root.panel.first-run || root.panel.back: DownIcon { kind: root.panel.back ? "" : root.panel.icon; warning: root.panel.warning && !root.panel.back; width: Grid.u20; height: Grid.u20; }
+                    if root.panel.first-run && !root.panel.back: PodMark { size: Grid.u22; }
+                    if !root.panel.first-run || root.panel.back: DownIcon { kind: root.panel.back ? "back" : root.panel.icon; warning: root.panel.warning && !root.panel.back; width: Grid.u20; height: Grid.u20; }
                     Text {
                         font-family: Palette.chrome-family;
                         // i18n: First-run onboarding page title when no local computer is running yet

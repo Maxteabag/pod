@@ -1,4 +1,4 @@
-import { Grid } from "@beauty/tokens.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 import { Palette, Look, ChromeText, ChatLook } from "../theme.slint";
 import { LiquidPrism } from "../liquid_backdrop.slint";
 import { TextButton } from "../kit/buttons.slint";
@@ -128,26 +128,27 @@ export component Actions inherits HorizontalLayout {
 export component CenterStage inherits Pane {
     in property <bool> oracle;
     property <bool> here: StageBridge.mode == (oracle ? "oracle" : "calls");
+    property <string> said: StageBridge.problem != "" ? StageBridge.problem : StageBridge.busy ? @tr("Connecting…") : root.here ? StageBridge.status : StageBridge.mode != "" ? @tr("Another call is in progress") : root.oracle ? "" : @tr("Choose an agent to start a call.");
     VerticalLayout {
         padding: Grid.u9;
         spacing: Grid.u5;
-        Label {
-            // i18n: Call page, choice: talk without holding a key (adjective)
-            text: root.here ? StageBridge.elapsed : root.oracle ? @tr("Hands free") : "";
+        if root.here: Label {
+            text: StageBridge.elapsed;
             horizontal-alignment: center;
             color: Palette.muted;
             font-size: ChromeText.small;
         }
         Orb { oracle: root.oracle; level: root.here ? StageBridge.level : 0; vertical-stretch: 1; }
-        if root.oracle || (root.here && StageBridge.people.length > 0): Label {
-            text: root.oracle && root.here && StageBridge.handoff != "" ? StageBridge.handoff : root.oracle ? @tr("Oracle") : StageBridge.people.length > 1 ? @tr("Group call") : StageBridge.people[0].name;
+        // The page's header already names Oracle.
+        if root.oracle ? root.here && StageBridge.handoff != "" : root.here && StageBridge.people.length > 0: Label {
+            text: root.oracle ? StageBridge.handoff : StageBridge.people.length > 1 ? @tr("Group call") : StageBridge.people[0].name;
             font-size: Grid.u14;
             horizontal-alignment: center;
         }
-        Text {
+        if root.said != "": Text {
             color: StageBridge.problem != "" ? Palette.danger : Palette.muted;
             font-size: ChromeText.body;
-            text: StageBridge.problem != "" ? StageBridge.problem : StageBridge.busy ? @tr("Connecting…") : root.here ? StageBridge.status : StageBridge.mode != "" ? @tr("Another call is in progress") : root.oracle ? @tr("Speak naturally. Ask Oracle to bring in an agent.") : @tr("Choose an agent to start a call.");
+            text: root.said;
             horizontal-alignment: center;
             wrap: word-wrap;
         }
@@ -155,18 +156,29 @@ export component CenterStage inherits Pane {
             color: Palette.text; text: StageBridge.caption; font-size: ChromeText.body;
             wrap: word-wrap; max-height: Grid.u32; overflow: elide; horizontal-alignment: center;
         }
-        if root.here && root.oracle && StageBridge.handoff != "": TextButton {
-            primary: true; text: @tr("Return to Oracle");
-            clicked => { StageBridge.stage-action("return", ""); }
+        if root.here && root.oracle && StageBridge.handoff != "": HorizontalLayout {
+            alignment: center;
+            TextButton {
+                primary: true; text: @tr("Return to Oracle");
+                clicked => { StageBridge.stage-action("return", ""); }
+            }
         }
         if root.here: Actions {}
-        if !root.here && root.oracle && StageBridge.mode == "": TextButton {
-            primary: true; text: @tr("Start Oracle"); enabled: !StageBridge.busy;
-            clicked => { StageBridge.stage-action("oracle", ""); }
+        if !root.here && root.oracle && StageBridge.mode == "": HorizontalLayout {
+            padding-top: Space.section - Grid.u5;
+            alignment: center;
+            TextButton {
+                primary: true; text: @tr("Start Oracle"); enabled: !StageBridge.busy;
+                clicked => { StageBridge.stage-action("oracle", ""); }
+            }
         }
-        if !root.here && StageBridge.mode != "": TextButton {
-            text: @tr("Back to active call");
-            clicked => { StageBridge.stage-action("open", ""); }
+        if !root.here && StageBridge.mode != "": HorizontalLayout {
+            padding-top: Space.section - Grid.u5;
+            alignment: center;
+            TextButton {
+                text: @tr("Back to active call");
+                clicked => { StageBridge.stage-action("open", ""); }
+            }
         }
     }
 }

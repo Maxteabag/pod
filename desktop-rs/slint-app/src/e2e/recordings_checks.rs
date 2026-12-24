@@ -118,9 +118,8 @@ pub(super) fn run(out: String) {
                 Box::new(|app, _, _| {
                     let e = app.engine.borrow();
                     let r = e.recordings();
-                    // i18n: Recordings, prefix of the notice shown when an upload fails
-                    let retry = clarp_core::tr!("Saved locally. Retrying: {}", "");
-                    r.pending == 1 && r.notice.starts_with(&retry) && r.notice.len() > retry.len()
+                    let saved = clarp_core::tr!("Saved on this computer. It will be sent when the connection is back.");
+                    r.pending == 1 && r.notice == saved && !r.upload_problem.is_empty()
                 }),
             ),
             capture(&out, "recordings-retry", |b| {

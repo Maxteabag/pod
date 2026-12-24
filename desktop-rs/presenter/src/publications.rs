@@ -43,17 +43,17 @@ pub struct PublicationsProjection {
     pub has_more: bool,
 }
 
-/// Tiny kind badge in the artifacts gallery, at most 4 letters.
+/// The kind, in the place of a picture in the artifacts list.
 pub fn badge(kind: Kind) -> String {
     match kind {
-        // i18n: artifacts gallery, tiny badge on a picture tile (abbreviation of image, max 4 letters)
-        Kind::Image => tr!("Img"),
-        // i18n: artifacts gallery, tiny badge on a video tile (abbreviation, max 4 letters)
-        Kind::Video => tr!("Vid"),
-        // i18n: artifacts gallery, tiny badge on an audio tile (abbreviation, max 4 letters)
-        Kind::Audio => tr!("Aud"),
-        // i18n: artifacts gallery, tiny badge on a document tile (abbreviation, max 4 letters)
-        Kind::Document => tr!("Doc"),
+        // i18n: artifacts gallery, tiny badge on a picture tile (noun)
+        Kind::Image => tr!("Image"),
+        // i18n: artifacts gallery, tiny badge on a video tile (noun)
+        Kind::Video => tr!("Video"),
+        // i18n: artifacts gallery, tiny badge on an audio tile (noun)
+        Kind::Audio => tr!("Audio"),
+        // i18n: artifacts gallery, tiny badge on a document tile (noun)
+        Kind::Document => tr!("Document"),
         // i18n: artifacts gallery, tiny badge on a table or chart tile (max 4 letters)
         Kind::Data => tr!("badge" => "Data"),
         // i18n: artifacts gallery, tiny badge on a decision or question tile (a question to the user, max 4 letters)

@@ -1,13 +1,12 @@
 import { ArtifactsLibraryBridge } from "../artifacts_library.slint";
 import { Glass, GlassPill } from "../glass.slint";
 import { TooltipArea } from "../tooltip.slint";
-import { FlowAction } from "../kit/flow_action.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { Palette, Look, ChromeText } from "../theme.slint";
 import { BlockIcon, CopyIcon } from "../transcript.slint";
 import { ArtifactPanelBridge } from "models.slint";
-import { ToolGroup, TabPill, AuxTabPill, CanvasActionPill } from "pills.slint";
+import { ToolGroup, TabPill, AuxTabPill, CanvasActionPill, PanelMenuRow } from "pills.slint";
 
 // The side panel's tabs. Diffs and Jobs show once they hold something, or
 // while they are open. Terminal stays: a shell can be opened from it.
@@ -238,6 +237,8 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
             || ArtifactPanelBridge.mode == "table" || ArtifactPanelBridge.mode == "report"));
     property <bool> stack-utilities: root.compact-actions
         && (root.width < Grid.u110 || ArtifactPanelBridge.total-count > 0 || ArtifactPanelBridge.reader-kind != "");
+    // These have a copy button beside the title already.
+    property <bool> copies-above: ArtifactPanelBridge.mode == "code" || ArtifactPanelBridge.mode == "table" || ArtifactPanelBridge.mode == "report";
     function close-menus() {
         root.export-menu-open = false;
         root.version-menu-open = false;
@@ -373,11 +374,10 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
             animate opacity { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
             export-col := VerticalLayout {
                 padding: Space.small;
-                spacing: Space.small;
-                // Keep each action whole as the available width changes.
+                spacing: 0px;
                 options := Rectangle {
                     width: Math.max(Grid.pixel, root.width - 2 * (Space.room + Space.small));
-                    height: revise.position.bottom;
+                    height: zoom.height;
                     zoom := ToolGroup {
                         room: options.width;
                         Rectangle {
@@ -445,124 +445,114 @@ export component ArtifactPanelCanvasHeader inherits Rectangle {
                             }
                         }
                     }
-                    toggle := FlowAction {
-                        room: options.width;
-                        after: { right: zoom.width, top: 0px, bottom: zoom.height };
-                        visible: root.show-tabs;
-                        label: ArtifactPanelBridge.toolbar-expanded
-                            // i18n: artifact overflow menu toggle hiding the source/diff/edit toolbar
-                            ? @tr("Hide tools")
-                            // i18n: artifact overflow menu toggle showing the source/diff/edit toolbar
-                            : @tr("Source & tools");
-                        active: ArtifactPanelBridge.toolbar-expanded;
-                        key-id: "artifact-panel-tools-toggle";
-                        clicked => {
-                            ArtifactPanelBridge.toolbar-expanded = !ArtifactPanelBridge.toolbar-expanded;
-                            root.export-menu-open = false;
-                        }
-                    }
-                    revise := FlowAction {
-                        room: options.width;
-                        after: toggle.position;
-                        visible: ArtifactPanelBridge.editable;
-                        icon: @image-url("../icons/edit.svg");
-                        // i18n: artifact overflow menu toggle revealing the bottom revise bar
-                        label: @tr("Revise");
-                        active: ArtifactPanelBridge.revise-open;
-                        key-id: "artifact-panel-revise-toggle";
-                        clicked => {
-                            ArtifactPanelBridge.revise-open = !ArtifactPanelBridge.revise-open;
-                            root.export-menu-open = false;
-                        }
+                }
+                PanelMenuRow {
+                    room: options.width;
+                    offered: ArtifactPanelBridge.editable;
+                    icon: @image-url("../icons/edit.svg");
+                    // i18n: artifact menu, switch that opens the bar for asking the agent to change this artifact (verb)
+                    label: @tr("Revise");
+                    on: ArtifactPanelBridge.revise-open;
+                    key-id: "artifact-panel-revise-toggle";
+                    clicked => {
+                        ArtifactPanelBridge.revise-open = !ArtifactPanelBridge.revise-open;
+                        root.export-menu-open = false;
                     }
                 }
-                formats := Rectangle {
-                    width: options.width;
-                    height: move-item.position.bottom;
-                    copy := FlowAction {
-                        room: formats.width;
-                        visible: ArtifactPanelBridge.export-text != "";
-                        // i18n: export menu item: copy raw content
-                        label: @tr("Copy");
-                        key-id: "export-copy";
-                        clicked => {
-                            root.export-menu-open = false;
-                            ArtifactPanelBridge.export-action("copy");
-                        }
+                PanelMenuRow {
+                    room: options.width;
+                    offered: root.show-tabs;
+                    icon: @image-url("../icons/list.svg");
+                    // i18n: artifact menu, switch that shows the source, changes and editing bar
+                    label: @tr("Source and tools");
+                    on: ArtifactPanelBridge.toolbar-expanded;
+                    key-id: "artifact-panel-tools-toggle";
+                    clicked => {
+                        ArtifactPanelBridge.toolbar-expanded = !ArtifactPanelBridge.toolbar-expanded;
+                        root.export-menu-open = false;
                     }
-                    markdown := FlowAction {
-                        room: formats.width;
-                        after: copy.position;
-                        visible: ArtifactPanelBridge.export-text != "";
-                        // i18n: export menu item: save as Markdown file
-                        label: @tr("Save .md");
-                        key-id: "export-md";
-                        clicked => {
-                            root.export-menu-open = false;
-                            ArtifactPanelBridge.export-action("save-md");
-                        }
+                }
+                PanelMenuRow {
+                    room: options.width;
+                    offered: ArtifactPanelBridge.export-text != "" && !root.copies-above;
+                    icon: @image-url("../icons/copy.svg");
+                    // i18n: artifact menu, copy the content (verb)
+                    label: @tr("Copy");
+                    key-id: "export-copy";
+                    clicked => {
+                        root.export-menu-open = false;
+                        ArtifactPanelBridge.export-action("copy");
                     }
-                    html := FlowAction {
-                        room: formats.width;
-                        after: markdown.position;
-                        visible: ArtifactPanelBridge.export-text != "";
-                        // i18n: export menu item: save as standalone HTML file
-                        label: @tr("Save .html");
-                        key-id: "export-html";
-                        clicked => {
-                            root.export-menu-open = false;
-                            ArtifactPanelBridge.export-action("save-html");
-                        }
+                }
+                PanelMenuRow {
+                    room: options.width;
+                    offered: ArtifactPanelBridge.export-text != "";
+                    icon: @image-url("../icons/save.svg");
+                    // i18n: artifact menu, save the content as a Markdown file in Downloads
+                    label: @tr("Save as Markdown");
+                    key-id: "export-md";
+                    clicked => {
+                        root.export-menu-open = false;
+                        ArtifactPanelBridge.export-action("save-md");
                     }
-                    download := FlowAction {
-                        room: formats.width;
-                        after: html.position;
-                        visible: ArtifactPanelBridge.can-save-file;
-                        // i18n: Canvas menu or tooltip. Save a copy of the original attachment.
-                        label: @tr("Download original");
-                        key-id: "export-download-original";
-                        clicked => {
-                            root.export-menu-open = false;
-                            ArtifactPanelBridge.export-action("download-original");
-                        }
+                }
+                PanelMenuRow {
+                    room: options.width;
+                    offered: ArtifactPanelBridge.export-text != "";
+                    icon: @image-url("../icons/save.svg");
+                    // i18n: artifact menu, save the content as a web page file in Downloads
+                    label: @tr("Save as web page");
+                    key-id: "export-html";
+                    clicked => {
+                        root.export-menu-open = false;
+                        ArtifactPanelBridge.export-action("save-html");
                     }
-                    save := FlowAction {
-                        room: formats.width;
-                        after: download.position;
-                        visible: ArtifactPanelBridge.can-save-artifact;
-                        // i18n: export menu item: save the inspected chat message as an artifact
-                        label: ArtifactPanelBridge.saved-artifact ? @tr("Saved as artifact") : @tr("Save as artifact");
-                        active: ArtifactPanelBridge.saved-artifact;
-                        key-id: "artifact-panel-save";
-                        clicked => {
-                            root.export-menu-open = false;
-                            ArtifactPanelBridge.export-action("save-artifact");
-                        }
+                }
+                PanelMenuRow {
+                    room: options.width;
+                    offered: ArtifactPanelBridge.can-save-file;
+                    icon: @image-url("../icons/save.svg");
+                    // i18n: artifact menu, save a copy of the original attachment
+                    label: @tr("Download original");
+                    key-id: "export-download-original";
+                    clicked => {
+                        root.export-menu-open = false;
+                        ArtifactPanelBridge.export-action("download-original");
                     }
-                    audio := FlowAction {
-                        room: formats.width;
-                        after: save.position;
-                        icon: @image-url("../icons/rail-sound.svg");
-                        // i18n: export menu item: ask agent to generate a spoken audio overview of this artifact
-                        label: @tr("Create audio overview");
-                        key-id: "export-audio-overview";
-                        clicked => {
-                            root.export-menu-open = false;
-                            ArtifactPanelBridge.export-action("audio-overview");
-                        }
+                }
+                PanelMenuRow {
+                    room: options.width;
+                    offered: ArtifactPanelBridge.can-save-artifact && !ArtifactPanelBridge.saved-artifact;
+                    icon: @image-url("../icons/artifacts.svg");
+                    // i18n: artifact menu, keep the open chat message as an artifact
+                    label: @tr("Save as artifact");
+                    key-id: "artifact-panel-save";
+                    clicked => {
+                        root.export-menu-open = false;
+                        ArtifactPanelBridge.export-action("save-artifact");
                     }
-                    move-item := FlowAction {
-                        room: formats.width;
-                        after: audio.position;
-                        visible: ArtifactPanelBridge.can-move-library && !ArtifactsLibraryBridge.library-pending;
-                        icon: @image-url("../icons/folder.svg");
-                        // i18n: Move the current artifact into a library.
-                        label: @tr("Move to library…");
-                        key-id: "export-move-library";
-                        clicked => {
-                            root.close-menus();
-                            ArtifactPanelBridge.move-library();
-                        }
+                }
+                PanelMenuRow {
+                    room: options.width;
+                    icon: @image-url("../icons/rail-sound.svg");
+                    // i18n: artifact menu, ask the agent for a spoken overview of this artifact
+                    label: @tr("Create audio overview");
+                    key-id: "export-audio-overview";
+                    clicked => {
+                        root.export-menu-open = false;
+                        ArtifactPanelBridge.export-action("audio-overview");
+                    }
+                }
+                PanelMenuRow {
+                    room: options.width;
+                    offered: ArtifactPanelBridge.can-move-library && !ArtifactsLibraryBridge.library-pending;
+                    icon: @image-url("../icons/folder.svg");
+                    // i18n: artifact menu, move the current artifact into a library
+                    label: @tr("Move to library…");
+                    key-id: "export-move-library";
+                    clicked => {
+                        root.close-menus();
+                        ArtifactPanelBridge.move-library();
                     }
                 }
                 // Row C: Declared network access origins (shown ONLY when the report/form declares connect_origins)

@@ -177,6 +177,63 @@ export component AuxTabPill inherits Rectangle {
 }
 
 // Compact pill button used in Canvas steering, version, and export strips.
+// One line of the panel's "More" menu, as wide as the menu. A long
+// translation wraps inside its own line.
+export component PanelMenuRow inherits Rectangle {
+    in property <string> label;
+    in property <image> icon;
+    in property <bool> offered: true;
+    in property <bool> on;
+    in property <string> key-id;
+    in property <length> room;
+    callback clicked();
+    visible: root.offered;
+    height: root.offered ? Math.max(Grid.u15, caption.preferred-height + 2 * Space.small) : 0px;
+    border-radius: Look.r-option;
+    background: touch.pressed ? Palette.control : touch.has-hover ? Palette.hover : transparent;
+    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+    accessible-role: button;
+    accessible-id: root.key-id;
+    accessible-label: root.label;
+    accessible-checkable: root.on;
+    accessible-checked: root.on;
+    accessible-action-default => { root.clicked(); }
+    Image {
+        x: Space.normal;
+        y: (parent.height - self.height) / 2;
+        width: ChromeText.detail;
+        height: self.width;
+        source: root.icon;
+        colorize: Palette.muted;
+        accessible-role: none;
+    }
+    caption := Text {
+        x: 2 * Space.normal + ChromeText.detail;
+        width: Math.max(0px, root.room - self.x - Space.normal - ChromeText.detail - Space.small);
+        height: parent.height;
+        font-family: Palette.chrome-family;
+        text: root.label;
+        color: Palette.text;
+        font-size: ChromeText.detail;
+        wrap: word-wrap;
+        vertical-alignment: center;
+    }
+    if root.on: Image {
+        x: parent.width - Space.normal - self.width;
+        y: (parent.height - self.height) / 2;
+        width: ChromeText.detail;
+        height: self.width;
+        source: @image-url("../icons/check.svg");
+        colorize: Palette.accent;
+        accessible-role: none;
+    }
+    touch := TouchArea {
+        enabled: root.offered;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 export component CanvasActionPill inherits Rectangle {
     in property <string> label;
     in property <image> icon;

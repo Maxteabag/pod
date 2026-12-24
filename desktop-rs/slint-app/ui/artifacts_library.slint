@@ -86,7 +86,7 @@ global LibraryColumns {
     out property <length> state: Grid.u60;
     out property <length> kind: Grid.u55;
     out property <length> agent: Grid.u55;
-    out property <length> updated: Grid.u42;
+    out property <length> updated: Grid.u55;
     out property <length> row: Grid.u26;
 }
 
@@ -102,6 +102,7 @@ export component MoveLibraryEditor inherits VerticalLayout {
     HorizontalLayout {
         spacing: Space.small;
         Text {
+            // i18n: Artifacts, beside the field that takes the new folder; {} is the artifact's title
             text: @tr("Move “{}” to", ArtifactsLibraryBridge.moving-title);
             color: Palette.chrome-text;
             overflow: elide;
@@ -568,7 +569,7 @@ export component ArtifactsLibrary inherits GlassPage {
                     }
                 }
 
-                if !ArtifactsLibraryBridge.loading && ArtifactsLibraryBridge.items.length == 0: Rectangle {
+                if !ArtifactsLibraryBridge.loading && ArtifactsLibraryBridge.error == "" && ArtifactsLibraryBridge.items.length == 0: Rectangle {
                     min-height: Grid.u75;
                     VerticalLayout {
                         padding: Space.panel;
@@ -583,17 +584,6 @@ export component ArtifactsLibrary inherits GlassPage {
                             color: Palette.text;
                             font-size: ChromeText.body;
                             font-weight: 600;
-                            horizontal-alignment: center;
-                        }
-                        Text {
-                            text: ArtifactsLibraryBridge.total-count == 0
-                                // i18n: Artifacts Library, empty state explanation when no artifacts exist yet
-                                ? @tr("Reports, plans, forms, decisions, media, and files published by any agent appear here.")
-                                // i18n: Artifacts Library, empty state hint when search or filter yields no matches
-                                : @tr("Try another category or clear your search text.");
-                            color: Palette.muted;
-                            font-size: ChromeText.hint;
-                            wrap: word-wrap;
                             horizontal-alignment: center;
                         }
                         if ArtifactsLibraryBridge.total-count > 0 && (ArtifactsLibraryBridge.filter != "all" || ArtifactsLibraryBridge.query != "" || ArtifactsLibraryBridge.selected-library != ""): HorizontalLayout {

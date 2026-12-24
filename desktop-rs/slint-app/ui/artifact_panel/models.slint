@@ -111,6 +111,8 @@ export global ArtifactPanelBridge {
     in-out property <bool> toolbar-expanded: false;
     // User toggle from the overflow menu to reveal the bottom highlight-to-revise bar.
     in-out property <bool> revise-open: false;
+    // Text is selected in the source or the draft.
+    in-out property <bool> text-selected;
     // Declared `connect_origins` summary for HTML reports/forms (shown inside overflow menu).
     in property <string> network-access-info;
     in property <int> links;
