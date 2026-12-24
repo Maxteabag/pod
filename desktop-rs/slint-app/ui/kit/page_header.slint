@@ -1,0 +1,59 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Palette, Look, ChromeText } from "../theme.slint";
+import { Glass } from "../glass.slint";
+import { IconButton } from "buttons.slint";
+
+// The bar at the top of a full page: its name, what the page puts beside it
+// (a search field, a menu), refresh when the page can, and the way back.
+export component PageHeader inherits Rectangle {
+    in property <string> title;
+    in property <bool> refreshable;
+    in property <bool> busy;
+    callback refresh();
+    callback close();
+    height: Look.header-height;
+    vertical-stretch: 0;
+    background: Glass.enabled ? Glass.layer : transparent;
+    backdrop-blur: Glass.blur;
+    HorizontalLayout {
+        padding-left: Space.large;
+        padding-right: Space.large;
+        spacing: Space.room;
+        cross-axis-alignment: center;
+        Text {
+            font-family: Palette.chrome-family;
+            text: root.title;
+            color: Palette.text;
+            font-size: ChromeText.body;
+            font-weight: 600;
+            vertical-alignment: center;
+            horizontal-stretch: 0;
+        }
+        @children
+        if root.refreshable: IconButton {
+            size: Grid.u15;
+            icon: @image-url("../icons/refresh.svg");
+            // i18n: header of a page, button that loads the page's list again (verb)
+            label: @tr("Refresh");
+            align-tip-end: true;
+            enabled: !root.busy;
+            shortcut-action: "refresh";
+            clicked => { root.refresh(); }
+        }
+        IconButton {
+            size: Grid.u15;
+            icon: @image-url("../icons/close.svg");
+            // i18n: header of a page, close button that returns to the chats
+            label: @tr("Back to chats");
+            align-tip-end: true;
+            shortcut-action: "chats";
+            clicked => { root.close(); }
+        }
+    }
+    Rectangle {
+        y: parent.height - Grid.pixel;
+        width: parent.width;
+        height: Grid.pixel;
+        background: Palette.rule;
+    }
+}

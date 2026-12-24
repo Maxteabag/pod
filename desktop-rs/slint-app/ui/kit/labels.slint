@@ -1,0 +1,40 @@
+import { Grid } from "@beauty/tokens.slint";
+import { Palette, ChromeText, Look } from "../theme.slint";
+
+// The words of a page: a line, a quieter line, a state and a bar.
+export component Label inherits Text {
+    color: Palette.text;
+    font-family: Palette.chrome-family;
+    font-size: ChromeText.label;
+    vertical-alignment: center;
+    overflow: elide;
+    min-width: 0px;
+}
+export component Caption inherits Label {
+    color: Palette.muted;
+    font-size: ChromeText.detail;
+}
+export component Meter inherits Rectangle {
+    in property <float> fraction;
+    height: Grid.optical3;
+    background: Palette.text.with-alpha(0.09);
+    border-radius: self.height / 2;
+    accessible-role: progress-indicator;
+    accessible-value: Math.round(root.fraction * 100);
+    Rectangle {
+        x: 0px;
+        width: parent.width * Math.clamp(root.fraction, 0, 1);
+        height: parent.height;
+        background: Palette.accent;
+        border-radius: self.height / 2;
+        animate width { duration: Look.t-panel; easing: ease-out; }
+    }
+}
+// The word for a state that asks for a look. Nothing for one that does not.
+export component StateWord inherits Label {
+    in property <string> tone;
+    horizontal-stretch: 0;
+    min-width: self.preferred-width;
+    font-size: ChromeText.detail;
+    color: root.tone == "bad" ? Palette.danger : root.tone == "warn" ? Palette.warning : Palette.muted;
+}

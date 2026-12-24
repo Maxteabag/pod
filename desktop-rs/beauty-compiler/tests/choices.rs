@@ -174,9 +174,9 @@ fn scrolling_code_cannot_paint_over_the_frame_or_its_gutters() {
 }
 
 #[test]
-fn static_category_lists_can_also_lose_their_last_control() {
+fn static_option_lists_can_also_lose_their_last_control() {
     let row = "component Settings { HorizontalLayout {
-        for name in [\"All\",\"Keyboard\",\"Client & File\"]: CategoryPill { }
+        for name in [\"All\",\"Keyboard\",\"App and file\"]: PickerOption { }
     } }";
     assert!(inspect(row).unwrap_err().contains("dynamic choices"));
 }
@@ -314,7 +314,7 @@ fn a_stacked_setting_keeps_the_distinguishing_end_of_its_value() {
             "limit: parent.width",
             "limit: panel.width - Grid.u40 - 4 * ChromeText.body",
         ),
-        ("two-lines: root.wrap-settings", "two-lines: false"),
+        ("two-lines: root.wrap-settings ||", "two-lines: false ||"),
         (
             "13 * ChromeText.body + Grid.u40",
             "0 * ChromeText.body + Grid.u40",

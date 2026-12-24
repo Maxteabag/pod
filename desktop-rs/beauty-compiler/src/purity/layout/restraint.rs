@@ -10,19 +10,11 @@ const LABELS: &[&str] = &[
     "Badge",
     "CallPill",
     "CanvasActionPill",
-    "CategoryPill",
     "CheckPill",
     "Chip",
-    "DashToneBadge",
     "GlassPill",
-    "Pill",
-    "ProvenanceBadge",
     "ScopePill",
-    "SettingsScopeBadge",
-    "StatusChoiceChip",
-    "StatusPill",
     "TabPill",
-    "TonePill",
 ];
 
 /// Where a gradient is the material itself, or fades a cut edge.

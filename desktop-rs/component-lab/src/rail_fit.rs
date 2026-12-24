@@ -71,7 +71,8 @@ fn collect(item: ItemRc, boxes: &mut BTreeMap<String, Box2>) {
         .filter(|key| !key.starts_with("icon:"))
     {
         Some(key)
-    } else if item.accessible_string_property(Property::Label).as_deref() == Some("Host connection")
+    } else if item.accessible_string_property(Property::Label).as_deref()
+        == Some("Computer connection")
     {
         Some("host")
     } else {
