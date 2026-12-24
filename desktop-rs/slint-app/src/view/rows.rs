@@ -327,6 +327,8 @@ pub(crate) fn message_row(
         has_rich_text,
         can_open_panel,
         stamp: message_stamp(&m.timestamp).into(),
+        // The pane knows which row is shown above this one.
+        day: SharedString::new(),
         meta: SharedString::new(),
         pending: m.pending,
         // The pane decides once the grace period has passed.

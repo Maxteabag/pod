@@ -95,7 +95,10 @@ fn collect(item: &ItemRc, items: &mut Vec<(String, Rect, String)>) {
         return;
     }
     if let Some(id) = item.accessible_string_property(AccessibleStringProperty::Id)
-        && (id.starts_with("row:") || id.starts_with("status:") || id.starts_with("chat:"))
+        && (id.starts_with("row:")
+            || id.starts_with("status:")
+            || id.starts_with("day:")
+            || id.starts_with("chat:"))
     {
         let g = item.geometry();
         let p = item.map_to_window(g.origin);
@@ -155,6 +158,27 @@ fn check_clocks(app: &App, w: &AppWindow, visible: bool, h24: bool, when: &str) 
         check(false, &format!("{when} lost the open chat"));
         return;
     };
+    // A day is named above its first row only, inside that row and clear of
+    // the chat's edges, and nowhere while timestamps are off.
+    let model = crate::e2e::rows(w);
+    let days: Vec<_> = items
+        .iter()
+        .filter(|(id, ..)| id.starts_with("day:"))
+        .collect();
+    let first = model.first().map(|r| r.id.to_string()).unwrap_or_default();
+    check(
+        if visible {
+            days.iter().any(|(id, ..)| *id == format!("day:{first}"))
+                && days.iter().all(|(id, line, label)| {
+                    let id = &id["day:".len()..];
+                    model.iter().any(|r| r.id == id && r.day == label.as_str())
+                        && matches!(&named(&format!("row:{id}"))[..], [(row, _)] if line.3 > 0. && within(line, row))
+                })
+        } else {
+            days.is_empty() && model.iter().all(|r| r.day.is_empty())
+        },
+        &format!("{when} draws day lines {days:?}, expected={visible}"),
+    );
     // The first two rows share a minute. The third must draw a different one.
     for id in ["r1", "r2", "dated-0"] {
         let row = named(&format!("row:{id}"));
@@ -393,7 +417,7 @@ pub(super) fn round_trip(out: String) -> Vec<Stage> {
                     &format!("{when} updates clocks in place, including the off-screen evening message"),
                 );
                 check_clocks(app, w, visible, h24, &when);
-                if let Some(name) = ["studio", "terminal", "studio-return"].get(step) {
+                if let Some(name) = ["studio", "terminal", "studio-return", "studio-days"].get(step) {
                     shot(&out, &format!("theme-clocks-{name}"));
                 } else if matches!(action, Format) && visible {
                     shot(&out, if h24 { "theme-clocks-24h" } else { "theme-clocks-12h" });

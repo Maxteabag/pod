@@ -7,7 +7,7 @@ import { ArtifactCard, ArtifactBridge } from "../artifacts.slint";
 import { TooltipArea } from "../tooltip.slint";
 import { MessageRow } from "models.slint";
 import { Block, BlockBridge } from "blocks.slint";
-import { MessageByline, MessageTime } from "byline.slint";
+import { DayDivider, MessageByline, MessageTime } from "byline.slint";
 import { BackendIcons } from "../brand.slint";
 import { WorkGuide, ToolCard, DecisionReceipt, PlanPreflightControls, LiveItem, PromptLine, TurnErrorCard } from "cards.slint";
 
@@ -168,8 +168,17 @@ component TranscriptLane inherits HorizontalLayout {
     stack := VerticalLayout {
         accessible-role: list-item;
         accessible-id: root.measuring ? "" : "row:" + root.message.id;
+        property <length> message-gap: Look.message-spacing * Look.zoom;
         spacing: root.clock-below && root.message.artifacts.length == 0
-            ? Space.tight : Look.message-spacing * Look.zoom;
+            ? Space.tight : self.message-gap;
+        // Part of the measured row, so the scroll book counts its height.
+        if root.message.day != "": DayDivider {
+            width: root.card-width;
+            // Keep the same distance to the messages on both sides.
+            gap-below: stack.message-gap - stack.spacing;
+            day: root.message.day;
+            row-id: root.measuring ? "" : root.message.id;
+        }
         @children
         for artifact in root.message.artifacts: VerticalLayout {
             width: root.card-width;
@@ -505,7 +514,8 @@ export component TranscriptRow inherits TranscriptLane {
     padding-bottom: root.half-gap + root.glass-below;
     alignment: root.align-end ? end : stretch;
     bubble := HoverBubble {
-        cross-axis-self-alignment: root.clock-below ? end : stretch;
+        // A day line spans the lane; the bubble below it still hugs its text.
+        cross-axis-self-alignment: root.clock-below || (root.align-end && root.message.day != "") ? end : stretch;
         // Hidden outright while in flight; a fade is the only time a row
         // is drawn through a layer.
         visible: root.reveal > 0;

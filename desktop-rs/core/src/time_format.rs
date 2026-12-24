@@ -144,7 +144,8 @@ fn day_heading(day: NaiveDate, today: NaiveDate) -> String {
     } else if day.year() == today.year() {
         format::day_month_long(i18n::current(), day)
     } else {
-        short_date(day)
+        // Written out: a heading must not read as 6/12 or 12/6.
+        format::date(i18n::current(), day)
     }
 }
 

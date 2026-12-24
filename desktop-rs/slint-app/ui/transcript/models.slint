@@ -184,6 +184,9 @@ export struct MessageRow {
     // (showing the "Open in side panel" action on the hover bar).
     can-open-panel: bool,
     stamp: string,
+    // The day this row opens ("Today", "June 12"), drawn above it; "" when
+    // the row before is from the same day or timestamps are off.
+    day: string,
     meta: string,
     // Not yet confirmed by the Host; its "Sending…" shows only once
     // `status-due` (the grace period passed: SEND_STATUS_GRACE).
