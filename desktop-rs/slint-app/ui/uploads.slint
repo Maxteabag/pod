@@ -177,6 +177,7 @@ export component Uploads inherits Rectangle {
     // The headings leave the button column its width, so the columns line up.
     measure := TextButton { visible: false; text: @tr("Send to agent"); }
     header := PageHeader {
+        y: 0px;
         width: parent.width;
         // i18n: page title (noun): every file sent to the agents
         title: @tr("Uploads");
