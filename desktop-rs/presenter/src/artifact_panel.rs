@@ -157,11 +157,16 @@ pub fn artifact_stamp(artifact: &Value) -> String {
         .unwrap_or_default()
 }
 
+/// "1.5", or "1,5" where the language writes it so.
+pub(crate) fn one_decimal(value: f64) -> String {
+    clarp_core::i18n::format::decimal(clarp_core::i18n::current(), value, 1)
+}
+
 pub fn format_file_size(bytes: i64) -> String {
     if bytes >= 1 << 20 {
-        format!("{:.1} MB", bytes as f64 / f64::from(1 << 20))
+        format!("{} MB", one_decimal(bytes as f64 / f64::from(1 << 20)))
     } else if bytes > 0 {
-        format!("{:.1} KB", bytes as f64 / 1024.0)
+        format!("{} KB", one_decimal(bytes as f64 / 1024.0))
     } else {
         String::new()
     }

@@ -237,7 +237,7 @@ msgstr "Velg en gruppe"
 #. Quick summon, choose a new backend when a saved one has been retired
 #. error banner: the agent's backend can no longer start sessions; the user picks another in the New Session dialog
 msgid "Choose a provider for the new chat"
-msgstr "Velg en leverandør for den nye samtalen"
+msgstr "Velg en leverandør for den nye chatten"
 
 #. New Session dialog, directory picker heading
 msgid "Choose folder"
@@ -927,7 +927,7 @@ msgstr "Ingen delte ferdigheter ennå."
 
 #. Organization Skills tab empty state when no skills match
 msgid "No skills match these filters."
-msgstr "Ingen ferdigheter passer til disse filtrene."
+msgstr "Ingen ferdigheter samsvarer med filtrene."
 
 #. Privacy and connectors page, the check has not been made
 msgid "Not verified"
@@ -1555,7 +1555,7 @@ msgstr "Kreditering for brukergrensesnitt"
 
 #. Settings > Keyboard, the keys that move around the settings page; key names stay as they are, "search" and "default" say what / and Delete do
 msgid "Up/Down / Tab, Home / End, / search, Delete default"
-msgstr "Up/Down / Tab, Home / End, / søk, Delete standard"
+msgstr "Pil opp/ned eller Tab, Home/End, / for søk, Delete for standard"
 
 msgid "Update available: {}"
 msgstr "Oppdatering tilgjengelig: {}"
@@ -1909,7 +1909,7 @@ msgstr "Personer"
 #. Organization, heading above the pages that set rules for members (noun)
 msgctxt "org.navigation"
 msgid "Rules"
-msgstr "Regler"
+msgstr "Styring"
 
 #. Organization, heading above the pages about servers and sign-in (noun)
 msgctxt "org.navigation"

@@ -94,6 +94,7 @@ export component AgentProfile inherits Modal {
         RowLabel { text: @tr("Effort"); }
         RowLabel { text: @tr("Voice"); }
         RowLabel { text: @tr("Chat view"); }
+        if root.info.agent-messages-shown: RowLabel { text: @tr("Messages between agents"); }
         RowLabel { text: @tr("Tool activity"); }
         RowLabel { text: @tr("notify.settings.contact" => "Notifications"); }
         RowLabel { text: @tr("Queued messages"); }

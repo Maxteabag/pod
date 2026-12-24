@@ -2,10 +2,26 @@
 //! an outstanding receipt or reuse the next connection's bearer.
 use crate::api::auth_headers;
 use clarp_core::endpoint::{normalize_base, resolve};
+use clarp_core::tr;
 use reqwest::{Client, Method};
 use serde_json::Value;
 use std::time::Duration;
 use url::Url;
+
+// i18n: Calls and recordings, error: no usable answer came from the computer
+fn unavailable() -> String {
+    tr!("The computer did not answer. Try again.")
+}
+
+// i18n: Meetings, error: the sound of a recording did not arrive from the computer
+fn no_audio() -> String {
+    tr!("The recording could not be loaded.")
+}
+
+// i18n: Meetings, error: the recording could not be turned into text
+fn no_transcript() -> String {
+    tr!("The recording could not be transcribed.")
+}
 
 #[derive(Clone)]
 pub struct Channel {
@@ -48,14 +64,19 @@ impl Channel {
                 .header("content-type", "application/json")
                 .body(data.to_string());
         }
-        let res = req.send().await.map_err(|_| "Computer unavailable")?;
+        let res = req.send().await.map_err(|_| unavailable())?;
         if !res.status().is_success() {
-            return Err(format!("the computer answered {}", res.status().as_u16()));
+            return Err(tr!(
+                // i18n: Calls and recordings, error: the computer refused a request; {} is the number of the error (404)
+                "The computer could not do that ({}).",
+                res.status().as_u16()
+            ));
         }
-        let bytes = res.bytes().await.map_err(|_| "incomplete response")?;
-        let value: Value = serde_json::from_slice(&bytes).map_err(|_| "invalid response")?;
+        let bytes = res.bytes().await.map_err(|_| unavailable())?;
+        let value: Value = serde_json::from_slice(&bytes).map_err(|_| unavailable())?;
         if value["ok"] == false {
-            return Err("the computer refused the request".into());
+            // i18n: Calls and recordings, error: the computer refused a request
+            return Err(tr!("The computer could not do that."));
         }
         Ok(value)
     }
@@ -143,8 +164,8 @@ impl Channel {
             .send()
             .await
             .and_then(|r| r.error_for_status())
-            .map_err(|_| "Audio unavailable")?;
-        let size = audio.content_length().ok_or("Missing audio length")?;
+            .map_err(|_| no_audio())?;
+        let size = audio.content_length().ok_or_else(no_audio)?;
         let result = self
             .client
             .post(url("transcribe")?)
@@ -157,16 +178,17 @@ impl Channel {
             .send()
             .await
             .and_then(|r| r.error_for_status())
-            .map_err(|_| "Transcription unavailable on this Host")?
+            .map_err(|_| no_transcript())?
             .bytes()
             .await
-            .map_err(|_| "Incomplete transcript")?;
-        let data: Value = serde_json::from_slice(&result).map_err(|_| "Invalid transcript")?;
+            .map_err(|_| no_transcript())?;
+        let data: Value = serde_json::from_slice(&result).map_err(|_| no_transcript())?;
         data["text"]
             .as_str()
             .filter(|t| !t.is_empty())
             .map(str::to_owned)
-            .ok_or_else(|| "No speech detected".into())
+            // i18n: Meetings, a recording without any speech in it
+            .ok_or_else(|| tr!("No speech was heard."))
     }
 
     pub async fn call(&self, request: &Value) -> Result<Value, String> {

@@ -23,8 +23,11 @@ thread_local! {
 fn size(n: u64) -> String {
     for (unit, scale) in [("GB", 1_000_000_000), ("MB", 1_000_000), ("KB", 1000)] {
         if n >= scale {
-            let rounded = format!("{:.1}", n as f64 / scale as f64);
-            return format!("{} {unit}", rounded.trim_end_matches(".0"));
+            let tag = clarp_core::i18n::current();
+            let value = n as f64 / scale as f64;
+            let whole = format!("{value:.1}").ends_with(".0");
+            let number = clarp_core::i18n::format::decimal(tag, value, u8::from(!whole));
+            return format!("{number} {unit}");
         }
     }
     format!("{n} B")

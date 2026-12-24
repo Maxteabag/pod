@@ -8,10 +8,10 @@ msgid "Running…"
 msgstr "Kjører…"
 
 msgid "{} d ago"
-msgstr "{} d siden"
+msgstr "for {} d siden"
 
 msgid "{} h ago"
-msgstr "{} t siden"
+msgstr "for {} t siden"
 
 msgid "{} min ago"
-msgstr "{} min siden"
+msgstr "for {} min siden"

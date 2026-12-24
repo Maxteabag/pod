@@ -26,6 +26,7 @@ pub mod launch;
 pub mod live;
 pub mod loaded_skills;
 pub mod mentions;
+pub mod module_words;
 pub mod modules;
 pub mod org;
 pub mod org_governance;

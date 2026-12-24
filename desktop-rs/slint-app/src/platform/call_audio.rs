@@ -8,9 +8,15 @@ pub struct Audio {
     pub output: mpsc::Sender<Vec<u8>>,
 }
 
+// i18n: Calls page, error: the microphone or the speaker cannot be used
+fn no_audio() -> String {
+    clarp_core::tr!("The microphone or speaker is not available.")
+}
+
 pub async fn open(controls: clarp_net::control_voice::AudioControl) -> Result<Audio, String> {
     if std::env::var_os("CLARP_AUDIO_INPUT").is_some() {
-        return Err("live microphone unavailable".into());
+        // i18n: Calls page, error: the microphone cannot be used
+        return Err(clarp_core::tr!("The microphone is not available."));
     }
     let (started, ready) = oneshot::channel();
     let (tx, input) = channel::channel(10);
@@ -74,7 +80,7 @@ pub async fn open(controls: clarp_net::control_voice::AudioControl) -> Result<Au
                 }
             }
         })
-        .map_err(|_| "audio worker unavailable")?;
-    ready.await.map_err(|_| "call audio unavailable")?;
+        .map_err(|_| no_audio())?;
+    ready.await.map_err(|_| no_audio())?;
     Ok(Audio { input, output })
 }

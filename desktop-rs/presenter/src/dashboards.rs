@@ -249,7 +249,10 @@ pub struct DashboardSurfaceVm {
 }
 
 pub fn format_html_length(bytes: usize) -> String {
-    format!("{:.1} KB", bytes as f64 / 1024.0)
+    format!(
+        "{} KB",
+        crate::artifact_panel::one_decimal(bytes as f64 / 1024.0)
+    )
 }
 
 /// Projects the full Dashboards surface state from a [`DashboardsDataPort`].

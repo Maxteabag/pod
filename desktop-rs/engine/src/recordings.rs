@@ -183,9 +183,11 @@ impl Engine {
             .modified()
             .map(|time| {
                 let saved = chrono::DateTime::<chrono::Local>::from(time);
-                format!("Recording {}.wav", saved.format("%Y-%m-%d %H-%M-%S"))
+                // i18n: Recordings, the title a new recording gets; {} is when it was made ("2026-12-24 18-40-21")
+                let title = clarp_core::tr!("Recording {}", saved.format("%Y-%m-%d %H-%M-%S"));
+                format!("{title}.wav")
             })
-            .unwrap_or_else(|_| "Recording.wav".into());
+            .unwrap_or_else(|_| format!("{}.wav", clarp_core::tr!("Recording")));
         let upload = clarp_net::Upload {
             file,
             size: metadata.len(),

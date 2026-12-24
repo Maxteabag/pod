@@ -14,6 +14,16 @@ use clarp_core::org_client::{
 use super::org::OrgHttpClient;
 use std::time::{Duration, Instant};
 
+// i18n: chat, why a message to an agent on an organization computer may not have arrived
+pub fn unconfirmed() -> String {
+    clarp_core::tr!("The organization did not confirm the message.")
+}
+
+// i18n: chat, why a message to an agent on an organization computer was not sent
+fn undelivered() -> String {
+    clarp_core::tr!("The organization could not deliver the message.")
+}
+
 impl OrgHttpClient {
     pub async fn discover_org(&self) -> Result<OrgDiscovery, String> {
         let (_, _, obj) = self.send_object(self.api.discover_org()).await?;
@@ -35,25 +45,28 @@ impl OrgHttpClient {
         let (_, _, mut reply) = self.send_object(self.api.buffer_send(host, body)).await?;
         let id = clarp_core::json::string(&reply, "id");
         if id.len() != 32 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err("Invalid edge receipt".into());
+            return Err(unconfirmed());
         }
         let mut previous = "";
         loop {
             if reply.get("id").and_then(|v| v.as_str()) != Some(id.as_str()) {
-                return Err("Mismatched edge receipt".into());
+                return Err(unconfirmed());
             }
             let stage = match reply.get("status").and_then(|v| v.as_str()) {
                 Some("delivered") => {
                     return reply.remove("host_response")
                         .filter(|v| v["ok"] == true && v["session"] == session)
                         .and_then(|v| v.as_object().cloned())
-                        .ok_or_else(|| "Missing Host confirmation".into());
+                        .ok_or_else(unconfirmed);
                 }
                 Some("buffered_at_edge") => "buffered_at_edge",
                 Some("dispatched") => "dispatched",
-                Some("revoked") => return Err("Workspace access revoked".into()),
-                Some("failed") => return Err("Workspace delivery failed".into()),
-                _ => return Err("Unknown edge receipt".into()),
+                Some("revoked") => {
+                    // i18n: chat, why a message was not sent: the organization has taken away your access
+                    return Err(clarp_core::tr!("You no longer have access to this organization."));
+                }
+                Some("failed") => return Err(undelivered()),
+                _ => return Err(unconfirmed()),
             };
             if previous != stage {
                 progress(stage);

@@ -187,8 +187,11 @@ pub(super) fn organization(w: &AppWindow) {
     c.set_invite_open(true);
     c.set_budget_open(true);
     c.set_verified_url(org.get_server_url());
-    c.set_role_label("Owner".into());
-    let roles = model(vec!["Member".into(), "Administrator".into()]);
+    c.set_role_label(clarp_core::tr!("Owner").into());
+    let roles = model(vec![
+        clarp_core::tr!("Member").into(),
+        clarp_core::tr!("Administrator").into(),
+    ]);
     c.set_invite_roles(roles.clone());
     c.set_roles(roles);
     c.set_people(model(vec![
@@ -196,8 +199,8 @@ pub(super) fn organization(w: &AppWindow) {
             id: "iris".into(),
             name: "Iris Lee".into(),
             email: "iris@example.org".into(),
-            role: "Member".into(),
-            status: "Active".into(),
+            role: clarp_core::tr!("Member").into(),
+            status: clarp_core::tr!("Active").into(),
             active: true,
             manageable: true,
             tone: "good".into(),
@@ -208,12 +211,12 @@ pub(super) fn organization(w: &AppWindow) {
             id: "lars".into(),
             name: "Lars Henrik Kristiansen".into(),
             email: "lars@example.org".into(),
-            role: "Administrator".into(),
-            status: "Pending".into(),
+            role: clarp_core::tr!("Administrator").into(),
+            status: clarp_core::tr!("Pending").into(),
             invitation: true,
             revocable: true,
             tone: "warn".into(),
-            detail: "Invitation expires in 3 days".into(),
+            detail: clarp_core::tr!("Expires {}", "12.2.").into(),
             ..Default::default()
         },
     ]));
@@ -225,16 +228,16 @@ pub(super) fn organization(w: &AppWindow) {
     c.set_hard(true);
     c.set_caps(model(vec![crate::CapRow {
         target: group.into(),
-        spend: "$182.40 of $250.00".into(),
+        spend: clarp_core::tr!("Spent {0} of {1} USD", "182", "250").into(),
         hard: true,
         ..Default::default()
     }]));
-    c.set_total("$182.40".into());
+    c.set_total("182 USD".into());
     c.set_usage(model(vec![crate::UsageRow {
         user: "Iris Lee".into(),
-        service: "Transcription".into(),
-        units: "912 minutes".into(),
-        cost: "$182.40".into(),
+        service: clarp_core::tr!("Speech to text").into(),
+        units: "912".into(),
+        cost: "182 USD".into(),
     }]));
     org.set_active_tab("members".into());
 }

@@ -19,6 +19,47 @@ thread_local! {static LIVE: RefCell<Vec<Call>>=const{RefCell::new(Vec::new())};}
 
 thread_local! {static CONNECTING:Cell<bool>=const{Cell::new(false)};}
 struct Connecting;
+
+// i18n: Calls page, error: the connection of a call broke
+fn lost() -> String {
+    clarp_core::tr!("The call was disconnected.")
+}
+
+// i18n: Calls page, error: the agent you chose is not in the call any more
+fn gone() -> String {
+    clarp_core::tr!("The agent is no longer in the call.")
+}
+
+// i18n: Calls page, error: you asked for a call while another one is starting
+fn connecting() -> String {
+    clarp_core::tr!("A call is already connecting.")
+}
+
+// i18n: Calls page, error: you asked for a call while you are in one
+fn busy() -> String {
+    clarp_core::tr!("You are already in a call.")
+}
+
+// i18n: Calls page, error: there is no call to change
+fn no_call() -> String {
+    clarp_core::tr!("There is no call right now.")
+}
+
+// i18n: Calls page, error: calls go through a computer, and none is connected
+fn connect_first() -> String {
+    clarp_core::tr!("Connect to a computer first.")
+}
+
+// i18n: Calls page, error: the call did not start in time
+fn too_slow() -> String {
+    clarp_core::tr!("The call took too long to connect. Try again.")
+}
+
+// i18n: Calls page, error: the call was stopped while it was being set up
+fn cancelled() -> String {
+    clarp_core::tr!("The call was cancelled.")
+}
+
 impl Drop for Connecting {
     fn drop(&mut self) {
         CONNECTING.set(false);
@@ -35,7 +76,7 @@ pub fn retire(generation: Option<u64>) {
             if c.task.is_finished() {
                 if let Some(w) = crate::window() {
                     w.global::<crate::StageBridge>()
-                        .set_problem("Voice connection ended".into());
+                        .set_problem(lost().into());
                 }
                 return false;
             }
@@ -49,7 +90,7 @@ pub(super) fn select(session: &str, hold: bool, exclusive: bool) -> Result<(), S
         let target = calls
             .iter()
             .find(|c| !c.oracle && c.session == session)
-            .ok_or("agent not in call")?;
+            .ok_or_else(gone)?;
         if exclusive {
             for c in calls {
                 c.controls.hold(c.session != session);
@@ -86,7 +127,7 @@ pub(super) async fn execute(
             removed
         });
         if action == "call.remove_agent" && removed.is_empty() {
-            return Err("agent not in call".into());
+            return Err(gone());
         }
         let mut tasks = Vec::new();
         for c in removed {
@@ -95,12 +136,12 @@ pub(super) async fn execute(
             tasks.push(c.task);
         }
         for task in tasks {
-            task.await.map_err(|_| "voice worker stopped")??
+            task.await.map_err(|_| lost())??
         }
         return Ok(());
     }
     if CONNECTING.replace(true) {
-        return Err("Already connecting".into());
+        return Err(connecting());
     }
     let _guard = Connecting;
     let controls = clarp_net::control_voice::AudioControl::default();
@@ -111,14 +152,14 @@ pub(super) async fn execute(
                 || first.oracle
                 || calls.iter().any(|c| c.session == session)
             {
-                return Err("call already active".into());
+                return Err(busy());
             }
             controls.mute(first.controls.muted());
             if !first.controls.speaker() {
                 controls.toggle_speaker()
             }
         } else if action == "call.add_agent" {
-            return Err("no active call".into());
+            return Err(no_call());
         }
         Ok(())
     })?;
@@ -134,7 +175,7 @@ pub(super) async fn execute(
             Rc::new(lease)
         };
     let rt = app.engine.borrow().runtime();
-    let (base, token) = app.engine.borrow().endpoint().ok_or("no voice endpoint")?;
+    let (base, token) = app.engine.borrow().endpoint().ok_or_else(connect_first)?;
     let (net, c) = (net.clone(), c.clone());
     let (stop, rx) = oneshot::channel();
     let worker = controls.clone();
@@ -155,12 +196,12 @@ pub(super) async fn execute(
                 Ok::<_, String>((voice.with_controls(worker), audio))
             })
             .await
-            .map_err(|_| "voice timeout")?
+            .map_err(|_| too_slow())?
         })
         .await
-        .map_err(|_| "voice worker stopped")??;
+        .map_err(|_| lost())??;
     if app.engine.borrow().voice_generation() != Some(generation) || epoch != stage::epoch() {
-        return Err("Host changed".into());
+        return Err(cancelled());
     }
     let started = LIVE.with_borrow(|calls| match calls.first() {
         Some(first) if action == "call.add_agent" => {
@@ -171,7 +212,7 @@ pub(super) async fn execute(
             Ok(first.started)
         }
         None if action != "call.add_agent" => Ok(Instant::now()),
-        _ => Err("Call changed"),
+        _ => Err(cancelled()),
     })?;
     let (voice, mut audio) = task;
     while audio.input.try_recv().is_ok() {}
@@ -202,7 +243,7 @@ pub(super) fn active() -> Option<&'static str> {
 
 pub(super) fn audio(speaker: bool, muted: bool) -> Result<(), String> {
     if active().is_none() {
-        return Err("no active call".into());
+        return Err(no_call());
     }
     LIVE.with_borrow(|calls| {
         for call in calls {

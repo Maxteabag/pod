@@ -318,7 +318,7 @@ msgstr "Planlegg et prosjekt"
 
 #. Organization navigation, tab for administration of organization and group rules
 msgid "Policies"
-msgstr "Retningslinjer"
+msgstr "Regler"
 
 #. Connection status while retrying an interrupted connection to a Host.
 msgid "Reconnecting…"

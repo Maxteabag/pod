@@ -77,6 +77,14 @@ fn choices(page: &str) -> &'static [&'static str] {
         _ => &[],
     }
 }
+/// The filter a page opens with. Explorer's choices are places to go, not a
+/// filter: every row of a folder shows.
+fn first_filter(page: &str) -> &'static str {
+    match page {
+        "explorer" => "",
+        _ => choices(page).first().copied().unwrap_or_default(),
+    }
+}
 /// The filter for what cannot go on without the user.
 fn waiting(page: &str) -> &'static str {
     match page {
@@ -443,7 +451,7 @@ pub fn open(app: &App, w: &AppWindow, page: &str) {
         page: page.into(),
         session,
         selected: String::new(),
-        filter: choices(page).first().copied().unwrap_or_default(),
+        filter: first_filter(page),
         rows: vec![],
         root: String::new(),
         path: String::new(),

@@ -443,12 +443,12 @@ pub fn janitor(v: &Value) -> Row {
 }
 
 /// How a run went, when it left no words of its own.
-fn outcome(code: &str) -> String {
+pub(crate) fn outcome(code: &str) -> String {
     match code {
         // i18n: Janitors, what a run did: it looked and changed nothing
-        "idle" | "skipped" | "unchanged" => tr!("Nothing to change"),
+        "idle" | "skipped" | "unchanged" | "no_change" => tr!("Nothing to change"),
         // i18n: Janitors, what a run did: it did its work
-        "completed" | "worked" => tr!("Finished"),
+        "completed" | "worked" | "succeeded" | "success" => tr!("Finished"),
         // i18n: Janitors, what a run did: it was stopped before the end
         "cancelled" => tr!("Stopped"),
         // i18n: Janitors, what a run is doing: it has not ended
@@ -503,14 +503,15 @@ pub fn runs(v: &Value) -> (Vec<Line>, String) {
     (lines, ids.join("\n"))
 }
 pub fn file(v: &Value) -> Row {
+    use crate::artifact_panel::one_decimal;
     let dir = v["is_directory"] == true;
     let n = v["size"].as_u64().unwrap_or_default();
     let size = if dir {
         tr!("Folder")
     } else if n >= 1048576 {
-        format!("{:.1} MiB", n as f64 / 1048576.)
+        format!("{} MiB", one_decimal(n as f64 / 1048576.))
     } else if n >= 1024 {
-        format!("{:.1} KiB", n as f64 / 1024.)
+        format!("{} KiB", one_decimal(n as f64 / 1024.))
     } else {
         format!("{n} B")
     };

@@ -8,12 +8,26 @@ use clarp_engine::modules::{
 
 pub fn name(module: &ModuleManifest) -> String {
     if let Some(name) = &module.name {
-        return name.clone();
+        return crate::module_words::known(name);
     }
     match module.id.as_str() {
         "intentions" => tr!("Intentions"),
         // i18n: Modules, name of the feature where agents work towards goals (noun, plural)
         "goals" => tr!("Goals"),
+        "calls" => tr!("Calls"),
+        "dashboards" => tr!("Dashboards"),
+        "janitors" => tr!("Janitors"),
+        "meetings" => tr!("Meetings"),
+        "stories" => tr!("Stories"),
+        "recordings" => tr!("Recordings"),
+        "updates" => tr!("Updates"),
+        "notifications" => tr!("Notifications"),
+        // i18n: Modules, name of the Pod app on a watch you wear (noun)
+        "watch" => tr!("device" => "Watch"),
+        // i18n: Modules, small live views on a phone's Home Screen (noun, plural)
+        "widgets" => tr!("Widgets"),
+        // i18n: Modules, spoken programmes agents make (noun, plural)
+        "podcasts" => tr!("Podcasts"),
         "voice" => tr!("Voice"),
         "oracle" => tr!("Oracle"),
         "flic" => tr!("Flic"),
@@ -231,8 +245,14 @@ pub fn region(janitor: &Janitor) -> String {
     }
 }
 
+/// How long an instruction file is.
 pub fn tokens(tokens: Option<u64>) -> String {
-    tokens.map_or_else(|| tr!("Unknown"), whole)
+    match tokens {
+        // i18n: Module details, size of an instruction file; {} is the number of tokens
+        Some(count) => tr!("{} tokens", whole(count)),
+        // i18n: Module details, the size of an instruction file is not known
+        None => tr!("Unknown tokens"),
+    }
 }
 
 pub fn run_line(run: &clarp_engine::modules::JanitorRun) -> String {
@@ -240,13 +260,13 @@ pub fn run_line(run: &clarp_engine::modules::JanitorRun) -> String {
     if at.is_empty() {
         at = tr!("Unknown time");
     }
-    // i18n: Module details, one run of a janitor; {0} is when, {1} how it went, {2} the number of tokens it used
-    let line = tr!(
-        "{0}, {1}, {2} tokens",
-        at,
-        run.outcome,
-        tokens(run.tokens_used)
-    );
+    let outcome = crate::hubs::outcome(&run.outcome);
+    let line = match run.tokens_used {
+        // i18n: Module details, one run of a janitor; {0} is when, {1} how it went, {2} the number of tokens it used
+        Some(used) => tr!("{0}, {1}, {2} tokens", at, outcome, whole(used)),
+        // i18n: Module details, one run of a janitor whose token use is not known; {0} is when, {1} how it went
+        None => tr!("{0}, {1}, unknown tokens", at, outcome),
+    };
     run.reason
         .as_ref()
         .map_or_else(|| line.clone(), |reason| format!("{line}, {reason}"))

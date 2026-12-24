@@ -15,6 +15,7 @@ pub mod live_transcribe;
 pub mod org;
 pub mod org_console;
 mod org_enterprise;
+pub use org_enterprise::unconfirmed as edge_unconfirmed;
 pub mod pairing;
 pub mod probe;
 mod sse;

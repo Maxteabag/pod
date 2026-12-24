@@ -3,6 +3,7 @@
 use crate::control::bindings::*;
 use clarp_core::tr;
 use clarp_engine::modules::{ExecutionMode, Janitor, ModuleManifest};
+use clarp_presenter::module_words::known;
 use clarp_presenter::modules as present;
 use slint::{ComponentHandle, ModelRc, VecModel};
 
@@ -37,8 +38,8 @@ fn summary(module: &ModuleManifest, org: Option<&str>) -> ModuleSummary {
 fn janitor_row(janitor: &Janitor) -> ModuleJanitor {
     ModuleJanitor {
         id: janitor.id.as_str().into(),
-        title: janitor.name.as_str().into(),
-        description: janitor.description.as_str().into(),
+        title: known(&janitor.name).into(),
+        description: known(&janitor.description).into(),
         hook: present::runs_when(janitor).into(),
         routing: present::routing(janitor).into(),
         region: present::region(janitor).into(),
@@ -89,7 +90,7 @@ fn detail(module: &ModuleManifest, org: Option<&str>) -> ModuleDetail {
             _ => module
                 .ui_surfaces
                 .first()
-                .map(|surface| surface.description.clone())
+                .map(|surface| known(&surface.description))
                 .unwrap_or_default(),
         });
     ModuleDetail {
@@ -99,18 +100,15 @@ fn detail(module: &ModuleManifest, org: Option<&str>) -> ModuleDetail {
         lock_note: lock_note.into(),
         janitors_locked: present::janitors_locked(module),
         surfaces: model(module.ui_surfaces.iter().map(|surface| ModuleLine {
-            title: surface.title.as_str().into(),
-            detail: surface.description.as_str().into(),
+            title: known(&surface.title).into(),
+            detail: known(&surface.description).into(),
         })),
         janitors: model(module.janitors.iter().map(janitor_row)),
         instruction_cost: count.into(),
         instructions: model(instructions.files.iter().map(|file| {
             ModuleLine {
                 title: file.path.as_str().into(),
-                // i18n: Module details, size of an instruction file; {} is the number of tokens
-                detail: tr!("{} tokens",
-                    present::tokens(file.tokens))
-                .into(),
+                detail: present::tokens(file.tokens).into(),
             }
         })),
     }

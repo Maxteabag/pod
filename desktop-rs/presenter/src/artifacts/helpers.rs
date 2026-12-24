@@ -149,6 +149,8 @@ pub fn card_label(kind: &str) -> String {
         "question" => tr!("Question"),
         // i18n: artifact card kind label: a folder
         "directory" => tr!("Directory"),
+        // i18n: artifact card kind label: a web address (noun)
+        "link" => tr!("Link"),
         // i18n: artifact card kind label: anything else (noun)
         "item" => tr!("Item"),
         other => clarp_core::text::sentence_case(&other.replace('_', " ")),
