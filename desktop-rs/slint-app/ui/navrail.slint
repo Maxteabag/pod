@@ -62,6 +62,31 @@ export component RailIcon inherits Image {
         : root.icon-key == "warning" ? @image-url("icons/warning.svg")
         : root.icon-key == "organization" ? @image-url("icons/rail-org.svg")
         : root.icon-key == "voice" ? (root.muted ? @image-url("icons/rail-muted.svg") : @image-url("icons/rail-sound.svg"))
+        : root.icon-key == "text" ? @image-url("icons/select-text.svg")
+        : root.icon-key == "agent" ? @image-url("icons/agent.svg")
+        : root.icon-key == "edit" ? @image-url("icons/edit.svg")
+        : root.icon-key == "plus" ? @image-url("icons/plus.svg")
+        : root.icon-key == "minus" ? @image-url("icons/minus.svg")
+        : root.icon-key == "close" ? @image-url("icons/close.svg")
+        : root.icon-key == "next" ? @image-url("icons/chevron-right.svg")
+        : root.icon-key == "previous" ? @image-url("icons/chevron-left.svg")
+        : root.icon-key == "split" ? @image-url("icons/sidebar.svg")
+        : root.icon-key == "fullscreen" ? @image-url("icons/fullscreen.svg")
+        : root.icon-key == "restore" ? @image-url("icons/restore.svg")
+        : root.icon-key == "release" ? @image-url("icons/release.svg")
+        : root.icon-key == "send" ? @image-url("icons/send.svg")
+        : root.icon-key == "done" ? @image-url("icons/check.svg")
+        : root.icon-key == "clock" ? @image-url("icons/clock.svg")
+        : root.icon-key == "external" ? @image-url("icons/external-link.svg")
+        : root.icon-key == "latest" ? @image-url("icons/latest.svg")
+        : root.icon-key == "refresh" ? @image-url("icons/refresh.svg")
+        : root.icon-key == "save" ? @image-url("icons/save.svg")
+        : root.icon-key == "compare" ? @image-url("icons/compare.svg")
+        : root.icon-key == "branch" ? @image-url("icons/branch.svg")
+        : root.icon-key == "copy" ? @image-url("icons/copy.svg")
+        : root.icon-key == "stop" ? @image-url("icons/stop.svg")
+        : root.icon-key == "unplug" ? @image-url("icons/down-plug.svg")
+        : root.icon-key == "computer" ? @image-url("icons/swap.svg")
         : @image-url("icons/rail-settings.svg");
 }
 
@@ -326,8 +351,8 @@ export component NavRail inherits Rectangle {
             alert-badge: self.update-badge;
             // i18n: navigation rail, tooltip shown when a desktop update is staged and Settings opens its update card.
             tip: self.update-badge && root.desktop-update-ready ? @tr("Settings, desktop update ready")
-                // i18n: Activity bar, tooltip of the settings button while the Host has an update
-                : self.update-badge ? @tr("Settings, Host update available") : item.icon-key == "voice" ? (root.muted
+                // i18n: Activity bar, tooltip of the settings button while the computer has an update
+                : self.update-badge ? @tr("Settings, Pod update available") : item.icon-key == "voice" ? (root.muted
 
                     ? @tr("Voice replies muted (Ctrl+M)")
 
@@ -360,11 +385,11 @@ export component NavRail inherits Rectangle {
                 }
             }
             accessible-role: button;
-            // i18n: navigation rail, accessibility label of the dot at the bottom that shows whether the Host is reachable (noun)
-            accessible-label: @tr("Host connection");
+            // i18n: navigation rail, accessibility label of the dot at the bottom that shows whether the computer is reachable (noun)
+            accessible-label: @tr("Computer connection");
             host-touch := TooltipArea {
-                // i18n: Navigation bar, label for choosing or managing the Host connection
-                tip: @tr("Host connection");
+                // i18n: Navigation bar, label for choosing or managing the computer connection
+                tip: @tr("Computer connection");
                 shortcut-action: "connection";
                 tip-beside: true;
                 mouse-cursor: pointer;

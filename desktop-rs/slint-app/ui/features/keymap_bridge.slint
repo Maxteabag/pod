@@ -4,6 +4,7 @@ import { KeymapRow } from "../dialogs.slint";
 export global KeymapBridge {
     in property <[KeymapRow]> rows;
     in property <int> current;
+    in property <int> changes;
     in property <string> context;
     in property <string> filter;
     in property <bool> filtering;

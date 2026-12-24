@@ -1,4 +1,5 @@
 use super::*;
+use crate::catalogue::en::tr;
 use crate::{NavBridge, RailItem};
 use clarp_core::features::DesktopFeatureRegistry;
 use slint::ComponentHandle;
@@ -101,134 +102,35 @@ pub fn validate(menu: &Value) -> Result<(), String> {
     Ok(())
 }
 
-// Stored ID, icon, localized label, explanation, required surface.
-type Extra = (
-    &'static str,
-    &'static str,
-    &'static str,
-    &'static str,
-    &'static str,
-);
+// Stored ID, icon, localized label, required surface.
+type Extra = (&'static str, &'static str, &'static str, &'static str);
+// i18n-screen: activity bar settings
 const EXTRA: &[Extra] = &[
-    (
-        "decisions",
-        "decisions",
-        "Decisions",
-        "Pending and snoozed decisions in Updates",
-        "updates",
-    ),
-    (
-        "questions",
-        "questions",
-        "Q&A",
-        "Open questions and answers in Intentions",
-        "intentions",
-    ),
-    (
-        "goals",
-        "goals",
-        "Goals & plans",
-        "Plans and goal history in Artifacts",
-        "artifacts",
-    ),
-    (
-        "jobs",
-        "jobs",
-        "Jobs",
-        "Background jobs in Updates",
-        "updates",
-    ),
-    (
-        "processes",
-        "processes",
-        "Processes",
-        "Inspect jobs and helpers for the open agent or all agents",
-        "updates",
-    ),
-    (
-        "list-unread",
-        "unread",
-        "Unread",
-        "Chats with unread messages",
-        "chats",
-    ),
-    (
-        "list-archive",
-        "archive",
-        "Archived",
-        "Browse and restore archived agents",
-        "chats",
-    ),
-    (
-        "summon",
-        "summon",
-        "Quick Summon",
-        "Send a prompt without leaving this page",
-        "chats",
-    ),
-    (
-        "agent-terminal",
-        "terminal",
-        "Terminal",
-        "Open the current agent’s CLI on its Host",
-        "chats",
-    ),
+    ("decisions", "decisions", tr!("Decisions"), "updates"),
+    // i18n: Activity bar, the open questions and their answers in Intentions (noun)
+    ("questions", "questions", tr!("Questions"), "intentions"),
+    ("goals", "goals", tr!("Goals & plans"), "artifacts"),
+    // i18n: Activity bar, the background jobs in Updates (noun)
+    ("jobs", "jobs", tr!("Jobs"), "updates"),
+    ("processes", "processes", tr!("Processes"), "updates"),
+    ("list-unread", "unread", tr!("Unread"), "chats"),
+    ("list-archive", "archive", tr!("Archived"), "chats"),
+    ("summon", "summon", tr!("Quick chat"), "chats"),
+    // i18n: Activity bar, the command line of the open chat's agent (noun)
+    ("agent-terminal", "terminal", tr!("Agent terminal"), "chats"),
     (
         "janitors",
         "janitors",
-        "Modules & janitors",
-        "Manage modules and their janitors on the connected Host",
+        tr!("Modules & janitors"),
         "settings",
     ),
-    (
-        "list-working",
-        "working",
-        "Working",
-        "Agents currently working",
-        "chats",
-    ),
-    (
-        "list-needs-you",
-        "needs",
-        "Needs you",
-        "Chats waiting for a response",
-        "chats",
-    ),
-    (
-        "list-snoozed",
-        "snoozed",
-        "Snoozed",
-        "Chats set aside for later",
-        "chats",
-    ),
-    (
-        "list-rooms",
-        "rooms",
-        "Rooms",
-        "Conversations between agents",
-        "chats",
-    ),
-    (
-        "recent-agents",
-        "recent",
-        "Recent agents",
-        "Switch to a recent conversation",
-        "chats",
-    ),
-    (
-        "switcher",
-        "switcher",
-        "Command palette",
-        "Find commands and agents",
-        "chats",
-    ),
-    (
-        "new",
-        "new",
-        "New chat",
-        "Choose a provider and start a chat",
-        "chats",
-    ),
+    ("list-working", "working", tr!("Working"), "chats"),
+    ("list-needs-you", "needs", tr!("Needs you"), "chats"),
+    ("list-snoozed", "snoozed", tr!("Snoozed"), "chats"),
+    ("list-rooms", "rooms", tr!("Rooms"), "chats"),
+    ("recent-agents", "recent", tr!("Recent agents"), "chats"),
+    ("switcher", "switcher", tr!("Command palette"), "chats"),
+    ("new", "new", tr!("New chat"), "chats"),
 ];
 
 /// The extra tiles to offer now. One that shares its ID with a feature's own
@@ -236,24 +138,25 @@ const EXTRA: &[Extra] = &[
 fn extras(registry: &DesktopFeatureRegistry) -> impl Iterator<Item = &'static Extra> {
     EXTRA.iter().filter(|tile| {
         let mut own = registry.active_nav_items().iter();
-        registry.is_surface_active(tile.4) && !own.any(|spec| spec.action.target() == tile.0)
+        registry.is_surface_active(tile.3) && !own.any(|spec| spec.action.target() == tile.0)
     })
 }
 
-fn description(action: &str) -> &'static str {
-    match action {
-        "chats" => "Return to your conversations",
-        "search-messages" => "Find messages across chats",
-        "artifacts" => "Browse reports, plans, files and media",
-        "uploads" => "Browse uploaded files",
-        "updates" => "Stories, decisions, jobs and recent artifacts",
-        "intentions" => "Track requests, answers and evidence",
-        "dashboards" => "Open custom Host dashboards",
-        "recordings" => "Browse and play captured audio",
-        "organization" => "View members and teams",
-        "mute" => "Toggle spoken replies",
-        "settings" => "Change local and Host preferences",
-        _ => "Open this feature",
+/// What a pinned utility command or page is called.
+fn shortcut_name(id: &str) -> String {
+    match id {
+        // i18n: Activity bar, the panel beside the chat (noun)
+        "toggle-artifacts" => clarp_core::tr!("Artifacts panel"),
+        // i18n: Activity bar, the list of chats (noun)
+        "sidebar" => clarp_core::tr!("Chat list"),
+        // i18n: Activity bar, the search among agents (noun)
+        "agent-search" => clarp_core::tr!("Agent search"),
+        // i18n: Activity bar, the line with keyboard shortcuts (noun)
+        "shortcut-bar" => clarp_core::tr!("Shortcut bar"),
+        _ => {
+            let last = id.rsplit('/').next().unwrap_or(id);
+            clarp_core::text::sentence_case(&last.replace(['-', '_'], " "))
+        }
     }
 }
 
@@ -357,16 +260,14 @@ pub(crate) fn sync(app: &App, w: &AppWindow) {
             id: key.into(),
             icon: spec.icon.into(),
             name: local(spec.sidebar_label).into(),
-            description: local(description(key)).into(),
         });
         items.push(item);
     }
-    let mut add = |id: &str, icon: &str, name: &str, desc: &str, action: String| {
+    let mut add = |id: &str, icon: &str, name: &str, action: String| {
         choices.push(ActivityTile {
             id: id.into(),
             icon: icon.into(),
             name: name.into(),
-            description: desc.into(),
         });
         let badge = match id {
             "decisions" => "attention",
@@ -390,14 +291,14 @@ pub(crate) fn sync(app: &App, w: &AppWindow) {
             ..Default::default()
         });
     };
-    for &(key, icon, name, desc, _) in extras(&registry) {
+    for &(key, icon, name, _) in extras(&registry) {
         if key != "agent-terminal" || !engine.is_managed_session(engine.selected_session()) {
             let action = match key {
                 "questions" | "decisions" | "jobs" | "summon" | "janitors" | "goals"
                 | "processes" => format!("activity/{key}"),
                 _ => key.to_owned(),
             };
-            add(key, icon, &local(name), &local(desc), action);
+            add(key, icon, &local(name), action);
         }
     }
     // Existing control clients can also pin specific routes and utility commands.
@@ -418,7 +319,7 @@ pub(crate) fn sync(app: &App, w: &AppWindow) {
             } else {
                 id.to_owned()
             };
-            add(id, "sidebar", id, &local("Navigation shortcut"), action);
+            add(id, "sidebar", &shortcut_name(id), action);
         }
     }
     if registry.is_surface_active("dashboards") {
@@ -430,16 +331,10 @@ pub(crate) fn sync(app: &App, w: &AppWindow) {
             } else {
                 &dash.title
             };
-            let desc = if dash.subtitle.is_empty() {
-                local("Open this Host dashboard")
-            } else {
-                dash.subtitle.clone()
-            };
             choices.push(ActivityTile {
                 id: key.as_str().into(),
                 icon: icon.into(),
                 name: title.into(),
-                description: desc.into(),
             });
             items.push(RailItem {
                 id: key.into(),
@@ -473,21 +368,27 @@ pub(crate) fn sync(app: &App, w: &AppWindow) {
         }
     }
     for id in unavailable {
-        let name = dashboard_id(&id).unwrap_or(&id).to_owned();
+        // i18n: Activity bar settings, a pinned dashboard this computer does not have; {} is its short name
+        let name = clarp_core::tr!(
+            "{} (not on this computer)",
+            dashboard_id(&id).unwrap_or(&id)
+        );
         pinned.push(ActivityTile {
             id: id.into(),
             icon: "dashboards".into(),
             name: name.into(),
-            description: local("Unavailable on this Host").into(),
         });
     }
     if custom {
         footer.clear();
     }
+    let undo = BEFORE_RESET.with_borrow(Option::is_some);
     let (available_dashboards, available): (Vec<_>, Vec<_>) = choices
         .into_iter()
         .partition(|tile| dashboard_id(tile.id.as_str()).is_some());
     let b = w.global::<NavBridge>();
+    b.set_activity_custom(custom);
+    b.set_activity_undo(undo);
     sync_model_rc(&b.get_pinned(), pinned, |m| b.set_pinned(m));
     sync_model_rc(&b.get_available(), available, |m| b.set_available(m));
     sync_model_rc(
@@ -501,7 +402,20 @@ pub(crate) fn sync(app: &App, w: &AppWindow) {
     sync_model_rc(&b.get_footer_items(), footer, |m| b.set_footer_items(m));
 }
 
+thread_local! {
+    /// The bar as it was before the last reset, until the next change.
+    static BEFORE_RESET: std::cell::RefCell<Option<Value>> = const { std::cell::RefCell::new(None) };
+}
+
 pub(crate) fn edit(app: &App, w: &AppWindow, op: &str, id: &str) {
+    if op == "undo" {
+        let Some(menu) = BEFORE_RESET.take() else {
+            return;
+        };
+        app.engine.borrow_mut().settings_mut().set(KEY, menu);
+        sync(app, w);
+        return;
+    }
     let bridge = w.global::<NavBridge>();
     let mut tabs: Vec<_> = bridge
         .get_pinned()
@@ -532,6 +446,11 @@ pub(crate) fn edit(app: &App, w: &AppWindow, op: &str, id: &str) {
     }
     {
         let mut e = app.engine.borrow_mut();
+        BEFORE_RESET.set(if op == "reset" {
+            e.settings().get(KEY).cloned()
+        } else {
+            None
+        });
         if tabs.is_empty() {
             e.settings_mut().remove(KEY);
         } else {
@@ -548,7 +467,7 @@ pub(crate) fn activate(app: &Rc<App>, w: &AppWindow, id: &str) -> bool {
     let Some(tile) = EXTRA.iter().find(|t| t.0 == id) else {
         return false;
     };
-    if !app.features.borrow().is_surface_active(tile.4) {
+    if !app.features.borrow().is_surface_active(tile.3) {
         return false;
     }
     match id {
