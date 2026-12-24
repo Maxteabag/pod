@@ -234,9 +234,8 @@ shown at once and notified). Your final reply always reaches them, so end every
 turn with one that stands on its own. In Session view, the default, everything
 is shown as before.
 
-On a Rust Host advertising `steer_answered` (contract 296), the first thing you
-say after a message of the user's that reaches you mid-turn is shown at once
-too: answer them there, then go on. On an older Host, use `tell-user` for it.
+The first thing you say after a message of the user's that reaches you mid-turn
+is shown at once too: answer them there, then go on.
 
 While your turn runs, the user may not get a word from you, and in Conversation
 and Casual view the Host's prompt asks you to stay free: hand anything that
