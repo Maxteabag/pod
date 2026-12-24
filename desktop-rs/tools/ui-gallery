@@ -122,13 +122,13 @@ WALKS = {
     )],
     "bindings": ["bindings-" + name for name in (
         "01-list", "02-empty", "03-cleared", "04-query", "05-selected",
-        "06-capture", "07-conflict", "08-kept", "09-profile",
+        "06-capture", "07-conflict", "08-kept",
     )],
     "options": ["effort"],
     "connection": ["shortcut-live", "shortcut-unauthorized", "connection-saved", "connection-pair", "connection-work"] + ["connection-" + state for state in
                                        ("live", "reconnecting", "offline", "unauthorized", "connecting", "pairing")],
     "scroll-models": ["top", "bottom"],
-    "scroll-keys": ["top", "bottom", "keymap-json"],
+    "scroll-keys": ["top", "bottom"],
     "scroll-jobs": ["top", "bottom", "confirmation", "restored"],
     "scroll-chat": ["top", "bottom"],
     "sheets": ["keys", "tools", "tools-detail", "tools-filtered"],
