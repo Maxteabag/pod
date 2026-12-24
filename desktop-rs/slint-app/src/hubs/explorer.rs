@@ -205,4 +205,10 @@ mod tests {
             "/agent-files?session=sam&root=%40home&path=notes%2FA%20%2B%20B"
         );
     }
+    #[test]
+    fn every_file_of_a_folder_shows_when_explorer_opens() {
+        let file = vm::file(&serde_json::json!({"name": "notes.md", "path": "notes.md", "size": 12}));
+        assert!(file.matches(super::super::first_filter("explorer"), ""));
+        assert_eq!(super::super::first_filter("goals"), "All");
+    }
 }

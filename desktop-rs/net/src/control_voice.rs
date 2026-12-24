@@ -10,20 +10,30 @@ use tokio::sync::{mpsc, oneshot};
 use tokio_tungstenite::tungstenite::Message;
 use url::Url;
 
+// i18n: Calls page, error: the call could not start, or its connection broke
+fn failed() -> String {
+    clarp_core::tr!("The voice connection failed. Try again.")
+}
+
+// i18n: Calls page, error: the agent could not take the call
+fn refused() -> String {
+    clarp_core::tr!("The agent could not answer.")
+}
+
 async fn send(ws: &mut Terminal, v: Value) -> Result<(), String> {
     ws.send(Message::Text(v.to_string().into()))
         .await
-        .map_err(|_| "voice socket closed".into())
+        .map_err(|_| failed())
 }
 
 async fn receive(ws: &mut Terminal) -> Result<Value, String> {
     loop {
         match ws.next().await {
             Some(Ok(Message::Text(s))) => {
-                return serde_json::from_str(&s).map_err(|_| "invalid voice frame".into());
+                return serde_json::from_str(&s).map_err(|_| failed());
             }
             Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
-            _ => return Err("voice socket closed".into()),
+            _ => return Err(failed()),
         }
     }
 }
@@ -178,13 +188,13 @@ impl Voice {
             ] {
                 join[key] = response["live"]
                     .get(key)
-                    .ok_or("missing live grant")?
+                    .ok_or_else(failed)?
                     .clone();
             }
         }
         let mut ws = upgrade_ws(&url, &token)
             .await
-            .map_err(|_| "voice connection failed")?;
+            .map_err(|_| failed())?;
         if !oracle {
             send(&mut ws, join.clone()).await?;
             for expected in ["agent_live.session", "agent_live.provider_ready"] {
@@ -194,7 +204,7 @@ impl Voice {
                         .iter()
                         .any(|&key| event[key] != join[key])
                 {
-                    return Err("call refused".into());
+                    return Err(refused());
                 }
             }
             send(&mut ws,json!({"type":"agent_live.client_ready","call_id":join["call_id"],"call_epoch":join["call_epoch"],"attempt_id":join["attempt_id"],"audio":true,"capture":true})).await?;
@@ -204,7 +214,7 @@ impl Voice {
                     .iter()
                     .any(|&key| opened[key] != join[key])
             {
-                return Err("call unavailable".into());
+                return Err(refused());
             }
         }
         Ok(Self(
@@ -232,7 +242,7 @@ impl Voice {
         {
             return Ok(());
         }
-        let id = offer["handoff_id"].as_str().ok_or("Missing handoff")?;
+        let id = offer["handoff_id"].as_str().ok_or_else(failed)?;
         let ack = |phase: &str| {
             let body = json!({"handoff_id":id,"generation":offer["generation"],"phase":phase});
             let net = self.2.net.clone();
@@ -257,13 +267,13 @@ impl Voice {
         if back {
             let session = receive(&mut next.0).await?;
             if session["type"] != "oracle_v2.session" || session["handoff_id"] != id {
-                return Err("Wrong return session".into());
+                return Err(failed());
             }
         }
         ack("activating").await?;
         let ready = ack("ready").await?;
         if ready["handoff"]["state"] != if back { "ended" } else { "active" } {
-            return Err("Handoff rejected".into());
+            return Err(failed());
         }
         let mut old = std::mem::replace(&mut self.0, next.0);
         let close = if back {
@@ -326,8 +336,8 @@ impl Voice {
                             continue
                         }
                         "session.input_transcript.delta"|"session.output_transcript.delta"|"oracle_v2.input_transcript.partial"=>{self.1.caption(&event);continue}
-                        "error"|"agent_live.error"=>return Err("Voice service unavailable".into()),
-                        "session.output_audio.delta"=>STANDARD.decode(event["delta"].as_str().unwrap_or_default()).map_err(|_|"invalid voice audio")?,
+                        "error"|"agent_live.error"=>return Err(failed()),
+                        "session.output_audio.delta"=>STANDARD.decode(event["delta"].as_str().unwrap_or_default()).map_err(|_|failed())?,
                         "oracle_v2.playback_flush"|"session.output_audio.interrupted"=>vec![],
                         "agent_live.closed"|"session.closed"=>return Ok(()),
                         _=>continue

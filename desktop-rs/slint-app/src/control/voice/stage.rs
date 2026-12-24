@@ -41,7 +41,7 @@ pub(in crate::control) fn wire(w: &AppWindow) {
                 _ => {}
             }
             let Some(generation) = app.engine.borrow().voice_generation() else {
-                b.set_problem("Connect to a computer first".into());
+                b.set_problem(connect_first().into());
                 return;
             };
             let Some((base, token)) = app.engine.borrow().endpoint() else {
@@ -71,13 +71,18 @@ pub(in crate::control) fn wire(w: &AppWindow) {
         });
 }
 
+// i18n: Calls page, error: there is no call with several agents to join
+fn no_group() -> String {
+    clarp_core::tr!("There is no group call to join.")
+}
+
 async fn group(app: &App, net: &Channel, action: &str, params: Value) -> Result<Value, String> {
     let net = net.clone();
     let action = action.to_owned();
     let rt = app.engine.borrow().runtime();
     rt.spawn(async move { net.group(&action, &params).await })
         .await
-        .map_err(|_| "Call worker stopped")?
+        .map_err(|_| lost())?
 }
 
 async fn act(app: &App, net: &Channel, g: u64, action: &str, s: &str) -> Result<(), String> {
@@ -110,14 +115,14 @@ async fn act(app: &App, net: &Channel, g: u64, action: &str, s: &str) -> Result<
             let net = net.clone();
             rt.spawn(async move { net.return_to_oracle().await })
                 .await
-                .map_err(|_| "Return failed")?
+                .map_err(|_| lost())?
         }
         "join" if enabled("calls") && active().is_none() => {
             let data = group(app, net, "get", Value::Null).await?;
             let record = &data["call"];
-            let id = field(record, "call_id").map_err(|_| "No group call to join")?;
+            let id = field(record, "call_id").map_err(|_| no_group())?;
             if record["state"] != "live" {
-                return Err("No live group".into());
+                return Err(no_group());
             }
             for member in record["participants"]
                 .as_array()
@@ -126,7 +131,7 @@ async fn act(app: &App, net: &Channel, g: u64, action: &str, s: &str) -> Result<
                 .filter(|a| a["state"] != "left")
             {
                 if !valid() {
-                    return Err("Call cancelled".into());
+                    return Err(cancelled());
                 }
                 let session = field(member, "session")?;
                 let name = if active().is_none() {
@@ -145,7 +150,8 @@ async fn act(app: &App, net: &Channel, g: u64, action: &str, s: &str) -> Result<
             if app.engine.borrow().roster().find(s).is_none()
                 || clarp_core::all_hosts::is_peer_session(s)
             {
-                return Err("Choose an agent on this computer".into());
+                // i18n: Calls page, error: the agent runs on another computer, so it cannot be called
+                return Err(clarp_core::tr!("Choose an agent on this computer."));
             }
             let add = active().is_some();
             let c = cmd(if add { "call.add_agent" } else { "call.start" }, s);
@@ -178,14 +184,15 @@ async fn act(app: &App, net: &Channel, g: u64, action: &str, s: &str) -> Result<
                     if add && valid() {
                         execute(app, net, &cmd("call.remove_agent", s), g).await?;
                     }
-                    Err(format!("Group unavailable: {e}"))
+                    // i18n: Calls page, error: a call with several agents could not start; {} is why
+                    Err(clarp_core::tr!("The group call could not start. {}", e))
                 }
             }
         }
         "hold" | "solo" | "drop" => {
             let held = LIVE
                 .with_borrow(|v| v.iter().find(|c| c.session == s).map(|c| c.controls.held()))
-                .ok_or("Agent left")?;
+                .ok_or_else(gone)?;
             let op = match action {
                 "solo" => "switch",
                 "drop" => "remove",
@@ -206,7 +213,7 @@ async fn act(app: &App, net: &Channel, g: u64, action: &str, s: &str) -> Result<
                     }
                     for other in others {
                         if !valid() {
-                            return Err("Call cancelled".into());
+                            return Err(cancelled());
                         }
                         group(app, net, "hold", json!({"agent":other,"call_id":id})).await?;
                         if valid() {
@@ -217,7 +224,7 @@ async fn act(app: &App, net: &Channel, g: u64, action: &str, s: &str) -> Result<
                 group(app, net, op, json!({"agent":s,"call_id":id})).await?;
             }
             if !valid() {
-                return Err("Call cancelled".into());
+                return Err(cancelled());
             }
             if action == "drop" {
                 execute(app, net, &cmd("call.remove_agent", s), g).await
@@ -225,7 +232,8 @@ async fn act(app: &App, net: &Channel, g: u64, action: &str, s: &str) -> Result<
                 select(s, !held, action == "solo")
             }
         }
-        _ => Err("Voice action unavailable".into()),
+        // i18n: Calls page, error: the button has nothing to do now, or calls are turned off
+        _ => Err(clarp_core::tr!("That is not possible right now.")),
     }
 }
 

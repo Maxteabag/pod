@@ -5,9 +5,14 @@ use clarp_core::host_down::Reason;
 use clarp_core::json::Object;
 use clarp_core::org_client::{OrgConfig, ProvisionedManagedHost, org_credential_key};
 use clarp_core::settings::normalized_base_url;
-use clarp_net::{credentials::Backend, org::OrgHttpClient};
+use clarp_net::{credentials::Backend, edge_unconfirmed as unconfirmed, org::OrgHttpClient};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
+
+// i18n: chat, why a message to an agent on an organization computer was not sent
+fn sign_in() -> String {
+    clarp_core::tr!("Sign in to the organization to send messages.")
+}
 
 #[derive(Default)]
 pub(super) struct Edge {
@@ -62,7 +67,7 @@ impl Route {
             self.config.apply_secrets_json(&store.lookup(&key).await);
         }
         if !self.config.has_session() {
-            return Err("Sign in to the organization to send".into());
+            return Err(sign_in());
         }
         Ok(OrgHttpClient::from_config(&self.config))
     }
@@ -225,7 +230,7 @@ impl Engine {
                 }
             };
             let send = async {
-                let mut route = route.ok_or("Sign in to the assigned organization")?;
+                let mut route = route.ok_or_else(sign_in)?;
                 let api = route.client().await?;
                 api.buffered_send(&route.host, body, |stage| {
                     post(Ok(Progress::Pending(stage)))
@@ -235,7 +240,7 @@ impl Engine {
             };
             let outcome = tokio::time::timeout(Duration::from_secs(240), send)
                 .await
-                .unwrap_or_else(|_| Err("Workspace receipt unavailable".into()));
+                .unwrap_or_else(|_| Err(unconfirmed()));
             post(outcome);
         });
     }
@@ -262,7 +267,7 @@ impl Engine {
         let result = if scope == self.edge_route().as_ref().map(Route::scope) {
             result
         } else {
-            Err("Organization session changed".into())
+            Err(unconfirmed())
         };
         let tag = format!("send:{counter}:{client}");
         match result {

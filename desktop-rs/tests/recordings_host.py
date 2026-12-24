@@ -1,6 +1,7 @@
 """Recording fixture retains the Host across two Desktop processes."""
 import hashlib
 import json
+import re
 from urllib.parse import parse_qs, urlparse
 
 import fake_host as host
@@ -55,7 +56,8 @@ class RecordingsHost(host.Handler):
             assert data.startswith(b"RIFF") and len(data) == 32044
             assert self.headers["X-Recording-Duration-Ms"] == "1000"
             assert self.headers["X-Recording-Auto-Transcribe"] == "false"
-            assert self.headers["X-Filename"].startswith("Recording ")
+            # The word before the time is in the app's language.
+            assert re.fullmatch(r"\S.* \d{4}-\d\d-\d\d \d\d-\d\d-\d\d\.wav", self.headers["X-Filename"])
             key = self.headers["X-Upload-Id"]
             if not self.server.key:
                 self.server.key = key

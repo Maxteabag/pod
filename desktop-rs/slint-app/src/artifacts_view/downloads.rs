@@ -10,6 +10,11 @@ use uuid::Uuid;
 use super::{pictures::settle_pictures, *};
 use crate::App;
 
+// i18n: artifact card, why a download stopped: the artifact was changed or removed meanwhile
+fn changed() -> String {
+    tr!("The artifact changed while it was downloading. Try again.")
+}
+
 /// Pin the issuing Host and the displayed revision across both network
 /// delivery and disk IO. Unqualified ids may collide across paired Hosts.
 #[derive(PartialEq, Eq)]
@@ -275,12 +280,12 @@ fn save_video(engine: &Engine, id: &str, source: &FileSource, ticket: Uuid) -> O
         let result = video.save().await;
         let _ = weak.upgrade_in_event_loop(move |_| {
             let result = result.and_then(|path| {
-                let app = crate::app().ok_or_else(|| "Artifact unavailable".to_owned())?;
+                let app = crate::app().ok_or_else(changed)?;
                 let current = FETCHING.with_borrow(|pending| {
                     pending.get(&id).is_some_and(|job| job.ticket == ticket && job.source.current(&app.engine.borrow(), &id))
                 });
                 if !current {
-                    return Err("Artifact changed while downloading".into());
+                    return Err(changed());
                 }
                 path.keep().map_err(|error| error.to_string())
             });

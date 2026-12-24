@@ -96,14 +96,7 @@ pub fn kind_word(item: &Publication) -> String {
         Kind::Decision if item.artifact_type == "question" => tr!("Question"),
         // i18n: artifacts gallery, a tile's kind: a decision to make (noun)
         Kind::Decision => tr!("Decision"),
-        _ if !item.artifact_type.is_empty() => {
-            let words = item.artifact_type.replace('_', " ");
-            let mut chars = words.chars();
-            chars
-                .next()
-                .map(|c| c.to_uppercase().collect::<String>() + chars.as_str())
-                .unwrap_or_default()
-        }
+        _ if !item.artifact_type.is_empty() => crate::artifacts::card_label(&item.artifact_type),
         // i18n: file card, the file's kind when neither its name nor its type says one (noun)
         _ => tr!("File"),
     }
@@ -370,6 +363,12 @@ mod tests {
             ..Publication::default()
         };
         assert_eq!(kind_word(&other), "Code change");
+        let link = Publication {
+            kind: Kind::Other,
+            artifact_type: "link".into(),
+            ..Publication::default()
+        };
+        assert_eq!(kind_word(&link), "Link");
         let q = Publication {
             kind: Kind::Decision,
             artifact_type: "question".into(),

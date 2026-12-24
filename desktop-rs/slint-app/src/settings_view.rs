@@ -335,7 +335,11 @@ fn information(app: &App, section: &str, scope: SettingScope) -> Vec<SettingRow>
                 // i18n: Settings > Keyboard, the shortcut to show only the active chat transcript
                 info(&tr!("Reading mode"), &key("toggle-zen-reading"), SettingScope::Client),
                 // i18n: Settings > Keyboard, information row label (an action); the value is the keys that move between panes
-                info(&tr!("Move between panes"), "Ctrl+Alt+Arrow", SettingScope::Client),
+                info(
+                    &tr!("Move between panes"),
+                    // i18n: Settings > Keyboard, the keys that move between panes: Ctrl, Alt and an arrow key
+                    &tr!("Ctrl+Alt+Arrow"),
+                    SettingScope::Client),
                 // i18n: Settings > Keyboard, information row label (actions); the value is the keys that split a pane to the right or down
                 info(&tr!("Split right / down"), "Ctrl+Alt+V / S", SettingScope::Client),
                 // i18n: Settings > Keyboard, information row label (actions: zoom a pane, close it, make panes the same size); the value is the keys

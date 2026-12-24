@@ -31,7 +31,11 @@ pub(crate) fn open_theme(app: &Rc<App>, window: &AppWindow, id: &str) {
     let mut spec = reading_theme::effective(id).into_owned();
     spec.insert("id".into(), CUSTOM_ID.into());
     if id != CUSTOM_ID {
-        let name = format!("{} (Custom)", spec["label"].as_str().unwrap_or_default());
+        let name = tr!(
+            // i18n: Theme studio, name of your own copy of a theme; {} is the theme's name
+            "{} (Custom)",
+            spec["label"].as_str().unwrap_or_default()
+        );
         spec.insert("label".into(), name.into());
     }
     let studio = window.global::<Studio>();
@@ -153,7 +157,8 @@ fn read_theme(path: &std::path::Path) -> Result<beauty_compiler::Verified, Strin
         .map_err(|e| e.to_string())?
         .is_file()
     {
-        return Err("Expected a regular theme file".into());
+        // i18n: Theme studio, why a chosen file could not be opened: it is a folder or a device
+        return Err(tr!("That is not a theme file."));
     }
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     // Stream JSON so an accidentally selected array or binary is rejected
