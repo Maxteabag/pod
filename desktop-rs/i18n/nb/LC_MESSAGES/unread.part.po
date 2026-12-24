@@ -1,6 +1,6 @@
 #. Navigation rail, accessible name of the new chat keyboard shortcut
 msgid "New chat (Ctrl+N)"
-msgstr "Ny samtale (Ctrl+N)"
+msgstr "Ny chat (Ctrl+N)"
 
 #. Notification action interrupted by a change of Host or chat identity
 msgid "Pod could not verify this chat. Open the chat and try again."

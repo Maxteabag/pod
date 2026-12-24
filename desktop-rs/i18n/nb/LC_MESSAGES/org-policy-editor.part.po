@@ -1,11 +1,11 @@
 #. Organization MCP server form, note under the Authorization header while editing; the saved headers are never shown
 msgid "Leave empty to keep the saved headers. A new value replaces all of them."
 msgstr ""
-"La feltet stå tomt for å beholde de lagrede autorisasjonshodene. En ny verdi erstatter alle."
+"La feltet stå tomt for å beholde de lagrede headerne. En ny verdi erstatter alle."
 
 #. Organization MCP server form, switch: saving deletes the sign-in headers the server has stored (verb phrase)
 msgid "Remove saved headers"
-msgstr "Fjern lagrede autorisasjonshoder"
+msgstr "Fjern lagrede headere"
 
 #. Organization policy editor, button after Save rules when part of what it overwrites could not be shown (verb phrase)
 msgid "Replace rules"

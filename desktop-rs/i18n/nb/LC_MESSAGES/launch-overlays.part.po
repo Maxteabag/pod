@@ -1,5 +1,5 @@
 msgid "Ask an agent anything…"
-msgstr "Spør en agent om noe …"
+msgstr "Spør en agent om noe…"
 
 msgid "Attach active window screenshot"
 msgstr "Legg ved skjermbilde av aktivt vindu"
@@ -8,7 +8,7 @@ msgid "Attach window screenshot"
 msgstr "Legg ved bilde av vinduet"
 
 msgid "Capturing…"
-msgstr "Tar skjermbilde …"
+msgstr "Tar skjermbilde…"
 
 msgid "Include active window context"
 msgstr "Ta med kontekst fra aktivt vindu"
@@ -17,7 +17,7 @@ msgid "Last active"
 msgstr "Sist aktiv"
 
 msgid "Loading media…"
-msgstr "Laster inn medieinnhold …"
+msgstr "Laster inn medieinnhold…"
 
 msgid "New quick chat"
 msgstr "Ny hurtigchat"
@@ -35,7 +35,7 @@ msgid "Remove screenshot"
 msgstr "Fjern skjermbilde"
 
 msgid "Reply to {}…"
-msgstr "Svar {} …"
+msgstr "Svar {}…"
 
 msgid "Untitled plan"
 msgstr "Plan uten navn"

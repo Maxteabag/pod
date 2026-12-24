@@ -8,13 +8,13 @@ msgid "Sent to {}"
 msgstr "Sendt til {}"
 
 msgid "Starting new chat…"
-msgstr "Starter ny chat …"
+msgstr "Starter ny chat…"
 
 msgid "Type a prompt or attach a screenshot"
 msgstr "Skriv en melding eller legg ved et skjermbilde"
 
 msgid "Uploading screenshot…"
-msgstr "Laster opp skjermbilde …"
+msgstr "Laster opp skjermbilde…"
 
 msgid "Window screenshot"
 msgstr "Vindusbilde"

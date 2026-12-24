@@ -20,7 +20,7 @@ msgstr "Tiltak kreves"
 
 #. Organization settings, compliance checks and owner reviews
 msgid "Active SCIM credential issuer"
-msgstr "Aktiv utsteder av SCIM-legitimasjon"
+msgstr "Aktiv utsteder av SCIM-token"
 
 #. Organization settings, compliance checks and owner reviews
 msgid "Active organization owners"
@@ -113,7 +113,7 @@ msgstr "Utløper"
 
 #. Organization settings, compliance checks and owner reviews
 msgid "Exposed gateway credentials"
-msgstr "Eksponert påloggingsinformasjon for gatewayen"
+msgstr "Eksponert innloggingsinformasjon for gatewayen"
 
 #. Organization settings, compliance checks and owner reviews
 msgid "Fallback profile for sensitive data"

@@ -173,7 +173,7 @@ msgstr "Fant ingen medlemmer eller invitasjoner"
 
 #. Usage and budgets, no metered services used in this period
 msgid "No usage recorded"
-msgstr "Ingen bruk registrert"
+msgstr "Ikke noe forbruk registrert"
 
 #. Members, verb. Start the process of ending this member’s organization access.
 msgid "Offboard"
@@ -245,8 +245,8 @@ msgstr "Ukjent rolle"
 
 #. Usage and budgets, breakdown by service over the rolling 30-day window
 msgid "Usage over 30 days"
-msgstr "Bruk siste 30 dager"
+msgstr "Forbruk siste 30 dager"
 
 #. Organization management, progress while waiting for the server
 msgid "Working..."
-msgstr "Jobber …"
+msgstr "Jobber…"

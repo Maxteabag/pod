@@ -12,7 +12,7 @@ msgstr "Ugyldig filnavn"
 
 #. Desktop uploads and audio recordings library
 msgid "Loading uploads…"
-msgstr "Laster inn opplastinger …"
+msgstr "Laster inn opplastinger…"
 
 #. Desktop uploads and audio recordings library
 msgid "Microphone stopped"

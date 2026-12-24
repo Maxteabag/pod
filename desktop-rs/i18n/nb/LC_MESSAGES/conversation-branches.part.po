@@ -27,7 +27,7 @@ msgstr ""
 
 #. saved chat picker, the same agent now has the chosen conversation
 msgid "Conversation switched."
-msgstr "Samtale byttet."
+msgstr "Samtalen er byttet."
 
 #. copy a front desk summary to the clipboard
 msgid "Copy brief"
@@ -35,7 +35,7 @@ msgstr "Kopier oversikt"
 
 #. clipboard summary leaves message text private
 msgid "Copy fleet counts, decision owners and warnings without chat text."
-msgstr "Kopier antall, hvem som venter på svar og varsler uten å ta med chattekst."
+msgstr "Kopier antall, hvem som venter på en avgjørelse, og varsler, uten chattekst."
 
 #. chat, after an uncertain or refused fork
 msgid "Could not confirm the fork. Check the chat list before trying again."
@@ -47,7 +47,7 @@ msgstr "Kunne ikke kopiere oversikten. {}"
 
 #. the Host did not return a matching history
 msgid "Could not load this agent’s conversations."
-msgstr "Kunne ikke laste samtalene til denne agenten."
+msgstr "Kunne ikke laste inn samtalene til denne agenten."
 
 #. explains why forking will not start any work
 msgid ""
@@ -97,7 +97,7 @@ msgstr "Skjul hjelpere"
 
 #. loading the active contact's list of conversations
 msgid "Loading conversations…"
-msgstr "Laster samtaler…"
+msgstr "Laster inn samtaler…"
 
 #. what is copied and what is shared
 msgid "New agent · recent text · same folder"
@@ -167,7 +167,7 @@ msgstr "Står fast"
 
 #. opens a confirmation before saving this chat and starting a new one
 msgid "Start a new conversation"
-msgstr "Start en ny samtale"
+msgstr "Start en ny chat"
 
 #. confirm switching to another conversation with this agent
 msgid "Switch conversation"
