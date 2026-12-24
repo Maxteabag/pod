@@ -208,7 +208,6 @@ fn organization(w: &AppWindow) {
     console.set_total("$82.40".into());
     console.set_usage(model(vec![crate::UsageRow {
         user: "Iris Lee".into(),
-        group: "Design".into(),
         service: "Transcription".into(),
         units: "412 minutes".into(),
         cost: "$82.40".into(),

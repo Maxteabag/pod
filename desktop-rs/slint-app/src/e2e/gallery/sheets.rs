@@ -86,7 +86,7 @@ fn end_of_help(w: &AppWindow) {
         .items
         .row_data(last.items.row_count() - 1)
         .expect("last action");
-    let footer = errorbar::label_bounds(&panel, &dialog.get_help_footer());
+    let footer = errorbar::label_bounds(&panel, &clarp_core::tr!("Edit shortcuts"));
     let action = errorbar::label_bounds(&panel, &item.label);
     let keys = errorbar::label_bounds(&panel, &item.keys);
     check(
@@ -94,7 +94,7 @@ fn end_of_help(w: &AppWindow) {
             .zip(action)
             .zip(keys)
             .is_some_and(|((f, a), k)| a.1 + a.3 <= f.1 + 1. && (a.1 - k.1).abs() <= 1.),
-        &format!("End reveals the last action {action:?}, keys {keys:?} and footer {footer:?}"),
+        &format!("End reveals the last action {action:?}, keys {keys:?} and button {footer:?}"),
     );
 }
 

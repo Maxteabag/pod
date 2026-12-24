@@ -67,15 +67,15 @@ export component ComposerPlusMenuBody inherits GlassPopup {
             accessible-role: button;
             accessible-id: "plus-attach-folder";
             // i18n: Message composer menu, accessibility label for adding a folder or workspace location
-            accessible-label: @tr("Attach folder or workspace path");
+            accessible-label: @tr("Attach folder");
             HorizontalLayout {
                 cross-axis-alignment: center;
                 padding-left: Space.room;
                 padding-right: Space.room;
                 spacing: Space.room;
                 Image { source: @image-url("../icons/folder.svg"); width: Grid.u7; height: Grid.u7; colorize: Palette.muted; }
-                // i18n: composer "+" menu item: attach a folder or workspace path
-                Text { text: @tr("Attach folder / workspace"); color: Palette.text; font-size: ChromeText.hint; vertical-alignment: center; horizontal-stretch: 1; }
+                // i18n: composer "+" menu item: attach a folder
+                Text { text: @tr("Attach folder"); color: Palette.text; font-size: ChromeText.hint; vertical-alignment: center; horizontal-stretch: 1; }
             }
             pm-folder := TouchArea { mouse-cursor: pointer; clicked => { root.attach-folder(); } }
         }
@@ -88,7 +88,7 @@ export component ComposerPlusMenuBody inherits GlassPopup {
             accessible-role: button;
             accessible-id: "plus-capture-image";
             // i18n: Message composer menu, accessibility label for inserting a clipboard image or screenshot
-            accessible-label: @tr("Paste image or capture screenshot");
+            accessible-label: @tr("Paste screenshot");
             HorizontalLayout {
                 cross-axis-alignment: center;
                 padding-left: Space.room;
@@ -96,7 +96,7 @@ export component ComposerPlusMenuBody inherits GlassPopup {
                 spacing: Space.room;
                 Image { source: @image-url("../icons/copy.svg"); width: Grid.u7; height: Grid.u7; colorize: Palette.muted; }
                 // i18n: composer "+" menu item: paste an image from clipboard or capture a screenshot
-                Text { text: @tr("Paste image / Screenshot"); color: Palette.text; font-size: ChromeText.hint; vertical-alignment: center; horizontal-stretch: 1; }
+                Text { text: @tr("Paste screenshot"); color: Palette.text; font-size: ChromeText.hint; vertical-alignment: center; horizontal-stretch: 1; }
             }
             pm-img := TouchArea { mouse-cursor: pointer; clicked => { root.capture-or-paste(); } }
         }
@@ -109,16 +109,15 @@ export component ComposerPlusMenuBody inherits GlassPopup {
             accessible-role: button;
             accessible-id: "plus-browse-skills";
             // i18n: Message composer menu, accessibility label for adding a saved skill to the prompt
-            accessible-label: @tr("Insert skill");
+            accessible-label: @tr("Add a skill");
             HorizontalLayout {
                 cross-axis-alignment: center;
                 padding-left: Space.room;
                 padding-right: Space.room;
                 spacing: Space.room;
-                Image { source: @image-url("../icons/puzzle.svg"); width: Grid.u7; height: Grid.u7; colorize: Palette.accent; }
-                // i18n: composer "+" menu item: open "/" skills picker
-                Text { text: @tr("Insert / Skill"); color: Palette.text; font-size: ChromeText.hint; vertical-alignment: center; horizontal-stretch: 1; }
-                Text { text: "/"; color: Palette.faint; font-family: Palette.code-family; font-size: ChromeText.note; vertical-alignment: center; }
+                Image { source: @image-url("../icons/puzzle.svg"); width: Grid.u7; height: Grid.u7; colorize: Palette.muted; }
+                // i18n: composer "+" menu item: opens the list of skills
+                Text { text: @tr("Add a skill"); color: Palette.text; font-size: ChromeText.hint; vertical-alignment: center; horizontal-stretch: 1; }
             }
             pm-skills := TouchArea { mouse-cursor: pointer; clicked => { root.trigger-skills(); } }
         }
@@ -155,9 +154,7 @@ export component ComposerPlusMenuBody inherits GlassPopup {
                     accessible-role: none;
                 }
                 // i18n: composer mode chip: Plan mode
-                Text { text: @tr("Plan"); color: Palette.text; font-size: ChromeText.detail; font-weight: 400; vertical-alignment: center; }
-                // i18n: composer mode chip subtitle for Plan mode
-                Text { text: @tr("Scope steps first"); color: Palette.faint; font-size: ChromeText.note; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                Text { text: @tr("Plan"); color: Palette.text; font-size: ChromeText.detail; font-weight: 400; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                 if MentionBridge.mode-plan: Image {
                     source: @image-url("../icons/check.svg");
                     width: ChromeText.detail;
@@ -185,16 +182,14 @@ export component ComposerPlusMenuBody inherits GlassPopup {
                 padding-right: Space.room;
                 spacing: Space.normal;
                 Image {
-                    source: @image-url("../icons/artifacts.svg");
+                    source: @image-url("../icons/canvas.svg");
                     width: ChromeText.detail;
                     height: ChromeText.detail;
                     colorize: MentionBridge.mode-canvas ? Palette.accent : Palette.muted;
                     accessible-role: none;
                 }
                 // i18n: composer mode chip: Canvas mode
-                Text { text: @tr("Canvas"); color: Palette.text; font-size: ChromeText.detail; font-weight: 400; vertical-alignment: center; }
-                // i18n: composer mode chip subtitle for Canvas mode
-                Text { text: @tr("Draft in side panel"); color: Palette.faint; font-size: ChromeText.note; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                Text { text: @tr("Canvas"); color: Palette.text; font-size: ChromeText.detail; font-weight: 400; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                 if MentionBridge.mode-canvas: Image {
                     source: @image-url("../icons/check.svg");
                     width: ChromeText.detail;
@@ -229,9 +224,7 @@ export component ComposerPlusMenuBody inherits GlassPopup {
                     accessible-role: none;
                 }
                 // i18n: composer mode chip: Deep Research mode
-                Text { text: @tr("Deep research"); color: Palette.text; font-size: ChromeText.detail; font-weight: 400; vertical-alignment: center; }
-                // i18n: composer mode chip subtitle for Deep Research mode
-                Text { text: @tr("Multi-source"); color: Palette.faint; font-size: ChromeText.note; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                Text { text: @tr("Deep research"); color: Palette.text; font-size: ChromeText.detail; font-weight: 400; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                 if MentionBridge.mode-research: Image {
                     source: @image-url("../icons/check.svg");
                     width: ChromeText.detail;

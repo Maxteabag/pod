@@ -133,8 +133,11 @@ pub(crate) fn session_row(
         chat.tier = clarp_core::catalog::session_label(tiers, &row.model, &row.model_label).into();
         if let Some(line) = clarp_core::catalog::tier_status(&chat.activity, &row.backend, &row.model) {
             chat.activity = line.into();
+        } else if let Some(line) = clarp_core::catalog::tier_status(&chat.watch, &row.backend, &row.model) {
+            chat.watch = line.into();
         }
         if let Some(line) = clarp_core::catalog::tier_status(&row.status_text, &row.backend, &row.model)
+            && !chat.stalled
             && row.preview().trim().is_empty()
         {
             chat.preview = roster_caption(row, &line).into();
@@ -167,7 +170,19 @@ pub(crate) fn chat_row(row: &clarp_core::roster::AgentRow, depth: usize, selecte
     } else {
         roster_caption(row, &row.status_text)
     };
-    let activity = row_activity(row, clarp_core::availability::Clock::now(host_offset_ms));
+    let clock = clarp_core::availability::Clock::now(host_offset_ms);
+    let activity = row_activity(row, clock);
+    // An agent in trouble gets one line, in the warning colour, and nothing
+    // beside it says it works.
+    let state = row.availability.as_ref().map(|a| &a.state);
+    let stalled = state == Some(&clarp_core::availability::State::Unresponsive)
+        || (row.stalled_since.is_some()
+            && row.availability.as_ref().and_then(|a| clarp_core::availability::line(a, clock)).is_none());
+    let (watch, activity) = if stalled || state == Some(&clarp_core::availability::State::UsageLimit) {
+        (activity, String::new())
+    } else {
+        (String::new(), activity)
+    };
     let mut chat = ChatRow {
         session: row.session.clone().into(),
         initial: initial(&row.name),
@@ -175,8 +190,10 @@ pub(crate) fn chat_row(row: &clarp_core::roster::AgentRow, depth: usize, selecte
         stamp: turn_stamp(row.busy, row.turn_started_at)
             .or_else(|| has_message.then(|| stamp(row.last_activity)))
             .unwrap_or_default().into(),
-        preview: preview.into(),
+        preview: if stalled { String::new() } else { preview }.into(),
         activity: activity.into(),
+        watch: watch.into(),
+        stalled,
         depth: depth as i32,
         queued: queued_shown(&row.session, row.queue_count),
         queue_paused: row.queue_paused,
@@ -197,12 +214,12 @@ pub(crate) fn chat_row(row: &clarp_core::roster::AgentRow, depth: usize, selecte
 }
 
 /// The row's status line: why the agent cannot answer now (#918), else a
-/// stalled turn's "Seems stuck" (#249), else a working agent's status.
+/// stalled turn's "Not responding" (#249), else a working agent's status.
 pub(crate) fn row_activity(row: &clarp_core::roster::AgentRow, clock: clarp_core::availability::Clock) -> String {
     if let Some(line) = row.availability.as_ref().and_then(|a| clarp_core::availability::line(a, clock)) {
         line
-    } else if row.stalled_since.is_some() {
-        clarp_core::stall::row_status()
+    } else if let Some(since) = row.stalled_since {
+        clarp_core::stall::row_status(since, clock.local_now_ms)
     } else if row.busy && !row.status_text.is_empty() {
         one_line(&row.status_text)
     } else {

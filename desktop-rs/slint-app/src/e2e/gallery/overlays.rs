@@ -148,7 +148,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 // i18n: Quick chat, accessible name of the prompt field
                 clarp_core::tr!("Quick chat message"),
                 // i18n: Quick chat, checkbox to open the chat after sending
-                clarp_core::tr!("Open in main window"),
+                clarp_core::tr!("Open the chat after sending"),
                 // i18n: Quick chat, button to attach an image of the active window
                 clarp_core::tr!("Attach active window screenshot"),
                 // i18n: Quick chat, checkbox to include the active window title
@@ -430,7 +430,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             story.set_group_count(3);
             story.set_slide_count(4);
             story.set_media_kind("none".into());
-            story.set_artifact_label(clarp_presenter::artifacts::card_label("story").into());
+            story.set_artifact_label("".into());
             story.set_title("The pilot moves to Thursday".into());
             story.set_caption(
                 concat!(
@@ -439,8 +439,6 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 )
                 .into(),
             );
-            // A three-part story occupies three of this agent's four slides.
-            story.set_part_label(clarp_presenter::stories::part_label(Some(2), Some(3)).into());
             progress(window, 1);
             crate::commands::open_overlay(app, window, stories_view::OVERLAY);
             window.invoke_focus_story_viewer();
@@ -453,19 +451,9 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         stories_view::OVERLAY,
         |window| {
             let story = window.global::<StoryViewerBridge>();
-            let part = story.get_part_label();
-            let area = labelled(part.as_str());
-            let host = labelled(story.get_host_label().as_str());
             check(
-                !part.is_empty()
-                    && in_window(window, area)
-                    && area.zip(host).is_some_and(|(p, h)| p.0 >= h.0 + h.2),
-                &format!("story part {part:?} at {area:?} beside host {host:?}"),
-            );
-            let badge = story.get_artifact_label();
-            check(
-                in_window(window, labelled(badge.as_str())),
-                &format!("story badge {badge:?}"),
+                in_window(window, labelled(story.get_host_label().as_str())),
+                "the story names its computer",
             );
             check(
                 // i18n: Story viewer, button to pause playback
@@ -514,7 +502,6 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             let story = window.global::<StoryViewerBridge>();
             story.set_media_loading(false);
             story.invoke_toggle_pause();
-            story.set_part_label("".into());
             progress(window, 2);
             story.set_media_kind("video".into());
             story.set_duration_label("0:42".into());

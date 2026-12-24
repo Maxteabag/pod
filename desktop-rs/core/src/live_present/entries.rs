@@ -100,8 +100,8 @@ pub(crate) fn item_entry(item: &Object, options: &Options) -> Entry {
             entry.spoken = item.get("spoken").and_then(Value::as_bool).unwrap_or(false)
                 || crate::text::has_speech(text(item, "text"));
             if status == "interrupted" {
-                // i18n: chat, small note beside a reply that was cut off when the turn was stopped (past participle)
-                entry.meta = tr!("meta" => "interrupted");
+                // i18n: chat, small note under a reply that was cut off when the turn was stopped
+                entry.meta = tr!("The reply was stopped.");
             }
         }
         "reasoning" => {

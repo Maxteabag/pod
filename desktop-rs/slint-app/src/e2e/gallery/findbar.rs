@@ -39,64 +39,57 @@ fn bubble_insets(w: &crate::AppWindow, id: &str) {
     );
 }
 
-// Check both directions. Log entries and very narrow cards have no
-// room for a ring inside the row, so the mark lives in the gutter.
+// A match keeps the shape of its message and takes the highlight tint, with
+// no strip at either edge. A flush message is tinted out into the margin.
 pub(super) fn mark(window: &crate::AppWindow, matched: Option<Rect>, outgoing: bool, shown: bool) {
     let Some((x, y, width, h)) = matched else {
         check(false, "marked row visible");
         return;
     };
-    let ink = window.global::<crate::Palette>().get_accent();
+    let palette = window.global::<crate::Palette>();
+    let design = window.global::<crate::Design>();
     let scale = window.window().scale_factor();
     let img = headless::frame_rgb();
-    let count = |column: f32| {
-        let col = (column * scale).floor() as u32;
-        ((y * scale).ceil() as u32..((y + h) * scale) as u32)
-            .filter(|&row| {
-                img.get_pixel_checked(col, row)
-                    .is_some_and(|p| p.0 == [ink.red(), ink.green(), ink.blue()])
-            })
-            .count()
+    let at = |column: f32, line: f32| {
+        img.get_pixel_checked((column * scale) as u32, (line * scale) as u32).map(|p| p.0.map(i32::from))
     };
-    let design = window.global::<crate::Design>();
-    let right = outgoing || design.get_log();
-    let edge = if right { x + width } else { x };
-    let sign = if right { 1. } else { -1. };
-    let rail_center = if width < 150. { 3.5 } else { 9. };
-    let outside = count(edge + rail_center * sign);
-    let inside = count(edge - sign);
-    if !shown {
-        check(
-            outside < 8 && inside < 8,
-            &format!("no residual mark outgoing={outgoing} outside={outside} inside={inside}"),
-        );
-        return;
+    let ink = |c: slint::Color| [c.red(), c.green(), c.blue()].map(i32::from);
+    let accent = ink(palette.get_accent());
+    let row = if outgoing { "row:r1" } else { "row:r2" };
+    if design.get_bubbles() && bounds(row).is_some() {
+        bubble_insets(window, row);
     }
-    if design.get_bubbles() {
-        bubble_insets(window, if outgoing { "row:r1" } else { "row:r2" });
-    }
-    let text_scale = window.global::<crate::Palette>().get_body_size()
-        * window.global::<crate::Look>().get_zoom()
-        / 15.;
-    let gutter = !(design.get_bubbles() || design.get_tactile())
-        || width < 150.
-        || design.get_borderless()
-        || design.get_message_x().min(design.get_message_y()) * text_scale < 6.;
-    let visible = if gutter {
-        outside >= 8 && inside < outside / 2
+    let card = design.get_bubbles() || design.get_tactile();
+    let middle = y + h / 2.;
+    // How far a point has moved from `base` towards the accent.
+    let toward = |point: Option<[i32; 3]>, base: [i32; 3]| {
+        point.map(|p| (0..3).map(|i| (p[i] - base[i]) * (accent[i] - base[i]).signum()).max().unwrap_or(0))
+    };
+    let (moved, name) = if card || outgoing {
+        let surface = if design.get_log() { palette.get_window() } else if outgoing { palette.get_bubble() }
+            else if design.get_tactile() || design.get_recessed() { palette.get_sunken() } else { palette.get_raised() };
+        // Inside the leading padding, clear of the glyphs and the corners.
+        (toward(at(x + 3., middle), ink(surface)), "its own surface")
     } else {
-        inside >= 8 && outside < inside / 2
+        let outset = if width < 150. { 4. } else { 10. };
+        let plain = at(x - outset - 4., middle).unwrap_or(ink(palette.get_window()));
+        (toward(at(x - 2., middle), plain), "the margin")
     };
     check(
-        visible,
-        &format!(
-            "Search mark outgoing={outgoing} gutter={gutter} {matched:?} outside={outside} inside={inside}"
-        ),
+        moved.is_some_and(|by| if shown { by >= 6 } else { by <= 5 }),
+        &format!("search tint shown={shown} outgoing={outgoing} on {name}: {moved:?} in {matched:?}"),
     );
+    let strip = ((x - 14.).max(0.) as u32..(x + width + 14.) as u32).find(|&col| {
+        let (first, last) = ((y * scale) as u32, ((y + h) * scale) as u32);
+        (first..last).filter(|&line| {
+            img.get_pixel_checked((col as f32 * scale) as u32, line).is_some_and(|p| p.0.map(i32::from) == accent)
+        }).count() > (last - first) as usize / 2
+    });
+    check(strip.is_none(), &format!("no accent strip beside the match: {strip:?}"));
 }
 
-// The two log messages put their mark on the scrollbar side. Confirm
-// the thumb has actually widened before sampling the rail a second time.
+// In a log the tint reaches towards the scrollbar. Confirm that the
+// thumb has actually widened before sampling it a second time.
 fn beside_thumb(out: String, scene: &'static str, outgoing: bool) -> Stage {
     use beauty_compiler::geometry::Box2;
 
@@ -148,7 +141,7 @@ fn beside_thumb(out: String, scene: &'static str, outgoing: bool) -> Stage {
                 &format!("hover keeps the marked row fixed at {hit:?}"),
             );
             // The normal reading width should survive if the leading tint
-            // and trailing rail both fit alongside the entire track.
+            // and its trailing edge both fit alongside the entire track.
             let lane = look.invoke_reading_lane(width);
             let lead = (window.global::<crate::Palette>().get_body_size() * look.get_zoom() * 6.
                 / 15.)
@@ -162,7 +155,7 @@ fn beside_thumb(out: String, scene: &'static str, outgoing: bool) -> Stage {
             let end = row.right() + if row.2 < 150. { 4. } else { 10. };
             check(
                 end <= edge + 0.51 / scale,
-                &format!("{id} search rail ends at {end} before the track at {edge}"),
+                &format!("{id} search tint ends at {end} before the track at {edge}"),
             );
             mark(window, Some(hit), outgoing, true);
             shot(&out, &format!("{scene}-{id}-hover"));

@@ -433,7 +433,9 @@ fn recent_chats<'a>(agents: &'a [Agent], selected: &str, opened: &[String], quer
 /// Idle contacts matching `query`, each started with the quick-start backend.
 pub fn contacts(engine: &Engine, query: &str) -> Vec<Item> {
     let backend = engine.quick_start_backend();
-    let backend = if engine.uses_tiers("", &backend) { engine.launch_tier_label("") } else { backend };
+    let usual = Some(engine.last_backend()).filter(|b| !b.is_empty()).unwrap_or_else(|| "claude".into());
+    // The provider is named only when it is not the usual one.
+    let provider = if engine.uses_tiers("", &backend) || backend == usual { "" } else { clarp_core::protocol::backend_name(&backend) };
     engine
         .matching_contacts(query)
         .iter()
@@ -441,10 +443,8 @@ pub fn contacts(engine: &Engine, query: &str) -> Vec<Item> {
         .map(|name| Item {
             kind: Kind::Contact,
             target: name.to_owned(),
-            // i18n: command palette, row that starts a saved agent (imperative); {} is the agent's name
-            label: clarp_core::tr!("Start {}", name),
-            // i18n: command palette, detail under an agent row: a new session on a backend in the home folder (~ stays); {} is the backend
-            detail: clarp_core::tr!("New chat, {}, ~", backend),
+            label: name.to_owned(),
+            detail: provider.to_owned(),
             key: String::new(),
             group: "contact",
             description: String::new(),
@@ -608,7 +608,7 @@ mod tests {
     fn zen_reading_is_searchable_by_name_and_purpose() {
         for query in ["zen", "reading", "focus", "distraction free"] {
             let rows = rank(commands(Toggles::default()), query);
-            assert!(rows.iter().any(|row| row.target == "toggle-zen-reading" && row.label == "Zen reading mode"), "{query}");
+            assert!(rows.iter().any(|row| row.target == "toggle-zen-reading" && row.label == "Reading mode"), "{query}");
         }
     }
 

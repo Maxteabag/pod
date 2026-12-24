@@ -131,7 +131,7 @@ pub fn stop_receipt_check(out: String) {
         // ---- an older Host (contract 60): every newer field unknown
         working("older host working", json!({"ok": true, "terminated": 1})),
         stop_by_command("older host stop"),
-        says("older host", 4, "Stopped, effects unknown", out.clone(), "stop-04-older-host"),
+        says("older host", 4, "Stopped. Some of the work may be done.", out.clone(), "stop-04-older-host"),
         // ---- another device or agent stopped it: the state's detail
         working("detail working", json!({"ok": true})),
         ("detail", Box::new(|_, _, _| {

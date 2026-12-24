@@ -263,7 +263,7 @@ fn roster_prefers_live_job_counts_and_counts_helpers() {
     let processes = describe_agent_processes(&h.roster, &tracker, "parent").unwrap();
     let jobs = processes["jobs"].as_array().unwrap();
     assert_eq!(jobs.len(), 2);
-    assert_eq!(jobs[0]["started_at"], 10_000);
+    assert_eq!((&jobs[0]["started_at"], &jobs[0]["heartbeat_at"]), (&json!(9_000), &json!(10_000)));
     assert_eq!(jobs[1]["subAgent"], true);
     let helpers = processes["helpers"].as_array().unwrap();
     assert_eq!(helpers.len(), 1);
@@ -508,11 +508,11 @@ fn a_stalled_turn_follows_the_host() {
 
 #[test]
 fn a_stalled_turn_reads_in_whole_minutes_with_waiting_words() {
-    use clarp_core::stall::{ROW_STATUS, indicator, offered_by};
-    assert_eq!(indicator(0, 12 * 60_000 + 59_000, false), "Seems stuck, no progress for 12 min");
-    assert_eq!(indicator(0, 3 * 60_000, true), "Seems stuck, no progress for 3 min, Your message is waiting");
-    assert_eq!(indicator(10_000, 0, false), "Seems stuck, no progress for 0 min", "a stall ahead of the local clock never reads negative");
-    assert_eq!(ROW_STATUS, "Seems stuck");
+    use clarp_core::stall::{indicator, offered_by, row_status};
+    assert_eq!(indicator(0, 12 * 60_000 + 59_000, false), "Not responding for 12 min");
+    assert_eq!(indicator(0, 3 * 60_000, true), "Not responding for 3 min. Your message is waiting.");
+    assert_eq!(indicator(10_000, 0, false), "Not responding for 1 min", "a stall ahead of the local clock never reads negative");
+    assert_eq!(row_status(0, 12 * 60_000), indicator(0, 12 * 60_000, false), "one sentence in the list and the chat");
     assert!(offered_by(&obj(json!({"capabilities": {"features": ["live_items", "stalled_turn"]}}))));
     assert!(!offered_by(&obj(json!({"capabilities": {"features": ["live_items"]}}))));
     assert!(!offered_by(&obj(json!({}))));

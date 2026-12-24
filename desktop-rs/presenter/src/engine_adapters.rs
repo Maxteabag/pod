@@ -149,6 +149,10 @@ impl UpdatesDataPort for Engine {
         Engine::can_snooze_decision(self, session)
     }
 
+    fn decision_agent(&self, session: &str) -> String {
+        self.roster().find(session).map(|agent| clarp_core::protocol::display_name(agent).to_owned()).unwrap_or_default()
+    }
+
     fn attention_items(&self) -> &[Value] {
         Engine::attention_items(self)
     }

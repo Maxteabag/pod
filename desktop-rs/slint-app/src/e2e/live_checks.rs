@@ -633,7 +633,7 @@ pub fn live_check(out: String) {
             if lseq() != Some(23) || elapsed < Duration::from_millis(600) {
                 return false;
             }
-            check(status() == "Interrupted", &format!("the status line says Interrupted: {:?}", status()));
+            check(status() == "The reply was stopped.", &format!("the status line says the reply was stopped: {:?}", status()));
             check(!view().live_busy, "and the agent is no longer busy");
             check(titles() == ["Worked for 12s, 3 tools", "", "Ran npm test", "", "Stopped npm test"], &format!("the settled turn folds its reasoning and tools, counting the calls it opens to; under Always visible the commentary, the answer and what failed or stopped stay: {:?}", titles()));
             let commentary = live_row("live:cl:msg_01:1").unwrap_or_default();

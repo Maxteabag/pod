@@ -375,15 +375,7 @@ impl Engine {
                     }
                     self.sync_chat_view_log(&session);
                 }
-                Outcome::Refused { session } => {
-                    let host = match clarp_core::all_hosts::split(&session) {
-                        Some((server_id, _)) if server_id != self.server_id => {
-                            self.peers.list.iter().find(|p| p.server_id == server_id).map(|p| p.label.clone()).unwrap_or_default()
-                        }
-                        _ => self.server_name.clone(),
-                    };
-                    self.set_error(&chat_view::refused(&host));
-                }
+                Outcome::Refused { .. } => self.set_error(&chat_view::refused()),
             }
         }
     }

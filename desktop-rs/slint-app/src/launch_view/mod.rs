@@ -20,7 +20,7 @@ pub use instant::{
 pub use start::{leave_start, open_start_agent, refresh_start_host};
 
 use instant::{
-    dispatch_pending_instant_prompt, instant, instant_cycle_backend, instant_submit, show_instant,
+    dispatch_pending_instant_prompt, instant, instant_choose_provider, instant_submit, show_instant,
 };
 use start::{
     choose_workspace, load_workspace, set_mode, show_start, start_agent, start_state,
@@ -507,7 +507,7 @@ pub(super) fn show(app: &App, window: &AppWindow) {
     globals.set_error(vm.error.into());
 }
 
-/// "Start an idle agent": the switcher listing only idle contacts.
+/// "Chat with an available agent": the switcher listing only idle contacts.
 pub fn open_contacts(app: &Rc<App>, window: &AppWindow, restore_composer: Option<bool>) {
     crate::commands::open_switcher(app, window);
     {
@@ -518,9 +518,9 @@ pub fn open_contacts(app: &Rc<App>, window: &AppWindow, restore_composer: Option
         }
     }
     // i18n: agent picker, search field placeholder: start an agent that has no running chat (imperative)
-    window.set_switcher_placeholder(tr!("Start an idle agent").into());
+    window.set_switcher_placeholder(tr!("Chat with an available agent").into());
     // i18n: agent picker, empty state
-    window.set_switcher_empty(tr!("No idle agents").into());
+    window.set_switcher_empty(tr!("No available agents").into());
     crate::commands::refresh_switcher(app, window);
 }
 

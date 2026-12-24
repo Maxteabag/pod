@@ -44,7 +44,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             if !editor.get_status().is_empty() {
                 return false;
             }
-            if editor.get_context() != crate::keymap::context_name(scope).as_str() {
+            if editor.get_contexts().row_data(editor.get_context_index() as usize).as_deref() != Some(crate::keymap::context_name(scope).as_str()) {
                 headless::press(if scope == "main" { Key::RightArrow } else { Key::LeftArrow });
                 return false;
             }
@@ -105,7 +105,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             }
             check(b.get_error().is_empty() && !row.custom, &format!("{name} preserves the defaults"));
             println!("shortcut {name} {target} label={} keys={} context={} status={}",
-                row.label, row.keys, b.get_context(), b.get_status());
+                row.label, row.keys, b.get_context_index(), b.get_status());
             shot(&out, name);
             if capture {
                 headless::press(Key::Escape);

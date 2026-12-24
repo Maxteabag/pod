@@ -114,7 +114,7 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             if window.get_surface() != "chats" { super::run(app, window, "chats"); }
             window.global::<crate::ChatMenu>().invoke_open_history(app.active_id());
         }
-        "copy-brief" => window.invoke_brief_copy(),
+        "copy-brief" => crate::app::wire::copy_brief(app, window),
         "chat-view" => {
             let session = app.active_session();
             if !app.engine.borrow_mut().toggle_chat_view(&session) {
@@ -402,10 +402,14 @@ pub fn run(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
             } else if hiding && list {
                 window.invoke_focus_settings();
             }
-            if let Some(sidebar) = crate::catalogue::setting("explorer") {
-                let note = format!("{}, {}, {}", tr!("Chats"), sidebar.label(app), sidebar.value(app));
-                crate::artifact_panel::show_save_toast(window, &note);
-            }
+            let note = if hiding {
+                // i18n: short confirmation in Settings after the list of chats was hidden with its shortcut
+                tr!("Sidebar hidden")
+            } else {
+                // i18n: short confirmation in Settings after the list of chats was brought back with its shortcut
+                tr!("Sidebar shown")
+            };
+            crate::artifact_panel::show_save_toast(window, &note);
         }
         "sidebar" => {
             // Shown, the explorer takes the keyboard (on the open chat);

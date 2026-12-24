@@ -6,6 +6,7 @@ import { SelectBox } from "agent_controls.slint";
 import { IconButton, TextButton } from "kit/buttons.slint";
 import { Palette, Look, ChromeText } from "theme.slint";
 import { Modal } from "dialogs.slint";
+import { SectionHeader } from "primitives.slint";
 
 // ---- launch dialogs: managing an agent --------------------------------------
 
@@ -65,6 +66,12 @@ export global AgentDialogs {
     callback cancel();
 }
 
+component DialogTitle inherits SectionHeader {
+    color: Palette.text;
+    font-size: ChromeText.subhead;
+    font-weight: 600;
+}
+
 // i18n-screen: rename contact
 // Rename the chat's contact; its session id (and so history and pairings)
 // stays. Enter renames.
@@ -87,7 +94,7 @@ export component RenameAgentDialog inherits Modal {
                 height: self.preferred-height;
                 spacing: Space.gutter;
                 // i18n: Rename agent dialog, title at the top: the dialog renames the agent that runs this chat
-                Text { text: @tr("Rename agent"); color: Palette.text; font-size: ChromeText.subhead; }
+                DialogTitle { text: @tr("Rename agent"); }
                 field := Field {
                     input-id: "rename-field";
                     // i18n: Rename agent dialog, placeholder of the text field where the agent's new name is typed (noun)
@@ -211,7 +218,7 @@ export component AssignAgentDialog inherits Modal {
                     height: self.preferred-height;
                     spacing: Space.room;
                     // i18n: Assign agent dialog, title at the top: the dialog picks which agent runs this chat (verb phrase)
-                    Text { font-family: Palette.chrome-family; text: @tr("Assign agent"); color: Palette.text; font-size: ChromeText.headline; }
+                    DialogTitle { text: @tr("Assign agent"); }
                     Radio {
                         // i18n: Assign agent dialog, radio option: Clarp picks an agent by itself
                         text: @tr("Automatic");

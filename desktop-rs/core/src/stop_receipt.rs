@@ -188,17 +188,22 @@ impl StopReceipt {
             // i18n: chat, part of the line after a Stop: how many of the agent's goals were paused (lowercase, joined with commas); {n} is the count
             Some(n) => parts.push(tr!("{n} goal paused" | "{n} goals paused" % n)),
         }
+        let mut unknown = false;
         if self.origin == Origin::Response && !self.effects_known() && self.actor.is_none() {
             if !self.from_newer_host() && self.terminated == Some(0) {
                 // i18n: chat, line after a Stop to an older computer: the stop request was sent
                 parts[0] = tr!("Stop sent");
             }
-            // i18n: chat, part of the line after a Stop: the computer did not say what the stop did (lowercase, joined with commas)
-            parts.push(tr!("effects unknown"));
+            unknown = true;
         }
         // A line that starts with an effect ("Queue paused") reads as a sentence.
         let line = parts.join(crate::text::list_comma());
         let mut chars = line.chars();
-        Said::Line(chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default())
+        let line: String = chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default();
+        if unknown {
+            // i18n: chat, line after a Stop the computer did not describe; {} is what happened, such as "Stopped"
+            return Said::Line(tr!("{}. Some of the work may be done.", line));
+        }
+        Said::Line(line)
     }
 }

@@ -8,6 +8,8 @@ import { ComposerReadout } from "../composer/readout.slint";
 import { TipButton } from "../composer.slint";
 import { LaunchHub } from "../launch.slint";
 import { BackendIcons } from "../brand.slint";
+import { FollowSelect } from "../agent_controls.slint";
+import { PodMark } from "../kit/pod_mark.slint";
 
 struct Suggestion {
     id: string,
@@ -106,40 +108,22 @@ export component InstantCanvas inherits GlassPage {
             width: root.narrow-stage ? parent.width : parent.width * 0.55;
             spacing: Space.normal;
             alignment: start;
-            // Harness · Model quick pill
-            Rectangle {
+            // The provider, a menu like the model beside it. A single tier
+            // provider is named by the model chip alone.
+            if !(LaunchHub.instant-tiered && LaunchHub.instant-providers.length <= 1): FollowSelect {
                 height: Grid.u15;
                 y: Grid.optical3;
-                width: Math.min(inst-llm-row.preferred-width, header.setup-limit);
+                width: Math.min(self.preferred-width, header.setup-limit);
+                horizontal-stretch: 0;
                 border-radius: Design.card;
-                background: inst-llm-touch.has-hover ? Palette.hover : Glass.card;
-                border-width: Grid.pixel;
-                border-color: Palette.rule;
-                accessible-role: button;
                 accessible-id: "instant-harness-pill";
-                accessible-label: LaunchHub.instant-tiered ? LaunchHub.instant-model-label : LaunchHub.instant-backend-label + ", " + LaunchHub.instant-model-label;
-                inst-llm-row := HorizontalLayout {
-                    cross-axis-alignment: center;
-                    padding-left: Space.medium;
-                    padding-right: Space.room;
-                    spacing: Space.small;
-                    Image {
-                        source: BackendIcons.icon(LaunchHub.instant-backend);
-                        width: ChromeText.heading;
-                        height: ChromeText.heading;
-                        colorize: Palette.text;
-                        accessible-role: none;
-                    }
-                    Text { text: LaunchHub.instant-backend-label; min-width: 0px; overflow: elide; color: Palette.text; font-size: ChromeText.detail; font-weight: 600; vertical-alignment: center; }
-                    Image {
-                        source: @image-url("../icons/refresh.svg");
-                        width: ChromeText.note;
-                        height: ChromeText.note;
-                        colorize: Palette.faint;
-                        accessible-role: none;
-                    }
-                }
-                inst-llm-touch := TouchArea { mouse-cursor: pointer; clicked => { LaunchHub.instant-cycle-backend(); } }
+                // i18n: New chat, accessibility label of the menu that picks the provider (noun)
+                accessible-label: @tr("Provider");
+                icon: BackendIcons.icon(LaunchHub.instant-backend);
+                model: LaunchHub.instant-providers;
+                index: LaunchHub.instant-provider-index;
+                placeholder-text: LaunchHub.instant-backend-label;
+                selected => { LaunchHub.instant-choose-provider(self.current-index); }
             }
             if LaunchHub.instant-model-label != "": ComposerReadout {
                 y: (parent.height - self.height) / 2;
@@ -287,12 +271,7 @@ export component InstantCanvas inherits GlassPage {
                 HorizontalLayout {
                     alignment: center;
                     cross-axis-alignment: center;
-                    Image {
-                        source: @image-url("../icons/clarp.svg");
-                        width: Grid.u18;
-                        height: Grid.u18;
-                        accessible-role: none;
-                    }
+                    PodMark { size: Grid.u22; }
                 }
                 Text {
                     font-family: Palette.chrome-family;

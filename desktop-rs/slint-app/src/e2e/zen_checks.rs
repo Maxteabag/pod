@@ -1,4 +1,4 @@
-//! Drive Zen reading mode through the window's real keyboard events.
+//! Drive Reading mode through the window's real keyboard events.
 use super::*;
 use i_slint_backend_testing::ElementQuery;
 use slint::platform::Key;
@@ -471,7 +471,7 @@ pub(super) fn zen_reading(out: String) {
                     .iter()
                     .position(|item| item.target == "toggle-zen-reading");
                 let Some(index) = zen else {
-                    check(false, "the palette finds Zen reading mode by its alias");
+                    check(false, "the palette finds Reading mode by its alias");
                     return true;
                 };
                 // The appearance setting can also match these words.
@@ -486,7 +486,7 @@ pub(super) fn zen_reading(out: String) {
                 }
                 check(
                     window.get_switcher_current() == index as i32,
-                    "the palette finds Zen reading mode by its alias and the keyboard selects it",
+                    "the palette finds Reading mode by its alias and the keyboard selects it",
                 );
                 headless::press(Key::Return);
                 true
@@ -526,9 +526,9 @@ pub(super) fn zen_reading(out: String) {
                         group
                             .items
                             .iter()
-                            .any(|hint| hint.label == "Zen reading mode")
+                            .any(|hint| hint.label == "Reading mode")
                     }),
-                    "Keyboard Help lists Zen reading mode",
+                    "Keyboard Help lists Reading mode",
                 );
                 headless::press(Key::Escape);
                 headless::press_with(&[Key::Control, Key::Alt], ",");

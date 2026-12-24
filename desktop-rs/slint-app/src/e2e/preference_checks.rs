@@ -458,8 +458,7 @@ pub(super) fn keymap_check(out: String) {
             if window.get_overlay() != "keymap" || elapsed < Duration::from_millis(200) {
                 return false;
             }
-            check(window.global::<crate::KeymapBridge>().get_rows().row_count() > 0 && window.global::<crate::KeymapBridge>().get_context() == "Everywhere", "Ctrl+Alt+, opens the key bindings, everywhere first");
-            check(window.global::<crate::KeymapBridge>().get_profile().contains("\"version\": 2"), "with the profile");
+            check(window.global::<crate::KeymapBridge>().get_rows().row_count() > 0 && window.global::<crate::KeymapBridge>().get_context_index() == 0, "Ctrl+Alt+, opens the key bindings, everywhere first");
             check(bar(window).iter().any(|h| h == "Enter Add key") && !bar(window).iter().any(|h| h.ends_with("Reset")), &format!("the bar has the editor's keys that work: {:?}", bar(window)));
             headless::press("/");
             headless::type_text("next agent");
@@ -487,7 +486,7 @@ pub(super) fn keymap_check(out: String) {
                 return false;
             }
             let error = window.global::<crate::KeymapBridge>().get_error();
-            check(error == "Ctrl+J is assigned to Next attention (Everywhere). Enter to reassign, Esc to cancel.", &format!("the clash is shown: {error}"));
+            check(error == "Ctrl+J is assigned to Next item that needs you (Everywhere). Enter to reassign, Esc to cancel.", &format!("the clash is shown: {error}"));
             check(bar(window).iter().any(|h| h == "Enter Take it over"), "and how to resolve it");
             headless::press(Key::Return);
             true

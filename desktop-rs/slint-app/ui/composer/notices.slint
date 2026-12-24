@@ -320,12 +320,12 @@ export component ComposerNotices inherits VerticalLayout {
             background: Palette.accent.with-alpha(0.18);
             accessible-role: text;
             accessible-id: "route-chip";
-            // i18n: composer, accessibility label of the chip that shows where Enter sends the draft; {} is the other agent's name
+            // i18n: composer, chip that shows where Enter sends the draft; {} is the other agent's name
             accessible-label: @tr("Sends to {}", root.route);
             HorizontalLayout {
                 padding-left: Space.room;
                 padding-right: Space.room;
-                Text { text: "› " + root.route; color: Palette.text; font-size: ChromeText.detail; vertical-alignment: center; }
+                Text { text: @tr("Sends to {}", root.route); color: Palette.text; font-size: ChromeText.detail; vertical-alignment: center; }
             }
         }
     }

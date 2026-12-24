@@ -9,7 +9,7 @@ pub fn run(app: &std::rc::Rc<App>, window: &AppWindow, action: &str) -> bool {
     crate::control::registry::DesktopCommandRegistry::shortcut(app, window, action)
 }
 pub use switcher_ops::{
-    close_overlay, close_switcher, keymap_export, keymap_import, open_overlay, open_picker,
+    close_overlay, close_switcher, keymap_import, open_overlay, open_picker,
     open_switcher, refresh_keys, refresh_switcher, roster_note, save_overrides, switcher_adjusted,
     switcher_chosen, switcher_moved, switcher_tab, toggle_explanations,
 };

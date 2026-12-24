@@ -1,6 +1,6 @@
 //! A folded fleet under routine changes. Observe every rendered Watch
 //! frame as well as the data in the model at the end.
-use super::{Stage, app_now, check, control, frame, posts, press, run_stages, shot};
+use super::{Stage, app_now, check, control, frame, posts, run_stages, shot};
 use crate::{AppWindow, headless};
 use serde_json::json;
 use slint::{ComponentHandle, Model};
@@ -10,8 +10,15 @@ use std::{cell::RefCell, rc::Rc, time::Duration};
 struct Visible {
     sessions: Vec<String>,
     labels: [Option<(i32, i32)>; 2],
-    watch: i32,
-    decisions: i32,
+    issues: [usize; 2],
+}
+
+/// How many agents need a look, and how many decisions wait.
+fn issues() -> [usize; 2] {
+    let app = app_now();
+    let engine = app.engine.borrow();
+    let brief = clarp_presenter::fleet_brief::Brief::read(engine.roster(), engine.attention_items());
+    [brief.watch.len(), brief.decisions]
 }
 
 fn visible(window: &AppWindow) -> Visible {
@@ -23,8 +30,7 @@ fn visible(window: &AppWindow) -> Visible {
             .collect(),
         labels: ["fleet-issue:agent-2", "fleet-issue:agent-8"]
             .map(|id| frame(id).map(|f| (f.0.round() as i32, f.1.round() as i32))),
-        watch: window.get_brief_watch(),
-        decisions: window.get_brief_decisions(),
+        issues: issues(),
     }
 }
 
@@ -62,17 +68,6 @@ impl WatchFrames {
         let app = app_now();
         let engine = app.engine.borrow();
         let working = engine.roster().agents().iter().filter(|a| a.busy).count();
-        let brief =
-            clarp_presenter::fleet_brief::Brief::read(engine.roster(), engine.attention_items());
-        let summary = super::element("front-desk-summary")
-            .and_then(|e| e.accessible_label())
-            .unwrap_or_default();
-        if (brief.working != working || summary != brief.status().as_str()) && self.fault.is_none() {
-            self.fault = Some(format!(
-                "frame {} showed {summary:?} for {working} working agents",
-                self.draws
-            ));
-        }
         if self.activity.last() != Some(&working) {
             self.activity.push(working);
         }
@@ -156,8 +151,7 @@ pub fn fleet_check(out: String) {
         (
             "live brief",
             Box::new(move |app, window, elapsed| {
-                if window.get_brief_decisions() != 1
-                    || window.get_brief_watch() != 2
+                if issues() != [2, 1]
                     || elapsed < Duration::from_millis(600)
                 {
                     return false;
@@ -183,16 +177,12 @@ pub fn fleet_check(out: String) {
                     quiet,
                     "enable decision popups only"
                 );
-                let summary = frame("front-desk-summary").expect("visible summary");
-                let left = frame("front-desk-decisions").expect("decision filter");
-                let right = frame("front-desk-copy").expect("copy control");
                 check(
-                    summary.0 >= left.0 - 1.0 && summary.0 + summary.2 <= right.0 + right.2 + 1.0
-                        && summary.1 + summary.3 <= left.1 + 1.0,
-                    &format!("summary fits above the actions at both text scales: {summary:?}, {left:?}, {right:?}"),
+                    ["summary", "decisions", "watch", "copy"].iter().all(|part| frame(&format!("front-desk-{part}")).is_none()),
+                    "no strip above the chats repeats the filters",
                 );
                 shot(&first, "fleet-overview");
-                check(press("front-desk-watch"), "open operational issues");
+                crate::commands::run(&crate::app().unwrap(), window, "list-watch");
                 true
             }),
         ),
@@ -221,18 +211,9 @@ pub fn fleet_check(out: String) {
                     "watch includes the finished helper with low quota",
                 );
                 super::super::gallery::edges::header(window);
-                let watch = frame("front-desk-watch").expect("the active scope");
-                let scale = window.window().scale_factor();
-                let image = headless::frame_rgb();
-                let accent = window.global::<crate::Palette>().get_accent();
-                let px = |v: f32| (v * scale).round() as u32;
-                let center = px(watch.1 + watch.3 / 2.);
-                check((px(watch.0)..px(watch.0 + watch.2)).any(|x| {
-                    image.get_pixel_checked(x, center).is_some_and(|p| p.0 == [accent.red(),accent.green(),accent.blue()])
-                }),
-                    "the active Watch filter is filled");
+                check(frame("scope-watch").is_some(), "the list says what it is filtered by");
                 shot(&second, "fleet-watch");
-                check(press("front-desk-copy"), "copy status without sending");
+                crate::commands::run(&crate::app().unwrap(), window, "copy-brief");
                 true
             }),
         ),
@@ -302,7 +283,7 @@ pub fn fleet_check(out: String) {
                             &format!("working counts drawn in order: {:?}", frames.activity),
                         );
                         check(
-                            window.get_brief_watch() == 2 && window.get_brief_decisions() == 1,
+                            issues() == [2, 1],
                             "routine activity did not create decisions or hide an issue",
                         );
                         check(
@@ -374,7 +355,7 @@ pub fn fleet_check(out: String) {
                     &format!("one decision popup for six deliveries: {shown:?}"),
                 );
                 check(
-                    window.get_brief_decisions() == 1 && window.get_brief_watch() == 2,
+                    issues() == [2, 1],
                     "five workers stay unread with one decision and two issues",
                 );
                 crate::settings_view::change(&crate::app().unwrap(), window, "decision-popups", 0);

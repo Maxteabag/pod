@@ -272,7 +272,7 @@ pub fn refresh_switcher(app: &App, window: &AppWindow) {
 }
 
 /// + and - change this row in place: a setting whose value is a number. A
-/// choice opens its list instead.
+///   choice opens its list instead.
 fn steps(target: &str) -> bool {
     use clarp_core::prefs::Kind;
     target
@@ -602,15 +602,12 @@ pub fn save_overrides(app: &App, overrides: &keymap::Overrides) {
 }
 
 pub fn keymap_import(app: &App, window: &AppWindow, text: &str) {
-    let bridge = window.global::<crate::KeymapBridge>();
     match keymap::import(text) {
         Ok(next) => {
             save_overrides(app, &next);
-            bridge.set_error("".into());
-            bridge.set_profile(keymap::export(&next).into());
             crate::keymap_view::imported(app, window);
         }
-        Err(error) => bridge.set_error(error.into()),
+        Err(error) => crate::keymap_view::report(app, window, String::new(), error),
     }
 }
 
@@ -625,8 +622,4 @@ pub fn refresh_keys(app: &App, window: &AppWindow) {
     window.set_save_warning_dismiss_key(shown(&["dismiss-layout-warning", "escape"]).into());
     window.set_save_warning_keep_key(shown(&["keep-layout"]).into());
 
-}
-
-pub fn keymap_export(app: &App, window: &AppWindow) {
-    window.global::<crate::KeymapBridge>().set_profile(keymap::export(&overrides(app)).into());
 }

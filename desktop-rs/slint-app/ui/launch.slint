@@ -7,6 +7,7 @@ import { SelectBox } from "agent_controls.slint";
 import { IconButton, TextButton } from "kit/buttons.slint";
 import { Palette, Look, ChromeText } from "theme.slint";
 import { Modal } from "dialogs.slint";
+import { Row } from "primitives.slint";
 
 // ---- launch dialogs: shared pieces ------------------------------------------
 
@@ -133,9 +134,11 @@ component DirectoryPicker inherits VerticalLayout {
         max-height: Grid.u112;
         vertical-stretch: 1;
         results := ListView {
-            for row[index] in LaunchHub.directory-rows: Rectangle {
+            for row[index] in LaunchHub.directory-rows: Row {
                 height: Grid.u16;
-                background: index == LaunchHub.directory-current ? Palette.border : transparent;
+                chosen: index == LaunchHub.directory-current;
+                hovered: folder-touch.has-hover;
+                down: folder-touch.pressed;
                 Text {
                     font-size: ChromeText.body;
                     x: Grid.u5;
@@ -145,7 +148,7 @@ component DirectoryPicker inherits VerticalLayout {
                     vertical-alignment: center;
                     overflow: elide;
                 }
-                TouchArea {
+                folder-touch := TouchArea {
                     mouse-cursor: pointer;
                     clicked => { LaunchHub.directory-chosen(index); }
                 }
@@ -184,9 +187,10 @@ export component NewSessionHub inherits Modal {
     card-width: Grid.u380;
     // Reserve contact list space only on the stages that need it.
     card-height: !LaunchHub.connected ? Math.max(Grid.u80, 7 * ChromeText.body)
-        : LaunchHub.new-contact && !LaunchHub.choosing-directory && LaunchHub.providers.length <= 5
-            ? Math.min(Grid.u330, Grid.u170 + 10 * ChromeText.body)
-            : Grid.u330;
+        : root.form-only ? Math.min(Grid.u330, content.preferred-height + fields.preferred-height)
+        : Grid.u330;
+    // A name and the setup: without a list the card is as tall as its fields.
+    property <bool> form-only: LaunchHub.connected && LaunchHub.new-contact && !LaunchHub.choosing-directory;
     dismissed => { LaunchHub.cancel(); }
     // The contact pitch includes the gap after every row, including the last.
     property <length> contact-height: Math.max(Grid.u29,
@@ -195,7 +199,7 @@ export component NewSessionHub inherits Modal {
     // A wheel can move the list without moving its keyboard selection.
     // Restore it only on a keyboard request, including Down at the last item.
     property <int> contact-request;
-    property <bool> short: Math.min(self.height - Grid.u20, self.card-height) < Grid.u300;
+    property <bool> short: !LaunchHub.connected || self.form-only || self.height - Grid.u20 < Grid.u300;
     // Base compact padding on the height inside the modal margins.
     property <bool> shallow: self.height - Grid.u20 < Grid.u175;
     property <length> section-gap: self.shallow ? Space.tight : self.short ? Space.small : Space.gutter;
@@ -254,7 +258,7 @@ export component NewSessionHub inherits Modal {
             }
             reject
         }
-        VerticalLayout {
+        content := VerticalLayout {
             padding-left: Space.section;
             // The outer rail takes the rest of the section inset.
             padding-right: Space.section - Space.large;
@@ -329,7 +333,7 @@ export component NewSessionHub inherits Modal {
                         }
                         if LaunchHub.connected && !LaunchHub.choosing-directory: VerticalLayout {
                             spacing: Space.normal;
-                            vertical-stretch: 1;
+                            vertical-stretch: LaunchHub.new-contact ? 0 : 1;
                             HorizontalLayout {
                                 vertical-stretch: 0;
                                 spacing: Space.room;
@@ -388,7 +392,6 @@ export component NewSessionHub inherits Modal {
                                     }
                                 }
                             }
-                            if LaunchHub.new-contact: Rectangle { vertical-stretch: 1; }
                             if !LaunchHub.new-contact: Rectangle {
                                 min-height: root.contact-pitch;
                                 vertical-stretch: 1;
@@ -488,7 +491,7 @@ export component NewSessionHub inherits Modal {
                                 }
                             }
                         }
-                        if !LaunchHub.connected: Rectangle { vertical-stretch: 1; }
+                        if !LaunchHub.connected || root.form-only: Rectangle { vertical-stretch: 1; }
                     }
                 }
                 ListScrollbar {

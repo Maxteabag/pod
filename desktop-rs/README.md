@@ -38,9 +38,9 @@ headings, while lines inside one paragraph keep the font's own spacing.
 "Text weight" reaches interface text without a weight of its own; message
 text keeps the face's regular weight.
 
-## Zen reading mode
+## Reading mode
 
-Press **Ctrl+Shift+F11** (**Cmd+Shift+F11** on macOS), or run **Zen reading mode**
+Press **Ctrl+Shift+F11** (**Cmd+Shift+F11** on macOS), or run **Reading mode**
 from the command palette, to fill the window with the active transcript.
 Use the same shortcut or **Esc** to restore the layout. If Find or a dialog
 is open, Esc closes it first. **Ctrl+F** still opens Find while reading.

@@ -232,7 +232,6 @@ pub(super) fn organization(w: &AppWindow) {
     c.set_total("$182.40".into());
     c.set_usage(model(vec![crate::UsageRow {
         user: "Iris Lee".into(),
-        group: group.into(),
         service: "Transcription".into(),
         units: "912 minutes".into(),
         cost: "$182.40".into(),

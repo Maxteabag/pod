@@ -341,7 +341,7 @@ pub fn status_line(view: &LiveView, host_now_ms: i64) -> Option<StatusLine> {
         // i18n: chat, status line: the agent is waiting for the user's answer
         "waiting" => (if headline.is_empty() { tr!("Waiting for you") } else { headline.to_owned() }, false),
         // i18n: chat, status line: the turn was stopped before it finished (past participle)
-        "interrupted" => (tr!("Interrupted"), false),
+        "interrupted" => (tr!("The reply was stopped."), false),
         // i18n: chat, status line: the agent keeps working on something in the background after its turn
         "background" => (if headline.is_empty() { tr!("Working in the background") } else { headline.to_owned() }, false),
         // An unknown state is ignored.

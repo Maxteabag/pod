@@ -10,29 +10,22 @@ use std::{
 const ANSWER: &str = "<!-- Field notes -->\n# Route\n\nWest & East meet at 08:30.\n\nKeep <tag> and the original line breaks.";
 const MORE: &str = "artifact-panel-export";
 const SAVE: &str = "artifact-panel-save";
-const ACTIONS: [&str; 4] = ["export-copy", "export-md", "export-html", SAVE];
+/// The icon beside the title copies; the menu does not repeat it.
+const COPY: &str = "block-view-copy";
+const ACTIONS: [&str; 4] = [COPY, "export-md", "export-html", SAVE];
 
 pub(super) fn check_formats(w: &AppWindow, saved: Option<bool>) {
     use i_slint_core::{item_tree::ItemRc, window::WindowInner};
     let root = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    let shown = |id: &str| chrome_layout_checks::descendant(&root, id).is_some_and(|i| i.is_visible());
     check(
-        element(SAVE).is_some() == saved.is_some(),
-        "Save as artifact is offered only for the inspected answer",
+        shown(SAVE) == (saved == Some(false)) && !shown("export-copy"),
+        "Save as artifact is offered only for an unsaved answer, and Copy once",
     );
-    let save = saved.map(|done| {
-        (
-            SAVE,
-            if done {
-                "Saved as artifact"
-            } else {
-                "Save as artifact"
-            },
-        )
-    });
+    let save = (saved == Some(false)).then_some((SAVE, "Save as artifact"));
     let local = [
-        ("export-copy", "Copy"),
-        ("export-md", "Save .md"),
-        ("export-html", "Save .html"),
+        ("export-md", "Save as Markdown"),
+        ("export-html", "Save as web page"),
     ];
     let mut seen: Vec<Rect> = Vec::new();
     for (id, name) in local
@@ -97,13 +90,8 @@ fn inspect(w: &AppWindow, saved: bool) {
         &format!("reader remains visible below More in the narrow split: {viewport:?}"),
     );
     check_formats(w, Some(saved));
-    for id in [
-        "export-copy",
-        "export-md",
-        "export-html",
-        SAVE,
-        "export-audio-overview",
-    ] {
+    let save = (!saved).then_some(SAVE);
+    for id in ["export-md", "export-html", "export-audio-overview"].into_iter().chain(save) {
         let target = element(id).map(|e| rect(&e));
         check(
             viewport
@@ -118,7 +106,7 @@ fn inspect(w: &AppWindow, saved: bool) {
 // produce a result, and a later action cannot clobber a previous file.
 fn outputs(w: &AppWindow, dir: &Path, done: &[&str]) {
     let clipboard = PathBuf::from(std::env::var_os("CLARP_TEST_CLIPBOARD").unwrap());
-    let copied = if done.contains(&"export-copy") {
+    let copied = if done.contains(&COPY) {
         fs::read_to_string(clipboard).is_ok_and(|text| text == ANSWER)
     } else {
         matches!(clipboard.try_exists(), Ok(false))
@@ -198,7 +186,8 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     panel.get_can_save_artifact(),
                     "the open answer supports saving",
                 );
-                click(MORE)
+                // Copying beside the title leaves the menu open.
+                element("export-md").is_some() || click(MORE)
             }),
         ));
         let dir = downloads.clone();
@@ -210,7 +199,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     return false;
                 }
                 outputs(w, &dir, &ACTIONS[..index]);
-                if id == "export-copy" {
+                if id == COPY {
                     shot(&out, "message-more");
                     inspect(w, false);
                 }
@@ -236,7 +225,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     return false;
                 }
                 outputs(w, &dir, &ACTIONS[..=index]);
-                check(element(id).is_none(), &format!("{id} closed More"));
+                check(id == COPY || element(id).is_none(), &format!("{id} closed More"));
                 true
             }),
         ));

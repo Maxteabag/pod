@@ -33,7 +33,8 @@ fn check_states(w: &AppWindow, words: &str, busy: bool) {
     check(
         w.get_repair_target() == peer_url().as_str()
             && label("shortcut-status").as_deref() == Some(translated("Connected").as_str())
-            && label("connection-status").as_deref() == Some(translated(words).as_str()),
+            && label(if busy { "connection-submit" } else { "connection-status" }).as_deref()
+                == Some(translated(words).as_str()),
         &format!("primary stays Connected while peer reads {words}"),
     );
     check(
@@ -87,7 +88,7 @@ fn device_key_visible(w: &AppWindow) {
     });
     check(
         position.is_some_and(|(input, body)| within(&input, &body)),
-        &format!("device key stays above refusal feedback: {position:?}"),
+        &format!("access key stays above refusal feedback: {position:?}"),
     );
 }
 

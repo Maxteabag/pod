@@ -38,7 +38,7 @@ pub const TITLE: &str = "When sending while busy";
 pub const FOOTER: &str = "How Pod handles a message sent mid-reply (shared across devices).";
 /// The waiting line's dim words before Stop and send when the Host gives no
 /// reason of its own.
-pub const CANT_STEER: &str = "Can't steer this turn";
+pub const CANT_STEER: &str = "The agent reads this when it’s done";
 
 /// `TITLE` in the app's language.
 pub fn title() -> String {
@@ -55,7 +55,7 @@ pub fn footer() -> String {
 /// `CANT_STEER` in the app's language.
 pub fn cant_steer() -> String {
     // i18n: chat, waiting message strip: dim words before the Stop and send button when the running turn cannot take the message
-    tr!("Can't steer this turn")
+    tr!("The agent reads this when it’s done")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

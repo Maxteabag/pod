@@ -32,52 +32,6 @@ fn jump() {
     crate::search_view::reveal(&app_now(), "mike", "packing");
 }
 
-// Sample the actual accent on a flush reply. A tint behind the first
-// letter cannot supply the solid rail outside it, nor can a word underline.
-fn rail(window: &AppWindow, (x, y, width, h): Rect, shown: bool) {
-    let design = window.global::<crate::Design>();
-    let text_scale = window.global::<crate::Palette>().get_body_size()
-        * window.global::<crate::Look>().get_zoom()
-        / 15.;
-    if (design.get_bubbles() || design.get_tactile())
-        && !design.get_borderless()
-        && width >= 150.
-        && design.get_message_x().min(design.get_message_y()) * text_scale >= 6.
-    {
-        return;
-    }
-    let paint = headless::frame_rgb();
-    let scale = window.window().scale_factor();
-    let accent = window.global::<crate::Palette>().get_accent();
-    let ink = [accent.red(), accent.green(), accent.blue()];
-    let px = |v: f32| (v * scale).round() as u32;
-    let right = design.get_log();
-    let edge = if right { x + width } else { x };
-    let mut columns = (px(edge - 14.)..px(edge + 14.)).filter(|&col| {
-        let count = (px(y)..px(y + h))
-            .filter(|&line| {
-                paint
-                    .get_pixel_checked(col, line)
-                    .is_some_and(|p| p.0 == ink)
-            })
-            .count();
-        count > px(h) as usize / 2
-    });
-    let gap = if right {
-        columns.next().map(|c| c as f32 / scale - edge)
-    } else {
-        columns.next_back().map(|c| edge - (c + 1) as f32 / scale)
-    };
-    check(
-        if shown {
-            gap.is_some_and(|g| g >= 7.5)
-        } else {
-            gap.is_none()
-        },
-        &format!("jump rail shown={shown}, air between rail and flush text {gap:?} at {scale}x"),
-    );
-}
-
 pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push((
         "seed a plain numbered reply",
@@ -129,7 +83,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 app.marked_row() == "packing" && Some(bounds) == before.get(),
                 &format!("no row displacement on reveal {bounds:?}"),
             );
-            rail(w, bounds, true);
+            super::findbar::mark(w, Some(bounds), false, true);
             shot(&shots, "jump-01-marked");
             headless::click(bounds.0 + 32., bounds.1 + 12.);
             true
@@ -185,7 +139,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 "expiry preserves message placement",
             );
             if let Some(bounds) = row() {
-                rail(w, bounds, false);
+                super::findbar::mark(w, Some(bounds), false, false);
             }
             shot(&shots, "jump-02-cleared");
             jump();
