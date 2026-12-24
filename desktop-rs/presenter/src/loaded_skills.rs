@@ -134,7 +134,8 @@ fn project_mcp(srv: &LoadedMcpServer) -> InspectorRowVm {
         locked: srv.locked || srv.policy == "required",
         policy: srv.policy.clone(),
         meta,
-        keywords: srv.transport.clone(),
+        // What the server is set up with stays findable by its own words.
+        keywords: format!("{} {}", srv.transport, srv.auth_mode),
     }
 }
 
