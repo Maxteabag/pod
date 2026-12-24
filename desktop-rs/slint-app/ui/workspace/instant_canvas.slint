@@ -304,11 +304,9 @@ export component InstantCanvas inherits GlassPage {
                     horizontal-alignment: center;
                     wrap: word-wrap;
                 }
-                Text {
+                if root.has-draft: Text {
                     // i18n: Instant New Chat Canvas subtitle below the greeting
-                    text: root.has-draft ? @tr("Edit your message below, then send it.")
-                        // i18n: Quick chat setup, instructions before choosing an editable draft
-                        : @tr("Pick a draft or type your own message. Send when you’re ready.");
+                    text: @tr("Edit your message below, then send it.");
                     color: Palette.muted;
                     font-size: ChromeText.label;
                     horizontal-alignment: center;

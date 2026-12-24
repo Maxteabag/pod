@@ -507,7 +507,7 @@ pub(super) fn show(app: &App, window: &AppWindow) {
     globals.set_error(vm.error.into());
 }
 
-/// "Start an idle contact": the switcher listing only idle contacts.
+/// "Start an idle agent": the switcher listing only idle contacts.
 pub fn open_contacts(app: &Rc<App>, window: &AppWindow, restore_composer: Option<bool>) {
     crate::commands::open_switcher(app, window);
     {
@@ -517,12 +517,10 @@ pub fn open_contacts(app: &Rc<App>, window: &AppWindow, restore_composer: Option
             state.restore_composer = restore;
         }
     }
-    // i18n: contact picker, search field placeholder: start a contact that has no running chat (imperative)
-    window.set_switcher_placeholder(tr!("Start an idle contact").into());
-    // i18n: contact picker, empty state
-    window.set_switcher_empty(tr!("No idle contacts").into());
-    // i18n: contact picker, hint line: arrows move, Enter opens, Esc closes (keys stay as they are)
-    window.set_switcher_hint(tr!("Up/Down move, Enter open, Esc close").into());
+    // i18n: agent picker, search field placeholder: start an agent that has no running chat (imperative)
+    window.set_switcher_placeholder(tr!("Start an idle agent").into());
+    // i18n: agent picker, empty state
+    window.set_switcher_empty(tr!("No idle agents").into());
     crate::commands::refresh_switcher(app, window);
 }
 

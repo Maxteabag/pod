@@ -285,9 +285,9 @@ fn start_screenshot_capture(app: &App, window: &AppWindow) {
                         Ok(shot) => {
                             state.screenshot_path = Some(shot.path.clone());
                             state.screenshot_label = match shot.dimensions {
-                                // i18n: quick-summon attached screenshot chip label with pixel dimensions
+                                // i18n: Quick chat attached screenshot chip label with pixel dimensions
                                 Some((w, h)) => tr!("Window screenshot, {}×{}", w, h),
-                                // i18n: quick-summon attached screenshot chip label without dimensions
+                                // i18n: Quick chat attached screenshot chip label without dimensions
                                 None => tr!("Window screenshot"),
                             };
                         }
@@ -348,7 +348,7 @@ fn complete_dispatch_ui(
         pump_now(app);
         app.focus_composer();
     } else {
-        // i18n: quick-summon confirmation toast after sending a prompt in the background; {} is the agent's name
+        // i18n: Quick chat confirmation toast after sending a prompt in the background; {} is the agent's name
         show_toast(window, tr!("Sent to {}", target_name));
         if let Some(prev) = restore_window {
             restore_previous_window(&prev);
@@ -361,8 +361,8 @@ fn submit(app: &Rc<App>, window: &AppWindow, force_open_in_main: bool) {
     bridge.set_prompt_required(false);
     bridge.set_launch_error("".into());
     if !app.engine.borrow().connected() {
-        // i18n: quick-summon inline warning when no Host is connected
-        bridge.set_status_note(tr!("Connect to a Host before sending").into());
+        // i18n: Quick chat inline warning when no computer is connected
+        bridge.set_status_note(tr!("Connect to a computer before sending").into());
         return;
     }
 
@@ -420,10 +420,10 @@ fn submit(app: &Rc<App>, window: &AppWindow, force_open_in_main: bool) {
             let reason = {
                 let engine = app.engine.borrow();
                 if !engine.starting_contact().is_empty() {
-                    // i18n: Quick summon, another chat is still starting
+                    // i18n: Quick chat, another chat is still starting
                     tr!("Another chat is starting. Try again shortly.")
                 } else if engine.error().is_empty() {
-                    // i18n: Quick summon, a new chat could not be started immediately
+                    // i18n: Quick chat, a new chat could not be started immediately
                     tr!("No provider available for a new chat")
                 } else {
                     engine.error().to_owned()
@@ -459,7 +459,7 @@ fn submit(app: &Rc<App>, window: &AppWindow, force_open_in_main: bool) {
         if is_open(app) {
             commands::close_overlay(app, window);
         }
-        // i18n: quick-summon toast while a new quick chat is being created
+        // i18n: Quick chat toast while a new quick chat is being created
         show_toast(window, tr!("Starting new chat…"));
         pump_now(app);
         return;
@@ -514,7 +514,7 @@ fn dispatch_to_existing_session(
                     restore_window,
                 });
             });
-            // i18n: quick-summon toast while a window screenshot is uploading to a remote Host
+            // i18n: Quick chat toast while a window screenshot is uploading to a remote computer
             show_toast(window, tr!("Uploading screenshot…"));
             pump_now(app);
         }

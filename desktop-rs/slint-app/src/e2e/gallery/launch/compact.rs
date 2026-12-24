@@ -4,7 +4,7 @@ use crate::AppWindow;
 use i_slint_core::{
     accessibility::AccessibleStringProperty as Property,
     item_tree::ItemRc,
-    items::{ComplexText, Flickable, SimpleText, TouchArea},
+    items::{ComplexText, Flickable, SimpleText, TextInput, TouchArea},
     window::WindowInner,
 };
 use slint::platform::Key;
@@ -124,7 +124,15 @@ pub(super) fn focus(w: &AppWindow, label: &str) {
     let focused = inner.focus_item.borrow().upgrade();
     check(
         focused.is_some_and(|item| {
-            let field = row_overlap_checks::rect(&item);
+            // The letters are centred by eye inside the field, which moves the
+            // text input itself by a pixel or so. Measure the box around it.
+            let framed = usize::from(item.downcast::<TextInput>().is_some());
+            let field = chrome_layout_checks::ancestors(item.clone())
+                .nth(framed)
+                .map_or_else(
+                    || row_overlap_checks::rect(&item),
+                    |i| row_overlap_checks::rect(&i),
+                );
             let ancestry = || chrome_layout_checks::ancestors(item.clone());
             within(&field, &viewport_of(w))
                 && ancestry().any(|p| {
@@ -144,8 +152,8 @@ pub(super) fn focus(w: &AppWindow, label: &str) {
 // A fixed window height alone cannot establish the conflict across font sizes.
 // Use the start of the list, so a scrolled row cannot inflate the required span.
 fn shallow_search(w: &AppWindow) {
-    // i18n: New chat, search field for agent contacts
-    let label = clarp_core::tr!("Search contacts");
+    // i18n: New chat, search field for agents
+    let label = clarp_core::tr!("Search agents");
     let search = region(w, |item| {
         item.accessible_string_property(Property::Label).as_deref() == Some(label.as_str())
     });
@@ -381,8 +389,8 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
         to_search();
     }));
     stages.push(settled("selected contact follows focus", |w| {
-        // i18n: New chat, search field for agent contacts
-        focus(w, &clarp_core::tr!("Search contacts"));
+        // i18n: New chat, search field for agents
+        focus(w, &clarp_core::tr!("Search agents"));
         contact(w, 3);
         to_effort();
     }));
@@ -408,8 +416,8 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 action.is_some_and(|button| button.3 > 0. && within(&button, &viewport_of(w))),
                 &format!("the folder action stays in the footer after resizing {action:?}"),
             );
-            // i18n: New chat, search field for agent contacts
-            focus(w, &clarp_core::tr!("Search contacts"));
+            // i18n: New chat, search field for agents
+            focus(w, &clarp_core::tr!("Search agents"));
             contact(w, 3);
             w.window()
                 .set_size(slint::LogicalSize::new(viewport_of(w).2, 260.));

@@ -308,8 +308,8 @@ export component StartAgentDialog inherits Modal {
                         }
                     }
                     // i18n: Start agent dialog, label above the choice of a fresh, resumed or forked conversation (noun)
-                    Label { text: @tr("Conversation"); }
-                    HorizontalLayout {
+                    if StartAgent.can-resume || StartAgent.can-fork: Label { text: @tr("Conversation"); }
+                    if StartAgent.can-resume || StartAgent.can-fork: HorizontalLayout {
                         alignment: start;
                         Segmented {
                             // i18n: Start agent dialog, conversation choice (adjective: start with a new, empty conversation)
