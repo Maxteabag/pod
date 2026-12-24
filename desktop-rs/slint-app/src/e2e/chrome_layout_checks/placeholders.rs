@@ -51,13 +51,19 @@ fn hint(editor: &ItemRc) -> Option<(String, Rect)> {
 pub(super) fn inspect(w: &AppWindow, out: &str, theme: &str, stacked: bool) {
     let id = format!("composer-surface:{}", app_now().active_id());
     let root = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
+    let name = format!("{theme}-{}", if stacked { "stacked" } else { "empty" });
+    shot(out, &name);
+    if !stacked {
+        return check(
+            element(w, "composer-editor").is_none() && element(w, "composer-attach").is_none(),
+            &format!("H {name} a pane without a chat has no message field"),
+        );
+    }
     let Some(surface) = descendant(&root, &id) else {
         return check(false, &format!("H missing {id}"));
     };
     let frame = rect(&surface);
     let field = descendant(&surface, "composer-editor");
-    let name = format!("{theme}-{}", if stacked { "stacked" } else { "reply" });
-    shot(out, &name);
     let Some(field) = field else {
         return check(false, &format!("H {name} editor missing"));
     };
@@ -69,17 +75,10 @@ pub(super) fn inspect(w: &AppWindow, out: &str, theme: &str, stacked: bool) {
     };
     let editor = rect(&field);
     let plus = element(w, "composer-attach").map(|e| super::rect(&e));
-    if stacked {
-        check(
-            plus.is_some_and(|b| b.1 >= editor.1 + editor.3) && words.starts_with("Message "),
-            &format!("H {name} leading action {plus:?} below editor {editor:?}"),
-        );
-    } else {
-        check(
-            plus.is_none() && words == "Reply…",
-            &format!("H {name} empty workspace shows Reply… with no plus"),
-        );
-    }
+    check(
+        plus.is_some_and(|b| b.1 >= editor.1 + editor.3) && words.starts_with("Message "),
+        &format!("H {name} leading action {plus:?} below editor {editor:?}"),
+    );
     let design = w.global::<Design>();
     let scale = w.window().scale_factor();
     let stroke = border_width(&surface);
@@ -114,16 +113,13 @@ pub(super) fn inspect(w: &AppWindow, out: &str, theme: &str, stacked: bool) {
     }
     let gap = well.map_or(outer, |(r, stroke)| outer.min(padding(r, label, stroke)));
     check(
-        gap >= 12. - 0.01
-            && label.2 > 0.
-            && (label.0 - editor.0).abs() * scale <= 1.
-            && (stacked || (center(editor) - center(frame)).abs() * scale <= 1.),
+        gap >= 12. - 0.01 && label.2 > 0. && (label.0 - editor.0).abs() * scale <= 1.,
         &format!(
             "H {name} {words} {label:?}, editor {editor:?}, frame {frame:?}, stroke {stroke:.2}, well {well:?}, clearance {gap:.2}"
         ),
     );
 
-    check_ink(w, &name, label, if stacked { editor } else { frame });
+    check_ink(w, &name, label, editor);
 }
 
 fn check_ink(w: &AppWindow, name: &str, label: Rect, line: Rect) {
@@ -213,10 +209,7 @@ pub(crate) fn run(out: String) {
                 return false;
             }
             let app = app_now();
-            for (pref, value) in [
-                ("navrail", "off"),
-                ("reducedmotion", "on"),
-            ] {
+            for (pref, value) in [("navrail", "off"), ("reducedmotion", "on")] {
                 crate::look::set_pref(&app, w, pref, value);
             }
             app.set_draft_at(&app.active_id(), "", 0);

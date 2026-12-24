@@ -109,11 +109,11 @@ export component RenameAgentDialog inherits Modal {
                     changed request => { if (AgentDialogs.focus-target == "rename") { self.focus(); self.select-all(); } }
                 }
                 if AgentDialogs.error != "" || !AgentDialogs.connected: Text {
-                    font-size: ChromeText.body;
+                    font-size: ChromeText.detail;
                     text: AgentDialogs.error != "" ? AgentDialogs.error
                         // i18n: Rename agent dialog, warning line shown when the app has no connection to the computer, so renaming cannot be done
                         : @tr("Not connected");
-                    color: Palette.warning;
+                    color: Palette.danger;
                     wrap: word-wrap;
                 }
             }
@@ -265,11 +265,11 @@ export component AssignAgentDialog inherits Modal {
                         init => { if (AgentDialogs.focus-target == "assign") { self.focus(); } }
                     }
                     if AgentDialogs.error != "" || !AgentDialogs.connected: Text {
-                        font-size: ChromeText.body;
+                        font-size: ChromeText.detail;
                         text: AgentDialogs.error != "" ? AgentDialogs.error
                             // i18n: Assign agent dialog, warning line shown when the app has no connection to the computer, so assigning cannot be done
                             : @tr("Not connected");
-                        color: Palette.warning;
+                        color: Palette.danger;
                         wrap: word-wrap;
                     }
                 }
