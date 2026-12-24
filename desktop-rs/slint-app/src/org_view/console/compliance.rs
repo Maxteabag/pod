@@ -5,9 +5,10 @@ mod labels;
 use crate::control::bindings::*;
 use super::*;
 use crate::{ControlRow, FrameworkRow, OrgCompliance};
-use chrono::{NaiveDate, Utc};
+use chrono::{Local, NaiveDate, TimeZone, Utc};
+use clarp_core::i18n::{current as language, format};
+use clarp_core::time_format;
 use clarp_core::org_client::compliance::{Diagnostic, FRAMEWORKS, Status};
-use clarp_presenter::org::format_ts_ms;
 use slint::Model;
 use std::borrow::Cow;
 
@@ -62,6 +63,8 @@ pub(super) fn control(d: &Diagnostic) -> ControlRow {
         .join(", ");
     let current = labels::current(d);
     let required = labels::value(&d.required_value);
+    // i18n: Organization settings, a check in one line; {0} is the value today and {1} the value the rule asks for, such as "off" and "on"
+    let values = tr!("Now: {0}. Required: {1}.", labels::state(&d.current_value), labels::state(&d.required_value));
     ControlRow {
         key: d.setting_key.clone().into(),
         title: diagnostic_title(d).into(),
@@ -73,9 +76,10 @@ pub(super) fn control(d: &Diagnostic) -> ControlRow {
         } else {
             d.remediation_hint.as_deref().unwrap_or_default().into()
         },
-        compact: current.chars().count() + required.chars().count() < 28,
+        compact: values.chars().count() < 44,
         current: current.into(),
         required: required.into(),
+        values: values.into(),
         frameworks: frameworks.into(),
         clauses: d.clauses.join(clarp_core::text::list_comma()).into(),
         location: d.where_to_change.as_deref().unwrap_or_default().into(),
@@ -114,7 +118,8 @@ pub(super) fn clear(w: &AppWindow) {
     ui.set_status_filter("".into());
     ui.set_has_controls(false);
     ui.set_progress(0.);
-    ui.set_custom_counts("".into());
+    ui.set_has_custom(false);
+    ui.set_custom_badge("".into());
     ui.set_frameworks(Default::default());
     ui.set_settings(Default::default());
     ui.set_attestations(Default::default());
@@ -134,9 +139,13 @@ fn framework_counts(posture: &Posture, id: &str) -> (usize, usize) {
     (flagged, total)
 }
 
-fn counts((flagged, total): (usize, usize)) -> String {
-    // i18n: Organization settings, number of flagged controls and total for this framework
-    tr!("{0} of {1} flagged", flagged, total)
+/// How much is left to do. Nothing to fix needs no mark.
+fn to_fix(flagged: usize) -> String {
+    if flagged == 0 {
+        return String::new();
+    }
+    // i18n: Organization settings, flagged control count
+    tr!("{} to fix", flagged)
 }
 
 fn framework_rows(posture: &Posture) -> Vec<FrameworkRow> {
@@ -146,24 +155,11 @@ fn framework_rows(posture: &Posture) -> Vec<FrameworkRow> {
             let selected = posture.frameworks.iter().any(|key| key == id);
             let (flagged, total) = framework_counts(posture, id);
             FrameworkRow {
-                flagged: flagged > 0,
-                badge: if !selected || total == 0 {
-                    Default::default()
-                } else if flagged == 0 {
-                    // i18n: Organization settings, all reported checks passed
-                    tr!("All clear").into()
-                } else {
-                    // i18n: Organization settings, flagged control count
-                    tr!("{} to fix", flagged).into()
-                },
+                badge: if selected { to_fix(flagged).into() } else { Default::default() },
+                filterable: selected && total > 0,
                 id: id.into(),
                 label: label.into(),
                 selected,
-                counts: if selected {
-                    counts((flagged, total)).into()
-                } else {
-                    Default::default()
-                },
             }
         })
         .collect()
@@ -225,27 +221,19 @@ pub(super) fn apply(w: &AppWindow, posture: Posture, result: ChangeResult) {
     ui.set_dirty(false);
     let rows = framework_rows(&posture);
     ui.set_frameworks(model(rows));
-    ui.set_custom_counts(
-        if posture
-            .diagnostics
-            .iter()
-            .any(|d| d.framework_ids.iter().any(|k| k == "custom"))
-        {
-            counts(framework_counts(&posture, "custom")).into()
-        } else {
-            Default::default()
-        },
-    );
+    let (custom_flagged, custom_total) = framework_counts(&posture, "custom");
+    ui.set_has_custom(custom_total > 0);
+    ui.set_custom_badge(to_fix(custom_flagged).into());
     let pack = ui.get_pack();
     let selected = if pack == "custom" {
-        !ui.get_custom_counts().is_empty()
+        ui.get_has_custom()
     } else {
         posture.frameworks.iter().any(|id| id == pack.as_str())
     };
     if !selected {
         ui.set_pack("".into());
     }
-    ui.set_checked(format_ts_ms(posture.as_of_ms).into());
+    ui.set_checked(checked(posture.as_of_ms).into());
     render(&ui, &posture);
     DATA.with_borrow_mut(|d| d.posture = Some(posture));
     match result {
@@ -264,25 +252,87 @@ pub(super) fn apply(w: &AppWindow, posture: Posture, result: ChangeResult) {
     }
 }
 
+fn checked(as_of_ms: i64) -> String {
+    let now = Local::now();
+    let today = Local
+        .timestamp_millis_opt(as_of_ms)
+        .single()
+        .is_some_and(|at| at.date_naive() == now.date_naive());
+    if as_of_ms <= 0 {
+        String::new()
+    } else if today {
+        // i18n: Organization settings, when the checks last ran; {} is a clock time
+        tr!("Checked today, {}", time_format::time_of(as_of_ms, &now))
+    } else {
+        // i18n: Organization settings, when the checks last ran; {} is a day and time such as "20 Dec, 20:53"
+        tr!("Checked {}", time_format::day_and_time(as_of_ms, &now))
+    }
+}
+
+/// The month a person wrote, by its first letters or more, in the app's
+/// language or in English.
+fn month(word: &str) -> Option<u32> {
+    let word = word.to_lowercase();
+    if word.chars().count() < 3 {
+        return None;
+    }
+    (1..=12).find(|&m| {
+        NaiveDate::from_ymd_opt(2001, m, 1).is_some_and(|first| {
+            [
+                format::date(language(), first),
+                format::day_month_long(language(), first),
+                first.format("%B").to_string(),
+            ]
+            .iter()
+            .flat_map(|text| text.split(|c: char| !c.is_alphabetic()))
+            .any(|name| name.to_lowercase().starts_with(&word))
+        })
+    })
+}
+
+/// A date as people write it ("19 Dec 2027", "Dec 19, 2027") or 2027-12-19.
+fn day(s: &str) -> Option<NaiveDate> {
+    if let Ok(day) = NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d") {
+        return Some(day);
+    }
+    let parts: Vec<&str> = s
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|part| !part.is_empty())
+        .collect();
+    let numbers: Vec<u32> = parts.iter().filter_map(|part| part.parse().ok()).collect();
+    let mut months = parts.iter().filter(|part| part.parse::<u32>().is_err());
+    let ([day, year], Some(named), None) = (numbers.as_slice(), months.next(), months.next()) else {
+        return None;
+    };
+    // The year may come first, as in "2027 Dec 19".
+    let (day, year) = if *day > 31 { (year, day) } else { (day, year) };
+    NaiveDate::from_ymd_opt(i32::try_from(*year).ok().filter(|year| *year >= 1000)?, month(named)?, *day)
+}
+
 fn date_ms(s: &str) -> Option<i64> {
-    Some(
-        NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d")
-            .ok()?
-            .and_hms_opt(0, 0, 0)?
-            .and_utc()
-            .timestamp_millis(),
-    )
+    Some(day(s)?.and_hms_opt(0, 0, 0)?.and_utc().timestamp_millis())
+}
+
+/// The review date to record. Today has begun here before it has in UTC when
+/// the clock is ahead; that is still today, not the future.
+fn reviewed_ms(s: &str, now: i64) -> Option<i64> {
+    let ms = date_ms(s)?;
+    if ms <= now {
+        Some(ms)
+    } else {
+        (day(s)? <= Local::now().date_naive()).then_some(now)
+    }
 }
 
 fn prepare_fix(p: &Posture, key: &str) -> Option<(Operation, String)> {
     let change = p.remediate(key)?;
     let d = p.diagnostics.iter().find(|d| d.setting_key == key)?;
-    // i18n: Organization settings, explicit confirmation with key, existing and required values
+    // i18n: Organization settings, question before a fix; {0} is the setting's name, {1} its value now and {2} the required one, such as "off" and "on"
     let mut question = tr!(
         "Change {0} from {1} to {2} for this organization?",
-        format!("{} ({key})", diagnostic_title(d)),
-        labels::current(d),
-        labels::value(&d.required_value)
+        diagnostic_title(d),
+        labels::state(&d.current_value),
+        labels::state(&d.required_value)
     );
     if let Some(hint) = &d.remediation_hint {
         question.push('\n');
@@ -335,10 +385,12 @@ pub(super) fn sync_editor(w: &AppWindow, posture: &Posture, servers: Option<Vec<
     let flag = current.and_then(|d| d.current_value.as_bool());
     match (key.as_str(), flag) {
         ("routing.managed_mode", Some(value)) if g.get_routing_scope() == "org" => {
-            g.set_routing_managed_mode(value)
+            g.set_routing_managed_mode(value);
+            g.set_routing_saved(crate::OrgRoutingBasics { managed: value, ..g.get_routing_saved() });
         }
         ("routing.allow_raw_models", Some(value)) if g.get_routing_scope() == "org" => {
-            g.set_routing_allow_raw_models(value)
+            g.set_routing_allow_raw_models(value);
+            g.set_routing_saved(crate::OrgRoutingBasics { raw: value, ..g.get_routing_saved() });
         }
         _ => {}
     }
@@ -450,7 +502,11 @@ pub(super) fn wire(w: &AppWindow) {
         close_editor(&ui);
         if !key.is_empty() {
             ui.set_editing(key);
-            ui.set_reviewed(Utc::now().format("%Y-%m-%d").to_string().into());
+            let today = Local::now().date_naive();
+            ui.set_reviewed(format::date(language(), today).into());
+            ui.set_date_example(
+                format::date(language(), today + chrono::Months::new(12)).into(),
+            );
         }
     });
     ui.bind_attest(|| {
@@ -458,9 +514,9 @@ pub(super) fn wire(w: &AppWindow) {
         let ui = w.global::<OrgCompliance>();
         let now = Utc::now().timestamp_millis();
         let change = DATA.with_borrow(|d| {
-            let reviewed = date_ms(&ui.get_reviewed())?;
+            let reviewed = reviewed_ms(&ui.get_reviewed(), now)?;
             let expires = date_ms(&ui.get_expires())?;
-            if reviewed > now || expires <= now {
+            if expires <= now {
                 return None;
             }
             d.posture
@@ -471,8 +527,12 @@ pub(super) fn wire(w: &AppWindow) {
             run(&w, Operation::Compliance(Some(change)));
         } else {
             ui.set_validation(
-                // i18n: Organization settings, a new attestation needs an owner and valid UTC dates
-                tr!("Enter an owner, a review date up to today and a future expiry date.").into(),
+                // i18n: Organization settings, a review needs a name and two valid dates; {} is an example of a date
+                tr!(
+                    "Enter who is responsible, a review date up to today and a later expiry date, such as {}.",
+                    ui.get_date_example()
+                )
+                .into(),
             );
         }
     });
@@ -503,6 +563,7 @@ mod tests {
             let p = Posture::parse(&v, "team").unwrap();
             let row = control(&p.diagnostics[0]);
             assert_eq!(row.tone.as_str(), tone);
+            assert_eq!(row.values.as_str(), "Now: off. Required: on.");
             assert_eq!(row.clauses.as_str(), "A, B");
             assert_eq!(row.frameworks.as_str(), "ISO 9001");
             assert_eq!(row.fixable, fixable);
@@ -513,8 +574,7 @@ mod tests {
                 assert!(
                     [
                         "Managed model routing",
-                        "No",
-                        "Yes",
+                        "from off to on",
                         "Verify the gateway first."
                     ]
                     .iter()
@@ -555,7 +615,7 @@ mod tests {
         row["severity"] = json!("info");
         let reviewed = display(&v);
         assert!(reviewed.current.contains("Lee") && reviewed.current.contains("2025"));
-        assert!(reviewed.current.contains("2100") && reviewed.current.contains("UTC"));
+        assert!(reviewed.current.contains("2100") && !reviewed.current.contains("UTC"));
         assert!(!reviewed.current.contains("private"));
         assert_eq!(reviewed.severity, "Informational");
         assert!(reviewed.hint.is_empty());
@@ -583,8 +643,9 @@ mod tests {
         }
         let p = Posture::parse(&v, "team").unwrap();
         let rows = framework_rows(&p);
-        assert_eq!(rows[1].counts, "1 of 2 flagged");
-        assert_eq!(rows[4].counts, "2 of 2 flagged");
+        assert_eq!(rows[1].badge, "1 to fix");
+        assert_eq!(rows[4].badge, "2 to fix");
+        assert!(rows[1].filterable && !rows[0].filterable && rows[0].badge.is_empty());
         let row = control(&p.diagnostics[0]);
         assert_eq!(row.frameworks, "GDPR, ISO 9001");
         assert_eq!(row.clauses, "A");
@@ -600,9 +661,21 @@ mod tests {
     }
 
     #[test]
-    fn reviews_use_midnight_utc_and_reject_invalid_dates() {
+    fn reviews_accept_written_dates_and_store_midnight_utc() {
         assert_eq!(date_ms("1970-01-02"), Some(86_400_000));
         assert_eq!(date_ms("2025-02-29"), None);
         assert_eq!(date_ms(""), None);
+        for written in ["2 Jan 1970", "January 2, 1970", "2. jan. 1970", "1970 jan 2"] {
+            assert_eq!(date_ms(written), Some(86_400_000), "{written}");
+        }
+        for wrong in ["2 Foo 1970", "Jan 1970", "2 1 1970", "31 Feb 2027", "2 Jan 70"] {
+            assert_eq!(date_ms(wrong), None, "{wrong}");
+        }
+        // Every date the form writes itself can be read back.
+        for ordinal in 1..=365 {
+            let day = NaiveDate::from_yo_opt(2027, ordinal).unwrap();
+            let ms = day.and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp_millis();
+            assert_eq!(date_ms(&format::date(language(), day)), Some(ms), "{day}");
+        }
     }
 }

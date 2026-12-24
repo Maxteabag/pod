@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use clarp_presenter::org::split_csv;
+use clarp_presenter::org_governance::readable_slug;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use super::STATE;
@@ -43,9 +44,29 @@ pub(super) fn sync_skills(w: &AppWindow) {
         }
     });
     skills.extend(super::enterprise_gov::skill_names());
-    let mut picks: Vec<OrgPick> = skills.iter().map(|(id, name)| pick(id, name)).collect();
+    let mut picks: Vec<OrgPick> = skills
+        .iter()
+        .map(|(id, name)| {
+            if name.trim().is_empty() { pick(id, &readable_slug(id)) } else { pick(id, name) }
+        })
+        .collect();
     picks.sort_by_key(|p| p.label.to_lowercase());
     w.global::<OrgBridge>().set_skill_picks(model(picks));
+}
+
+/// The names of the skills an agent brings along, in one line.
+pub(super) fn skill_names(w: &AppWindow, ids: &[String]) -> String {
+    let picks = w.global::<OrgBridge>().get_skill_picks();
+    let names: Vec<String> = ids
+        .iter()
+        .map(|id| {
+            picks
+                .iter()
+                .find(|p| p.id == id.as_str())
+                .map_or_else(|| readable_slug(id), |p| p.label.to_string())
+        })
+        .collect();
+    names.join(clarp_core::text::list_comma())
 }
 
 /// Rooms for the pickers of a page that does not list them itself.

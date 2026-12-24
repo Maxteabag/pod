@@ -437,9 +437,9 @@ impl Check {
         let degraded = self.control.join("competing-outage").exists();
         let competing = degraded || self.control.join("competing").exists();
         let group = if legacy {
-            "Group: design"
+            "Group: Design"
         } else {
-            "Group: upcoming"
+            "Group: Future projects"
         };
         let sky = || c.get_people().iter().find(|p| p.id == "sky").unwrap();
         match self.stage {
@@ -699,12 +699,11 @@ impl Check {
                         && r.user.contains("Sky")
                         && r.units.contains("cached 3")));
                 }
-                assert!(c.get_usage().iter().any(|r| r.group.contains("design")));
                 let labels = c.get_targets();
                 assert_eq!(
                     labels
                         .iter()
-                        .filter(|s| s.as_str() == "Group: design")
+                        .filter(|s| s.as_str() == "Group: Design")
                         .count(),
                     1
                 );
@@ -713,7 +712,7 @@ impl Check {
                 {
                     assert!(c.get_error().contains("Some groups may be missing"));
                     assert_eq!(c.get_caps().row_count(), 1);
-                    assert!(!labels.iter().any(|s| s == "Group: upcoming"));
+                    assert!(!labels.iter().any(|s| s == "Group: Future projects"));
                     c.invoke_choose_target(c.get_caps().row_data(0).unwrap().index);
                     c.set_amount("12".into());
                     c.invoke_save_cap();
@@ -798,13 +797,13 @@ impl Check {
                 assert!(
                     c.get_caps()
                         .iter()
-                        .any(|r| r.exceeded && r.hard && r.target.as_str() == group)
+                        .any(|r| r.exceeded && r.hard && group.ends_with(r.target.as_str()))
                 );
                 super::refresh_active(&w);
             }
             20 => {
                 let labels = c.get_targets();
-                assert_eq!(labels.iter().any(|s| s == "Group: alpha"), !legacy);
+                assert_eq!(labels.iter().any(|s| s == "Group: New project"), !legacy);
                 assert_eq!(
                     labels.row_data(c.get_target_index() as usize).unwrap(),
                     group

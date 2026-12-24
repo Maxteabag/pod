@@ -105,7 +105,7 @@ fn measure(w: &AppWindow, scene: &str) {
     }
     for (id, label) in [
         ("pub-all", tr!("artifacts.all" => "All")),
-        ("pub-org", tr!("Org")),
+        ("pub-org", tr!("Organization")),
         ("pub-private", tr!("Private")),
     ] {
         caption(w, scene, id, &label);
@@ -114,16 +114,22 @@ fn measure(w: &AppWindow, scene: &str) {
         let row = b.get_artifacts().iter().find(|a| a.selected).unwrap();
         let row_id = format!("pub-row:{}", row.artifact_id);
         caption(w, scene, &row_id, &row.title);
-        caption(w, scene, &row_id, &row.scope);
         let meta = b.get_selected_artifact_meta();
         caption(w, scene, "pub-detail", &row.title);
         caption(w, scene, "pub-detail", &meta);
         if scene == "missing" {
-            check(meta.as_str() == tr!("Organization"), "no empty metadata fragments");
+            check(meta.as_str() == tr!("Everyone"), "no empty metadata fragments");
             caption(w, scene, "pub-detail", &tr!("No content to display."));
         } else {
-            check(meta.contains(row.scope.as_str()) && meta.contains("ab12ab12ab12")
-                && meta.contains(row.content_type.as_str()), "publication metadata retained");
+            let audience = match row.artifact_id.as_str() {
+                "route" => "Passenger information and accessibility".to_owned(),
+                "roster" => tr!("Only you"),
+                _ => tr!("Everyone"),
+            };
+            check(meta.starts_with(&audience) && !meta.contains("ab12") && !meta.contains('/'),
+                "who can see it and when it was published");
+            check((b.get_selected_artifact_blocks().row_count() > 0) == (row.artifact_id == "route"),
+                "Markdown is drawn, other text stays as written");
         }
     }
     if form {
@@ -142,7 +148,7 @@ fn measure(w: &AppWindow, scene: &str) {
             "pub-toggle" => caption(w, scene, id, &tr!("Publish artifact")),
             "pub-submit" => caption(w, scene, id, &tr!("Publish")),
             "pub-inspect" => caption(w, scene, id, &tr!("Open in side panel")),
-            "pub-group" | "pub-scope" => (),
+            "pub-group" | "pub-scope" | "pub-type" => (),
             _ => {
                 let clip = control.and_then(|input| chrome_layout_checks::ancestors(input)
                     .find(|a| a.downcast::<Clip>().is_some_and(|c| c.as_pin_ref().clip()))

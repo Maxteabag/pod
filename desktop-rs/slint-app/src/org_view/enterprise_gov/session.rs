@@ -144,11 +144,30 @@ pub(in crate::org_view) fn clear(w: &AppWindow) {
     b.set_policy_classification("internal".into());
     b.set_policy_denied_tools("".into());
     b.set_policy_denied_domains("".into());
-    b.set_policy_rule_id("".into());
     b.set_policy_rule_text("".into());
     b.set_policy_rule_enforcement("deny".into());
     b.set_policy_require_local_stt(false);
     b.set_policy_stt_known(false);
     b.set_policy_stt_edited(false);
     b.set_group_policy_require_local_stt(false);
+}
+
+/// Closes the server form and leaves nothing of it for the next one.
+pub(super) fn clear_mcp_form(w: &AppWindow) {
+    let g = w.global::<OrgGovBridge>();
+    g.set_mcp_form(false);
+    g.set_mcp_edit_id(SharedString::new());
+    g.set_mcp_name(SharedString::new());
+    g.set_mcp_description(SharedString::new());
+    g.set_mcp_transport("streamable_http".into());
+    g.set_mcp_url(SharedString::new());
+    g.set_mcp_command(SharedString::new());
+    g.set_mcp_scope(super::super::groups::first_scope(w));
+    g.set_mcp_policy("approved".into());
+    g.set_mcp_auth_mode("obo_entra".into());
+    g.set_mcp_enabled(true);
+    g.set_mcp_allowed_tools(SharedString::new());
+    g.set_mcp_approval_tools(SharedString::new());
+    g.set_mcp_auth_header(SharedString::new());
+    g.set_mcp_remove_headers(false);
 }

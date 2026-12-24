@@ -37,8 +37,51 @@ pub fn can_manage_scope(role: &str, admin_groups: &[String], scope: &str) -> boo
     }
 }
 
-/// The names behind group slugs and member IDs. Whatever is missing from it
-/// is shown as the server wrote it.
+/// An ID people chose, such as "platform-team", written as words:
+/// "Platform team". Used until the real name is known.
+pub fn readable_slug(slug: &str) -> String {
+    let words = slug
+        .split(['-', '_'])
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut letters = words.chars();
+    letters.next().map_or_else(
+        || slug.trim().to_owned(),
+        |first| first.to_uppercase().chain(letters).collect(),
+    )
+}
+
+/// The permanent identifier behind a name someone typed: lowercase words
+/// joined with hyphens, and a number when `taken` holds it already.
+/// `fallback` stands in for a name without a usable letter.
+pub fn id_from_name(name: &str, fallback: &str, taken: impl Fn(&str) -> bool) -> String {
+    let mut id = String::new();
+    for letter in name.to_lowercase().chars() {
+        match letter {
+            'a'..='z' | '0'..='9' => id.push(letter),
+            'æ' | 'ä' => id.push_str("ae"),
+            'ø' | 'ö' => id.push('o'),
+            'å' => id.push('a'),
+            // Other alphabets leave no trace; everything else parts words.
+            _ if letter.is_alphanumeric() => {}
+            _ if !id.is_empty() && !id.ends_with('-') => id.push('-'),
+            _ => {}
+        }
+        if id.len() >= 48 {
+            break;
+        }
+    }
+    let id = id.trim_end_matches('-');
+    let id = if id.is_empty() { fallback } else { id };
+    if !taken(id) {
+        return id.to_owned();
+    }
+    (2..).map(|n| format!("{id}-{n}")).find(|next| !taken(next)).unwrap_or_default()
+}
+
+/// The names behind group slugs and member IDs. A group missing from it is
+/// named after its slug; a member is shown as the server wrote it.
 #[derive(Debug, Clone, Default)]
 pub struct Directory {
     pub groups: BTreeMap<String, String>,
@@ -46,10 +89,11 @@ pub struct Directory {
 }
 
 impl Directory {
-    pub fn group<'a>(&'a self, slug: &'a str) -> &'a str {
+    pub fn group(&self, slug: &str) -> String {
         self.groups
             .get(slug.trim())
-            .map_or(slug.trim(), String::as_str)
+            .cloned()
+            .unwrap_or_else(|| readable_slug(slug.trim()))
     }
 
     pub fn person<'a>(&'a self, id: &'a str) -> &'a str {
@@ -105,7 +149,9 @@ pub struct OrgManagedHostVm {
     pub host_url: String,
     pub used_by: String,
     pub host_mode: String,
-    pub updated_label: String,
+    /// "Added" or "Updated", and that day and time. Empty when unknown.
+    pub date_label: String,
+    pub date: String,
     pub delete_question: String,
 }
 
@@ -169,7 +215,7 @@ fn matches_scope_filter(scope: &str, scope_filter: &str) -> bool {
 fn used_by(scope: &str, required: bool, directory: &Directory) -> String {
     let scope = scope.trim();
     let who = match scope.strip_prefix("group:") {
-        Some(slug) => directory.group(slug).to_owned(),
+        Some(slug) => directory.group(slug),
         // i18n: Organization lists, an item every member can use
         None if scope == "org" => tr!("Everyone"),
         None => scope.to_owned(),
@@ -337,7 +383,7 @@ pub fn default_routing_profiles() -> Vec<RoutingProfile> {
         },
         RoutingProfile {
             id: "pod-deep".into(),
-            label: "Deep Analysis".into(),
+            label: "Deep analysis".into(),
             description: "Thorough multi-step reasoning".into(),
             default: false,
             local_only: false,
@@ -345,8 +391,8 @@ pub fn default_routing_profiles() -> Vec<RoutingProfile> {
         },
         RoutingProfile {
             id: "pod-private".into(),
-            label: "Private (Local)".into(),
-            description: "On-premise model for confidential or DLP-rerouted prompts".into(),
+            label: "Private".into(),
+            description: "Runs on your own computers. Used for confidential messages.".into(),
             default: false,
             local_only: true,
             upstream_model: None,
@@ -365,17 +411,20 @@ fn routing_display_text(p: &RoutingProfile) -> (String, String) {
         ("pod-standard", "Standard", "Balanced reasoning for everyday work") => {
             (tr!("Standard"), tr!("Balanced reasoning for everyday work"))
         }
-        ("pod-deep", "Deep Analysis", "Thorough multi-step reasoning") => (
+        ("pod-deep", "Deep analysis" | "Deep Analysis", "Thorough multi-step reasoning") => (
             tr!("routing.profile" => "Deep analysis"),
             tr!("Thorough multi-step reasoning"),
         ),
         (
             "pod-private",
-            "Private (Local)",
-            "On-premise model for confidential or DLP-rerouted prompts",
+            "Private" | "Private (Local)",
+            "Runs on your own computers. Used for confidential messages."
+            | "On-premise model for confidential or DLP-rerouted prompts",
         ) => (
-            tr!("routing.profile" => "Private (local)"),
-            tr!("On-premise model for confidential or DLP-rerouted prompts"),
+            // i18n: Organization > Model routing, name of the standard profile whose model runs on the organization's own computers (adjective)
+            tr!("routing.profile" => "Private"),
+            // i18n: Organization > Model routing, description of the standard private profile
+            tr!("Runs on your own computers. Used for confidential messages."),
         ),
         _ => (p.label.clone(), p.description.clone()),
     }
@@ -386,12 +435,11 @@ pub fn project_routing_profiles(profiles: &[RoutingProfile]) -> Vec<OrgRoutingPr
         .iter()
         .map(|p| {
             let (label, description) = routing_display_text(p);
-            let title = if label.trim().is_empty() {
-                p.id.clone()
-            } else if p.id.is_empty() || label == p.id {
-                label.clone()
+            // The ID is only of use in the edit form.
+            let title = if label.trim().is_empty() || label == p.id {
+                readable_slug(&p.id)
             } else {
-                format!("{label} ({})", p.id)
+                label.clone()
             };
             OrgRoutingProfileVm {
                 id: p.id.clone(),
@@ -406,7 +454,7 @@ pub fn project_routing_profiles(profiles: &[RoutingProfile]) -> Vec<OrgRoutingPr
         .collect()
 }
 
-fn host_date(host: &OrgManagedHost, clock: format::Clock) -> String {
+fn host_date(host: &OrgManagedHost, clock: format::Clock) -> (String, String) {
     let updated = host.updated_at_ms > 0;
     let ms = if updated {
         host.updated_at_ms
@@ -414,21 +462,23 @@ fn host_date(host: &OrgManagedHost, clock: format::Clock) -> String {
         host.created_at_ms
     };
     if ms <= 0 {
-        return String::new();
+        return Default::default();
     }
     let Some(utc) = chrono::DateTime::from_timestamp_millis(ms) else {
-        return String::new();
+        return Default::default();
     };
     let at = utc.with_timezone(&chrono::Local);
     let tag = clarp_core::i18n::current();
     let day = format::date(tag, at.date_naive());
     let time = format::time(tag, at.time(), clock);
-    let stamp = format!("{day} {time}");
-    if updated {
-        tr!("Updated {}", stamp)
+    let label = if updated {
+        // i18n: Organization > Managed computers, label of the day the computer's details last changed (past participle)
+        tr!("Updated")
     } else {
-        tr!("Registered {}", stamp)
-    }
+        // i18n: Organization > Managed computers, label of the day the computer was added (past participle)
+        tr!("Added")
+    };
+    (label, format!("{day} {time}"))
 }
 
 pub fn project_managed_hosts(
@@ -439,8 +489,10 @@ pub fn project_managed_hosts(
     hosts
         .iter()
         .map(|h| {
+            let (date_label, date) = host_date(h, clock);
             let user = h.user_id.as_deref().map(|id| directory.person(id));
             let group = h.group_slug.as_deref().map(|slug| directory.group(slug));
+            let group = group.as_deref();
             let used_by = match (user, group) {
                 (Some(name), _) | (None, Some(name)) => name.to_owned(),
                 // i18n: Organization > Managed hosts, the computer serves members who have no other computer
@@ -458,339 +510,13 @@ pub fn project_managed_hosts(
                 host_url: h.host_url.clone(),
                 used_by,
                 host_mode: h.host_mode.as_str().to_owned(),
-                updated_label: host_date(h, clock),
+                date_label,
+                date,
             }
         })
         .collect()
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use clarp_core::host_mode::HostMode;
-
-    #[test]
-    fn rbac_gates_org_admin_and_group_admin_correctly() {
-        let groups = vec!["sales".to_owned()];
-        assert!(is_org_admin("org_owner"));
-        assert!(is_org_admin("org_admin"));
-        assert!(!is_org_admin("group_admin"));
-        assert!(!is_org_admin("member"));
-
-        assert!(is_governance_admin("group_admin", &groups));
-        assert!(is_governance_admin("member", &groups));
-        assert!(!is_governance_admin("member", &[]));
-
-        assert!(can_manage_scope("org_admin", &[], "org"));
-        assert!(can_manage_scope("org_admin", &[], "group:eng"));
-        assert!(!can_manage_scope("group_admin", &groups, "org"));
-        assert!(can_manage_scope("group_admin", &groups, "group:sales"));
-        assert!(!can_manage_scope("group_admin", &groups, "group:eng"));
-    }
-
-    fn names() -> Directory {
-        Directory {
-            groups: BTreeMap::from([("travel".into(), "Travel planning".into())]),
-            people: BTreeMap::from([("u_alice".into(), "Alice Morgan".into())]),
-        }
-    }
-
-    #[test]
-    fn skill_search_finds_what_the_row_says_and_the_original_codes() {
-        let skills = [OrgSkill {
-            id: "map".into(),
-            name: "Trip map".into(),
-            version: "v3".into(),
-            scope: "group:travel".into(),
-            ..OrgSkill::default()
-        }];
-        for query in [
-            "group:travel",
-            "travel planning",
-            "APPROVED",
-            "trip map",
-            "v3",
-            "disabled",
-        ] {
-            let rows = project_governance_skills(&skills, "group", query, &names());
-            assert_eq!(rows.len(), 1, "{query}");
-            assert_eq!(rows[0].title, "Trip map");
-            assert_eq!(rows[0].used_by, "Travel planning");
-            assert_eq!(rows[0].exception, "Disabled");
-            assert_eq!(rows[0].version, "v3");
-        }
-        assert!(project_governance_skills(&skills, "org", "approved", &names()).is_empty());
-    }
-
-    #[test]
-    fn server_search_matches_visible_facts_and_wire_codes_within_scope() {
-        let servers = [OrgMcpServer {
-            id: "access-guide".into(),
-            name: "Station access".into(),
-            policy: "approved".into(),
-            transport: "streamable_http".into(),
-            scope: "group:travel".into(),
-            auth_mode: "bearer".into(),
-            enabled: false,
-            ..Default::default()
-        }];
-        for query in [
-            " APPROVED ".to_owned(),
-            tr!("skills.policy" => "Approved"),
-            "access-guide".to_owned(),
-            "streamable_http".to_owned(),
-            tr!("Disabled"),
-            "Travel planning".to_owned(),
-            tr!("Bearer token"),
-            "bearer".to_owned(),
-        ] {
-            let rows = project_governance_mcp_servers(&servers, "group:travel", &query, &names());
-            assert_eq!(rows.len(), 1, "{query}");
-            assert_eq!(rows[0].title, "Station access");
-            assert_eq!(rows[0].used_by, "Travel planning");
-            assert!(project_governance_mcp_servers(&servers, "org", &query, &names()).is_empty());
-        }
-    }
-
-    #[test]
-    fn rows_mark_only_exceptions_and_fall_back_to_the_servers_words() {
-        let mut server = OrgMcpServer {
-            id: "archive".into(),
-            name: "Archive".into(),
-            auth_mode: "custom".into(),
-            policy: "approved".into(),
-            scope: "org".into(),
-            enabled: true,
-            ..Default::default()
-        };
-        let row = |server: &OrgMcpServer| {
-            project_governance_mcp_servers(
-                std::slice::from_ref(server),
-                "all",
-                "",
-                &Directory::default(),
-            )
-            .remove(0)
-        };
-        assert_eq!(row(&server).exception, "");
-        assert_eq!(row(&server).used_by, "Everyone");
-        assert_eq!(row(&server).sign_in, "custom");
-        server.auth_mode = "none".into();
-        assert_eq!(row(&server).sign_in, "");
-        server.policy = "required".into();
-        assert_eq!(row(&server).used_by, "Everyone, required");
-        server.policy = "denied".into();
-        assert_eq!(row(&server).exception, "Denied");
-        server.enabled = false;
-        assert_eq!(row(&server).exception, "Denied and disabled");
-        server.scope = "group:ops".into();
-        assert_eq!(row(&server).used_by, "ops");
-        server.name.clear();
-        assert_eq!(row(&server).title, "archive");
-    }
-
-    #[test]
-    fn delete_questions_name_the_item_and_who_loses_it() {
-        assert_eq!(
-            delete_question("Timetable", "org", &names()),
-            "Delete Timetable? Everyone in the organization loses access."
-        );
-        assert_eq!(
-            delete_question("Archive", " group:travel ", &names()),
-            "Delete Archive? The Travel planning group loses access."
-        );
-        assert_eq!(
-            delete_question("Archive", "group:design", &names()),
-            "Delete Archive? The design group loses access."
-        );
-        assert_eq!(
-            delete_question("Notes", "private", &names()),
-            "Delete Notes?"
-        );
-        assert_eq!(
-            remove_host_question("Oslo", Some("Alice"), Some("ops")),
-            "Remove Oslo? Alice loses access."
-        );
-        assert_eq!(
-            remove_host_question("Oslo", None, Some("ops")),
-            "Remove Oslo? The ops group loses access."
-        );
-        assert_eq!(
-            remove_host_question("Oslo", None, None),
-            "Remove Oslo? Everyone using the organization default loses access."
-        );
-        // A server without a name is asked about by its ID.
-        let server = OrgMcpServer {
-            id: "crm".into(),
-            scope: "org".into(),
-            ..Default::default()
-        };
-        let rows = project_governance_mcp_servers(&[server], "all", "", &names());
-        assert!(rows[0].delete_question.starts_with("Delete crm?"));
-    }
-
-    #[test]
-    fn filters_org_and_group_skills_and_mcp_servers() {
-        let skills = vec![
-            OrgSkill {
-                id: "sk_1".into(),
-                name: "security-baseline".into(),
-                description: "Org security".into(),
-                version: "1.0.0".into(),
-                scope: "org".into(),
-                policy: "required".into(),
-                locked: true,
-                enabled: true,
-                ..OrgSkill::default()
-            },
-            OrgSkill {
-                id: "sk_2".into(),
-                name: "sales-pitch".into(),
-                description: "Sales deck".into(),
-                version: "2.0.0".into(),
-                scope: "group:sales".into(),
-                policy: "approved".into(),
-                locked: false,
-                enabled: true,
-                ..OrgSkill::default()
-            },
-        ];
-        assert_eq!(
-            project_governance_skills(&skills, "all", "", &names()).len(),
-            2
-        );
-        let org = project_governance_skills(&skills, "org", "", &names());
-        assert_eq!(org.len(), 1);
-        assert_eq!(org[0].used_by, "Everyone, required");
-
-        let sales = project_governance_skills(&skills, "group:sales", "", &names());
-        assert_eq!(sales.len(), 1);
-        assert_eq!(sales[0].title, "sales-pitch");
-        assert_eq!(sales[0].used_by, "sales");
-
-        let servers = vec![OrgMcpServer {
-            id: "crm".into(),
-            name: "CRM".into(),
-            description: "Sales CRM".into(),
-            transport: "streamable_http".into(),
-            url: Some("https://mcp.acme.com/crm".into()),
-            scope: "group:sales".into(),
-            policy: "required".into(),
-            locked: true,
-            enabled: true,
-            auth_mode: "obo_entra".into(),
-            allowed_tools: vec!["search_deals".into(), "list_accounts".into()],
-            ..OrgMcpServer::default()
-        }];
-        let projected = project_governance_mcp_servers(&servers, "sales", "entra", &names());
-        assert_eq!(projected.len(), 1);
-        assert_eq!(projected[0].allowed_tools, "search_deals, list_accounts");
-        assert_eq!(projected[0].used_by, "sales, required");
-    }
-
-    #[test]
-    fn routing_list_preserves_custom_text_and_shows_a_fallback_id_once() {
-        let mut profiles = default_routing_profiles();
-        profiles[0].description = "Custom speed tier".into();
-        profiles[1].label.clear();
-        profiles[2].label = profiles[2].id.clone();
-        profiles[3].label = "Station access".into();
-        profiles[3].upstream_model = Some("local/transit".into());
-        let rows = project_routing_profiles(&profiles);
-        assert_eq!(rows[0].title, "Fast (pod-fast)");
-        assert_eq!(rows[0].description, "Custom speed tier");
-        assert_eq!(rows[1].title, "pod-standard");
-        assert_eq!(rows[2].title, "pod-deep");
-        assert_eq!(rows[3].title, "Station access (pod-private)");
-        assert_eq!(rows[3].upstream_model, "local/transit");
-        assert!(rows[3].local_only && rows[1].is_default);
-    }
-
-    #[test]
-    fn routing_presets_keep_their_editable_values() {
-        let profiles = default_routing_profiles();
-        let rows = project_routing_profiles(&profiles);
-        assert_eq!(rows[0].label, tr!("routing.profile" => "Fast"));
-        assert_eq!(rows[2].description, tr!("Thorough multi-step reasoning"));
-        assert_eq!(rows[3].label, tr!("routing.profile" => "Private (local)"));
-        assert_eq!(profiles[3].label, "Private (Local)");
-        assert_eq!(
-            profiles[0].description,
-            "Low-latency replies for quick tasks"
-        );
-    }
-
-    #[test]
-    fn managed_host_dates_distinguish_registration_updates_and_missing_values() {
-        let mut host = OrgManagedHost::default();
-        assert!(host_date(&host, format::Clock::H24).is_empty());
-        host.created_at_ms = 1_700_000_000_000;
-        let registered = host_date(&host, format::Clock::H24);
-        assert_ne!(registered, host_date(&host, format::Clock::H12));
-        host.updated_at_ms = host.created_at_ms;
-        let updated = host_date(&host, format::Clock::H24);
-        assert_ne!(updated, registered);
-        assert!(!updated.is_empty());
-        host.updated_at_ms = i64::MAX;
-        assert!(host_date(&host, format::Clock::H24).is_empty());
-    }
-
-    #[test]
-    fn unnamed_host_uses_its_identifier_without_changing_mode_or_target() {
-        let host = OrgManagedHost {
-            id: "west".into(),
-            host_name: "  ".into(),
-            user_id: Some("dispatch".into()),
-            host_mode: HostMode::SelfHosted,
-            ..Default::default()
-        };
-        let rows = project_managed_hosts(&[host], format::Clock::Locale, &names());
-        assert_eq!(rows[0].host_name, "west");
-        assert_eq!(rows[0].host_mode, "self_hosted");
-        assert_eq!(rows[0].used_by, "dispatch");
-    }
-
-    #[test]
-    fn projects_managed_hosts_targets() {
-        let hosts = vec![
-            OrgManagedHost {
-                id: "mh_1".into(),
-                org_id: "org_1".into(),
-                user_id: Some("u_alice".into()),
-                group_slug: None,
-                host_name: "Alice Pod".into(),
-                host_url: "https://alice.acme.com".into(),
-                host_mode: HostMode::Managed,
-                created_at_ms: 1_700_000_000_000,
-                updated_at_ms: 0,
-            },
-            OrgManagedHost {
-                id: "mh_2".into(),
-                org_id: "org_1".into(),
-                user_id: None,
-                group_slug: Some("finance".into()),
-                host_name: "Finance EU".into(),
-                host_url: "https://fin.acme.com".into(),
-                host_mode: HostMode::Managed,
-                created_at_ms: 1_700_000_000_000,
-                updated_at_ms: 1_700_000_100_000,
-            },
-            OrgManagedHost {
-                id: "mh_3".into(),
-                org_id: "org_1".into(),
-                user_id: None,
-                group_slug: None,
-                host_name: "Default Pool".into(),
-                host_url: "https://default.acme.com".into(),
-                host_mode: HostMode::Managed,
-                created_at_ms: 0,
-                updated_at_ms: 0,
-            },
-        ];
-        let vms = project_managed_hosts(&hosts, format::Clock::Locale, &names());
-        assert_eq!(vms[0].used_by, "Alice Morgan");
-        assert!(vms[0].delete_question.contains("Alice Morgan"));
-        assert_eq!(vms[1].used_by, "finance");
-        assert_eq!(vms[2].used_by, "Everyone without their own computer");
-    }
-}
+#[path = "org_governance_tests.rs"]
+mod tests;

@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use clarp_core::tr;
 use clarp_net::org_console::GroupDirectory;
-use clarp_presenter::org_governance::Directory;
+use clarp_presenter::org_governance::{Directory, readable_slug};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use super::{console, current_client};
@@ -50,7 +50,7 @@ pub(super) fn set_directory(w: &AppWindow, directory: &GroupDirectory) {
             directory
                 .slugs
                 .iter()
-                .map(|slug| (slug.clone(), directory.names.get(slug).unwrap_or(slug).clone()))
+                .map(|slug| (slug.clone(), directory.names.get(slug).cloned().unwrap_or_else(|| readable_slug(slug))))
                 .collect(),
         );
     });
@@ -119,8 +119,9 @@ fn list(items: Vec<SharedString>) -> ModelRc<SharedString> {
 fn sync(w: &AppWindow) {
     let admin = w.global::<OrgGovBridge>().get_is_org_admin();
     let rows: Vec<OrgGroupItem> = GROUPS.with_borrow(|g| {
-        let mut all: BTreeMap<&String, &String> = g.mine.iter().chain(&g.managed).map(|slug| (slug, slug)).collect();
-        all.extend(g.directory.iter().flatten());
+        let mut all: BTreeMap<&String, String> =
+            g.mine.iter().chain(&g.managed).map(|slug| (slug, readable_slug(slug))).collect();
+        all.extend(g.directory.iter().flatten().map(|(slug, name)| (slug, name.clone())));
         all.into_iter()
             .map(|(slug, name)| OrgGroupItem {
                 slug: slug.into(),

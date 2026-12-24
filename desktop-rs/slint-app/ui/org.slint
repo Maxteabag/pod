@@ -15,7 +15,7 @@ import {
     OrgApprovalItem, OrgAuditRow, OrgPolicyRuleItem, OrgBridge,
 } from "org/models.slint";
 import {
-    OrgGovSkillItem, OrgGovMcpItem, OrgRoutingProfileItem, OrgManagedHostItem, OrgGovBridge,
+    OrgGovSkillItem, OrgGovMcpItem, OrgRoutingBasics, OrgRoutingProfileItem, OrgManagedHostItem, OrgGovBridge,
 } from "org/enterprise_models.slint";
 import { OrgOverviewTab, OrgSetupTab } from "org/connect_tab.slint";
 
@@ -32,7 +32,7 @@ export {
     OrgScimUserItem, OrgDirectoryUserItem, OrgGroupItem, OrgRoomItem, OrgRoomMessageItem,
     OrgSharedAgentItem, OrgAgentTurnItem, OrgArtifactItem,
     OrgApprovalItem, OrgAuditRow, OrgPolicyRuleItem, OrgBridge,
-    OrgGovSkillItem, OrgGovMcpItem, OrgRoutingProfileItem, OrgManagedHostItem, OrgGovBridge,
+    OrgGovSkillItem, OrgGovMcpItem, OrgRoutingBasics, OrgRoutingProfileItem, OrgManagedHostItem, OrgGovBridge,
 }
 
 export component OrgView inherits GlassPage {
@@ -228,6 +228,7 @@ export component OrgView inherits GlassPage {
                 HorizontalLayout {
                     padding: Space.room;
                     spacing: Space.room;
+                    cross-axis-alignment: center;
                     Text {
                         text: OrgBridge.error-message;
                         color: Palette.danger;
@@ -236,18 +237,22 @@ export component OrgView inherits GlassPage {
                         horizontal-stretch: 1;
                         vertical-alignment: center;
                     }
-                    TextButton {
-                        accessible-id: "org-reload";
-                        // i18n: Organization, button in the error banner that loads the current page again (verb)
-                        text: @tr("Reload");
+                    if OrgBridge.error-sign-in: TextButton {
+                        accessible-id: "org-error-sign-in";
+                        // i18n: Organization, button in the error banner that opens the page with the ways to sign in (verb)
+                        text: @tr("Sign in");
                         clicked => {
                             OrgBridge.dismiss-banner();
-                            OrgBridge.select-tab(OrgBridge.active-tab);
+                            OrgBridge.select-tab("setup");
                         }
                     }
-                    TextButton {
-                        // i18n: Organization header, button hiding the error banner
-                        text: @tr("Dismiss");
+                    IconButton {
+                        accessible-id: "org-error-close";
+                        size: Grid.u13;
+                        icon-size: Grid.u6;
+                        icon: @image-url("icons/close.svg");
+                        label: @tr("Close");
+                        align-tip-end: true;
                         clicked => { OrgBridge.dismiss-banner(); }
                     }
                 }

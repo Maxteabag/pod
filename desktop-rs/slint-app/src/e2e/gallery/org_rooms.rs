@@ -101,7 +101,7 @@ fn measure(w: &AppWindow, scene: &str) {
         in_window(w, bounds)
     };
     if has_room {
-        check(visible(&format!("# {}", b.get_selected_room_name())), &format!("{scene} room title"));
+        check(visible(&b.get_selected_room_name()), &format!("{scene} room title"));
         let meta = b.get_selected_room_meta();
         if !meta.is_empty() {
             check(visible(&meta), &format!("{scene} team group"));

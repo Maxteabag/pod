@@ -143,29 +143,14 @@ component ServerForm inherits VerticalLayout {
         title: OrgGovBridge.mcp-edit-id != "" ? @tr("Edit MCP server") : @tr("Add MCP server");
     }
     OrgDivider { }
-    HorizontalLayout {
-        spacing: Space.normal;
-        OrgField {
-            // i18n: Organization MCP server form, field label (noun)
-            label: @tr("Name");
-            horizontal-stretch: 2;
-            Field {
-                input-id: "org-server-name";
-                accessible-label: @tr("Name");
-                text <=> OrgGovBridge.mcp-name;
-                follow-caret: true;
-            }
-        }
-        OrgField {
-            // i18n: Organization MCP server form, field label: the short permanent identifier
-            label: @tr("MCP server ID");
-            horizontal-stretch: 1;
-            Field {
-                input-id: "org-server-id";
-                accessible-label: @tr("MCP server ID");
-                text <=> OrgGovBridge.mcp-id;
-                follow-caret: true;
-            }
+    OrgField {
+        // i18n: Organization MCP server form, field label (noun)
+        label: @tr("Name");
+        Field {
+            input-id: "org-server-name";
+            accessible-label: @tr("Name");
+            text <=> OrgGovBridge.mcp-name;
+            follow-caret: true;
         }
     }
     OrgField {
@@ -258,8 +243,8 @@ component ServerForm inherits VerticalLayout {
             alignment: start;
             OrgChoice {
                 accessible-id: "org-server-obo-entra";
-                // i18n: Organization MCP server, requests sign in with Microsoft Entra as the member who makes them
-                label: @tr("Entra, on behalf of the user");
+                // i18n: Organization MCP server form, choice under Sign-in: each request uses the Microsoft account of the person who asks
+                label: @tr("The user’s Microsoft account");
                 active: OrgGovBridge.mcp-auth-mode == "obo_entra";
                 clicked => { OrgGovBridge.mcp-auth-mode = "obo_entra"; }
             }
@@ -306,20 +291,25 @@ component ServerForm inherits VerticalLayout {
     HorizontalLayout {
         spacing: Space.normal;
         OrgField {
-            label: @tr("Allowed tools (comma-separated, empty = all)");
+            // i18n: Organization MCP server form, field label: the tools agents may use (noun)
+            label: @tr("Allowed tools");
             horizontal-stretch: 1;
             Field {
                 text <=> OrgGovBridge.mcp-allowed-tools;
-                accessible-label: @tr("Allowed tools (comma-separated, empty = all)");
+                accessible-label: @tr("Allowed tools");
+                // i18n: Organization MCP server form, shown in the empty "Allowed tools" field: nothing is left out
+                placeholder-text: @tr("All tools");
                 follow-caret: true;
             }
         }
         OrgField {
-            label: @tr("Tools requiring approval (comma-separated)");
+            // i18n: Organization MCP server form, field label: tools that ask a person first (noun phrase)
+            label: @tr("Tools that need approval");
             horizontal-stretch: 1;
             Field {
                 text <=> OrgGovBridge.mcp-approval-tools;
-                accessible-label: @tr("Tools requiring approval (comma-separated)");
+                accessible-label: @tr("Tools that need approval");
+                placeholder-text: @tr("Separate with commas");
                 follow-caret: true;
             }
         }
@@ -345,7 +335,9 @@ component ServerForm inherits VerticalLayout {
             // i18n: Organization MCP form primary save button (verb phrase)
             text: OrgGovBridge.mcp-edit-id != "" ? @tr("Save MCP server") : @tr("Add MCP server");
             primary: true;
-            enabled: OrgBridge.signed-in && !OrgBridge.busy && !OrgCompliance.editor-saving && OrgCompliance.protected-tab != "mcp";
+            enabled: OrgBridge.signed-in && !OrgBridge.busy && !OrgCompliance.editor-saving && OrgCompliance.protected-tab != "mcp"
+                && OrgGovBridge.mcp-name != ""
+                && (root.local ? OrgGovBridge.mcp-command != "" : OrgGovBridge.mcp-url != "");
             clicked => { OrgGovBridge.save-gov-mcp(); }
         }
     }
@@ -371,8 +363,8 @@ component ServerFilter inherits HorizontalLayout {
         // i18n: Organization lists, accessibility label of the menu that filters by who can use an item (noun phrase)
         accessible-label: @tr("Used by");
         model: [
-            // i18n: Organization lists, filter choice: items for everyone and for groups
-            @tr("All scopes"),
+            // i18n: Organization lists, filter choice: nothing is left out
+            @tr("filter" => "All"),
             // i18n: Organization lists, filter choice: items for the whole organization
             @tr("Everyone"),
             // i18n: Organization lists, filter choice: items for one group

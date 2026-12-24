@@ -1,4 +1,5 @@
 import { Glass } from "../glass.slint";
+import { MessageBlock } from "../transcript/models.slint";
 import { SettingRow } from "../settings.slint";
 import { NavEntry } from "../kit/side_nav.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
@@ -59,11 +60,7 @@ export struct OrgRoomMessageItem {
 export struct OrgSharedAgentItem {
     agent-id: string,
     name: string,
-    group-slug: string,
-    mode: string,
     summary: string,
-    skills-label: string,
-    redactions-label: string,
     selected: bool,
 }
 
@@ -77,9 +74,6 @@ export struct OrgArtifactItem {
     artifact-id: string,
     title: string,
     summary: string,
-    scope: string,
-    content-type: string,
-    sha-short: string,
     selected: bool,
 }
 
@@ -119,6 +113,8 @@ export global OrgBridge {
     in property <bool> busy;
     in property <string> status-message;
     in property <string> error-message;
+    // The error goes away by signing in; the banner offers that.
+    in property <bool> error-sign-in;
 
     // What the forms offer by name.
     in property <[OrgPick]> group-picks;
@@ -220,7 +216,11 @@ export global OrgBridge {
     in property <string> selected-agent-id;
     in property <string> selected-agent-name;
     in property <string> selected-agent-summary;
-    in property <string> selected-agent-meta;
+    // Details of the chosen agent; an empty one has nothing to say.
+    in property <string> selected-agent-group;
+    in property <string> selected-agent-history;
+    in property <string> selected-agent-skills;
+    in property <string> selected-agent-removed;
     in property <[OrgAgentTurnItem]> agent-turns;
     in-out property <string> agent-turn-body;
     // Graduate Local Agent -> Shared Org Agent form
@@ -243,6 +243,10 @@ export global OrgBridge {
     in property <string> selected-artifact-title;
     in property <string> selected-artifact-meta;
     in property <string> selected-artifact-content;
+    // Markdown is drawn as the chat draws it, plain text as it was written.
+    // A web page opens in the side panel.
+    in property <string> selected-artifact-kind;
+    in property <[MessageBlock]> selected-artifact-blocks;
     in-out property <bool> show-publish-artifact;
     in-out property <string> pub-art-title;
     in-out property <string> pub-art-summary;
@@ -254,7 +258,6 @@ export global OrgBridge {
 
     // Policies, Groups & Skills
     in property <[OrgDirectoryUserItem]> directory-users;
-    in-out property <string> new-group-slug;
     in-out property <string> new-group-name;
     in-out property <string> new-group-classification: "internal";
     in-out property <string> member-group-slug;
@@ -270,7 +273,6 @@ export global OrgBridge {
     in-out property <bool> group-policy-require-local-stt;
     in-out property <string> policy-denied-tools;
     in-out property <string> policy-denied-domains;
-    in-out property <string> policy-rule-id;
     in-out property <string> policy-rule-text;
     in-out property <string> policy-rule-enforcement: "deny";
     in-out property <bool> policy-form;

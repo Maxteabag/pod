@@ -11,7 +11,7 @@ use crate::{
 };
 
 use super::{
-    STATE, current_client, format_ts_ms, set_busy, set_error, set_status, short_hash, split_csv,
+    STATE, ask_sign_in, current_client, day_and_time, set_busy, set_error, set_status, split_csv,
 };
 
 pub(super) fn sync_agents_model(window: &AppWindow) {
@@ -29,16 +29,7 @@ pub(super) fn sync_agents_model(window: &AppWindow) {
             .map(|a| OrgSharedAgentItem {
                 agent_id: a.agent_id.clone().into(),
                 name: a.name.clone().into(),
-                group_slug: names.group(&a.group_slug).into(),
-                mode: a.mode.clone().into(),
                 summary: a.summary.clone().into(),
-                skills_label: a.skills.join(", ").into(),
-                redactions_label: if a.redactions_count == 0 {
-                    SharedString::new()
-                } else {
-                    // i18n: Shared agents, count of items removed during handoff on a catalog row
-                    tr!("Redactions: {}", a.redactions_count).into()
-                },
                 selected: a.agent_id == st.selected_agent_id,
             })
             .collect();
@@ -57,8 +48,7 @@ pub(super) fn sync_agents_model(window: &AppWindow) {
             // i18n: Shared agents, no team assigned to this agent
             tr!("No group")
         } else {
-            // i18n: Shared agents, group that can access this agent
-            tr!("Group: {}", names.group(&ag.group_slug))
+            names.group(&ag.group_slug)
         };
         let mode = match ag.mode.as_str() {
             // i18n: Shared agents, previously shared without message history
@@ -67,16 +57,24 @@ pub(super) fn sync_agents_model(window: &AppWindow) {
             "scrubbed_history" => tr!("With history"),
             other => other.to_owned(),
         };
-        // i18n: Shared agents, count of redactions in the selected agent
-        let redactions = tr!("Redactions: {}", ag.redactions_count);
-        let details = [group, mode, redactions].into_iter()
-            .filter(|s| !s.is_empty()).collect::<Vec<_>>().join(clarp_core::text::list_comma());
-        bridge.set_selected_agent_meta(details.into());
+        let removed = if ag.redactions_count == 0 {
+            String::new()
+        } else {
+            // i18n: Shared agents, how many pieces of private text were taken out before sharing
+            tr!("{} item" | "{} items" % ag.redactions_count)
+        };
+        bridge.set_selected_agent_group(group.into());
+        bridge.set_selected_agent_history(mode.into());
+        bridge.set_selected_agent_skills(super::picks::skill_names(window, &ag.skills).into());
+        bridge.set_selected_agent_removed(removed.into());
     } else {
         bridge.set_selected_agent_id(SharedString::new());
         bridge.set_selected_agent_name(SharedString::new());
         bridge.set_selected_agent_summary(SharedString::new());
-        bridge.set_selected_agent_meta(SharedString::new());
+        bridge.set_selected_agent_group(SharedString::new());
+        bridge.set_selected_agent_history(SharedString::new());
+        bridge.set_selected_agent_skills(SharedString::new());
+        bridge.set_selected_agent_removed(SharedString::new());
     }
 }
 
@@ -88,7 +86,7 @@ pub(super) fn sync_agent_turns_model(window: &AppWindow) {
             .map(|t| OrgAgentTurnItem {
                 turn_id: t.turn_id.clone().into(),
                 attributed_prompt: t.attributed_prompt.clone().into(),
-                time_label: format_ts_ms(t.ts_ms).into(),
+                time_label: day_and_time(t.ts_ms).into(),
             })
             .collect()
     });
@@ -98,16 +96,15 @@ pub(super) fn sync_agent_turns_model(window: &AppWindow) {
     });
 }
 
-fn artifact_scope_label(scope: &str) -> String {
+fn artifact_audience(window: &AppWindow, scope: &str) -> String {
     match scope {
         // i18n: Shared artifacts, visibility limited to the owner
-        "private" => tr!("Private"),
+        "private" => tr!("Only you"),
         // i18n: Shared artifacts, organization-wide visibility
-        "org" => tr!("Organization"),
+        "org" => tr!("Everyone"),
         other => match other.strip_prefix("group:") {
-            // i18n: Shared artifacts, audience of a group publication
-            Some(group) if !group.is_empty() => tr!("Group: {}", group),
-            _ => other.to_owned(),
+            Some(group) if !group.is_empty() => super::groups::directory(window).group(group),
+            _ => String::new(),
         },
     }
 }
@@ -128,9 +125,6 @@ pub(super) fn sync_artifacts_model(window: &AppWindow) {
                 artifact_id: a.artifact_id.clone().into(),
                 title: a.title.clone().into(),
                 summary: a.summary.clone().into(),
-                scope: artifact_scope_label(&a.scope).into(),
-                content_type: a.content_type.clone().into(),
-                sha_short: short_hash(&a.sha256).into(),
                 selected: a.artifact_id == selected_id,
             })
             .collect()
@@ -140,19 +134,31 @@ pub(super) fn sync_artifacts_model(window: &AppWindow) {
 }
 
 
+fn markdown_blocks(content: &str) -> Vec<MessageBlock> {
+    clarp_engine::blocks::blocks(content)
+        .iter()
+        .map(|b| crate::view::message_block(b, false))
+        .collect()
+}
+
 pub(super) fn show_artifact_detail(window: &AppWindow, detail: org_client::OrgArtifactDetail) {
     let b = window.global::<OrgBridge>();
     b.set_selected_artifact_id(detail.summary.artifact_id.clone().into());
     b.set_selected_artifact_title(detail.summary.title.clone().into());
     let summary = &detail.summary;
-    let mut parts = vec![artifact_scope_label(&summary.scope), summary.content_type.clone()];
-    if !summary.sha256.trim().is_empty() {
-        parts.push(format!("SHA-256: {}", short_hash(&summary.sha256)));
-    }
-    if summary.created_at > 0 {
-        parts.push(format_ts_ms(summary.created_at));
-    }
+    let mut parts = vec![artifact_audience(window, &summary.scope), day_and_time(summary.created_at)];
     parts.retain(|part| !part.trim().is_empty());
+    let content_type = summary.content_type.to_ascii_lowercase();
+    let kind = if content_type.contains("html") {
+        "page"
+    } else if content_type.contains("markdown") {
+        "markdown"
+    } else {
+        "text"
+    };
+    let blocks = if kind == "markdown" { markdown_blocks(&detail.content) } else { Vec::new() };
+    b.set_selected_artifact_kind(kind.into());
+    b.set_selected_artifact_blocks(ModelRc::new(VecModel::from(blocks)));
     b.set_selected_artifact_meta(parts.join(clarp_core::text::list_comma()).into());
     b.set_selected_artifact_content(detail.content.clone().into());
     STATE.with(|s| s.borrow_mut().selected_artifact = Some(detail));
@@ -164,8 +170,8 @@ pub(super) fn run_refresh_agents(window: &AppWindow) {
         return;
     };
     if !cfg.has_session() {
-        // i18n: Shared agents, instruction before refreshing the catalog
-        set_error(window, tr!("Sign in on the Overview tab first."));
+        // i18n: Organization > Agents, shown with a Sign in button
+        ask_sign_in(window, tr!("Sign in to see shared agents."));
         return;
     }
     super::groups::load(window);
@@ -214,8 +220,8 @@ pub(super) fn run_refresh_artifacts(window: &AppWindow) {
         return;
     };
     if !cfg.has_session() {
-        // i18n: Shared artifacts, sign in before requesting the list
-        set_error(window, tr!("Sign in on the Overview tab first."));
+        // i18n: Organization > Artifacts, shown with a Sign in button
+        ask_sign_in(window, tr!("Sign in to see shared artifacts."));
         return;
     }
     super::groups::load(window);
@@ -365,8 +371,8 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                         b.set_grad_transcript(SharedString::new());
                         set_status(
                             &window,
-                            // i18n: Shared agents, successful transfer with agent name and identifier
-                            tr!("Shared agent {0} ({1}).", tr.name, tr.agent_id),
+                            // i18n: Shared agents, after sharing; {} is the agent's name
+                            tr!("Shared {}.", tr.name),
                         );
                         run_refresh_agents(&window);
                     }
@@ -442,8 +448,8 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                         b.set_show_publish_artifact(false);
                         set_status(
                             &window,
-                            // i18n: Shared artifacts, publication confirmation with identifier
-                            tr!("Published artifact {}.", created.artifact_id),
+                            // i18n: Shared artifacts, after publishing; {} is the artifact's title
+                            tr!("Published {}.", created.title),
                         );
                         run_refresh_artifacts(&window);
                     }
@@ -464,10 +470,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             .content_type
             .to_ascii_lowercase()
             .contains("html");
-        let blocks: Vec<MessageBlock> = clarp_engine::blocks::blocks(&detail.content)
-            .iter()
-            .map(|b| crate::view::message_block(b, false))
-            .collect();
+        let blocks = markdown_blocks(&detail.content);
         // This is a standalone organization document. Its ID can also
         // name a chat artifact, which must never supply a page or grants.
         crate::artifact_panel::show_report(

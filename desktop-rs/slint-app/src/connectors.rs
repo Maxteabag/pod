@@ -202,7 +202,7 @@ impl Panel {
     fn problem(&self) -> String {
         match self.error {
             // i18n: Connectors, the list could not be read or changed.
-            Some(Failure::Request) => tr!("The connectors didn’t answer. Refresh and try again."),
+            Some(Failure::Request) => tr!("The connectors didn’t answer. Try again."),
             // i18n: Connectors, loopback or system browser could not start.
             Some(Failure::Browser) => tr!("Could not start browser sign-in."),
             // i18n: Connectors, sign-in refused in browser.
@@ -236,7 +236,7 @@ impl Panel {
         } else {
             let empty = if self.loaded && self.error.is_none() && self.list.connectors.is_empty() {
                 // i18n: Connectors, empty list.
-                tr!("No connectors yet")
+                tr!("No connectors yet.")
             } else {
                 String::new()
             };
@@ -244,6 +244,8 @@ impl Panel {
             row("action", "refresh", title, tr!("Refresh"), empty)
         };
         head.warning = self.problem().into();
+        // The page then offers Try again in place of Refresh.
+        head.on = head.kind == "action" && self.error == Some(Failure::Request);
         let mut rows = vec![head];
         for (i, item) in self.list.connectors.iter().enumerate() {
             let waiting = self.connecting.as_ref() == Some(&item.id);
@@ -359,7 +361,7 @@ pub fn host_provider_connectors(app: &App) -> (bool, bool, String, Vec<ProviderC
         if !p.client.as_ref().is_some_and(|c| c.current())
             || !app.engine.borrow().host_mode_info().oauth_connectors
         {
-            return (false, false, tr!("No connectors yet"), Vec::new());
+            return (false, false, tr!("No connectors yet."), Vec::new());
         }
         let busy = p.task.is_some();
         let problem = p.problem();
@@ -370,7 +372,7 @@ pub fn host_provider_connectors(app: &App) -> (bool, bool, String, Vec<ProviderC
         } else if busy && !p.loaded {
             tr!("Loading…")
         } else if p.loaded && p.list.connectors.is_empty() {
-            tr!("No connectors yet")
+            tr!("No connectors yet.")
         } else {
             String::new()
         };
@@ -488,7 +490,7 @@ mod tests {
         panel.loaded = true;
         assert_eq!(
             panel.display_rows(Scope::Org, false)[0].description,
-            "No connectors yet"
+            "No connectors yet."
         );
         panel.error = Some(Failure::Denied);
         let head = panel.display_rows(Scope::Org, false).remove(0);

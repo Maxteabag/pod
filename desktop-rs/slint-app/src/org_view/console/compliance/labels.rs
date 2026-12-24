@@ -196,6 +196,19 @@ pub(super) fn severity(s: &str) -> String {
     }
 }
 
+/// A setting's value in a sentence: "off", "on", "30".
+pub(super) fn state(v: &Value) -> String {
+    match v {
+        // i18n: Organization settings, value of a check nothing is known about, in "Now: not known." (lowercase)
+        Value::Null => tr!("not known"),
+        // i18n: Organization settings, value of a setting that is switched on, in "Now: on." (lowercase)
+        Value::Bool(true) => tr!("setting" => "on"),
+        // i18n: Organization settings, value of a setting that is switched off, in "Now: off." (lowercase)
+        Value::Bool(false) => tr!("setting" => "off"),
+        _ => value(v),
+    }
+}
+
 pub(super) fn value(v: &Value) -> String {
     match v {
         // i18n: Organization settings, no measurement is available for this control
@@ -226,14 +239,10 @@ pub(super) fn value(v: &Value) -> String {
     }
 }
 
-fn utc_date(v: &Value) -> Option<String> {
-    let dt = DateTime::from_timestamp_millis(v.as_i64()?)?;
-    let lang = language();
-    Some(format!(
-        "{} {} UTC",
-        format::date(lang, dt.date_naive()),
-        format::time(lang, dt.time(), format::Clock::H24)
-    ))
+/// The recorded day. The server keeps it as the start of that day in UTC.
+fn recorded_day(v: &Value) -> Option<String> {
+    let at = DateTime::from_timestamp_millis(v.as_i64()?)?;
+    Some(format::date(language(), at.date_naive()))
 }
 
 pub(super) fn current(d: &Diagnostic) -> String {
@@ -245,12 +254,12 @@ pub(super) fn current(d: &Diagnostic) -> String {
         }
         if let (Some(owner), Some(reviewed), Some(expires)) = (
             v["owner"].as_str(),
-            utc_date(&v["reviewed_at_ms"]),
-            utc_date(&v["expires_at_ms"]),
+            recorded_day(&v["reviewed_at_ms"]),
+            recorded_day(&v["expires_at_ms"]),
         ) {
-            // i18n: Organization settings, responsible person, completed review and expiry in UTC
+            // i18n: Organization settings, a recorded review; {0} is a person, {1} and {2} are dates
             return tr!(
-                "Owner: {0}. Reviewed: {1}. Expires: {2}",
+                "Responsible: {0}. Reviewed {1}. Expires {2}.",
                 owner,
                 reviewed,
                 expires

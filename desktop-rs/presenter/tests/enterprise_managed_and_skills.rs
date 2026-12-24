@@ -69,7 +69,7 @@ fn managed_host_model_picker_hides_raw_providers_and_shows_only_routing_profiles
     );
     assert!(vm.model_labels.iter().all(|l| !l.contains("Claude") && !l.contains("Codex")));
     assert_eq!(vm.model_index, 2);
-    assert_eq!(vm.pill_label, "Deep Analysis");
+    assert_eq!(vm.pill_label, "Deep analysis");
 
     // Only a new chat can infer the current launch default.
     assert_eq!(
@@ -237,5 +237,5 @@ fn retired_tier_never_claims_the_default_or_leaks_the_transport() {
     assert_eq!(vm.pill_label, "Tier");
     assert_eq!(vm.model_index, -1);
     assert!(vm.effort_ids.is_empty());
-    assert_eq!(vm.model_labels[2], "Deep Analysis");
+    assert_eq!(vm.model_labels[2], "Deep analysis");
 }

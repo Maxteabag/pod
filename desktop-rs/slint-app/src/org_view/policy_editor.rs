@@ -10,7 +10,7 @@ use crate::control::bindings::*;
 use crate::{AppWindow, OrgBridge, OrgPolicyRuleItem, model_sync};
 
 use super::enterprise_gov::{EDITORS, Read, editor_client};
-use super::{current_client, set_busy, set_error, set_status};
+use super::{ask_sign_in, current_client, set_busy, set_error, set_status};
 
 /// The policy the form was filled in from, and the rules left in the form.
 pub(super) struct Editing {
@@ -51,7 +51,6 @@ pub(super) fn forget(w: &AppWindow) {
 }
 
 fn clear_new_rule(b: &OrgBridge<'_>) {
-    b.set_policy_rule_id("".into());
     b.set_policy_rule_text("".into());
     b.set_policy_rule_enforcement("deny".into());
 }
@@ -97,7 +96,8 @@ fn load(w: &AppWindow) {
         return;
     };
     if !cfg.has_session() {
-        set_error(w, tr!("Sign in on the Overview tab first."));
+        // i18n: Organization > Policies, shown with a Sign in button
+        ask_sign_in(w, tr!("Sign in to change the rules."));
         return;
     }
     let group = chosen_group(&w.global::<OrgBridge>());
@@ -148,24 +148,16 @@ fn save(w: &AppWindow) {
     if group.is_none() && !b.get_policy_stt_known() {
         return;
     }
-    let id = b.get_policy_rule_id().trim().to_owned();
     let text = b.get_policy_rule_text().trim().to_owned();
-    if id.is_empty() != text.is_empty() {
-        // i18n: Organization policy editor, error when only one of the two is filled in
-        set_error(
-            w,
-            tr!("Enter both the rule and its ID, or leave both empty."),
-        );
-        return;
-    }
     // Part of what this replaces could not be shown: ask once more.
     if stored.gap != PolicyGap::None && !b.get_policy_confirming() {
         b.set_policy_confirming(true);
         return;
     }
+    let id = clarp_presenter::org_governance::id_from_name(&text, "rule", |id| rules.iter().any(|rule| rule.id == id));
     let draft = PolicyDraft {
         rules,
-        new_rule: (!id.is_empty()).then(|| OrgPolicyRule {
+        new_rule: (!text.is_empty()).then(|| OrgPolicyRule {
             id,
             text,
             enforcement: b.get_policy_rule_enforcement().to_string(),

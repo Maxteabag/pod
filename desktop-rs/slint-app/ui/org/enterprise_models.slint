@@ -26,6 +26,9 @@ export struct OrgGovMcpItem {
     delete-question: string,
 }
 
+// The routing choices as the server last had them.
+export struct OrgRoutingBasics { managed: bool, raw: bool, gateway: string, fallback: string }
+
 export struct OrgRoutingProfileItem {
     title: string,
     id: string,
@@ -42,7 +45,8 @@ export struct OrgManagedHostItem {
     host-url: string,
     used-by: string,
     host-mode: string,
-    updated-label: string,
+    date-label: string,
+    date: string,
     delete-question: string,
 }
 
@@ -85,7 +89,6 @@ export global OrgGovBridge {
     in property <[OrgGovMcpItem]> gov-mcp-servers;
     in-out property <bool> mcp-form;
     in-out property <string> mcp-edit-id;
-    in-out property <string> mcp-id;
     in-out property <string> mcp-name;
     in-out property <string> mcp-description;
     in-out property <string> mcp-transport: "streamable_http";
@@ -108,6 +111,13 @@ export global OrgGovBridge {
     in-out property <bool> routing-allow-raw-models;
     in-out property <string> routing-dlp-fallback: "pod-private";
     in property <[OrgRoutingProfileItem]> routing-profiles;
+    in-out property <OrgRoutingBasics> routing-saved: { managed: false, raw: false, gateway: "", fallback: "pod-private" };
+    in-out property <bool> routing-profiles-edited;
+    out property <bool> routing-edited: self.routing-profiles-edited
+        || self.routing-managed-mode != self.routing-saved.managed
+        || self.routing-allow-raw-models != self.routing-saved.raw
+        || self.routing-gateway-url != self.routing-saved.gateway
+        || self.routing-dlp-fallback != self.routing-saved.fallback;
     in-out property <bool> profile-form;
     in-out property <string> prof-id;
     in-out property <string> prof-label;

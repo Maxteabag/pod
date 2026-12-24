@@ -10,7 +10,7 @@ use slint::{ComponentHandle, SharedString};
 use crate::{AppWindow, OrgApprovalItem, OrgAuditRow, OrgBridge, OrgDirectoryUserItem, model_sync};
 
 use super::{
-    apply_bundle_to_bridge, apply_profile_to_bridge, current_client, set_busy, set_error,
+    apply_bundle_to_bridge, apply_profile_to_bridge, ask_sign_in, current_client, set_busy, set_error,
     set_status,
 };
 
@@ -40,7 +40,8 @@ pub(super) fn run_refresh_policies(window: &AppWindow) {
         return;
     };
     if !cfg.has_session() {
-        set_error(window, tr!("Sign in on the Overview tab first."));
+        // i18n: Organization > Policies, shown with a Sign in button
+        ask_sign_in(window, tr!("Sign in to see your organization’s rules."));
         return;
     }
     super::groups::load(window);
@@ -84,7 +85,8 @@ pub(super) fn run_refresh_mcp(window: &AppWindow) {
         return;
     };
     if !cfg.has_session() {
-        set_error(window, tr!("Sign in on the Overview tab first."));
+        // i18n: Organization > MCP servers, shown with a Sign in button
+        ask_sign_in(window, tr!("Sign in to see your organization’s MCP servers."));
         return;
     }
     set_busy(window, true);
@@ -187,7 +189,8 @@ pub(super) fn run_refresh_audit(window: &AppWindow) {
         return;
     };
     if !cfg.has_session() {
-        set_error(window, tr!("Sign in on the Overview tab first."));
+        // i18n: Organization > Activity, shown with a Sign in button
+        ask_sign_in(window, tr!("Sign in to see the activity."));
         return;
     }
     let limit = super::STATE.with_borrow(|s| s.audit_limit).max(AUDIT_PAGE);
@@ -234,14 +237,15 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             return;
         };
         let b = window.global::<OrgBridge>();
-        let slug = b.get_new_group_slug().to_string();
         let name = b.get_new_group_name().to_string();
         let classification = b.get_new_group_classification().to_string();
-        if slug.trim().is_empty() || name.trim().is_empty() {
-            // i18n: New group form, missing name or ID.
-            set_error(&window, tr!("Enter a name and an ID for the group."));
+        if name.trim().is_empty() {
+            // i18n: New group form, missing name.
+            set_error(&window, tr!("Enter a name for the group."));
             return;
         }
+        let known = super::groups::directory(&window).groups;
+        let slug = clarp_presenter::org_governance::id_from_name(&name, "group", |id| known.contains_key(id));
         set_busy(&window, true);
         runtime.spawn(async move {
             let res = client.create_group(&slug, &name, &classification).await;
@@ -252,7 +256,6 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                 match res {
                     Ok(g) => {
                         let b = window.global::<OrgBridge>();
-                        b.set_new_group_slug(SharedString::new());
                         b.set_new_group_name(SharedString::new());
                         b.set_group_form(false);
                         super::groups::forget_directory();

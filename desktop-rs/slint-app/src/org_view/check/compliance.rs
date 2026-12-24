@@ -85,10 +85,11 @@ impl Check {
                         .any(|r| r.id == "gdpr" && r.selected)
                 );
                 assert_eq!(
-                    ui.get_frameworks().row_data(1).unwrap().counts,
-                    "2 of 2 flagged"
+                    ui.get_frameworks().row_data(1).unwrap().badge,
+                    "2 to fix"
                 );
-                assert_eq!(ui.get_custom_counts(), "6 of 7 flagged");
+                assert!(ui.get_has_custom());
+                assert_eq!(ui.get_custom_badge(), "6 to fix");
                 assert!(item(&w, "control-key:routing.managed_mode").is_some());
                 if ui.get_pack().is_empty() {
                     // Count badges and the short final row must never change column widths.
@@ -164,8 +165,8 @@ impl Check {
                 assert_eq!(updated.tone, "good");
                 assert!(!updated.fixable);
                 assert_eq!(
-                    ui.get_frameworks().row_data(1).unwrap().counts,
-                    "1 of 2 flagged"
+                    ui.get_frameworks().row_data(1).unwrap().badge,
+                    "1 to fix"
                 );
                 let review = ui.get_attestations().row_data(0).unwrap();
                 assert_eq!(review.title, "Access review");
@@ -175,7 +176,7 @@ impl Check {
                 ui.invoke_attest();
                 assert!(!ui.get_validation().is_empty() && !c.get_loading());
                 ui.set_owner("Lee".into());
-                ui.set_reviewed("2025-01-01".into());
+                ui.set_reviewed("1 Jan 2025".into());
                 ui.set_expires("2100-01-01".into());
                 ui.invoke_attest();
             }
@@ -186,8 +187,8 @@ impl Check {
                 let ui = w.global::<OrgCompliance>();
                 assert!(ui.get_owner().is_empty());
                 assert_eq!(
-                    ui.get_frameworks().row_data(1).unwrap().counts,
-                    "0 of 2 flagged"
+                    ui.get_frameworks().row_data(1).unwrap().badge,
+                    ""
                 );
                 let review = ui.get_attestations().row_data(0).unwrap();
                 assert_eq!(review.tone, "good");
@@ -246,13 +247,6 @@ impl Check {
                 gov.invoke_edit_gov_mcp("api.v2".into());
                 assert_eq!(gov.get_mcp_approval_tools(), "search, publish");
                 gov.invoke_clear_mcp_form();
-                gov.set_mcp_id("api.v2".into());
-                gov.set_mcp_name("Old draft".into());
-                gov.invoke_save_gov_mcp();
-                assert!(
-                    b.get_error_message().contains("Server ID already in use") && !b.get_busy()
-                );
-                b.invoke_dismiss_banner();
                 let ui = w.global::<OrgCompliance>();
                 ui.invoke_toggle(1, false);
                 ui.invoke_save_frameworks();
@@ -305,7 +299,6 @@ impl Check {
                 assert_eq!(b.get_policy_rules().row_count(), 1);
                 assert_eq!(b.get_policy_denied_tools(), "shell");
                 b.set_policy_denied_domains("example.test".into());
-                b.set_policy_rule_id("new".into());
                 b.set_policy_rule_text("Added".into());
                 b.invoke_save_policy();
                 assert!(w.global::<OrgCompliance>().get_editor_saving());

@@ -98,6 +98,11 @@ pub fn format_ts_ms(ts_ms: i64) -> String {
     event_time(ts_ms).unwrap_or_else(|| ts_ms.to_string())
 }
 
+/// When something happened, as people write it: "20 Dec, 20:53".
+pub fn day_and_time(ts_ms: i64) -> String {
+    clarp_core::time_format::day_and_time(ts_ms, &Local::now())
+}
+
 pub fn project_bundle(bundle: &OrgSignedBundle) -> OrgBundleVm {
     let rules = bundle
         .org_rules
@@ -137,7 +142,7 @@ pub fn project_approvals(approvals: Vec<OrgApprovalCard>) -> Vec<OrgApprovalVm> 
             arguments_json: a.arguments_json,
             requested_by: a.requested_by_user_id,
             status: a.status,
-            created_label: format_ts_ms(a.created_at),
+            created_label: day_and_time(a.created_at),
         })
         .collect()
 }

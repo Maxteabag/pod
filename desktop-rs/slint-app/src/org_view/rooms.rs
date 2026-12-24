@@ -9,7 +9,7 @@ use slint::{ComponentHandle, SharedString};
 use crate::{AppWindow, OrgBridge, OrgRoomItem, OrgRoomMessageItem, model_sync};
 
 use super::{
-    STATE, current_client, format_ts_ms, set_busy, set_error, set_status, short_hash,
+    STATE, ask_sign_in, current_client, day_and_time, set_busy, set_error, set_status, short_hash,
 };
 
 pub(super) fn stop_room_stream() {
@@ -83,7 +83,7 @@ pub(super) fn sync_room_messages_model(window: &AppWindow) {
                 body: m.body.clone().into(),
                 body_styled: crate::view::styled(&m.body, false),
                 hop_count: m.hop_count as i32,
-                time_label: format_ts_ms(m.ts_ms).into(),
+                time_label: day_and_time(m.ts_ms).into(),
             })
             .collect()
     });
@@ -99,8 +99,8 @@ pub(super) fn run_refresh_rooms(window: &AppWindow) {
         return;
     };
     if !cfg.has_session() {
-        // i18n: Organization rooms, sign in before loading rooms
-        set_error(window, tr!("Sign in on the Overview tab first."));
+        // i18n: Organization > Rooms, shown with a Sign in button
+        ask_sign_in(window, tr!("Sign in to see shared rooms."));
         return;
     }
     super::groups::load(window);

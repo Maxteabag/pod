@@ -53,8 +53,8 @@ fn caption(w: &AppWindow, scene: &str, id: &str, value: &str) {
 
 fn placement(w: &AppWindow, scene: &str, ids: &[&str]) {
     let b = w.global::<OrgBridge>();
-    println!("agents state {scene} rows={} selected={:?} meta={:?} turns={} mode={:?} report={:?}",
-        b.get_shared_agents().row_count(), b.get_selected_agent_id(), b.get_selected_agent_meta(),
+    println!("agents state {scene} rows={} selected={:?} history={:?} turns={} mode={:?} report={:?}",
+        b.get_shared_agents().row_count(), b.get_selected_agent_id(), b.get_selected_agent_history(),
         b.get_agent_turns().row_count(), b.get_grad_mode(), b.get_dlp_report());
     if matches!(scene, "empty" | "filtered") {
         let message = if scene == "empty" {
@@ -66,19 +66,32 @@ fn placement(w: &AppWindow, scene: &str, ids: &[&str]) {
     }
     if scene == "list" {
         let row = b.get_shared_agents().row_data(0).unwrap();
-        for value in [&row.name, &row.group_slug, &row.redactions_label, &row.skills_label] {
+        for value in [&row.name, &row.summary] {
             caption(w, scene, "shared-row:stations", value);
         }
-        check(row.redactions_label.as_str() == tr!("Redactions: {}", 4), "four redactions");
+        // Nobody is chosen: there is no one to write to.
+        for id in ["shared-turn", "shared-send"] {
+            check(crate::org_view::check::item(w, id).is_none(), &format!("{id} waits for an agent"));
+        }
     }
     if matches!(scene, "history" | "clean" | "default") {
-        let meta = b.get_selected_agent_meta();
         let mode = if scene == "history" { tr!("With history") } else { tr!("Without history") };
-        check(meta.contains(mode.as_str())
-            && (scene != "default" || meta.contains(tr!("No group").as_str())),
+        check(b.get_selected_agent_history() == mode.as_str()
+            && (scene != "default" || b.get_selected_agent_group() == tr!("No group").as_str()),
             &format!("{scene} localized handoff"));
-        caption(w, scene, "shared-conversation", &b.get_selected_agent_name());
-        caption(w, scene, "shared-conversation", &meta);
+        let removed = b.get_selected_agent_removed();
+        check(match scene {
+            "history" => removed == tr!("{} item" | "{} items" % 4).as_str(),
+            "clean" => removed == tr!("{} item" | "{} items" % 1).as_str(),
+            _ => removed.is_empty(),
+        }, &format!("{scene} private text taken out"));
+        for value in [b.get_selected_agent_name(), b.get_selected_agent_group(), b.get_selected_agent_history(),
+            b.get_selected_agent_skills(), removed]
+        {
+            if !value.is_empty() {
+                caption(w, scene, "shared-conversation", &value);
+            }
+        }
     }
     if scene == "form" {
         for label in [
@@ -123,7 +136,7 @@ fn placement(w: &AppWindow, scene: &str, ids: &[&str]) {
             }
         }
     }
-    if matches!(scene, "list" | "history" | "clean" | "default") {
+    if matches!(scene, "history" | "clean" | "default") {
         let area = |id| crate::org_view::check::item(w, id).as_ref().map(row_overlap_checks::rect);
         let send = area("shared-send");
         let card = area("shared-conversation");
@@ -163,7 +176,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         true
     })));
     stages.push(feeds::capture(out, "agents-01-empty", ready, |w| {
-        placement(w, "empty", &["shared-filter", "shared-refresh", "shared-turn", "shared-send"]);
+        placement(w, "empty", &["shared-filter", "shared-refresh"]);
         w.global::<OrgBridge>().set_agents_group_filter("winter-timetables".into());
     }));
     stages.push(feeds::capture(out, "agents-02-filtered", ready, |w| {

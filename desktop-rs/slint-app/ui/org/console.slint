@@ -13,7 +13,7 @@ export struct CapRow {
     target: string, setting-key: string, spend: string, hard: bool, exceeded: bool, index: int,
 }
 export struct UsageRow {
-    user: string, service: string, group: string, units: string, cost: string,
+    user: string, service: string, units: string, cost: string,
 }
 
 export global OrgConsole {
@@ -111,7 +111,7 @@ export component ConsoleBar inherits VerticalLayout {
             horizontal-stretch: 1;
             color: OrgConsole.error != "" ? Palette.danger : Palette.muted;
             // i18n: Organization management, progress while waiting for the server
-            text: OrgConsole.loading ? @tr("Working...") : OrgConsole.error != "" ? OrgConsole.error : OrgConsole.notice;
+            text: OrgConsole.loading ? @tr("Working…") : OrgConsole.error != "" ? OrgConsole.error : OrgConsole.notice;
         }
         if OrgConsole.error != "": TextButton {
             accessible-id: "org-retry";

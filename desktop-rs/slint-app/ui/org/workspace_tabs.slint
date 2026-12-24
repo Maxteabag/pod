@@ -5,20 +5,24 @@ import { Palette, Look } from "../theme.slint";
 import { TextButton, IconButton } from "../kit/buttons.slint";
 import { Badge, Chip } from "../kit/chips.slint";
 import { Field, Editor } from "../fields.slint";
-import { SelectBox } from "../agent_controls.slint";
+import { SelectBox, FollowSelect } from "../agent_controls.slint";
 import { ShowMore } from "../kit/show_more.slint";
-import { OrgHead, OrgField } from "parts.slint";
+import { OrgHead, OrgField, OrgFact } from "parts.slint";
+import { Block } from "../transcript.slint";
 import { OrgGroupSelect, OrgPickMany } from "picks.slint";
 import { OrgBridge, OrgCard, FormLabel, OrgArtifactItem } from "models.slint";
 
-component RoomListStatus inherits Badge {
+// Pausing can be undone, so it reads as a plain state.
+component RoomListStatus inherits Text {
     in property <string> room-id;
     accessible-role: text;
     accessible-id: "room-paused:" + root.room-id;
-    accessible-label: root.label;
+    accessible-label: self.text;
     // i18n: Organization rooms, identifies a room where posting has stopped
-    label: @tr("Paused");
-    tone: "danger";
+    text: @tr("Paused");
+    color: Palette.muted;
+    font-size: ChromeText.note;
+    vertical-alignment: center;
 }
 
 export component OrgRoomsTab inherits HorizontalLayout {
@@ -48,7 +52,18 @@ export component OrgRoomsTab inherits HorizontalLayout {
             spacing: root.short-panel ? Space.tight : Space.normal;
             HorizontalLayout {
                 spacing: Space.small;
-                alignment: end;
+                cross-axis-alignment: center;
+                Text {
+                    // i18n: Organization rooms, title above the list of shared conversations (noun)
+                    text: @tr("Rooms");
+                    color: Palette.text;
+                    font-size: ChromeText.copy;
+                    font-family: Palette.chrome-family;
+                    font-weight: 600;
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    overflow: elide;
+                }
                 IconButton {
                     accessible-id: "room-refresh";
                     icon: @image-url("../icons/refresh.svg");
@@ -98,7 +113,7 @@ export component OrgRoomsTab inherits HorizontalLayout {
                                 cross-axis-alignment: center;
                                 spacing: Space.small;
                                 Text {
-                                    text: "# " + (r.name != "" ? r.name : r.room-id);
+                                    text: r.name != "" ? r.name : r.room-id;
                                     color: Palette.text;
                                     font-size: ChromeText.label;
                                     font-weight: 600;
@@ -177,7 +192,7 @@ export component OrgRoomsTab inherits HorizontalLayout {
             padding: root.narrow || root.short-panel ? Space.small : Space.gutter;
             spacing: root.short-panel ? Space.tight : Space.normal;
             if root.selected: Text {
-                text: "# " + (OrgBridge.selected-room-name != "" ? OrgBridge.selected-room-name : OrgBridge.selected-room-id);
+                text: OrgBridge.selected-room-name != "" ? OrgBridge.selected-room-name : OrgBridge.selected-room-id;
                 color: Palette.text;
                 font-size: ChromeText.body;
                 font-family: Palette.chrome-family;
@@ -195,10 +210,12 @@ export component OrgRoomsTab inherits HorizontalLayout {
             if root.selected: HorizontalLayout {
                 spacing: Space.small;
                 cross-axis-alignment: center;
-                if OrgBridge.selected-room-stopped: Badge {
+                if OrgBridge.selected-room-stopped: Text {
                     // i18n: Organization rooms, posting has stopped
-                    label: @tr("Paused");
-                    tone: "danger";
+                    text: @tr("Paused");
+                    color: Palette.muted;
+                    font-size: ChromeText.detail;
+                    vertical-alignment: center;
                 }
                 if root.writable && !OrgBridge.room-stream-live && OrgBridge.error-message == "": Badge {
                     // i18n: Organization rooms, opening the message stream
@@ -211,7 +228,6 @@ export component OrgRoomsTab inherits HorizontalLayout {
                     // i18n: Organization rooms, button changing whether members can post in this room
                     text: OrgBridge.selected-room-stopped ? @tr("Resume room") : @tr("Pause room");
                     width-limit: parent.width - 8 * ChromeText.label;
-                    danger: !OrgBridge.selected-room-stopped;
                     clicked => { OrgBridge.toggle-room-stopped(); }
                 }
             }
@@ -237,7 +253,7 @@ export component OrgRoomsTab inherits HorizontalLayout {
                             Text {
                                 text: OrgBridge.peer-card-summary;
                                 color: Palette.muted;
-                                font-family: Palette.code-family;
+                                font-family: Palette.body-family;
                                 font-size: ChromeText.note;
                                 wrap: word-wrap;
                             }
@@ -532,22 +548,7 @@ export component OrgAgentsTab inherits VerticalLayout {
                                 min-width: 0px;
                                 wrap: word-wrap;
                             }
-                            if ag.group-slug != "": Text {
-                                text: ag.group-slug;
-                                color: Palette.muted;
-                                font-size: ChromeText.note;
-                                min-width: 0px;
-                                wrap: word-wrap;
-                            }
-                            if ag.redactions-label != "": Text {
-                                text: ag.redactions-label;
-                                color: Palette.warning;
-                                font-weight: 600;
-                                font-size: ChromeText.detail;
-                                wrap: word-wrap;
-                            }
                             if ag.summary != "": Text { text: ag.summary; color: Palette.muted; font-size: ChromeText.detail; wrap: word-wrap; }
-                            if ag.skills-label != "": Text { text: ag.skills-label; color: Palette.muted; font-size: ChromeText.note; min-width: 0px; wrap: word-wrap; }
                         }
                     }
                 }
@@ -561,13 +562,21 @@ export component OrgAgentsTab inherits VerticalLayout {
                     title: OrgBridge.selected-agent-id == "" ? @tr("Conversation")
                         : OrgBridge.selected-agent-name != "" ? OrgBridge.selected-agent-name : OrgBridge.selected-agent-id;
                     // i18n: Organization shared agents, instructions shown before the member selects an agent
-                    subtitle: OrgBridge.selected-agent-meta != "" ? OrgBridge.selected-agent-meta : @tr("Select a shared agent to chat.");
+                    subtitle: OrgBridge.selected-agent-id == "" ? @tr("Choose a shared agent to chat.") : "";
                     if OrgBridge.selected-agent-summary != "": Text {
                         text: OrgBridge.selected-agent-summary;
                         color: Palette.text;
                         font-size: ChromeText.hint;
                         wrap: word-wrap;
                     }
+                    // i18n: Shared agents, detail: the group that can use this agent (noun)
+                    if OrgBridge.selected-agent-group != "": OrgFact { label: @tr("Group"); value: OrgBridge.selected-agent-group; }
+                    // i18n: Shared agents, detail: whether earlier messages came along (noun)
+                    if OrgBridge.selected-agent-history != "": OrgFact { label: @tr("History"); value: OrgBridge.selected-agent-history; }
+                    // i18n: Shared agents, detail: the skills the agent brings along (noun, plural)
+                    if OrgBridge.selected-agent-skills != "": OrgFact { label: @tr("Skills"); value: OrgBridge.selected-agent-skills; }
+                    // i18n: Shared agents, detail: how much private text was taken out before sharing
+                    if OrgBridge.selected-agent-removed != "": OrgFact { label: @tr("Removed for privacy"); value: OrgBridge.selected-agent-removed; }
                     for turn in OrgBridge.agent-turns: Rectangle {
                         border-radius: Look.r-control;
                         background: Palette.sunken;
@@ -578,7 +587,7 @@ export component OrgAgentsTab inherits VerticalLayout {
                             if turn.time-label != "": Text { text: turn.time-label; color: Palette.muted; font-size: ChromeText.caption; wrap: word-wrap; }
                         }
                     }
-                    Rectangle {
+                    if OrgBridge.selected-agent-id != "": Rectangle {
                         height: Grid.u18 + (root.narrow ? Space.tight + send.height : 0px);
                         Field {
                             x: 0px;
@@ -589,7 +598,6 @@ export component OrgAgentsTab inherits VerticalLayout {
                             text <=> OrgBridge.agent-turn-body;
                             follow-caret: true;
                             accessible-label: self.placeholder-text;
-                            enabled: OrgBridge.selected-agent-id != "";
                             // i18n: Organization shared agents, message field hint in the shared agent chat
                             placeholder-text: @tr("Message");
                             accepted => { OrgBridge.send-agent-turn(); }
@@ -602,7 +610,7 @@ export component OrgAgentsTab inherits VerticalLayout {
                             // i18n: Organization shared agents, button sending the prompt to the shared agent
                             text: @tr("Send");
                             primary: true;
-                            enabled: OrgBridge.selected-agent-id != "";
+                            enabled: OrgBridge.agent-turn-body != "";
                             clicked => { OrgBridge.send-agent-turn(); }
                         }
                     }
@@ -679,7 +687,7 @@ export component OrgArtifactsTab inherits Rectangle {
                 pad-x: Space.normal;
                 label-size: ChromeText.detail;
                 // i18n: Shared artifacts, organization filter
-                label: @tr("Org");
+                label: @tr("Organization");
                 active: !root.grouped && OrgBridge.artifacts-scope == "org";
                 clicked => { root.choose-scope("org"); }
             }
@@ -742,16 +750,23 @@ export component OrgArtifactsTab inherits Rectangle {
                         // i18n: Shared artifacts, accessible name of the draft title
                         accessible-label: @tr("Artifact title");
                     }
-                    // i18n: Shared artifacts, media type of the draft
+                    // i18n: Shared artifacts, what kind of content the draft holds (noun)
                     FormLabel { text: @tr("Type"); }
-                    Field {
-                        input-id: "pub-type";
+                    FollowSelect {
+                        accessible-id: "pub-type";
                         width: Grid.u75;
-                        follow-caret: true;
-                        text <=> OrgBridge.pub-art-type;
-                        placeholder-text: "text/markdown";
-                        // i18n: Shared artifacts, accessible media type label
-                        accessible-label: @tr("Content type");
+                        accessible-label: @tr("Type");
+                        model: [
+                            // i18n: Shared artifacts, type of content: plain text (noun)
+                            @tr("artifact.type" => "Text"),
+                            // i18n: Shared artifacts, type of content: text with Markdown formatting (name)
+                            @tr("artifact.type" => "Markdown"),
+                            // i18n: Shared artifacts, type of content: an HTML page (noun)
+                            @tr("artifact.type" => "Web page"),
+                        ];
+                        option-ids: ["text/plain", "text/markdown", "text/html"];
+                        index: OrgBridge.pub-art-type == "text/plain" ? 0 : OrgBridge.pub-art-type == "text/html" ? 2 : 1;
+                        selected => { OrgBridge.pub-art-type = self.option-ids[self.current-index]; }
                     }
                 }
                 HorizontalLayout {
@@ -818,7 +833,8 @@ export component OrgArtifactsTab inherits Rectangle {
                             // i18n: Shared artifacts, submit this draft
                             text: @tr("Publish");
                             primary: true;
-                            enabled: OrgBridge.signed-in;
+                            enabled: OrgBridge.signed-in && OrgBridge.pub-art-title != "" && OrgBridge.pub-art-content != ""
+                                && (OrgBridge.pub-art-scope != "group" || OrgBridge.pub-art-group != "");
                             clicked => { OrgBridge.publish-artifact(); }
                         }
                     }
@@ -878,16 +894,7 @@ export component OrgArtifactsTab inherits Rectangle {
                                     min-width: 0px;
                                     wrap: word-wrap;
                                 }
-                                if tile.art.scope != "": Text {
-                                    text: tile.art.scope;
-                                    color: Palette.text;
-                                    font-size: ChromeText.detail;
-                                    font-weight: 600;
-                                    min-width: 0px;
-                                    wrap: word-wrap;
-                                }
                                 if tile.art.summary != "": Text { text: tile.art.summary; color: Palette.muted; font-size: ChromeText.small; wrap: word-wrap; }
-                                if tile.art.content-type != "": Text { text: tile.art.content-type; color: Palette.muted; font-size: ChromeText.caption; wrap: word-wrap; }
                             }
                         }
                         more := ShowMore { total: OrgBridge.artifacts.length; }
@@ -926,7 +933,7 @@ export component OrgArtifactsTab inherits Rectangle {
                             spacing: Space.small;
                             Text {
                                 // i18n: Shared artifacts, prompt when nothing is selected
-                                text: !root.selected ? @tr("Select an artifact to inspect")
+                                text: !root.selected ? @tr("Choose an artifact")
                                     : OrgBridge.selected-artifact-title != "" ? OrgBridge.selected-artifact-title : OrgBridge.selected-artifact-id;
                                 color: Palette.text;
                                 font-size: ChromeText.body;
@@ -943,11 +950,21 @@ export component OrgArtifactsTab inherits Rectangle {
                                 wrap: word-wrap;
                             }
                             if root.selected: Rectangle { height: Grid.pixel; background: Palette.rule; }
-                            if root.selected: Text {
+                            for block in root.selected ? OrgBridge.selected-artifact-blocks : []: Block {
+                                block: block;
+                                body-size: ChromeText.hint;
+                                body-color: Palette.text;
+                                viewer: false;
+                                link-clicked(url) => { OrgBridge.link-clicked(url); }
+                            }
+                            if root.selected && OrgBridge.selected-artifact-blocks.length == 0: Text {
                                 // i18n: Shared artifacts, selected item without a text preview
-                                text: OrgBridge.selected-artifact-content != "" ? OrgBridge.selected-artifact-content : @tr("No content to display.");
-                                color: Palette.text;
-                                font-family: Palette.code-family;
+                                text: OrgBridge.selected-artifact-content == "" ? @tr("No content to display.")
+                                    // i18n: Shared artifacts, the selected item is a web page, which this preview does not show
+                                    : OrgBridge.selected-artifact-kind == "page" ? @tr("This is a web page. Open it in the side panel to see it.")
+                                    : OrgBridge.selected-artifact-content;
+                                color: OrgBridge.selected-artifact-content == "" || OrgBridge.selected-artifact-kind == "page" ? Palette.muted : Palette.text;
+                                font-family: Palette.body-family;
                                 font-size: ChromeText.hint;
                                 wrap: word-wrap;
                             }

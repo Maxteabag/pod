@@ -11,7 +11,7 @@ pub(super) fn role(role: &str) -> String {
         // i18n: Organization, role with administration rights in assigned groups
         "group_admin" => tr!("Group admin"),
         // i18n: Organization, administrator for the entire organization
-        "org_admin" => tr!("Organization admin"),
+        "org_admin" => tr!("Administrator"),
         // i18n: Organization, highest privilege role
         "org_owner" => tr!("Owner"),
         // i18n: Organization, invited outsider with limited access
@@ -149,67 +149,138 @@ fn service(service: &str) -> String {
     }
 }
 
+/// Money, always with two decimals. A cost too small to show is not nothing.
 fn amount(n: f64) -> String {
-    let places = if (n * 100.).fract().abs() < 1e-8 {
-        2
-    } else {
-        6
+    if n > 0. && n < 0.005 {
+        return format!("<{}", format::decimal(current(), 0.01, 2));
+    }
+    format::decimal(current(), n, 2)
+}
+
+/// A large number as people say it: "1.2 billion".
+fn spoken_count(n: i64) -> String {
+    let tag = current();
+    let of = |unit: f64| {
+        let value = (n as f64 / unit * 10.).round() / 10.;
+        format::decimal(tag, value, u8::from(value.fract() != 0.))
     };
-    format::decimal(current(), n, places)
+    match n {
+        // i18n: Usage, a rounded large number; {} is such as "1.2"
+        999_950_000.. => tr!("{} billion", of(1e9)),
+        // i18n: Usage, a rounded large number; {} is such as "3.4"
+        1_000_000.. => tr!("{} million", of(1e6)),
+        _ => format::number(tag, n),
+    }
+}
+
+/// What one service counted. Only language models count in tokens.
+fn units(service: &str, u: &Units) -> String {
+    let (input, output) = (spoken_count(u.input), spoken_count(u.output));
+    let mut text = if service == "llm" {
+        // i18n: Usage, what a language model read and wrote; {0} and {1} are numbers such as "1.2 billion"
+        tr!("{0} tokens in, {1} out", input, output)
+    } else {
+        // i18n: Usage, what a service took in and gave back; {0} and {1} are numbers such as "1.2 billion"
+        tr!("{0} in, {1} out", input, output)
+    };
+    if u.cached > 0 {
+        text.push_str(clarp_core::text::list_comma());
+        // i18n: Usage, the part of the input that was read from the cache (lowercase, follows a comma)
+        text.push_str(&tr!("{} cached", spoken_count(u.cached)));
+    }
+    text
+}
+
+#[derive(Default)]
+struct Units {
+    input: i64,
+    output: i64,
+    cached: i64,
+    usd: f64,
+    nok: f64,
 }
 
 fn cost(usd: f64, nok: f64) -> slint::SharedString {
     format!("{} USD, {} NOK", amount(usd), amount(nok)).into()
 }
 
-fn target(t: &Target, names: &BTreeMap<&str, String>) -> String {
+/// Everyone in the organization by ID. Members who share a name are told
+/// apart by their address.
+fn member_names(members: &[Member]) -> BTreeMap<&str, String> {
+    let shared = |name: &str| members.iter().filter(|m| m.person.name == name).count() > 1;
+    members
+        .iter()
+        .map(|m| {
+            let p = &m.person;
+            let name = match p.name.trim() {
+                "" => p.email.clone(),
+                _ if shared(&p.name) => format!("{} ({})", p.name, p.email),
+                name => name.to_owned(),
+            };
+            (p.id.as_str(), name)
+        })
+        .collect()
+}
+
+fn person(id: &str, names: &BTreeMap<&str, String>) -> String {
+    names
+        .get(id)
+        .cloned()
+        // i18n: Usage and budgets, a cost or limit of someone who is no longer in the member list
+        .unwrap_or_else(|| tr!("Unknown member"))
+}
+
+fn target_name(t: &Target, names: &BTreeMap<&str, String>, directory: &Directory) -> String {
     match t {
-        // i18n: Usage and budgets, name or ID of a specific member
-        Target::User(id) => tr!("Member: {}", names.get(id.as_str()).unwrap_or(id)),
-        // i18n: Usage and budgets, group identified by its slug
-        Target::Group(slug) => tr!("Group: {}", slug),
+        Target::User(id) => person(id, names),
+        Target::Group(slug) => directory.group(slug),
     }
 }
 
-fn usage_row(u: &Usage, names: &BTreeMap<&str, String>) -> UsageRow {
-    let tag = current();
-    UsageRow {
-        user: names
-            .get(u.user_id.as_str())
-            .unwrap_or(&u.user_id)
-            .clone()
-            .into(),
-        group: match &u.group {
-            Some(g) => target(&Target::Group(g.clone()), names),
-            // i18n: Usage, costs not associated with a group
-            None => tr!("No group"),
-        }
-        .into(),
-        service: service(&u.service).into(),
-        // i18n: Usage, unit counts for input, output and cached input for one service
-        units: tr!(
-            "Input {0}, output {1}, cached {2}",
-            format::number(tag, u.input),
-            format::number(tag, u.output),
-            format::number(tag, u.cached)
-        )
-        .into(),
-        cost: cost(u.usd, u.nok),
+/// The same name in the menu, where members and groups stand together.
+fn target_choice(t: &Target, names: &BTreeMap<&str, String>, directory: &Directory) -> String {
+    let name = target_name(t, names, directory);
+    match t {
+        // i18n: Usage and budgets, name of a specific member
+        Target::User(_) => tr!("Member: {}", name),
+        // i18n: Usage and budgets, name of a group
+        Target::Group(_) => tr!("Group: {}", name),
     }
+}
+
+/// One line for each person and service, whichever groups the costs belong to.
+fn usage_rows(usage: &[Usage], names: &BTreeMap<&str, String>) -> Vec<UsageRow> {
+    let mut lines: Vec<((&str, &str), Units)> = Vec::new();
+    for u in usage {
+        let key = (u.service.as_str(), u.user_id.as_str());
+        let at = lines.iter().position(|(known, _)| *known == key).unwrap_or_else(|| {
+            lines.push((key, Units::default()));
+            lines.len() - 1
+        });
+        let sum = &mut lines[at].1;
+        sum.input += u.input;
+        sum.output += u.output;
+        sum.cached += u.cached;
+        sum.usd += u.usd;
+        sum.nok += u.nok;
+    }
+    lines
+        .into_iter()
+        .map(|((kind, user), sum)| UsageRow {
+            user: person(user, names).into(),
+            service: service(kind).into(),
+            units: units(kind, &sum).into(),
+            cost: cost(sum.usd, sum.nok),
+        })
+        .collect()
 }
 
 pub(super) fn spending(w: &AppWindow) {
     let c = w.global::<OrgConsole>();
+    let directory = crate::org_view::groups::directory(w);
     let index = DATA.with_borrow_mut(|d| {
         let selected = d.targets.get(c.get_target_index() as usize).cloned();
-        let names: BTreeMap<_, _> = d
-            .members
-            .iter()
-            .map(|m| {
-                let p = &m.person;
-                (p.id.as_str(), format!("{}, {}, {}", p.name, p.email, p.id))
-            })
-            .collect();
+        let names = member_names(&d.members);
         let mut targets = BTreeSet::new();
         targets.extend(d.groups.iter().cloned().map(Target::Group));
         for m in &d.members {
@@ -219,7 +290,6 @@ pub(super) fn spending(w: &AppWindow) {
         targets.extend(d.budgets.iter().map(|b| b.target.clone()));
         // Each service row contributes exactly once, regardless of group memberships.
         let mut totals = (0., 0.);
-        let mut usage = Vec::new();
         for u in &d.usage {
             totals.0 += u.usd;
             totals.1 += u.nok;
@@ -227,19 +297,18 @@ pub(super) fn spending(w: &AppWindow) {
             if let Some(group) = &u.group {
                 targets.insert(Target::Group(group.clone()));
             }
-            usage.push(usage_row(u, &names));
         }
         c.set_total(cost(totals.0, totals.1));
-        c.set_usage(model(usage));
+        c.set_usage(model(usage_rows(&d.usage, &names)));
         d.targets = targets.into_iter().collect();
-        let labels = d.targets.iter().map(|t| target(t, &names).into()).collect();
+        let labels = d.targets.iter().map(|t| target_choice(t, &names, &directory).into()).collect();
         c.set_target_index(-1);
         c.set_targets(model(labels));
         c.set_caps(model(
             d.budgets
                 .iter()
                 .map(|b| CapRow {
-                    target: target(&b.target, &names).into(),
+                    target: target_name(&b.target, &names, &directory).into(),
                     setting_key: match &b.target {
                         Target::User(id) => format!("budgets.user.{id}.enforcement"),
                         Target::Group(slug) => format!("budgets.group.{slug}.enforcement"),
