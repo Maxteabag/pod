@@ -58,7 +58,7 @@ fn the_status_line_names_the_tool_with_its_elapsed_time_from_the_host_clock() {
     assert_eq!(line.text, "Thinking: Finding the flaky test, 0:03", "thinking ticks from turn_started_ms");
     assert_eq!(status_line(&turn_full(after(6)), 1759480004300).unwrap().text, "Responding, 0:04");
     let ended = status_line(&turn_full(after(23)), 1759480099999).unwrap();
-    assert_eq!(ended.text, "Interrupted");
+    assert_eq!(ended.text, "The reply was stopped.");
     assert!(!ended.busy);
     assert!(status_line(&turn_full(1), 0).is_none(), "nothing when idle");
 }

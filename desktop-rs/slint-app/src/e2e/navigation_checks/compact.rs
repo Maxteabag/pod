@@ -171,7 +171,7 @@ fn exercise_case(stages: &mut Vec<Stage>, density: &'static str, out: String) {
         WIDTH_BEFORE.with(|v| v.set(width));
         let queued = w.get_chats().iter().any(|c| c.session == "mike" && c.queue == 1);
         QUEUED_BEFORE.with(|v| v.set(queued));
-        let badge = labelled("Next attention, number 1");
+        let badge = labelled("Next item that needs you, number 1");
         let mike = explorer_row("Mike").unwrap_or_default();
         check(queued && mike.2 > 0.0 && mike.3 > 0.0
             && !look.get_show_attention_numbers()
@@ -217,7 +217,7 @@ fn exercise_case(stages: &mut Vec<Stage>, density: &'static str, out: String) {
             && w.get_sidebar_focused() != pointer && w.get_sidebar_pointer_in_list() == pointer
             && (row.0, row.1, row.2) == (held.get().0, held.get().1, held.get().2)
             && (processes || row.3 == held.get().3)
-            && labelled("Next attention, number 1").is_none(),
+            && labelled("Next item that needs you, number 1").is_none(),
             &format!("{phase}: the queue number disappears without moving Rachel"));
         work_fits(row, held.get(), &phase);
         if pointer {

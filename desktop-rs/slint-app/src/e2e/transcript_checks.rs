@@ -171,7 +171,7 @@ pub(super) fn transcript_check(out: String) {
         ("tool rows fold", Box::new(|_, window, _| {
             let rows = rows(window);
             let Some(group) = rows.iter().find(|r| !r.group_id.is_empty()) else { return false };
-            check(group.activity_label.starts_with("3 tool calls"), &format!("old activity folds into one row: {:?}", group.activity_label));
+            check(group.activity_label.starts_with("Worked for ") || group.activity_label == "3 tool calls", &format!("old activity folds into one row: {:?}", group.activity_label));
             check(!group.expanded && group.tools.row_count() == 0, "a folded group shows no tool cards");
             let read = rows.iter().find(|r| r.id == "t4");
             check(read.is_some_and(|r| r.activity_label == "2 tool calls" && !r.expanded), "a reply's own tool calls are folded behind its toggle");

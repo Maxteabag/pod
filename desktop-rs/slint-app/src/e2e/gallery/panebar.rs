@@ -238,6 +238,8 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 return false;
             };
             w.invoke_resize_split(split.id, 0.70);
+            // As if part of the draft were selected.
+            w.global::<ArtifactPanelBridge>().set_text_selected(true);
             true
         }),
     ));
@@ -329,7 +331,6 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 "artifact-panel-zoom-in",
                 "artifact-panel-tools-toggle",
                 "artifact-panel-revise-toggle",
-                "export-copy",
                 "export-md",
                 "export-html",
                 "export-audio-overview",

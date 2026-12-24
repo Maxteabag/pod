@@ -337,8 +337,8 @@ impl Engine {
             self.provider.privacy_error.clear();
         } else {
             self.provider.privacy.status =
-                VerificationStatus::Tampered("The device key answer could not be read".into());
-            self.provider.privacy_error = "The device key answer could not be read".into();
+                VerificationStatus::Tampered("The computer's answer about the access key could not be read".into());
+            self.provider.privacy_error = "The computer's answer about the access key could not be read".into();
         }
         true
     }

@@ -56,20 +56,6 @@ fn scene(
             "bindings-02-empty" => bounds("keymap-no-results"),
             "bindings-06-capture" => bounds("keymap-status"),
             "bindings-07-conflict" => bounds("keymap-error"),
-            "bindings-09-profile" => {
-                // i18n: Key bindings editor, accessible name of the JSON field
-                let label = clarp_core::tr!("Keymap JSON");
-                // In Chinese the disclosure button and text area share a label.
-                ElementQuery::from_root(w)
-                    .match_predicate(move |e| {
-                        e.accessible_role() != Some(AccessibleRole::Button)
-                            && e.accessible_label().as_deref() == Some(label.as_str())
-                            && e.size().height > 0.
-                            && e.size().width > 0.
-                    })
-                    .find_first()
-                    .map(|e| rect(&e))
-            }
             _ => field(w).map(|e| rect(&e)),
         };
         let fits = card.is_some_and(|area| {
@@ -126,12 +112,9 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     }, || headless::press(Key::Escape)));
     stages.push(scene(out, "bindings-08-kept", |w| {
         next_agent(w) && w.global::<KeymapBridge>().get_error().is_empty()
-    }, || headless::press(Key::Tab)));
-    stages.push(scene(out, "bindings-09-profile", |w| {
-        w.get_keymap_json_focused() && w.global::<KeymapBridge>().get_profile().contains("\"version\": 2")
-    }, || headless::press(Key::Escape)));
+    }, || {}));
     stages.push(("return to the search field", Box::new(|_, w, _| {
-        if w.get_keymap_json_focused() {
+        if w.get_keymap_typing() {
             return false;
         }
         check(
@@ -146,7 +129,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         true
     })));
     stages.push(("edit the filter directly", Box::new(|_, w, _| {
-        if !w.get_keymap_json_focused() {
+        if !w.get_keymap_typing() {
             return false;
         }
         headless::press_with(&[Key::Control], "a");
@@ -155,7 +138,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         true
     })));
     stages.push(("verify direct filter edit", Box::new(|_, w, _| {
-        if w.get_keymap_json_focused() {
+        if w.get_keymap_typing() {
             return false;
         }
         check(

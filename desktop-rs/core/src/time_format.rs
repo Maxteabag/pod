@@ -187,6 +187,28 @@ pub fn day_of<Tz: TimeZone>(epoch_millis: i64, now: &DateTime<Tz>) -> String {
     if day.year() == now.date_naive().year() { format::day_month(i18n::current(), day) } else { format::date(i18n::current(), day) }
 }
 
+/// The clock time of an epoch-milliseconds instant: "20:53". Empty for a
+/// missing or zero instant.
+pub fn time_of<Tz: TimeZone>(epoch_millis: i64, now: &DateTime<Tz>) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
+    if epoch_millis <= 0 {
+        return String::new();
+    }
+    now.timezone().timestamp_millis_opt(epoch_millis).single().map(|moment| short_time(&moment)).unwrap_or_default()
+}
+
+/// The day and time of an epoch-milliseconds instant: "20 Dec, 20:53". Empty
+/// for a missing or zero instant.
+pub fn day_and_time<Tz: TimeZone>(epoch_millis: i64, now: &DateTime<Tz>) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
+    let (day, time) = (day_of(epoch_millis, now), time_of(epoch_millis, now));
+    if day.is_empty() || time.is_empty() { day } else { format!("{day}, {time}") }
+}
+
 /// Short clock time for an ISO-8601 message timestamp, or empty.
 pub fn clock_time<Tz: TimeZone>(timestamp: &str, zone: &Tz) -> String
 where
@@ -228,6 +250,28 @@ pub fn compact_duration(milliseconds: i64) -> String {
         return format::span(tag, format::Span::HoursMinutes, &number(hours), &format!("{:02}", minutes % 60));
     }
     format::span(tag, format::Span::Days, &number(hours / 24), "")
+}
+
+/// A length of time in whole words: "4 seconds", "2 minutes", "1 hour",
+/// "3 hours 5 minutes". Negative reads "0 seconds".
+pub fn long_duration(milliseconds: i64) -> String {
+    let seconds = (milliseconds / 1000).max(0);
+    if seconds < 60 {
+        // i18n: a length of time written out; {n} is how many
+        return tr!("{n} second" | "{n} seconds" % seconds);
+    }
+    let minutes = (seconds + 30) / 60;
+    // i18n: a length of time written out; {n} is how many
+    let spoken_minutes = |n: i64| tr!("{n} minute" | "{n} minutes" % n);
+    if minutes < 60 {
+        return spoken_minutes(minutes);
+    }
+    // i18n: a length of time written out; {n} is how many
+    let hours = tr!("{n} hour" | "{n} hours" % (minutes / 60));
+    match minutes % 60 {
+        0 => hours,
+        rest => format!("{hours} {}", spoken_minutes(rest)),
+    }
 }
 
 /// A length of time in a sentence: "40 s", "5 min", "2 h 5 min", "3 d".

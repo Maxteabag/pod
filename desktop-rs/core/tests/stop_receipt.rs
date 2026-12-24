@@ -72,8 +72,8 @@ fn no_goals_paused_is_left_out_and_paused_goals_are_said() {
 
 #[test]
 fn an_older_host_says_its_effects_are_unknown() {
-    assert_eq!(said(json!({"ok": true, "terminated": 1})), line("Stopped, effects unknown"));
-    assert_eq!(said(json!({"ok": true, "terminated": 0})), line("Stop sent, effects unknown"));
+    assert_eq!(said(json!({"ok": true, "terminated": 1})), line("Stopped. Some of the work may be done."));
+    assert_eq!(said(json!({"ok": true, "terminated": 0})), line("Stop sent. Some of the work may be done."));
 }
 
 #[test]

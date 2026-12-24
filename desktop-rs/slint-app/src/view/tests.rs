@@ -146,9 +146,9 @@ fn the_availability_line_is_the_row_status() {
     assert_eq!(super::row_activity(&row, clock), "Busy, 25 messages ahead of you");
     // A state this desktop does not know, without a reason, says nothing.
     row.availability = clarp_core::availability::parse(&serde_json::json!({"state": "napping"}));
-    assert_eq!(super::row_activity(&row, clock), clarp_core::stall::ROW_STATUS);
+    assert_eq!(super::row_activity(&row, clock), clarp_core::stall::row_status(1, 0));
     row.availability = None;
-    assert_eq!(super::row_activity(&row, clock), clarp_core::stall::ROW_STATUS);
+    assert_eq!(super::row_activity(&row, clock), clarp_core::stall::row_status(1, 0));
     row.stalled_since = None;
     assert_eq!(super::row_activity(&row, clock), "Reading files");
 }

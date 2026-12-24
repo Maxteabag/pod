@@ -5,6 +5,7 @@ import { IconTextButton, TextButton } from "../kit/buttons.slint";
 import { HostDownBridge } from "../host_down.slint";
 import { VoiceBridge } from "../voice.slint";
 import { AgentAvatar } from "../avatar.slint";
+import { PodMark } from "../kit/pod_mark.slint";
 import { PaneView } from "models.slint";
 
 export component EmptyChat inherits Rectangle {
@@ -30,11 +31,7 @@ export component EmptyChat inherits Rectangle {
         }
         if root.pane.session == "": HorizontalLayout {
             alignment: center;
-            Image {
-                source: @image-url("../icons/clarp.svg");
-                width: Grid.u22;
-                height: Grid.u22;
-            }
+            PodMark { size: Grid.u22; }
         }
         Text {
             font-family: Palette.chrome-family;

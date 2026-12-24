@@ -343,8 +343,6 @@ fn show(app: &App, window: &AppWindow) {
         "loading"
     } else if let JumpState::Failed = jump {
         "unreachable"
-    } else if answered && results.local {
-        "loaded-only"
     } else {
         ""
     };

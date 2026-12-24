@@ -9,6 +9,7 @@ import { Palette, Look } from "theme.slint";
 import { Field } from "fields.slint";
 import { TooltipArea } from "tooltip.slint";
 import { IconButton, IconTextButton } from "kit/buttons.slint";
+import { Switch } from "kit/switch.slint";
 
 export struct QuickSummonTarget {
     session: string,
@@ -212,59 +213,23 @@ export component QuickSummonOverlay inherits Rectangle {
 
                     Rectangle { horizontal-stretch: 1; min-width: Grid.u2; }
 
-                    // Toggle: keep in background with toast vs open chat in main window.
-                    Rectangle {
-                        height: Grid.u14;
-                        width: open-main-row.preferred-width + Grid.u9;
-                        border-radius: Design.card;
-                        background: open-main-touch.pressed ? Palette.control : QuickSummonBridge.open-in-main ? Palette.accent.with-alpha(0.18) : open-main-touch.has-hover ? Palette.hover : transparent;
-                        border-width: Grid.pixel;
-                        border-color: QuickSummonBridge.open-in-main ? Palette.accent : Palette.rule;
-                        animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                        animate border-color { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-                        accessible-role: checkbox;
-                        accessible-id: "quick-summon-open-main";
-                        accessible-checked: QuickSummonBridge.open-in-main;
-                        // i18n: Quick chat toggle chip: open the sent conversation in the main window
-                        accessible-label: @tr("Open in main window");
-                        accessible-action-default => {
+                    // Off: the message goes out and a toast says so. On: its chat opens.
+                    Text {
+                        // i18n: Quick chat, label of the switch that opens the conversation once the message is sent (verb phrase)
+                        text: @tr("Open the chat after sending");
+                        color: Palette.chrome-text;
+                        font-size: ChromeText.small;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Switch {
+                        y: (parent.height - self.height) / 2;
+                        control-id: "quick-summon-open-main";
+                        label: @tr("Open the chat after sending");
+                        checked: QuickSummonBridge.open-in-main;
+                        toggled(on) => {
                             QuickSummonBridge.toggle-open-in-main();
                             prompt-input.focus();
-                        }
-
-                        open-main-row := HorizontalLayout {
-                            padding-left: Space.room;
-                            padding-right: Space.room;
-                            spacing: Space.small;
-                            alignment: center;
-
-                            Image {
-                                source: @image-url("icons/external-link.svg");
-                                width: Grid.u6;
-                                height: Grid.u6;
-                                y: (parent.height - self.height) / 2;
-                                colorize: QuickSummonBridge.open-in-main ? Palette.accent : Palette.muted;
-                            }
-
-                            Text {
-                                // i18n: Quick chat toggle chip: open the chat in the main window after sending
-                                text: @tr("Open in Pod");
-                                color: QuickSummonBridge.open-in-main ? Palette.accent : Palette.muted;
-                                font-size: ChromeText.small;
-                                font-weight: 400;
-                                vertical-alignment: center;
-                            }
-                        }
-
-                        open-main-touch := TooltipArea {
-                            // i18n: Quick chat, tooltip on "Open in Pod"; Ctrl+Enter are key names
-                            tip: @tr("Open the chat after sending (Ctrl+Enter)");
-                            tip-below: true;
-                            mouse-cursor: pointer;
-                            clicked => {
-                                QuickSummonBridge.toggle-open-in-main();
-                                prompt-input.focus();
-                            }
                         }
                     }
 

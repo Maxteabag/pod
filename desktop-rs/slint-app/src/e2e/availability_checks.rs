@@ -2,10 +2,10 @@
 //! the Host says an agent cannot answer now (`availability` on its snapshot
 //! row, then live in an `agent-roster` event of kind `availability`), the
 //! open chat's header shows the status beside the agent's name and avatar
-//! ("Restarting · ~20 s"). There is no banner, and the name is no
+//! ("Restarting, ~20 s"). There is no banner, and the name is no
 //! longer on the frame's border. Busy shows there only while the running
-//! turn answers other agents ("Answering other agents · 1 ahead of you"):
-//! on the user's own turn the working indicator stays at the bottom. No sign of life shows over
+//! turn answers other agents ("Answering other agents, 1 ahead of you"):
+//! on the user's own turn the working indicator stays at the bottom. Not responding shows over
 //! the user's turn too. The chat list's row keeps its own line, as before
 //! ("Restarting, back in ~20 s", "Busy, 1 message ahead of you"). `ok`
 //! takes both away. A `host-updating` event puts "Updating Pod" on every
@@ -24,7 +24,7 @@ fn now() -> i64 {
 }
 
 fn activity(window: &crate::AppWindow, session: &str) -> String {
-    window.get_chats().iter().find(|c| c.session == session).map(|c| c.activity.to_string()).unwrap_or_default()
+    window.get_chats().iter().find(|c| c.session == session).map(|c| if c.watch.is_empty() { c.activity } else { c.watch }.to_string()).unwrap_or_default()
 }
 
 fn element(prefix: &str) -> Option<i_slint_backend_testing::ElementHandle> {
@@ -71,7 +71,7 @@ fn inline_header(window: &crate::AppWindow, accessory: Option<&str>) {
 
 // A centered accessibility box can still have a low baseline. Measure the
 // status letters in the actual frame, including the descenders.
-// When the name already ends in an ellipsis, the gap should stay empty.
+// The gap between the name and the status stays empty.
 fn header_ink(w: &crate::AppWindow, case: &str) {
     let (Some(title), Some(status)) = (element("pane-name:"), element("pane-subtitle:")) else {
         return check(false, "missing name or status in the rendered header");
@@ -85,7 +85,7 @@ fn header_ink(w: &crate::AppWindow, case: &str) {
     let muted = palette.get_muted();
     let warning = palette.get_warning();
     let bg = palette.get_window();
-    // Include antialiasing on the small middle dot, even at 1x.
+    // Include antialiased edges, even at 1x.
     let painted = |col, row, ink: slint::Color| img.get_pixel_checked(col, row).is_some_and(|color| {
         let ink = [ink.red(), ink.green(), ink.blue()];
         let background = [bg.red(), bg.green(), bg.blue()];
@@ -102,8 +102,8 @@ fn header_ink(w: &crate::AppWindow, case: &str) {
         }
     }
     let offset = (first as f32 + end as f32) / (2. * scale) - (y + height / 2.);
-    check(end > first && offset.abs() <= 2. && dot == (case != "scaled"),
-        &format!("inline {case} status ink offset {offset:.2}, middle dot {dot}"));
+    check(end > first && offset.abs() <= 2. && !dot,
+        &format!("inline {case} status ink offset {offset:.2}, a mark in the gap {dot}"));
 }
 
 // Exercise the actual pane with fixed labels so that a roster refresh cannot
@@ -337,7 +337,7 @@ pub fn agent_availability_check(out: String) {
             check(view().working && indicator_drawn(), "the working indicator stays as it is while it answers other agents");
             true
         })),
-        // ---- no sign of life shows over the user's own turn
+        // ---- not responding shows over the user's own turn
         ("silent", Box::new(|_, _, _| {
             let silent = json!({"state": "unresponsive", "text": "Not responding", "since_ms": now(), "back_at_ms": null,
                 "queue_ahead": 0, "last_alive_ms": now() - 4 * 60_000 - 5_000});
@@ -345,7 +345,7 @@ pub fn agent_availability_check(out: String) {
             check(sent.is_ok(), &format!("Rachel's turn for the user went silent: {sent:?}"));
             true
         })),
-        shows("silent", "No sign of life for 4 min", "Not responding, last sign of life 4 min ago", out.clone(), "availability-05-silent"),
+        shows("silent", "Not responding for 4 min", "Not responding for 4 min", out.clone(), "availability-05-silent"),
         // ---- ok clears it
         ("ok", Box::new(|_, _, _| {
             let sent = rachel_turn(None, availability("ok", "", None, 0));

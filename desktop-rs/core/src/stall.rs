@@ -20,30 +20,24 @@ use crate::tr;
 /// The Host's feature name in `/server-info` (`capabilities.features`).
 pub const FEATURE: &str = "stalled_turn";
 
-/// The chat list's status text for a stalled agent.
-pub const ROW_STATUS: &str = "Seems stuck";
-
 /// The indicator's Stop button: the existing Stop.
 pub const STOP_LABEL: &str = "Stop";
 
-/// `ROW_STATUS` in the app's language.
-pub fn row_status() -> String {
-    // i18n: chat list, status of an agent whose turn shows no progress for minutes
-    tr!("Seems stuck")
+/// The chat list's status text for a stalled agent, the same sentence as
+/// for one that shows no sign of life.
+pub fn row_status(stalled_since: i64, now_ms: i64) -> String {
+    crate::availability::not_responding_for(now_ms - stalled_since)
 }
 
 /// The open chat's working indicator while the turn seems stuck: whole
 /// minutes since `stalled_since`, and a line for the user's queued words.
 pub fn indicator(stalled_since: i64, now_ms: i64, queued: bool) -> String {
-    let minutes = (now_ms - stalled_since).max(0) / 60_000;
-    // i18n: chat, working indicator of a turn with no progress; {} is a number of minutes
-    let mut text = tr!("Seems stuck, no progress for {} min", minutes);
-    if queued {
-        text.push_str(crate::text::list_comma());
-        // i18n: chat, after "Seems stuck": the user's message waits behind the stuck turn
-        text.push_str(&tr!("Your message is waiting"));
+    if !queued {
+        return row_status(stalled_since, now_ms);
     }
-    text
+    let minutes = ((now_ms - stalled_since).max(0) / 60_000).max(1);
+    // i18n: chat, working indicator of a turn with no progress while the user's message waits behind it; {} is a number of minutes
+    tr!("Not responding for {} min. Your message is waiting.", minutes)
 }
 
 /// Whether a `/server-info` answer offers the feature.

@@ -334,8 +334,8 @@ pub(super) fn launch_check(out: String) {
                 return false;
             }
             let rows: Vec<String> = window.get_switcher_rows().iter().map(|r| format!("{}:{}", r.kind, r.label)).collect();
-            check(rows == ["contact:Start Paula", "contact:Start Rosa"], &format!("Ctrl+Alt+N lists only the idle contacts: {rows:?}"));
-            check(window.get_switcher_placeholder() == "Start an idle agent", "and says so");
+            check(rows == ["contact:Paula", "contact:Rosa"], &format!("Ctrl+Alt+N lists only the idle contacts: {rows:?}"));
+            check(window.get_switcher_placeholder() == "Chat with an available agent", "and says so");
             shot(&o7, "launch-07-contacts");
             headless::type_text("ro");
             true
@@ -345,7 +345,7 @@ pub(super) fn launch_check(out: String) {
                 return false;
             }
             let first = window.get_switcher_rows().row_data(0).map(|r| r.label.to_string()).unwrap_or_default();
-            check(first == "Start Rosa", &format!("typing narrows the contacts: {first}"));
+            check(first == "Rosa", &format!("typing narrows the contacts: {first}"));
             headless::press(Key::Return);
             true
         })),

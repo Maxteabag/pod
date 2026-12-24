@@ -160,8 +160,8 @@ pub fn wire(window: &AppWindow) {
     globals.bind_open_advanced_launch(|| {
         with_window(open_advanced_from_instant)
     });
-    globals.bind_instant_cycle_backend(|| {
-        with_window(instant_cycle_backend)
+    globals.bind_instant_choose_provider(|index| {
+        with_window(|app, window| instant_choose_provider(app, window, index))
     });
     globals.bind_instant_pick_directory(pick_instant_folder);
     globals.bind_instant_choose_persona(|index| {

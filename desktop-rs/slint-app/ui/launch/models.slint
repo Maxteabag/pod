@@ -259,6 +259,8 @@ export global LaunchHub {
     in-out property <bool> instant-open;
     in property <string> instant-backend-label;
     in property <string> instant-backend;
+    in property <[string]> instant-providers;
+    in property <int> instant-provider-index;
     in property <bool> instant-tiered;
     in property <string> instant-model-label;
     in property <string> instant-directory;
@@ -271,7 +273,7 @@ export global LaunchHub {
     callback open-instant();
     callback close-instant();
     callback open-advanced-launch();
-    callback instant-cycle-backend();
+    callback instant-choose-provider(int);
     callback instant-pick-directory();
     callback instant-choose-persona(int);
     callback instant-starter(string);

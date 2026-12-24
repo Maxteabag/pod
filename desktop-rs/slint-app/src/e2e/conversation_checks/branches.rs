@@ -457,12 +457,12 @@ pub fn branch_check(out: String) {
             "fleet",
             Box::new(move |app, window, elapsed| {
                 if !app.engine.borrow().chat_view_conversation(SESSION)
-                    || window.get_brief_watch() != 1
+                    || !app.engine.borrow().roster().find("mike").is_some_and(|a| a.is_helper() && !a.quota_near.is_empty())
                     || elapsed < Duration::from_millis(400)
                 {
                     return false;
                 }
-                check(press("front-desk-watch"), "inspect folded workers");
+                crate::commands::run(&crate::app().unwrap(), window, "list-watch");
                 check(
                     window
                         .get_chats()

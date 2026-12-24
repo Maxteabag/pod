@@ -675,7 +675,7 @@ export component Pane inherits Rectangle {
         // A pair room stays read-only. New chat owns a separate draft
         // while its canvas covers the room in the active pane.
         composer-box := Rectangle {
-          property <bool> available: !root.zen-reading && (root.instant-here || !root.pane.pair);
+          property <bool> available: !root.zen-reading && (root.instant-here || (root.pane.session != "" && !root.pane.pair));
           property <bool> auto-hidden: Look.auto-hide-composer && self.available && !root.instant-here
               && !composer.editor-focused && composer.draft == "" && root.pane.attachments.length == 0
               && !root.pane.recording && root.pane.transcribing == 0 && !composer.popup-active

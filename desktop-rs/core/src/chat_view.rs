@@ -247,14 +247,9 @@ pub fn clean_detail() -> String {
 }
 
 /// The quiet line after a write the Host refused.
-pub fn refused(host: &str) -> String {
-    if host.trim().is_empty() {
-        // i18n: chat, quiet note after the computer refused to save the chat's view choice
-        tr!("Saved on this device only.")
-    } else {
-        // i18n: chat, quiet note after the computer refused to save the chat's view choice; {} is the computer's name
-        tr!("Not saved on {}. Kept locally.", host.trim())
-    }
+pub fn refused() -> String {
+    // i18n: chat, quiet note after the other computer refused to save the chat's view choice
+    tr!("Saved only on this computer.")
 }
 
 /// A chat's own choice on this device, by its chat key.
@@ -509,7 +504,7 @@ pub fn main_turn_line(main: &Object, name: &str) -> Option<String> {
     Some(line)
 }
 
-/// The status of a stalled turn's Running box (#249): it reads Seems stuck
+/// The status of a stalled turn's Running box (#249): it reads Not responding
 /// and holds Stop.
 pub const STALLED: &str = "stalled";
 

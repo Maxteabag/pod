@@ -8,7 +8,7 @@
 //!
 //! The Host sends its calm line as `text`, without the time part. The chat
 //! list shows it as sent and adds the time part itself ("back in ~20 s",
-//! "back at 14:05", "last sign of life 4 min ago"), counted on the Host's
+//! "back at 14:05", "Not responding for 4 min"), counted on the Host's
 //! clock from this machine's offset to it. A state whose text is empty gets
 //! the desktop's own words ([`line`]). Gone when the state is `ok` or the
 //! agent's answer arrives. An older Host sends neither and shows nothing new.
@@ -232,16 +232,12 @@ fn return_moment(host_ms: i64, clock: Clock) -> Option<String> {
     Some(crate::i18n::format::moment(crate::i18n::current(), at.naive_local(), now.date_naive(), crate::i18n::format::Clock::H24))
 }
 
-/// "last sign of life 4 min ago", or "just now" under a minute.
-fn last_alive(alive: i64, clock: Clock) -> String {
-    let minutes = (clock.host_now_ms() - alive).max(0) / 60_000;
-    if minutes < 1 {
-        // i18n: chat list, after Not responding: the agent's last activity was under a minute ago
-        tr!("last sign of life just now")
-    } else {
-        // i18n: chat list, after Not responding: minutes since the agent's last activity; {} is the number
-        tr!("last sign of life {} min ago", minutes)
-    }
+/// "Not responding for 4 min": the one sentence for an agent that shows no
+/// progress, in the chat list, the header and the working indicator. At
+/// least a minute: the Host says so only after several.
+pub(crate) fn not_responding_for(ms: i64) -> String {
+    // i18n: chat list and chat header, the agent has shown no activity for this long; {} is a number of minutes
+    tr!("Not responding for {} min", (ms.max(0) / 60_000).max(1))
 }
 
 /// The one line for the chat list and the open chat's header: the Host's
@@ -249,16 +245,15 @@ fn last_alive(alive: i64, clock: Clock) -> String {
 /// part. None when there is nothing to say: a state this desktop does not
 /// know, sent without text.
 pub fn line(availability: &Availability, clock: Clock) -> Option<String> {
+    if availability.state == State::Unresponsive
+        && let Some(alive) = availability.last_alive_ms
+    {
+        return Some(not_responding_for(clock.host_now_ms() - alive));
+    }
     let mut line = if availability.text.is_empty() { own_words(availability)? } else { availability.text.clone() };
     if let Some(back) = back(availability.back_at_ms, clock) {
         line.push_str(crate::text::list_comma());
         line.push_str(&back);
-    }
-    if availability.state == State::Unresponsive
-        && let Some(alive) = availability.last_alive_ms
-    {
-        line.push_str(crate::text::list_comma());
-        line.push_str(&last_alive(alive, clock));
     }
     Some(line)
 }
@@ -299,7 +294,7 @@ fn header_back(back_at: Option<i64>, clock: Clock) -> Option<String> {
 /// say (a state this desktop does not know, sent without text). The Host's
 /// text shows where it is short already (restarting, a usage limit, the
 /// Host updating, an unknown state); busy and a switch of account get the
-/// desktop's shorter words, no sign of life counts its minutes.
+/// desktop's shorter words, not responding counts its minutes.
 pub fn header_line(availability: &Availability, working_audience: &str, clock: Clock) -> Option<String> {
     if !blocks_user(availability, working_audience) {
         return None;
@@ -314,11 +309,8 @@ pub fn header_line(availability: &Availability, working_audience: &str, clock: C
         // i18n: chat header, the agent moves to another account
         State::SwitchingAccount => tr!("Switching account"),
         State::Unresponsive => match availability.last_alive_ms {
-            // At least a minute: the Host says so only after three.
-            // i18n: chat header, the agent has shown no activity for this long; {} is a number of minutes
-            Some(alive) => tr!("No sign of life for {} min", ((clock.host_now_ms() - alive).max(0) / 60_000).max(1)),
-            // i18n: chat header, the agent has shown no activity
-            None => tr!("No sign of life"),
+            Some(alive) => not_responding_for(clock.host_now_ms() - alive),
+            None => own_words(availability)?,
         },
         _ if !availability.text.is_empty() => availability.text.clone(),
         _ => own_words(availability)?,
@@ -392,9 +384,9 @@ mod tests {
         assert_eq!(says(json!({"state": "busy", "text": "Busy, 25 messages ahead of you", "queue_ahead": 25})), "Busy, 25 messages ahead of you");
         assert_eq!(
             says(json!({"state": "unresponsive", "text": "Not responding", "last_alive_ms": NOW - 4 * 60_000 - 10_000})),
-            "Not responding, last sign of life 4 min ago"
+            "Not responding for 4 min"
         );
-        assert_eq!(says(json!({"state": "unresponsive", "text": "Not responding", "last_alive_ms": NOW - 40_000})), "Not responding, last sign of life just now");
+        assert_eq!(says(json!({"state": "unresponsive", "text": "Not responding", "last_alive_ms": NOW - 40_000})), "Not responding for 1 min");
         assert_eq!(says(json!({"state": "busy", "text": "Busy", "last_alive_ms": NOW - 600_000})), "Busy", "the last sign of life belongs to unresponsive");
     }
 
@@ -433,8 +425,8 @@ mod tests {
         let limit = says(json!({"state": "usage_limit", "text": "Usage limit reached", "back_at_ms": NOW + 3 * 3_600_000}));
         assert_eq!(limit, format!("Usage limit reached, back at {}", local(NOW + 3 * 3_600_000)));
         let alive = |ms: i64| says(json!({"state": "unresponsive", "last_alive_ms": NOW - ms}));
-        assert_eq!(alive(119_000), "Not responding, last sign of life 1 min ago");
-        assert_eq!(alive(-3_000), "Not responding, last sign of life just now", "a clock ahead never counts below zero");
+        assert_eq!(alive(119_000), "Not responding for 1 min");
+        assert_eq!(alive(-3_000), "Not responding for 1 min", "a clock ahead never counts below zero");
     }
 
     #[test]
@@ -526,9 +518,9 @@ mod tests {
         assert_eq!(says(json!({"state": "switching_account", "text": "Switching account (usage limit)"})), "Switching account");
         assert_eq!(says(json!({"state": "switching_account", "text": "Switching account (sign-in)"})), "Switching account");
         assert_eq!(says(json!({"state": "usage_limit", "text": "Usage limit", "back_at_ms": NOW + 3 * 3_600_000})), format!("Usage limit, until {}", local(NOW + 3 * 3_600_000)));
-        assert_eq!(says(json!({"state": "unresponsive", "text": "Not responding", "last_alive_ms": NOW - 4 * 60_000 - 10_000})), "No sign of life for 4 min");
-        assert_eq!(says(json!({"state": "unresponsive", "last_alive_ms": NOW + 3_000})), "No sign of life for 1 min", "never zero minutes");
-        assert_eq!(says(json!({"state": "unresponsive", "text": "Not responding"})), "No sign of life");
+        assert_eq!(says(json!({"state": "unresponsive", "text": "Not responding", "last_alive_ms": NOW - 4 * 60_000 - 10_000})), "Not responding for 4 min");
+        assert_eq!(says(json!({"state": "unresponsive", "last_alive_ms": NOW + 3_000})), "Not responding for 1 min", "never zero minutes");
+        assert_eq!(says(json!({"state": "unresponsive", "text": "Not responding"})), "Not responding");
         assert_eq!(says(json!({"state": "napping", "text": "Taking a break", "back_at_ms": NOW + 5_000})), "Taking a break, ~5 s");
         assert_eq!(header(json!({"state": "napping"}), "agents"), None);
         let updating = host_updating(json!({"type": "host-updating", "text": "Host updating", "back_at_ms": NOW + 40_000}).as_object().unwrap());

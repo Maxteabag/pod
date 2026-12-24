@@ -100,6 +100,10 @@ pub(super) fn show_instant(app: &App, window: &AppWindow) {
     globals.set_connected(vm.connected);
     globals.set_instant_open(open);
     globals.set_instant_backend_label(vm.backend_label.into());
+    let offered = presenter::providers(&*engine);
+    let current = offered.iter().position(|(id, _)| *id == vm.resolved_backend);
+    globals.set_instant_providers(strings(offered.into_iter().map(|(_, label)| label)));
+    globals.set_instant_provider_index(current.map_or(-1, |i| i as i32));
     globals.set_instant_backend(vm.resolved_backend.into());
     globals.set_instant_model_label(vm.model_label.into());
     globals.set_instant_directory(vm.resolved_directory.into());
@@ -240,20 +244,23 @@ pub fn pick_instant_folder() {
     }
 }
 
-pub(super) fn instant_cycle_backend(app: &Rc<App>, window: &AppWindow) {
+pub(super) fn instant_choose_provider(app: &Rc<App>, window: &AppWindow, index: i32) {
     let offered = presenter::providers(&*app.engine.borrow());
-    if offered.is_empty() {
+    let Some((backend, _)) = usize::try_from(index).ok().and_then(|i| offered.into_iter().nth(i)) else {
         return;
-    }
-    instant(|s| {
-        let idx = offered
-            .iter()
-            .position(|(id, _)| *id == s.backend)
-            .map_or(0, |i| (i + 1) % offered.len());
-        s.backend = offered[idx].0.clone();
+    };
+    let same = instant(|s| {
+        if s.backend == backend {
+            return true;
+        }
+        s.backend = backend;
         s.model.clear();
         s.effort.clear();
+        false
     });
+    if same {
+        return;
+    }
     show_instant(app, window);
     crate::mention_view::sync_model_pill(app, window);
 }

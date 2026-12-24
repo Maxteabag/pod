@@ -1850,7 +1850,7 @@ msgstr "प्रोवाइडर या मॉडल बदलें"
 
 #. chat list, quiet row for a Host that does not answer (opens its panel); {0} is the Host's name, {1} a relative time such as '2 hours ago'
 msgctxt "host_down.list_row"
-msgid "{0} isn't answering, {1}"
+msgid "{0} isn’t answering, {1}"
 msgstr "{0} जवाब नहीं दे रहा, {1}"
 
 #. Module details, when a janitor starts; the value is like "After the agent replies"

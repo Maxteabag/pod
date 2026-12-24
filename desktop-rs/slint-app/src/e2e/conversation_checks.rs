@@ -483,7 +483,7 @@ pub fn conversation_view_check(out: String) {
                 return false;
             }
             let words = boxed.live.title.to_string();
-            check(words == "Seems stuck, no progress for 12 min, Your message is waiting", &format!("the box says it seems stuck, in the indicator's words: {words:?}"));
+            check(words == "Not responding for 12 min. Your message is waiting.", &format!("the box says it is not responding, in the indicator's words: {words:?}"));
             check(!boxed.live.stop.is_empty(), &format!("with Stop inside it: {:?}", boxed.live.stop));
             check(view().stall.is_empty(), &format!("the pane's own stalled line stands down for the box: {:?}", view().stall));
             check(has(BOX) && ids().last().map(String::as_str) == Some(BOX), "the stalled agent is never hidden: the box is under the newest message");
@@ -562,10 +562,9 @@ pub fn conversation_view_check(out: String) {
         })),
         ("refused", Box::new(move |app, _window, elapsed| {
             let error = app.engine.borrow().error().to_owned();
-            if !error.starts_with("Not saved on") || elapsed < Duration::from_millis(300) {
+            if error != "Saved only on this computer." || elapsed < Duration::from_millis(300) {
                 return false;
             }
-            check(error.ends_with("Kept locally."), &format!("one quiet line says the Host refused it: {error:?}"));
             check(app.engine.borrow().chat_view_own(SESSION) == Some("session") && has("w-1"), "the choice stays on this device");
             shot(&out7, "conversation-07-refused");
             check(!has(&clarp_core::turn_reason::key("t-3")), "without turn_end_reason a stopped turn says nothing new");

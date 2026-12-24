@@ -197,7 +197,7 @@ fn keyboard_owners(stages: &mut Vec<Stage>) {
         }),
     ));
     stages.push((
-        "jump in Zen reading mode",
+        "jump in Reading mode",
         Box::new(|_, w, t| {
             if !w.get_zen_active() || !report().transcript_focused || t < Duration::from_millis(300)
             {

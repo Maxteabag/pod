@@ -42,31 +42,39 @@ pub(crate) fn wire_window(state: &Rc<App>, window: &AppWindow) {
     wire_feature_views(state, window);
 }
 
+/// The palette's "Copy brief": who works, waits and needs a look, as text.
+pub(crate) fn copy_brief(app: &std::rc::Rc<App>, window: &AppWindow) {
+    let text = {
+        let engine = app.engine.borrow();
+        let brief = clarp_presenter::fleet_brief::Brief::read(engine.roster(), engine.attention_items());
+        let stale = engine.roster_freshness().is_stale() || !engine.updates_error().is_empty() || engine.updates_loading();
+        brief.copy_text(engine.roster(), &chrono::Local::now().format("%Y-%m-%d %H:%M %Z").to_string(), stale)
+    };
+    if let Err(error) = platform::clipboard::copy(&text) {
+        // i18n: copying a fleet summary to the clipboard failed
+        app.engine.borrow_mut().report_error(&clarp_core::tr!("Could not copy the brief. {}", error));
+        pump_now(app);
+    } else {
+        // i18n: short note after Copy brief put the fleet summary on the clipboard
+        crate::artifact_panel::show_save_toast(window, &clarp_core::tr!("Brief copied"));
+    }
+}
+
 fn wire_sidebar(window: &AppWindow) {
-    window.bind_brief_decisions_open(|| with_window(|app, window| updates_view::open(app, window)));
-    window.bind_brief_copy(|| with_window(|app, window| {
-        let text = {
-            let engine = app.engine.borrow();
-            let brief = clarp_presenter::fleet_brief::Brief::read(engine.roster(), engine.attention_items());
-            let stale = engine.roster_freshness().is_stale() || !engine.updates_error().is_empty() || engine.updates_loading();
-            brief.copy_text(engine.roster(), &chrono::Local::now().format("%Y-%m-%d %H:%M %Z").to_string(), stale)
-        };
-        if let Err(error) = platform::clipboard::copy(&text) {
-            // i18n: copying a fleet summary to the clipboard failed
-            app.engine.borrow_mut().report_error(&clarp_core::tr!("Could not copy the brief. {}", error));
-            pump_now(app);
-        } else {
-            window.set_brief_copied(true);
-        }
-    }));
     window.bind_fold_toggled(|session| with_window(|app, _| app.fold(&session, None)));
     window.bind_done_helpers_toggled(|parent| {
         with_window(|app, _| {
-            if app.sidebar.borrow_mut().toggle_done_helpers(&parent) {
-                // A finished-only family has no active-helper chevron.
-                // Opening its footer must open the owning branch as well.
-                if let Some(agent) = app.engine.borrow().roster().find_by_agent_id(&parent) {
-                    app.unfolded.borrow_mut().insert(agent.session.clone());
+            // A finished-only family has no active-helper chevron.
+            // Opening its footer must open the owning branch as well, and
+            // finished helpers under a folded chat only need that branch.
+            let owner = app.engine.borrow().roster().find_by_agent_id(&parent).map(|a| a.session.clone());
+            let hidden = owner.as_deref().is_some_and(|session| {
+                app.chats.iter().any(|row| row.session == session && row.folded && row.fold_count > 0)
+            });
+            if hidden || app.sidebar.borrow_mut().toggle_done_helpers(&parent) {
+                if let Some(session) = owner {
+                    app.folded_selection.borrow_mut().remove(&session);
+                    app.unfolded.borrow_mut().insert(session);
                 }
                 app.refresh(&[Change::Roster]);
             }
@@ -622,16 +630,14 @@ fn wire_bridges(window: &AppWindow) {
     let km = window.global::<KeymapBridge>();
     km.bind_clicked(|action| with_window(|app, window| keymap_view::clicked(app, window, &action)));
     km.bind_rebind(|action| with_window(|app, window| keymap_view::rebind(app, window, &action)));
-    km.bind_context_step(|delta| {
-        with_window(|app, window| keymap_view::step_context(app, window, delta))
+    km.bind_context_chosen(|index| {
+        with_window(|app, window| keymap_view::choose_context(app, window, index))
     });
     km.bind_filter_edited(|text| {
         with_window(|app, window| keymap_view::set_filter(app, window, &text))
     });
-    km.bind_import_profile(|text| {
-        with_window(|app, window| commands::keymap_import(app, window, &text))
-    });
-    km.bind_export_profile(|| with_window(|app, window| commands::keymap_export(app, window)));
+    km.bind_import_profile(|| with_window(|app, _| keymap_view::import_file(app)));
+    km.bind_export_profile(|| with_window(|app, _| keymap_view::export_file(app)));
     km.bind_reset(|| {
         with_window(|app, window| {
             commands::keymap_import(app, window, &keymap::export(&keymap::Overrides::new()))

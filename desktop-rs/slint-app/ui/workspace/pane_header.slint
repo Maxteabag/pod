@@ -188,20 +188,6 @@ export component PaneHeader inherits Rectangle {
         clicked => { ProfileBridge.open-for-pane(root.pane.id); }
       }
     }
-    // A clipped name already ends in an ellipsis. Leave the gap clean.
-    if root.show-info && header-name.width >= header-name.preferred-width: Text {
-      font-family: Palette.chrome-family;
-      x: header-name.x + header-name.width;
-      y: (parent.height - self.height) / 2;
-      width: root.info-gap;
-      height: header-name.height;
-      text: "·";
-      color: Palette.muted;
-      font-size: ChromeText.label;
-      horizontal-alignment: center;
-      vertical-alignment: center;
-      accessible-role: none;
-    }
     header-status := Rectangle {
       visible: root.show-info;
       x: header-name.x + header-name.width + root.info-gap;

@@ -1,6 +1,6 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
-import { MessageBubble, Badge, Chip, Panel } from "../primitives.slint";
+import { MessageBubble, Chip, Panel } from "../primitives.slint";
 import { Palette, ChatLook, Look, ChatText, RevealText } from "../theme.slint";
 import { DisplayCellCard } from "../cells.slint";
 import { ArtifactCard, ArtifactBridge } from "../artifacts.slint";
@@ -341,7 +341,11 @@ export component TranscriptRow inherits TranscriptLane {
     // prompt text clear of its tinted edge, including during send flight.
     property <length> message-x: root.outgoing && Design.editorial ? Math.max(Space.medium, Design.message-x) : Design.message-x;
     // Keep the inset of a rounded bubble even when Copy moves inside it.
-    property <length> side-pad: root.byline-copy ? Space.normal : root.narrow-prompt || !root.padded ? 0px
+    // Opened work keeps the same distance from its frame as a bubble does;
+    // the band already gives half a gap of it.
+    property <length> side-pad: root.banded && !Design.log
+        ? Math.max(0px, Math.min(Design.message-x * ChatText.scale, root.envelope / 8) - root.half-gap)
+        : root.byline-copy ? Space.normal : root.narrow-prompt || !root.padded ? 0px
         : Math.min(root.message-x * ChatText.scale * root.prompt-fit, root.compact-copy ? Math.max(Space.normal, root.envelope / 8) : root.envelope / 8,
             root.list-width < Grid.u75 && !Design.bubbles ? Space.tight : root.envelope);
     // With two stacked controls, reserve their width only for the
@@ -360,10 +364,13 @@ export component TranscriptRow inherits TranscriptLane {
             || (root.banded && root.message.author != "user" && root.reply-actions > 0));
     property <bool> work-inside: root.work-actions && !root.action-gutter;
     property <length> work-inset: root.action-edge + root.pill-span + Space.small;
-    property <bool> work-above: root.work-inside
+    property <bool> work-tight: root.work-inside
         && root.envelope < root.left-pad + root.work-inset + 6 * ChatText.body;
+    // Only a control that always shows takes a line of its own. Copy and
+    // the rest lie over the corner while the pointer is on the message.
+    property <bool> work-above: root.work-tight && root.work-action && root.message.work-open;
     property <length> right-pad: root.leading-copy ? Math.min(root.side-pad, Space.normal)
-        : Math.max(root.side-pad + root.icon-room, root.work-inside && !root.work-above ? root.work-inset : 0px);
+        : Math.max(root.side-pad + root.icon-room, root.work-inside && !root.work-tight ? root.work-inset : 0px);
     property <length> top-pad: root.stacked-byline
         ? Math.max(root.inset + root.byline-height, root.stack-height) + Space.tight * ChatText.scale
         : root.copy-above ? Math.max(root.inset, root.action-size + Space.small)
@@ -430,14 +437,15 @@ export component TranscriptRow inherits TranscriptLane {
     property <length> action-width: (root.action-cell + Space.pin) * root.action-columns - Space.pin + 2 * root.action-inset;
     property <length> action-height: (root.action-cell + Space.pin) * root.action-rows - Space.pin + 2 * root.action-inset;
     // In a split the reply controls can sit over the opening paragraph.
-    // Reserve their corner before hover, keeping later blocks at full width.
+    // Beside a short introduction their corner stays free; over a long
+    // one they show on hover, and no empty band waits for them.
     property <bool> inline-actions: root.reply-body && root.panel-actions && !root.action-gutter
         && !root.delivery && !root.folded && !root.byline && !root.work-actions
         && root.message.spoken == "" && root.message.prompt.key == "";
     property <length> opening-inset: Math.max(0px, root.action-width + root.action-right + Space.small - root.right-pad);
-    // Adjacent plain paragraphs share a selectable input. Give a long
-    // block its full width below the controls, keeping only a short
-    // introduction beside them when other blocks follow.
+    // Adjacent plain paragraphs share a selectable input. A long block
+    // keeps its full width; only a short introduction that other blocks
+    // follow stays beside the controls.
     property <length> opening-room: root.content-width - root.opening-inset;
     property <bool> opening-beside: root.inline-actions && root.message.blocks.length > 1
         && root.message.blocks[0].kind == "prose" && root.opening-room >= 6 * ChatText.body
@@ -742,9 +750,7 @@ export component TranscriptRow inherits TranscriptLane {
                 // Give each new editorial section more space above than
                 // below. The first heading starts level with its byline.
                 padding-right: index == 0 && root.opening-beside ? root.opening-inset : 0px;
-                padding-top: index == 0 && root.inline-actions && !root.opening-beside
-                    ? Math.max(0px, root.action-top + root.action-height + Space.small - root.top-pad)
-                    : Design.editorial && index > 0 && block.kind == "heading" ? root.paragraph-gap : 0px;
+                padding-top: Design.editorial && index > 0 && block.kind == "heading" ? root.paragraph-gap : 0px;
                 framed-code: !Design.borderless && !Design.log;
                 view-top: root.view-top;
                 view-bottom: root.view-bottom;
@@ -763,40 +769,17 @@ export component TranscriptRow inherits TranscriptLane {
                     if (root.message.work-key != "" && !root.measuring) { ArtifactBridge.open(root.message.work-key); }
                 }
             }
-            // A stopped/interrupted answer carries an understated editorial pill underneath.
-            if root.message.live.kind == "message" && root.message.live.meta != "": HorizontalLayout {
-                alignment: start;
-                padding-top: Space.pin * ChatText.scale;
-                Badge {
-                    height: Grid.u10 * ChatText.scale;
-                    width: stopped-meta-row.preferred-width;
-                    tone: Palette.warning;
-                    stopped-meta-row := HorizontalLayout {
-                        padding-left: Space.normal * ChatText.scale;
-                        padding-right: Space.room * ChatText.scale;
-                        spacing: Space.small * ChatText.scale;
-                        Rectangle {
-                            width: Grid.optical5 * ChatText.scale;
-                            height: Grid.optical5 * ChatText.scale;
-                            y: (parent.height - self.height) / 2;
-                            border-radius: Design.fine * ChatText.scale;
-                            background: Palette.warning.with-alpha(0.85);
-                        }
-                        Text {
-                            text: root.message.live.meta;
-                            color: Palette.warning.with-alpha(0.92);
-                            font-family: root.meta-family;
-                            font-size: ChatText.note;
-                            font-weight: 500;
-                            vertical-alignment: center;
-                        }
-                    }
-                }
+            // A reply that was cut off says so under its last line.
+            if root.message.live.kind == "message" && root.message.live.meta != "": Text {
+                text: root.message.live.meta;
+                color: Palette.muted;
+                font-family: root.meta-family;
+                font-size: ChatText.note;
+                wrap: word-wrap;
             }
             if root.message.activity-label != "": activity := Chip {
                 property <bool> compact: root.content-width < Grid.u60 * ChatText.scale;
-                // i18n: Chat transcript, expandable heading for reasoning, the value describes the activity
-                property <string> title: @tr("Thought: {}", root.message.activity-label);
+                property <string> title: root.message.activity-label;
                 accessible-role: button;
                 accessible-id: root.measuring ? "" : "activity-summary:" + root.message.id;
                 accessible-label: self.title;

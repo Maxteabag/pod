@@ -553,8 +553,10 @@ pub(super) fn connection_check(out: String) {
         std::env::var("CLARP_BASE_URL").unwrap_or_default()
     }
     fn visible_status(words: &str) {
+        // The connected computer has no status line: its form only offers Done.
+        let (id, words) = if words == "Connected" { ("connection-submit", "Done") } else { ("connection-status", words) };
         let expected = clarp_core::i18n::translate("", words, "", None, &[]);
-        let actual = super::native_ui_checks::element("connection-status").and_then(|v| v.accessible_label());
+        let actual = super::native_ui_checks::element(id).and_then(|v| v.accessible_label());
         check(actual.as_deref() == Some(expected.as_str()), &format!("connection state {actual:?} reads {expected}"));
     }
     let mut stages: Vec<Stage> = vec![

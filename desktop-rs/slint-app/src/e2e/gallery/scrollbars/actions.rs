@@ -98,46 +98,7 @@ pub(super) fn confirm_reachability(stages: &mut Vec<Stage>, scene: Scene, out: &
         }
         Scene::Keys => {
             key_hit(stages);
-            stages.push((
-                "open keymap JSON",
-                Box::new(|_, _, _| {
-                    let Some((x, y, width, height)) = labelled("Profile JSON") else {
-                        return false;
-                    };
-                    headless::click(x + width / 2., y + height / 2.);
-                    true
-                }),
-            ));
-            let out = out.to_owned();
-            stages.push((
-                "read keymap JSON",
-                Box::new(move |_, w, t| {
-                    if t < Duration::from_millis(350) {
-                        return false;
-                    }
-                    check(
-                        w.global::<crate::KeymapBridge>()
-                            .get_profile()
-                            .contains("\"version\": 2"),
-                        "the test profile contains its version",
-                    );
-                    let field = labelled("Keymap JSON");
-                    let height = w
-                        .window()
-                        .size()
-                        .to_logical(w.window().scale_factor())
-                        .height;
-                    check(
-                        field.is_some_and(|(_, y, w, h)| w > 0. && h > 0. && y + h <= height),
-                        &format!("opened profile text area {field:?}"),
-                    );
-                    check_selected_key(w, true);
-                    shot(&out, "keymap-json");
-                    headless::press(Key::Home);
-                    true
-                }),
-            ));
-            for last in [false, true] {
+            for last in [true, false] {
                 stages.push((
                     "see selected keyboard row",
                     Box::new(move |_, w, t| {
@@ -145,8 +106,8 @@ pub(super) fn confirm_reachability(stages: &mut Vec<Stage>, scene: Scene, out: &
                             return false;
                         }
                         check_selected_key(w, last);
-                        if !last {
-                            headless::press(Key::End);
+                        if last {
+                            headless::press(Key::Home);
                         }
                         true
                     }),
@@ -491,7 +452,7 @@ fn key_hit(stages: &mut Vec<Stage>) {
                 chosen.is_some_and(|row| {
                     row.current
                         && status
-                            == format!("Press a key for {} ({})", row.label, editor.get_context())
+                            == format!("Press a key for {} ({})", row.label, editor.get_contexts().row_data(editor.get_context_index() as usize).unwrap_or_default())
                                 .as_str()
                 }),
                 &format!("key row receives rebind click beside the scrollbar: {status}"),
@@ -557,7 +518,7 @@ fn check_selected_key(w: &AppWindow, last: bool) {
             let bar = r.bar.bounds;
             y >= bar.1 - 0.51 && y + height <= bar.bottom() + 0.51
         }),
-        &format!("selected key row {index} is visible at {target:?} with the JSON editor open"),
+        &format!("selected key row {index} is visible at {target:?}"),
     );
 }
 

@@ -141,8 +141,14 @@ pub fn artifacts_by_row(rows: &[PresentedRow], artifacts: &[Value], has_more: bo
 }
 
 /// A pane shows "Working…" while its agent works, when replies are shown
-/// only once complete (ConversationPane.qml `working`).
+/// only once complete (ConversationPane.qml `working`), and never while the
+/// agent does not respond.
 pub fn working(engine: &Engine, session: &str) -> bool {
+    let silent = engine.roster().availability(session).is_some_and(|a| a.state == clarp_core::availability::State::Unresponsive)
+        || engine.roster().find(session).and_then(clarp_core::stall::stop_offered).is_some();
+    if silent {
+        return false;
+    }
     let state = engine.roster().display_state(session).unwrap_or_default();
     engine.show_when_ready() && matches!(state.as_str(), "thinking" | "tool" | "compacting" | "running")
 }

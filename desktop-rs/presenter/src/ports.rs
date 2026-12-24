@@ -66,6 +66,8 @@ pub trait UpdatesDataPort {
     fn attention_items(&self) -> &[Value];
     fn snoozed_decisions(&self) -> &[Value];
     fn can_snooze_decision(&self, session: &str) -> bool;
+    /// The agent's display name, "" for a session the roster does not know.
+    fn decision_agent(&self, session: &str) -> String;
     fn attention_count(&self) -> usize;
     fn background_jobs(&self) -> &[Value];
     fn update_artifacts(&self) -> &[Value];

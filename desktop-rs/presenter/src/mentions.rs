@@ -92,12 +92,13 @@ pub fn route(candidates: &[Candidate], session: &str, text: &str) -> Option<Cand
         .cloned()
 }
 
-/// The sent row's note in `session`'s chat: "› name" for a message whose
+/// The sent row's note in `session`'s chat: "Sent to name" for a message whose
 /// first mention names this chat's own agent.
 pub fn sent_to(candidates: &[Candidate], session: &str, text: &str) -> String {
     mention::target(text, candidates)
         .filter(|c| c.session == session)
-        .map(|c| format!("› {}", c.name))
+        // i18n: chat, note on one of the user's messages that was sent here from another chat; {} is the agent's name
+        .map(|c| clarp_core::tr!("Sent to {}", c.name))
         .unwrap_or_default()
 }
 
@@ -174,9 +175,9 @@ pub fn compute_open(
                 let ranked: Vec<Entry> = mention::rank(all_agents, &active.query, SHOWN)
                     .into_iter()
                     .map(|c| Entry {
-                        id: c.session.clone(),
+                        id: c.session,
                         name: c.name,
-                        detail: c.session,
+                        detail: String::new(),
                         prefix: "@",
                         badge: String::new(),
                     })

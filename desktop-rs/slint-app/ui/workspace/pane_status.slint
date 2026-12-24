@@ -70,8 +70,16 @@ export component PaneStatusStrip inherits VerticalLayout {
             padding-left: Math.max(Space.medium, (parent.width - (Look.measure > 0px ? Math.min(parent.width - Space.panel, Look.measure + Space.page) : Math.min(parent.width - Space.panel, Grid.u410))) / 2 + Space.small);
             padding-right: Math.max(Space.medium, (parent.width - (Look.measure > 0px ? Math.min(parent.width - Space.panel, Look.measure + Space.page) : Math.min(parent.width - Space.panel, Grid.u410))) / 2 + Space.small);
             spacing: Space.room;
+            Image {
+                source: @image-url("../icons/warning.svg");
+                width: ChromeText.detail;
+                height: ChromeText.detail;
+                y: (parent.height - self.height) / 2;
+                colorize: Palette.warning;
+                accessible-role: none;
+            }
             Text {
-                text: "! " + root.pane.stall;
+                text: root.pane.stall;
                 color: Palette.warning;
                 font-size: ChromeText.detail;
                 overflow: elide;
@@ -98,38 +106,13 @@ export component PaneStatusStrip inherits VerticalLayout {
             padding-left: Math.max(Space.medium, (parent.width - (Look.measure > 0px ? Math.min(parent.width - Space.panel, Look.measure + Space.page) : Math.min(parent.width - Space.panel, Grid.u410))) / 2 + Space.small);
             padding-right: Math.max(Space.medium, (parent.width - (Look.measure > 0px ? Math.min(parent.width - Space.panel, Look.measure + Space.page) : Math.min(parent.width - Space.panel, Grid.u410))) / 2 + Space.small);
             spacing: Space.room;
-            if live-status-bar.is-stopped: HorizontalLayout {
+            if live-status-bar.is-stopped: Text {
                 horizontal-stretch: 1;
-                alignment: start;
-                Rectangle {
-                    height: Grid.u11;
-                    y: (parent.height - self.height) / 2;
-                    width: stop-live-row.preferred-width;
-                    border-radius: Design.card;
-                    background: Palette.warning.with-alpha(0.09);
-                    border-width: Grid.pixel;
-                    border-color: Palette.warning.with-alpha(0.24);
-                    stop-live-row := HorizontalLayout {
-                        padding-left: Space.room;
-                        padding-right: Space.room;
-                        spacing: Space.small;
-                        Rectangle {
-                            width: Grid.optical5;
-                            height: Grid.optical5;
-                            y: (parent.height - self.height) / 2;
-                            border-radius: Design.fine;
-                            background: Palette.warning.with-alpha(0.85);
-                        }
-                        Text {
-                            // i18n: chat, quiet live status pill when the last turn was interrupted
-                            text: @tr("Interrupted");
-                            color: Palette.muted;
-                            font-size: ChromeText.note;
-                            font-weight: 500;
-                            vertical-alignment: center;
-                        }
-                    }
-                }
+                text: root.pane.live-status;
+                color: Palette.muted;
+                font-size: ChromeText.detail;
+                overflow: elide;
+                vertical-alignment: center;
             }
             if !live-status-bar.is-stopped: Image {
                 source: root.pane.live-state == "interrupted" ? @image-url("../icons/stop.svg")

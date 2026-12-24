@@ -208,8 +208,6 @@ impl<'a, M: AsMessage> Pass<'a, M> {
         if count == 0 {
             return String::new();
         }
-        // i18n: chat, label of a group of tool calls in the transcript; {n} is how many
-        let mut label = tr!("{n} tool call" | "{n} tool calls" % count);
         let start = parse_iso_date(&self.rows[rows.start].as_message().timestamp);
         let mut end = parse_iso_date(&self.rows[rows.end - 1].as_message().timestamp);
         // The following assistant message closes the interval. Never count
@@ -223,22 +221,12 @@ impl<'a, M: AsMessage> Pass<'a, M> {
         if let (Some(start), Some(end)) = (start, end) {
             let seconds = (end - start).num_seconds();
             if seconds > 0 {
-                use crate::i18n::{self, format};
-                let tag = i18n::current();
-                let n = |v: i64| format::number(tag, v);
-                let elapsed = if seconds >= 3600 {
-                    let secs = format::span(tag, format::Span::Seconds, &n(seconds % 60), "");
-                    format!("{} {secs}", format::span(tag, format::Span::HoursMinutes, &n(seconds / 3600), &n(seconds / 60 % 60)))
-                } else if seconds >= 60 {
-                    format::span(tag, format::Span::MinutesSeconds, &n(seconds / 60), &n(seconds % 60))
-                } else {
-                    format::span(tag, format::Span::Seconds, &n(seconds), "")
-                };
-                // i18n: chat, after the tool-call count of a group: how long the calls took; {} is a duration ("1m 5s")
-                label += &format!(", {}", tr!("{} elapsed", elapsed));
+                // i18n: chat, heading over the folded steps of a finished answer; {} is a length of time such as "4 seconds" or "2 minutes"
+                return tr!("Worked for {}", crate::time_format::long_duration(seconds * 1000));
             }
         }
-        label
+        // i18n: chat, label of a group of tool calls in the transcript when it is not known how long they took; {n} is how many
+        tr!("{n} tool call" | "{n} tool calls" % count)
     }
 
     /// Everything the view reads for a source row, before explanation runs.

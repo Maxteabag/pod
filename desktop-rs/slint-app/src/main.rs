@@ -229,7 +229,7 @@ pub struct SwitcherState {
     /// The composer had the keyboard when the switcher opened.
     pub restore_composer: bool,
     pub(crate) reading_focus: commands::ReadingFocus,
-    // ---- launch dialogs: "Start an idle agent" lists only idle contacts.
+    // ---- launch dialogs: "Chat with an available agent" lists only idle contacts.
     pub contacts_only: bool,
     /// Ctrl+R: recent agents only, the last opened first.
     pub recent_only: bool,

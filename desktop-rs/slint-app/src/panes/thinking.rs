@@ -146,7 +146,7 @@ pub(crate) fn summarize_thinking_group(steps: &[ThinkingStep]) -> ThinkingGroupS
         tr!("Thinking, {n} step" | "Thinking, {n} steps" % count)
     } else {
         // i18n: chat, header over the agent's folded steps when it is done
-        tr!("Thought: {n} step" | "Thought: {n} steps" % count)
+        tr!("{n} step" | "{n} steps" % count)
     };
 
     let mut reasoning_n = 0usize;
@@ -232,7 +232,7 @@ mod thinking_group_tests {
         ];
         let summary = summarize_thinking_group(&steps);
         assert!(!summary.running);
-        assert_eq!(summary.title, "Thought: 3 steps");
+        assert_eq!(summary.title, "3 steps");
         assert_eq!(summary.phase_summary, "1 thought, 1 search, 1 tool");
         assert_eq!(summary.step_lines.len(), 3);
         assert!(summary.step_lines[2].contains("Ran cargo check, ok"));
