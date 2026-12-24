@@ -223,7 +223,10 @@ async fn reject_instance_data_execution_hooks_and_malformed_native_layouts_witho
     let (_, owner) = s.account("owner", Role::OrgOwner);
     let initial = s.expect(Method::PUT, ONE, &owner, definition(), 200).await;
     for (key, invalid) in [
-        ("schema", json!("pod_ui_v2")),
+        ("schema", json!("pod_ui_v3")),
+        ("schema", json!("pod_ui_v20")),
+        ("schema", json!("")),
+        ("schema", Value::Null),
         ("type_id", json!("other")),
         ("name", json!(" ")),
         ("parameters", json!({"x":"script"})),
@@ -299,6 +302,53 @@ async fn reject_instance_data_execution_hooks_and_malformed_native_layouts_witho
     assert_eq!(
         s.count("SELECT count(*) FROM audit_log WHERE action='artifact_type.publish'"),
         1
+    );
+}
+
+#[tokio::test]
+async fn v2_layouts_publish_but_cannot_carry_hooks_in_their_nested_containers() {
+    let s = Server::memory().await;
+    let (_, owner) = s.account("owner", Role::OrgOwner);
+    let mut spec = definition();
+    spec["schema"] = json!("pod_ui_v2");
+    spec["spec"] = json!({"blocks":[
+        {"type":"hero","title":"Overview","primary_action":{"label":"Open","type":"drill_down",
+            "title":"More","spec":{"blocks":[{"type":"markdown","body":"Detail"}]}}},
+        {"type":"grid","columns":2,"blocks":[{"type":"card","body":"One"}]},
+        {"type":"disclosure","title":"Notes","blocks":[{"type":"divider"}]},
+        {"type":"input","placeholder":"Ask","action_id":"ask"}
+    ]});
+    let expected = json!({"type_id":"team-report","spec":spec});
+    assert_eq!(
+        s.expect(Method::PUT, ONE, &owner, spec.clone(), 200).await,
+        expected
+    );
+    for key in ["command", "action_command"] {
+        let mut hooked = spec.clone();
+        hooked[key] = json!("run");
+        s.expect(Method::PUT, ONE, &owner, hooked, 400).await;
+    }
+    let hook = json!({"type":"card","command":"run"});
+    for block in [
+        json!({"type":"grid","blocks":[hook]}),
+        json!({"type":"disclosure","title":"Notes","blocks":[hook]}),
+        json!({"type":"tabs","tabs":[{"id":"a","label":"A","blocks":[hook]}]}),
+        json!({"type":"input","placeholder":"Ask","action_id":"ask","command":"run"}),
+        json!({"type":"hero","title":"A","primary_action":{"id":"go","command":"run"}}),
+        json!({"type":"hero","title":"A","primary_action":{"id":"go","payload":{"script":"run"}}}),
+        json!({"type":"hero","title":"A","secondary_action":{"type":"drill_down","title":"B",
+            "spec":{"blocks":[hook]}}}),
+        json!({"type":"list","items":[{"title":"A","action":{"type":"drill_down","title":"B",
+            "spec":{"blocks":[],"action_command":"run"}}}]}),
+    ] {
+        let mut modified = spec.clone();
+        modified["spec"]["blocks"] = json!([block]);
+        let error = s.expect(Method::PUT, ONE, &owner, modified, 400).await;
+        assert_eq!(error["error"], "invalid_artifact_type");
+    }
+    assert_eq!(
+        s.expect(Method::GET, ONE, &owner, Value::Null, 200).await,
+        expected
     );
 }
 
