@@ -60,13 +60,18 @@ impl HostUpdateState {
             self.latest_version = start.latest_version;
         }
         if start.ok {
-            self.status_message = start.message;
+            self.status_message = if self.updating {
+                // i18n: Settings, Software update, shown while the computer installs an update (Pod is the product name)
+                tr!("Updating Pod. This app reconnects by itself when it is done.")
+            } else {
+                start.message
+            };
             if !self.updating {
                 self.update_available = false;
             }
         } else {
             self.error = if start.message.is_empty() {
-                tr!("Could not start the Host update.")
+                tr!("Could not start the Pod update.")
             } else {
                 start.message
             };
@@ -183,7 +188,7 @@ impl Engine {
                     Err(_) => {
                         return self.host_update_failure(
                             tag,
-                            &tr!("Could not read the Host update status."),
+                            &tr!("Could not read the Pod update status."),
                             0,
                         );
                     }
@@ -195,7 +200,7 @@ impl Engine {
                     Err(_) => {
                         return self.host_update_failure(
                             tag,
-                            &tr!("Could not read the Host update response."),
+                            &tr!("Could not read the answer about the Pod update."),
                             0,
                         );
                     }
@@ -205,7 +210,7 @@ impl Engine {
                 let Some(saved) = object.get("auto_update").and_then(Value::as_bool) else {
                     return self.host_update_failure(
                         tag,
-                        &tr!("Could not read the Host update response."),
+                        &tr!("Could not read the answer about the Pod update."),
                         0,
                     );
                 };
@@ -324,7 +329,12 @@ mod tests {
             json!({"ok": true, "updating": true, "message": "Restarting"}),
         );
         assert!(engine.host_update.updating && engine.host_update.checking);
-        assert_eq!(engine.host_update.status_message, "Restarting");
+        assert!(
+            engine
+                .host_update
+                .status_message
+                .starts_with("Updating Pod.")
+        );
         reply(
             &mut engine,
             CHECK,

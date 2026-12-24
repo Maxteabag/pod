@@ -137,15 +137,15 @@ pub fn free_line(answer: &Object) -> String {
     }
     let read: Vec<Option<i64>> = keys.iter().map(|key| held.get(*key).and_then(Value::as_f64).map(|mb| mb.round() as i64)).collect();
     if read.iter().all(Option::is_none) {
-        // i18n: Settings > Processes, memory line: the Host cannot measure free memory and uses fixed limits
-        return tr!("The Host cannot read its machine's memory, so it keeps the fixed limits");
+        // i18n: Settings > Processes, memory line: the computer cannot measure free memory and uses fixed limits
+        return tr!("The computer cannot read its own memory, so it keeps the fixed limits");
     }
     read.iter()
         .enumerate()
         .map(|(i, mb)| match (i, mb) {
-            // i18n: Settings > Processes, memory line part: memory free on the Host's machine; {} is megabytes
+            // i18n: Settings > Processes, memory line part: memory free on the computer; {} is megabytes
             (0, Some(mb)) => tr!("{} MB free", mb),
-            // i18n: Settings > Processes, memory line part: free memory the Host never uses; {} is megabytes
+            // i18n: Settings > Processes, memory line part: free memory the computer never uses; {} is megabytes
             (1, Some(mb)) => tr!("{} MB kept free", mb),
             // i18n: Settings > Processes, memory line part: memory left for kept agent processes; {} is megabytes
             (_, Some(mb)) => tr!("{} MB room for kept processes", mb),
@@ -402,7 +402,7 @@ impl Engine {
                 eprintln!("Engine: GET /lane-settings failed ({status}): {message}");
                 // A change's refusal stays shown over the read after it.
                 if self.lanes.error.is_empty() {
-                    // i18n: Settings > Processes, error: the Host's process settings could not be read; {} is the error
+                    // i18n: Settings > Processes, error: the computer's process settings could not be read; {} is the error
                     self.lanes.error = tr!("Could not read the kept processes: {}", message);
                     self.changes.push(Change::HostStatus);
                 }
@@ -471,7 +471,10 @@ mod tests {
         a["held"]["available_mb"] = Value::Null;
         a["held"]["reserve_mb"] = Value::Null;
         let line = free_line(&a);
-        assert_eq!(line, "The Host cannot read its machine's memory, so it keeps the fixed limits");
+        assert_eq!(
+            line,
+            "The computer cannot read its own memory, so it keeps the fixed limits"
+        );
         assert!(!line.contains("null"));
     }
 

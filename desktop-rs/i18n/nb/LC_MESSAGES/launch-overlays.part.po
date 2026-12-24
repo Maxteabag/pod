@@ -25,9 +25,6 @@ msgstr "Spør en agent om noe …"
 msgid "Attach active window screenshot"
 msgstr "Legg ved skjermbilde av aktivt vindu"
 
-msgid "Close stories"
-msgstr "Lukk historier"
-
 msgid "Include active window context"
 msgstr "Ta med kontekst fra aktivt vindu"
 
@@ -37,20 +34,8 @@ msgstr "Laster inn medieinnhold …"
 msgid "Open in main window"
 msgstr "Åpne i hovedvinduet"
 
-msgid "Pause story"
-msgstr "Sett historien på pause"
-
-msgid "Quick summon"
-msgstr "Hurtigstart"
-
-msgid "Quick summon prompt"
-msgstr "Melding i hurtigstart"
-
 msgid "Remove screenshot"
 msgstr "Fjern skjermbilde"
-
-msgid "Resume story"
-msgstr "Fortsett historien"
 
 msgid "Part {0}/{1}"
 msgstr "Del {0}/{1}"

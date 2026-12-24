@@ -10,9 +10,6 @@ msgstr "विंडो का स्क्रीनशॉट नहीं ल�
 msgid "Sent to {}"
 msgstr "{} को भेजा गया"
 
-msgid "Connect to a Host before sending"
-msgstr "भेजने से पहले किसी Host से जुड़ें"
-
 msgid "Type a prompt or attach a screenshot"
 msgstr "संदेश लिखें या स्क्रीनशॉट जोड़ें"
 

@@ -3,6 +3,7 @@ import { SavedHostRow } from "../dialogs.slint";
 // Feature bridge for the Host connection / pairing / saved-hosts overlay.
 export global ConnectionBridge {
     in property <string> base-url;
+    in property <string> computer-name;
     in property <bool> connecting;
     in property <bool> stored-credential;
     in property <bool> has-agents;

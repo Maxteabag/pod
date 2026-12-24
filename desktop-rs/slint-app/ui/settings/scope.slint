@@ -3,11 +3,13 @@ import { Palette } from "../theme.slint";
 import { SelectBox } from "../agent_controls.slint";
 import { ConnectionLabels } from "../kit/connection_status.slint";
 
-// Whose settings the page lists: this computer's or the connected Host's.
-// A dot appears only when the Host needs attention.
+// Whose settings the page lists: this computer's or the connected one's.
+// A dot appears only when that one needs attention.
 export component ScopeMenu inherits Rectangle {
     in property <string> scope;
     in property <string> host-state;
+    // What the connected computer calls itself; empty until it has said.
+    in property <string> computer-name;
     in property <bool> host-update-available;
     callback choose(string);
     property <int> position: root.scope == "host" ? 1 : 0;
@@ -19,12 +21,12 @@ export component ScopeMenu inherits Rectangle {
         // i18n: Settings page, accessibility label of the menu that picks whose settings are listed (noun phrase)
         accessible-label: @tr("Settings for");
         accessible-description: ConnectionLabels.describe(root.host-state)
-            + (root.host-update-available ? "\n" + @tr("Host update available") : "");
+            + (root.host-update-available ? "\n" + @tr("Pod update available") : "");
         model: [
             // i18n: Settings page, menu choice (noun phrase): settings saved locally on this desktop computer
             @tr("This computer"),
-            // i18n: Settings page, menu choice (noun phrase): settings synced on the connected Pod Host server
-            @tr("Connected Host"),
+            // i18n: Settings page, menu choice (noun phrase): settings kept on the connected computer, before its name is known
+            root.computer-name != "" ? root.computer-name : @tr("Connected computer"),
         ];
         selected => { root.choose(self.current-index == 1 ? "host" : "client"); }
         init => { self.current-index = root.position; }

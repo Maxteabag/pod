@@ -149,10 +149,6 @@ msgid "Exposed gateway credentials"
 msgstr "उजागर हुए गेटवे क्रेडेंशियल"
 
 #. Organization settings, compliance checks and owner reviews
-msgid "Pending Host shutdowns"
-msgstr "Host बंद होने के लंबित अनुरोध"
-
-#. Organization settings, compliance checks and owner reviews
 msgid "Active organization owners"
 msgstr "संगठन के सक्रिय स्वामी"
 
@@ -247,10 +243,6 @@ msgstr "{1} में से {0} चिह्नित"
 #. Organization settings, removing a framework deletes recorded reviews
 msgid "Remove these frameworks and delete their recorded reviews?"
 msgstr "क्या ये फ़्रेमवर्क हटाएँ और इनकी दर्ज की गई समीक्षाएँ मिटाएँ?"
-
-#. Organization settings, policy and server editors
-msgid "Server ID already in use. Edit the listed server or choose another ID."
-msgstr "सर्वर आईडी पहले से उपयोग में है। सूची में सर्वर को संपादित करें या कोई दूसरी आईडी चुनें।"
 
 #. Organization settings, compliance dashboard
 msgid "Without it: {}"

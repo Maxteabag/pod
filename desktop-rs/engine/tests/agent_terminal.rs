@@ -100,5 +100,5 @@ fn a_refusal_is_the_hosts_own_sentence() {
     assert!(ended.holds(), "a refusal stays until it is read");
 
     let unreachable = runtime.block_on(terminal::open("http://127.0.0.1:9", "rachel", "probe-token")).err().unwrap_or_default();
-    assert!(unreachable.starts_with("Could not reach the Host at 127.0.0.1:9"), "{unreachable}");
+    assert!(unreachable.starts_with("Could not reach the computer at 127.0.0.1:9"), "{unreachable}");
 }

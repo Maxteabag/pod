@@ -35,20 +35,12 @@ msgid "Tags separated by commas"
 msgstr "टैग को कॉमा से अलग करें"
 
 #. Desktop uploads and audio recordings library
-msgid "Permanently delete recording"
-msgstr "रिकॉर्डिंग हमेशा के लिए मिटाएं"
-
-#. Desktop uploads and audio recordings library
 msgid "Recordings"
 msgstr "रिकॉर्डिंग"
 
 #. Desktop uploads and audio recordings library
 msgid "Recording"
 msgstr "रिकॉर्डिंग"
-
-#. Desktop uploads and audio recordings library
-msgid "Search titles, notes, tags and filenames"
-msgstr "शीर्षक, नोट्स, टैग और फ़ाइल नाम खोजें"
 
 #. Desktop uploads and audio recordings library
 msgid "Search recordings"
@@ -71,18 +63,6 @@ msgid "Microphone stopped"
 msgstr "माइक्रोफ़ोन बंद हो गया"
 
 #. Desktop uploads and audio recordings library
-msgid "Reconnect to the Host. If Uploads is still unavailable, update the Host."
-msgstr "Host से फिर से कनेक्ट करें। अगर अपलोड अब भी उपलब्ध नहीं हैं, तो Host को अपडेट करें।"
-
-#. Desktop uploads and audio recordings library
-msgid "Connect to a Host first"
-msgstr "पहले किसी Host से कनेक्ट करें"
-
-#. Desktop uploads and audio recordings library
-msgid "Host unavailable"
-msgstr "Host उपलब्ध नहीं है"
-
-#. Desktop uploads and audio recordings library
 msgid "Invalid upload filename"
 msgstr "फ़ाइल का नाम मान्य नहीं है"
 
@@ -101,10 +81,6 @@ msgstr "फ़ाइल के लिए अनजान कार्रवा�
 #. Desktop uploads and audio recordings library
 msgid "Open Uploads first"
 msgstr "पहले अपलोड खोलें"
-
-#. Desktop uploads and audio recordings library
-msgid "Uploads unavailable on this Host"
-msgstr "इस Host पर अपलोड उपलब्ध नहीं हैं"
 
 #. Desktop uploads and audio recordings library
 msgid "Wait for uploads to finish loading"

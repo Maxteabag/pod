@@ -156,7 +156,7 @@ pub(super) fn directory_stages(out: &str) -> Vec<Stage> {
         })),
         ("directory remote", Box::new(|_, window, elapsed| {
             let said = card(window, "dir-out").map(|c| c.status_text.to_string()).unwrap_or_default();
-            if !said.starts_with("On the Host") {
+            if !said.starts_with("On the computer") {
                 return elapsed > Duration::from_secs(2) && { check(false, &format!("a Host that does not share its files: the card says where the folder is: {said:?}")); true };
             }
             check(said.contains("build/out"), &format!("a Host that does not share its files: the card says where the folder is: {said:?}"));

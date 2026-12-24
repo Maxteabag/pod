@@ -244,7 +244,7 @@ impl EventLog {
             return Err("Event id must be a UUID.".into());
         }
         if self.origin.as_deref().is_some_and(|o| o != origin) {
-            return Err("Pending events belong to another Host connection.".into());
+            return Err("Pending events belong to another computer connection.".into());
         }
         // serde_json's maps are sorted, so this is the Host's encoding.
         let payload = event.to_string();
@@ -344,7 +344,7 @@ impl EventLog {
             && named == sent
             && receipts.iter().all(|r| r["seq"].as_u64().is_some_and(|seq| seq > 0));
         if !valid {
-            return Err("The Host's receipt does not match the events sent.".into());
+            return Err("The computer's receipt does not match the events sent.".into());
         }
         // A replacement connection may already have confirmed this prefix
         // while the earlier receipt was waiting for the disk writer.
@@ -538,7 +538,7 @@ mod tests {
         let mut log = EventLog::open(&dir, "form-1", &json!(1)).unwrap();
         log.enqueue(&json!({"a": 1}), &id(), HOST, 1).unwrap();
         let error = log.enqueue(&json!({"a": 2}), &id(), "srv-2|http://other:7682", 1).unwrap_err();
-        assert!(error.contains("another Host"), "{error}");
+        assert!(error.contains("another computer"), "{error}");
     }
 
     #[test]

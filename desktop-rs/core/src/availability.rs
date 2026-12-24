@@ -17,7 +17,7 @@
 //! answer the user now ([`header_line`]; owner decision, 26 Nov 2026: no banner, one
 //! short calm line in the subtitle, never while it works visibly on the
 //! user's own message): "Answering other agents · 1 ahead of you",
-//! "Restarting · ~20 s", "Switching account", "Host updating", "No sign of
+//! "Restarting · ~20 s", "Switching account", "Updating Pod", "No sign of
 //! life for 4 min".
 //!
 //! Every wire name and every word the desktop shows for it lives here, so a
@@ -146,11 +146,12 @@ pub fn parse(value: &Value) -> Option<Availability> {
     })
 }
 
-/// The `host-updating` event as the line for every agent of that Host.
+/// The `host-updating` event as the line for every agent of that Host. The
+/// line is always the desktop's own words: the event's are English only.
 pub fn host_updating(event: &Object) -> Availability {
     Availability {
         state: State::HostUpdating,
-        text: text(event),
+        text: String::new(),
         since_ms: time(event, SINCE),
         back_at_ms: time(event, BACK_AT),
         queue_ahead: 0,
@@ -197,8 +198,8 @@ fn own_words(availability: &Availability) -> Option<String> {
         State::UsageLimit => tr!("Usage limit reached"),
         // i18n: chat list and chat header, the agent does not answer
         State::Unresponsive => tr!("Not responding"),
-        // i18n: chat list and chat header, the Host is installing an update (Host is the product name)
-        State::HostUpdating => tr!("Host updating"),
+        // i18n: chat list and chat header, the computer is installing an update
+        State::HostUpdating => tr!("Updating Pod"),
         State::Other(_) => return None,
     })
 }
@@ -454,10 +455,17 @@ mod tests {
         let event = json!({"type": "host-updating", "text": "Host updating", "since_ms": NOW, "back_at_ms": NOW + 40_000});
         let updating = host_updating(event.as_object().unwrap());
         assert_eq!(updating.state, State::HostUpdating);
-        assert_eq!(line(&updating, at(NOW)).unwrap(), "Host updating, back in ~40 s");
-        assert_eq!(line(&updating, at(NOW + 41_000)).unwrap(), "Host updating");
+        assert_eq!(
+            line(&updating, at(NOW)).unwrap(),
+            "Updating Pod, back in ~40 s"
+        );
+        assert_eq!(line(&updating, at(NOW + 41_000)).unwrap(), "Updating Pod");
         let bare = host_updating(json!({"type": "host-updating"}).as_object().unwrap());
-        assert_eq!(line(&bare, at(NOW)).unwrap(), "Host updating", "no text: the desktop's words");
+        assert_eq!(
+            line(&bare, at(NOW)).unwrap(),
+            "Updating Pod",
+            "no text: the desktop's words"
+        );
     }
 
     #[test]
@@ -524,7 +532,7 @@ mod tests {
         assert_eq!(says(json!({"state": "napping", "text": "Taking a break", "back_at_ms": NOW + 5_000})), "Taking a break, ~5 s");
         assert_eq!(header(json!({"state": "napping"}), "agents"), None);
         let updating = host_updating(json!({"type": "host-updating", "text": "Host updating", "back_at_ms": NOW + 40_000}).as_object().unwrap());
-        assert_eq!(header_line(&updating, "user", at(NOW)).unwrap(), "Host updating, ~40 s");
+        assert_eq!(header_line(&updating, "user", at(NOW)).unwrap(), "Updating Pod, ~40 s");
         // Restarting shows over the user's own turn: the user still waits.
         assert_eq!(header(json!({"state": "restarting", "text": "Restarting"}), "user").as_deref(), Some("Restarting"));
         // The Host's clock 30 s ahead: 50 s away, not 80.

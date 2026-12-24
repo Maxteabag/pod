@@ -1,12 +1,6 @@
 msgid "Create chat"
 msgstr "चैट बनाएं"
 
-msgid "New contact…"
-msgstr "नया संपर्क…"
-
-msgid "Switch to this agent’s Host to relaunch it."
-msgstr "इस एजेंट को फिर से शुरू करने के लिए इसके Host पर जाएँ।"
-
 msgid "The agent changed. Reopen its profile to relaunch it."
 msgstr "एजेंट बदल गया है। इसे फिर से शुरू करने के लिए इसकी प्रोफ़ाइल दोबारा खोलें।"
 

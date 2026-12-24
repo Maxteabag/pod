@@ -96,13 +96,17 @@ impl Engine {
                 && json::string(object, "artifact_id") == artifact
                 && object.get("version").map(Value::to_string).as_deref() == Some(version);
             let status = if echoed {
-                // i18n: card status after sending answers: the Host took them
+                // i18n: card status after sending answers: the computer took them
                 (tr!("Answers accepted"), StatusTone::Success)
             } else {
-                // i18n: card status: refused because the Host's receipt differs from the answers sent
-                (tr!("Not sent: the Host's receipt did not match these answers"), StatusTone::Danger)
+                // i18n: card status: refused because the computer's receipt differs from the answers sent
+                (
+                    tr!("Not sent: the computer's receipt did not match these answers"),
+                    StatusTone::Danger,
+                )
             };
-            self.updates.put_artifact_status(artifact.to_owned(), status);
+            self.updates
+                .put_artifact_status(artifact.to_owned(), status);
             self.changes.push(Change::Updates);
         } else if tag.starts_with("save-artifact:") {
             if let Some(artifact) = object.get("artifact").cloned()

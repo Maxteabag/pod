@@ -129,7 +129,7 @@ pub fn message_search_check(out: String) {
             }
             check(window.get_switcher_placeholder() == crate::search_view::placeholder(), "Ctrl+F opens message search");
             let note = window.get_switcher_note().to_string();
-            check(note.is_empty() && window.get_switcher_hint().is_empty(), &format!("the page explains nothing: {note:?} {:?}", window.get_switcher_hint()));
+            check(note.is_empty(), &format!("the page explains nothing: {note:?}"));
             headless::type_text("pelican report");
             true
         })),
@@ -784,7 +784,7 @@ pub fn find_in_chat_check(out: String) {
                 check(elapsed < Duration::from_secs(3), &format!("Tab steps to the Messages tab: {rows:?}"));
                 return elapsed >= Duration::from_secs(3);
             }
-            check(window.get_switcher_note().is_empty() && window.get_switcher_hint().is_empty(), "the page says nothing more");
+            check(window.get_switcher_note().is_empty(), "the page says nothing more");
             let app = app_now();
             let original = crate::language::stored(app.engine.borrow().settings());
             // The fixture timestamp of o-300, converted to the device's calendar day.

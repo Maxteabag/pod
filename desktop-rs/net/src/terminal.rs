@@ -78,24 +78,38 @@ pub fn terminal_url(base: &str, session: &str) -> Result<Url, String> {
 }
 
 fn socket_url(base: &str, segments: &[&str]) -> Result<Url, String> {
-    // i18n: agent terminal window, error: the saved Host address cannot be read; {0} is the address, {1} the technical reason
-    let mut url = Url::parse(base.trim()).map_err(|error| tr!("{0} is not a Host address: {1}", base, error))?;
+    // i18n: agent terminal window, error: the saved computer address cannot be read; {0} is the address, {1} the technical reason
+    let mut url = Url::parse(base.trim())
+        .map_err(|error| tr!("{0} is not a computer address: {1}", base, error))?;
     let scheme = match url.scheme() {
         "http" => "ws",
         "https" => "wss",
         // i18n: agent terminal window, error: {0} is the address, {1} its scheme (http and https stay as they are)
-        other => return Err(tr!("{0} is not a Host address (it is {1}, not http or https)", base, other)),
+        other => {
+            return Err(tr!(
+                "{0} is not a computer address (it is {1}, not http or https)",
+                base,
+                other
+            ));
+        }
     };
     if url.host_str().is_none_or(str::is_empty) {
         // i18n: agent terminal window, error: {} is the address
-        return Err(tr!("{} is not a Host address (it names no machine)", base));
+        return Err(tr!(
+            "{} is not a computer address (it names no computer)",
+            base
+        ));
     }
-    // i18n: agent terminal window, error: {} is the saved Host address
-    url.set_scheme(scheme).map_err(|()| tr!("{} is not a Host address", base))?;
+    // i18n: agent terminal window, error: {} is the saved computer address
+    url.set_scheme(scheme)
+        .map_err(|()| tr!("{} is not a computer address", base))?;
     url.set_query(None);
     url.set_fragment(None);
-    // i18n: agent terminal window, error: {} is the saved Host address
-    url.path_segments_mut().map_err(|()| tr!("{} is not a Host address", base))?.pop_if_empty().extend(segments);
+    // i18n: agent terminal window, error: {} is the saved computer address
+    url.path_segments_mut()
+        .map_err(|()| tr!("{} is not a computer address", base))?
+        .pop_if_empty()
+        .extend(segments);
     Ok(url)
 }
 
@@ -131,11 +145,15 @@ pub fn refusal_sentence(status: u16, reason: &str, body: &[u8]) -> String {
     }
     let reason = reason.trim();
     if reason.is_empty() {
-        // i18n: agent terminal window, error: the Host would not open the terminal; {} is its HTTP status number
-        tr!("The Host refused the terminal ({}).", status)
+        // i18n: agent terminal window, error: the computer would not open the terminal; {} is its HTTP status number
+        tr!("The computer refused the terminal ({}).", status)
     } else {
-        // i18n: agent terminal window, error: {0} is the HTTP status number, {1} its reason phrase (English, from the Host)
-        tr!("The Host refused the terminal ({0} {1}).", status, reason)
+        // i18n: agent terminal window, error: {0} is the HTTP status number, {1} its reason phrase (English, from the computer)
+        tr!(
+            "The computer refused the terminal ({0} {1}).",
+            status,
+            reason
+        )
     }
 }
 
@@ -163,7 +181,10 @@ pub fn parse_head(head: &[u8]) -> Result<Head, String> {
     let status = parts.next().and_then(|code| code.parse::<u16>().ok());
     let (true, Some(status)) = (version.starts_with("HTTP/"), status) else {
         // i18n: agent terminal window, error: {} is the start of the answer as received
-        return Err(tr!("The Host's answer was not HTTP: {}", first.chars().take(80).collect::<String>()));
+        return Err(tr!(
+            "The computer's answer was not HTTP: {}",
+            first.chars().take(80).collect::<String>()
+        ));
     };
     let reason = parts.next().unwrap_or_default().trim().to_owned();
     let headers = lines
@@ -205,15 +226,19 @@ pub async fn open_server(base: &str, token: &str) -> Result<Terminal, String> {
 async fn open_url(base: &str, url: Url, token: &str) -> Result<Terminal, String> {
     match tokio::time::timeout(ANSWER_TIMEOUT, upgrade_ws(&url, token)).await {
         Ok(opened) => opened,
-        // i18n: agent terminal window, error: {0} is the Host's address, {1} a number of seconds
-        Err(_) => Err(tr!("The Host at {0} did not answer within {1} seconds.", base, ANSWER_TIMEOUT.as_secs())),
+        // i18n: agent terminal window, error: {0} is the computer's address, {1} a number of seconds
+        Err(_) => Err(tr!(
+            "The computer at {0} did not answer within {1} seconds.",
+            base,
+            ANSWER_TIMEOUT.as_secs()
+        )),
     }
 }
 
 pub(crate) async fn upgrade_ws(url: &Url, token: &str) -> Result<Terminal, String> {
     if token.contains(['\r', '\n']) {
-        // i18n: agent terminal window, error: this computer's saved sign-in key for the Host is damaged
-        return Err(tr!("The device token for this Host is not usable."));
+        // i18n: agent terminal window, error: this computer's saved sign-in key for the computer is damaged
+        return Err(tr!("The device token for this computer is not usable."));
     }
     let named = url.host_str().unwrap_or_default().to_owned();
     // The machine to connect to: an IPv6 address without its brackets.
@@ -222,10 +247,23 @@ pub(crate) async fn upgrade_ws(url: &Url, token: &str) -> Result<Terminal, Strin
         _ => named.clone(),
     };
     let port = url.port_or_known_default().unwrap_or(80);
-    // i18n: agent terminal window, error: {0} is the Host's machine name, {1} its port number, {2} the technical reason
-    let tcp = TcpStream::connect((machine.as_str(), port)).await.map_err(|error| tr!("Could not reach the Host at {0}:{1}: {2}.", named, port, error))?;
+    // i18n: agent terminal window, error: {0} is the computer's machine name, {1} its port number, {2} the technical reason
+    let tcp = TcpStream::connect((machine.as_str(), port))
+        .await
+        .map_err(|error| {
+            tr!(
+                "Could not reach the computer at {0}:{1}: {2}.",
+                named,
+                port,
+                error
+            )
+        })?;
     let _ = tcp.set_nodelay(true);
-    let mut stream: Box<dyn Io> = if url.scheme() == "wss" { Box::new(secured(&machine, tcp).await?) } else { Box::new(tcp) };
+    let mut stream: Box<dyn Io> = if url.scheme() == "wss" {
+        Box::new(secured(&machine, tcp).await?)
+    } else {
+        Box::new(tcp)
+    };
 
     let key = generate_key();
     let host = match url.port() {
@@ -247,17 +285,21 @@ pub(crate) async fn upgrade_ws(url: &Url, token: &str) -> Result<Terminal, Strin
     }
     request.push_str("\r\n");
     // i18n: agent terminal window, error: {} is the technical reason
-    let lost = |error: std::io::Error| tr!("The connection to the Host was lost: {}.", error);
+    let lost = |error: std::io::Error| tr!("The connection to the computer was lost: {}.", error);
     stream.write_all(request.as_bytes()).await.map_err(lost)?;
     stream.flush().await.map_err(lost)?;
 
     let (head, rest) = read_head(&mut stream).await?;
     let head = parse_head(&head)?;
     if head.status == 101 {
-        let accepted = head.header("sec-websocket-accept").is_some_and(|accept| accept == derive_accept_key(key.as_bytes()));
+        let accepted = head
+            .header("sec-websocket-accept")
+            .is_some_and(|accept| accept == derive_accept_key(key.as_bytes()));
         if !accepted {
             // i18n: agent terminal window, error (WebSocket is a technical term, usually kept)
-            return Err(tr!("The Host's answer to the terminal was not a WebSocket."));
+            return Err(tr!(
+                "The computer's answer to the terminal was not a WebSocket."
+            ));
         }
         return Ok(WebSocketStream::from_partially_read(stream, rest, Role::Client, None).await);
     }
@@ -275,7 +317,7 @@ async fn secured(machine: &str, tcp: TcpStream) -> Result<tokio_rustls::client::
         .with_root_certificates(roots)
         .with_no_client_auth();
     // i18n: agent terminal window, error: {0} is the machine name, {1} the technical reason
-    let name = rustls::pki_types::ServerName::try_from(machine.to_owned()).map_err(|error| tr!("{0} is not a Host name: {1}.", machine, error))?;
+    let name = rustls::pki_types::ServerName::try_from(machine.to_owned()).map_err(|error| tr!("{0} is not a computer name: {1}.", machine, error))?;
     tokio_rustls::TlsConnector::from(Arc::new(config))
         .connect(name, tcp)
         .await
@@ -295,14 +337,14 @@ async fn read_head(stream: &mut Box<dyn Io>) -> Result<(Vec<u8>, Vec<u8>), Strin
         }
         if buffer.len() > LONGEST_ANSWER {
             // i18n: agent terminal window, error
-            return Err(tr!("The Host's answer to the terminal was too long."));
+            return Err(tr!("The computer's answer to the terminal was too long."));
         }
         match stream.read(&mut chunk).await {
             // i18n: agent terminal window, error
-            Ok(0) => return Err(tr!("The Host closed the connection without answering.")),
+            Ok(0) => return Err(tr!("The computer closed the connection without answering.")),
             Ok(read) => buffer.extend_from_slice(&chunk[..read]),
             // i18n: agent terminal window, error: {} is the technical reason
-            Err(error) => return Err(tr!("The connection to the Host was lost: {}.", error)),
+            Err(error) => return Err(tr!("The connection to the computer was lost: {}.", error)),
         }
     }
 }
@@ -364,8 +406,13 @@ pub async fn carry<W: AsyncWrite + Unpin>(
 ) -> Ended {
     let (mut to_host, mut from_host) = terminal.split();
     // i18n: agent terminal window, error: {} is the technical reason
-    let lost = |error: &dyn std::fmt::Display| Ended::Lost(tr!("The connection to the Host was lost: {}.", error));
-    if let Err(error) = to_host.send(Message::text(resize_frame(size.0, size.1))).await {
+    let lost = |error: &dyn std::fmt::Display| {
+        Ended::Lost(tr!("The connection to the computer was lost: {}.", error))
+    };
+    if let Err(error) = to_host
+        .send(Message::text(resize_frame(size.0, size.1)))
+        .await
+    {
         return lost(&error);
     }
     let (mut typing, mut resizing) = (true, true);
@@ -404,7 +451,7 @@ pub async fn carry<W: AsyncWrite + Unpin>(
                 Some(Ok(_)) => {}
                 Some(Err(error)) => return lost(&error),
                 // i18n: agent terminal window, closing line
-                None => return Ended::Lost(tr!("The Host closed the connection.")),
+                None => return Ended::Lost(tr!("The computer closed the connection.")),
             },
         }
     }
@@ -423,7 +470,10 @@ fn closed(frame: Option<(CloseCode, String)>) -> Ended {
         // i18n: agent terminal window, closing line when the terminal ended normally
         None | Some((CloseCode::Normal, _)) => Ended::Closed(tr!("The agent's terminal closed.")),
         // i18n: agent terminal window, closing line; {} is the WebSocket close code number
-        Some((code, _)) => Ended::Lost(tr!("The Host closed the terminal ({}).", u16::from(code))),
+        Some((code, _)) => Ended::Lost(tr!(
+            "The computer closed the terminal ({}).",
+            u16::from(code)
+        )),
     }
 }
 
@@ -466,8 +516,8 @@ mod tests {
         assert_eq!(refusal_sentence(409, "Conflict", json.as_bytes()), turn, "an error object's message");
         let json = serde_json::json!({"error": "", "message": turn}).to_string();
         assert_eq!(refusal_sentence(409, "Conflict", json.as_bytes()), turn, "an empty error passes to the message");
-        assert_eq!(refusal_sentence(423, "Locked", b""), "The Host refused the terminal (423 Locked).");
-        assert_eq!(refusal_sentence(502, "", b"<html>bad gateway</html>"), "The Host refused the terminal (502).");
+        assert_eq!(refusal_sentence(423, "Locked", b""), "The computer refused the terminal (423 Locked).");
+        assert_eq!(refusal_sentence(502, "", b"<html>bad gateway</html>"), "The computer refused the terminal (502).");
         assert_eq!(refusal_sentence(409, "Conflict", b"{\"retryable\": true}"), "{\"retryable\": true}", "JSON without a sentence, as text");
         let running = r#"{"error":"A turn of this agent is running. Stop it or wait until it ends, then open the terminal.","code":"agent_turn_running"}"#;
         assert_eq!(refusal_sentence(409, "Conflict", running.as_bytes()), "A turn of this agent is running. Stop it or wait until it ends, then open the terminal.");
@@ -494,7 +544,7 @@ mod tests {
         assert_eq!(closed(Some((CloseCode::Policy, "A turn is running".into()))), Ended::Refused("A turn is running".into()));
         assert_eq!(closed(Some((CloseCode::Normal, String::new()))), Ended::Closed("The agent's terminal closed.".into()));
         assert_eq!(closed(None), Ended::Closed("The agent's terminal closed.".into()));
-        assert_eq!(closed(Some((CloseCode::Away, String::new()))), Ended::Lost("The Host closed the terminal (1001).".into()));
+        assert_eq!(closed(Some((CloseCode::Away, String::new()))), Ended::Lost("The computer closed the terminal (1001).".into()));
         assert!(!Ended::Closed(String::new()).holds() && Ended::Refused(String::new()).holds() && Ended::Lost(String::new()).holds());
     }
 }

@@ -100,7 +100,7 @@ pub fn line(count: &Count) -> String {
         // i18n: chat, quiet line where hidden messages between agents were: more than 100 of them
         tr!("100+ messages between agents")
     } else if count.messages == 0 {
-        // i18n: chat, quiet line where hidden work between agents was, when the Host gives no count
+        // i18n: chat, quiet line where hidden work between agents was, when the computer gives no count
         tr!("Work between agents")
     } else {
         // i18n: chat, quiet line where hidden messages between agents were; {n} is how many

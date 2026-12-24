@@ -732,7 +732,7 @@ export component Pane inherits Rectangle {
             busy: root.instant-here ? false : root.pane.busy;
             can-send: root.instant-here ? (LaunchHub.connected && !LaunchHub.instant-launching) : root.pane.can-send;
             starting: root.instant-here && LaunchHub.instant-launching ? LaunchHub.instant-backend-label : "";
-            // i18n: chat composer, note in place of sending while the chat's Host does not answer; {0} is the Host's name
+            // i18n: chat composer, note in place of sending while the chat's computer does not answer; {0} is the computer's name
             read-only-note: root.instant-here ? "" : (root.pane.read-only-host == "" ? "" : @tr("host_down.read_only" => "Showing saved messages. You can send again when {0} is back.", root.pane.read-only-host));
             transcribing: root.pane.transcribing;
             // A new chat has no recipient yet. Never record for the chat behind it.

@@ -27,9 +27,13 @@ pub fn arguments(args: &[String]) -> Option<Result<(String, String), String>> {
     if code.is_empty() || code.starts_with("--") {
         return Some(Err(usage.into()));
     }
-    let valid = url::Url::parse(&url).is_ok_and(|u| matches!(u.scheme(), "http" | "https") && u.host_str().is_some_and(|h| !h.is_empty()));
+    let valid = url::Url::parse(&url).is_ok_and(|u| {
+        matches!(u.scheme(), "http" | "https") && u.host_str().is_some_and(|h| !h.is_empty())
+    });
     if !valid {
-        return Some(Err(format!("{url} is not a Pod server URL (https://host[:port])")));
+        return Some(Err(format!(
+            "{url} is not a Pod address (https://host[:port])"
+        )));
     }
     Some(Ok((url, code)))
 }
@@ -97,7 +101,7 @@ fn pair(parsed: Result<(String, String), String>, mut settings: clarp_core::sett
     let kept = if keyring {
         let stored = runtime.block_on(backend.store(&url, &token));
         stored.map_err(|error| {
-            format!("{url} paired, but the device token could not be kept in {backend_label}: {error}. The code is used up: revoke the new device on the Host, {unlock_hint}, and pair with a new code.")
+            format!("{url} paired, but the device token could not be kept in {backend_label}: {error}. The code is used up: revoke the new device on the computer, {unlock_hint}, and pair with a new code.")
         })?;
         if runtime.block_on(backend.lookup(&url)) != token {
             return Err(format!("the device token for {url} did not read back from {backend_label}"));
@@ -114,11 +118,11 @@ fn pair(parsed: Result<(String, String), String>, mut settings: clarp_core::sett
         Some(path) => {
             let reread = clarp_core::settings::Settings::at(path);
             if reread.string("connection/baseUrl", "") != url {
-                return Err(format!("could not save the Host in {}", path.display()));
+                return Err(format!("could not save the computer in {}", path.display()));
             }
-            format!("the Host is saved in {}", path.display())
+            format!("the computer is saved in {}", path.display())
         }
-        None => "the Host is not saved (CLARP_SETTINGS=off)".into(),
+        None => "the computer is not saved (CLARP_SETTINGS=off)".into(),
     };
     Ok(format!("Paired with {url}: {kept}; {saved}."))
 }
@@ -146,7 +150,7 @@ mod tests {
             assert!(matches!(arguments(&args(list)), Some(Err(message)) if message.starts_with("usage:")), "{list:?}");
         }
         for url in ["studio", "ftp://host", "https://"] {
-            assert!(matches!(arguments(&args(&["--pair", url, "123456"])), Some(Err(message)) if message.contains("not a Pod server URL")), "{url}");
+            assert!(matches!(arguments(&args(&["--pair", url, "123456"])), Some(Err(message)) if message.contains("not a Pod address")), "{url}");
         }
     }
 

@@ -943,7 +943,7 @@ pub(super) fn artifact_summary_check(out: String) {
                 return false;
             }
             check(gone, "a report deleted on the Host leaves the chat when it is opened");
-            check(window.get_error().contains("“The same report, with a connection” was deleted on the Host"), &format!("and says so: {:?}", window.get_error()));
+            check(window.get_error().contains("“The same report, with a connection” was deleted on the computer"), &format!("and says so: {:?}", window.get_error()));
             shot(&out, "artifact-summary");
             true
         })),

@@ -268,7 +268,6 @@ fn registered_settings_split_cleanly_between_client_and_host_and_cross_scope_sea
                 label: s.entry.label_text().into(),
                 description: s.entry.description_text().into(),
                 scope: scope.wire().into(),
-                scope_label: scope.badge_label().into(),
                 ..crate::SettingRow::default()
             }
         })
@@ -278,16 +277,16 @@ fn registered_settings_split_cleanly_between_client_and_host_and_cross_scope_sea
     assert!(
         gemini_hits
             .iter()
-            .any(|r| r.id == "transcription-engine" && r.scope == "host" && r.scope_label == "Host"),
-        "searching 'gemini' must surface Host transcription-engine with Host badge"
+            .any(|r| r.id == "transcription-engine" && r.scope == "host"),
+        "searching 'gemini' must surface the Host's transcription engine"
     );
 
     let theme_hits = crate::settings_view::filter(all_rows.clone(), "theme");
     assert!(
         theme_hits
             .iter()
-            .any(|r| r.id == "reading-theme" && r.scope == "client" && r.scope_label == "Client"),
-        "searching 'theme' must surface Client reading-theme with Client badge"
+            .any(|r| r.id == "reading-theme" && r.scope == "client"),
+        "searching 'theme' must surface this computer's reading theme"
     );
 
     let voice_hits = crate::settings_view::filter(all_rows, "voice");

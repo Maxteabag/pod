@@ -249,10 +249,10 @@ pub fn clean_detail() -> String {
 /// The quiet line after a write the Host refused.
 pub fn refused(host: &str) -> String {
     if host.trim().is_empty() {
-        // i18n: chat, quiet note after the Host refused to save the chat's view choice
+        // i18n: chat, quiet note after the computer refused to save the chat's view choice
         tr!("Saved on this device only.")
     } else {
-        // i18n: chat, quiet note after the Host refused to save the chat's view choice; {} is the Host's name
+        // i18n: chat, quiet note after the computer refused to save the chat's view choice; {} is the computer's name
         tr!("Not saved on {}. Kept locally.", host.trim())
     }
 }

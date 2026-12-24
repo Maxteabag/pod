@@ -133,7 +133,7 @@ fn a_different_live_owner_cannot_grant_a_preview() {
     );
     live(&mut d, &host);
     d.until("Host replacement reported", |e| {
-        e.error().contains("different Host")
+        e.error().contains("different computer")
     });
     no_preview(&mut d, &host);
 }

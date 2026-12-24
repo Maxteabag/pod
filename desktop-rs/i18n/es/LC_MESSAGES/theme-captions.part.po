@@ -83,10 +83,6 @@ msgid "Send revision request?"
 msgstr "¿Enviar la solicitud de revisión?"
 
 #. Document and media controls
-msgid "PDF file is not available from this Host."
-msgstr "El archivo PDF no está disponible en este servidor."
-
-#. Document and media controls
 msgid "Could not open the floating player"
 msgstr "No se pudo abrir el reproductor flotante"
 

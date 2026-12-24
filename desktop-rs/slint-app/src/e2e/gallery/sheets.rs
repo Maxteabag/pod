@@ -124,13 +124,13 @@ fn required_skill(w: &AppWindow) -> Option<String> {
         let row = chrome_layout_checks::descendant(&tree, &id)?;
         edges::gutter(&row);
         let name = errorbar::label_bounds(&row, &entry.name);
-        let provenance = errorbar::label_bounds(&row, &entry.badge_label);
+        let provenance = errorbar::label_bounds(&row, &entry.origin);
         check(
             name.zip(provenance)
                 .is_some_and(|(n, p)| n.0 + n.2 + 4. <= p.0 || n.1 + n.3 + 3. <= p.1),
             &format!(
                 "{} name {name:?} fits beside or above {} {provenance:?}",
-                entry.name, entry.badge_label
+                entry.name, entry.origin
             ),
         );
         if entry.locked && entry.name == "Brand style" {
@@ -308,31 +308,16 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 "four skills and one tool",
             );
             shot(&list, "tools");
-            let screen = w.window().size().to_logical(w.window().scale_factor());
-            let container = native_ui_checks::element("skills-filters")
+            let menu = native_ui_checks::element("skills-filter")
                 .as_ref()
                 .map(rect);
-            for (id, label) in [
-                ("all", "All (5)"),
-                ("org", "Organization (1)"),
-                ("group", "Group (1)"),
-                ("managed", "Managed (1)"),
-                ("personal", "Personal (1)"),
-                ("mcp", "MCP tools"),
-            ] {
-                labels::chip(w, &format!("skills-filter:{id}"), label);
-                let area = labelled(label);
-                check(
-                    area.zip(container).is_some_and(|(a, c)| {
-                        within(&a, &c) && within(&c, &(0., 0., screen.width, screen.height))
-                    }),
-                    &format!("filter {label:?} in bounds {area:?}"),
-                );
-            }
-            let right = labelled("MCP tools").zip(container);
+            let row = native_ui_checks::element("skill-row:timetable")
+                .as_ref()
+                .map(rect);
             check(
-                right.is_some_and(|(a, c)| (a.0 + a.2 - c.0 - c.2).abs() <= 10.),
-                &format!("filter columns span the search area {right:?}"),
+                menu.zip(row)
+                    .is_some_and(|(m, r)| (m.0 + m.2 - r.0 - r.2).abs() <= 1.),
+                &format!("the rows {row:?} end where the filter menu {menu:?} does"),
             );
             check(
                 required_skill(w).is_some_and(|id| native_ui_checks::click(&id)),
@@ -383,10 +368,8 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 !w.global::<SkillsInspectorBridge>().get_has_selection(),
                 "Back returned to the list",
             );
-            check(
-                native_ui_checks::click("skills-filter:mcp"),
-                "click the last filter",
-            );
+            w.global::<SkillsInspectorBridge>()
+                .invoke_set_filter("mcp".into());
             true
         }),
     ));

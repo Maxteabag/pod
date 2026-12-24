@@ -137,7 +137,9 @@ async fn read_part(
         // the next read of the same part would mistake a gap for EOF.
         let expected = total.map_or(last, |t| last.min(t.saturating_sub(1)));
         if first != start || end < first || end != expected || total == Some(0) {
-            return Err(MediaReadError::Rejected(format!("The Host sent another part than asked (bytes {first}-{end} for {start}-{last})")));
+            return Err(MediaReadError::Rejected(format!(
+                "The computer sent another part than asked (bytes {first}-{end} for {start}-{last})"
+            )));
         }
         let want = end - first + 1;
         if response.content_length().is_some_and(|n| n != want) {
@@ -161,7 +163,7 @@ async fn read_part(
     let content_type = response.headers().get(reqwest::header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok()).map(str::to_owned);
     if expected.is_some() && validator.as_deref() != expected {
-        return Err("The Host changed the media representation".into());
+        return Err("The computer changed the media representation".into());
     }
     let policy = cache_policy(status, response.headers(), started);
     // A chunked or multiplexed part can deliver the advertised bytes and

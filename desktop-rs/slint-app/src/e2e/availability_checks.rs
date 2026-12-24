@@ -8,7 +8,7 @@
 //! on the user's own turn the working indicator stays at the bottom. No sign of life shows over
 //! the user's turn too. The chat list's row keeps its own line, as before
 //! ("Restarting, back in ~20 s", "Busy, 1 message ahead of you"). `ok`
-//! takes both away. A `host-updating` event puts "Host updating" on every
+//! takes both away. A `host-updating` event puts "Updating Pod" on every
 //! agent until the desktop reconnects. A Host without the feature shows
 //! nothing new, whatever its rows carry.
 
@@ -254,7 +254,7 @@ fn gone(name: &'static str, out: String, shot_name: &'static str) -> Stage {
         }
         check(line.is_empty(), &format!("{name}: the pane says nothing of it: {line:?}"));
         let row = activity(window, "rachel");
-        for word in ["Restarting", "Busy", "Not responding", "Host updating", "Usage limit"] {
+        for word in ["Restarting", "Busy", "Not responding", "Updating Pod", "Usage limit"] {
             check(!row.starts_with(word), &format!("{name}: nor the chat row: {row:?}"));
         }
         shot(&out, shot_name);
@@ -359,10 +359,10 @@ pub fn agent_availability_check(out: String) {
             check(sent.is_ok(), &format!("the Host is about to restart: {sent:?}"));
             true
         })),
-        shows("host updating", "Host updating, ~", "Host updating, back in ~", out.clone(), "availability-07-host-updating"),
+        shows("host updating", "Updating Pod, ~", "Updating Pod, back in ~", out.clone(), "availability-07-host-updating"),
         ("every agent", Box::new(|_, window, _| {
             let mike = activity(window, "mike");
-            check(mike.starts_with("Host updating"), &format!("Mike's row says it too: {mike:?}"));
+            check(mike.starts_with("Updating Pod"), &format!("Mike's row says it too: {mike:?}"));
             true
         })),
         host_feature(true),

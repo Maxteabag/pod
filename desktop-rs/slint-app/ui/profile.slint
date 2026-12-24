@@ -4,10 +4,11 @@ import { Space, Grid } from "@beauty/tokens.slint";
 import { Palette, Look, Focus } from "theme.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Modal } from "dialogs.slint";
-import { AgentAvatar, StatusPill, AvatarArt } from "avatar.slint";
+import { AgentAvatar, AgentState, AvatarArt } from "avatar.slint";
 import { SelectBox, ToggleRow, Busy } from "agent_controls.slint";
 import { IconButton, IconTextButton, TextButton } from "kit/buttons.slint";
 import { Divider } from "kit/cards.slint";
+import { Badge } from "kit/chips.slint";
 import { BackendIcons } from "brand.slint";
 import { PublicationsBridge } from "publications.slint";
 
@@ -151,9 +152,11 @@ export component AgentProfile inherits Modal {
                     overflow: elide;
                 }
             }
-            StatusPill {
+            if AgentState.word(root.info.state) != "": Badge {
                 y: (parent.height - self.height) / 2;
-                status: root.info.state;
+                dot: true;
+                label: AgentState.word(root.info.state);
+                tone: AgentState.tone(root.info.state);
             }
             VerticalLayout {
                 alignment: center;
@@ -389,7 +392,7 @@ export component AgentProfile inherits Modal {
                         }
                         // One choice first; Customize shows each event below the preset (Muted wins over them).
                         if root.info.notify-shown: SettingRow {
-                            // i18n: contact profile, row label (noun) of the contact's notification preset
+                            // i18n: agent profile, row label (noun) of the agent's notification preset
                             label: @tr("notify.settings.contact" => "Notifications");
                             label-width: root.label-width;
                             Spot {
@@ -403,7 +406,7 @@ export component AgentProfile inherits Modal {
                                     horizontal-stretch: 1;
                                     model: ProfileBridge.notify-presets;
                                     current-index: root.info.notify-preset;
-                                    // i18n: contact profile, accessibility label of the notification preset choice (noun)
+                                    // i18n: agent profile, accessibility label of the notification preset choice (noun)
                                     accessible-label: @tr("notify.settings.contact" => "Notifications");
                                     selected => { ProfileBridge.set-notify-preset(self.current-index); }
                                     changed has-focus => { ProfileBridge.choice-focused = self.has-focus; }

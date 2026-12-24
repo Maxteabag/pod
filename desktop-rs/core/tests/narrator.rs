@@ -176,7 +176,7 @@ fn failures_fall_back_without_a_retry_storm() {
         assert_eq!(narrator.explanation(&command()), "", "{failure}");
         if failure != "row-failed" {
             // A whole-batch failure is reported; a single failed row is not.
-            assert!(!narrator.status().starts_with("Shared Host"), "{failure}: {}", narrator.status());
+            assert!(!narrator.status().starts_with("Shared computer"), "{failure}: {}", narrator.status());
         }
         assert!(requests(&narrator.request(&command())).is_empty(), "{failure}: no retry storm");
         assert!(narrator.start_batch().is_empty(), "{failure}: nothing queued to retry");
@@ -186,7 +186,10 @@ fn failures_fall_back_without_a_retry_storm() {
     narrator.request(&command());
     let (tag, _) = requests(&narrator.start_batch())[0].clone();
     narrator.handle_failure(&tag, 404);
-    assert_eq!(narrator.status(), "Update this Host to enable shared explanations.");
+    assert_eq!(
+        narrator.status(),
+        "Update Pod on this computer to get shared explanations."
+    );
 }
 
 #[test]

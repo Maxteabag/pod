@@ -171,13 +171,13 @@ pub fn preview_line(text: &str) -> String {
     if let Some(rest) = text.strip_prefix("You: ")
         && rest.starts_with("[Clarp decision resolved]")
     {
-        // i18n: chat list preview of a decision the user resolved, cut short by the Host
+        // i18n: chat list preview of a decision the user resolved, cut short by the computer
         let resolved = tr!("Resolved a decision");
         // i18n: chat list preview of the user's own last message; {} is that message's preview
         return tr!("preview.own" => "You: {}", resolved);
     }
     if text.starts_with("[Clarp decision resolved]") {
-        // i18n: chat list preview of a decision the user resolved, cut short by the Host
+        // i18n: chat list preview of a decision the user resolved, cut short by the computer
         return tr!("Resolved a decision");
     }
     crate::text::plain_preview_text(&crate::text::cleaned_display_text(text, false))

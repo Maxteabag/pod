@@ -229,7 +229,7 @@ impl FormEvents {
 
     fn journal(&self, key: &str, origin: &str) -> Result<Arc<Journal>, String> {
         if self.origin != origin {
-            return Err("Pending events belong to another Host connection.".into());
+            return Err("Pending events belong to another computer connection.".into());
         }
         self.logs
             .get(key)
@@ -788,7 +788,7 @@ impl Entry {
         self.delivery.status = match result {
             Ok(()) => {
                 self.delivery.failures = 0;
-                // i18n: form card status: the form's recorded events reached the Host again
+                // i18n: form card status: the form's recorded events reached the computer again
                 std::mem::take(&mut self.error_shown).then(|| tr!("Event log synced"))
             }
             Err(error) => {
@@ -798,7 +798,7 @@ impl Entry {
                 );
                 self.delivery.failures += 1;
                 self.error_shown = true;
-                // i18n: form card status: recorded events wait to reach the Host; {0} is how many, {1} the error
+                // i18n: form card status: recorded events wait to reach the computer; {0} is how many, {1} the error
                 Some(tr!(
                     "Event log: {0} awaiting sync ({1})",
                     self.journal.pending(),

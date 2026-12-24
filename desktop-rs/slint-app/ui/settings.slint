@@ -1,6 +1,5 @@
 import { Glass, GlassPage } from "glass.slint";
 import { TooltipArea } from "tooltip.slint";
-import { SettingsScopeBadge } from "settings_categories.slint";
 import { NavEntry, SideNav } from "kit/side_nav.slint";
 import { ModulesPanel } from "modules_panel.slint";
 import { PulseLabPanel } from "pulse_lab_panel.slint";
@@ -18,6 +17,7 @@ import { IconButton, TextButton } from "kit/buttons.slint";
 import { SoftwareUpdateCard, SoftwareUpdateCardData } from "settings/update.slint";
 import { ActivityEditor } from "settings/activity.slint";
 import { ScopeMenu } from "settings/scope.slint";
+import { ConnectionBridge } from "features/connection_bridge.slint";
 export { SoftwareUpdateCardData }
 
 // One line of the settings surface: a section title, a switch, a choice
@@ -46,8 +46,6 @@ export struct SettingRow {
     warning: string,
     // "client" or "host" (empty on section headers).
     scope: string,
-    // Short localized scope tag shown beside matches during unified search.
-    scope-label: string,
     software-update: SoftwareUpdateCardData,
 }
 
@@ -287,6 +285,7 @@ export component Settings inherits GlassPage {
                     width: Math.min(Grid.u100, Math.max(0px, close-button.x - title.x - title.width - 2 * Space.normal));
                     scope: root.scope;
                     host-state: root.host-state;
+                    computer-name: ConnectionBridge.computer-name;
                     host-update-available: root.host-update-available;
                     choose(value) => { root.scope-chosen(value); keys.focus(); }
                 }
@@ -527,11 +526,6 @@ export component Settings inherits GlassPage {
                             heading := HorizontalLayout {
                                 spacing: Space.normal;
                                 Text { font-size: ChromeText.key; font-weight: 500; text: row.label; color: Palette.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; accessible-label: row.label; accessible-id: "setting-label:" + row.id; }
-                                if root.query != "" && row.scope-label != "": SettingsScopeBadge {
-                                    y: (parent.height - self.height) / 2;
-                                    label: row.scope-label;
-                                    host: row.scope == "host";
-                                }
                             }
                             if setting.described: HorizontalLayout {
                                 spacing: Space.small;
@@ -740,7 +734,7 @@ export component Settings inherits GlassPage {
                 border-color: Palette.border;
                 background: Palette.control;
                 accessible-role: text;
-                // i18n: Settings > Host & About, accessibility label for the Slint GUI toolkit license attribution section
+                // i18n: Settings > computer & About, accessibility label for the Slint GUI toolkit license attribution section
                 accessible-label: @tr("About Slint");
                 attribution := HorizontalLayout {
                     padding-left: Space.gutter;
@@ -757,7 +751,7 @@ export component Settings inherits GlassPage {
                         Text {
                             min-width: 0px;
                             wrap: word-wrap;
-                            // i18n: Settings > Host & About, heading for the Slint Royalty-Free 2.0 attribution badge
+                            // i18n: Settings > computer & About, heading for the Slint Royalty-Free 2.0 attribution badge
                             text: @tr("UI toolkit attribution");
                             color: Palette.text;
                             font-size: ChromeText.hint;
@@ -766,7 +760,7 @@ export component Settings inherits GlassPage {
                         Text {
                             min-width: 0px;
                             wrap: word-wrap;
-                            // i18n: Settings > Host & About, subtitle noting the desktop client uses Slint under its Royalty-Free 2.0 license
+                            // i18n: Settings > computer & About, subtitle noting the desktop client uses Slint under its Royalty-Free 2.0 license
                             text: @tr("Pod Desktop uses Slint under the Royalty-Free 2.0 license.");
                             color: Palette.muted;
                             font-size: ChromeText.small;

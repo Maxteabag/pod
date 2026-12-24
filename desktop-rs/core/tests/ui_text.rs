@@ -282,12 +282,19 @@ fn copy_does_not_shout_join_facts_with_dots_or_use_the_code_s_words() {
         "Group slug",
         "Zero-token rules",
         "Debounce (seconds)",
+        "Connected Host",
+        "Saved Hosts",
+        "Client settings",
+        "Add server…",
+        "New contact",
     ] {
         assert!(!breaks_copy(wrong).is_empty(), "refused: {wrong:?}");
     }
     for fine in [
         "Open JSON or TOML\u{2026}",
         "MCP server HTTPS: {}",
+        "No MCP servers yet",
+        "On this computer",
         "{0}, {1}",
         "AI",
     ] {
@@ -355,5 +362,20 @@ fn the_rules_refuse_internal_words_raw_ids_statuses_and_the_catalogue_s_phrasing
         "Off: no background requests",
     ] {
         assert_eq!(breaks(fine), Vec::<String>::new(), "allowed: {fine:?}");
+    }
+}
+
+#[test]
+fn a_bare_code_is_not_shown_as_an_error() {
+    use clarp_core::ui_text::is_sentence;
+    for code in ["", "not found", "timeout", "HTTP 404", "Unauthorized"] {
+        assert!(!is_sentence(code), "refused: {code:?}");
+    }
+    for words in [
+        "The agent's terminal closed.",
+        "终端已关闭。",
+        "टर्मिनल बंद हो गया।",
+    ] {
+        assert!(is_sentence(words), "shown as it is: {words:?}");
     }
 }

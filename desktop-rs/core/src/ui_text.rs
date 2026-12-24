@@ -42,6 +42,11 @@ static CODE_WORD: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(backend|debounce|hook|slug|upstream|zero-token)s?\b")
         .expect("static pattern")
 });
+/// Pod runs on a computer, and the person has agents. Copy says so and never
+/// "Host", "client", "server" or "contact".
+static MACHINE_WORD: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(?<!MCP )\b(host|client|server|contact)s?\b").expect("static pattern")
+});
 /// Four or more capitals: shouted, unless it is a real acronym.
 static CAPITALS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b[A-Z]{4,}\b").expect("static pattern"));
@@ -50,12 +55,19 @@ const ACRONYMS: &[&str] = &[
 ];
 
 /// What translated copy does wrong on top of [`breaks`]: capitals for
-/// emphasis, facts strung together with dots, and words of the code.
+/// emphasis, facts strung together with dots, words of the code, and other
+/// names for a computer or an agent.
 pub fn breaks_copy(text: &str) -> Vec<String> {
     let bare = PLACEHOLDER.replace_all(text, " ");
     let mut found = Vec::new();
     for word in CODE_WORD.find_iter(&bare).flatten() {
         found.push(format!("internal word '{}'", word.as_str()));
+    }
+    for word in MACHINE_WORD.find_iter(&bare).flatten() {
+        found.push(format!(
+            "'{}': say computer (this computer, or its name) or agent",
+            word.as_str()
+        ));
     }
     for word in CAPITALS
         .find_iter(&bare)
@@ -68,6 +80,17 @@ pub fn breaks_copy(text: &str) -> Vec<String> {
         found.push("a dot between facts: use a comma, a label or a column".to_owned());
     }
     found
+}
+
+/// Whether an error can be shown as it is. A bare code such as "not found"
+/// says nothing to a reader; scripts without capitals or spaces are read too.
+pub fn is_sentence(message: &str) -> bool {
+    message
+        .chars()
+        .next()
+        .is_some_and(|c| !c.is_ascii_lowercase())
+        && (message.contains(' ') || !message.is_ascii())
+        && breaks(message).is_empty()
 }
 
 /// What `text` does against the rubric, one short reason each; empty when

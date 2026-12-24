@@ -122,7 +122,7 @@ impl Question {
         {
             engine.send_decision(id, &target.decision, action, body, target.revision);
         } else {
-            // i18n: the selected question or its Host changed before submission
+            // i18n: the selected question or its computer changed before submission
             engine.report_error(&tr!("The question changed or is unavailable. Review it again."));
         }
     }

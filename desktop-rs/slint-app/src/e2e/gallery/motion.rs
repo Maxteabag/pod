@@ -223,7 +223,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 control(
                     "/__control/add-agent",
                     &serde_json::json!({
-                        "session": "empty-chat", "persona": "New contact"
+                        "session": "empty-chat", "persona": "New agent"
                     }),
                 )
                 .is_ok(),

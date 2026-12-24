@@ -64,7 +64,7 @@ impl Uploads {
             .request(method, url)
             .send()
             .await
-            .map_err(|_| "Host unavailable")?;
+            .map_err(|_| "Computer unavailable")?;
         if !res.status().is_success() {
             return Err(format!("Uploads unavailable ({})", res.status()));
         }

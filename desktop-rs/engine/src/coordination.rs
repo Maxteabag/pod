@@ -187,7 +187,7 @@ impl Engine {
             return true;
         }
         if tag.starts_with("agent-coordination:") {
-            // i18n: error banner: the chat's messages-between-agents choice was not saved; {} is the Host's reason
+            // i18n: error banner: the chat's messages-between-agents choice was not saved; {} is the computer's reason
             self.set_error(&clarp_core::tr!("Could not change messages between agents: {}", detail));
             self.request_snapshot();
             return true;

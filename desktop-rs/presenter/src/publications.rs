@@ -151,8 +151,8 @@ pub fn filters(chosen: Option<Kind>) -> Vec<PublicationFilterVm> {
 
 pub fn format_footer(state: &State, shown_count: usize) -> String {
     if !state.known {
-        // i18n: artifacts gallery footer: the agent's Host is not connected, so nothing is shown
-        tr!("Not loaded: this agent's Host is not connected")
+        // i18n: artifacts gallery footer: the agent's computer is not connected, so nothing is shown
+        tr!("Not loaded: this agent's computer is not connected")
     } else if state.loading && shown_count == 0 {
         // i18n: artifacts gallery footer while it loads
         tr!("Loading…")

@@ -18,15 +18,6 @@ msgstr "需要处理，{0} / {1}"
 msgid "Active: {0}. Accepted: {1}"
 msgstr "活跃：{0}。已接受：{1}"
 
-#. Organization Managed hosts tab, title of the form for a new Host (verb phrase)
-#. Organization Managed Hosts form submit button (verb phrase)
-msgid "Add Host"
-msgstr "添加 Host"
-
-#. Organization > Managed hosts, button that opens the form for a new Host (verb phrase)
-msgid "Add Host…"
-msgstr "添加 Host…"
-
 #. Organization MCP tab form title when editing vs adding an MCP server
 msgid "Add MCP server"
 msgstr "添加 MCP 服务器"
@@ -42,14 +33,6 @@ msgstr "添加成员…"
 #. Organization Model Routing, button that opens the form for a new profile (verb phrase)
 msgid "Add profile…"
 msgstr "添加配置…"
-
-#. Organization MCP form primary save button (verb phrase)
-msgid "Add server"
-msgstr "添加服务器"
-
-#. Organization > MCP servers, button that opens the form for a new server (verb phrase)
-msgid "Add server…"
-msgstr "添加服务器…"
 
 #. Organization Skills tab form title when editing an existing skill vs creating a new skill
 #. Organization Skills form primary save button (verb phrase)
@@ -84,10 +67,6 @@ msgstr "管理员设置"
 #. Module settings, when a janitor runs
 msgid "After the agent replies"
 msgstr "智能体回复后"
-
-#. Janitor settings, label of the field: run once the chat has been idle this long
-msgid "After this long idle (seconds)"
-msgstr "空闲多久后（秒）"
 
 #. Module settings, when a janitor runs
 msgid "After you send a message"
@@ -141,10 +120,6 @@ msgstr "已回答：{}"
 msgid "Answering other agents, {} ahead of you"
 msgstr "正在回答其他智能体，你前面还有 {} 条"
 
-#. error banner when starting an agent (Antigravity is a product name)
-msgid "Antigravity is unavailable for new chats on this Host"
-msgstr "此 Host 上的新对话无法使用 Antigravity"
-
 #. Organization policy, speech may be recognized by any service
 msgid "Any service"
 msgstr "任何服务"
@@ -166,10 +141,6 @@ msgstr "批准并运行"
 #. Personal Host enrollment, button confirming the code from the other computer
 msgid "Approve code"
 msgstr "批准代码"
-
-#. Organization, a device code was made and must now be approved
-msgid "Approve the code to connect the Host."
-msgstr "批准代码以连接 Host。"
 
 #. Organization, a device was approved; {} is its Host
 msgid "Approved {}."
@@ -236,10 +207,6 @@ msgstr "已禁止的网站"
 msgid "Budgets"
 msgstr "预算"
 
-#. Activity bar settings, heading over the features that come with the app
-msgid "Built-in features"
-msgstr "内置功能"
-
 #. chat list and chat header, the agent is busy and the user's message waits behind others; {n} is how many
 msgid "Busy, {n} message ahead of you"
 msgid_plural "Busy, {n} messages ahead of you"
@@ -295,10 +262,6 @@ msgstr "由你的组织选择"
 msgid "Cited sources"
 msgstr "引用来源"
 
-#. Settings page, category under This computer for app info, credentials, diagnostics and the settings file (noun phrase)
-msgid "Client and file"
-msgstr "客户端与文件"
-
 #. Shared artifacts, show or hide the draft without submitting it
 msgid "Close form"
 msgstr "关闭表单"
@@ -342,17 +305,6 @@ msgstr "合规"
 #. quiet org policy badge in composer/header when confidential_local policy is active
 msgid "Confidential, local"
 msgstr "机密，本地"
-
-#. Organization policy, members' data is confidential and never leaves their own Host
-msgid "Confidential, stays on this Host"
-msgstr "机密，仅留在此 Host 上"
-
-msgid "Connect to a Host first."
-msgstr "请先连接 Host。"
-
-#. Pulse Lab empty state when Host has not returned tiers yet
-msgid "Connect to a Host that offers Pulse Lab."
-msgstr "请连接到提供 Pulse Lab 的 Host。"
 
 #. Organization settings, security of connector and issuer URLs
 msgid "Connector HTTPS: {}"
@@ -413,10 +365,6 @@ msgstr "当前版本：{}"
 msgid "Current: {}"
 msgstr "当前：{}"
 
-#. Activity bar settings, heading over the dashboards the person has made
-msgid "Custom dashboards"
-msgstr "自定义仪表盘"
-
 #. Organization settings, a custom attestation identified by a user-defined ID
 msgid "Custom review: {}"
 msgstr "自定义审核：{}"
@@ -448,10 +396,6 @@ msgstr "{} 的默认模型"
 #. Organization Model Routing profile editor toggle for default profile
 msgid "Default profile"
 msgstr "默认配置"
-
-#. Organization > MCP servers, button that deletes the server named in the question (verb phrase)
-msgid "Delete server"
-msgstr "删除服务器"
 
 #. Organization > Skills, button that deletes the skill named in the question (verb phrase)
 msgid "Delete skill"
@@ -528,10 +472,6 @@ msgstr "编辑技能"
 msgid "Edit tags"
 msgstr "编辑标签"
 
-#. Ctrl+K command palette, the line under the command “Release agent” saying what it does
-msgid "Ends the open chat and frees its contact."
-msgstr "结束当前聊天并释放其联系人。"
-
 #. New group form, missing name or ID.
 msgid "Enter a name and an ID for the group."
 msgstr "请输入群组的名称和 ID。"
@@ -544,17 +484,9 @@ msgstr "请输入运行器名称。"
 msgid "Enter a title, content and who can see it."
 msgstr "请输入标题、内容和可见范围。"
 
-#. Shared agents, required fields before sharing
-msgid "Enter an agent name and a group ID."
-msgstr "请输入智能体名称和群组 ID。"
-
 #. Organization policy editor, error when only one of the two is filled in
 msgid "Enter both the rule and its ID, or leave both empty."
 msgstr "请同时填写规则及其 ID，或将两者都留空。"
-
-#. quick-summon footer key help; Enter, Tab, Ctrl+Enter and Esc are key names kept as is
-msgid "Enter send, Tab switch agent, Ctrl+Enter open in Pod, Esc close"
-msgstr "Enter 发送，Tab 切换智能体，Ctrl+Enter 在 Pod 中打开，Esc 关闭"
 
 #. Organization, adding a user to directory sync
 msgid "Enter the SCIM token and the user’s email."
@@ -572,14 +504,6 @@ msgstr "登录前请输入组织的 https:// 地址。"
 msgid "Entra, on behalf of the user"
 msgstr "Entra，代表用户"
 
-#. Janitor settings, label of the field for the time between runs
-msgid "Every (seconds)"
-msgstr "每隔（秒）"
-
-#. New Session dialog, contact list: every contact already has a chat; Show all is a toggle in the dialog
-msgid "Every contact is in a chat. Show all to open one"
-msgstr "所有联系人都已在聊天中。开启“显示全部”即可打开其中一个"
-
 #. Module details, when a janitor runs; {0} is the interval ("5m"), {1} how long the agent must have been idle ("10m")
 msgid "Every {0}, when idle for {1}"
 msgstr "每 {0}，空闲 {1} 后"
@@ -588,20 +512,11 @@ msgstr "每 {0}，空闲 {1} 后"
 msgid "Every {}"
 msgstr "每 {}"
 
-#. Janitors, how often one runs, in hours
-msgid "Every {} h"
-msgstr "每 {} 小时"
-
 #. Organization lists, filter choice: items for the whole organization
 #. Organization forms, choice: the rule or item applies to every member
 #. Organization lists, an item every member can use
 msgid "Everyone"
 msgstr "所有人"
-
-#. Organization Managed hosts form, the Host serves everyone who has no other Host
-#. Organization > Managed hosts, the Host serves members who have no other Host
-msgid "Everyone without their own Host"
-msgstr "所有没有自己 Host 的人"
 
 #. Welcome, a sample message asking for an email
 msgid "Example: Draft a friendly reminder to send feedback by Friday."
@@ -620,10 +535,6 @@ msgstr "实验功能"
 msgid "File unavailable: {}"
 msgstr "文件不可用：{}"
 
-#. Explorer, the Host has no agents, so no folder can be opened
-msgid "Files need an agent on this Host."
-msgstr "查看文件需要此 Host 上有智能体。"
-
 #. Artifacts Library, accessibility label for the menu that shows one kind of artifact
 msgid "Filter by kind"
 msgstr "按类型筛选"
@@ -636,10 +547,6 @@ msgstr "按状态筛选"
 #. Uploads, accessibility label for the menu that shows one type of file
 msgid "Filter by type"
 msgstr "按类型筛选"
-
-#. Organization MCP servers, search field (verb phrase)
-msgid "Filter servers"
-msgstr "筛选服务器"
 
 #. Organization Skills, search field (verb phrase)
 msgid "Filter skills"
@@ -701,10 +608,6 @@ msgstr "目标与计划"
 msgid "Group ID"
 msgstr "群组 ID"
 
-#. Members, enter short group identifiers separated by commas
-msgid "Group IDs, comma-separated"
-msgstr "群组 ID，用逗号分隔"
-
 #. Organization policies, switch: the person being added may manage the group (noun)
 msgid "Group administrator"
 msgstr "群组管理员"
@@ -752,28 +655,8 @@ msgstr "助手"
 msgid "Helpers"
 msgstr "助手"
 
-#. Pulse Lab, how many tokens a tier uses
-msgid "High usage"
-msgstr "用量高"
-
 msgid "Home"
 msgstr "主目录"
-
-#. Settings page, category under Connected Host for its connection, skills and kept processes (noun phrase)
-msgid "Host and processes"
-msgstr "Host 与进程"
-
-#. Organization > Managed hosts, after removing one
-msgid "Host removed."
-msgstr "Host 已移除。"
-
-#. Settings page, section heading: how the Host is doing (its diagnostics); Host is the product noun
-msgid "Host status"
-msgstr "Host 状态"
-
-#. Organization Managed Hosts form, label of the optional secret for the Host
-msgid "Host token (optional)"
-msgstr "Host 令牌（可选）"
 
 #. chat, in place of an image that could not be loaded; {} is the image's description from the message
 msgid "Image unavailable: {}"
@@ -830,10 +713,6 @@ msgstr "上次响应：{0}。{1}"
 msgid "Last run: {}"
 msgstr "上次运行：{}"
 
-#. Pulse Lab, facts about a tier; {} are when it last ran, the tokens it used in 24 hours, and "Every 30 min"
-msgid "Last run: {}. {} tokens in 24 hours. {}"
-msgstr "上次运行：{}。24 小时内 {} 个 token。{}"
-
 msgid "Latest release: {}"
 msgstr "最新版本：{}"
 
@@ -845,21 +724,9 @@ msgstr "最新版，恢复更新"
 msgid "Layout"
 msgstr "布局"
 
-#. Module settings, what an empty model field means
-msgid "Leave the model empty to use the Host default."
-msgstr "模型留空即使用 Host 默认模型。"
-
-#. story viewer, keyboard hint line at bottom
-msgid "Left/Right navigate, Space pause, Esc close"
-msgstr "左右键切换，空格暂停，Esc 关闭"
-
 #. Organization directory sync, button to fetch users from the directory
 msgid "List users"
 msgstr "列出用户"
-
-#. Dashboard library, row badge identifying a live data command, the value is its refresh interval
-msgid "Live, {}"
-msgstr "实时，{}"
 
 #. Organization single sign-on, button to fetch the saved sign-in configuration
 msgid "Load settings"
@@ -893,10 +760,6 @@ msgid "Log verified, {n} record checked"
 msgid_plural "Log verified, {n} records checked"
 msgstr[0] "日志验证通过，已检查 {n} 条记录"
 
-#. Settings and Organization, heading for MCP connections using browser sign-in.
-msgid "MCP connectors"
-msgstr "MCP 连接器"
-
 #. Loaded Skills & Tools detail view item type value (MCP Server vs Skill)
 msgid "MCP server"
 msgstr "MCP 服务器"
@@ -916,15 +779,6 @@ msgstr "MCP 工具审批：{}"
 #. Loaded Skills & Tools inspector filter chip for active MCP tool servers; {} is the count
 msgid "MCP tools"
 msgstr "MCP 工具"
-
-#. Organization settings, name of the managed_hosts.*.https control with its target ID
-msgid "Managed Host HTTPS: {}"
-msgstr "受管 Host HTTPS：{}"
-
-#. Organization Managed Hosts tab card title (noun phrase)
-#. Organization navigation, page with the Hosts the organization runs for members (noun phrase)
-msgid "Managed hosts"
-msgstr "托管 Host"
 
 #. Settings page, section heading: organization-managed Host status and routing profiles
 msgid "Managed organization"
@@ -982,10 +836,6 @@ msgstr "模型路由"
 #. Organization Model Routing, after saving
 msgid "Model routing saved."
 msgstr "模型路由已保存。"
-
-#. Pulse Lab, how many tokens a tier uses
-msgid "Moderate usage"
-msgstr "用量适中"
 
 #. composer "+" menu section caption for mode toggle chips
 msgid "Modes"
@@ -1047,17 +897,9 @@ msgstr "下一步：{}"
 msgid "No active jobs or helpers"
 msgstr "没有活动的任务或助手"
 
-#. Goals, the Host has no agents
-msgid "No agents on this Host"
-msgstr "此 Host 上没有智能体"
-
 #. empty chat pane welcome heading
 msgid "No chat open"
 msgstr "没有打开的聊天"
-
-#. Organization Managed hosts, empty list
-msgid "No managed hosts yet."
-msgstr "还没有托管 Host。"
 
 #. Organization forms, no member has the typed name or email
 msgid "No members match"
@@ -1127,10 +969,6 @@ msgstr "打开当前智能体的资料：产物和图片、文件、终端、声
 #. quiet org policy badge when external sharing is restricted
 msgid "Organization internal"
 msgstr "组织内部"
-
-#. Organization rooms, heading above the list of shared conversations
-msgid "Organization rooms"
-msgstr "组织房间"
 
 #. Organization settings, responsible person, completed review and expiry in UTC
 msgid "Owner: {0}. Reviewed: {1}. Expires: {2}"
@@ -1204,9 +1042,6 @@ msgstr "隐私"
 msgid "Privacy and connectors"
 msgstr "隐私与连接器"
 
-msgid "Privacy and connectors are only active on managed Pod Hosts."
-msgstr "隐私与连接器仅在托管的 Pod Host 上可用。"
-
 #. Privacy and connectors page, result of the check: it failed or found that something was changed
 msgid "Privacy check failed"
 msgstr "隐私检查未通过"
@@ -1235,11 +1070,6 @@ msgstr "发布产物"
 msgid "Publish shared artifact"
 msgstr "发布共享产物"
 
-#. Pulse Lab settings, warning about cost
-msgid ""
-"Pulse Lab reads your whole Pod history with large models and can use up a subscription quickly."
-msgstr "Pulse Lab 会用大型模型读取你的全部 Pod 历史，可能很快用完订阅额度。"
-
 #. Intentions filter for questions and answers
 msgid "Questions"
 msgstr "问题"
@@ -1266,10 +1096,6 @@ msgstr "已注册 {}"
 #. Organization settings, name of the members.*.remaining_access control with its target ID
 msgid "Remaining member access: {}"
 msgstr "成员剩余权限：{}"
-
-#. Organization > Managed Hosts, button that removes the Host named in the question (verb phrase)
-msgid "Remove Host"
-msgstr "移除 Host"
 
 #. Message composer, accessibility label for turning off in-depth research
 msgid "Remove deep research mode"
@@ -1331,10 +1157,6 @@ msgstr "恢复房间"
 #. Janitors, the review was started by hand
 msgid "Review started."
 msgstr "已开始检查。"
-
-#. Organization connection, button to revoke this device's access
-msgid "Revoke device"
-msgstr "撤销设备访问权限"
 
 #. Organization overview, label of the member's role (noun)
 msgid "Role"
@@ -1434,10 +1256,6 @@ msgstr "定时任务"
 msgid "Seems stuck, no progress for {} min"
 msgstr "似乎卡住了，已 {} 分钟没有进展"
 
-#. Explorer, adding a file to a message without a chat
-msgid "Select a chat on this Host first."
-msgstr "请先选择此 Host 上的聊天。"
-
 #. select-text page title; {} is the chat's name
 msgid "Select text: {}"
 msgstr "选择文本：{}"
@@ -1453,10 +1271,6 @@ msgstr "发送给智能体"
 #. Organization policy, hint in the fields for blocked tools and websites
 msgid "Separate with commas"
 msgstr "用逗号分隔"
-
-#. Workspaces, name of the page with a shell on the Host (noun)
-msgid "Server terminal"
-msgstr "服务器终端"
 
 #. Privacy and connectors page, label of the address of the service the Host runs on
 msgid "Service address"
@@ -1478,10 +1292,6 @@ msgstr "设置文件"
 msgid "Settings for"
 msgstr "设置对象"
 
-#. Activity bar, tooltip of the settings button while the Host has an update
-msgid "Settings, Host update available"
-msgstr "设置，有可用的 Host 更新"
-
 #. navigation rail, tooltip shown when a desktop update is staged and Settings opens its update card.
 msgid "Settings, desktop update ready"
 msgstr "设置，pod Desktop 更新已就绪"
@@ -1490,20 +1300,12 @@ msgstr "设置，pod Desktop 更新已就绪"
 msgid "Share agent"
 msgstr "共享智能体"
 
-#. Organization shared agents, heading for giving teammates access to a local agent
-msgid "Share local agent"
-msgstr "共享本地智能体"
-
 #. Native artifact canvas. Button to share a type with the organization.
 msgid "Share with organization"
 msgstr "与组织共享"
 
 msgid "Shared"
 msgstr "共享"
-
-#. Settings > Experiments, tool explanations status: they come from the Host, shared by every client, written by the Codex Spark model at low effort (keep Codex Spark)
-msgid "Shared Host, Codex Spark, low"
-msgstr "共享 Host，Codex Spark，低"
 
 #. Organization, heading above shared agents
 msgid "Shared agents"
@@ -1596,10 +1398,6 @@ msgstr "正在启动智能体…"
 msgid "Starting the review…"
 msgstr "正在开始检查…"
 
-#. Ctrl+K command palette, the line under the command “Start an idle contact” saying what it does
-msgid "Starts one of your idle contacts in a new chat."
-msgstr "在新对话中启动一个空闲的联系人。"
-
 #. Settings page, section heading: what happens when the app opens (noun)
 msgid "Startup"
 msgstr "启动"
@@ -1637,14 +1435,6 @@ msgstr "临时分叉，主会话正在与 {} 协作"
 msgid "Temporary fork, Main working"
 msgstr "临时分叉，主会话工作中"
 
-#. error banner after starting an agent: the Host's answer lacked the new session
-msgid "The Host did not return the new chat."
-msgstr "Host 未返回新对话。"
-
-#. confirmation message before releasing an agent
-msgid "The chat ends and its contact is free again."
-msgstr "聊天结束，其联系人重新空闲。"
-
 #. Server terminal, pasting failed
 msgid "The clipboard isn’t available."
 msgstr "剪贴板不可用。"
@@ -1658,17 +1448,9 @@ msgid "Thinking, {n} step"
 msgid_plural "Thinking, {n} steps"
 msgstr[0] "思考中，{n} 步"
 
-#. agent profile, error moving an agent
-msgid "This Host doesn't offer that provider"
-msgstr "此 Host 不提供该提供商"
-
 #. agent profile, section title (noun phrase): facts about the chat the profile was opened from, and actions on it
 msgid "This chat"
 msgstr "此聊天"
-
-#. Goals and Janitors, its chat cannot be opened
-msgid "This chat isn’t on this Host."
-msgstr "此聊天不在该 Host 上。"
 
 #. Settings page, menu choice (noun phrase): settings saved locally on this desktop computer
 msgid "This computer"
@@ -1711,10 +1493,6 @@ msgstr "令牌端点"
 msgid "Total active {0}, helpers {1}, unread {2}"
 msgstr "活跃总数 {0}，助手 {1}，未读 {2}"
 
-#. Intention details, button (verb phrase): start tracking this live activity
-msgid "Track as intention"
-msgstr "作为意图跟踪"
-
 #. Settings > Experiments, tool explanations status: explanations being written; {} is how many
 msgid "Translating {}"
 msgstr "正在生成工具说明 {} 项"
@@ -1735,39 +1513,9 @@ msgstr "文字排版"
 msgid "UI toolkit attribution"
 msgstr "UI 工具包致谢"
 
-#. Intentions list, heading for recent activity without a linked intention
-msgid "Unlinked live activity"
-msgstr "未关联的实时活动"
-
-#. Intention cards, a quick chat message no agent was chosen for
-msgid "Unrouted quick chat"
-msgstr "未指定智能体的快速聊天"
-
 #. Settings > Keyboard, the keys that move around the settings page; key names stay as they are, "search" and "default" say what / and Delete do
 msgid "Up/Down / Tab, Home / End, / search, Delete default"
 msgstr "Up/Down / Tab，Home / End，/ 搜索，Delete 恢复默认"
-
-#. Ctrl+K, the key hint line while a setting's options are listed
-msgid "Up/Down move, Enter chooses, Esc back to everything"
-msgstr "Up/Down 移动，Enter 选择，Esc 返回全部"
-
-#. Settings theme picker, the keys below the list
-msgid "Up/Down move, Enter chooses, Esc close"
-msgstr "上/下移动，Enter 选择，Esc 关闭"
-
-#. Ctrl+R recent agents list, the key hint line at the bottom; key names stay, the words say what each key does (verbs)
-#. contact picker, hint line: arrows move, Enter opens, Esc closes (keys stay as they are)
-msgid "Up/Down move, Enter open, Esc close"
-msgstr "Up/Down 移动，Enter 打开，Esc 关闭"
-
-#. quick switcher, key help under the list; ↑↓, Enter and Esc are key names left as is; move/run/switch/close are verbs
-msgid "Up/Down move, Enter run or switch, Esc close"
-msgstr "Up/Down 移动，Enter 运行或切换，Esc 关闭"
-
-#. Ctrl+K command palette, the key hint line at the bottom; key names stay, the words say what each key does
-msgid ""
-"Up/Down move, Enter runs a command, switches a setting or lists its choices, Esc close"
-msgstr "Up/Down 移动，Enter 运行命令、切换设置或列出选项，Esc 关闭"
 
 msgid "Update available: {}"
 msgstr "有可用更新：{}"
@@ -1775,10 +1523,6 @@ msgstr "有可用更新：{}"
 #. Settings > About, an update is verified and can be installed by restarting.
 msgid "Update ready, restart Pod"
 msgstr "更新已就绪 — 重启 Pod"
-
-#. Organization MCP form primary save button (verb phrase)
-msgid "Update server"
-msgstr "更新服务器"
 
 #. Organization Skills form primary save button (verb phrase)
 msgid "Update skill"
@@ -1842,10 +1586,6 @@ msgstr "验证完整性"
 msgid "Verify privacy"
 msgstr "验证隐私"
 
-#. Pulse Lab, how many tokens a tier uses
-msgid "Very high usage"
-msgstr "用量很高"
-
 #. artifacts gallery, tiny badge on a video tile (abbreviation, max 4 letters)
 msgid "Vid"
 msgstr "视频"
@@ -1865,10 +1605,6 @@ msgstr "正在播放语音，1 条等待中"
 #. video overlay, badge when an agent voice clip is playing and several clips wait; {} is how many
 msgid "Voice playing, {} waiting"
 msgstr "正在播放语音，{} 条等待中"
-
-#. Janitor settings, label of the field for the pause before a run
-msgid "Wait before running (seconds)"
-msgstr "运行前等待（秒）"
 
 #. Chat, status after the workspace puts a turn in its own queue
 msgid "Waiting for its turn"
@@ -2110,16 +1846,6 @@ msgstr "运行时机"
 msgctxt "notify.event.helper_report.detail"
 msgid "A helper reported back to the agent that started it (synced across devices)"
 msgstr "助手已向启动它的智能体汇报（跨设备同步）"
-
-#. Activity event, member identifier.
-msgctxt "org.activity"
-msgid "Member: {}"
-msgstr "成员：{}"
-
-#. Activity event, name or identifier of the affected resource.
-msgctxt "org.activity"
-msgid "Resource: {}"
-msgstr "资源：{}"
 
 #. Organization navigation, page with the server address and ways to sign in (noun)
 msgctxt "org.navigation"

@@ -264,7 +264,7 @@ pub(super) fn desktop_check(out: String) {
         })),
         ("retry", Box::new(|_, _window, _| {
             let Some(failed) = popups().into_iter().find(|n| n["message_id"] == "m-f1") else { return false };
-            check(failed["body"] == "Lost the connection to Claude, and the Host's retries did not get through. Try again.",
+            check(failed["body"] == "Lost the connection to Claude, and the automatic retries did not get through. Try again.",
                   &format!("a failed turn says its card's sentence: {}", failed["body"]));
             check(failed["actions"][1] == "failure:retry", &format!("with its action beside Open: {}", failed["actions"]));
             crate::platform::desktop::act_on("rachel", "m-f1", "", "", "failure:retry");

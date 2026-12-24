@@ -235,7 +235,7 @@ pub fn information(app: &App) -> Vec<(String, String)> {
         return Vec::new();
     }
     let now = engine.lane_settings().map(lanes::held_line).filter(|line| !line.is_empty()).unwrap_or_else(|| {
-            // i18n: Settings > Kept processes, the "Now" line's value while the Host's answer is loading
+            // i18n: Settings > Kept processes, the "Now" line's value while the computer's answer is loading
             tr!("Loading…")
         });
     let mut out = Vec::new();
@@ -243,10 +243,10 @@ pub fn information(app: &App) -> Vec<(String, String)> {
     if auto {
         let free = engine.lane_settings().map(lanes::free_line).filter(|line| !line.is_empty());
         out.push((
-            // i18n: Settings > Kept processes, information row label (noun): the Host machine's free memory
+            // i18n: Settings > Kept processes, information row label (noun): the computer machine's free memory
             tr!("Free memory"),
-            // i18n: Settings > Kept processes, the "Free memory" row's value when the Host sent no figure
-            free.unwrap_or_else(|| tr!("The Host has not said what its machine has free")),
+            // i18n: Settings > Kept processes, the "Free memory" row's value when the computer sent no figure
+            free.unwrap_or_else(|| tr!("The computer has not said what it has free")),
         ));
     }
     let groups = if engine.lane_live_offered() { engine.lane_settings().map(groups).unwrap_or_default() } else { Vec::new() };
@@ -259,7 +259,7 @@ pub fn information(app: &App) -> Vec<(String, String)> {
         out.extend(group.lines.into_iter().map(|(label, detail)| (format!("{TOOL_INDENT}{label}"), detail)));
     }
     if !engine.lane_settings_error().is_empty() {
-        // i18n: Settings > Kept processes, information row label: the Host refused a change; the value is the Host's own sentence
+        // i18n: Settings > Kept processes, information row label: the computer refused a change; the value is the computer's own sentence
         out.push((tr!("Not changed"), engine.lane_settings_error().to_owned()));
     }
     out.push((

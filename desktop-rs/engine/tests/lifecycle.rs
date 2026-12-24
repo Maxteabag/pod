@@ -65,7 +65,7 @@ fn an_idle_contact_quick_starts_with_the_launch_values() {
     let host = Host::start("quick-start");
     let mut d = Driver::new(&host.base);
     assert!(!d.engine.quick_start_contact("Paula", "", "", ""));
-    assert_eq!(d.engine.error(), "Connect to the Host before starting a contact");
+    assert_eq!(d.engine.error(), "Connect to a computer before starting an agent");
     d.connect();
     d.until("the Host's default folder", |e| e.last_working_directory() == "/tmp");
     assert_eq!(d.engine.launch_directory(), "/tmp", "the Host default replaces the ~ placeholder");
@@ -75,7 +75,7 @@ fn an_idle_contact_quick_starts_with_the_launch_values() {
     assert_eq!(paula[0]["name"], "Paula");
     assert!(d.engine.matching_contacts("rach").is_empty(), "an active persona is not an idle contact");
     assert!(!d.engine.quick_start_contact("Rachel", "", "", ""));
-    assert_eq!(d.engine.error(), "This contact is no longer idle; choose its existing chat");
+    assert_eq!(d.engine.error(), "This agent is no longer idle; choose its existing chat");
 
     assert!(d.engine.quick_start_contact("paula", "grok", "grok-4", "high"));
     assert!(d.engine.error().is_empty(), "a start clears the error");
@@ -215,7 +215,7 @@ fn contacts_are_assigned_and_paths_suggested() {
     d.until("assignment contacts", |e| e.assignment_contacts().len() == 1);
     assert_eq!(d.engine.assignment_contacts()[0]["name"], "Paula");
     d.engine.assign_contact("", "choose", "Paula");
-    assert_eq!(d.engine.error(), "Connect and select an agent before assigning a contact");
+    assert_eq!(d.engine.error(), "Connect and select a chat before assigning an agent");
     d.engine.assign_contact("rachel", "choose", "Paula");
     assert!(d.engine.error().is_empty());
     d.until_change(&Change::AssignmentSucceeded("rachel".into()));
@@ -705,7 +705,9 @@ fn relaunch_waits_for_a_matching_live_host_after_a_stream_change() {
     let pending = d.engine.confirmed_server_id().is_none();
     host.control("/__control/server-id", json!({"server_id":"replacement"}));
     host.control("/__control/chat-read-feature", json!({"enabled":false}));
-    d.until("Host mismatch", |e| e.error().contains("different Host"));
+    d.until("Host mismatch", |e| {
+        e.error().contains("different computer")
+    });
     assert_eq!(
         d.engine.confirmed_server_id(),
         None,
@@ -744,7 +746,7 @@ fn relaunch_waits_for_the_first_live_identity_on_cursor_hosts() {
     assert!(!d.engine.relaunch_roster_ready());
     host.control("/__control/chat-read-feature", json!({"enabled":true}));
     d.until("first stream belongs to another Host", |e| {
-        e.error().contains("different Host")
+        e.error().contains("different computer")
     });
     assert!(!d.engine.relaunch_roster_ready());
 }

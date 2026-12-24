@@ -708,7 +708,7 @@ fn open_stages(out: &str) -> Vec<Stage> {
     }
     stages.extend(reach("dir-out-k"));
     stages.push(keys("open the folder", vec![c("o")]));
-    stages.push(wait_for("folder", Duration::from_secs(3), |_, _| card("dir-out-k").is_some_and(|c| c.status_text.starts_with("On the Host")), "O on a folder the desktop cannot open says where it is"));
+    stages.push(wait_for("folder", Duration::from_secs(3), |_, _| card("dir-out-k").is_some_and(|c| c.status_text.starts_with("On the computer")), "O on a folder the desktop cannot open says where it is"));
     stages.extend(reach("cd-launch-k"));
     stages.push(("countdown", Box::new(move |_, window, _| {
         let before = (opened().len(), window.get_overlay().to_string());

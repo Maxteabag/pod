@@ -80,7 +80,7 @@ impl Source {
     pub(super) fn verify(&self, actual: Option<&str>) -> Result<(), String> {
         let pinned = self.validator.get_or_init(|| actual.map(str::to_owned));
         if pinned.as_deref() != actual {
-            return Err("The Host changed the media representation".into());
+            return Err("The computer changed the media representation".into());
         }
         Ok(())
     }
@@ -236,7 +236,7 @@ impl Stream {
             let mut cache = slab_cache().lock().expect("slabs");
             self.check_active()?;
             if !cache.validate(&self.source.scope, tag.as_ref()) {
-                return Err("The Host's media changed during playback".into());
+                return Err("The computer's media changed during playback".into());
             }
             cache.insert(&self.source.scope, first, head.clone(), self.total);
             if let Some(tail) = &tail {
@@ -260,7 +260,7 @@ impl Stream {
         if total.is_some_and(|t| t > i64::MAX as u64 || self.total.is_some_and(|old| t != old))
             || total.or(self.total).is_some_and(|t| received as u64 != requested.min(t.saturating_sub(start)))
         {
-            return Err("The Host's media length changed".into());
+            return Err("The computer's media length changed".into());
         }
         // Without Content-Length, a complete short 200 still confirms EOF.
         self.total = total.or(self.total).or_else(|| {

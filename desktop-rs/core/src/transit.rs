@@ -34,7 +34,7 @@ pub fn confirm_body(carries_tools: bool) -> String {
         tr!("Keeps persona, goals and messages. Takes about a minute.")
     }
 }
-pub const NO_ANSWER: &str = "Couldn't reach the Host. Try again.";
+pub const NO_ANSWER: &str = "Couldn't reach the computer. Try again.";
 pub const OPTIONS_FAILED: &str = "Couldn't read the backends";
 
 // The words above in the app's language (the constants stay the English the
@@ -66,8 +66,8 @@ pub fn switch_body() -> String {
 
 /// `NO_ANSWER`.
 pub fn no_answer() -> String {
-    // i18n: agent profile, error moving an agent: the Host did not answer
-    tr!("Couldn't reach the Host. Try again.")
+    // i18n: agent profile, error moving an agent: the computer did not answer
+    tr!("Couldn't reach the computer. Try again.")
 }
 
 /// `OPTIONS_FAILED`.
@@ -253,10 +253,10 @@ where
 {
     match code.trim().to_ascii_lowercase().as_str() {
         // i18n: agent profile, Backend picker: why a backend is dimmed
-        "not_installed" => tr!("Not installed on this Host"),
+        "not_installed" => tr!("Not installed on this computer"),
         // i18n: agent profile, Backend picker: why a backend is dimmed (no account signed in)
         "signed_out" => tr!("Not signed in"),
-        // i18n: agent profile, Backend picker: why a backend is dimmed (the Host cannot move a conversation to it)
+        // i18n: agent profile, Backend picker: why a backend is dimmed (the computer cannot move a conversation to it)
         "not_supported" => tr!("Can't carry a conversation there yet"),
         "usage_limit" => match until_ms.and_then(|ms| now.timezone().timestamp_millis_opt(ms).single()) {
             // i18n: agent profile, Backend picker: why a backend is dimmed; {} is a time ("01:00" or "Tue 01:00")
@@ -268,14 +268,14 @@ where
             let line = detail.lines().next().unwrap_or_default().trim();
             let short: String = if line.chars().count() > 80 { line.chars().take(79).collect::<String>() + "…" } else { line.to_owned() };
             if short.is_empty() {
-                // i18n: agent profile, Backend picker: the Host could not check this backend
+                // i18n: agent profile, Backend picker: the computer could not check this backend
                 tr!("Couldn't check")
             } else {
-                // i18n: agent profile, Backend picker: the Host could not check this backend; {} is its error, as it said it
+                // i18n: agent profile, Backend picker: the computer could not check this backend; {} is its error, as it said it
                 tr!("Couldn't check: {}", short)
             }
         }
-        // i18n: agent profile, Backend picker: why a backend is dimmed, when the Host gives no known reason
+        // i18n: agent profile, Backend picker: why a backend is dimmed, when the computer gives no known reason
         _ => tr!("Not available"),
     }
 }
@@ -306,19 +306,19 @@ pub fn refusal(status: u16, code: &str, unavailable: &str) -> String {
         // i18n: agent profile, error moving an agent: another move runs
         "transit_running" => tr!("A move is already running"),
         // i18n: agent profile, error moving an agent
-        "unknown_backend" => tr!("This Host doesn't offer that provider"),
+        "unknown_backend" => tr!("This computer doesn't offer that provider"),
         // i18n: agent profile, error moving an agent
-        "unknown_model" => tr!("This Host doesn't offer that model"),
+        "unknown_model" => tr!("This computer doesn't offer that model"),
         // i18n: agent profile, error moving an agent: nothing would change
         "same_backend_and_model" => tr!("It already runs on that provider and model"),
-        // i18n: agent profile, Backend picker: why a backend is dimmed (the Host cannot move a conversation to it)
+        // i18n: agent profile, Backend picker: why a backend is dimmed (the computer cannot move a conversation to it)
         "not_supported" => tr!("Can't carry a conversation there yet"),
         "backend_unavailable" if !unavailable.is_empty() => unavailable.into(),
-        // i18n: agent profile, Backend picker: why a backend is dimmed, when the Host gives no known reason
+        // i18n: agent profile, Backend picker: why a backend is dimmed, when the computer gives no known reason
         "backend_unavailable" => tr!("Not available"),
         _ if status == 0 => no_answer(),
-        // i18n: agent profile, error moving an agent: the Host is too old to move agents
-        _ if status == 404 => tr!("This Host cannot move agents"),
+        // i18n: agent profile, error moving an agent: the computer is too old to move agents
+        _ if status == 404 => tr!("This computer cannot move agents"),
         // i18n: agent profile, error moving an agent, for any other reason
         _ => tr!("Couldn't start the move"),
     }
@@ -512,7 +512,7 @@ impl Flow {
             Phase::Failed => {
                 self.request_id.clear();
                 self.ended_transit = event.transit_id.clone();
-                // i18n: agent profile, a move to another backend failed and the Host gave no reason (lowercase, follows other words)
+                // i18n: agent profile, a move to another backend failed and the computer gave no reason (lowercase, follows other words)
                 let reason = if event.error.is_empty() { tr!("the move failed") } else { event.error.clone() };
                 Step::Failed { backend: event.backend.clone(), reason }
             }

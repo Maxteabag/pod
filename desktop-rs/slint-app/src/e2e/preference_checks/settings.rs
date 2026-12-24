@@ -56,7 +56,7 @@ fn check_descriptions(rows: impl Iterator<Item = SettingRow>) {
             "changelog" => r.id != "disclosure:changelog" || r.label.is_empty()
                 || r.on == r.description.is_empty(),
             // Dynamic Host controls have their own actions and optional status lines.
-            "action" if r.id == "host-modules" => !described || r.scope != "host" || r.scope_label != "Host",
+            "action" if r.id == "host-modules" => !described || r.scope != "host",
             _ if r.id.starts_with("connector:") => r.scope != "host" || r.label.is_empty(),
             _ => !described || crate::catalogue::setting(&r.id).is_none(),
         }
@@ -120,7 +120,7 @@ fn host_status(w: &AppWindow) {
         &format!("Host diagnostics {:?}", info("Diagnostics")));
     check(info("TTS queue").is_none() && info("Transcription model").is_none(),
         "unreported speech counts and model are omitted");
-    check(row(w, "voice-provider").is_some_and(|r| r.label == "Voice engine" && r.detail == "elevenlabs"),
+    check(row(w, "voice-provider").is_some_and(|r| r.label == "Voice engine" && r.detail == "ElevenLabs"),
         &format!("Host voice engine {:?}", row(w, "voice-provider").map(|r| r.detail)));
     check(row(w, "timestamps").is_none() && row(w, LAYOUT).is_none(), "Host excludes local chat and layout controls");
 }
@@ -304,14 +304,15 @@ pub(in crate::e2e) fn settings_check(out: String) {
             }
             let results = w.get_setting_rows();
             let labels: Vec<_> = results.iter().map(|r| r.label).collect();
-            check(results.row_data(1).is_some_and(|r| r.id == "nav-rail" && r.label == "Activity bar"
-                && r.scope == "client" && r.scope_label == "Client" && !r.on),
-                &format!("hide finds the collapsed Client Activity bar from Host, after the setting named for it: {labels:?}"));
-            check(results.iter().all(|r| {
+            check(results.row_data(0).is_some_and(|r| r.kind == "section" && r.label == "On this computer")
+                && results.row_data(2).is_some_and(|r| r.id == "nav-rail" && r.label == "Activity bar"
+                && r.scope == "client" && !r.on),
+                &format!("hide finds this computer's collapsed Activity bar, under its heading and after the setting named for it: {labels:?}"));
+            check(results.iter().filter(|r| r.kind != "section").all(|r| {
                 let text = format!("{} {} {}", r.label, r.description, r.detail).to_lowercase();
                 let alias = crate::catalogue::find(&r.id).is_some_and(|entry|
                     entry.aliases.iter().any(|a| a.to_lowercase().contains("hide")));
-                !matches!(r.kind.as_str(), "section" | "disclosure") && r.id != "explorer"
+                r.kind != "disclosure" && r.id != "explorer"
                     && (text.contains("hide") || alias)
             }), &format!("Every result matches hide, excluding the temporary sidebar command: {labels:?}"));
             shot(&out, "settings-02-search");
@@ -379,9 +380,9 @@ pub(in crate::e2e) fn settings_check(out: String) {
             if w.get_settings_query() != "voice" {
                 return false;
             }
-            check(row(w, "spoken-replies").is_some_and(|r| r.scope_label == "Client")
-                && row(w, "voice-provider").is_some_and(|r| r.scope_label == "Host")
-                && row(w, "voice-fallback").is_some_and(|r| r.scope_label == "Host"),
+            check(row(w, "spoken-replies").is_some_and(|r| r.scope == "client")
+                && row(w, "voice-provider").is_some_and(|r| r.scope == "host")
+                && row(w, "voice-fallback").is_some_and(|r| r.scope == "host"),
                 "Voice finds local playback and both Host engines, including the collapsed backup");
             headless::press(Key::Escape);
             true

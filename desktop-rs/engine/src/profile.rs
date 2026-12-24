@@ -548,13 +548,24 @@ fn load_failed(what: Loaded, message: &str, status: u16) -> String {
     }
     let said = message.strip_prefix(&format!("HTTP {status}")).unwrap_or(message).trim();
     match (what, said.is_empty()) {
-        // i18n: agent profile, error: the agent's plan did not load; {} is the Host's HTTP status number
-        (Loaded::Plan, true) => tr!("Could not load the plan (the Host answered {})", status),
-        // i18n: agent profile, error: the agent's plan did not load; {0} is the Host's reason, {1} its HTTP status number
-        (Loaded::Plan, false) => tr!("Could not load the plan: {0} (the Host answered {1})", said, status),
-        // i18n: agent profile, error: the agent's earlier prompts did not load; {} is the Host's HTTP status number
-        (Loaded::Prompts, true) => tr!("Could not load the prompt history (the Host answered {})", status),
-        // i18n: agent profile, error: the agent's earlier prompts did not load; {0} is the Host's reason, {1} its HTTP status number
-        (Loaded::Prompts, false) => tr!("Could not load the prompt history: {0} (the Host answered {1})", said, status),
+        // i18n: agent profile, error: the agent's plan did not load; {} is the computer's HTTP status number
+        (Loaded::Plan, true) => tr!("Could not load the plan (the computer answered {})", status),
+        // i18n: agent profile, error: the agent's plan did not load; {0} is the computer's reason, {1} its HTTP status number
+        (Loaded::Plan, false) => tr!(
+            "Could not load the plan: {0} (the computer answered {1})",
+            said,
+            status
+        ),
+        // i18n: agent profile, error: the agent's earlier prompts did not load; {} is the computer's HTTP status number
+        (Loaded::Prompts, true) => tr!(
+            "Could not load the prompt history (the computer answered {})",
+            status
+        ),
+        // i18n: agent profile, error: the agent's earlier prompts did not load; {0} is the computer's reason, {1} its HTTP status number
+        (Loaded::Prompts, false) => tr!(
+            "Could not load the prompt history: {0} (the computer answered {1})",
+            said,
+            status
+        ),
     }
 }

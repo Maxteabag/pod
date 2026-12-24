@@ -235,8 +235,10 @@ impl Engine {
                 self.reject_peer_cache();
                 self.set_connecting(false);
                 self.set_connection_state("offline");
-                // i18n: connection dialog, error when an edited address answers as a different paired Host
-                self.set_error(&clarp_core::tr!("This address belongs to a different Host."));
+                // i18n: connection dialog, error when an edited address answers as a different paired computer
+                self.set_error(&clarp_core::tr!(
+                    "This address belongs to a different computer."
+                ));
                 return;
             }
             self.outage.server_info_attempt = 0;

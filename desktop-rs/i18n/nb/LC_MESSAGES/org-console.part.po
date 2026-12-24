@@ -6,10 +6,6 @@ msgstr "Godtatt"
 msgid "Access changed. Check your connection or sign in again."
 msgstr "Tilgangen er endret. Sjekk tilkoblingen eller logg inn på nytt."
 
-#. Members, access has ended but shutdown is unconfirmed. Keep Host as a product name.
-msgid "Access revoked. Host shutdown is pending."
-msgstr "Tilgangen er trukket tilbake. Venter på at Host skal slås av."
-
 #. Members, badge for an enabled account
 msgid "Active"
 msgstr "Aktiv"
@@ -29,10 +25,6 @@ msgstr "Endre rolle"
 #. Members, confirm a change from the current role to another for this account
 msgid "Change {0} from {1} to {2}?"
 msgstr "Vil du endre rollen til {0} fra {1} til {2}?"
-
-#. Members, missing organization identifier needed to build the link
-msgid "Check the server on Overview before inviting members."
-msgstr "Sjekk serveren i oversikten før du inviterer medlemmer."
 
 #. Members, button copies the full organization join link
 msgid "Copy link"
@@ -70,14 +62,6 @@ msgstr "Vil du deaktivere tilgangen for {}?"
 msgid "Display name"
 msgstr "Visningsnavn"
 
-#. Members, email address of the person being invited
-msgid "Email address"
-msgstr "E-postadresse"
-
-#. Members, button to disable or re-enable this account
-msgid "Enable"
-msgstr "Aktiver"
-
 #. Usage and budgets, validation for an invalid monthly cap
 msgid "Enter a non-negative USD amount."
 msgstr "Skriv inn et beløp i USD som er null eller høyere."
@@ -109,14 +93,6 @@ msgstr "Gruppeadministrator"
 #. Usage and budgets, group identified by its slug
 msgid "Group: {}"
 msgstr "Gruppe: {}"
-
-#. Members, list of group slugs
-msgid "Groups: {}"
-msgstr "Grupper: {}"
-
-#. Members, assigned managed Host's name or identifier
-msgid "Host: {}"
-msgstr "Host: {}"
 
 #. Members, confirms the code can no longer be redeemed
 msgid "Invitation revoked"
@@ -179,10 +155,6 @@ msgstr "Medlemmer"
 msgid "Monthly budget"
 msgstr "Månedsbudsjett"
 
-#. Members, this member has no managed Host
-msgid "No Host assigned"
-msgstr "Ingen Host tildelt"
-
 #. Usage and budgets, no caps have been configured
 msgid "No budgets set"
 msgstr "Ingen budsjetter angitt"
@@ -243,10 +215,6 @@ msgstr "Vil du trekke tilbake invitasjonen til {}?"
 msgid "Revoked"
 msgstr "Trukket tilbake"
 
-#. Members, optional list of rooms to grant with this invitation
-msgid "Room IDs (optional)"
-msgstr "Rom-ID-er (valgfritt)"
-
 #. Usage and budgets, create or update a monthly limit
 msgid "Save budget"
 msgstr "Lagre budsjett"
@@ -270,12 +238,6 @@ msgstr "Brukt {0} av {1} USD"
 #. Usage, speech synthesis service
 msgid "Text to speech"
 msgstr "Tekst til tale"
-
-#. Members, warning shown for both disabling access and offboarding. Keep Host as a product name.
-msgid ""
-"This signs them out, revokes their invitations and access, and suspends their personal managed Host."
-msgstr ""
-"Dette logger medlemmet ut, trekker tilbake invitasjoner og tilgang og setter medlemmets personlige administrerte Host på pause."
 
 #. Organization, server returned a role this app cannot assign
 msgid "Unknown role"

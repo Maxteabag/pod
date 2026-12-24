@@ -1,13 +1,14 @@
 import { Glass, GlassPopup } from "glass.slint";
 import { ListScrollbar } from "kit/list_scrollbar.slint";
-import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { OrgGovBridge } from "org/enterprise_models.slint";
 import { FirstSteps, ComputerSetup } from "first_steps.slint";
 import { ConnectionStatus } from "kit/connection_status.slint";
-import { ScrollView, ListView, TextEdit } from "std-widgets.slint";
+import { ScrollView, ListView } from "std-widgets.slint";
 import { Field, Editor } from "fields.slint";
 import { TextButton } from "kit/buttons.slint";
+import { ShortcutKeycap } from "kit/chips.slint";
+import { RowQuestion } from "kit/question.slint";
 import { Palette, Look, ChromeText } from "theme.slint";
 import { HostDownBridge } from "host_down.slint";
 
@@ -47,6 +48,8 @@ export struct KeymapRow {
     action: string,
     label: string,
     keys: string,
+    // The same keys one by one, each drawn as a keycap.
+    caps: [string],
     // The user changed it in this context.
     custom: bool,
     current: bool,
@@ -68,6 +71,9 @@ export component KeymapEditor inherits Modal {
     in-out property <string> profile;
     out property <bool> json-focused: json.has-focus || search-box.has-focus;
     property <bool> show-json: false;
+    // How many actions have keys of the user's own.
+    in property <int> changes;
+    property <bool> asking-reset;
     property <bool> short-card: root.visible-card-height < Grid.u240;
     // Slash search is driven by the window. Keep pointer edits and their
     // cursor position intact when the bridge echoes the same text.
@@ -94,7 +100,7 @@ export component KeymapEditor inherits Modal {
         }
     }
     changed current => { root.reveal-current(); }
-    public function open() { root.show-json = false; search-box.text = ""; list.focus(); root.reveal-current(); }
+    public function open() { root.show-json = false; root.asking-reset = false; search-box.text = ""; list.focus(); root.reveal-current(); }
     public function focus-list() { list.focus(); }
     public function focus-json() { root.show-json = true; json.focus(); }
     card-width: Grid.u390;
@@ -242,26 +248,21 @@ export component KeymapEditor inherits Modal {
                                 overflow: elide;
                                 horizontal-stretch: 1;
                             }
-                            Rectangle {
-                                y: (parent.height - self.height) / 2;
-                                height: cap.preferred-height + Space.small;
-                                preferred-width: cap.preferred-width + 2 * Space.normal;
-                                min-width: 0px;
-                                visible: row.keys != "";
-                                border-radius: Design.chip;
-                                border-width: Grid.pixel;
-                                border-color: Palette.border;
-                                background: Palette.control;
-                                cap := Text {
-                                    x: Space.normal;
-                                    width: Math.max(0px, parent.width - 2 * Space.normal);
+                            HorizontalLayout {
+                                horizontal-stretch: 0;
+                                alignment: end;
+                                spacing: Space.small;
+                                cross-axis-alignment: center;
+                                if row.caps.length == 0: Text {
                                     text: row.keys;
-                                    color: row.custom ? Palette.accent : Palette.text;
-                                    font-family: Palette.code-family;
+                                    color: Palette.muted;
                                     font-size: ChromeText.detail;
-                                    font-weight: row.custom ? 600 : 400;
                                     vertical-alignment: center;
-                                    overflow: elide;
+                                }
+                                for cap in row.caps: ShortcutKeycap {
+                                    accessible-id: "keymap-key";
+                                    key: cap;
+                                    emphasised: row.custom;
                                 }
                             }
                             Image {
@@ -353,14 +354,28 @@ export component KeymapEditor inherits Modal {
             // i18n: Key bindings editor, accessibility label of the text box holding the key profile as JSON (JSON left as is)
             accessible-label: @tr("Keymap JSON");
         }
-        HorizontalLayout {
+        if root.asking-reset: RowQuestion {
+            // i18n: Key bindings editor, question before every key goes back to its default; {n} is how many keys the person has changed
+            question: @tr("Reset every shortcut? Your change is lost." | "Reset every shortcut? Your {n} changes are lost." % root.changes);
+            // i18n: Key bindings editor, button that confirms the question (verb)
+            action: @tr("verb" => "Reset");
+            action-id: "keymap-reset-confirm";
+            confirmed => { root.asking-reset = false; root.reset(); }
+            cancelled => { root.asking-reset = false; list.focus(); }
+        }
+        if !root.asking-reset: HorizontalLayout {
             spacing: Space.normal;
             // i18n: Key bindings editor, button (verb): use the JSON in the box as the key profile
             if root.show-json: TextButton { text: @tr("Import"); clicked => { root.import-profile(root.profile); } }
             // i18n: Key bindings editor, button (verb): put the current key profile into the box as JSON
             if root.show-json: TextButton { text: @tr("Export"); clicked => { root.export-profile(); } }
-            // i18n: Key bindings editor, button (verb phrase): put every key back to its default
-            TextButton { accessible-id: "keymap-reset"; text: @tr("Reset defaults"); danger: true; clicked => { root.reset(); } }
+            TextButton {
+                accessible-id: "keymap-reset";
+                // i18n: Key bindings editor, button (verb phrase): asks, then puts every key back to its default
+                text: @tr("Reset defaults");
+                enabled: root.changes > 0;
+                clicked => { root.asking-reset = true; }
+            }
             Rectangle { horizontal-stretch: 1; }
             // i18n: Key bindings editor, main button (finish and close; OS-standard "Done")
             TextButton { accessible-id: "keymap-done"; text: @tr("Done"); primary: true; clicked => { root.done(); } }
@@ -453,6 +468,11 @@ export component ConnectionPage inherits Modal {
     callback switch-content(string);
     private property <string> switch-from;
     private property <string> org-domain-text;
+    // What the question in the footer is about: the device key ("key") or
+    // the address of a saved computer.
+    private property <string> asking;
+    private property <string> asking-name;
+    in property <string> computer-name;
     function submit(pairing: bool) {
         if (root.connecting) { return; }
         if (root.repair-target != "") {
@@ -467,6 +487,7 @@ export component ConnectionPage inherits Modal {
         token.text = "";
         code.text = "";
         root.org-domain-text = "";
+        root.asking = "";
         if (action == "pair") { code.focus(); } else { server.focus(); }
     }
     property <bool> show-first-run: root.hosts.length == 0 && root.state != "live" && root.repair-target == "";
@@ -522,23 +543,23 @@ export component ConnectionPage inherits Modal {
                 // i18n: Welcome, next step after copying the optional setup command
                 guidance: @tr("Run this command in Terminal, then choose Connect.");
             }
-            // i18n: Connection page, heading over the Hosts this app has connected to before (Host is the product noun, keep capitalised)
-            if root.listed-hosts.length > 0: Text { accessible-id: "connection-hosts-heading"; text: @tr("Saved Hosts"); wrap: word-wrap; color: Palette.muted; font-size: ChromeText.note; }
+            // i18n: Connection page, heading over the computers this app has connected to before
+            if root.listed-hosts.length > 0: Text { accessible-id: "connection-hosts-heading"; text: @tr("Saved computers"); wrap: word-wrap; color: Palette.muted; font-size: ChromeText.note; }
             // At most six (the app sends no more); Ctrl+K finds every saved Host.
             for host[i] in root.listed-hosts: ConnectionRow {
                 visible: host.url != root.switch-from;
                 content-height: Math.max(Grid.u20, saved-name.preferred-height);
                 first-id: "connection-saved-connect:" + i;
-                // i18n: Connection page, saved Host row, button (verb): connect to this Host
+                // i18n: Connection page, saved computer row, button (verb): connect to this computer
                 first-text: !host.current || root.switch-from != "" ? @tr("Connect") : "";
                 first-enabled: !root.connecting;
                 first-clicked => { if (root.switch-from != "") { root.switch-content(host.url); } else { root.connect(host.url, ""); } }
                 action-id: "connection-saved-remove:" + i;
-                // i18n: Connection page, saved Host row, button (verb): forget this saved Host
+                // i18n: Connection page, saved computer row, button (verb): forget this saved computer
                 action-text: @tr("Remove");
                 destructive: true;
                 action-enabled: !host.current;
-                action-clicked => { root.remove(host.url); }
+                action-clicked => { root.asking-name = host.name != "" ? host.name : host.url; root.asking = host.url; }
                 saved-name := VerticalLayout {
                     x: 0px;
                     y: parent.content-y;
@@ -551,10 +572,10 @@ export component ConnectionPage inherits Modal {
                         color: host.current ? Palette.success : Palette.text;
                         font-size: ChromeText.detail;
                         overflow: elide;
-                        // i18n: Connection page, accessibility label of the Host this app is connected to now; {} is its name
-                        accessible-label: host.current ? @tr("Connected Host {}", host.name)
-                            // i18n: Connection page, accessibility label of a saved Host this app is not connected to now; {} is its name
-                            : @tr("Saved Host {}", host.name);
+                        // i18n: Connection page, accessibility label of the computer this app is connected to now; {} is its name
+                        accessible-label: host.current ? @tr("Connected computer {}", host.name)
+                            // i18n: Connection page, accessibility label of a saved computer this app is not connected to now; {} is its name
+                            : @tr("Saved computer {}", host.name);
                     }
                     Text { text: host.url; color: Palette.muted; font-size: ChromeText.micro; overflow: elide; }
                 }
@@ -567,8 +588,8 @@ export component ConnectionPage inherits Modal {
                 input-id: "connection-address";
                 // i18n: Connection page, remote computer address field
                 placeholder-text: @tr("Computer address");
-                // i18n: Connection page, accessibility label of the field for the Host's address (noun)
-                accessible-label: @tr("Server");
+                // i18n: Connection page, accessibility label of the field for the computer's address (noun)
+                accessible-label: @tr("Computer address");
             }
             token := Field {
                 property <length> focused-viewport: self.has-focus ? body.visible-height : 0px;
@@ -576,7 +597,7 @@ export component ConnectionPage inherits Modal {
                     if (self.focused-viewport > 0px) { root.reveal-field(self.absolute-position.y, self.height); }
                 }
                 input-id: "connection-device-key";
-                // i18n: Connection page, placeholder of the optional device token field (not required for local Hosts)
+                // i18n: Connection page, placeholder of the optional device token field (not required for local computers)
                 placeholder-text: @tr("Device key (optional on this computer)");
                 input-type: password;
                 // i18n: Connection page, accessibility label of the access token field (noun: a secret key)
@@ -584,11 +605,11 @@ export component ConnectionPage inherits Modal {
                 accepted => { root.submit(false); }
             }
             Rectangle { height: Grid.pixel; background: Palette.border; }
-            // i18n: Connection page, line over the pairing code field: pair a remote Host using a one-time code or pairing link
+            // i18n: Connection page, line over the pairing code field: pair a remote computer using a one-time code or pairing link
             Text { text: @tr("Paste a pairing link, or enter the address above and a one-time code below."); color: Palette.muted; font-size: ChromeText.note; wrap: word-wrap; }
             ConnectionRow {
                 action-id: "connection-pair";
-                // i18n: Connection page, button (verb): pair with the Host using the one-time code
+                // i18n: Connection page, button (verb): pair with the computer using the one-time code
                 action-text: @tr("Pair");
                 action-enabled: code.text != "" && !root.connecting;
                 action-clicked => { root.submit(true); }
@@ -611,11 +632,11 @@ export component ConnectionPage inherits Modal {
                 }
             }
             if root.repair-target == "" && root.switch-from == "": Rectangle { height: Grid.pixel; background: Palette.border; }
-            // i18n: Connection page, section heading for adding an organization-managed Host by domain or URL
+            // i18n: Connection page, section heading for adding an organization-managed computer by domain or URL
             if root.repair-target == "" && root.switch-from == "": Text { text: @tr("Sign in through work"); wrap: word-wrap; color: Palette.muted; font-size: ChromeText.note; }
             if root.repair-target == "" && root.switch-from == "": ConnectionRow {
                 action-id: "connection-sign-in";
-                // i18n: Connection page, button (verb phrase): discover and add an organization-managed Host
+                // i18n: Connection page, button (verb phrase): discover and add an organization-managed computer
                 action-text: @tr("Sign in");
                 action-enabled: root.org-domain-text != "" && !root.connecting && !OrgGovBridge.managed-host-busy;
                 action-clicked => { root.add-managed(root.org-domain-text); }
@@ -631,7 +652,7 @@ export component ConnectionPage inherits Modal {
                     height: parent.content-height;
                     text <=> root.org-domain-text;
                     enabled: !OrgGovBridge.managed-host-busy;
-                    // i18n: Connection page, placeholder for organization domain or URL to discover a Managed Host
+                    // i18n: Connection page, placeholder for organization domain or URL to discover a Managed computer
                     placeholder-text: @tr("Company address (e.g. acme.com)");
                     // i18n: Connection page, accessibility label for organization domain input
                     accessible-label: @tr("Organization domain");
@@ -694,8 +715,29 @@ export component ConnectionPage inherits Modal {
                 ? status.height + self.gap : 0px;
             property <length> first-height: self.split-cancel ? cancel-btn.height
                 : self.split-key ? forget-btn.height : submit-btn.height;
-            height: submit-btn.y + submit-btn.height;
+            height: root.asking != "" ? question.preferred-height : submit-btn.y + submit-btn.height;
+            question := RowQuestion {
+                visible: root.asking != "";
+                width: parent.width;
+                height: self.preferred-height;
+                question: root.asking == "key"
+                    // i18n: Connection page, question before the saved device key is deleted; {} is the computer's name
+                    ? @tr("Forget the device key for {}? You must pair again to connect.", root.asking-name)
+                    // i18n: Connection page, question before a saved computer leaves the list; {} is its name
+                    : @tr("Remove {}? You must pair again to connect to it.", root.asking-name);
+                // i18n: Connection page, buttons that confirm the question (verbs)
+                action: root.asking == "key" ? @tr("Forget") : @tr("Remove");
+                action-id: "connection-confirm";
+                enabled: !root.connecting;
+                confirmed => {
+                    if (root.asking == "key") { token.text = ""; code.text = ""; root.forget(); }
+                    else { root.remove(root.asking); }
+                    root.asking = "";
+                }
+                cancelled => { root.asking = ""; }
+            }
             status := ConnectionStatus {
+                visible: root.asking == "";
                 accessible-id: "connection-status";
                 state: root.state;
                 room: parent.width;
@@ -704,7 +746,7 @@ export component ConnectionPage inherits Modal {
                 y: actions.first-y > 0px ? 0px : (actions.first-height - self.height) / 2;
             }
             cancel-btn := TextButton {
-                visible: root.can-cancel || root.state == "live" || root.show-first-run;
+                visible: root.asking == "" && (root.can-cancel || root.state == "live" || root.show-first-run);
                 enabled: self.visible;
                 accessible-id: "connection-cancel";
                 // i18n: Connection page, button (verb): close the page without connecting
@@ -716,7 +758,7 @@ export component ConnectionPage inherits Modal {
                 clicked => { root.cancel(); }
             }
             forget-btn := TextButton {
-                visible: root.repair-target == "" && root.switch-from == "" && root.stored && server.text == root.base-url;
+                visible: root.asking == "" && root.repair-target == "" && root.switch-from == "" && root.stored && server.text == root.base-url;
                 accessible-id: "connection-forget";
                 // i18n: Connection page, button (verb phrase): delete the access token this computer has saved
                 text: @tr("Forget device key");
@@ -726,9 +768,10 @@ export component ConnectionPage inherits Modal {
                 x: parent.width - (actions.split-key ? self.width : actions.last-two);
                 y: actions.first-y + (actions.split-cancel ? cancel-btn.height + actions.gap : 0px);
                 enabled: self.visible && !root.connecting;
-                clicked => { token.text = ""; code.text = ""; root.forget(); }
+                clicked => { root.asking-name = root.computer-name != "" ? root.computer-name : root.base-url; root.asking = "key"; }
             }
             submit-btn := TextButton {
+                visible: root.asking == "";
                 accessible-id: "connection-submit";
                 // i18n: Connection page, main button while connecting (a state)
                 text: root.connecting ? @tr("Connecting…")
@@ -744,92 +787,6 @@ export component ConnectionPage inherits Modal {
                 enabled: !root.connecting;
                 clicked => { root.submit(code.text != ""); }
             }
-        }
-    }
-}
-
-// A message (or the whole chat) as plain text to select from: Slint's rich
-// text cannot be selected, so this shows the same words without styling.
-// Drag or Shift+arrows select, Ctrl+A selects all, Ctrl+C copies the
-// selection; Escape or a click outside closes it.
-// i18n-screen: select text
-export component SelectTextPage inherits Modal {
-    in property <string> title;
-    in property <string> body;
-    // What starts selected, its start in view.
-    in property <int> from;
-    in property <int> to;
-    callback copy-all();
-    callback close();
-    public function open() {
-        view.focus();
-        root.placing = true;
-    }
-    // Once the page is laid out (it has just become visible): the anchor at
-    // the end, so the caret, which the view keeps in sight, is the start.
-    property <bool> placing;
-    Timer {
-        interval: 16ms;
-        running: root.placing;
-        triggered => {
-            root.placing = false;
-            view.set-selection-offsets(root.to, root.from);
-        }
-    }
-    card-width: Grid.u430;
-    card-height: Grid.u1000;
-    dismissed => { root.close(); }
-    VerticalLayout {
-        padding: Space.section;
-        spacing: Space.room;
-        HorizontalLayout {
-            spacing: Space.normal;
-            Text {
-                text: root.title;
-                font-family: Palette.chrome-family;
-                color: Palette.text;
-                font-size: ChromeText.body;
-                font-weight: 600;
-                overflow: elide;
-                horizontal-stretch: 1;
-                vertical-alignment: center;
-            }
-            copy-button := Rectangle {
-                width: Grid.u15;
-                height: Grid.u15;
-                border-radius: Design.control;
-                background: copy-touch.has-hover ? Palette.hover : transparent;
-                accessible-role: button;
-                // i18n: Select text page (a message as plain text to select from), accessibility label of the copy button (verb phrase: copy the whole text)
-                accessible-label: @tr("Copy all");
-                Image { source: @image-url("icons/copy.svg"); width: Grid.u8; height: Grid.u8; colorize: Palette.muted; }
-                copy-touch := TouchArea { mouse-cursor: pointer; clicked => { root.copy-all(); } }
-            }
-            close-button := Rectangle {
-                width: Grid.u15;
-                height: Grid.u15;
-                border-radius: Design.control;
-                background: close-touch.has-hover ? Palette.hover : transparent;
-                accessible-role: button;
-                // i18n: Select text page, accessibility label of the close button (verb)
-                accessible-label: @tr("Close");
-                Image { source: @image-url("icons/close.svg"); width: Grid.u8; height: Grid.u8; colorize: Palette.muted; }
-                close-touch := TouchArea { mouse-cursor: pointer; clicked => { root.close(); } }
-            }
-        }
-        Text {
-            // i18n: Select text page, key help under the title; Ctrl+A, Ctrl+C and Esc are key names left as is; "all" = select all, copy and close are verbs
-            text: @tr("Ctrl+A all, Ctrl+C copy, Esc close");
-            color: Palette.muted;
-            font-size: ChromeText.note;
-        }
-        view := TextEdit {
-            text: root.body;
-            read-only: true;
-            wrap: word-wrap;
-            vertical-stretch: 1;
-            // i18n: Select text page, accessibility label of the text box the user selects from
-            accessible-label: @tr("Selectable text");
         }
     }
 }

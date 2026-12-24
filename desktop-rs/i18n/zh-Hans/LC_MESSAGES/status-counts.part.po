@@ -2,11 +2,3 @@ msgctxt "host_down.status.retry_in.seconds"
 msgid "in {n} second"
 msgid_plural "in {n} seconds"
 msgstr[0] "{n} 秒后"
-
-msgid "{n} evidence"
-msgid_plural "{n} evidence"
-msgstr[0] "{n} 条依据"
-
-msgid "{n} prompt"
-msgid_plural "{n} prompts"
-msgstr[0] "{n} 条消息"

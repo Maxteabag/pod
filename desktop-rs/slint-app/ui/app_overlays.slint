@@ -1,6 +1,7 @@
 import { Grid } from "@beauty/tokens.slint";
 import { MessageBlock, TableRow } from "transcript.slint";
-import { KeymapEditor, ConnectionPage, SelectTextPage } from "dialogs.slint";
+import { KeymapEditor, ConnectionPage } from "dialogs.slint";
+import { SelectTextPage } from "select_text.slint";
 import { PreviewPanel } from "preview.slint";
 import { ReportView } from "report.slint";
 import { ImageView } from "image_view.slint";
@@ -92,6 +93,7 @@ export component AppOverlays inherits Rectangle {
         width: parent.width;
         height: parent.height;
         base-url: ConnectionBridge.base-url;
+        computer-name: ConnectionBridge.computer-name;
         state: ConnectionBridge.dialog-state;
         error: ConnectionBridge.dialog-error;
         connecting: ConnectionBridge.dialog-state == "connecting" || ConnectionBridge.dialog-state == "pairing";
@@ -126,6 +128,7 @@ export component AppOverlays inherits Rectangle {
         filtering: KeymapBridge.filtering;
         status: KeymapBridge.status;
         error: KeymapBridge.error;
+        changes: KeymapBridge.changes;
         profile <=> KeymapBridge.profile;
         clicked(action) => { KeymapBridge.clicked(action); }
         rebind(action) => { KeymapBridge.rebind(action); }

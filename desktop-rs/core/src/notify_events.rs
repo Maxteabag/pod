@@ -523,21 +523,21 @@ pub const EVENT_IDS: &[&str] = &["reply", "needs_you", "failed", "update", "job_
 pub fn event_label(id: &str) -> String {
     use crate::tr;
     match id {
-        // i18n: Settings > Notifications and a contact's profile, label of a switch (noun): an agent's finished reply
+        // i18n: Settings > Notifications and an agent's profile, label of a switch (noun): an agent's finished reply
         "reply" => tr!("notify.event.reply" => "Replies"),
-        // i18n: Settings > Notifications and a contact's profile, label of a switch (noun): an agent asks the user something
+        // i18n: Settings > Notifications and an agent's profile, label of a switch (noun): an agent asks the user something
         "needs_you" => tr!("notify.event.needs_you" => "Questions for you"),
-        // i18n: Settings > Notifications and a contact's profile, label of a switch (noun): an agent hit an error or got stuck
+        // i18n: Settings > Notifications and an agent's profile, label of a switch (noun): an agent hit an error or got stuck
         "failed" => tr!("notify.event.failed" => "Errors & stuck tasks"),
-        // i18n: Settings > Notifications and a contact's profile, label of a switch (noun): notes agents send the user
+        // i18n: Settings > Notifications and an agent's profile, label of a switch (noun): notes agents send the user
         "update" => tr!("notify.event.update" => "Updates"),
-        // i18n: Settings > Notifications and a contact's profile, label of a switch (noun): an agent's background job finished
+        // i18n: Settings > Notifications and an agent's profile, label of a switch (noun): an agent's background job finished
         "job_done" => tr!("notify.event.job_done" => "Finished jobs"),
-        // i18n: Settings > Notifications and a contact's profile, label of a switch (noun): a sub-agent reported back to its parent
+        // i18n: Settings > Notifications and an agent's profile, label of a switch (noun): a sub-agent reported back to its parent
         "helper_report" => tr!("notify.event.helper_report" => "Helper reports"),
-        // i18n: Settings > Notifications and a contact's profile, label of a switch (noun): an agent rings the user
+        // i18n: Settings > Notifications and an agent's profile, label of a switch (noun): an agent rings the user
         "call" => tr!("notify.event.call" => "Calls"),
-        // i18n: Settings > Notifications and a contact's profile, label of a switch (noun): sign-in and usage-limit alerts
+        // i18n: Settings > Notifications and an agent's profile, label of a switch (noun): sign-in and usage-limit alerts
         "account" => tr!("notify.event.account" => "Login & usage alerts"),
         other => other.replace('_', " "),
     }
@@ -581,21 +581,21 @@ pub fn text(key: &str) -> String {
         "notify.settings.sound" => tr!("notify.settings.sound" => "Sound"),
         // i18n: Settings > Notifications, line under the Sound switch
         "notify.settings.sound.detail" => tr!("notify.settings.sound.detail" => "Play the desktop's message sound when an agent asks you something or rings"),
-        // i18n: contact profile > Notifications, choice meaning "as set for everyone", shown as "Default (on)"
+        // i18n: agent profile > Notifications, choice meaning "as set for everyone", shown as "Default (on)"
         "notify.settings.default" => tr!("notify.settings.default" => "Default"),
-        // i18n: contact profile > Notifications, choice (adjective): this event notifies
+        // i18n: agent profile > Notifications, choice (adjective): this event notifies
         "notify.settings.on" => tr!("notify.settings.on" => "On"),
-        // i18n: contact profile > Notifications, choice (adjective): this event stays silent
+        // i18n: agent profile > Notifications, choice (adjective): this event stays silent
         "notify.settings.off" => tr!("notify.settings.off" => "Off"),
-        // i18n: contact profile > Notifications, button (verb): shows a choice per event
+        // i18n: agent profile > Notifications, button (verb): shows a choice per event
         "notify.settings.customize" => tr!("notify.settings.customize" => "Customize"),
-        // i18n: contact profile > Notifications, preset choice: every notification as set for everyone
+        // i18n: agent profile > Notifications, preset choice: every notification as set for everyone
         "notify.settings.preset.all" => tr!("notify.settings.preset.all" => "All"),
-        // i18n: contact profile > Notifications, preset choice: only questions and failed turns
+        // i18n: agent profile > Notifications, preset choice: only questions and failed turns
         "notify.settings.preset.needs_me" => tr!("notify.settings.preset.needs_me" => "Only when it needs me"),
-        // i18n: contact profile > Notifications, preset choice (adjective): nothing from this contact
+        // i18n: agent profile > Notifications, preset choice (adjective): nothing from this agent
         "notify.settings.preset.muted" => tr!("notify.settings.preset.muted" => "Muted"),
-        // i18n: contact profile > Notifications, preset choice (adjective): its own choice per event
+        // i18n: agent profile > Notifications, preset choice (adjective): its own choice per event
         "notify.settings.preset.custom" => tr!("notify.settings.preset.custom" => "Custom"),
         // i18n: desktop notification, button (verb): opens the chat at the message
         "notify.action.open" => tr!("notify.action.open" => "Open"),
@@ -621,7 +621,7 @@ pub fn text(key: &str) -> String {
 
 /// "Mute <name>", a notification's button (`notify.action.mute`).
 pub fn mute_label(name: &str) -> String {
-    // i18n: desktop notification, button (verb): no more notifications from this contact; {} is the contact's name
+    // i18n: desktop notification, button (verb): no more notifications from this agent; {} is the agent's name
     crate::tr!("notify.action.mute" => "Mute {}", name)
 }
 

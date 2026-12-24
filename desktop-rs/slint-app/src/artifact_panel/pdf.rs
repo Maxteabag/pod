@@ -383,8 +383,10 @@ fn unavailable(bridge: &ArtifactPanelBridge<'_>, kind: Kind) {
         Kind::Pdf => {
             bridge.set_pdf_status(SharedString::new());
             bridge
-                // i18n: PDF preview error when the connected Host cannot provide the file.
-                .set_pdf_error(clarp_core::tr!("PDF file is not available from this Host.").into());
+                // i18n: PDF preview error when the connected computer cannot provide the file.
+                .set_pdf_error(
+                    clarp_core::tr!("PDF file is not available from this computer.").into(),
+                );
         }
         Kind::Image => {
             // i18n: image preview that cannot be downloaded or decoded

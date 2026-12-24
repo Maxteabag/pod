@@ -268,8 +268,8 @@ impl Narrator {
             // i18n: Settings > Experiments, tool explanations status: explanations waiting their turn; {} is how many
             return tr!("Translating, {} queued", self.queue.len());
         }
-        // i18n: Settings > Experiments, tool explanations status: they come from the Host, shared by every client, written by the Codex Spark model at low effort (keep Codex Spark)
-        tr!("Shared Host, Codex Spark, low")
+        // i18n: Settings > Experiments, tool explanations status: they come from the computer, shared by every client, written by the Codex Spark model at low effort (keep Codex Spark)
+        tr!("Shared computer, Codex Spark, low")
     }
 
     fn notify(&mut self, effects: &mut Vec<Effect>) {
@@ -487,7 +487,7 @@ impl Narrator {
         if generation != self.remote_generation || self.remote_items.is_empty() {
             return Vec::new();
         }
-        // i18n: tool explanations, error: the Host took too long; the user can switch explanations off and on to try again
+        // i18n: tool explanations, error: the computer took too long; the user can switch explanations off and on to try again
         self.fail(&tr!("Timed out. Original tool details are still available; toggle off/on to retry."))
     }
 
@@ -512,8 +512,8 @@ impl Narrator {
         }
         let rows = result.get("items").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
         if rows.len() != self.remote_items.len() {
-            // i18n: tool explanations, error: the Host's answer could not be read
-            return self.fail(&tr!("Invalid Host explanation response."));
+            // i18n: tool explanations, error: the computer's answer could not be read
+            return self.fail(&tr!("The explanation could not be read."));
         }
         let mut pending = Vec::new();
         for item in self.remote_items.clone() {
@@ -523,15 +523,15 @@ impl Narrator {
                 continue;
             }
             let Some(row) = rows.iter().filter_map(Value::as_object).find(|row| json::string(row, "id") == id) else {
-                // i18n: tool explanations, error: the Host's answer could not be read
-                return self.fail(&tr!("Invalid Host explanation response."));
+                // i18n: tool explanations, error: the computer's answer could not be read
+                return self.fail(&tr!("The explanation could not be read."));
             };
             match json::string(row, "status").as_str() {
                 "ready" => {
                     let text = json::string(row, "text").trim().to_owned();
                     if text.is_empty() || text.chars().count() > 240 {
-                        // i18n: tool explanations, error: the Host's explanation text was empty or too long
-                        return self.fail(&tr!("Invalid Host explanation text."));
+                        // i18n: tool explanations, error: the computer's explanation text was empty or too long
+                        return self.fail(&tr!("The explanation could not be read."));
                     }
                     self.cache_insert(id, text);
                 }
@@ -563,11 +563,15 @@ impl Narrator {
             return Vec::new();
         }
         if status == 404 {
-            // i18n: tool explanations, error: the Host is too old to explain tool calls
-            self.fail(&tr!("Update this Host to enable shared explanations."))
+            // i18n: tool explanations, error: the computer is too old to explain tool calls
+            self.fail(&tr!(
+                "Update Pod on this computer to get shared explanations."
+            ))
         } else {
-            // i18n: tool explanations, error: the Host could not explain; switch explanations off and on to try again
-            self.fail(&tr!("Host explanation request failed. Toggle off/on to retry."))
+            // i18n: tool explanations, error: the computer could not explain; switch explanations off and on to try again
+            self.fail(&tr!(
+                "Could not get the explanation. Turn it off and on to try again."
+            ))
         }
     }
 

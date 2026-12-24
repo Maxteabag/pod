@@ -191,7 +191,7 @@ pub(super) fn switcher_check(out: String) {
             let at = top.iter().position(|l| l == "Activity bar");
             check(at.is_some(), &format!("\"hide\" finds the activity bar in the top three: {top:?}"));
             let row = window.get_switcher_rows().iter().find(|r| r.label == "Activity bar");
-            check(row.as_ref().is_some_and(|r| r.detail.contains("far left")), "with its description under it");
+            check(row.as_ref().is_some_and(|r| r.detail.is_empty()), "on one line");
             check(row.as_ref().is_some_and(|r| r.value == "Off"), &format!("and its value: {:?}", row.as_ref().map(|r| r.value.clone())));
             if let Some(index) = at {
                 gallery::labels::chip(window, &format!("switcher-value:{index}"), "Off");
@@ -296,7 +296,7 @@ pub(super) fn switcher_check(out: String) {
                 return false;
             }
             palette_only(window);
-            check(window.get_switcher_open() && window.get_switcher_placeholder() == "Command, setting or Host", "Escape returns to the palette");
+            check(window.get_switcher_open() && window.get_switcher_placeholder() == "Search commands, settings and computers", "Escape returns to the palette");
             headless::type_text("reading theme");
             true
         })),
@@ -733,7 +733,7 @@ fn keymap_restart_check(out: &str) {
         keymap_status(out, "keymap-reset", "Restored default shortcuts for Next agent (Everywhere)", |w| {
             let rows = w.global::<crate::KeymapBridge>().get_rows();
             check(
-                rows.iter().any(|r| r.current && r.action == "next-agent" && !r.custom && r.keys == "—")
+                rows.iter().any(|r| r.current && r.action == "next-agent" && !r.custom && r.keys == "Not set")
                     && rows.iter().any(|r| r.action == "next-attention" && r.custom && !r.keys.contains("Ctrl+J")),
                 "reset affects only the selected action",
             );

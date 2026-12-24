@@ -280,6 +280,7 @@ impl App {
                 let conn_bridge = window.global::<ConnectionBridge>();
                 if conn_bridge.get_base_url() != engine.base_url() {
                     conn_bridge.set_base_url(engine.base_url().into());
+                    conn_bridge.set_computer_name(engine.server_name().into());
                 }
                 let connecting = matches!(conn, "connecting" | "pairing");
                 if conn_bridge.get_connecting() != connecting {
@@ -302,8 +303,8 @@ impl App {
                     Some((conn, if first_setup { "" } else { engine.error() }))
                 };
                 let unavailable = if dialog.is_none() {
-                    // i18n: peer repair dialog when the original saved Host disappeared during editing
-                    clarp_core::tr!("This Host is no longer available.")
+                    // i18n: peer repair dialog when the original saved computer disappeared during editing
+                    clarp_core::tr!("This computer is no longer available.")
                 } else {
                     String::new()
                 };

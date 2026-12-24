@@ -200,6 +200,19 @@ pub(super) fn since_mark() -> (f64, f64, Duration) {
     (drawn / seconds, percent, elapsed)
 }
 
+/// Frames per second since `mark` that painted something. A frame asked for
+/// after a change that shows nowhere is left out, and so is the first, which
+/// `pace` has paint the whole window. Needs partial painting since `mark`.
+pub(super) fn painted_since_mark() -> f64 {
+    let (frames, _, at) = MARK.with(std::cell::Cell::get);
+    let seconds = at.map_or(0.001, |a| a.elapsed().as_secs_f64().max(0.001));
+    let painted = crate::perf::stats().frame_rects[frames..]
+        .iter()
+        .filter(|rects| !rects.is_empty())
+        .count();
+    painted.saturating_sub(1) as f64 / seconds
+}
+
 /// Capture the three composer treatments with real editor input. The
 /// Glass capture also waits for the crest on the Conversation Running box.
 pub(super) fn composer_carets(out: String) {

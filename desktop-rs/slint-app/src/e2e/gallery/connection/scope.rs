@@ -21,11 +21,11 @@ fn menu(w: &AppWindow, scope: &str, state: &str, words: &str, badge: bool) {
     };
     let frame = rect(&item);
     let name = translated(if scope == "host" {
-        "Connected Host"
+        "Connected computer"
     } else {
         "This computer"
     });
-    let notice = translated("Host update available");
+    let notice = translated("Pod update available");
     let expected = if badge {
         format!("{words}\n{notice}")
     } else {

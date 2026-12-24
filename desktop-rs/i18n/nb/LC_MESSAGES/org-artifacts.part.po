@@ -7,10 +7,6 @@ msgctxt "artifacts.all"
 msgid "All"
 msgstr "Alle"
 
-#. Shared artifacts, search by group, keep the group:sales example literal
-msgid "Group filter (group:sales)"
-msgstr "Gruppefilter (group:sales)"
-
 #. Shared artifacts, accessible name of the draft title
 msgid "Artifact title"
 msgstr "Artefakttittel"

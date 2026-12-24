@@ -79,7 +79,7 @@ impl Engine {
             self.invalidate_notification_features();
             self.notifications.cursors.pending_selection = None;
             self.set_error(&clarp_core::tr!(
-                "This address belongs to a different Host."
+                "This address belongs to a different computer."
             ));
             return;
         }

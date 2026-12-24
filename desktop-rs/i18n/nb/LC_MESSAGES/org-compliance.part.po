@@ -149,10 +149,6 @@ msgid "Exposed gateway credentials"
 msgstr "Eksponert påloggingsinformasjon for gatewayen"
 
 #. Organization settings, compliance checks and owner reviews
-msgid "Pending Host shutdowns"
-msgstr "Ventende stopp av Host"
-
-#. Organization settings, compliance checks and owner reviews
 msgid "Active organization owners"
 msgstr "Aktive organisasjonseiere"
 
@@ -247,10 +243,6 @@ msgstr "{0} av {1} merket"
 #. Organization settings, removing a framework deletes recorded reviews
 msgid "Remove these frameworks and delete their recorded reviews?"
 msgstr "Fjerne disse rammeverkene og slette de registrerte gjennomgangene?"
-
-#. Organization settings, policy and server editors
-msgid "Server ID already in use. Edit the listed server or choose another ID."
-msgstr "Server-ID-en er allerede i bruk. Rediger serveren i listen eller velg en annen ID."
 
 #. Organization settings, compliance dashboard
 msgid "Without it: {}"

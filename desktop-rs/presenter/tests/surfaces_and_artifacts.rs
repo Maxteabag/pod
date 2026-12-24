@@ -129,11 +129,11 @@ fn updates_presenter_filters_ci_runs_and_projects_armed_delete() {
     assert_eq!(vm.attention_count, 1);
     assert!(vm.attention[0].pending);
     assert_eq!(vm.attention[0].meta, "Ada (host-a)");
-    assert_eq!(vm.jobs[0].status, "Running");
+    assert_eq!(vm.jobs[0].status, "", "the spinner says that it runs");
     assert!(vm.jobs[0].active);
     assert_eq!(vm.artifacts.len(), 2);
     assert_eq!(vm.artifacts[0].kind, "Document");
-    assert_eq!(vm.artifacts[0].outcome, "Done");
+    assert_eq!(vm.artifacts[0].outcome, "", "a normal result has no label");
     assert!(vm.artifacts[0].can_delete && vm.artifacts[0].confirm_delete);
     assert!(vm.artifacts[0].readable);
     assert!(!vm.artifacts[1].can_delete, "decisions cannot be deleted from Updates");
@@ -155,7 +155,7 @@ fn updates_omit_missing_artifact_outcomes_and_keep_real_statuses() {
     };
     let vm = UpdatesPresenter.project((&port, None));
     let outcomes: Vec<_> = vm.artifacts.iter().map(|item| item.outcome.as_str()).collect();
-    assert_eq!(outcomes, ["", "", "Running", "Failed"]);
+    assert_eq!(outcomes, ["", "", "", "Failed"]);
     assert_eq!(vm.artifacts[2].progress, "In progress");
     assert!(vm.artifacts[3].failed);
 }
@@ -713,10 +713,22 @@ fn intention_card_and_drawer_keep_their_own_message_in_a_shared_chat() {
 #[test]
 fn intentions_and_org_presenters_format_stamps_progress_and_governance() {
     let now = Utc.with_ymd_and_hms(2026, 12, 10, 12, 0, 0).unwrap();
-    assert_eq!(format_relative_stamp(now.timestamp_millis() - 20_000, now), "just now");
-    assert_eq!(format_relative_stamp(now.timestamp_millis() - 5 * 60_000, now), "5m ago");
-    assert_eq!(format_relative_stamp(now.timestamp_millis() - 3 * 3_600_000, now), "3h ago");
-    assert_eq!(format_relative_stamp(now.timestamp_millis() - 2 * 86_400_000, now), "2d ago");
+    assert_eq!(
+        format_relative_stamp(now.timestamp_millis() - 20_000, now),
+        "Just now"
+    );
+    assert_eq!(
+        format_relative_stamp(now.timestamp_millis() - 5 * 60_000, now),
+        "5 minutes ago"
+    );
+    assert_eq!(
+        format_relative_stamp(now.timestamp_millis() - 3 * 3_600_000, now),
+        "3 hours ago"
+    );
+    assert_eq!(
+        format_relative_stamp(now.timestamp_millis() - 2 * 86_400_000, now),
+        "2 days ago"
+    );
 
     let item = IntentionItem {
         id: "int-1".into(),
@@ -735,7 +747,7 @@ fn intentions_and_org_presenters_format_stamps_progress_and_governance() {
     };
     let (p, lbl) = progress_parts(&item);
     assert!((p - 0.5).abs() < 1e-5);
-    assert_eq!(lbl, "2/4, 50%");
+    assert_eq!(lbl, "2 of 4 steps");
 
     let port = FakeIntentionsPort {
         items: vec![item],
@@ -744,6 +756,15 @@ fn intentions_and_org_presenters_format_stamps_progress_and_governance() {
     };
     let vm = IntentionsPresenter.project((&port, now));
     assert_eq!(vm.items[0].owner_label, "Agent(s-owner)");
+    assert_eq!(vm.items[0].detail, "Agent(s-owner), 2 of 4 steps");
+    assert_eq!(
+        vm.items[0].state, "",
+        "an open item is not labelled active in the open list"
+    );
+    assert_eq!(
+        vm.selected.as_ref().unwrap().line,
+        "Agent(s-owner), 2 of 4 steps, active"
+    );
     assert!(!vm.items[0].actionable);
     let mut question = IntentionItem {
         question: true,
@@ -757,6 +778,11 @@ fn intentions_and_org_presenters_format_stamps_progress_and_governance() {
     question.status = IntentionStatus::Active;
     let row = clarp_presenter::intentions::project_intention_row(&port, &question, "", now);
     assert!(!row.unrouted && row.actionable);
+    question.answer = "Platform 4".into();
+    question.status = IntentionStatus::Verify;
+    let row = clarp_presenter::intentions::project_intention_row(&port, &question, "", now);
+    assert!(row.answered && row.state.is_empty());
+    assert_eq!(row.detail, "Agent(ada) has answered. Is it enough?");
     question.status = IntentionStatus::Closed;
     assert!(!clarp_presenter::intentions::project_intention_row(&port, &question, "", now).actionable);
     assert!(vm.items[0].selected);
@@ -780,11 +806,29 @@ fn intentions_and_org_presenters_format_stamps_progress_and_governance() {
     assert!(bvm.local_stt);
     assert_eq!(bvm.tools, "shell");
 
-    let audit = project_audit_rows(vec![
-        OrgAuditEntry { seq: 1, actor_user_id: String::new(), action: "boot".into(), entry_hash: "abcdef0123456789".into(), ..Default::default() },
-        OrgAuditEntry { seq: 2, actor_user_id: "u1".into(), action: "login".into(), entry_hash: "short".into(), ..Default::default() },
-    ]);
+    let audit = project_audit_rows(
+        &[
+            OrgAuditEntry {
+                seq: 1,
+                actor_user_id: String::new(),
+                action: "boot".into(),
+                entry_hash: "abcdef0123456789".into(),
+                ..Default::default()
+            },
+            OrgAuditEntry {
+                seq: 2,
+                actor_user_id: "u1".into(),
+                action: "login".into(),
+                entry_hash: "short".into(),
+                ..Default::default()
+            },
+        ],
+        &Default::default(),
+        "",
+        "",
+        clarp_core::i18n::format::Clock::H24,
+    );
     assert_eq!(audit[0].seq, 2);
-    assert_eq!(audit[1].member, "system");
+    assert_eq!(audit[1].member, "System");
     assert_eq!(audit[1].hash_short, "abcdef012345");
 }

@@ -149,10 +149,6 @@ msgid "Exposed gateway credentials"
 msgstr "已暴露的网关凭据"
 
 #. Organization settings, compliance checks and owner reviews
-msgid "Pending Host shutdowns"
-msgstr "待完成的 Host 停止操作"
-
-#. Organization settings, compliance checks and owner reviews
 msgid "Active organization owners"
 msgstr "活跃的组织所有者"
 
@@ -247,10 +243,6 @@ msgstr "共 {1} 项，{0} 项需关注"
 #. Organization settings, removing a framework deletes recorded reviews
 msgid "Remove these frameworks and delete their recorded reviews?"
 msgstr "移除这些框架并删除其已记录的审核吗？"
-
-#. Organization settings, policy and server editors
-msgid "Server ID already in use. Edit the listed server or choose another ID."
-msgstr "此服务器 ID 已被使用。请编辑列表中的服务器或选择其他 ID。"
 
 #. Organization settings, compliance dashboard
 msgid "Without it: {}"

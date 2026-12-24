@@ -35,20 +35,12 @@ msgid "Tags separated by commas"
 msgstr "用逗号分隔标签"
 
 #. Desktop uploads and audio recordings library
-msgid "Permanently delete recording"
-msgstr "永久删除录音"
-
-#. Desktop uploads and audio recordings library
 msgid "Recordings"
 msgstr "录音"
 
 #. Desktop uploads and audio recordings library
 msgid "Recording"
 msgstr "录音"
-
-#. Desktop uploads and audio recordings library
-msgid "Search titles, notes, tags and filenames"
-msgstr "搜索标题、备注、标签和文件名"
 
 #. Desktop uploads and audio recordings library
 msgid "Search recordings"
@@ -71,18 +63,6 @@ msgid "Microphone stopped"
 msgstr "麦克风已停止工作"
 
 #. Desktop uploads and audio recordings library
-msgid "Reconnect to the Host. If Uploads is still unavailable, update the Host."
-msgstr "请重新连接 Host。如果仍无法查看上传的文件，请更新 Host。"
-
-#. Desktop uploads and audio recordings library
-msgid "Connect to a Host first"
-msgstr "请先连接 Host"
-
-#. Desktop uploads and audio recordings library
-msgid "Host unavailable"
-msgstr "Host 不可用"
-
-#. Desktop uploads and audio recordings library
 msgid "Invalid upload filename"
 msgstr "文件名无效"
 
@@ -101,10 +81,6 @@ msgstr "文件操作未知或尚未确认"
 #. Desktop uploads and audio recordings library
 msgid "Open Uploads first"
 msgstr "请先打开上传的文件"
-
-#. Desktop uploads and audio recordings library
-msgid "Uploads unavailable on this Host"
-msgstr "此 Host 上无法查看上传的文件"
 
 #. Desktop uploads and audio recordings library
 msgid "Wait for uploads to finish loading"

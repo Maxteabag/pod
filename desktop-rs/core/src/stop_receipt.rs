@@ -136,7 +136,7 @@ impl StopReceipt {
         };
         // Someone else's Stop the Host could not confirm says so.
         if self.actor_verified == Some(false) {
-            // i18n: chat, line after a Stop: who stopped the turn, which the Host could not confirm; {} is a name (an agent or a person)
+            // i18n: chat, line after a Stop: who stopped the turn, which the computer could not confirm; {} is a name (an agent or a person)
             tr!("Stopped by {} (unverified)", who)
         } else {
             // i18n: chat, line after a Stop: who stopped the turn; {} is a name (an agent or a person)
@@ -190,10 +190,10 @@ impl StopReceipt {
         }
         if self.origin == Origin::Response && !self.effects_known() && self.actor.is_none() {
             if !self.from_newer_host() && self.terminated == Some(0) {
-                // i18n: chat, line after a Stop to an older Host: the stop request was sent
+                // i18n: chat, line after a Stop to an older computer: the stop request was sent
                 parts[0] = tr!("Stop sent");
             }
-            // i18n: chat, part of the line after a Stop: the Host did not say what the stop did (lowercase, joined with commas)
+            // i18n: chat, part of the line after a Stop: the computer did not say what the stop did (lowercase, joined with commas)
             parts.push(tr!("effects unknown"));
         }
         // A line that starts with an effect ("Queue paused") reads as a sentence.

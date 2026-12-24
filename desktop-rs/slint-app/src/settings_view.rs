@@ -59,7 +59,6 @@ fn disclosure_row(
         description: description.into(),
         on: expanded,
         scope: scope.wire().into(),
-        scope_label: scope.badge_label().into(),
         ..SettingRow::default()
     }
 }
@@ -75,7 +74,6 @@ fn info(label: &str, detail: &str, scope: SettingScope) -> SettingRow {
         label: label.into(),
         detail: detail.into(),
         scope: scope.wire().into(),
-        scope_label: scope.badge_label().into(),
         ..SettingRow::default()
     }
 }
@@ -97,7 +95,6 @@ fn row(app: &App, setting: &crate::catalogue::Setting, scope: SettingScope) -> S
         detail: if kind == "toggle" { String::new() } else { setting.value(app) }.into(),
         on: setting.on(app),
         scope: scope.wire().into(),
-        scope_label: scope.badge_label().into(),
         ..SettingRow::default()
     };
     match crate::look::pref_of(setting.id()) {
@@ -158,7 +155,6 @@ fn host_update_row(app: &App) -> Option<SettingRow> {
         // i18n: Settings, category name (noun)
         label: tr!("Software update").into(),
         scope: SettingScope::Host.wire().into(),
-        scope_label: SettingScope::Host.badge_label().into(),
         software_update: crate::SoftwareUpdateCardData {
             current: card.current.into(),
             release: card.release.into(),
@@ -182,7 +178,7 @@ fn host_update_row(app: &App) -> Option<SettingRow> {
 // Older Hosts return a status string without the explicit readiness flag.
 fn diagnostics_label(health: &clarp_core::json::Object, loading: bool) -> String {
     if loading {
-        // i18n: Settings > Host status, diagnostics are loading
+        // i18n: Settings > computer status, diagnostics are loading
         return tr!("Loading…");
     }
     let ready = health.get("ready").and_then(Value::as_bool).or_else(|| {
@@ -193,11 +189,11 @@ fn diagnostics_label(health: &clarp_core::json::Object, loading: bool) -> String
         }
     });
     match ready {
-        // i18n: Settings > Host status, diagnostics passed
+        // i18n: Settings > computer status, diagnostics passed
         Some(true) => tr!("Ready"),
-        // i18n: Settings > Host status, diagnostics found an issue
+        // i18n: Settings > computer status, diagnostics found an issue
         Some(false) => tr!("Needs attention"),
-        // i18n: Settings > Host status, no diagnostics result was reported
+        // i18n: Settings > computer status, no diagnostics result was reported
         None => tr!("Not available"),
     }
 }
@@ -211,7 +207,7 @@ fn speech_queue_label(health: &clarp_core::json::Object) -> Option<String> {
         return None;
     }
     let shown = |n: Option<u64>| n.map_or_else(|| "—".to_owned(), |n| n.to_string());
-    // i18n: Settings > Host status, jobs waiting and jobs being spoken
+    // i18n: Settings > computer status, jobs waiting and jobs being spoken
     Some(tr!("{0} pending, {1} in flight", shown(pending), shown(active)))
 }
 
@@ -230,17 +226,17 @@ fn information(app: &App, section: &str, scope: SettingScope) -> Vec<SettingRow>
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| engine.server_name());
             let mut rows = vec![
-                // i18n: Settings > Connected Host, information row label for the Host's operating mode (noun phrase)
-                info(&tr!("Host mode"), &tr!("Managed"), SettingScope::Host),
-                // i18n: Settings > Connected Host, information row label naming the organization that manages this Host (noun)
+                // i18n: Settings > Connected computer, information row label for the computer's operating mode (noun phrase)
+                info(&tr!("Computer mode"), &tr!("Managed"), SettingScope::Host),
+                // i18n: Settings > Connected computer, information row label naming the organization that manages this computer (noun)
                 info(&tr!("Organization"), org, SettingScope::Host),
             ];
             let profiles = engine.routing_profiles();
             if profiles.is_empty() {
                 rows.push(info(
-                    // i18n: Settings > Connected Host, information row label for active model routing profiles (noun phrase)
+                    // i18n: Settings > Connected computer, information row label for active model routing profiles (noun phrase)
                     &tr!("Routing profiles"),
-                    // i18n: Settings > Connected Host, value when a Managed Host uses the organization's default routing profile
+                    // i18n: Settings > Connected computer, value when a Managed computer uses the organization's default routing profile
                     &tr!("Organization default"),
                     SettingScope::Host,
                 ));
@@ -248,11 +244,11 @@ fn information(app: &App, section: &str, scope: SettingScope) -> Vec<SettingRow>
                 for p in profiles {
                     let mut tags = Vec::new();
                     if p.default {
-                        // i18n: Settings > Connected Host, tag marking the default routing profile (adjective)
+                        // i18n: Settings > Connected computer, tag marking the default routing profile (adjective)
                         tags.push(tr!("Default"));
                     }
                     if p.local_only {
-                        // i18n: Settings > Connected Host, tag marking a local-only routing profile (adjective)
+                        // i18n: Settings > Connected computer, tag marking a local-only routing profile (adjective)
                         tags.push(tr!("Local"));
                     }
                     let detail = match (p.description.is_empty(), tags.is_empty()) {
@@ -272,44 +268,48 @@ fn information(app: &App, section: &str, scope: SettingScope) -> Vec<SettingRow>
             let caps = engine.parsed_transcription_capabilities();
             let diagnostics_state = diagnostics_label(diagnostics, engine.host_status_loading());
             let speech = if transcription.get("available").and_then(Value::as_bool) == Some(true) || caps.available {
-                // i18n: Settings > Host status, the Speech to text row's value (adjective): the Host can transcribe speech
+                // i18n: Settings > computer status, the Speech to text row's value (adjective): the computer can transcribe speech
                 tr!("Available")
             } else {
-                // i18n: Settings > Host status, the Speech to text row's value (adjective): the Host cannot transcribe speech
+                // i18n: Settings > computer status, the Speech to text row's value (adjective): the computer cannot transcribe speech
                 tr!("Unavailable")
             };
             let host_version = if engine.server_version().is_empty() {
-                // i18n: Settings > About, the Host version row's value when the Host has not said its version
+                // i18n: Settings > About, the computer version row's value when the computer has not said its version
                 tr!("Unknown")
             } else {
                 engine.server_version().to_owned()
             };
             let mut rows = vec![
-                // i18n: Settings > About, information row label (noun): the version of the Pod Host this window talks to
-                info(&tr!("Host version"), &host_version, SettingScope::Host),
-                // i18n: Settings > Host status, information row label (noun): the Host's health checks
+                // i18n: Settings > About, information row label (noun): the version of the computer this window talks to
+                info(
+                    &tr!("Pod version on the computer"),
+                    &host_version,
+                    SettingScope::Host,
+                ),
+                // i18n: Settings > computer status, information row label (noun): the computer's health checks
                 info(&tr!("Diagnostics"), &diagnostics_state, SettingScope::Host),
-                // i18n: Settings > Host status, information row label (noun): the Host's speech recognition
+                // i18n: Settings > computer status, information row label (noun): the computer's speech recognition
                 info(&tr!("Speech to text"), &speech, SettingScope::Host),
             ];
             if !caps.engine.trim().is_empty() || !caps.default_model.trim().is_empty() {
                 let model = clarp_presenter::settings::format_transcription_engine_detail(caps);
-                // i18n: Settings > Host status, the active transcription model
+                // i18n: Settings > computer status, the active transcription model
                 rows.push(info(&tr!("Transcription model"), &model, SettingScope::Host));
             }
             if caps.live_streaming_supported {
                 let live_state = if caps.live_streaming_enabled {
-                    // i18n: Settings > Host status, the Live transcription row's value when live streaming is enabled
+                    // i18n: Settings > computer status, the Live transcription row's value when live streaming is enabled
                     tr!("On")
                 } else {
-                    // i18n: Settings > Host status, the Live transcription row's value when live streaming is disabled
+                    // i18n: Settings > computer status, the Live transcription row's value when live streaming is disabled
                     tr!("Off")
                 };
-                // i18n: Settings > Host status, information row label (noun): whether live streaming dictation is active
+                // i18n: Settings > computer status, information row label (noun): whether live streaming dictation is active
                 rows.push(info(&tr!("Live transcription"), &live_state, SettingScope::Host));
             }
             if let Some(queue) = speech_queue_label(diagnostics) {
-                // i18n: Settings > Host status, text-to-speech queue
+                // i18n: Settings > computer status, text-to-speech queue
                 rows.push(info(&tr!("TTS queue"), &queue, SettingScope::Host));
             }
             rows
@@ -330,8 +330,8 @@ fn information(app: &App, section: &str, scope: SettingScope) -> Vec<SettingRow>
                 ),
                 // i18n: Settings > Keyboard, information row label (an action); the value is the key that opens the agent's CLI in a terminal
                 info(&tr!("Open agent terminal"), &key("agent-terminal"), SettingScope::Client),
-                // i18n: Settings > Keyboard, information row label (an action); the value is the key that starts one of your idle contacts
-                info(&tr!("Start idle contact"), &key("new-contact"), SettingScope::Client),
+                // i18n: Settings > Keyboard, information row label (an action); the value is the key that starts one of your idle agents
+                info(&tr!("Start an idle agent"), &key("new-contact"), SettingScope::Client),
                 // i18n: Settings > Keyboard, information row label (an action); the value is the key that shows or hides the sidebar
                 info(&tr!("Show / hide sidebar"), &key("sidebar"), SettingScope::Client),
                 // i18n: Settings > Keyboard, the shortcut to show only the active chat transcript
@@ -365,7 +365,7 @@ fn information(app: &App, section: &str, scope: SettingScope) -> Vec<SettingRow>
             } else {
                 vec![
                     // i18n: Settings > About, information row label (noun): this desktop app; the value is its version.
-                    info(&tr!("Desktop client"), &detail, SettingScope::Client),
+                    info(&tr!("Pod Desktop"), &detail, SettingScope::Client),
                     changelog::row(),
                 ]
             }
@@ -433,7 +433,6 @@ fn rows_for_scope(
             label: clarp_core::tr!("Modules").into(),
             description: clarp_core::tr!("Installation, agent instructions, and janitor settings").into(),
             scope: scope.wire().into(),
-            scope_label: scope.badge_label().into(),
             ..Default::default()
         });
     }
@@ -576,7 +575,12 @@ pub fn filter(rows: Vec<SettingRow>, query: &str) -> Vec<SettingRow> {
             }
             let entry = crate::catalogue::find(&row.id);
             let aliases = if row.id == HOST_UPDATE {
-                &["update", "software update", "Host version", "release"][..]
+                &[
+                    "update",
+                    "software update",
+                    "Pod version on the computer",
+                    "release",
+                ][..]
             } else if row.id == crate::app_update::CHECK {
                 &["desktop update", "check for updates", "desktop build"][..]
             } else if row.id == changelog::ID {
@@ -600,6 +604,29 @@ pub fn filter(rows: Vec<SettingRow>, query: &str) -> Vec<SettingRow> {
     }
     scored.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)));
     scored.into_iter().map(|(.., row)| row).collect()
+}
+
+/// Search results under the computer each setting belongs to, the one with
+/// the best match first.
+pub fn grouped(rows: Vec<SettingRow>, computer: &str) -> Vec<SettingRow> {
+    let Some(first) = rows.first().map(|r| r.scope.clone()) else {
+        return rows;
+    };
+    let (best, rest): (Vec<_>, Vec<_>) = rows.into_iter().partition(|r| r.scope == first);
+    [best, rest]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .flat_map(|part| {
+            let title = SettingScope::from_wire(&part[0].scope).heading(computer);
+            let heading = SettingRow {
+                kind: "section".into(),
+                label: title.into(),
+                scope: part[0].scope.clone(),
+                ..SettingRow::default()
+            };
+            std::iter::once(heading).chain(part)
+        })
+        .collect()
 }
 
 /// The application and isolated Settings windows navigate the same model.
@@ -654,7 +681,7 @@ pub fn show(app: &App, window: &AppWindow) {
     {
         Vec::new()
     } else if searching {
-        filter(rows(app), &query)
+        grouped(filter(rows(app), &query), app.engine.borrow().server_name())
     } else {
         let scope = SettingScope::from_wire(&window.get_settings_scope());
         let category = window.get_settings_category().to_string();

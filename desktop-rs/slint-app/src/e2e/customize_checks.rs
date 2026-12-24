@@ -93,7 +93,7 @@ pub fn customize_check(out: String) {
             check(at.is_some_and(|i| i < 3), &format!("Ctrl+K finds Font size in the top three: {:?}", rows.iter().take(4).map(|r| r.label.to_string()).collect::<Vec<_>>()));
             let row = at.map(|i| rows[i].clone()).unwrap_or_default();
             check(row.value.contains("15 px"), &format!("with its value: {}", row.value));
-            check(!row.detail.is_empty(), &format!("and its description: {}", row.detail));
+            check(row.detail.is_empty(), &format!("on one line: {}", row.detail));
             check(row.adjustable, "and it steps with + and -");
             if let Some(i) = at {
                 window.invoke_switcher_moved(i as i32);

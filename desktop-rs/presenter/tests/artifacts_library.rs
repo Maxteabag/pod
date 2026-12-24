@@ -193,9 +193,9 @@ fn sorts_newest_first_and_preserves_feed_order_on_ties() {
     assert_eq!(vm.count_plans, 1);
     assert_eq!(vm.count_media, 1);
     assert_eq!(vm.items[0].agent_name, "Mike");
-    assert_eq!(vm.items[0].updated_label, "just now");
-    assert_eq!(vm.items[1].updated_label, "1m ago");
-    assert_eq!(vm.items[3].updated_label, "2m ago");
+    assert_eq!(vm.items[0].updated_label, "Just now");
+    assert_eq!(vm.items[1].updated_label, "1 minute ago");
+    assert_eq!(vm.items[3].updated_label, "2 minutes ago");
 }
 
 #[test]

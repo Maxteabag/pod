@@ -18,15 +18,6 @@ msgstr "Action requise, {0} sur {1}"
 msgid "Active: {0}. Accepted: {1}"
 msgstr "Actif : {0}. Accepté : {1}"
 
-#. Organization Managed hosts tab, title of the form for a new Host (verb phrase)
-#. Organization Managed Hosts form submit button (verb phrase)
-msgid "Add Host"
-msgstr "Ajouter un Host"
-
-#. Organization > Managed hosts, button that opens the form for a new Host (verb phrase)
-msgid "Add Host…"
-msgstr "Ajouter un Host…"
-
 #. Organization MCP tab form title when editing vs adding an MCP server
 msgid "Add MCP server"
 msgstr "Ajouter un serveur MCP"
@@ -42,14 +33,6 @@ msgstr "Ajouter un membre…"
 #. Organization Model Routing, button that opens the form for a new profile (verb phrase)
 msgid "Add profile…"
 msgstr "Ajouter un profil…"
-
-#. Organization MCP form primary save button (verb phrase)
-msgid "Add server"
-msgstr "Ajouter un serveur"
-
-#. Organization > MCP servers, button that opens the form for a new server (verb phrase)
-msgid "Add server…"
-msgstr "Ajouter un serveur…"
 
 #. Organization Skills tab form title when editing an existing skill vs creating a new skill
 #. Organization Skills form primary save button (verb phrase)
@@ -84,10 +67,6 @@ msgstr "Configuration administrateur"
 #. Module settings, when a janitor runs
 msgid "After the agent replies"
 msgstr "Après la réponse de l’agent"
-
-#. Janitor settings, label of the field: run once the chat has been idle this long
-msgid "After this long idle (seconds)"
-msgstr "Après cette durée d’inactivité (secondes)"
 
 #. Module settings, when a janitor runs
 msgid "After you send a message"
@@ -141,10 +120,6 @@ msgstr "Répondu : {}"
 msgid "Answering other agents, {} ahead of you"
 msgstr "Répond à d’autres agents, {} avant vous"
 
-#. error banner when starting an agent (Antigravity is a product name)
-msgid "Antigravity is unavailable for new chats on this Host"
-msgstr "Antigravity n’est pas disponible pour les nouvelles discussions sur ce Host"
-
 #. Organization policy, speech may be recognized by any service
 msgid "Any service"
 msgstr "N’importe quel service"
@@ -166,10 +141,6 @@ msgstr "Approuver et exécuter"
 #. Personal Host enrollment, button confirming the code from the other computer
 msgid "Approve code"
 msgstr "Approuver le code"
-
-#. Organization, a device code was made and must now be approved
-msgid "Approve the code to connect the Host."
-msgstr "Approuvez le code pour connecter le Host."
 
 #. Organization, a device was approved; {} is its Host
 msgid "Approved {}."
@@ -236,10 +207,6 @@ msgstr "Sites web bloqués"
 msgid "Budgets"
 msgstr "Budgets"
 
-#. Activity bar settings, heading over the features that come with the app
-msgid "Built-in features"
-msgstr "Fonctions intégrées"
-
 #. chat list and chat header, the agent is busy and the user's message waits behind others; {n} is how many
 msgid "Busy, {n} message ahead of you"
 msgid_plural "Busy, {n} messages ahead of you"
@@ -296,10 +263,6 @@ msgstr "Choisi par votre organisation"
 msgid "Cited sources"
 msgstr "Sources citées"
 
-#. Settings page, category under This computer for app info, credentials, diagnostics and the settings file (noun phrase)
-msgid "Client and file"
-msgstr "Client et fichier"
-
 #. Shared artifacts, show or hide the draft without submitting it
 msgid "Close form"
 msgstr "Fermer le formulaire"
@@ -343,17 +306,6 @@ msgstr "Conformité"
 #. quiet org policy badge in composer/header when confidential_local policy is active
 msgid "Confidential, local"
 msgstr "Confidentiel, local"
-
-#. Organization policy, members' data is confidential and never leaves their own Host
-msgid "Confidential, stays on this Host"
-msgstr "Confidentiel, reste sur ce Host"
-
-msgid "Connect to a Host first."
-msgstr "Connectez-vous d’abord à un Host."
-
-#. Pulse Lab empty state when Host has not returned tiers yet
-msgid "Connect to a Host that offers Pulse Lab."
-msgstr "Connectez-vous à un Host qui propose Pulse Lab."
 
 #. Organization settings, security of connector and issuer URLs
 msgid "Connector HTTPS: {}"
@@ -414,10 +366,6 @@ msgstr "Version actuelle : {}"
 msgid "Current: {}"
 msgstr "En cours : {}"
 
-#. Activity bar settings, heading over the dashboards the person has made
-msgid "Custom dashboards"
-msgstr "Tableaux de bord personnalisés"
-
 #. Organization settings, a custom attestation identified by a user-defined ID
 msgid "Custom review: {}"
 msgstr "Revue personnalisée : {}"
@@ -449,10 +397,6 @@ msgstr "Valeur par défaut de {}"
 #. Organization Model Routing profile editor toggle for default profile
 msgid "Default profile"
 msgstr "Profil par défaut"
-
-#. Organization > MCP servers, button that deletes the server named in the question (verb phrase)
-msgid "Delete server"
-msgstr "Supprimer le serveur"
 
 #. Organization > Skills, button that deletes the skill named in the question (verb phrase)
 msgid "Delete skill"
@@ -529,10 +473,6 @@ msgstr "Modifier la compétence"
 msgid "Edit tags"
 msgstr "Modifier les étiquettes"
 
-#. Ctrl+K command palette, the line under the command “Release agent” saying what it does
-msgid "Ends the open chat and frees its contact."
-msgstr "Termine la discussion ouverte et libère son contact."
-
 #. New group form, missing name or ID.
 msgid "Enter a name and an ID for the group."
 msgstr "Saisissez un nom et un ID pour le groupe."
@@ -545,18 +485,9 @@ msgstr "Saisissez un nom d’exécuteur."
 msgid "Enter a title, content and who can see it."
 msgstr "Saisissez un titre, le contenu et qui peut le voir."
 
-#. Shared agents, required fields before sharing
-msgid "Enter an agent name and a group ID."
-msgstr "Saisissez un nom d’agent et un ID de groupe."
-
 #. Organization policy editor, error when only one of the two is filled in
 msgid "Enter both the rule and its ID, or leave both empty."
 msgstr "Saisissez la règle et son ID, ou laissez les deux vides."
-
-#. quick-summon footer key help; Enter, Tab, Ctrl+Enter and Esc are key names kept as is
-msgid "Enter send, Tab switch agent, Ctrl+Enter open in Pod, Esc close"
-msgstr ""
-"Entrée envoyer, Tab changer d’agent, Ctrl+Entrée ouvrir dans Pod, Échap fermer"
 
 #. Organization, adding a user to directory sync
 msgid "Enter the SCIM token and the user’s email."
@@ -574,15 +505,6 @@ msgstr "Saisissez l’adresse https:// de votre organisation avant de vous conne
 msgid "Entra, on behalf of the user"
 msgstr "Entra, au nom de l’utilisateur"
 
-#. Janitor settings, label of the field for the time between runs
-msgid "Every (seconds)"
-msgstr "Toutes les (secondes)"
-
-#. New Session dialog, contact list: every contact already has a chat; Show all is a toggle in the dialog
-msgid "Every contact is in a chat. Show all to open one"
-msgstr ""
-"Chaque contact a déjà une discussion. Activez Tout afficher pour en ouvrir un"
-
 #. Module details, when a janitor runs; {0} is the interval ("5m"), {1} how long the agent must have been idle ("10m")
 msgid "Every {0}, when idle for {1}"
 msgstr "Toutes les {0}, après {1} d’inactivité"
@@ -591,20 +513,11 @@ msgstr "Toutes les {0}, après {1} d’inactivité"
 msgid "Every {}"
 msgstr "Toutes les {}"
 
-#. Janitors, how often one runs, in hours
-msgid "Every {} h"
-msgstr "Toutes les {} h"
-
 #. Organization lists, filter choice: items for the whole organization
 #. Organization forms, choice: the rule or item applies to every member
 #. Organization lists, an item every member can use
 msgid "Everyone"
 msgstr "Tout le monde"
-
-#. Organization Managed hosts form, the Host serves everyone who has no other Host
-#. Organization > Managed hosts, the Host serves members who have no other Host
-msgid "Everyone without their own Host"
-msgstr "Toutes les personnes sans Host dédié"
 
 #. Welcome, a sample message asking for an email
 msgid "Example: Draft a friendly reminder to send feedback by Friday."
@@ -624,10 +537,6 @@ msgstr "Expérimentations"
 msgid "File unavailable: {}"
 msgstr "Fichier indisponible : {}"
 
-#. Explorer, the Host has no agents, so no folder can be opened
-msgid "Files need an agent on this Host."
-msgstr "Les fichiers nécessitent un agent sur ce Host."
-
 #. Artifacts Library, accessibility label for the menu that shows one kind of artifact
 msgid "Filter by kind"
 msgstr "Filtrer par type"
@@ -640,10 +549,6 @@ msgstr "Filtrer par état"
 #. Uploads, accessibility label for the menu that shows one type of file
 msgid "Filter by type"
 msgstr "Filtrer par type"
-
-#. Organization MCP servers, search field (verb phrase)
-msgid "Filter servers"
-msgstr "Filtrer les serveurs"
 
 #. Organization Skills, search field (verb phrase)
 msgid "Filter skills"
@@ -705,10 +610,6 @@ msgstr "Objectifs et plans"
 msgid "Group ID"
 msgstr "ID du groupe"
 
-#. Members, enter short group identifiers separated by commas
-msgid "Group IDs, comma-separated"
-msgstr "ID de groupe, séparés par des virgules"
-
 #. Organization policies, switch: the person being added may manage the group (noun)
 msgid "Group administrator"
 msgstr "Administrateur du groupe"
@@ -756,28 +657,8 @@ msgstr "Assistant"
 msgid "Helpers"
 msgstr "Assistants"
 
-#. Pulse Lab, how many tokens a tier uses
-msgid "High usage"
-msgstr "Utilisation élevée"
-
 msgid "Home"
 msgstr "Accueil"
-
-#. Settings page, category under Connected Host for its connection, skills and kept processes (noun phrase)
-msgid "Host and processes"
-msgstr "Host et processus"
-
-#. Organization > Managed hosts, after removing one
-msgid "Host removed."
-msgstr "Host retiré."
-
-#. Settings page, section heading: how the Host is doing (its diagnostics); Host is the product noun
-msgid "Host status"
-msgstr "État du Host"
-
-#. Organization Managed Hosts form, label of the optional secret for the Host
-msgid "Host token (optional)"
-msgstr "Jeton du Host (facultatif)"
 
 #. chat, in place of an image that could not be loaded; {} is the image's description from the message
 msgid "Image unavailable: {}"
@@ -834,10 +715,6 @@ msgstr "Dernier signe : {0}. {1}"
 msgid "Last run: {}"
 msgstr "Dernière exécution : {}"
 
-#. Pulse Lab, facts about a tier; {} are when it last ran, the tokens it used in 24 hours, and "Every 30 min"
-msgid "Last run: {}. {} tokens in 24 hours. {}"
-msgstr "Dernière exécution : {}. {} jetons en 24 heures. {}"
-
 msgid "Latest release: {}"
 msgstr "Dernière version : {}"
 
@@ -849,21 +726,9 @@ msgstr "Dernière, reprendre les mises à jour"
 msgid "Layout"
 msgstr "Disposition"
 
-#. Module settings, what an empty model field means
-msgid "Leave the model empty to use the Host default."
-msgstr "Laissez le modèle vide pour utiliser celui du Host par défaut."
-
-#. story viewer, keyboard hint line at bottom
-msgid "Left/Right navigate, Space pause, Esc close"
-msgstr "Gauche/droite naviguer, Espace pause, Échap fermer"
-
 #. Organization directory sync, button to fetch users from the directory
 msgid "List users"
 msgstr "Afficher les utilisateurs"
-
-#. Dashboard library, row badge identifying a live data command, the value is its refresh interval
-msgid "Live, {}"
-msgstr "En direct, {}"
 
 #. Organization single sign-on, button to fetch the saved sign-in configuration
 msgid "Load settings"
@@ -899,10 +764,6 @@ msgid_plural "Log verified, {n} records checked"
 msgstr[0] "Journal vérifié, {n} entrée contrôlée"
 msgstr[1] "Journal vérifié, {n} entrées contrôlées"
 
-#. Settings and Organization, heading for MCP connections using browser sign-in.
-msgid "MCP connectors"
-msgstr "Connecteurs MCP"
-
 #. Loaded Skills & Tools detail view item type value (MCP Server vs Skill)
 msgid "MCP server"
 msgstr "Serveur MCP"
@@ -922,15 +783,6 @@ msgstr "Approbations des outils MCP : {}"
 #. Loaded Skills & Tools inspector filter chip for active MCP tool servers; {} is the count
 msgid "MCP tools"
 msgstr "Outils MCP"
-
-#. Organization settings, name of the managed_hosts.*.https control with its target ID
-msgid "Managed Host HTTPS: {}"
-msgstr "HTTPS du Host géré : {}"
-
-#. Organization Managed Hosts tab card title (noun phrase)
-#. Organization navigation, page with the Hosts the organization runs for members (noun phrase)
-msgid "Managed hosts"
-msgstr "Hosts gérés"
 
 #. Settings page, section heading: organization-managed Host status and routing profiles
 msgid "Managed organization"
@@ -989,10 +841,6 @@ msgstr "Routage de modèles"
 #. Organization Model Routing, after saving
 msgid "Model routing saved."
 msgstr "Routage de modèles enregistré."
-
-#. Pulse Lab, how many tokens a tier uses
-msgid "Moderate usage"
-msgstr "Utilisation modérée"
 
 #. composer "+" menu section caption for mode toggle chips
 msgid "Modes"
@@ -1054,17 +902,9 @@ msgstr "Ensuite : {}"
 msgid "No active jobs or helpers"
 msgstr "Aucune tâche ni aucun assistant actif"
 
-#. Goals, the Host has no agents
-msgid "No agents on this Host"
-msgstr "Aucun agent sur ce Host"
-
 #. empty chat pane welcome heading
 msgid "No chat open"
 msgstr "Aucune discussion ouverte"
-
-#. Organization Managed hosts, empty list
-msgid "No managed hosts yet."
-msgstr "Aucun Host géré pour le moment."
 
 #. Organization forms, no member has the typed name or email
 msgid "No members match"
@@ -1135,10 +975,6 @@ msgstr ""
 #. quiet org policy badge when external sharing is restricted
 msgid "Organization internal"
 msgstr "Interne à l’organisation"
-
-#. Organization rooms, heading above the list of shared conversations
-msgid "Organization rooms"
-msgstr "Salons de l’organisation"
 
 #. Organization settings, responsible person, completed review and expiry in UTC
 msgid "Owner: {0}. Reviewed: {1}. Expires: {2}"
@@ -1212,10 +1048,6 @@ msgstr "Confidentialité"
 msgid "Privacy and connectors"
 msgstr "Confidentialité et connecteurs"
 
-msgid "Privacy and connectors are only active on managed Pod Hosts."
-msgstr ""
-"La confidentialité et les connecteurs ne sont actifs que sur les Hosts Pod gérés."
-
 #. Privacy and connectors page, result of the check: it failed or found that something was changed
 msgid "Privacy check failed"
 msgstr "Échec de la vérification de confidentialité"
@@ -1244,12 +1076,6 @@ msgstr "Publier un artefact"
 msgid "Publish shared artifact"
 msgstr "Publier un artefact partagé"
 
-#. Pulse Lab settings, warning about cost
-msgid ""
-"Pulse Lab reads your whole Pod history with large models and can use up a subscription quickly."
-msgstr ""
-"Pulse Lab lit tout votre historique Pod avec de grands modèles et peut vite épuiser un abonnement."
-
 #. Intentions filter for questions and answers
 msgid "Questions"
 msgstr "Questions"
@@ -1276,10 +1102,6 @@ msgstr "Enregistré {}"
 #. Organization settings, name of the members.*.remaining_access control with its target ID
 msgid "Remaining member access: {}"
 msgstr "Accès restants du membre : {}"
-
-#. Organization > Managed Hosts, button that removes the Host named in the question (verb phrase)
-msgid "Remove Host"
-msgstr "Retirer le Host"
 
 #. Message composer, accessibility label for turning off in-depth research
 msgid "Remove deep research mode"
@@ -1343,10 +1165,6 @@ msgstr "Réactiver le salon"
 #. Janitors, the review was started by hand
 msgid "Review started."
 msgstr "Vérification lancée."
-
-#. Organization connection, button to revoke this device's access
-msgid "Revoke device"
-msgstr "Révoquer l’accès"
 
 #. Organization overview, label of the member's role (noun)
 msgid "Role"
@@ -1447,10 +1265,6 @@ msgstr "Tâches planifiées"
 msgid "Seems stuck, no progress for {} min"
 msgstr "Semble bloqué, aucun progrès depuis {} min"
 
-#. Explorer, adding a file to a message without a chat
-msgid "Select a chat on this Host first."
-msgstr "Sélectionnez d’abord une discussion sur ce Host."
-
 #. select-text page title; {} is the chat's name
 msgid "Select text: {}"
 msgstr "Sélectionner du texte : {}"
@@ -1466,10 +1280,6 @@ msgstr "Envoyer à l’agent"
 #. Organization policy, hint in the fields for blocked tools and websites
 msgid "Separate with commas"
 msgstr "Séparez par des virgules"
-
-#. Workspaces, name of the page with a shell on the Host (noun)
-msgid "Server terminal"
-msgstr "Terminal du serveur"
 
 #. Privacy and connectors page, label of the address of the service the Host runs on
 msgid "Service address"
@@ -1491,10 +1301,6 @@ msgstr "Fichier de paramètres"
 msgid "Settings for"
 msgstr "Réglages de"
 
-#. Activity bar, tooltip of the settings button while the Host has an update
-msgid "Settings, Host update available"
-msgstr "Réglages, mise à jour du Host disponible"
-
 #. navigation rail, tooltip shown when a desktop update is staged and Settings opens its update card.
 msgid "Settings, desktop update ready"
 msgstr "Paramètres, mise à jour de Pod Desktop prête"
@@ -1503,20 +1309,12 @@ msgstr "Paramètres, mise à jour de Pod Desktop prête"
 msgid "Share agent"
 msgstr "Partager l’agent"
 
-#. Organization shared agents, heading for giving teammates access to a local agent
-msgid "Share local agent"
-msgstr "Partager un agent local"
-
 #. Native artifact canvas. Button to share a type with the organization.
 msgid "Share with organization"
 msgstr "Partager avec l’organisation"
 
 msgid "Shared"
 msgstr "Partagé"
-
-#. Settings > Experiments, tool explanations status: they come from the Host, shared by every client, written by the Codex Spark model at low effort (keep Codex Spark)
-msgid "Shared Host, Codex Spark, low"
-msgstr "Host partagé, Codex Spark, faible"
 
 #. Organization, heading above shared agents
 msgid "Shared agents"
@@ -1610,10 +1408,6 @@ msgstr "Démarrage de l’agent…"
 msgid "Starting the review…"
 msgstr "Lancement de la vérification…"
 
-#. Ctrl+K command palette, the line under the command “Start an idle contact” saying what it does
-msgid "Starts one of your idle contacts in a new chat."
-msgstr "Démarre l’un de vos contacts inactifs dans une nouvelle discussion."
-
 #. Settings page, section heading: what happens when the app opens (noun)
 msgid "Startup"
 msgstr "Démarrage"
@@ -1651,14 +1445,6 @@ msgstr "Copie temporaire, Session avec {}"
 msgid "Temporary fork, Main working"
 msgstr "Copie temporaire, Session principale active"
 
-#. error banner after starting an agent: the Host's answer lacked the new session
-msgid "The Host did not return the new chat."
-msgstr "Le Host n’a pas renvoyé la nouvelle discussion."
-
-#. confirmation message before releasing an agent
-msgid "The chat ends and its contact is free again."
-msgstr "La discussion se termine et son contact redevient libre."
-
 #. Server terminal, pasting failed
 msgid "The clipboard isn’t available."
 msgstr "Le presse-papiers n’est pas disponible."
@@ -1673,17 +1459,9 @@ msgid_plural "Thinking, {n} steps"
 msgstr[0] "Réflexion, {n} étape"
 msgstr[1] "Réflexion, {n} étapes"
 
-#. agent profile, error moving an agent
-msgid "This Host doesn't offer that provider"
-msgstr "Ce Host ne propose pas ce fournisseur"
-
 #. agent profile, section title (noun phrase): facts about the chat the profile was opened from, and actions on it
 msgid "This chat"
 msgstr "Cette discussion"
-
-#. Goals and Janitors, its chat cannot be opened
-msgid "This chat isn’t on this Host."
-msgstr "Cette discussion n’est pas sur ce Host."
 
 #. Settings page, menu choice (noun phrase): settings saved locally on this desktop computer
 msgid "This computer"
@@ -1727,10 +1505,6 @@ msgstr "Point de jeton"
 msgid "Total active {0}, helpers {1}, unread {2}"
 msgstr "Actifs au total {0}, assistants {1}, non lus {2}"
 
-#. Intention details, button (verb phrase): start tracking this live activity
-msgid "Track as intention"
-msgstr "Suivre comme intention"
-
 #. Settings > Experiments, tool explanations status: explanations being written; {} is how many
 msgid "Translating {}"
 msgstr "Traduction {}"
@@ -1751,39 +1525,9 @@ msgstr "Typographie"
 msgid "UI toolkit attribution"
 msgstr "Attribution de la boîte à outils UI"
 
-#. Intentions list, heading for recent activity without a linked intention
-msgid "Unlinked live activity"
-msgstr "Activité en cours non liée"
-
-#. Intention cards, a quick chat message no agent was chosen for
-msgid "Unrouted quick chat"
-msgstr "Discussion rapide sans destinataire"
-
 #. Settings > Keyboard, the keys that move around the settings page; key names stay as they are, "search" and "default" say what / and Delete do
 msgid "Up/Down / Tab, Home / End, / search, Delete default"
 msgstr "Up/Down / Tab, Home / End, / rechercher, Delete par défaut"
-
-#. Ctrl+K, the key hint line while a setting's options are listed
-msgid "Up/Down move, Enter chooses, Esc back to everything"
-msgstr "Up/Down naviguer, Enter choisit, Esc retour à tout"
-
-#. Settings theme picker, the keys below the list
-msgid "Up/Down move, Enter chooses, Esc close"
-msgstr "Haut/Bas déplace, Entrée choisit, Échap ferme"
-
-#. Ctrl+R recent agents list, the key hint line at the bottom; key names stay, the words say what each key does (verbs)
-#. contact picker, hint line: arrows move, Enter opens, Esc closes (keys stay as they are)
-msgid "Up/Down move, Enter open, Esc close"
-msgstr "Up/Down naviguer, Enter ouvrir, Esc fermer"
-
-#. quick switcher, key help under the list; ↑↓, Enter and Esc are key names left as is; move/run/switch/close are verbs
-msgid "Up/Down move, Enter run or switch, Esc close"
-msgstr "Up/Down naviguer, Enter exécuter ou ouvrir, Esc fermer"
-
-#. Ctrl+K command palette, the key hint line at the bottom; key names stay, the words say what each key does
-msgid ""
-"Up/Down move, Enter runs a command, switches a setting or lists its choices, Esc close"
-msgstr "Up/Down naviguer, Enter exécuter, activer/désactiver ou choisir, Esc fermer"
 
 msgid "Update available: {}"
 msgstr "Mise à jour disponible : {}"
@@ -1791,10 +1535,6 @@ msgstr "Mise à jour disponible : {}"
 #. Settings > About, an update is verified and can be installed by restarting.
 msgid "Update ready, restart Pod"
 msgstr "Mise à jour prête — redémarrer Pod"
-
-#. Organization MCP form primary save button (verb phrase)
-msgid "Update server"
-msgstr "Mettre à jour le serveur"
 
 #. Organization Skills form primary save button (verb phrase)
 msgid "Update skill"
@@ -1859,10 +1599,6 @@ msgstr "Vérifier l’intégrité"
 msgid "Verify privacy"
 msgstr "Vérifier la confidentialité"
 
-#. Pulse Lab, how many tokens a tier uses
-msgid "Very high usage"
-msgstr "Utilisation très élevée"
-
 #. artifacts gallery, tiny badge on a video tile (abbreviation, max 4 letters)
 msgid "Vid"
 msgstr "Vid"
@@ -1882,10 +1618,6 @@ msgstr "Lecture vocale, 1 en attente"
 #. video overlay, badge when an agent voice clip is playing and several clips wait; {} is how many
 msgid "Voice playing, {} waiting"
 msgstr "Lecture vocale, {} en attente"
-
-#. Janitor settings, label of the field for the pause before a run
-msgid "Wait before running (seconds)"
-msgstr "Attendre avant l’exécution (secondes)"
 
 #. Chat, status after the workspace puts a turn in its own queue
 msgid "Waiting for its turn"
@@ -2135,16 +1867,6 @@ msgctxt "notify.event.helper_report.detail"
 msgid "A helper reported back to the agent that started it (synced across devices)"
 msgstr ""
 "Un assistant a rendu compte à l’agent qui l’a lancé (synchronisé entre appareils)"
-
-#. Activity event, member identifier.
-msgctxt "org.activity"
-msgid "Member: {}"
-msgstr "Membre : {}"
-
-#. Activity event, name or identifier of the affected resource.
-msgctxt "org.activity"
-msgid "Resource: {}"
-msgstr "Ressource : {}"
 
 #. Organization navigation, page with the server address and ways to sign in (noun)
 msgctxt "org.navigation"

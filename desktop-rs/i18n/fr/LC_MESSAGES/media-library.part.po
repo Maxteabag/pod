@@ -35,20 +35,12 @@ msgid "Tags separated by commas"
 msgstr "Étiquettes séparées par des virgules"
 
 #. Desktop uploads and audio recordings library
-msgid "Permanently delete recording"
-msgstr "Supprimer définitivement l’enregistrement"
-
-#. Desktop uploads and audio recordings library
 msgid "Recordings"
 msgstr "Enregistrements"
 
 #. Desktop uploads and audio recordings library
 msgid "Recording"
 msgstr "Enregistrement"
-
-#. Desktop uploads and audio recordings library
-msgid "Search titles, notes, tags and filenames"
-msgstr "Rechercher par titre, note, étiquette ou nom de fichier"
 
 #. Desktop uploads and audio recordings library
 msgid "Search recordings"
@@ -71,18 +63,6 @@ msgid "Microphone stopped"
 msgstr "Le microphone s’est arrêté"
 
 #. Desktop uploads and audio recordings library
-msgid "Reconnect to the Host. If Uploads is still unavailable, update the Host."
-msgstr "Reconnectez-vous au Host. Si les fichiers envoyés restent inaccessibles, mettez le Host à jour."
-
-#. Desktop uploads and audio recordings library
-msgid "Connect to a Host first"
-msgstr "Connectez-vous d’abord à un Host"
-
-#. Desktop uploads and audio recordings library
-msgid "Host unavailable"
-msgstr "Host indisponible"
-
-#. Desktop uploads and audio recordings library
 msgid "Invalid upload filename"
 msgstr "Nom de fichier non valide"
 
@@ -101,10 +81,6 @@ msgstr "Action sur le fichier inconnue ou non confirmée"
 #. Desktop uploads and audio recordings library
 msgid "Open Uploads first"
 msgstr "Ouvrez d’abord Fichiers envoyés"
-
-#. Desktop uploads and audio recordings library
-msgid "Uploads unavailable on this Host"
-msgstr "Les fichiers envoyés ne sont pas disponibles sur ce Host"
 
 #. Desktop uploads and audio recordings library
 msgid "Wait for uploads to finish loading"

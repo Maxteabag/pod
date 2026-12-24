@@ -1,8 +1,3 @@
-#. Activity toolbar, screen reader label for the maximum event count.
-msgctxt "org.activity"
-msgid "Event limit"
-msgstr "Limite d’événements"
-
 #. Organization, empty activity log.
 msgid "No activity recorded yet."
 msgstr "Aucune activité enregistrée pour le moment."
@@ -11,11 +6,6 @@ msgstr "Aucune activité enregistrée pour le moment."
 msgctxt "org.activity"
 msgid "System"
 msgstr "Système"
-
-#. Activity event with a successful result.
-msgctxt "org.activity"
-msgid "Succeeded"
-msgstr "Réussite"
 
 #. Activity event blocked by policy.
 msgctxt "org.activity"
@@ -31,18 +21,3 @@ msgstr "Rejeté"
 msgctxt "org.activity"
 msgid "Failed"
 msgstr "Échec"
-
-#. Activity event awaiting permission.
-msgctxt "org.activity"
-msgid "Approval required"
-msgstr "Approbation requise"
-
-#. Activity event without a final decision yet.
-msgctxt "org.activity"
-msgid "Pending"
-msgstr "En attente"
-
-#. Activity event with a missing outcome.
-msgctxt "org.activity"
-msgid "No outcome recorded"
-msgstr "Aucun résultat enregistré"

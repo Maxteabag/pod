@@ -50,9 +50,9 @@ global FindText {
     property <string> loading: @tr("search.loading" => "Loading older messages…");
     // i18n: find bar in a chat, line under the field when the match could not be reached in the chat's history
     property <string> unreachable: @tr("search.unreachable" => "Could not reach this message");
-    // i18n: find bar in a chat, line under the field: the Host cannot search, so only the messages loaded here were searched
+    // i18n: find bar in a chat, line under the field: the computer cannot search, so only the messages loaded here were searched
     property <string> loaded-only: @tr("search.loaded_only" => "In the loaded messages");
-    // i18n: find bar in a chat, line under the field when the Host's search failed; {0} is why
+    // i18n: find bar in a chat, line under the field when the computer's search failed; {0} is why
     property <string> not-searched: @tr("search.not_searched" => "Not searched: {0}", FindBridge.error);
     out property <string> note: FindBridge.note == "no-results" ? self.no-results
         : FindBridge.note == "loading" ? self.loading

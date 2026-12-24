@@ -230,7 +230,7 @@ impl VideoSource {
                     .or_else(|| {
                         (first.bytes.len() < CHUNK as usize).then_some(first.bytes.len() as u64)
                     })
-                    .ok_or("The Host did not report the video size")?;
+                    .ok_or("The computer did not report the video size")?;
                 let format = format(first.content_type.as_deref(), &self.filename, &[])
                     .or_else(|| format(self.mime_hint.as_deref(), "", &[]))
                     .or_else(|| format(None, "", &first.bytes));
@@ -262,7 +262,7 @@ impl VideoSource {
             || part.bytes.len() as u64 != length
             || part.validator != meta.first.validator
         {
-            return Err("The Host changed the video during playback".into());
+            return Err("The computer changed the video during playback".into());
         }
         Ok(part.bytes)
     }
@@ -278,7 +278,7 @@ impl VideoSource {
                 &meta.first.bytes,
             )
         {
-            return Err("The Host did not send an openable video file".into());
+            return Err("The computer did not send an openable video file".into());
         }
         let folder = clarp_core::media::cache_dir()
             .ok_or("No cache folder")?

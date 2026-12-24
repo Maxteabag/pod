@@ -111,7 +111,7 @@ fn auto_limits_are_read_switched_and_a_fixed_limit_set_switches_to_fixed() {
     host.control("/__control/event", json!({"type": "lane-settings-updated"}));
     d.until("nulls read", |e| e.lane_settings().is_some_and(|a| a["held"]["available_mb"].is_null()));
     let line = clarp_engine::lanes::free_line(d.engine.lane_settings().unwrap());
-    assert_eq!(line, "The Host cannot read its machine's memory, so it keeps the fixed limits");
+    assert_eq!(line, "The computer cannot read its own memory, so it keeps the fixed limits");
 }
 
 #[test]

@@ -10,9 +10,6 @@ msgstr "Kunne ikke ta skjermbilde av vinduet"
 msgid "Sent to {}"
 msgstr "Sendt til {}"
 
-msgid "Connect to a Host before sending"
-msgstr "Koble til en Host før du sender"
-
 msgid "Type a prompt or attach a screenshot"
 msgstr "Skriv en melding eller legg ved et skjermbilde"
 

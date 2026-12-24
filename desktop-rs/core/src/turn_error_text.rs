@@ -50,11 +50,11 @@ fn template(language: &str, key: &str) -> Option<String> {
         // i18n: chat, failed-turn card, the sentence saying why the agent's turn failed (an OpenCode free model refused outside OpenCode)
         "error.free_model_restricted" => tr!("error.free_model_restricted" => "This free OpenCode model only runs in OpenCode's own apps. Choose another model."),
         // i18n: chat, failed-turn card, the sentence saying why the agent's turn failed (the link to the provider broke, retries used up); {backend} is a backend name (Claude, Codex, ...), not translated
-        "error.connection" => tr!("error.connection" => "Lost the connection to {backend}, and the Host's retries did not get through. Try again."),
+        "error.connection" => tr!("error.connection" => "Lost the connection to {backend}, and the automatic retries did not get through. Try again."),
         // i18n: chat, failed-turn card, the sentence saying why the agent's turn failed (the computer had no network for 15 minutes)
         "error.network_gone" => tr!("error.network_gone" => "This computer had no network for 15 minutes, so the turn stopped. Try again once it is online."),
-        // i18n: chat, failed-turn card, the sentence saying why the agent's turn failed (overloaded, rate limited, 429/5xx after the Host's own retries); {backend} is a backend name (Claude, Codex, ...), not translated
-        "error.provider_busy" => tr!("error.provider_busy" => "{backend} is overloaded right now, and the Host's retries did not get through. Try again in a minute, or switch model."),
+        // i18n: chat, failed-turn card, the sentence saying why the agent's turn failed (overloaded, rate limited, 429/5xx after the computer's own retries); {backend} is a backend name (Claude, Codex, ...), not translated
+        "error.provider_busy" => tr!("error.provider_busy" => "{backend} is overloaded right now, and the automatic retries did not get through. Try again in a minute, or switch model."),
         // i18n: chat, failed-turn card, the sentence saying why the agent's turn failed (the model's provider is unavailable); {model} is a model name, not translated
         "error.provider_down" => tr!("error.provider_down" => "The provider of {model} is unavailable right now. Try again later, or switch model."),
         // i18n: chat, failed-turn card, the sentence saying why the agent's turn failed (the provider rejected the request as malformed (bad tool or call ids, an empty tool result, invalid payload, 400). Trying the same session again replays the same history, so the first action starts a fresh one); {backend} is a backend name (Claude, Codex, ...), not translated
@@ -67,12 +67,12 @@ fn template(language: &str, key: &str) -> Option<String> {
         "error.timeout" => tr!("error.timeout" => "{backend} stopped responding. Try again."),
         // i18n: chat, failed-turn card, the sentence saying why the agent's turn failed (the backend's process ended unexpectedly); {backend} is a backend name (Claude, Codex, ...), not translated
         "error.runner_exit" => tr!("error.runner_exit" => "{backend} stopped unexpectedly. Try again."),
-        // i18n: chat, failed-turn card, the sentence saying why the agent's turn failed (a signal from outside the Host ended the turn)
+        // i18n: chat, failed-turn card, the sentence saying why the agent's turn failed (a signal from outside the computer ended the turn)
         "error.ended_from_outside" => tr!("error.ended_from_outside" => "Something outside Pod ended the turn. Send the message again."),
         // i18n: chat, failed-turn card, the sentence saying why the agent's turn failed (the turn was cut off before it finished (a restart, a process that went without a word))
         "error.interrupted" => tr!("error.interrupted" => "The turn was cut off before it finished. Send the message again."),
-        // i18n: chat, failed-turn card, the sentence saying why the agent's turn failed (the Host could not start the turn)
-        "error.not_started" => tr!("error.not_started" => "The Host could not start the turn. Try again."),
+        // i18n: chat, failed-turn card, the sentence saying why the agent's turn failed (the computer could not start the turn)
+        "error.not_started" => tr!("error.not_started" => "The computer could not start the turn. Try again."),
         // i18n: chat, failed-turn card, the sentence saying why the agent's turn failed (the agent's folder is gone); {folder} is a folder path
         "error.folder_missing" => tr!("error.folder_missing" => "This agent's folder {folder} no longer exists. Recreate it, or make a new agent in another folder."),
         // i18n: chat, failed-turn card, the sentence saying why the agent's turn failed (the agent's folder is gone)
@@ -81,8 +81,8 @@ fn template(language: &str, key: &str) -> Option<String> {
         "error.provider_mismatch" => tr!("error.provider_mismatch" => "This agent ran on another model provider than the one it is bound to. Check its Codex home and provider."),
         // i18n: chat, failed-turn card, the sentence saying why the agent's turn failed (the backend's session is held by another process (a Codex thread with another active writer, a locked Grok session)); {backend} is a backend name (Claude, Codex, ...), not translated
         "error.session_locked" => tr!("error.session_locked" => "The {backend} session is busy in another process. Try again in a moment."),
-        // i18n: chat, failed-turn card, the sentence saying why the agent's turn failed (the agent moved to another Host)
-        "error.moved" => tr!("error.moved" => "This agent moved to another Host. Continue the conversation there."),
+        // i18n: chat, failed-turn card, the sentence saying why the agent's turn failed (the agent moved to another computer)
+        "error.moved" => tr!("error.moved" => "This agent moved to another computer. Continue the conversation there."),
         // i18n: chat, failed-turn card, the sentence saying why the agent's turn failed (anything else); {backend} is a backend name (Claude, Codex, ...), not translated
         "error.unknown" => tr!("error.unknown" => "The turn failed at {backend}. Try again, or switch model if it happens again."),
         // i18n: chat, failed-turn card, button (an action, imperative)
@@ -101,7 +101,7 @@ fn template(language: &str, key: &str) -> Option<String> {
         "error.action.copy_details" => tr!("error.action.copy_details" => "Copy diagnostics"),
         // i18n: chat, failed-turn card, disclosure label (noun): opens the provider's raw error text
         "error.details" => tr!("error.details" => "Details"),
-        // i18n: chat, failed-turn card, short confirmation after Copy diagnostics; must match the Host-down screen's "copied"
+        // i18n: chat, failed-turn card, short confirmation after Copy diagnostics; must match the computer-down screen's "copied"
         "error.copied" => tr!("error.copied" => "Diagnostics copied"),
         // i18n: chat, failed-turn card, note under the buttons after a scheduled retry was accepted; {time} is a time already written in the language ("18:27", "Sat 18:27")
         "error.retry_scheduled" => tr!("error.retry_scheduled" => "Will try again at {time}"),

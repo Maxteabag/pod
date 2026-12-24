@@ -10,9 +10,6 @@ msgstr "No se pudo capturar la ventana"
 msgid "Sent to {}"
 msgstr "Enviado a {}"
 
-msgid "Connect to a Host before sending"
-msgstr "Conéctate a un Host antes de enviar"
-
 msgid "Type a prompt or attach a screenshot"
 msgstr "Escribe un mensaje o adjunta una captura de pantalla"
 

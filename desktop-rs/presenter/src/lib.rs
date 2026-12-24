@@ -37,6 +37,7 @@ pub mod publications;
 pub mod pulse_lab;
 pub mod quick_summon;
 pub mod refresh;
+pub mod schedule;
 pub mod settings;
 pub mod settings_layout;
 pub mod settings_search;

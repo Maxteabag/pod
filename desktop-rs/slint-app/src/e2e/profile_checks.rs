@@ -285,7 +285,7 @@ pub(super) fn profile_check(out: String) {
             if window.get_overlay() != "profile" || info.error.is_empty() || info.prompts_loading || elapsed < Duration::from_millis(300) {
                 return false;
             }
-            let said = "Could not load the plan: Gateway Timeout (the Host answered 500)";
+            let said = "Could not load the plan: Gateway Timeout (the computer answered 500)";
             check(info.error.as_str() == said, &format!("a real failure in plain words: {}", info.error));
             check(info.prompts_shown, "prompt history is back once the Host answers it");
             let error = boxes(move |t| t == said);

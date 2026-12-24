@@ -330,8 +330,8 @@ export component WorkspacePopover inherits Rectangle {
                     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     accessible-role: button;
                     accessible-id: "workspace-menu-show-rail";
-                    // i18n: sidebar footer popover, menu item that turns the left navigation rail on
-                    accessible-label: @tr("Show navigation rail");
+                    // i18n: sidebar footer popover, menu item that turns the activity bar on
+                    accessible-label: @tr("Show activity bar");
                     accessible-action-default => {
                         root.dismiss();
                         root.show-nav-rail();
@@ -349,8 +349,8 @@ export component WorkspacePopover inherits Rectangle {
                             colorize: rail-touch.has-hover ? Palette.text : Palette.muted;
                         }
                         Text {
-                            // i18n: sidebar footer popover, menu item that turns the left navigation rail on
-                            text: @tr("Show navigation rail");
+                            // i18n: sidebar footer popover, menu item that turns the activity bar on
+                            text: @tr("Show activity bar");
                             color: Palette.chrome-text;
                             font-size: ChromeText.hint;
                             vertical-alignment: center;

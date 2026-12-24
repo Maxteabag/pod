@@ -206,10 +206,6 @@ msgstr "帮我写一条友好提醒，请大家在周五之前反馈。"
 msgid "Edit your message below, then send it."
 msgstr "在下方编辑消息，然后发送。"
 
-#. Quick chat setup, instructions before choosing an editable draft
-msgid "Pick a draft or type your own message. Send when you’re ready."
-msgstr "选择草稿或自己输入消息，准备好后再发送。"
-
 #. Instant New Chat Canvas status line while creating the agent session
 msgid "Starting a chat with {}…"
 msgstr "正在与 {} 开始对话…"
@@ -289,14 +285,6 @@ msgstr "房间已暂停"
 #. Organization rooms, hint for the title of the room
 msgid "Room name"
 msgstr "房间名称"
-
-#. Organization rooms, detail title before a room is selected
-msgid "Select a room"
-msgstr "选择房间"
-
-#. Organization rooms, optional field identifying the team that can access the room
-msgid "Team group (optional)"
-msgstr "团队分组（可选）"
 
 #. composer, accessibility label and tooltip of the universal "+" context menu button
 msgid "Add context, files, or modes"
