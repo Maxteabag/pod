@@ -132,6 +132,8 @@ export global ProfileBridge {
     callback voice();
     callback queue();
     callback relaunch();
+    // Reads the plan and the prompts once more after a failure.
+    callback retry();
     callback open-saved-chats();
     callback load-older();
     callback set-model(int);

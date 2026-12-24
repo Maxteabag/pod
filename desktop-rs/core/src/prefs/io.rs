@@ -47,6 +47,10 @@ pub fn default_value(spec: &Spec, theme: &str) -> Value {
             json!((gap / step).round() * step)
         }
         Kind::Number { default, .. } => json!(default),
+        // The clock follows the language until the user chooses one.
+        Kind::Choice { .. } if spec.name == "timeformat" => {
+            Value::from(if matches!(crate::i18n::current(), "nb" | "fr" | "es" | "zh-Hans") { "24h" } else { "12h" })
+        }
         Kind::Choice { default, .. } => Value::from(default),
         Kind::Color { role } => {
             let theme_object = reading_theme::effective(theme);
@@ -336,9 +340,15 @@ impl crate::settings::PreferenceEdit {
             (Some(theme), Kind::Number { .. }) => validate(spec, &theme.spec["fontPixelSize"])?,
             _ => default_value(spec, self.theme()),
         };
-        let raw = (value != default).then(|| encode(spec, &value));
+        let raw = (value != default || keeps_choice(spec)).then(|| encode(spec, &value));
         self.write(settings, raw, studio)
     }
+}
+
+/// Whether a choice equal to the default is stored all the same: this
+/// default changes with the language, the user's own choice does not.
+fn keeps_choice(spec: &Spec) -> bool {
+    spec.name == "timeformat"
 }
 
 /// Stores `value` (already the meaning, e.g. `true` for "Spoken replies"
@@ -356,7 +366,7 @@ pub fn set(settings: &mut Settings, spec: &Spec, theme: &str, value: Value) -> R
     let raw = encode(spec, &value);
     match spec.scope {
         Scope::Global => {
-            if value == default_value(spec, theme) {
+            if value == default_value(spec, theme) && !keeps_choice(spec) {
                 settings.remove(spec.key);
             } else {
                 settings.set(spec.key, raw);

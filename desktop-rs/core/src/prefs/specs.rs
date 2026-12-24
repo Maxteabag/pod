@@ -195,7 +195,7 @@ const SPECS_A: &[Spec] = &[
         description: en::tr!("Maximum width of message lines in characters; 0 uses the default reading column"),
         aliases: &["line length", "measure", "column width", "text width", "max width", "characters per line"],
         section: TYPOGRAPHY,
-        kind: Kind::Number { default: 0.0, min: 40.0, max: 240.0, step: 10.0, unit: "ch", zero: Some(en::tr!("Comfortable default")) }, // i18n: Settings > Reading width, the value shown for 0: uses the comfortable default reading column
+        kind: Kind::Number { default: 0.0, min: 40.0, max: 240.0, step: 10.0, unit: "ch", zero: Some(en::tr!("Default")) }, // i18n: Settings > Reading width, the value shown for 0: the usual reading column (adjective)
         scope: G,
     },
     Spec {

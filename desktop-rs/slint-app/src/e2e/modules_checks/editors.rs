@@ -36,9 +36,9 @@ fn replace(text: &str) {
 fn confirm_toggle(w: &AppWindow, on: bool) {
     let note = w.global::<crate::ArtifactPanelBridge>().get_save_toast();
     let expected = if on {
-        "Chats, Sidebar, On"
+        "Sidebar shown"
     } else {
-        "Chats, Sidebar, Off"
+        "Sidebar hidden"
     };
     check(
         note == expected

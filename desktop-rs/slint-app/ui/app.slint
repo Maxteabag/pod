@@ -141,17 +141,6 @@ export component AppWindow inherits Window {
     in property <[ChatRow]> archived;
     in property <int> archived-count;
     in property <int> unread-rooms;
-    in-out property <bool> brief-copied;
-    Timer {
-        interval: 1.5s;
-        running: root.brief-copied;
-        triggered => { root.brief-copied = false; }
-    }
-    in property <string> brief-line;
-    in property <int> brief-watch;
-    in property <int> brief-decisions;
-    callback brief-copy();
-    callback brief-decisions-open();
     in property <int> triage-working;
     in property <int> triage-needs;
     in property <int> triage-snoozed;
@@ -330,7 +319,7 @@ export component AppWindow inherits Window {
     out property <bool> artifacts-library-search-focused: artifacts-library-surface.search-focused;
     out property <bool> intentions-search-focused: intentions-surface.search-focused;
     out property <length> report-offset: ArtifactPanelBridge.open ? ArtifactPanelBridge.report-offset : overlays.report-offset;
-    out property <bool> keymap-json-focused: overlays.keymap-json-focused;
+    out property <bool> keymap-typing: overlays.keymap-typing;
     out property <string> repair-target: overlays.repair-target;
     out property <bool> choosing-host: overlays.choosing-host;
     out property <length> workspace-width: workspace-view.width;
@@ -349,7 +338,6 @@ export component AppWindow inherits Window {
     public function focus-processes() { overlays.focus-processes(); }
     public function open-keymap() { overlays.open-keymap(); }
     public function keymap-focus-list() { overlays.keymap-focus-list(); }
-    public function keymap-focus-json() { overlays.keymap-focus-json(); }
     public function open-connection-page() { overlays.open-connection-page(ConnectionBridge.base-url, ""); }
     public function open-host-action(url: string, action: string) { overlays.open-connection-page(url, action); }
     public function open-font-picker() { overlays.open-font-picker(); }
@@ -530,12 +518,6 @@ export component AppWindow inherits Window {
                     archived: root.archived;
                     archived-count: root.archived-count;
                     unread-rooms: root.unread-rooms;
-                    brief-copied: root.brief-copied;
-                    brief-line: root.brief-line;
-                    brief-watch: root.brief-watch;
-                    brief-decisions: root.brief-decisions;
-                    brief-copy => { root.brief-copy(); }
-                    brief-decisions-open => { root.brief-decisions-open(); }
                     triage-working: root.triage-working;
                     triage-needs: root.triage-needs;
                     triage-snoozed: root.triage-snoozed;
@@ -694,7 +676,7 @@ export component AppWindow inherits Window {
                             refresh => { UploadsBridge.upload-action("refresh", ""); }
                         }
                         if root.surface == "calls": Calls { width: parent.width; height: parent.height; close => { root.surface-chosen("chats"); } }
-                        if root.surface == "oracle": Oracle { width: parent.width; height: parent.height; }
+                        if root.surface == "oracle": Oracle { width: parent.width; height: parent.height; close => { root.surface-chosen("chats"); } }
                         if root.surface == "meetings": Meetings { width: parent.width; height: parent.height; close => { root.surface-chosen("chats"); } }
                         if root.surface == "chats" && StageBridge.mode != "": CallPill {
                             width: Math.min(Grid.u190, parent.width);
@@ -802,6 +784,10 @@ export component AppWindow inherits Window {
                 footer-inset: footer.height;
                 overlay-closed => { root.overlay-closed(); }
                 link-clicked(url) => { root.link-clicked(url); }
+                edit-shortcuts => {
+                    root.overlay-closed();
+                    root.run-command("edit-keymap");
+                }
             }
             switcher := Switcher {
                 visible: root.switcher-open;

@@ -42,6 +42,8 @@ export struct ChatRow {
     queue: int,
     // Sub-agents under this row, and whether they are folded away.
     watch: string,
+    // Its turn shows no progress: `watch` says so, and nothing says it works.
+    stalled: bool,
     needs-decision: bool,
     // These are conversation links, independent of the helper tree.
     fork-origin: string,
@@ -88,7 +90,6 @@ export component ScopePill inherits Button {
     out property <bool> tight: self.width < measured.preferred-width + Grid.u5;
     in property <string> shortcut-action;
     in property <bool> icon-only: self.tight;
-    out property <string> hover-words: touch.has-hover && self.icon-only ? self.words : "";
     in property <bool> show-icon-count;
     measured := ChromeLabel {
         visible: false;
@@ -187,17 +188,6 @@ export component ListSwitch inherits SelectableRow {
     in property <int> unread;
     in property <string> unread-label;
     in property <string> stacked-label: root.label;
-    in property <string> short-label: root.label;
-    room-number := Text { visible: false; text: root.count; font-size: ChromeText.detail; }
-    unread-number := RoomUnreadValue { visible: false; text: root.unread; }
-    property <length> marks: (root.unread > 0 ? Space.room + Math.max(Grid.u10, unread-number.preferred-width + Grid.u4) : 0px)
-        + (root.count != "" && (root.unread == 0 || root.count != "\{root.unread}") ? Space.room + room-number.preferred-width : 0px);
-    property <length> label-space: root.width - 2 * Space.medium - ChromeText.body - Space.room - root.marks;
-    full-name := Text {
-        visible: false;
-        text: root.label;
-        font-size: ChromeText.body;
-    }
     callback clicked();
     min-width: 0px;
     clip: true;
@@ -236,7 +226,7 @@ export component ListSwitch inherits SelectableRow {
         Text {
             font-size: root.stacked ? ChromeText.detail : ChromeText.body;
             text: root.stacked ? (root.unread > 0 ? root.unread-label : "")
-                : root.label-space < full-name.preferred-width ? root.short-label : root.label;
+                : root.label;
             color: Palette.chrome-text;
             vertical-alignment: center;
             horizontal-alignment: root.stacked ? right : left;
@@ -396,14 +386,16 @@ export component Row inherits Rectangle {
     height: Math.max(root.top-height, text-col.preferred-height);
     opacity: root.chat.archived && !root.chat.busy ? 0.65 : 1;
     property <bool> quiet: root.reduced-motion || ChatLook.reduced-motion;
-    property <bool> shimmering: root.chat.busy && root.on-screen && ChatLook.window-shown && !root.quiet;
-    property <bool> show-job-link: root.chat.fold-count > 0 && !root.chat.folded && root.chat.running-processes > 0;
+    property <bool> shimmering: root.chat.busy && !root.chat.stalled && root.on-screen && ChatLook.window-shown && !root.quiet;
+    property <bool> show-job-link: root.chat.fold-count > 0 && !root.all-done && !root.chat.folded && root.chat.running-processes > 0;
     property <int> work-count: root.chat.running-helpers + root.chat.running-processes;
+    // The "helpers done" line is then the one place that opens them.
+    property <bool> all-done: !root.compact && root.chat.done-count > 0 && root.chat.running-helpers == 0;
     property <string> helpers-description: @tr("{n} helper running" | "{n} helpers running" % root.chat.running-helpers);
     property <string> jobs-description: @tr("{n} background job running" | "{n} background jobs running" % root.chat.running-processes);
     property <string> unread-description: root.chat.unread ? @tr("Unread messages") : "";
-    property <string> status-description: (root.chat.busy ? @tr("Working") : "")
-        + (root.chat.busy && root.chat.unread ? ", " : "") + root.unread-description;
+    property <string> status-description: (root.chat.busy && !root.chat.stalled ? @tr("Working") : "")
+        + (root.chat.busy && !root.chat.stalled && root.chat.unread ? ", " : "") + root.unread-description;
     selection := ChatSelection {
         x: root.elevated ? Space.tight : 0px;
         y: root.inset-y;
@@ -509,7 +501,7 @@ export component Row inherits Rectangle {
                     solid: root.chat.queue == 1;
                     accessible-role: text;
                     // i18n: chat list, accessibility label of the small numbered badge on a chat row: its place in the queue of chats that need the user's attention; {} is the number (1 is next)
-                    accessible-label: @tr("Next attention, number {}", root.chat.queue);
+                    accessible-label: @tr("Next item that needs you, number {}", root.chat.queue);
                     number := Text {
                         text: root.chat.queue;
                         color: root.chat.queue == 1 ? Palette.accent-text : Palette.accent;
@@ -523,7 +515,7 @@ export component Row inherits Rectangle {
                     preferred-width: name.preferred-width;
                     preferred-height: name.preferred-height;
                     clip: true;
-                    property <int> weight: root.chat.unread || root.chat.busy || root.chat.selected ? Design.weight : 400;
+                    property <int> weight: root.chat.unread || root.chat.busy ? Design.weight : 400;
                     name := ChromeLabel {
                         accessible-id: "sidebar-name:" + root.chat.session;
                         width: parent.width;
@@ -588,12 +580,14 @@ export component Row inherits Rectangle {
                     // i18n: chat list (compact), accessibility label of the snooze mark on a chat row; {} is when the snooze ends, a time such as "14:30" or the phrase "next message"
                     accessible-label: @tr("Snoozed until {}", root.chat.snoozed);
                 }
-                // A long Host or snooze label yields to the trailing controls.
+                // The badge takes the width the name leaves free. A long Host or
+                // snooze label yields to the trailing controls.
                 // Accessibility keeps the full labels.
-                if !root.compact && root.chat.host != "": Badge {
+                if !root.compact && root.chat.host != "" && root.chat.moved == "": Badge {
                     horizontal-stretch: 0;
                     min-width: 0px;
-                    preferred-width: Math.min(root.column-room * 0.4, badge-text.preferred-width + Grid.u6);
+                    preferred-width: Math.min(badge-text.preferred-width + Grid.u6,
+                        Math.max(root.column-room * 0.4, root.column-room - name.preferred-width - Space.room));
                     height: badge-text.preferred-height + Grid.u2;
                     y: Grid.pixel;
                     tone: Palette.faint;
@@ -640,14 +634,14 @@ export component Row inherits Rectangle {
                     // i18n: chat list, accessibility label of the snooze mark on a chat row; {} is when the snooze ends, a time such as "14:30" or the phrase "next message"
                     accessible-label: @tr("Snoozed until {}", root.chat.snoozed);
                 }
-                if root.chat.fold-count > 0 || root.work-count > 0: work-toggle := Button {
+                if (root.chat.fold-count > 0 && !root.all-done) || root.work-count > 0: work-toggle := Button {
                     width: Math.max(Grid.u10, contents.preferred-width + Space.pin * 2);
                     height: Math.max(Grid.u10, contents.preferred-height);
                     y: (parent.height - self.height) / 2;
                     subtle: true;
                     hovered: fold.has-hover;
                     down: fold.pressed;
-                    property <bool> can-fold: root.chat.fold-count > 0;
+                    property <bool> can-fold: root.chat.fold-count > 0 && !root.all-done;
                     property <color> ink: fold.has-hover ? Palette.chrome-text.mix(Palette.muted, 0.28) : Palette.muted;
                     accessible-id: self.can-fold ? "fold-helpers:" + root.chat.session : "show-work:" + root.chat.session;
                     accessible-label: !self.can-fold ? @tr("Show work")

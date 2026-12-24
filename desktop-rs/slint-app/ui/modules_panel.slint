@@ -1,12 +1,12 @@
 import { Space, Grid } from "@beauty/tokens.slint";
-import { CheckBox, ScrollView } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { ChromeText, Look, Palette } from "theme.slint";
 import { IconButton, TextButton } from "kit/buttons.slint";
 import { Divider } from "kit/cards.slint";
 import { RowQuestion } from "kit/question.slint";
 import { Switch } from "kit/switch.slint";
 import { Editor, Field } from "fields.slint";
-import { SelectBox } from "agent_controls.slint";
+import { SelectBox, ToggleRow } from "agent_controls.slint";
 import { TooltipArea } from "tooltip.slint";
 
 export struct ModuleSummary {
@@ -391,11 +391,13 @@ component JanitorEditor inherits VerticalLayout {
             enabled: root.ready && !root.editor.lock-prompt;
         }
     }
-    active := CheckBox {
-        accessible-id: "module-editor-enabled";
-        text: @tr("Janitor enabled");
+    active := ToggleRow {
+        control-id: "module-editor-enabled";
+        // i18n: settings of a janitor, switch: the janitor runs by itself (state)
+        label: @tr("janitor" => "On");
         enabled: root.ready && !root.editor.lock-enabled;
         checked: root.editor.draft.active;
+        toggled(on) => { active.checked = on; }
     }
     if ModulesBridge.edit-error != "": DetailText {
         text: ModulesBridge.edit-error;
@@ -456,7 +458,7 @@ component JanitorCard inherits Rectangle {
                 clicked => { ModulesBridge.open-editor(root.janitor.id); }
             }
             if root.janitor.customized: ModuleButton {
-                text: @tr("Reset to default");
+                text: @tr("Reset to defaults");
                 accessible-id: "module-reset:" + root.janitor.id;
                 enabled: root.ready;
                 clicked => { root.asking = true; }
@@ -498,7 +500,8 @@ component JanitorCard inherits Rectangle {
         if root.janitor.runs.length > 0: HorizontalLayout {
             alignment: start;
             ModuleButton {
-                text: root.log-open ? @tr("Hide recent runs") : @tr("Recent runs ({})", root.janitor.runs.length);
+                // i18n: Module details, button that opens or folds the list of the janitor's last runs
+                text: root.log-open ? @tr("Hide recent runs") : @tr("Recent runs");
                 clicked => { root.log-open = !root.log-open; }
             }
         }
@@ -515,8 +518,12 @@ export component ModulesPanel inherits VerticalLayout {
     property <bool> editing: ModulesBridge.editor.id != "";
     HorizontalLayout {
         spacing: Space.normal;
-        if root.detail: ModuleButton {
-            text: @tr("All modules");
+        if root.detail: IconButton {
+            y: (parent.height - self.height) / 2;
+            size: Grid.u14;
+            icon: @image-url("icons/chevron-left.svg");
+            // i18n: Modules, arrow beside a module's name that returns to the list (adverb)
+            label: @tr("Back");
             accessible-id: "modules-overview";
             enabled: !ModulesBridge.busy && !root.editing;
             clicked => { ModulesBridge.overview(); }

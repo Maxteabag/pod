@@ -29,7 +29,6 @@ pub fn refresh(app: &App, window: &AppWindow, changes: &[Change], reduced: bool)
     }
     let engine = app.engine.borrow();
     bridge.set_loading(engine.orchestrator_loading());
-    bridge.set_last_decision(engine.orchestrator_last_decision().into());
     if engine.orchestrator_loading() {
         return;
     }
@@ -44,9 +43,19 @@ pub fn refresh(app: &App, window: &AppWindow, changes: &[Change], reduced: bool)
     let effort = text("effort");
     bridge.set_effort_index(if effort.is_empty() { 0 } else { index_in(bridge.get_efforts(), &effort) });
     bridge.set_model(text("model").into());
-    let timeout = settings.get("timeout_ms").and_then(Value::as_i64).filter(|t| *t != 0).unwrap_or(30_000);
-    bridge.set_timeout_ms(timeout.clamp(250, 60_000) as i32);
+    bridge.set_timeout_seconds(seconds(timeout_ms(settings)));
     bridge.set_loaded(true);
+}
+
+/// The longest time routing may take, as the server keeps it.
+fn timeout_ms(settings: &clarp_core::json::Object) -> i32 {
+    let kept = settings.get("timeout_ms").and_then(Value::as_i64).filter(|t| *t != 0);
+    kept.unwrap_or(30_000).clamp(250, 60_000) as i32
+}
+
+/// The same in whole seconds, as the dialog shows it.
+fn seconds(ms: i32) -> i32 {
+    (ms + 999) / 1000
 }
 
 pub fn wire(window: &AppWindow) {
@@ -63,6 +72,10 @@ pub fn wire(window: &AppWindow) {
         let provider = pick(bridge.get_providers(), bridge.get_provider_index());
         // The first effort is the provider's own: sent as none.
         let effort = if bridge.get_effort_index() <= 0 { String::new() } else { pick(bridge.get_efforts(), bridge.get_effort_index()) };
+        // Keep the exact time when the seconds shown were not changed.
+        let kept = timeout_ms(app.engine.borrow().orchestrator_settings());
+        let chosen = bridge.get_timeout_seconds();
+        let timeout = if chosen == seconds(kept) { kept } else { chosen * 1000 };
         app.engine.borrow_mut().save_orchestrator(
             bridge.get_enabled(),
             bridge.get_fallback_only(),
@@ -70,7 +83,7 @@ pub fn wire(window: &AppWindow) {
             &provider,
             &bridge.get_model(),
             &effort,
-            bridge.get_timeout_ms(),
+            timeout,
         );
         crate::profile_view::close(&app, &window);
         pump_now(&app);

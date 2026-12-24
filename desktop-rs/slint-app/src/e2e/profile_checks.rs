@@ -87,7 +87,7 @@ pub(super) fn profile_check(out: String) {
                 return false;
             }
             check(info.name == "Rachel" && info.session == "rachel" && info.backend == "claude", &format!("the profile is Rachel's: {} {}", info.name, info.backend));
-            check(info.folder.as_str() == folder3 && info.context_used == "50,000 / 200,000 tokens", &format!("with its folder and context: {} {}", info.folder, info.context_used));
+            check(info.folder.as_str() == folder3 && info.context_used == "25% used", &format!("with its folder and context: {} {}", info.folder, info.context_used));
             check(info.plan_title == "Ship it" && bridge.get_plan().row_count() == 1, "and the current plan");
             check(bridge.get_prompts().row_count() == 20 && info.prompts_more, "the first 20 prompts, with more to load");
             let models: Vec<String> = bridge.get_models().iter().map(|m| m.to_string()).collect();
@@ -504,12 +504,12 @@ pub(super) fn backend_row_check(out: String) {
         })),
         // The sections below the fold are drawn only once scrolled to.
         ("heartbeat once", Box::new(|_, _, _| {
-            if texts(|t| t == "Heartbeat").is_empty() {
+            if texts(|t| t == "Check in on its own").is_empty() {
                 headless::wheel(640.0, 400.0, -120.0);
                 return false;
             }
-            let heartbeat = texts(|t| t.to_lowercase().contains("heartbeat"));
-            check(heartbeat == ["Heartbeat"] && texts(|t| t == "State").is_empty(), &format!("the heartbeat is said once, by its switch: {heartbeat:?}"));
+            let heartbeat = texts(|t| t.to_lowercase().contains("check in"));
+            check(heartbeat == ["Check in on its own"] && texts(|t| t == "State").is_empty(), &format!("the heartbeat is said once, by its switch: {heartbeat:?}"));
             true
         })),
         ("context once", Box::new(move |_, _, _| {

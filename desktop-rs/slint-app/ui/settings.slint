@@ -340,7 +340,8 @@ export component Settings inherits GlassPage {
                     padding-left: root.wide ? Space.panel : Space.medium;
                     padding-right: self.padding-left;
                     padding-top: Space.normal;
-                    padding-bottom: Space.large;
+                    // Room for a short confirmation, so it never covers a card or a row.
+                    padding-bottom: Grid.u16 + Grid.u12 + Space.small;
                     spacing: Space.room;
             if root.query != "" && root.rows.length == 0: Text {
                 // i18n: Settings page, empty state when no setting matches the search
@@ -462,7 +463,8 @@ export component Settings inherits GlassPage {
                     }
                     touch := TooltipArea {
                         tip: setting.described || row.kind == "changelog" ? "" : row.description;
-                        tip-align: "start";
+                        // Above the value on the right, clear of the names.
+                        tip-align: "end";
                         enabled: !parent.is-update && root.actionable(index);
                         mouse-cursor: root.actionable(index) ? pointer : default;
                         clicked => {

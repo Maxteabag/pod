@@ -41,8 +41,17 @@ export component RowQuestion inherits Rectangle {
     border-radius: Look.r-control;
     accessible-role: groupbox;
     accessible-label: root.question;
+    // Placed by hand: the buttons' line follows the width, so the width
+    // must not follow the buttons.
+    min-width: 0px;
+    min-height: content.preferred-height;
+    preferred-height: content.preferred-height;
+    vertical-stretch: 0;
 
-    VerticalLayout {
+    content := VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: root.width;
         padding: Space.room;
         padding-left: Space.gutter;
         spacing: Space.normal;

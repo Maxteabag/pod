@@ -41,7 +41,6 @@ pub(crate) struct Profile {
     voices_loading: bool,
 
     orchestrator_settings: Object,
-    orchestrator_last_decision: String,
     orchestrator_loading: bool,
 
     media_revision: u64,
@@ -245,10 +244,6 @@ impl Engine {
 
     pub fn orchestrator_settings(&self) -> &Object {
         &self.profile.orchestrator_settings
-    }
-    /// The latest routing decision as one line, or "No decisions logged yet.".
-    pub fn orchestrator_last_decision(&self) -> &str {
-        &self.profile.orchestrator_last_decision
     }
     pub fn orchestrator_loading(&self) -> bool {
         self.profile.orchestrator_loading
@@ -458,18 +453,7 @@ impl Engine {
             self.load_voices(&session);
             self.changes.push(Change::AgentMutated(session));
         } else if tag == "orchestrator-load" || tag == "orchestrator-save" {
-            let recent = json::array(object, "recent_decisions");
             self.profile.orchestrator_settings = json::object(object, "settings");
-            if let Some(decision) = recent.first().and_then(Value::as_object) {
-                let action =
-                    decision.get("final_action").and_then(Value::as_str).map_or_else(|| json::string(decision, "decision_kind"), str::to_owned);
-                let target = decision.get("target_session").and_then(Value::as_str).unwrap_or("none");
-                let confidence = decision.get("confidence").and_then(Value::as_f64).unwrap_or(0.0);
-                self.profile.orchestrator_last_decision = format!("{action}: {target} ({confidence:.2})");
-            } else if object.contains_key("recent_decisions") {
-                // i18n: Orchestrator profile: empty state of its last routing decision
-                self.profile.orchestrator_last_decision = tr!("No decisions logged yet.");
-            }
             self.profile.orchestrator_loading = false;
             self.changes.push(Change::Orchestrator);
         } else {

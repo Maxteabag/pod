@@ -221,7 +221,11 @@ enum Action {
 fn check_saved(settings: &Settings, stored: Option<bool>, h24: bool, when: &str) {
     let matches = |s: &Settings| {
         s.get("conversation/timestampsVisible") == stored.map(serde_json::Value::Bool).as_ref()
-            && s.get("conversation/clock") == h24.then(|| json!("24h")).as_ref()
+            // A 12-hour clock is the English default, or the user's own choice.
+            && match s.get("conversation/clock") {
+                Some(clock) => *clock == json!(if h24 { "24h" } else { "12h" }),
+                None => !h24,
+            }
     };
     check(
         matches(settings)

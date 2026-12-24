@@ -18,7 +18,7 @@ fn desktop_uses_the_connection_indicator_for_both_hosts() {
         assert!(
             inspect(&missing)
                 .unwrap_err()
-                .contains("shared connection status")
+                .contains("shared connection status words")
         );
     }
 }

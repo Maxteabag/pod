@@ -382,7 +382,7 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
         ("ArtifactPanelCanvasHeader", _)
             if binding(element, "key-id").as_deref() == Some("\"export-audio-overview\"") =>
         {
-            if ty != "FlowAction" || !matches(element, &[("room", "formats.width")]) {
+            if ty != "PanelMenuRow" || !matches(element, &[("room", "options.width")]) {
                 report("wrap the audio action inside the export menu");
             }
         }

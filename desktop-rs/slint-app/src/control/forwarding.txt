@@ -1,4 +1,5 @@
 ActivityRow.toggled - void window.pointer
+AppOverlays.edit_shortcuts - void ui.appwindow.run_command
 AppOverlays.link_clicked string void ui.appwindow.link_clicked
 AppOverlays.overlay_closed - void ui.appwindow.overlay_closed
 ArtifactLibraryCard.cancel_delete - void ui.artifactslibrary.cancel_delete_artifact
@@ -29,6 +30,7 @@ CanvasActionPill.clicked - void window.pointer
 CanvasUtilities.close_menus - void window.pointer
 ChatMenuItem.clicked - void window.pointer
 ChatMenuPopup.open_terminal - void ui.profile.open_terminal
+CheckMark.toggled bool void window.pointer
 CheckPill.toggled - void window.pointer
 Chip.clicked - void window.pointer
 ChipAction.clicked - void window.pointer
@@ -87,6 +89,7 @@ Handle.balance - void ui.appwindow.balance
 Handle.resized string,float void ui.appwindow.resize_split
 HeaderAction.activated - void window.pointer
 HelpOverlay.close - void sheet.dismiss
+HelpOverlay.edit_shortcuts - void ui.appwindow.run_command
 IconButton.clicked - void window.pointer
 IconTextButton.clicked - void window.pointer
 ImageView.done - void sheet.dismiss
@@ -103,11 +106,11 @@ JobRow.output string void ui.updates.job_output
 JoinForm.closed - void window.pointer
 KeyHint.clicked - void window.pointer
 KeymapEditor.clicked string void ui.keymap.clicked
-KeymapEditor.context_step int void ui.keymap.context_step
+KeymapEditor.context_chosen int void ui.keymap.context_chosen
 KeymapEditor.done - void sheet.dismiss
 KeymapEditor.export_profile - void ui.keymap.export_profile
 KeymapEditor.filter_edited string void ui.keymap.filter_edited
-KeymapEditor.import_profile string void ui.keymap.import_profile
+KeymapEditor.import_profile - void ui.keymap.import_profile
 KeymapEditor.rebind string void ui.keymap.rebind
 KeymapEditor.reset - void ui.keymap.reset
 LinkButton.clicked - void window.pointer
@@ -121,6 +124,7 @@ NavRail.item_clicked string,string void ui.appwindow.run_command
 NavRail.open_connection - void ui.launchhub.open_connection
 OpacityTrack.adjusted int void window.pointer
 OptionRow.clicked - void window.pointer
+Oracle.close - void sheet.dismiss
 OrgDisclosure.toggled - void window.pointer
 OrgGroupSelect.picked string void window.pointer
 OrgScopeSelect.picked string void window.pointer
@@ -147,6 +151,7 @@ Pane.toggle_activity string,string void ui.appwindow.toggle_activity
 PaneHeader.open_picker length void desktop.run
 PaneJumpButton.jump - void chat.scroll_to
 PaneStatusStrip.stop - void ui.appwindow.stop
+PanelMenuRow.clicked - void window.pointer
 PanelTableCell.link_clicked string void ui.appwindow.link_clicked
 PickerGrid.choose int void window.pointer
 PickerOption.choose - void window.pointer
@@ -211,8 +216,6 @@ Settings.scope_chosen string void ui.appwindow.settings_scope_chosen
 Settings.searched string void ui.appwindow.settings_searched
 SideNav.chosen string void window.pointer
 Sidebar.archive_toggled bool void ui.appwindow.archive_toggled
-Sidebar.brief_copy - void ui.appwindow.brief_copy
-Sidebar.brief_decisions_open - void ui.appwindow.brief_decisions_open
 Sidebar.chosen string void ui.appwindow.chat_chosen
 Sidebar.done_toggled string void ui.appwindow.done_helpers_toggled
 Sidebar.filter_changed - void ui.appwindow.filter_changed

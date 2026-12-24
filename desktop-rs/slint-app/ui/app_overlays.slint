@@ -37,12 +37,13 @@ export component AppOverlays inherits Rectangle {
     in property <length> footer-inset;
     callback overlay-closed();
     callback link-clicked(string);
+    callback edit-shortcuts();
 
     property <[MessageBlock]> empty-blocks;
     property <[TableRow]> empty-table-rows;
 
     out property <length> report-offset: report-view.offset;
-    out property <bool> keymap-json-focused: keymap.json-focused;
+    out property <bool> keymap-typing: keymap.typing;
     out property <string> repair-target: connection-page.repair-target;
     out property <bool> choosing-host: connection-page.choosing-host;
     out property <bool> artifact-panel-full-focused: artifact-panel-full.panel-focused;
@@ -51,7 +52,6 @@ export component AppOverlays inherits Rectangle {
     public function open-connection-page(url: string, action: string) { connection-page.open-for(url, action); }
     public function open-keymap() { keymap.open(); }
     public function keymap-focus-list() { keymap.focus-list(); }
-    public function keymap-focus-json() { keymap.focus-json(); }
     public function focus-report() { report-view.focus-body(); }
     public function focus-image-view() { image-view.focus-keys(); }
     public function focus-story-viewer() { story-viewer.focus-keys(); }
@@ -114,8 +114,8 @@ export component AppOverlays inherits Rectangle {
         height: parent.height;
         title: DialogsBridge.help-title;
         groups: DialogsBridge.help-groups;
-        footer: DialogsBridge.help-footer;
         close => { root.overlay-closed(); }
+        edit-shortcuts => { root.edit-shortcuts(); }
     }
     keymap := KeymapEditor {
         visible: root.overlay == "keymap";
@@ -123,18 +123,18 @@ export component AppOverlays inherits Rectangle {
         height: parent.height;
         rows: KeymapBridge.rows;
         current: KeymapBridge.current;
-        context: KeymapBridge.context;
+        contexts: KeymapBridge.contexts;
+        context-index: KeymapBridge.context-index;
         filter: KeymapBridge.filter;
         filtering: KeymapBridge.filtering;
         status: KeymapBridge.status;
         error: KeymapBridge.error;
         changes: KeymapBridge.changes;
-        profile <=> KeymapBridge.profile;
         clicked(action) => { KeymapBridge.clicked(action); }
         rebind(action) => { KeymapBridge.rebind(action); }
-        context-step(delta) => { KeymapBridge.context-step(delta); }
+        context-chosen(index) => { KeymapBridge.context-chosen(index); }
         filter-edited(text) => { KeymapBridge.filter-edited(text); }
-        import-profile(text) => { KeymapBridge.import-profile(text); }
+        import-profile => { KeymapBridge.import-profile(); }
         export-profile => { KeymapBridge.export-profile(); }
         reset => { KeymapBridge.reset(); }
         done => { root.overlay-closed(); }

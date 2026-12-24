@@ -127,7 +127,7 @@ const EXTRA: &[Extra] = &[
     ("list-working", "working", tr!("Working"), "chats"),
     ("list-needs-you", "needs", tr!("Needs you"), "chats"),
     ("list-snoozed", "snoozed", tr!("Snoozed"), "chats"),
-    ("list-rooms", "rooms", tr!("Rooms"), "chats"),
+    ("list-rooms", "rooms", tr!("Agent conversations"), "chats"),
     ("recent-agents", "recent", tr!("Recent agents"), "chats"),
     ("switcher", "switcher", tr!("Command palette"), "chats"),
     ("new", "new", tr!("New chat"), "chats"),

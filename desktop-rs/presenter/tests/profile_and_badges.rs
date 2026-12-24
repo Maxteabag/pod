@@ -160,6 +160,7 @@ fn profile_keyboard_reaches_every_section_and_wraps_cards() {
         prompts_more: true,
         mcp: 1,
         schedules: 1,
+        queue: true,
         ..Shown::default()
     };
     let all = stops(&shown);
@@ -354,7 +355,7 @@ fn profile_presenter_projects_complete_agent_state_and_transit() {
     assert_eq!(proj.model_ids, vec!["sonnet", "custom-model"]);
     assert_eq!(proj.info.model_index, 1);
     assert!((proj.info.context_fraction - 0.25).abs() < 1e-6);
-    assert_eq!(proj.info.context_used, "50,000 / 200,000 tokens");
+    assert_eq!(proj.info.context_used, "25% used");
     assert_eq!(proj.info.queue_text, "2 waiting");
     assert_eq!(proj.info.plan_progress, "2/4");
     assert_eq!(proj.plan_items[0].steps, "2 steps");

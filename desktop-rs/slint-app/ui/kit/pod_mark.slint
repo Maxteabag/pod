@@ -1,0 +1,17 @@
+import { Look } from "../theme.slint";
+
+// The app's own mark, the same picture as its icon.
+export component PodMark inherits Rectangle {
+    in property <length> size;
+    width: root.size;
+    height: root.size;
+    border-radius: Look.r-control;
+    clip: true;
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: @image-url("../../../assets/icon.png");
+        image-rendering: smooth;
+        accessible-role: none;
+    }
+}

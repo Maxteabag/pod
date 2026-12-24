@@ -149,10 +149,10 @@ pub(crate) fn inspect(root: &SyntaxNode, problems: &mut Vec<String>) {
                         "triage labels · choose visible words or icons as one group",
                     );
                 }
-                if id == "\"list-rooms\"" && !binding(&node, "label").contains('?') {
+                if id == "\"list-rooms\"" && binding(&node, "label").contains('?') {
                     reject(
                         problems,
-                        "compact rooms · use a shorter label when the column narrows",
+                        "compact rooms · keep one name at every width and let it elide",
                     );
                 }
                 if binding(&node, "text") == "root.count"

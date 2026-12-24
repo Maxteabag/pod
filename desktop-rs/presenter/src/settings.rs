@@ -329,12 +329,12 @@ pub fn format_reset_font_detail(
     }
 }
 
-/// The voice providers the Host offers, as `Choice`s; `with_none` adds "No fallback" first.
+/// The voice providers the Host offers, as `Choice`s; `with_none` adds "None" first.
 pub fn tts_provider_choices(tts: &Object, with_none: bool) -> Vec<Choice> {
     // i18n: Settings > Voice fallback, the first option: no second voice when the main one fails
     let mut out = if with_none {
-        // i18n: Settings, voice option that disables switching to a second voice on failure
-        vec![Choice::new("none", tr!("No fallback"))]
+        // i18n: Settings, first option of the backup voice: there is none
+        vec![Choice::new("none", tr!("backup voice" => "None"))]
     } else {
         Vec::new()
     };

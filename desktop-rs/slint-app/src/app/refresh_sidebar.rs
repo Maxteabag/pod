@@ -93,16 +93,6 @@ impl App {
         laps.lap("sidebar rebuild");
         let selected = engine.selected_session();
         let brief = clarp_presenter::fleet_brief::Brief::read(engine.roster(), engine.attention_items());
-        let (line, watch, decisions) = (brief.status(), brief.watch.len() as i32, brief.decisions as i32);
-        // The lines above the list come and go with the work. While the list
-        // is held they wait, so no row moves under the pointer.
-        let shown = (window.get_brief_line(), window.get_brief_watch(), window.get_brief_decisions());
-        let moves = shown.0.is_empty() != line.is_empty() || (shown.1 + shown.2 > 0) != (watch + decisions > 0);
-        if !(moves && self.list_frozen.get()) {
-            if shown.0 != line.as_str() { window.set_brief_line(line.into()); }
-            if shown.1 != watch { window.set_brief_watch(watch); }
-            if shown.2 != decisions { window.set_brief_decisions(decisions); }
-        }
         let watching = window.get_scope() == "watch";
         // A watch result must always lead directly to the actual worker,
         // even under a folded or already finished helper.
@@ -267,7 +257,7 @@ impl App {
                     }
                     chat.fork_count = branches as i32;
                 }
-                if let Some(issue) = brief.watch.get(row.session.as_str()) {
+                if chat.watch.is_empty() && let Some(issue) = brief.watch.get(row.session.as_str()) {
                     chat.watch = issue.label().into();
                 }
                 chat.needs_decision = brief.ask.contains(row.session.as_str());
@@ -294,11 +284,14 @@ impl App {
                 if let Some(line) = sidebar
                     .footers(&row.session)
                     .first()
-                    .filter(|_| tree_active && (!chat.folded || chat.fold_count == 0))
+                    // With only finished helpers the line stays while folded:
+                    // it is what opens them.
+                    .filter(|_| tree_active && (!chat.folded || chat.fold_count == 0
+                        || !working_under.contains_key(row.session.as_str())))
                 {
                     chat.done_parent = line.parent_agent_id.clone().into();
                     chat.done_count = line.count as i32;
-                    chat.done_expanded = line.expanded;
+                    chat.done_expanded = line.expanded && !(chat.folded && chat.fold_count > 0);
                 }
                 chat
             })
@@ -364,17 +357,27 @@ impl App {
             let Some(mut chat) = self.chats.row_data(index) else {
                 continue;
             };
-            let Some(availability) = roster.availability(chat.session.as_str()) else {
-                continue;
-            };
             let clock = clarp_core::availability::Clock::now(
                 engine.host_clock_offset_ms(chat.session.as_str()),
             );
-            let Some(line) = clarp_core::availability::line(availability, clock) else {
-                continue;
+            let waits = roster.availability(chat.session.as_str()).and_then(|a| clarp_core::availability::line(a, clock));
+            let line = match waits {
+                Some(line) => engine.tier_status(chat.session.as_str(), line),
+                None if chat.stalled => {
+                    let Some(since) = roster.find(chat.session.as_str()).and_then(clarp_core::stall::stop_offered) else {
+                        continue;
+                    };
+                    clarp_core::stall::row_status(since, chrono::Utc::now().timestamp_millis())
+                }
+                None => continue,
             };
-            let line = engine.tier_status(chat.session.as_str(), line);
-            if chat.activity != line.as_str() {
+            // The row's one line is in `watch` when it is a warning.
+            if !chat.watch.is_empty() {
+                if chat.watch != line.as_str() {
+                    chat.watch = line.into();
+                    self.chats.set_row_data(index, chat);
+                }
+            } else if chat.activity != line.as_str() {
                 chat.activity = line.into();
                 self.chats.set_row_data(index, chat);
             }

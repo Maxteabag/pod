@@ -160,7 +160,8 @@ pub fn rail_icon_key(id: &str, sf_symbol: &str) -> &'static str {
         "list.bullet.rectangle" | "list.bullet.rectangle.fill" => "list",
         "terminal" | "terminal.fill" | "apple.terminal" => "terminal",
         "clock" | "clock.fill" | "timer" | "stopwatch" | "hourglass" => "working",
-        "folder" | "folder.fill" | "tray" | "archivebox" => "archive",
+        "folder" | "folder.fill" => "explorer",
+        "tray" | "archivebox" => "archive",
         "doc" | "doc.text" | "doc.text.fill" | "newspaper" | "newspaper.fill" | "book" => {
             "document"
         }

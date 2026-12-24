@@ -12,7 +12,8 @@ pub fn name(module: &ModuleManifest) -> String {
     }
     match module.id.as_str() {
         "intentions" => tr!("Intentions"),
-        "goals" => tr!("Goals and plans"),
+        // i18n: Modules, name of the feature where agents work towards goals (noun, plural)
+        "goals" => tr!("Goals"),
         "voice" => tr!("Voice"),
         "oracle" => tr!("Oracle"),
         "flic" => tr!("Flic"),
@@ -127,22 +128,22 @@ pub fn note(module: &ModuleManifest, host_org: Option<&str>) -> String {
 
 /// When the janitor runs, with its interval where it has one.
 pub fn runs_when(janitor: &Janitor) -> String {
-    let every = clarp_core::time_format::compact_duration(
+    let every = clarp_core::time_format::long_duration(
         janitor.hook.interval_seconds.saturating_mul(1000) as i64,
     );
     match janitor.hook.kind {
-        // i18n: Module details, when a janitor runs; {0} is the interval ("5m"), {1} how long the agent must have been idle ("10m")
+        // i18n: Module details, when a janitor runs; {0} is the interval ("30 seconds"), {1} how long the agent must have been quiet ("30 minutes")
         Hook::IdleCheck => tr!(
-            "Every {0}, when idle for {1}",
+            "Every {0}, after {1} without activity",
             every,
-            clarp_core::time_format::compact_duration(
+            clarp_core::time_format::long_duration(
                 janitor
                     .current_config
                     .idle_threshold_seconds
                     .saturating_mul(1000) as i64
             )
         ),
-        // i18n: Module details, when a janitor runs; {} is the interval ("5m")
+        // i18n: Module details, when a janitor runs; {} is the interval ("5 minutes")
         Hook::Interval => tr!("Every {}", every),
         hook => hook_label(hook),
     }
