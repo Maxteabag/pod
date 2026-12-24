@@ -4,7 +4,7 @@ import { Design } from "../design.slint";
 import { Palette, Look, ChromeText } from "../theme.slint";
 import { MediaPlayer, PlaybackBridge } from "../playback.slint";
 import { DashBlockView, NativeBridge, DashboardsBridge } from "models.slint";
-import { DashToneBadge } from "cards.slint";
+import { Badge } from "../kit/chips.slint";
 import { NativeButton } from "controls.slint";
 
 // i18n-screen: dashboards
@@ -119,7 +119,7 @@ export component AudioBlock inherits Rectangle {
                 overflow: elide;
             }
         }
-        if root.is-playing: DashToneBadge {
+        if root.is-playing: Badge {
             // i18n: Native UI audio block badge shown while audio is playing.
             label: @tr("Playing");
             tone: "accent";

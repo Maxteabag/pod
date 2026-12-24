@@ -31,12 +31,14 @@ pub struct InspectorRowVm {
     pub scope_label: String,
     /// Human-readable provenance badge label (`Organization`, `Group · sales`, `Managed`, `Workspace`, `Personal`).
     pub badge_label: String,
-    /// Color tone token: `"accent"` (Org), `"indigo"` (Group), `"emerald"` (Managed), `"amber"` (Workspace), `"muted"` (Personal).
-    pub badge_tone: String,
+    /// The source as the row shows it: "Organization, required".
+    pub origin: String,
+    /// Found by the search but not shown: how a tool is reached.
+    pub keywords: String,
     pub locked: bool,
     /// Display name of the policy, separate from the lock state.
     pub policy: String,
-    /// Extra compact metadata for MCP servers (e.g. `"streamable_http · obo_entra"`).
+    /// Extra compact metadata for MCP servers (how it is reached and signed in to).
     pub meta: String,
 }
 
@@ -53,21 +55,18 @@ pub struct LoadedSkillsInspectorVm {
     pub total_count: usize,
 }
 
-/// Maps a skill/MCP provenance source to its canonical `(badge_label, badge_tone)`.
-pub fn provenance_badge(source: &str, scope_label: &str, group_slug: Option<&str>) -> (String, &'static str) {
+/// Where a skill or tool comes from, in the words the Host uses.
+pub fn provenance(source: &str, scope_label: &str, group_slug: Option<&str>) -> String {
     match source.trim().to_ascii_lowercase().as_str() {
-        "org" | "organization" => ("Organization".to_owned(), "accent"),
-        "group" => {
-            let label = match group_slug.map(str::trim).filter(|s| !s.is_empty()) {
-                Some(slug) => format!("Group: {slug}"),
-                None if !scope_label.trim().is_empty() => scope_label.trim().to_owned(),
-                None => "Group".to_owned(),
-            };
-            (label, "indigo")
-        }
-        "managed" => ("Managed".to_owned(), "emerald"),
-        "workspace" => ("Workspace".to_owned(), "amber"),
-        _ => ("Personal".to_owned(), "muted"),
+        "org" | "organization" => "Organization".to_owned(),
+        "group" => match group_slug.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(slug) => format!("Group: {slug}"),
+            None if !scope_label.trim().is_empty() => scope_label.trim().to_owned(),
+            None => "Group".to_owned(),
+        },
+        "managed" => "Managed".to_owned(),
+        "workspace" => "Workspace".to_owned(),
+        _ => "Personal".to_owned(),
     }
 }
 
@@ -82,8 +81,7 @@ fn source_rank(source: &str) -> u8 {
 }
 
 fn project_skill(sk: &LoadedSkill) -> InspectorRowVm {
-    let (badge_label, badge_tone) =
-        provenance_badge(&sk.source, &sk.scope_label, sk.group_slug.as_deref());
+    let badge_label = provenance(&sk.source, &sk.scope_label, sk.group_slug.as_deref());
     InspectorRowVm {
         id: sk.id.clone(),
         kind: "skill".to_owned(),
@@ -97,19 +95,20 @@ fn project_skill(sk: &LoadedSkill) -> InspectorRowVm {
             sk.scope_label.trim().to_owned()
         },
         badge_label,
-        badge_tone: badge_tone.to_owned(),
+        origin: String::new(),
         locked: sk.locked || sk.policy == "required",
         policy: sk.policy.clone(),
         meta: String::new(),
+        keywords: String::new(),
     }
 }
 
 fn project_mcp(srv: &LoadedMcpServer) -> InspectorRowVm {
-    let (badge_label, badge_tone) =
-        provenance_badge(&srv.source, &srv.scope_label, srv.group_slug.as_deref());
+    let badge_label = provenance(&srv.source, &srv.scope_label, srv.group_slug.as_deref());
+    // Reached over the network is how nearly all of them work: only another
+    // way is worth a word.
     let transport = match srv.transport.as_str() {
-        "http" => "HTTP",
-        "https" => "HTTPS",
+        "http" | "https" | "streamable_http" => "",
         other => other,
     };
     let meta = match (transport.is_empty(), srv.auth_mode.is_empty()) {
@@ -131,10 +130,11 @@ fn project_mcp(srv: &LoadedMcpServer) -> InspectorRowVm {
             srv.scope_label.trim().to_owned()
         },
         badge_label,
-        badge_tone: badge_tone.to_owned(),
+        origin: String::new(),
         locked: srv.locked || srv.policy == "required",
         policy: srv.policy.clone(),
         meta,
+        keywords: srv.transport.clone(),
     }
 }
 
@@ -175,13 +175,28 @@ fn searchable_row(mut row: InspectorRowVm, needle: &str) -> Option<InspectorRowV
     let policy = policy_label(&row.policy, row.locked);
     if !needle.is_empty() {
         let fields = [
-            &row.name, &row.description, &row.version, &row.meta,
-            &row.badge_label, &row.scope_label, &row.policy, &badge, &scope, &policy,
+            &row.name,
+            &row.description,
+            &row.version,
+            &row.meta,
+            &row.badge_label,
+            &row.scope_label,
+            &row.policy,
+            &badge,
+            &scope,
+            &policy,
+            &row.keywords,
         ];
         if !fields.iter().any(|s| s.to_lowercase().contains(needle)) {
             return None;
         }
     }
+    row.origin = if row.locked {
+        // i18n: Skills & tools, the end of a row; {0} is where the skill comes from ("Organization"), and the organization has made it mandatory
+        tr!("{0}, required", badge)
+    } else {
+        badge.clone()
+    };
     row.badge_label = badge;
     row.scope_label = scope;
     row.policy = policy;
@@ -356,15 +371,10 @@ mod tests {
             names,
             vec!["gdpr-guard", "sales-rfp", "pod-documents", "repo-style", "git-helper", "HubSpot CRM"]
         );
-        assert_eq!(vm.rows[0].badge_tone, "accent");
         assert!(vm.rows[0].locked);
-        assert_eq!(vm.rows[1].badge_tone, "indigo");
         assert_eq!(vm.rows[1].badge_label, "Group: sales");
-        assert_eq!(vm.rows[2].badge_tone, "emerald");
-        assert_eq!(vm.rows[3].badge_tone, "amber");
-        assert_eq!(vm.rows[4].badge_tone, "muted");
         assert_eq!(vm.rows[5].kind, "mcp");
-        assert_eq!(vm.rows[5].meta, "streamable_http, obo_entra");
+        assert_eq!(vm.rows[5].meta, "obo_entra");
     }
 
     #[test]
@@ -399,7 +409,7 @@ mod tests {
         assert_eq!(vm.rows[0].policy, "Required");
         let tool = project_loaded_inspector(&skills, &tools, FILTER_MCP, "http");
         assert_eq!(tool.rows.len(), 1);
-        assert_eq!(tool.rows[0].meta, "HTTP, obo_entra");
+        assert_eq!(tool.rows[0].meta, "obo_entra");
         assert_eq!(tool.rows[0].id, "hubspot");
         assert_eq!(policy_label("denied", false), "Denied");
         assert_eq!(policy_label("other", false), "other");

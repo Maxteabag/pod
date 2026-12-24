@@ -4,7 +4,8 @@ import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { Palette, Look, ChromeText } from "../theme.slint";
 import { DashBand, DashBlockView, NativeBridge, DashboardsBridge } from "models.slint";
-import { DashToneBadge, MetricGrid } from "cards.slint";
+import { MetricGrid } from "cards.slint";
+import { Badge } from "../kit/chips.slint";
 import { NativeButton, NativeFilter, NativeTable } from "controls.slint";
 import { HeroBlock, DisclosureBlock, KvBlock, CodeBlock, InputBlock } from "v2_blocks.slint";
 import { ImageBlock, AudioBlock, VideoBlock } from "media_blocks.slint";
@@ -33,8 +34,8 @@ component NativeBlock inherits VerticalLayout {
                 horizontal-stretch: 1;
                 wrap: word-wrap;
             }
-            if root.block.body != "": DashToneBadge { horizontal-stretch: 0; label: root.block.body; tone: root.block.tone; }
-            if root.block.badge-count >= 0: DashToneBadge { horizontal-stretch: 0; label: "" + root.block.badge-count; tone: "accent"; }
+            if root.block.body != "": Badge { horizontal-stretch: 0; label: root.block.body; tone: root.block.tone; }
+            if root.block.badge-count >= 0: Badge { horizontal-stretch: 0; label: "" + root.block.badge-count; tone: "accent"; }
         }
         if root.block.subtitle != "": Text {
             text: root.block.subtitle;
@@ -285,7 +286,7 @@ component NativeBlock inherits VerticalLayout {
                             font-size: ChromeText.detail;
                             vertical-alignment: center;
                         }
-                        if row.badge != "": DashToneBadge {
+                        if row.badge != "": Badge {
                             horizontal-stretch: 0;
                             label: row.badge;
                             tone: row.tone;
@@ -296,7 +297,7 @@ component NativeBlock inherits VerticalLayout {
                             min-width: Grid.u15;
                             max-width: Grid.u15;
                             height: Grid.u15;
-                            text: ">";
+                            icon: @image-url("../icons/chevron-right.svg");
                             accessible-label: row.title;
                             enabled: !root.busy;
                             clicked => { root.action(row.action-index); }
@@ -422,7 +423,7 @@ component NativeBlock inherits VerticalLayout {
             if root.block.kind == "pills": HorizontalLayout {
                 spacing: Space.small;
                 alignment: start;
-                for pill in root.block.pills: DashToneBadge { label: pill.label; tone: pill.tone; }
+                for pill in root.block.pills: Badge { label: pill.label; tone: pill.tone; }
             }
             if root.block.kind == "actions": HorizontalLayout {
                 spacing: Space.small;

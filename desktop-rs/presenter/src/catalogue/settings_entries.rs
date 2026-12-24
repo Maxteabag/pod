@@ -121,21 +121,21 @@ pub const SEND_ANIMATION: Entry = e(
 
 pub const ALL_HOSTS: Entry = e(
     "all-hosts",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: List chats from all paired Hosts.
-    en::tr!("Show chats from all Hosts"),
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: List chats from all paired computers.
+    en::tr!("Show chats from all computers"),
     "chats",
-    // i18n: Settings page and Ctrl+K, the line under the setting “Show chats from all Hosts” saying what it does
-    en::tr!("List chats from all paired Hosts."),
+    // i18n: Settings page and Ctrl+K, the line under the setting “Show chats from all computers” saying what it does
+    en::tr!("List chats from all paired computers."),
     &["hosts", "all hosts", "paired hosts", "other hosts", "every host", "merge hosts", "servers", "multiple hosts", "combined list"],
 );
 
 pub const HOST_BADGES: Entry = e(
     "host-badges",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Show Host badge on rows and headers.
-    en::tr!("Show the Host on each chat"),
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Show computer badge on rows and headers.
+    en::tr!("Show the computer on each chat"),
     "chats",
-    // i18n: Settings page and Ctrl+K, the line under the setting “Show the Host on each chat” saying what it does
-    en::tr!("Show Host badge on rows and headers."),
+    // i18n: Settings page and Ctrl+K, the line under the setting “Show the computer on each chat” saying what it does
+    en::tr!("Show the computer's name on rows and headers."),
     &["host badge", "host name", "which host", "badges", "host label", "server name", "where it lives"],
 );
 
@@ -366,7 +366,7 @@ pub const ORACLE_VOICE: Entry = e(
     "oracle-voice",
     en::tr!("Oracle call voice"),
     "audio",
-    en::tr!("Which model answers new Oracle calls on this Host."),
+    en::tr!("Which model answers new Oracle calls on this computer."),
     &["oracle", "voice", "gemini", "duplex", "openai", "elevenlabs", "muse"],
 );
 
@@ -374,7 +374,7 @@ pub const ORACLE_MUSE_KEY: Entry = e(
     "oracle-muse-key",
     en::tr!("Set Meta API key from clipboard"),
     "audio",
-    en::tr!("Save a copied Meta Model API key on this personal Host."),
+    en::tr!("Save a copied Meta Model API key on this personal computer."),
     &["oracle", "muse", "key", "clipboard"],
 );
 
@@ -398,21 +398,32 @@ pub const VOICE_FALLBACK: Entry = e(
 
 pub const TRANSCRIPTION_ENGINE: Entry = e(
     "transcription-engine",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: Which speech-to-text engine transcribes dictation on the Host (shared across devices).
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a choice that opens a list). What it does: Which speech-to-text engine transcribes dictation on the computer (shared across devices).
     en::tr!("Transcription engine"),
     "audio",
     // i18n: Settings page and Ctrl+K, the line under the setting “Transcription engine” saying what it does
-    en::tr!("Which speech-to-text engine transcribes dictation on the Host (shared across devices)."),
-    &["transcription", "stt", "speech to text", "dictation", "gemini", "whisper", "transcribe", "microphone"],
+    en::tr!(
+        "Which speech-to-text engine transcribes dictation on the computer (shared across devices)."
+    ),
+    &[
+        "transcription",
+        "stt",
+        "speech to text",
+        "dictation",
+        "gemini",
+        "whisper",
+        "transcribe",
+        "microphone",
+    ],
 );
 
 pub const LIVE_TRANSCRIPTION: Entry = e(
     "live-transcription",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Stream dictation audio live to the Host for real-time captions while speaking.
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Stream dictation audio live to the computer for real-time captions while speaking.
     en::tr!("Live streaming transcription"),
     "audio",
     // i18n: Settings page and Ctrl+K, the line under the setting “Live streaming transcription” saying what it does
-    en::tr!("Stream dictation audio live to the Host for real-time captions while speaking."),
+    en::tr!("Show live captions while you dictate."),
     &["live transcription", "live streaming", "streaming stt", "realtime captions", "gemini live", "dictation", "speech", "toggle"],
 );
 
@@ -450,11 +461,11 @@ pub const PAUSE_MOBILE_PUSH: Entry = e(
 
 pub const CONNECTION: Entry = e(
     "connection",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: The Clarp Host this window talks to, and its address and state.
-    en::tr!("Host connection"),
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: The computer this window talks to, and its address and state.
+    en::tr!("Computer connection"),
     "host",
-    // i18n: Settings page and Ctrl+K, the line under the setting “Host connection” saying what it does
-    en::tr!("The Pod Host this window talks to, and its address and state."),
+    // i18n: Settings page and Ctrl+K, the line under the setting “computer connection” saying what it does
+    en::tr!("The computer this window talks to, and its address and state."),
     &["host", "server", "connect", "url", "address", "status"],
 );
 
@@ -470,21 +481,21 @@ pub const ORCHESTRATOR: Entry = e(
 
 pub const LOADED_SKILLS: Entry = e(
     "loaded-skills",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (noun phrase): opens the inspector showing loaded skills and MCP tools on the connected Host
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (noun phrase): opens the inspector showing loaded skills and MCP tools on the connected computer
     en::tr!("Skills & tools"),
     "host",
     // i18n: Settings page and Ctrl+K, the line under the setting “Skills & tools” saying what it does
-    en::tr!("Inspect active Organization, Group, Personal skills and MCP tools on the connected Host."),
+    en::tr!("See the skills and MCP tools your agents can use."),
     &["loaded skills", "skills", "mcp", "tools", "loaded tools", "plugins"],
 );
 
 pub const SHARED_FILESYSTEM: Entry = e(
     "shared-filesystem",
-    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Auto-enabled for local loopback Hosts; lets Pod open Host files directly on disk.
+    // i18n: Settings page and Ctrl+K, a setting's name, the row label (a switch). What it does: Auto-enabled for local loopback computers; lets Pod open computer files directly on disk.
     en::tr!("Shared filesystem"),
     "host",
     // i18n: Settings page and Ctrl+K, the line under the setting “Shared filesystem” saying what it does
-    en::tr!("Auto-enabled for local Hosts; manual override to open Host files directly on disk."),
+    en::tr!("Open files directly from disk when the connected computer is this one."),
     &["files", "local folders", "filesystem", "trusted host", "disk", "toggle"],
 );
 

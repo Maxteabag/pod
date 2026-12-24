@@ -3,9 +3,6 @@ export struct DashboardListItem {
     title: string,
     subtitle: string,
     kind: string,
-    kind-label: string,
-    has-command: bool,
-    refresh-label: string,
     selected: bool,
 }
 
@@ -178,7 +175,6 @@ export global DashboardsBridge {
     in property <string> active-badge;
     in property <string> active-badge-tone;
     in property <bool> active-has-header;
-    in property <bool> active-has-command;
     in property <string> active-refresh-label;
     in property <string> active-error;
     in property <[DashBand]> blocks;
@@ -190,7 +186,6 @@ export global DashboardsBridge {
     in property <bool> action-running;
     in property <string> error;
     in property <string> toast;
-    in property <string> dir-hint;
     in property <bool> confirm-delete;
     in property <[string]> breadcrumbs;
     in property <int> drill-depth;

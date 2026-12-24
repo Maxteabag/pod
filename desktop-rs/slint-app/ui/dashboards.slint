@@ -1,12 +1,14 @@
 import { Glass, GlassArrival, GlassPage } from "glass.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
-import { ListView, ScrollView, Spinner } from "std-widgets.slint";
+import { ListView, ScrollView } from "std-widgets.slint";
 import { Palette, Look, ChromeText } from "theme.slint";
 import { IconButton, TextButton, IconTextButton } from "kit/buttons.slint";
 
 import { NativeBridge, DashBand, DashColumn, DashChoice, DashboardListItem, DashMetricTile, DashProgressRow, DashChartBar, DashListRow, DashPillItem, DashActionButton, DashTableRow, DashBlockView, DashboardsBridge } from "dashboards/models.slint";
 import { NativeBody } from "dashboards/body.slint";
-import { DashToneBadge } from "dashboards/cards.slint";
+import { Badge } from "kit/chips.slint";
+import { Label, Caption } from "kit/labels.slint";
+import { PageHeader } from "kit/page_header.slint";
 
 export { NativeBridge, DashBand, DashColumn, DashChoice, DashboardListItem, DashMetricTile, DashProgressRow, DashChartBar, DashListRow, DashPillItem, DashActionButton, DashTableRow, DashBlockView, DashboardsBridge }
 
@@ -46,60 +48,16 @@ export component Dashboards inherits GlassPage {
         height: parent.height;
         x: root.content-x;
         y: 0;
-        // Unified top header bar matching Look.header-height (44px Standard / 32px Keyboard).
-        Rectangle {
-            height: Look.header-height;
-            background: Glass.enabled ? Glass.layer : transparent;
-            backdrop-blur: Glass.blur;
-            vertical-stretch: 0;
-            HorizontalLayout {
-                padding-left: Space.large;
-                padding-right: Space.large;
-                spacing: Space.room;
-                Text {
-                    font-family: Palette.chrome-family;
-                    // i18n: Dashboard library, page heading
-                    text: DashboardsBridge.standalone-mode && DashboardsBridge.active-title != ""
-                        ? DashboardsBridge.active-title
-                        : @tr("Dashboards");
-                    color: Palette.text;
-                    font-size: ChromeText.body;
-                    font-weight: 600;
-                    letter-spacing: 0px;
-                    vertical-alignment: center;
-                }
-                Rectangle { horizontal-stretch: 1; }
-                if root.visible && (DashboardsBridge.loading || DashboardsBridge.detail-loading || DashboardsBridge.action-running): Spinner {
-                    width: Grid.u8;
-                    height: Grid.u8;
-                    y: (parent.height - self.height) / 2;
-                    indeterminate: true;
-                }
-                IconTextButton {
-                    y: (parent.height - self.height) / 2;
-                    height: Grid.u15;
-                    icon: @image-url("icons/refresh.svg");
-                    // i18n: Dashboard library, button to load the latest list
-                    text: @tr("Refresh");
-                    enabled: !DashboardsBridge.detail-loading;
-                    clicked => { DashboardsBridge.refresh-active(); }
-                }
-                IconButton {
-                    y: (parent.height - self.height) / 2;
-                    size: Grid.u15;
-                    icon: @image-url("icons/close.svg");
-                    // i18n: Dashboard library, navigation button returning to conversations
-                    label: @tr("Back to chats");
-                    shortcut-action: "chats";
-                    clicked => { root.close(); }
-                }
-            }
-            Rectangle {
-                y: parent.height - Grid.pixel;
-                width: parent.width;
-                height: Grid.pixel;
-                background: Palette.rule;
-            }
+        PageHeader {
+            title: DashboardsBridge.standalone-mode && DashboardsBridge.active-title != ""
+                ? DashboardsBridge.active-title
+                // i18n: Dashboard library, page heading
+                : @tr("Dashboards");
+            refreshable: true;
+            busy: root.visible && (DashboardsBridge.loading || DashboardsBridge.detail-loading || DashboardsBridge.action-running);
+            refresh => { DashboardsBridge.refresh-active(); }
+            close => { root.close(); }
+            Rectangle { horizontal-stretch: 1; }
         }
 
         // Global error / toast banners
@@ -179,32 +137,10 @@ export component Dashboards inherits GlassPage {
                                     padding-right: Space.room;
                                     alignment: center;
                                     spacing: Space.tight;
-                                    HorizontalLayout {
-                                        cross-axis-alignment: center;
-                                        spacing: Space.small;
-                                        Text {
-                                            text: dash.title;
-                                            color: Palette.text;
-                                            font-size: ChromeText.label;
-                                            font-weight: 600;
-                                            overflow: elide;
-                                            horizontal-stretch: 1;
-                                        }
-                                        DashToneBadge {
-                                            label: dash.kind-label;
-                                            tone: dash.kind == "html" ? "accent" : "muted";
-                                        }
-                                    }
+                                    Label { text: dash.title; font-weight: 600; }
                                     if dash.subtitle != "": Text {
                                         text: dash.subtitle;
                                         color: Palette.muted;
-                                        font-size: ChromeText.note;
-                                        overflow: elide;
-                                    }
-                                    if dash.subtitle == "" && dash.has-command: Text {
-                                        // i18n: Dashboard library, row badge identifying a live data command, the value is its refresh interval
-                                        text: dash.refresh-label != "" ? @tr("Live, {}", dash.refresh-label) : @tr("Live command");
-                                        color: Palette.faint;
                                         font-size: ChromeText.note;
                                         overflow: elide;
                                     }
@@ -247,7 +183,8 @@ export component Dashboards inherits GlassPage {
                                         font-weight: 600;
                                         overflow: elide;
                                     }
-                                    if DashboardsBridge.active-badge != "": DashToneBadge {
+                                    // A state that is as it should be needs no label.
+                                    if DashboardsBridge.active-badge != "" && (DashboardsBridge.active-badge-tone == "warn" || DashboardsBridge.active-badge-tone == "bad"): Badge {
                                         label: DashboardsBridge.active-badge;
                                         tone: DashboardsBridge.active-badge-tone;
                                     }
@@ -270,7 +207,6 @@ export component Dashboards inherits GlassPage {
                                 icon: @image-url("icons/external-link.svg");
                                 // i18n: Dashboard library, button opening a dashboard in an external browser
                                 text: @tr("Open in browser");
-                                primary: true;
                                 clicked => { DashboardsBridge.open-html-browser(); }
                             }
                             if !DashboardsBridge.confirm-delete: IconButton {
@@ -383,18 +319,14 @@ export component Dashboards inherits GlassPage {
                             if DashboardsBridge.selected-id == "" && !DashboardsBridge.loading: Rectangle {
                                 width: Math.max(0px, dashboard-view.visible-width - 2 * Space.inset);
                                 min-height: Grid.u90;
-                                background: Glass.card;
-                                border-width: Grid.pixel;
-                                border-color: Palette.rule;
-                                border-radius: Look.r-card;
                                 VerticalLayout {
                                     padding: Space.stack;
                                     spacing: Space.room;
                                     alignment: center;
                                     Text {
                                         font-family: Palette.chrome-family;
-                                        // i18n: Dashboard library, empty detail heading when a Host has no custom dashboards
-                                        text: @tr("No custom dashboards on this Host yet");
+                                        // i18n: Dashboard library, shown when there are none
+                                        text: @tr("No dashboards yet");
                                         color: Palette.text;
                                         font-size: ChromeText.heading;
                                         wrap: word-wrap;
@@ -402,19 +334,11 @@ export component Dashboards inherits GlassPage {
                                         horizontal-alignment: center;
                                     }
                                     Text {
-                                        // i18n: Dashboard library, empty detail instructions for adding files on the Host
-                                        text: @tr("Drop JSON specs or HTML dashboards into your Host's dashboards directory, or ask any Pod agent to build a live dashboard for you.");
+                                        // i18n: Dashboard library, what to do when there are no dashboards
+                                        text: @tr("Ask an agent to make one.");
                                         color: Palette.muted;
                                         font-size: ChromeText.label;
                                         wrap: word-wrap;
-                                        horizontal-alignment: center;
-                                    }
-                                    if DashboardsBridge.dir-hint != "": Text {
-                                        text: DashboardsBridge.dir-hint;
-                                        wrap: char-wrap;
-                                        color: Palette.faint;
-                                        font-family: Palette.code-family;
-                                        font-size: ChromeText.small;
                                         horizontal-alignment: center;
                                     }
                                 }
@@ -426,8 +350,8 @@ export component Dashboards inherits GlassPage {
                                 VerticalLayout {
                                     alignment: center;
                                     Text {
-                                        // i18n: Dashboard library, loading message while waiting for data from a command
-                                        text: @tr("Loading live dashboard data…");
+                                        // i18n: Dashboard library, shown while a dashboard is fetched
+                                        text: @tr("Loading…");
                                         color: Palette.muted;
                                         font-size: ChromeText.label;
                                         horizontal-alignment: center;
@@ -459,8 +383,7 @@ export component Dashboards inherits GlassPage {
                                 VerticalLayout {
                                     alignment: center;
                                     Text {
-                                        // i18n: Dashboard drill-down, loading message while fetching on-demand view
-                                        text: @tr("Loading drill-down view…");
+                                        text: @tr("Loading…");
                                         color: Palette.muted;
                                         font-size: ChromeText.label;
                                         horizontal-alignment: center;
@@ -510,26 +433,20 @@ export component Dashboards inherits GlassPage {
                             }
 
                             if DashboardsBridge.selected-id != "" && DashboardsBridge.active-kind == "native" && !DashboardsBridge.detail-loading && !DashboardsBridge.drill-loading && DashboardsBridge.drill-error == "" && DashboardsBridge.blocks.length == 0: Rectangle {
-                                background: Glass.card;
-                                border-width: Grid.pixel;
-                                border-color: Palette.rule;
-                                border-radius: Look.r-card;
+                                height: Grid.u60;
                                 VerticalLayout {
-                                    padding: Space.inset;
+                                    alignment: center;
                                     spacing: Space.small;
-                                    Text {
-                                        // i18n: Dashboard library, empty state for a native dashboard without content blocks
-                                        text: @tr("This native dashboard has no blocks yet.");
-                                        color: Palette.text;
-                                        font-size: ChromeText.control;
+                                    Label {
+                                        // i18n: Dashboard library, an opened dashboard without anything in it
+                                        text: @tr("Nothing on this dashboard yet");
                                         font-weight: 600;
+                                        horizontal-alignment: center;
                                     }
-                                    Text {
-                                        // i18n: Dashboard library, suggestion for asking an agent to add content or a live data source
-                                        text: @tr("Ask any Pod agent to populate its spec or wire a live data generator command.");
-                                        color: Palette.muted;
-                                        font-size: ChromeText.hint;
-                                        wrap: word-wrap;
+                                    Caption {
+                                        // i18n: Dashboard library, what to do with an empty dashboard
+                                        text: @tr("Ask an agent to fill it in.");
+                                        horizontal-alignment: center;
                                     }
                                 }
                             }

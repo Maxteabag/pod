@@ -1,11 +1,12 @@
 import { ChromeText } from "theme.slint";
-import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Palette, Look } from "theme.slint";
 import { Field } from "fields.slint";
 import { TextButton, IconButton } from "kit/buttons.slint";
-import { CategoryGrid } from "settings_categories.slint";
+import { FollowSelect } from "agent_controls.slint";
+import { Divider } from "kit/cards.slint";
+import { Label, Caption } from "kit/labels.slint";
 import { Modal } from "dialogs.slint";
 
 // i18n-screen: skills inspector
@@ -18,8 +19,8 @@ export struct LoadedSkillRow {
     version: string,
     source: string,
     scope-label: string,
-    badge-label: string,
-    badge-tone: string,
+    // "Organization, required"
+    origin: string,
     locked: bool,
     policy: string,
     meta: string,
@@ -28,18 +29,12 @@ export struct LoadedSkillRow {
 export global SkillsInspectorBridge {
     in property <string> host-label;
     in property <string> session-label;
-    in property <bool> managed-host;
     in property <bool> loading;
     in property <bool> supported: true;
     in property <string> error;
     in-out property <string> filter: "all";
     in-out property <string> query;
     in property <int> all-count;
-    in property <int> org-count;
-    in property <int> group-count;
-    in property <int> managed-count;
-    in property <int> personal-count;
-    in property <int> mcp-count;
     in property <[LoadedSkillRow]> rows;
     in property <bool> has-selection;
     in property <LoadedSkillRow> selected-row;
@@ -55,80 +50,49 @@ export global SkillsInspectorBridge {
     callback close();
 }
 
-component ProvenanceBadge inherits Rectangle {
-    in property <string> label;
-    in property <string> tone: "muted";
-    property <color> tone-color:
-        root.tone == "accent" ? Palette.accent
-        : root.tone == "indigo" ? Palette.accent
-        : root.tone == "emerald" ? Palette.success
-        : root.tone == "amber" ? Palette.warning
-        : Palette.muted;
-    in property <length> limit: Grid.unbounded;
-    height: Math.max(Grid.u10, lbl.preferred-height + Space.small);
-    width: Math.min(root.limit, lbl.preferred-width + 2 * Space.normal);
-    accessible-role: text;
-    accessible-label: root.label;
-    border-radius: Design.card;
-    background: self.tone-color.with-alpha(0.16);
-    border-width: Grid.pixel;
-    border-color: self.tone-color.with-alpha(0.45);
-    lbl := Text {
-        x: Space.normal;
-        width: Math.max(0px, parent.width - 2 * self.x);
-        overflow: elide;
-        accessible-role: none;
-        text: root.label;
-        color: root.tone-color;
-        font-size: ChromeText.caption;
-        font-weight: 600;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+// One fact about the opened item: what it is, and the value beside it.
+component Fact inherits HorizontalLayout {
+    in property <string> name;
+    in property <string> value;
+    in property <length> column;
+    in property <bool> code;
+    spacing: Space.room;
+    Caption { width: root.column; text: root.name; wrap: word-wrap; vertical-alignment: top; }
+    Label {
+        horizontal-stretch: 1;
+        text: root.value;
+        font-family: root.code ? Palette.code-family : Palette.chrome-family;
+        font-size: root.code ? ChromeText.small : ChromeText.detail;
+        wrap: word-wrap;
+        vertical-alignment: top;
     }
 }
 
-// Both the item and its detail use the same origin and required markers.
-component SkillBadges inherits HorizontalLayout {
-    in property <LoadedSkillRow> entry;
-    in property <length> limit;
-    spacing: Space.normal;
-    alignment: start;
-    cross-axis-alignment: center;
+component SourceMenu inherits FollowSelect {
+    property <[string]> ids: ["all", "org", "group", "managed", "personal", "mcp"];
     horizontal-stretch: 0;
-    if root.entry.locked: Rectangle {
-        height: Math.max(Grid.u10, req-row.preferred-height + Space.small);
-        width: req-row.preferred-width;
-        border-radius: Design.card;
-        background: Palette.accent.with-alpha(0.14);
-        border-width: Grid.pixel;
-        border-color: Palette.accent.with-alpha(0.45);
-        req-row := HorizontalLayout {
-            padding-left: Space.normal;
-            padding-right: Space.normal;
-            spacing: Space.tight;
-            cross-axis-alignment: center;
-            Image {
-                source: @image-url("icons/lock.svg");
-                width: ChromeText.micro;
-                height: ChromeText.micro;
-                colorize: Palette.muted;
-                accessible-role: none;
-            }
-            Text {
-                // i18n: Loaded Skills & Tools inspector pill indicating an organization-required locked skill or MCP tool
-                text: @tr("skills.policy" => "Required");
-                color: Palette.accent;
-                font-size: ChromeText.caption;
-                font-weight: 600;
-                vertical-alignment: center;
-            }
-        }
-    }
-    ProvenanceBadge {
-        limit: root.limit;
-        label: root.entry.badge-label;
-        tone: root.entry.badge-tone;
-    }
+    accessible-id: "skills-filter";
+    // i18n: Skills & tools, accessibility label of the menu that chooses which skills are listed
+    accessible-label: @tr("Show");
+    model: [
+        // i18n: Skills & tools, menu option: every skill and tool
+        @tr("All"),
+        // i18n: Skills & tools, menu option: skills the whole organization has
+        @tr("Organization"),
+        // i18n: Skills & tools, menu option: skills a group has
+        @tr("Group"),
+        // i18n: Skills & tools, menu option: skills that come with Pod
+        @tr("Managed"),
+        // i18n: Skills & tools, menu option: the user's own skills
+        @tr("Personal"),
+        // i18n: Skills & tools, menu option: tools from connected servers
+        @tr("MCP tools"),
+    ];
+    option-ids: self.ids;
+    index: SkillsInspectorBridge.filter == "org" ? 1 : SkillsInspectorBridge.filter == "group" ? 2
+        : SkillsInspectorBridge.filter == "managed" ? 3 : SkillsInspectorBridge.filter == "personal" ? 4
+        : SkillsInspectorBridge.filter == "mcp" ? 5 : 0;
+    selected => { SkillsInspectorBridge.set-filter(self.ids[self.current-index]); }
 }
 
 export component SkillsInspector inherits Modal {
@@ -143,12 +107,9 @@ export component SkillsInspector inherits Modal {
     changed notice-only => { if (root.visible) { root.focus-search(); } }
     card-id: "skills-card";
     card-width: Grid.u360;
-    // A scrolling detail page can grow to fit its children. Bound the
-    // badge against the card viewport independently of that content.
     property <length> inner-width: Math.max(Grid.pixel,
         Math.min(root.card-width, root.width - Grid.u20) - 2 * Space.wide);
     property <bool> stack-origin: root.inner-width < 22 * ChromeText.body;
-    property <length> badge-limit: Math.max(Grid.u10, root.inner-width * (root.stack-origin ? 0.5 : 0.34));
     property <length> column: Math.min(root.inner-width / 2, Math.max(Grid.u55, 6.5 * ChromeText.detail));
     card-height: root.notice-only ? content.preferred-height : Grid.u310;
     dismissed => { SkillsInspectorBridge.close(); }
@@ -164,26 +125,11 @@ export component SkillsInspector inherits Modal {
             VerticalLayout {
                 horizontal-stretch: 1;
                 spacing: Space.pin;
-                HorizontalLayout {
-                    spacing: Space.normal;
-                    alignment: start;
-                    Text {
-                        font-family: Palette.chrome-family;
-                        // i18n: Loaded Skills & Tools inspector modal title (noun phrase)
-                        text: @tr("Skills & tools");
-                        min-width: 0px;
-                        wrap: word-wrap;
-                        color: Palette.text;
-                        font-size: ChromeText.heading;
-                        font-weight: 600;
-                        vertical-alignment: center;
-                    }
-                    if SkillsInspectorBridge.managed-host: ProvenanceBadge {
-                        y: (parent.height - self.height) / 2;
-                        // i18n: Loaded Skills & Tools inspector badge indicating the connected Host is organization-managed
-                        label: @tr("Managed");
-                        tone: "emerald";
-                    }
+                Label {
+                    // i18n: Skills & tools, the title of the panel (noun phrase)
+                    text: @tr("Skills & tools");
+                    font-size: ChromeText.heading;
+                    font-weight: 600;
                 }
                 Text {
                     text: SkillsInspectorBridge.session-label != ""
@@ -194,10 +140,13 @@ export component SkillsInspector inherits Modal {
                     overflow: elide;
                 }
             }
-            TextButton {
+            IconButton {
                 y: (parent.height - self.height) / 2;
-                // i18n: Loaded Skills & Tools inspector, button to reload skills and MCP tools from the Host (verb)
-                text: SkillsInspectorBridge.loading ? @tr("Loading…") : @tr("Refresh");
+                size: Grid.u14;
+                icon: @image-url("icons/refresh.svg");
+                // i18n: Skills & tools, button that loads the list again (verb)
+                label: @tr("Refresh");
+                align-tip-end: true;
                 enabled: !SkillsInspectorBridge.loading;
                 clicked => { SkillsInspectorBridge.refresh(); }
             }
@@ -218,38 +167,18 @@ export component SkillsInspector inherits Modal {
             height: root.browsing ? Math.max(search.preferred-height, 1.5 * ChromeText.label + Space.normal) : 0px;
             clip: true;
             search := Field {
-                width: parent.width;
+                width: parent.width - source.width - Space.normal;
                 height: parent.height;
                 text <=> SkillsInspectorBridge.query;
                 // i18n: Loaded Skills & Tools inspector, placeholder text in the search field
-                placeholder-text: @tr("Search skills, descriptions, or MCP tools…");
-                // i18n: Loaded Skills & Tools inspector, accessibility label of the search field
-                accessible-label: @tr("Search loaded skills and tools");
+                placeholder-text: @tr("Search skills and tools");
                 edited(t) => { SkillsInspectorBridge.set-query(t); }
             }
-        }
-
-        if root.browsing: CategoryGrid {
-            accessible-id: "skills-filters";
-            tab-prefix: "skills-filter:";
-            fill-columns: true;
-            visible-rows: root.height >= Grid.u240 ? 3 : 2;
-            active: SkillsInspectorBridge.filter;
-            choose(id) => { SkillsInspectorBridge.set-filter(id); }
-            tabs: [
-                // i18n: Loaded Skills & Tools inspector filter chip showing all skills and MCP tools; {} is the count
-                { id: "all", label: @tr("All ({})", SkillsInspectorBridge.all-count) },
-                // i18n: Loaded Skills & Tools inspector filter chip for Organization-wide skills; {} is the count
-                { id: "org", label: @tr("Organization ({})", SkillsInspectorBridge.org-count) },
-                // i18n: Loaded Skills & Tools inspector filter chip for Group-scoped skills; {} is the count
-                { id: "group", label: @tr("Group ({})", SkillsInspectorBridge.group-count) },
-                // i18n: Loaded Skills & Tools inspector filter chip for Pod-managed built-in skills; {} is the count
-                { id: "managed", label: @tr("Managed ({})", SkillsInspectorBridge.managed-count) },
-                // i18n: Loaded Skills & Tools inspector filter chip for Personal and Workspace skills; {} is the count
-                { id: "personal", label: @tr("Personal ({})", SkillsInspectorBridge.personal-count) },
-                // i18n: Loaded Skills & Tools inspector filter chip for active MCP tool servers; {} is the count
-                { id: "mcp", label: @tr("MCP tools") },
-            ];
+            source := SourceMenu {
+                x: parent.width - self.width;
+                width: Math.min(parent.width / 2, 9 * ChromeText.body + Space.section);
+                height: parent.height;
+            }
         }
 
         if SkillsInspectorBridge.error != "": Rectangle {
@@ -268,36 +197,26 @@ export component SkillsInspector inherits Modal {
             }
         }
 
-        if !SkillsInspectorBridge.supported: Rectangle {
-            border-radius: Look.r-control;
-            background: Palette.sunken;
-            border-width: Grid.pixel;
-            border-color: Palette.rule;
-            VerticalLayout {
-                padding: Space.gutter;
-                spacing: Space.tight;
-                Text {
-                    // i18n: Loaded Skills & Tools inspector notice when talking to an older Host without /skills/loaded
-                    text: @tr("This Host does not report loaded skills yet.");
-                    wrap: word-wrap;
-                    color: Palette.text;
-                    font-size: ChromeText.label;
-                    font-weight: 600;
-                }
-                Text {
-                    // i18n: Loaded Skills & Tools inspector explanation under the unsupported-Host notice
-                    text: @tr("Upgrade the connected Pod Host to inspect active skills and MCP tools.");
-                    color: Palette.muted;
-                    font-size: ChromeText.detail;
-                    wrap: word-wrap;
-                }
+        if !SkillsInspectorBridge.supported: VerticalLayout {
+            spacing: Space.tight;
+            Label {
+                // i18n: Skills & tools, shown when the connected computer runs a version of Pod that cannot list its skills
+                text: @tr("This computer can’t list its skills yet.");
+                wrap: word-wrap;
+                font-weight: 600;
+            }
+            Caption {
+                // i18n: Skills & tools, what to do when the connected computer cannot list its skills
+                text: @tr("Update Pod on that computer to see them here.");
+                wrap: word-wrap;
             }
         }
 
-        // Detail inspector view when a skill or MCP server row is clicked
-        if SkillsInspectorBridge.has-selection: ScrollView {
-            vertical-stretch: 1;
-            min-height: 0px;
+        // The scrollbar has the margin of the card, so what scrolls ends
+        // where the search field does.
+        if SkillsInspectorBridge.has-selection: Rectangle { vertical-stretch: 1; min-height: 0px; ScrollView {
+            x: 0px;
+            width: parent.width + Space.large;
             horizontal-scrollbar-policy: always-off;
             content-width: self.visible-width;
             content-height: detail.preferred-height;
@@ -328,203 +247,87 @@ export component SkillsInspector inherits Modal {
                     accessible-role: groupbox;
                     accessible-id: "skill-detail";
                     height: details.preferred-height;
-                    border-radius: Look.r-control;
-                    background: Palette.sunken;
-                    border-width: Grid.pixel;
-                    border-color: SkillsInspectorBridge.selected-row.locked
-                        ? Palette.accent.with-alpha(0.4)
-                        : Palette.rule;
                     details := VerticalLayout {
-                        padding: Space.large;
-                        spacing: Space.medium;
-
-                        HorizontalLayout {
-                            spacing: Space.normal;
-                            cross-axis-alignment: center;
-                            HorizontalLayout {
-                                min-width: 0px;
-                                cross-axis-alignment: center;
-                                horizontal-stretch: 1;
-                                spacing: Space.normal;
-                                alignment: start;
-                                if SkillsInspectorBridge.selected-row.kind == "mcp": Image {
-                                    source: @image-url("icons/bolt.svg");
-                                    width: ChromeText.body;
-                                    height: ChromeText.body;
-                                    colorize: Palette.accent;
-                                    accessible-role: none;
-                                }
-                                Text {
-                                    text: SkillsInspectorBridge.selected-row.name;
-                                    min-width: 0px;
-                                    horizontal-stretch: 1;
-                                    color: Palette.text;
-                                    font-size: ChromeText.body;
-                                    font-weight: 600;
-                                    wrap: word-wrap;
-                                    vertical-alignment: center;
-                                }
-                                if SkillsInspectorBridge.selected-row.version != "": Text {
-                                    text: "v" + SkillsInspectorBridge.selected-row.version;
-                                    color: Palette.faint;
-                                    font-family: Palette.code-family;
-                                    font-size: ChromeText.small;
-                                    vertical-alignment: center;
-                                }
-                            }
-                            if !root.stack-origin: SkillBadges {
-                                entry: SkillsInspectorBridge.selected-row;
-                                limit: root.badge-limit;
-                            }
-                        }
-                        if root.stack-origin: SkillBadges {
-                            entry: SkillsInspectorBridge.selected-row;
-                            limit: root.badge-limit;
-                        }
-
-                        if SkillsInspectorBridge.selected-row.description != "": Text {
-                            text: SkillsInspectorBridge.selected-row.description;
-                            color: Palette.chrome-text;
-                            font-size: ChromeText.label;
-                            wrap: word-wrap;
-                        }
-
-                        Rectangle { height: Grid.pixel; background: Palette.rule; }
-
+                        spacing: Space.large;
                         VerticalLayout {
                             spacing: Space.small;
-                            HorizontalLayout {
-                                spacing: Space.room;
-                                Text {
-                                    width: root.column;
-                                    wrap: word-wrap;
-                                    // i18n: Loaded Skills & Tools detail view metadata label for item type (Skill vs MCP Server)
-                                    text: @tr("Type");
-                                    color: Palette.muted;
-                                    font-size: ChromeText.detail;
-                                }
-                                Text {
-                                    horizontal-stretch: 1;
-                                    // i18n: Loaded Skills & Tools detail view item type value (MCP Server vs Skill)
-                                    text: SkillsInspectorBridge.selected-row.kind == "mcp" ? @tr("MCP server") : @tr("Skill");
-                                    color: Palette.text;
-                                    font-size: ChromeText.detail;
-                                    wrap: word-wrap;
-                                }
+                            Label {
+                                text: SkillsInspectorBridge.selected-row.name;
+                                font-size: ChromeText.body;
+                                font-weight: 600;
+                                wrap: word-wrap;
                             }
-                            HorizontalLayout {
-                                spacing: Space.room;
-                                Text {
-                                    width: root.column;
-                                    wrap: word-wrap;
-                                    // i18n: Loaded Skills & Tools detail view metadata label for canonical identifier
-                                    text: @tr("Identifier");
-                                    color: Palette.muted;
-                                    font-size: ChromeText.detail;
-                                }
-                                Text {
-                                    horizontal-stretch: 1;
-                                    text: SkillsInspectorBridge.selected-row.id;
-                                    color: Palette.text;
-                                    font-family: Palette.code-family;
-                                    font-size: ChromeText.small;
-                                    wrap: word-wrap;
-                                }
+                            if SkillsInspectorBridge.selected-row.description != "": Label {
+                                text: SkillsInspectorBridge.selected-row.description;
+                                color: Palette.chrome-text;
+                                wrap: word-wrap;
                             }
-                            HorizontalLayout {
-                                spacing: Space.room;
-                                Text {
-                                    width: root.column;
-                                    wrap: word-wrap;
-                                    // i18n: Loaded Skills & Tools detail view metadata label for where the skill is loaded from
-                                    text: @tr("Source");
-                                    color: Palette.muted;
-                                    font-size: ChromeText.detail;
-                                }
-                                Text {
-                                    horizontal-stretch: 1;
-                                    text: SkillsInspectorBridge.selected-row.scope-label != ""
-                                        ? SkillsInspectorBridge.selected-row.scope-label
-                                        : SkillsInspectorBridge.selected-row.badge-label;
-                                    color: Palette.text;
-                                    font-size: ChromeText.detail;
-                                    wrap: word-wrap;
-                                }
+                        }
+                        Divider {}
+                        VerticalLayout {
+                            spacing: Space.small;
+                            Fact {
+                                column: root.column;
+                                // i18n: Skills & tools, the opened item: whether it is a skill or a tool
+                                name: @tr("Type");
+                                // i18n: Skills & tools, the kind of the opened item
+                                value: SkillsInspectorBridge.selected-row.kind == "mcp" ? @tr("MCP server") : @tr("Skill");
                             }
-                            if SkillsInspectorBridge.selected-row.policy != "" || SkillsInspectorBridge.selected-row.locked: HorizontalLayout {
-                                spacing: Space.room;
-                                Text {
-                                    width: root.column;
-                                    wrap: word-wrap;
-                                    // i18n: Loaded Skills & Tools detail view metadata label for governance policy
-                                    text: @tr("Policy");
-                                    color: Palette.muted;
-                                    font-size: ChromeText.detail;
-                                }
-                                Text {
-                                    horizontal-stretch: 1;
-                                    // i18n: Loaded Skills & Tools detail view policy fallback when an item is locked/required
-                                    text: SkillsInspectorBridge.selected-row.policy != "" ? SkillsInspectorBridge.selected-row.policy : @tr("skills.policy" => "Required");
-                                    color: Palette.text;
-                                    font-size: ChromeText.detail;
-                                    wrap: word-wrap;
-                                }
+                            Fact {
+                                column: root.column;
+                                // i18n: Skills & tools, the opened item: where it comes from
+                                name: @tr("Source");
+                                value: SkillsInspectorBridge.selected-row.scope-label;
                             }
-                            if SkillsInspectorBridge.selected-row.meta != "": HorizontalLayout {
-                                spacing: Space.room;
-                                Text {
-                                    width: root.column;
-                                    wrap: word-wrap;
-                                    // i18n: Loaded Skills & Tools detail view metadata label for MCP transport and auth mode
-                                    text: @tr("Connection");
-                                    color: Palette.muted;
-                                    font-size: ChromeText.detail;
-                                }
-                                Text {
-                                    horizontal-stretch: 1;
-                                    text: SkillsInspectorBridge.selected-row.meta;
-                                    color: Palette.text;
-                                    font-family: Palette.code-family;
-                                    font-size: ChromeText.small;
-                                    wrap: word-wrap;
-                                }
+                            if SkillsInspectorBridge.selected-row.policy != "": Fact {
+                                column: root.column;
+                                // i18n: Skills & tools, the opened item: what the organization decided about it
+                                name: @tr("Policy");
+                                value: SkillsInspectorBridge.selected-row.policy;
+                            }
+                            if SkillsInspectorBridge.selected-row.version != "": Fact {
+                                column: root.column;
+                                // i18n: Skills & tools, the opened item: its version number
+                                name: @tr("Version");
+                                value: SkillsInspectorBridge.selected-row.version;
+                            }
+                            if SkillsInspectorBridge.selected-row.meta != "": Fact {
+                                column: root.column;
+                                // i18n: Skills & tools, the opened tool: how it is reached and signed in to
+                                name: @tr("Connection");
+                                value: SkillsInspectorBridge.selected-row.meta;
+                                code: true;
+                            }
+                            Fact {
+                                column: root.column;
+                                // i18n: Skills & tools, the opened item: its technical name, which can be copied
+                                name: @tr("Identifier");
+                                value: SkillsInspectorBridge.selected-row.id;
+                                code: true;
                             }
                         }
                     }
                 }
             }
-        }
+        } }
 
         // Scrollable rows (list mode)
-        if root.browsing: ScrollView {
-            vertical-stretch: 1;
-            min-height: 0px;
+        if root.browsing: Rectangle { vertical-stretch: 1; min-height: 0px; ScrollView {
+            x: 0px;
+            width: parent.width + Space.large;
             horizontal-scrollbar-policy: always-off;
             content-width: self.visible-width;
             content-height: results.preferred-height;
             results := VerticalLayout {
                 width: parent.width;
                 height: self.preferred-height;
-                spacing: Space.normal;
                 alignment: start;
                 padding-right: Space.large;
                 padding-bottom: Space.normal;
 
-                if SkillsInspectorBridge.supported && !SkillsInspectorBridge.loading && SkillsInspectorBridge.rows.length == 0: Rectangle {
-                    border-radius: Look.r-control;
-                    background: Palette.sunken;
-                    border-width: Grid.pixel;
-                    border-color: Palette.rule;
-                    VerticalLayout {
-                        padding: Space.inset;
-                        Text {
-                            // i18n: Loaded Skills & Tools inspector empty state when no skills or MCP tools match the filter/search
-                            text: @tr("No matching skills or MCP tools.");
-                            color: Palette.muted;
-                            font-size: ChromeText.hint;
-                            horizontal-alignment: center;
-                        }
-                    }
+                if SkillsInspectorBridge.supported && !SkillsInspectorBridge.loading && SkillsInspectorBridge.rows.length == 0: Caption {
+                    // i18n: Skills & tools, shown when the search or the menu hides everything
+                    text: @tr("No matching skills or tools");
                 }
 
                 for item in SkillsInspectorBridge.rows: Rectangle {
@@ -532,89 +335,45 @@ export component SkillsInspector inherits Modal {
                     accessible-role: button;
                     accessible-id: "skill-row:" + item.id;
                     accessible-label: item.name;
+                    accessible-description: item.origin;
                     accessible-action-default => { SkillsInspectorBridge.select-row(item.kind, item.id); }
                     border-radius: Look.r-control;
-                    background: row-touch.pressed ? Palette.control : row-touch.has-hover ? Palette.hover : Palette.sunken;
-                    border-width: Grid.pixel;
-                    border-color: row-touch.has-hover
-                        ? Palette.accent.with-alpha(0.45)
-                        : item.locked ? Palette.accent.with-alpha(0.35) : Palette.rule;
+                    background: row-touch.pressed ? Palette.control : row-touch.has-hover ? Palette.hover : transparent;
                     animate background { duration: Look.t-fast; }
                     row-touch := TouchArea {
                         mouse-cursor: pointer;
                         clicked => { SkillsInspectorBridge.select-row(item.kind, item.id); }
                     }
-                    row-content := VerticalLayout {
-                        // Keep the same reading width after allocating the
-                        // overlay scrollbar its own gutter.
-                        padding: Space.room;
-                        spacing: Space.tight;
-                        HorizontalLayout {
-                            spacing: Space.normal;
-                            cross-axis-alignment: center;
-                            HorizontalLayout {
-                                min-width: 0px;
-                                cross-axis-alignment: center;
-                                horizontal-stretch: 1;
-                                spacing: Space.small;
-                                alignment: start;
-                                if item.kind == "mcp": Image {
-                                    source: @image-url("icons/bolt.svg");
-                                    width: ChromeText.detail;
-                                    height: ChromeText.detail;
-                                    colorize: Palette.accent;
-                                    accessible-role: none;
-                                }
-                                Text {
-                                    text: item.name;
-                                    min-width: 0px;
-                                    horizontal-stretch: 1;
-                                    color: Palette.text;
-                                    font-size: ChromeText.label;
-                                    font-weight: 600;
-                                    wrap: word-wrap;
-                                    vertical-alignment: center;
-                                }
-                                if item.version != "": Text {
-                                    text: "v" + item.version;
-                                    color: Palette.faint;
-                                    font-family: Palette.code-family;
-                                    font-size: ChromeText.note;
-                                    vertical-alignment: center;
-                                }
-                            }
-                            if !root.stack-origin: SkillBadges {
-                                entry: item;
-                                limit: root.badge-limit;
-                            }
-                            Image {
-                                source: @image-url("icons/chevron-right.svg");
-                                width: ChromeText.body;
-                                height: self.width;
-                                colorize: row-touch.has-hover ? Palette.text : Palette.faint;
-                                accessible-role: none;
-                            }
+                    row-content := HorizontalLayout {
+                        padding-top: Space.room;
+                        padding-bottom: Space.room;
+                        padding-left: Space.normal;
+                        padding-right: Space.normal;
+                        spacing: Space.room;
+                        cross-axis-alignment: center;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: Space.pin;
+                            Label { text: item.name; font-weight: 500; wrap: root.stack-origin ? word-wrap : no-wrap; }
+                            if item.description != "": Caption { text: item.description; }
+                            if root.stack-origin: Caption { text: item.origin; }
                         }
-                        if root.stack-origin: SkillBadges {
-                            entry: item;
-                            limit: root.badge-limit;
+                        if !root.stack-origin: Caption {
+                            horizontal-stretch: 0;
+                            min-width: Math.min(self.preferred-width, root.inner-width * 0.4);
+                            text: item.origin;
                         }
-                        if item.description != "": Text {
-                            text: item.description;
-                            color: Palette.chrome-text;
-                            font-size: ChromeText.detail;
-                            overflow: elide;
-                        }
-                        if item.meta != "": Text {
-                            text: item.meta;
-                            color: Palette.muted;
-                            font-family: Palette.code-family;
-                            font-size: ChromeText.note;
-                            overflow: elide;
+                        Image {
+                            source: @image-url("icons/chevron-right.svg");
+                            width: Grid.u6;
+                            height: Grid.u6;
+                            colorize: Palette.muted;
+                            accessible-role: none;
                         }
                     }
+                    Divider { y: parent.height - self.height; }
                 }
             }
-        }
+        } }
     }
 }

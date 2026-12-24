@@ -273,9 +273,6 @@ pub fn show(app: &App, window: &AppWindow) {
             title: d.title.into(),
             subtitle: d.subtitle.into(),
             kind: d.kind.into(),
-            kind_label: d.kind_label.into(),
-            has_command: d.has_command,
-            refresh_label: d.refresh_label.into(),
             selected: d.selected,
         })
         .collect();
@@ -290,7 +287,6 @@ pub fn show(app: &App, window: &AppWindow) {
     bridge.set_action_running(vm.action_running);
     bridge.set_error(vm.error.into());
     bridge.set_toast(vm.toast.into());
-    bridge.set_dir_hint(vm.dir_hint.into());
     bridge.set_confirm_delete(vm.confirm_delete);
     bridge.set_active_title(vm.active_title.into());
     bridge.set_active_subtitle(vm.active_subtitle.into());
@@ -298,7 +294,6 @@ pub fn show(app: &App, window: &AppWindow) {
     bridge.set_active_has_header(vm.active_has_header);
     bridge.set_active_badge(vm.active_badge.into());
     bridge.set_active_badge_tone(vm.active_badge_tone.into());
-    bridge.set_active_has_command(vm.active_has_command);
     bridge.set_active_refresh_label(vm.active_refresh_label.into());
     bridge.set_active_error(vm.active_error.into());
     bridge.set_html_has_content(vm.html_has_content);
@@ -633,7 +628,7 @@ mod html_bridge {
                             // ui-text: allow (dashboard action confirmation modal title)
                             let title = format!("Run dashboard action \"{act_copy}\"?");
                             // ui-text: allow (dashboard action confirmation modal body)
-                            let msg = "This dashboard requested running a Host action. Confirm to proceed.".to_owned();
+                            let msg = "This dashboard wants to run an action on the computer it comes from.".to_owned();
                             // ui-text: allow (dashboard action confirmation modal verb)
                             let verb = "Run".to_owned();
                             crate::look::confirm_callback(&app, &window, title, msg, verb, true, move |app, _window| {

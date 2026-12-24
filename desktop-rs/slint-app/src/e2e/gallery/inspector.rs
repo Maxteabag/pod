@@ -26,7 +26,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 return false;
             }
             check(b.get_supported() && b.get_error().is_empty(), "loaded skills available");
-            check(native_ui_checks::click(&format!("skills-filter:{filter}")), &format!("click {filter}"));
+            b.invoke_set_filter(filter.into());
             true
         })));
         stages.push((name, Box::new(move |_, w, elapsed| {
@@ -41,7 +41,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     && first.name == expected && first.locked == (expected == "Brand style"),
                 &format!("{name} expected source and item"),
             );
-            println!("inspector row {filter} {} | {} | {} | {}", first.name, first.badge_label, first.scope_label, first.policy);
+            println!("inspector row {filter} {} | {} | {} | {}", first.name, first.origin, first.scope_label, first.policy);
             let badge = match filter {
                 "all" | "org" => tr!("Organization"),
                 "group" => tr!("Group: {}", "design"),
@@ -52,9 +52,9 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             let tree = ItemRc::new_root(WindowInner::from_pub(w.window()).component());
             let row = chrome_layout_checks::descendant(&tree, &format!("skill-row:{}", first.id));
             check(
-                first.badge_label == badge.as_str()
-                    && row.as_ref().is_some_and(|item| errorbar::label_bounds(item, &badge).is_some()),
-                &format!("{name} localized badge fits"),
+                first.origin.contains(badge.as_str())
+                    && row.as_ref().is_some_and(|item| errorbar::label_bounds(item, &first.origin).is_some()),
+                &format!("{name} localized source fits"),
             );
             shot(&dir, name);
             if detail.is_some() {
@@ -81,7 +81,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 };
                 check(
                     selected.scope_label == scope.as_str() && selected.policy == policy.as_str()
-                        && (filter != "mcp" || (selected.id == "timetable" && selected.meta == "HTTP")),
+                        && (filter != "mcp" || (selected.id == "timetable" && selected.meta.is_empty())),
                     &format!("{scene} localized detail metadata"),
                 );
                 shot(&dir, scene);

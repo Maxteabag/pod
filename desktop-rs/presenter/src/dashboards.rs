@@ -211,9 +211,6 @@ pub struct DashboardListItemVm {
     pub title: String,
     pub subtitle: String,
     pub kind: String,
-    pub kind_label: String,
-    pub has_command: bool,
-    pub refresh_label: String,
     pub selected: bool,
 }
 
@@ -226,7 +223,6 @@ pub struct DashboardSurfaceVm {
     pub action_running: bool,
     pub error: String,
     pub toast: String,
-    pub dir_hint: String,
     pub confirm_delete: bool,
     pub active_title: String,
     pub active_subtitle: String,
@@ -235,7 +231,6 @@ pub struct DashboardSurfaceVm {
     pub active_badge: String,
     pub active_badge_tone: String,
     pub active_badge_count: i32,
-    pub active_has_command: bool,
     pub active_refresh_label: String,
     pub active_error: String,
     pub html_has_content: bool,
@@ -278,9 +273,6 @@ pub fn project_surface_with_state(
             title: d.title.clone(),
             subtitle: d.subtitle.clone(),
             kind: d.kind.as_str().to_owned(),
-            kind_label: d.kind.label().to_owned(),
-            has_command: d.has_command,
-            refresh_label: format_refresh_label(d.refresh_interval_sec),
             selected: d.id == selected_id,
         })
         .collect();
@@ -370,7 +362,6 @@ pub fn project_surface_with_state(
             action_running: port.dashboard_action_running(),
             error: port.dashboards_error().to_owned(),
             toast: port.dashboards_toast().to_owned(),
-            dir_hint: port.dashboards_dir().to_owned(),
             confirm_delete,
             active_title,
             active_subtitle,
@@ -381,7 +372,6 @@ pub fn project_surface_with_state(
             active_badge_count: header
                 .and_then(|h| h.badge_count)
                 .map_or(-1, |c| c.min(i32::MAX as u32) as i32),
-            active_has_command: active.summary.has_command,
             active_refresh_label: format_refresh_label(active.summary.refresh_interval_sec),
             active_error: active.error.clone().unwrap_or_default(),
             html_has_content,
@@ -405,7 +395,6 @@ pub fn project_surface_with_state(
             action_running: port.dashboard_action_running(),
             error: port.dashboards_error().to_owned(),
             toast: port.dashboards_toast().to_owned(),
-            dir_hint: port.dashboards_dir().to_owned(),
             confirm_delete,
             active_title: fallback.map_or("", |d| d.title.as_str()).to_owned(),
             active_subtitle: fallback.map_or("", |d| d.subtitle.as_str()).to_owned(),
@@ -414,7 +403,6 @@ pub fn project_surface_with_state(
             active_badge: String::new(),
             active_badge_tone: "muted".to_owned(),
             active_badge_count: -1,
-            active_has_command: fallback.is_some_and(|d| d.has_command),
             active_refresh_label: String::new(),
             active_error: String::new(),
             html_has_content: false,
