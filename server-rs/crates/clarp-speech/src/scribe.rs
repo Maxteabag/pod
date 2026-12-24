@@ -58,10 +58,12 @@ impl Scribe {
         if let Some(language) = asked.language.filter(one) {
             fields.push(("language_code", language.to_string()));
         }
-        // Each word is a field of its own, cut to what the provider takes of one.
+        // Each word is a field of its own, cut to what the provider takes of one, and
+        // no more of them than it takes.
         fields.extend(
             terms(asked.listen_for)
                 .into_iter()
+                .take(100)
                 .map(|term| ("keyterms", term.chars().take(49).collect())),
         );
         fields
@@ -233,6 +235,11 @@ Content-Type: audio/mp4\r\n\r\n\x00\x01clip\r\n------clarpB--\r\n";
                 ("keyterms", "Maximus"),
                 ("keyterms", &long[..49]),
             ]
+        );
+        let many = scribe.fields(&asked(&"Clarp, ".repeat(150), None));
+        assert_eq!(
+            many.iter().filter(|(name, _)| *name == "keyterms").count(),
+            100
         );
         // A set of languages is left to the engine, and so is none.
         for language in [Some("en,nb"), None, Some("")] {

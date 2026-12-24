@@ -1321,6 +1321,23 @@ fn one_question_is_asked_of_claude_code_outside_every_conversation() {
 }
 
 #[test]
+fn a_reading_without_a_schema_has_its_instructions_as_the_system_prompt() {
+    let reading = crate::Reading {
+        instructions: "Reply with a list.".to_string(),
+        asked: "the material".to_string(),
+        ..crate::Reading::default()
+    };
+    let launch = Claude::with_program("/opt/claude")
+        .reads(&reading)
+        .unwrap()
+        .launch;
+    let system = ["--system-prompt", "Reply with a list."];
+    assert!(launch.args.windows(2).any(|pair| pair == system));
+    assert!(launch.args.windows(2).any(|pair| pair == ["--tools", ""]));
+    assert_eq!(launch.stdin, b"the material");
+}
+
+#[test]
 fn claude_reads_strips_tools_mcp_and_settings_while_preserving_frontier_model() {
     let claude = Claude::with_program("/opt/claude");
     let reading = crate::Reading {

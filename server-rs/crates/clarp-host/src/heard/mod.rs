@@ -71,6 +71,7 @@ pub struct Ears {
     pub(crate) installs: install::Desk,
     pub(crate) vocab: crate::vocabulary::Desk,
     pub(crate) workspace: Arc<crate::vocabulary::workspace::Cache>,
+    pub(crate) curated: Arc<clarp_vocabulary::curator::Cache>,
     pub(crate) judge: crate::vocabulary::judge::Judge,
     /// The Host's own engine, and the model it runs (`small.en`). `None`: this Host has
     /// none of its own.
@@ -232,6 +233,7 @@ impl Ears {
             judge: Default::default(),
             vocab: Default::default(),
             workspace: Default::default(),
+            curated: Default::default(),
             settings_lock: Default::default(),
             scribe: Arc::new(scribe),
             nova: Arc::new(nova),

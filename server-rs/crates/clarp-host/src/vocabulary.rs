@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 pub(crate) mod audio;
 mod compile;
+mod curator;
 pub(crate) mod judge;
 mod port;
 pub(crate) mod store;

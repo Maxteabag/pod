@@ -323,6 +323,8 @@ mod terminal_turn;
 mod tools_owner_free;
 #[path = "host/transcription_agent.rs"]
 mod transcription_agent;
+#[path = "host/curated_vocabulary.rs"]
+mod curated_vocabulary;
 #[path = "host/transcription_errors.rs"]
 mod transcription_errors;
 #[path = "host/transcription_inventory.rs"]

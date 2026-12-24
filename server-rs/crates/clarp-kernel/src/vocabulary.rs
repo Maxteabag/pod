@@ -16,7 +16,15 @@ pub struct Budget {
     pub capacity: i64,
     pub max_term_chars: Option<usize>,
     pub supports_prose: bool,
+    /// The most bytes all terms may have together, for an engine that counts tokens beside
+    /// terms and refuses the clip over its limit. No token is shorter than a byte, so a list
+    /// within it is within the engine's limit whatever its tokenizer does.
+    #[serde(skip)]
+    pub max_bytes: Option<usize>,
 }
+
+/// Deepgram takes 500 tokens over all keyterms of a request and answers 400 to more.
+pub const DEEPGRAM_KEYTERM_TOKENS: usize = 500;
 
 #[allow(clippy::expect_used)]
 pub static BUDGETS: LazyLock<Vec<Budget>> = LazyLock::new(|| {
@@ -32,6 +40,9 @@ pub fn budget_for(provider: &str, model: &str) -> Budget {
         .clone();
     if !model.is_empty() {
         base.model = model.to_string();
+    }
+    if key == "deepgram" {
+        base.max_bytes = Some(DEEPGRAM_KEYTERM_TOKENS);
     }
     if key == "cartesia" && base.model.trim().eq_ignore_ascii_case("ink-whisper") {
         base.capacity = 0;
@@ -131,6 +142,7 @@ struct Selection<'a> {
     chosen: Vec<Term>,
     dropped: Vec<Value>,
     used: usize,
+    bytes: usize,
 }
 
 impl Selection<'_> {
@@ -165,11 +177,15 @@ impl Selection<'_> {
                 .count(),
             _ => 1,
         };
-        if self.used + cost > self.budget.capacity as usize {
+        let bytes = self.bytes + fitted.text.len();
+        if self.used + cost > self.budget.capacity as usize
+            || self.budget.max_bytes.is_some_and(|most| bytes > most)
+        {
             self.drop_term(t, "over budget");
             return;
         }
         self.used += cost;
+        self.bytes = bytes;
         self.seen.insert(key);
         self.chosen.push(fitted);
     }
@@ -190,6 +206,7 @@ pub fn compile(packs: &[Pack], budget: &Budget) -> Value {
         chosen: Vec::new(),
         dropped: Vec::new(),
         used: 0,
+        bytes: 0,
     };
     let active: Vec<_> = packs
         .iter()

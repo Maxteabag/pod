@@ -100,7 +100,8 @@ pub struct Reading {
     pub instructions: String,
     /// What is to be read.
     pub asked: String,
-    /// The shape the answer has to have, as a JSON schema.
+    /// The shape the answer has to have, as a JSON schema. Empty: the instructions say it
+    /// themselves, and Claude Code is given them alone as its system prompt.
     pub schema: String,
     pub model: Option<String>,
     pub effort: Option<String>,
