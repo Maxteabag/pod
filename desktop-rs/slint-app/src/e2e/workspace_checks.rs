@@ -140,9 +140,9 @@ pub(super) fn composer_check(out: String) {
             let pane = app_now().active_id();
             let bounds = |id: &str| native_ui_checks::element(&format!("{id}:{pane}")).as_ref().map(rect);
             let boxes = (bounds("steer-chip"), bounds("queue-manage"), bounds("composer-surface"));
-            check(matches!(boxes, (Some((x, _, _, _)), Some((right, _, width, _)), Some((editor, _, span, _)))
-                if (x - editor).abs() <= 1.0 && (right + width - editor - span).abs() <= 1.0),
-                &format!("queue and Manage align with the composer edges: {boxes:?}"));
+            check(matches!(boxes, (Some((x, _, wide, _)), Some((manage, _, width, _)), Some((editor, _, span, _)))
+                if (x - editor).abs() <= 1.0 && (wide - span).abs() <= 1.0 && manage > x && manage + width < x + wide),
+                &format!("the queue's box is as wide as the composer, with Manage inside it: {boxes:?}"));
             gallery::labels::quota(window);
             shot(&out2, "composer-01-notices");
             app_now().focus_composer();

@@ -3,6 +3,7 @@ import { ScrollView } from "std-widgets.slint";
 import { ChromeText, Look, Palette } from "theme.slint";
 import { Field } from "fields.slint";
 import { TextButton } from "kit/buttons.slint";
+import { RowQuestion } from "kit/question.slint";
 import { Divider } from "kit/cards.slint";
 import { ToggleRow } from "agent_controls.slint";
 
@@ -122,6 +123,9 @@ component PrivacyCard inherits ProviderCard {
 component ConnectorItemRow inherits VerticalLayout {
     in property <ProviderConnectorRow> item;
     in property <bool> last;
+    property <bool> asking;
+    property <string> shown: root.item.id;
+    changed shown => { root.asking = false; }
     accessible-role: groupbox;
     accessible-id: "provider-connector:" + root.item.id;
     accessible-label: root.item.name;
@@ -139,17 +143,31 @@ component ConnectorItemRow inherits VerticalLayout {
                 ProviderHeading { text: root.item.name; }
                 ProviderDetail { text: root.item.status-label; }
             }
-            TextButton {
+            if !root.asking || !root.item.connected: TextButton {
+                accessible-id: "provider-connector-toggle:" + root.item.id;
                 text: root.item.connected ? @tr("Disconnect") : @tr("Connect");
+                danger: root.item.connected;
                 enabled: !ProviderBridge.connectors-busy;
                 clicked => {
                     if (root.item.connected) {
-                        ProviderBridge.disconnect-connector(root.item.id);
+                        root.asking = true;
                     } else {
                         ProviderBridge.connect-connector(root.item.id);
                     }
                 }
             }
+        }
+        if root.asking && root.item.connected: RowQuestion {
+            // i18n: Privacy and connectors page, question before removing the agents' access to a service; {} is the service
+            question: @tr("Disconnect {}? Your agents can no longer use it.", root.item.name);
+            action: @tr("Disconnect");
+            action-id: "provider-connector-confirm:" + root.item.id;
+            enabled: !ProviderBridge.connectors-busy;
+            confirmed => {
+                root.asking = false;
+                ProviderBridge.disconnect-connector(root.item.id);
+            }
+            cancelled => { root.asking = false; }
         }
         if root.item.can-manage: ToggleRow {
             // i18n: Privacy and connectors page, switch on a connector: the agent asks before it changes anything there

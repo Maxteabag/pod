@@ -10,6 +10,7 @@ AgentDialogs queue_save void string,string
 AgentDialogs queue_send void string
 AgentDialogs queue_steer void string
 AgentDialogs queue_take_over void string
+AgentDialogs queue_undo void -
 AgentDialogs rename_submit void -
 AgentDialogs waiting_act void string,string,string
 AppWindow archive_toggled void bool

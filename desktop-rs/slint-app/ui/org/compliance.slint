@@ -3,6 +3,7 @@ import { ScrollView, CheckBox } from "std-widgets.slint";
 import { Palette, Look, ChromeText } from "../theme.slint";
 import { Field } from "../fields.slint";
 import { TextButton } from "../kit/buttons.slint";
+import { RowQuestion } from "../kit/question.slint";
 import { Badge, Chip } from "../kit/chips.slint";
 import { OrgBridge, OrgCard } from "models.slint";
 import { OrgConsole, ConsoleBar, ConsoleText } from "console.slint";
@@ -323,6 +324,7 @@ component FrameworkCard inherits Rectangle {
 }
 
 component Overview inherits VerticalLayout {
+    property <bool> asks-discard;
     spacing: Space.small;
     property <int> columns: root.width >= Grid.u490 ? 4 : root.width >= Grid.u365 ? 3 : root.width >= Grid.u245 ? 2 : 1;
     HorizontalLayout {
@@ -339,8 +341,23 @@ component Overview inherits VerticalLayout {
             // i18n: Organization settings, discard pending checkbox edits
             text: OrgCompliance.dirty ? @tr("Discard changes") : @tr("Refresh");
             enabled: OrgConsole.editable && OrgCompliance.editing == "";
-            clicked => { OrgBridge.select-tab("compliance"); }
+            clicked => {
+                if (OrgCompliance.dirty) { root.asks-discard = true; }
+                else { OrgBridge.select-tab("compliance"); }
+            }
         }
+    }
+    if root.asks-discard && OrgCompliance.dirty: RowQuestion {
+        // i18n: Organization settings, question before the unsaved choice of frameworks is thrown away
+        question: @tr("Discard your changes? The frameworks go back to what was saved.");
+        action: @tr("Discard changes");
+        action-id: "report-discard-confirm";
+        enabled: OrgConsole.editable;
+        confirmed => {
+            root.asks-discard = false;
+            OrgBridge.select-tab("compliance");
+        }
+        cancelled => { root.asks-discard = false; }
     }
     if OrgCompliance.has-controls: Rectangle {
         height: Grid.u3;

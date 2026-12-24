@@ -85,6 +85,7 @@ fn show(app: &App, window: &AppWindow) {
         globals.set_queue_paused(engine.turn_queue_paused());
         globals.set_queue_loading(engine.turn_queue_loading());
         globals.set_queue_error(engine.turn_queue_error().into());
+        globals.set_queue_removed(engine.queued_turn_removed(&s.queue_session));
         let items: Vec<QueuedTurn> = engine
             .turn_queue(&s.queue_session)
             .iter()
@@ -98,7 +99,7 @@ fn show(app: &App, window: &AppWindow) {
                     draft: s.queue_drafts.get(id.as_str()).cloned().unwrap_or_else(|| text.clone()),
                     id: id.into(),
                     text,
-                    stamp: json::string(item, "enqueued_at").into(),
+                    stamp: enqueued(item).into(),
                 }
             })
             .collect();
@@ -120,6 +121,16 @@ fn show(app: &App, window: &AppWindow) {
         globals.set_queue_focus_id(SharedString::new());
         focus(window, "queue");
     }
+}
+
+/// When a message was queued, as the chat list writes times. The computer
+/// sends milliseconds; older ones sent a written timestamp.
+fn enqueued(item: &json::Object) -> String {
+    let at = match json::integer(item, "enqueued_at") {
+        at if at > 0 => at,
+        _ => clarp_core::time_format::epoch_ms(&json::string(item, "enqueued_at")).unwrap_or(0),
+    };
+    crate::view::stamp(at)
 }
 
 // The editor is virtualized. Keep its current model row up to date too
@@ -246,6 +257,7 @@ pub fn open_queue(app: &Rc<App>, window: &AppWindow, session: &str) {
     });
     window.global::<AgentDialogs>().set_queue_focus_id(SharedString::new());
     open_overlay(app, window, QUEUE);
+    app.engine.borrow_mut().forget_removed_turn(session);
     app.engine.borrow_mut().load_turn_queue(session);
     pump_now(app);
     show(app, window);
@@ -378,6 +390,12 @@ pub fn wire(window: &AppWindow) {
     globals.bind_queue_delete(|id| with_window(|app, _| {
         app.engine.borrow_mut().delete_queued_turn(&id);
         pump_now(app);
+    }));
+    globals.bind_queue_undo(|| with_window(|app, window| {
+        let session = state(|s| s.queue_session.clone());
+        app.engine.borrow_mut().restore_removed_turn(&session);
+        pump_now(app);
+        show(app, window);
     }));
     globals.bind_cancel(|| with_window(close));
 }

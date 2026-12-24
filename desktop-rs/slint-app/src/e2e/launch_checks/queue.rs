@@ -227,7 +227,7 @@ pub(super) fn stages(out: String) -> Vec<Stage> {
                     "the editor reflects the actual saved value",
                 );
                 check(
-                    element("queue-save:q1").is_some_and(|e| e.accessible_enabled() == Some(false)),
+                    element("queue-save:q1").is_none(),
                     "no extra save after whitespace normalization",
                 );
                 long_queue(true);
