@@ -1,6 +1,7 @@
 //! Exercise both module forms while Settings has borrowed the sidebar space.
 use super::{AppWindow, ModulesBridge, Stage, bounds, check, click, item, requests, settled, shot};
 use crate::headless;
+use beauty_compiler::geometry::Box2;
 use i_slint_core::{items::TextInput, window::WindowInner};
 use serde_json::json;
 use slint::{ComponentHandle, platform::Key};
@@ -47,6 +48,14 @@ fn confirm_toggle(w: &AppWindow, on: bool) {
     );
 }
 
+// A time is a number and the menu for its unit, on one line.
+fn timed(w: &AppWindow, id: &str) -> Option<Box2> {
+    let amount = bounds::control(w, id)?;
+    let unit = bounds::control(w, &format!("{id}-unit"))?;
+    (amount.right() + 3.9 <= unit.0)
+        .then(|| Box2(amount.0, amount.1, unit.right() - amount.0, amount.3))
+}
+
 fn geometry(w: &AppWindow, model: bool) {
     let area = |id| bounds::control(w, id);
     let hook = area("module-editor-hook");
@@ -63,7 +72,7 @@ fn geometry(w: &AppWindow, model: bool) {
         ),
     );
     if model {
-        let delay = area(DEBOUNCE);
+        let delay = timed(w, DEBOUNCE);
         check(
             delay
                 .zip(hook)
@@ -75,8 +84,8 @@ fn geometry(w: &AppWindow, model: bool) {
         bounds::form(w);
         return;
     }
-    let first = area(INTERVAL);
-    let second = area(IDLE);
+    let first = timed(w, INTERVAL);
+    let second = timed(w, IDLE);
     check(
         first
             .zip(second)
@@ -179,12 +188,15 @@ pub(super) fn compact(out: String) -> Stage {
                         focused(w, INTERVAL, "45"),
                         "resizing keeps the edited Interval and focus",
                     );
+                    // The unit's menu comes between the two numbers.
                     headless::press(Key::Tab);
-                    replace("900");
+                    headless::press(Key::Tab);
+                    // The field opens in minutes: the fixture waits half an hour.
+                    replace("15");
                 }
                 6 => {
                     check(
-                        focused(w, IDLE, "900"),
+                        focused(w, IDLE, "15"),
                         "Tab reaches Idle threshold and accepts input",
                     );
                     shot(&out, "modules-idle-520");
@@ -208,6 +220,10 @@ pub(super) fn compact(out: String) -> Stage {
                     }
                 }
                 8 => {
+                    if item(w, "module-reset-confirm:idle").is_some() {
+                        click(w, "module-reset-confirm:idle");
+                        return false;
+                    }
                     if item(w, "module-customized:idle").is_some() {
                         return false;
                     }
@@ -285,8 +301,8 @@ pub(super) fn keeper(out: String) -> Stage {
                 1 if !click(w, "module-edit:goal_keeper") => return false,
                 1 => {}
                 2 => {
-                    let interval = bounds::control(w, INTERVAL);
-                    let debounce = bounds::control(w, DEBOUNCE);
+                    let interval = timed(w, INTERVAL);
+                    let debounce = timed(w, DEBOUNCE);
                     check(
                         interval.zip(debounce).is_some_and(|(i, d)| {
                             (i.0 - d.0).abs() <= 1. && (i.right() - d.right()).abs() <= 1.
@@ -316,6 +332,13 @@ pub(super) fn keeper(out: String) -> Stage {
                     }
                 }
                 5 => {
+                    if item(w, "module-reset-confirm:goal_keeper").is_some() {
+                        click(w, "module-reset-confirm:goal_keeper");
+                        return false;
+                    }
+                    if item(w, "module-customized:goal_keeper").is_some() {
+                        return false;
+                    }
                     check(
                         requests("POST", &format!("{PATH}/reset")).len() == 1
                             && item(w, "module-customized:goal_keeper").is_none(),

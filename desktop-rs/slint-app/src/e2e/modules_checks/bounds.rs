@@ -71,7 +71,7 @@ pub(super) fn summary(window: &AppWindow, id: &str) {
     let outer = Box2(x, y, w, h);
     let mut prior = Vec::new();
     edges::gutter(&row);
-    for label in [&data.title, &data.status, &data.policy] {
+    for label in [&data.title, &data.note] {
         if label.is_empty() {
             continue;
         }
@@ -115,7 +115,7 @@ pub(super) fn required_visible(window: &AppWindow) -> bool {
 
 pub(super) fn card(window: &AppWindow) {
     let Some(card) = find(window, "module-edit:capture")
-        .and_then(|button| ancestors(button).find(|p| radius(p).is_some() && rect(p).3 > 64.))
+        .and_then(|button| ancestors(button).find(|p| rect(p).3 > 64.))
     else {
         return check(false, "the editor has a containing card");
     };
@@ -195,8 +195,7 @@ pub(super) fn compact_controls(w: &AppWindow, target: f32, sidebar: bool) {
         ("idle", "Idle intention check"),
     ] {
         let heading = find(w, &format!("module-edit:{id}")).and_then(|button| {
-            let card =
-                ancestors(button.clone()).find(|p| radius(p).is_some() && rect(p).3 > 64.)?;
+            let card = ancestors(button.clone()).find(|p| rect(p).3 > 64.)?;
             let label = visible(label_item(&card, title)?, scale)?;
             let (_, line) = text_size(&card, title)?;
             Some((label, line, visible(button, scale)?.0))

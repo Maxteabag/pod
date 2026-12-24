@@ -28,6 +28,9 @@ fn summary(module: &ModuleManifest, org: Option<&str>) -> ModuleSummary {
         title: present::name(module).into(),
         status: present::status(module).into(),
         policy: present::policy_badge(module, org).into(),
+        note: present::note(module, org).into(),
+        installed: module.desired_enabled,
+        locked: present::installation_locked(module),
     }
 }
 
@@ -64,11 +67,6 @@ fn detail(module: &ModuleManifest, org: Option<&str>) -> ModuleDetail {
     };
     let managed = present::organization(module, org)
         .map_or_else(String::new, |name| tr!("Managed by {}", name));
-    let action = if module.desired_enabled {
-        tr!("Uninstall")
-    } else {
-        tr!("Install")
-    };
     let instructions = &module.instructions;
     let count = if instructions.tokens_per_turn == 0 {
         String::new()
@@ -85,7 +83,9 @@ fn detail(module: &ModuleManifest, org: Option<&str>) -> ModuleDetail {
         .unwrap_or_else(|| match module.id.as_str() {
             "intentions" => tr!("Track requests and their evidence across agent conversations."),
             "calls" => tr!("Talk to agents in real-time calls and manage call participants."),
-            "voice" => tr!("Use speech input and spoken replies with the Host’s voice engines."),
+            "voice" => {
+                tr!("Use speech input and spoken replies with the computer’s voice engines.")
+            }
             _ => module
                 .ui_surfaces
                 .first()
@@ -97,8 +97,6 @@ fn detail(module: &ModuleManifest, org: Option<&str>) -> ModuleDetail {
         description: description.into(),
         managed: managed.into(),
         lock_note: lock_note.into(),
-        action: action.into(),
-        installation_locked,
         janitors_locked: present::janitors_locked(module),
         surfaces: model(module.ui_surfaces.iter().map(|surface| ModuleLine {
             title: surface.title.as_str().into(),
@@ -130,9 +128,9 @@ pub fn show(app: &App, window: &AppWindow) {
     bridge.set_offered(state.offered == Some(true));
     bridge.set_error(state.error.as_str().into());
     bridge.set_notice(match state.offered {
-        Some(false) => tr!("This Host does not offer a module catalogue. Modules are available on supporting Hosts."),
-        _ if !engine.connected() => tr!("Connect to the Host to view its modules."),
-        None => tr!("Checking Host capabilities…"),
+        Some(false) => tr!("Update Pod on this computer to use modules."),
+        _ if !engine.connected() => tr!("Connect to a computer to see its modules."),
+        None => tr!("Checking what this computer supports…"),
         Some(true) if state.catalogue.is_empty() && state.busy() => tr!("Loading modules…"),
         Some(true) if state.catalogue.is_empty() && state.error.is_empty() => tr!("No optional modules reported."),
         Some(true) => String::new(),
@@ -245,8 +243,9 @@ fn editor(module: &ModuleManifest, janitor: &Janitor) -> ModuleJanitorEdit {
             tr!("Your organization chooses the model and the data region.")
         } else {
             // i18n: Module settings, what an empty model field means
-            tr!("Leave the model empty to use the Host default.")
-        }.into(),
+            tr!("Leave the model empty to use the default.")
+        }
+        .into(),
         lock_hook: lock("hook"),
         fixed_hook: !janitor.edits("hook"),
         lock_tier: lock("tier"),

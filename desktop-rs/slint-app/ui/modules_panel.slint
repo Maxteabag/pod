@@ -1,7 +1,10 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { CheckBox, ScrollView } from "std-widgets.slint";
 import { ChromeText, Look, Palette } from "theme.slint";
-import { TextButton } from "kit/buttons.slint";
+import { IconButton, TextButton } from "kit/buttons.slint";
+import { Divider } from "kit/cards.slint";
+import { RowQuestion } from "kit/question.slint";
+import { Switch } from "kit/switch.slint";
 import { Editor, Field } from "fields.slint";
 import { SelectBox } from "agent_controls.slint";
 import { TooltipArea } from "tooltip.slint";
@@ -11,6 +14,10 @@ export struct ModuleSummary {
     title: string,
     status: string,
     policy: string,
+    // Beside the switch in the list: who decides, or that a restart is due.
+    note: string,
+    installed: bool,
+    locked: bool,
 }
 
 export struct ModuleLine {
@@ -36,8 +43,6 @@ export struct ModuleDetail {
     description: string,
     managed: string,
     lock-note: string,
-    action: string,
-    installation-locked: bool,
     janitors-locked: bool,
     surfaces: [ModuleLine],
     janitors: [ModuleJanitor],
@@ -174,37 +179,31 @@ component ModuleButton inherits TextButton {
     }
 }
 
+component ModuleSwitch inherits Switch {
+    in property <ModuleSummary> module;
+    label: root.module.title;
+    checked: root.module.installed;
+    enabled: !root.module.locked && !ModulesBridge.busy && ModulesBridge.online && ModulesBridge.editor.id == "";
+    toggled => { ModulesBridge.toggle-installation(root.module.id); }
+}
+
 component ModuleRow inherits Rectangle {
     in property <ModuleSummary> module;
     accessible-role: button;
     accessible-id: "module:" + root.module.id;
     accessible-label: root.module.title;
-    accessible-description: root.module.status + (root.module.policy == "" ? "" : ", " + root.module.policy);
+    accessible-description: root.module.note;
     property <bool> can-open: !ModulesBridge.busy && ModulesBridge.online;
     accessible-enabled: root.can-open;
     accessible-action-default => {
         if (root.can-open) { ModulesBridge.open-module(root.module.id); }
     }
-    border-radius: Look.r-card;
-    border-width: Grid.pixel;
-    border-color: focus.has-focus ? Palette.accent : Palette.border;
-    background: touch.has-hover ? Palette.hover : Palette.control;
+    height: Math.max(Grid.u24, line.preferred-height);
+    border-radius: Look.r-control;
+    border-width: focus.has-focus ? Grid.pixel : 0px;
+    border-color: Palette.accent;
+    background: touch.has-hover ? Palette.hover : transparent;
 
-    HorizontalLayout {
-        padding-left: Space.medium;
-        padding-right: Space.medium;
-        padding-top: Space.small;
-        padding-bottom: Space.small;
-        spacing: Space.normal;
-        cross-axis-alignment: center;
-        VerticalLayout {
-            horizontal-stretch: 1;
-            spacing: Space.pin;
-            Heading { text: root.module.title; }
-            DetailText { text: root.module.status; }
-        }
-        if root.module.policy != "": DetailText { text: root.module.policy; horizontal-alignment: right; }
-    }
     focus := FocusScope {
         key-pressed(event) => {
             if (root.can-open && (event.text == Key.Return || event.text == " ")) {
@@ -219,6 +218,67 @@ component ModuleRow inherits Rectangle {
         enabled: root.can-open;
         mouse-cursor: pointer;
         clicked => { ModulesBridge.open-module(root.module.id); }
+    }
+    line := HorizontalLayout {
+        padding-left: Space.room;
+        padding-right: Space.room;
+        spacing: Space.large;
+        cross-axis-alignment: center;
+        DetailText {
+            horizontal-stretch: 1;
+            text: root.module.title;
+            color: Palette.text;
+            font-size: ChromeText.label;
+            font-weight: 500;
+        }
+        if root.module.note != "": DetailText { text: root.module.note; horizontal-alignment: right; }
+        ModuleSwitch { module: root.module; control-id: "module-switch:" + root.module.id; }
+        Image {
+            source: @image-url("icons/chevron-right.svg");
+            width: Grid.u7;
+            height: Grid.u7;
+            colorize: Palette.muted;
+            accessible-role: none;
+        }
+    }
+    Divider { y: parent.height - self.height; }
+}
+
+// A time as a number and a unit. Outside it is always whole seconds.
+component DurationField inherits HorizontalLayout {
+    in-out property <string> seconds;
+    in property <string> input-id;
+    in property <string> name;
+    in property <bool> enabled;
+    property <[int]> factors: [1, 60, 3600];
+    property <bool> known: root.seconds.is-float();
+    property <int> total: root.known ? root.seconds.to-float() : 0;
+    function put() {
+        root.seconds = amount.text.is-float()
+            ? "" + Math.round(amount.text.to-float() * root.factors[unit.current-index]) : amount.text;
+    }
+    init => {
+        unit.current-index = root.total >= 3600 && root.total.mod(3600) == 0 ? 2
+            : root.total >= 60 && root.total.mod(60) == 0 ? 1 : 0;
+        amount.text = root.known ? "" + root.total / root.factors[unit.current-index] : root.seconds;
+    }
+    spacing: Space.small;
+    amount := Field {
+        horizontal-stretch: 1;
+        input-id: root.input-id;
+        accessible-label: root.name;
+        enabled: root.enabled;
+        edited => { root.put(); }
+    }
+    unit := SelectBox {
+        horizontal-stretch: 0;
+        accessible-id: root.input-id + "-unit";
+        // i18n: Janitor settings, accessibility label of the menu beside a time field (noun)
+        accessible-label: @tr("Unit of time");
+        // i18n: Janitor settings, units in the menu beside a time field (lowercase, after a number)
+        model: [@tr("unit" => "seconds"), @tr("unit" => "minutes"), @tr("unit" => "hours")];
+        enabled: root.enabled;
+        selected => { root.put(); }
     }
 }
 
@@ -251,22 +311,22 @@ component JanitorEditor inherits VerticalLayout {
         VerticalLayout {
             spacing: Space.tight;
             // i18n: Janitor settings, label of the field for the time between runs
-            FieldLabel { text: @tr("Every (seconds)"); locked: root.editor.lock-interval; }
-            Field {
+            FieldLabel { text: @tr("Every"); locked: root.editor.lock-interval; }
+            DurationField {
                 input-id: "module-editor-interval";
-                accessible-label: @tr("Every (seconds)");
-                text <=> root.interval;
+                name: @tr("Every");
+                seconds <=> root.interval;
                 enabled: root.ready && !root.editor.lock-interval;
             }
         }
         VerticalLayout {
             spacing: Space.tight;
             // i18n: Janitor settings, label of the field: run once the chat has been idle this long
-            FieldLabel { text: @tr("After this long idle (seconds)"); locked: root.editor.lock-idle; }
-            Field {
+            FieldLabel { text: @tr("After this long idle"); locked: root.editor.lock-idle; }
+            DurationField {
                 input-id: "module-editor-idle";
-                accessible-label: @tr("After this long idle (seconds)");
-                text <=> root.idle;
+                name: @tr("After this long idle");
+                seconds <=> root.idle;
                 enabled: root.ready && !root.editor.lock-idle;
             }
         }
@@ -276,21 +336,21 @@ component JanitorEditor inherits VerticalLayout {
         VerticalLayout {
             spacing: Space.tight;
             // i18n: Janitor settings, label of the field for the pause before a run
-            FieldLabel { text: @tr("Wait before running (seconds)"); locked: root.editor.lock-debounce; }
-            Field {
+            FieldLabel { text: @tr("Wait before running"); locked: root.editor.lock-debounce; }
+            DurationField {
                 input-id: "module-editor-debounce";
-                accessible-label: @tr("Wait before running (seconds)");
-                text <=> root.debounce;
+                name: @tr("Wait before running");
+                seconds <=> root.debounce;
                 enabled: root.ready && !root.editor.lock-debounce;
             }
         }
         if root.editor.show-model-interval: VerticalLayout {
             spacing: Space.tight;
-            FieldLabel { text: @tr("Every (seconds)"); locked: root.editor.lock-interval; }
-            Field {
+            FieldLabel { text: @tr("Every"); locked: root.editor.lock-interval; }
+            DurationField {
                 input-id: "module-editor-interval";
-                accessible-label: @tr("Every (seconds)");
-                text <=> root.interval;
+                name: @tr("Every");
+                seconds <=> root.interval;
                 enabled: root.ready && !root.editor.lock-interval;
             }
         }
@@ -304,7 +364,7 @@ component JanitorEditor inherits VerticalLayout {
                 Field {
                     input-id: "module-editor-model";
                     accessible-label: @tr("Model");
-                    placeholder-text: @tr("Host default");
+                    placeholder-text: @tr("Computer default");
                     text <=> root.model-id;
                     enabled: root.ready && !root.editor.lock-model;
                 }
@@ -339,7 +399,7 @@ component JanitorEditor inherits VerticalLayout {
     }
     if ModulesBridge.edit-error != "": DetailText {
         text: ModulesBridge.edit-error;
-        color: Palette.accent;
+        color: Palette.danger;
     }
     HorizontalLayout {
         alignment: start;
@@ -370,12 +430,12 @@ component JanitorCard inherits Rectangle {
     in property <ModuleJanitor> janitor;
     in property <bool> locked;
     property <bool> log-open;
-    border-radius: Look.r-card;
-    border-width: Grid.pixel;
-    border-color: Palette.border;
-    background: Palette.control;
+    property <bool> asking;
+    property <bool> ready: !root.locked && !ModulesBridge.busy && ModulesBridge.online && ModulesBridge.editor.id == "";
+    Divider { y: 0px; }
     VerticalLayout {
-        padding: Space.normal;
+        padding-top: Space.room;
+        padding-bottom: Space.room;
         spacing: Space.pin;
         HorizontalLayout {
             spacing: Space.normal;
@@ -392,15 +452,25 @@ component JanitorCard inherits Rectangle {
                 text: @tr("Edit");
                 accessible-id: "module-edit:" + root.janitor.id;
                 accessible-description: @tr("Edit {}", root.janitor.title);
-                enabled: !root.locked && !ModulesBridge.busy && ModulesBridge.online && ModulesBridge.editor.id == "";
+                enabled: root.ready;
                 clicked => { ModulesBridge.open-editor(root.janitor.id); }
             }
-            ModuleButton {
+            if root.janitor.customized: ModuleButton {
                 text: @tr("Reset to default");
                 accessible-id: "module-reset:" + root.janitor.id;
-                enabled: !root.locked && !ModulesBridge.busy && ModulesBridge.online && ModulesBridge.editor.id == "";
-                clicked => { ModulesBridge.reset-janitor(root.janitor.id); }
+                enabled: root.ready;
+                clicked => { root.asking = true; }
             }
+        }
+        if root.asking: RowQuestion {
+            // i18n: Module details, question before a janitor's settings go back to their defaults; {} is the janitor's name
+            question: @tr("Reset {}? Your settings for it are lost.", root.janitor.title);
+            // i18n: Module details, button that confirms the question (verb)
+            action: @tr("verb" => "Reset");
+            action-id: "module-reset-confirm:" + root.janitor.id;
+            enabled: root.ready;
+            confirmed => { root.asking = false; ModulesBridge.reset-janitor(root.janitor.id); }
+            cancelled => { root.asking = false; }
         }
         DetailText { text: root.janitor.description; }
         FactRow {
@@ -453,22 +523,21 @@ export component ModulesPanel inherits VerticalLayout {
         }
         Heading {
             horizontal-stretch: 1;
-            text: root.detail ? ModulesBridge.detail.summary.title : @tr("Host modules");
+            text: root.detail ? ModulesBridge.detail.summary.title : @tr("Modules");
             font-size: ChromeText.body;
         }
-        if ModulesBridge.offered: ModuleButton {
-            text: ModulesBridge.busy ? @tr("Working…") : @tr("Refresh");
+        if ModulesBridge.offered: IconButton {
+            icon: @image-url("icons/refresh.svg");
+            label: @tr("Refresh");
+            align-tip-end: true;
             accessible-id: "modules-refresh";
             enabled: !ModulesBridge.busy && !root.editing && ModulesBridge.online;
             clicked => { ModulesBridge.refresh(); }
         }
-        if root.detail: ModuleButton {
-            primary: true;
-            text: ModulesBridge.detail.action;
-            accessible-id: "module-installation";
-            accessible-description: ModulesBridge.detail.lock-note;
-            enabled: !ModulesBridge.detail.installation-locked && !ModulesBridge.busy && !root.editing && ModulesBridge.online;
-            clicked => { ModulesBridge.toggle-installation(ModulesBridge.detail.summary.id); }
+        if root.detail: ModuleSwitch {
+            y: (parent.height - self.height) / 2;
+            module: ModulesBridge.detail.summary;
+            control-id: "module-installation";
         }
     }
     if ModulesBridge.notice != "": DetailText {
@@ -479,7 +548,7 @@ export component ModulesPanel inherits VerticalLayout {
     }
     if ModulesBridge.error != "": DetailText {
         text: ModulesBridge.error;
-        color: Palette.accent;
+        color: Palette.danger;
         accessible-role: text;
         accessible-label: self.text;
     }
@@ -494,7 +563,6 @@ export component ModulesPanel inherits VerticalLayout {
             padding-right: Space.large;
             padding-bottom: Space.normal;
             height: self.preferred-height;
-            spacing: Space.small;
             for module in ModulesBridge.catalogue: ModuleRow { module: module; }
         }
     }
@@ -524,7 +592,7 @@ export component ModulesPanel inherits VerticalLayout {
             padding-bottom: Space.normal;
             height: self.preferred-height;
             spacing: Space.small;
-            DetailText { text: ModulesBridge.detail.summary.status; }
+            if ModulesBridge.detail.summary.note != "" && ModulesBridge.detail.lock-note == "": DetailText { text: ModulesBridge.detail.summary.note; }
             if ModulesBridge.detail.managed != "": DetailText { text: ModulesBridge.detail.managed; }
             DetailText { text: ModulesBridge.detail.description; color: Palette.chrome-text; }
             if ModulesBridge.detail.lock-note != "": DetailText { text: ModulesBridge.detail.lock-note; }
