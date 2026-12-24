@@ -115,6 +115,16 @@ pub fn hook_label(hook: Hook) -> String {
     }
 }
 
+/// What a list row says beside the switch: only what the switch cannot.
+pub fn note(module: &ModuleManifest, host_org: Option<&str>) -> String {
+    let policy = policy_badge(module, host_org);
+    if policy.is_empty() && module.restart_required {
+        status(module)
+    } else {
+        policy
+    }
+}
+
 /// When the janitor runs, with its interval where it has one.
 pub fn runs_when(janitor: &Janitor) -> String {
     let every = clarp_core::time_format::compact_duration(
@@ -207,7 +217,8 @@ pub fn routing(janitor: &Janitor) -> String {
         ExecutionMode::Rust => tr!("Runs locally without a model"),
         _ if !model.is_empty() => model.clone(),
         // i18n: Module details, the organization picks the model of a janitor
-        ExecutionMode::OrgGateway => tr!("Chosen by your organization"), ExecutionMode::PersonalSubscriptionOrExplicitProvider => tr!("Host default"),
+        ExecutionMode::OrgGateway => tr!("Chosen by your organization"),
+        ExecutionMode::PersonalSubscriptionOrExplicitProvider => tr!("Computer's default"),
     }
 }
 
@@ -286,7 +297,13 @@ impl JanitorEdit<'_> {
                 .ok()
                 .filter(|value| (min..=max).contains(value))
                 .map(|value| (value != old).then_some(value))
-                .ok_or_else(|| tr!("Enter a whole number between {} and {} seconds.", min, max))
+                .ok_or_else(|| {
+                    let span = |seconds: u64| {
+                        clarp_core::time_format::compact_duration(seconds as i64 * 1000)
+                    };
+                    // i18n: Janitor settings, error under a time field; {0} and {1} are the shortest and longest time allowed ("1s", "24h 00m")
+                    tr!("Enter a time between {0} and {1}.", span(min), span(max))
+                })
         };
         if unlocked("debounce_seconds") && janitor.execution_mode != ExecutionMode::Rust {
             patch.debounce_seconds = number(self.debounce, 0, 300, current.debounce_seconds)?;

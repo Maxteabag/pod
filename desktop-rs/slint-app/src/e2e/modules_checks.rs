@@ -215,7 +215,7 @@ pub(super) fn run(out: String) {
                     "Intentions adds no instructions, so none are listed",
                 );
                 check(
-                    detail.action == "Install",
+                    !detail.summary.installed,
                     "module is available before installation",
                 );
                 bounds::card(window);
@@ -287,6 +287,19 @@ pub(super) fn run(out: String) {
             }),
         ),
         (
+            "confirm the reset",
+            Box::new(|_, window, _| {
+                if item(window, "module-reset-confirm:capture").is_none() {
+                    return false;
+                }
+                check(
+                    requests("POST", "/modules/intentions/janitors/capture/reset").is_empty(),
+                    "Reset asks before it sends anything",
+                );
+                click(window, "module-reset-confirm:capture")
+            }),
+        ),
+        (
             "default restored",
             Box::new(|_, window, _| {
                 if window.global::<ModulesBridge>().get_busy()
@@ -314,7 +327,7 @@ pub(super) fn run(out: String) {
             "persist install",
             Box::new(|_, window, _| {
                 let bridge = window.global::<ModulesBridge>();
-                if bridge.get_busy() || bridge.get_detail().action != "Uninstall" {
+                if bridge.get_busy() || !bridge.get_detail().summary.installed {
                     return false;
                 }
                 check(
@@ -329,7 +342,7 @@ pub(super) fn run(out: String) {
             "persist uninstall",
             Box::new(|_, window, _| {
                 let bridge = window.global::<ModulesBridge>();
-                if bridge.get_busy() || bridge.get_detail().action != "Install" {
+                if bridge.get_busy() || bridge.get_detail().summary.installed {
                     return false;
                 }
                 check(

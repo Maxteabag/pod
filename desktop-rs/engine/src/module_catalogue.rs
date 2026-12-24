@@ -98,11 +98,14 @@ impl Engine {
         }
     }
 
+    /// Turns a module on or off, from its own page or from the list.
     pub fn toggle_module_installation(&mut self, id: &str) {
-        let Some(module) = self
-            .module_catalogue
+        let state = &self.module_catalogue;
+        let Some(module) = state
             .detail()
-            .filter(|module| module.id == id)
+            .into_iter()
+            .chain(&state.catalogue)
+            .find(|module| module.id == id)
         else {
             return;
         };
@@ -194,7 +197,7 @@ impl Engine {
             }
         };
         if !accepted {
-            state.error = clarp_core::tr!("The Host returned an invalid module catalogue.");
+            state.error = clarp_core::tr!("The list of modules could not be read.");
         }
         true
     }
