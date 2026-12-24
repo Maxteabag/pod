@@ -32,8 +32,10 @@ pub fn plain(message: &str, status: u16) -> String {
         404 | 410 => tr!("The computer could not find this. It may have been deleted."),
         // i18n: error on any page: the computer did not answer in time
         408 | 504 => tr!("The computer took too long to answer. Try again."),
+        // i18n: error on any page: the computer holds something newer, or something else is under way
+        409 => tr!("The computer could not do this right now. Refresh and try again."),
         // i18n: error on any page: something else is using it just now
-        409 | 423 | 425 | 429 => tr!("The computer is busy with this. Try again in a moment."),
+        423 | 425 | 429 => tr!("The computer is busy with this. Try again in a moment."),
         // i18n: error on any page: the file or text sent is larger than allowed
         413 => tr!("This is too large to send."),
         // i18n: error on any page: the computer failed while doing it

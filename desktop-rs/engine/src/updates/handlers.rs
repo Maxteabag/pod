@@ -13,6 +13,17 @@ fn image_change(tag: &str) -> Change {
     if tag.starts_with("transcript-image:inline:") { Change::Media } else { Change::Updates }
 }
 
+/// The card's line for an answer the computer refused. A bare 409 means the
+/// question or form is not the one that was answered.
+fn not_sent(detail: &str, status: u16) -> String {
+    if status == 409 && detail == clarp_core::failure_text::plain("", status) {
+        // i18n: card status: the answer was not sent, because the question or form was changed after it was shown
+        return tr!("Not sent: this changed in the meantime. Read it again before you answer.");
+    }
+    // i18n: card status: the answer, decision or form was not sent; {} is the reason
+    tr!("Not sent: {}", detail)
+}
+
 impl Engine {
     fn current_artifact_tag<'a>(&self, tag: &'a str) -> Option<&'a str> {
         let Some(rest) = tag.strip_prefix("artifact-scope:") else { return Some(tag) };
@@ -188,7 +199,13 @@ impl Engine {
                 self.updates.feed(feed).owed = owed;
                 return true;
             }
-            self.updates.error = detail.to_owned();
+            // A list is not a thing that can have been deleted.
+            self.updates.error = if matches!(status, 404 | 410) {
+                // i18n: Updates, the list could not be loaded; a "Try again" button follows
+                tr!("This list couldn’t be loaded.")
+            } else {
+                detail.to_owned()
+            };
             if feed == Feed::Jobs {
                 self.updates.jobs_error = detail.to_owned();
                 self.changes.push(Change::Processes);
@@ -229,8 +246,7 @@ impl Engine {
         } else if let Some(rest) = tag.strip_prefix("decision-answer:") {
             let (artifact, decision) = rest.split_once('|').unwrap_or((rest, ""));
             self.updates.pending_actions.remove(&format!("decision:{decision}"));
-            // i18n: card status: the answer or decision was not sent; {} is the reason
-            self.updates.put_artifact_status(artifact.to_owned(), (tr!("Not sent: {}", detail), StatusTone::Danger));
+            self.updates.put_artifact_status(artifact.to_owned(), (not_sent(detail, status), StatusTone::Danger));
             self.changes.push(Change::Updates);
         } else if tag.starts_with("artifact-discard:") {
             let Some(artifact_id) = self.updates.take_discard(tag) else { return true };
@@ -245,8 +261,7 @@ impl Engine {
             }
         } else if let Some(rest) = tag.strip_prefix("form-submit:") {
             let artifact = rest.split('|').next().unwrap_or_default();
-            // i18n: card status: the form's answers were not sent; {} is the reason
-            self.updates.put_artifact_status(artifact.to_owned(), (tr!("Not sent: {}", detail), StatusTone::Danger));
+            self.updates.put_artifact_status(artifact.to_owned(), (not_sent(detail, status), StatusTone::Danger));
             self.changes.push(Change::Updates);
         } else if tag.starts_with("save-artifact:") {
             // i18n: error banner when saving an assistant message as an artifact failed; {} is the reason
