@@ -1,4 +1,4 @@
-import { Glass, GlassPage } from "glass.slint";
+import { GlassPage } from "glass.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Palette, Look, ChromeText, ChatLook } from "theme.slint";
@@ -6,6 +6,8 @@ import { Field } from "fields.slint";
 import { IconButton, IconTextButton, TextButton } from "kit/buttons.slint";
 import { Divider } from "kit/cards.slint";
 import { RowMenu } from "kit/row_menu.slint";
+import { RowQuestion } from "kit/question.slint";
+import { PageHeader } from "kit/page_header.slint";
 import { ShowMore } from "kit/show_more.slint";
 import { MediaPlayer, PlaybackBridge } from "playback.slint";
 
@@ -15,6 +17,8 @@ export global RecordingsBridge {
     in property <string> status;
     in property <string> problem;
     in property <string> elapsed;
+    // Long enough that throwing it away needs a question.
+    in property <bool> worth-asking;
     in property <bool> capturing;
     in property <bool> paused;
     in property <bool> saving;
@@ -121,134 +125,132 @@ component ClipCard inherits Rectangle {
                 }
             }
         }
-        if root.confirming: HorizontalLayout {
-            alignment: end;
-            spacing: Space.room;
-            TextButton {
-                text: @tr("Cancel");
-                clicked => { root.confirming = false; }
+        if root.confirming: RowQuestion {
+            // i18n: Recordings, question in the row before a recording is deleted; {} is its title
+            question: @tr("Delete “{}”? The sound and its notes are removed for good.", root.clip-row.title);
+            // i18n: Recordings, button that confirms the question (verb)
+            action: @tr("verb" => "Delete");
+            confirmed => {
+                RecordingsBridge.recording-action("delete", root.clip-row.key, "");
+                root.confirming = false;
             }
-            TextButton {
-                text: @tr("Permanently delete recording");
-                danger: true;
-                clicked => {
-                    RecordingsBridge.recording-action("delete", root.clip-row.key, "");
-                    root.confirming = false;
-                }
-            }
+            cancelled => { root.confirming = false; }
         }
         Divider { }
     }
 }
 
 export component Recordings inherits GlassPage {
-    if Glass.enabled: Rectangle {
-        width: Math.min(parent.width, Grid.u620);
-        x: (parent.width - self.width) / 2;
-        y: 0px;
-        height: toolbar.y + toolbar.height + Space.large / 2;
-        background: Glass.layer;
-        backdrop-blur: Glass.blur;
-    }
+    callback close();
+    property <bool> asking-discard;
+    property <bool> capturing: RecordingsBridge.capturing;
+    changed capturing => { root.asking-discard = false; }
     VerticalLayout {
         width: Math.min(parent.width, Grid.u620);
         x: (parent.width - self.width) / 2;
         height: parent.height;
-        spacing: Space.large;
-        padding: Space.large;
-        toolbar := HorizontalLayout {
-            spacing: Space.room;
-            Text {
-                font-family: Palette.chrome-family;
-                text: @tr("Recordings");
-                color: Palette.text;
-                font-size: ChromeText.body;
-                font-weight: 600;
-                vertical-alignment: center;
-            }
+        PageHeader {
+            title: @tr("Recordings");
+            refreshable: true;
+            refresh => { RecordingsBridge.recording-action("open", "", ""); }
+            close => { root.close(); }
             Field {
+                horizontal-stretch: 1;
                 text <=> RecordingsBridge.query;
-                placeholder-text: @tr("Search titles, notes, tags and filenames");
+                placeholder-text: @tr("Search recordings");
                 accessible-label: @tr("Search recordings");
                 search-icon: true;
                 clearable: true;
                 edited(q) => { RecordingsBridge.recording-action("search", "", q); }
             }
-            VerticalLayout {
-                alignment: center;
-                IconButton {
-                    icon: @image-url("icons/refresh.svg");
-                    label: @tr("Refresh");
-                    align-tip-end: true;
-                    clicked => { RecordingsBridge.recording-action("open", "", ""); }
+        }
+        VerticalLayout {
+            padding: Space.large;
+            spacing: Space.large;
+            if root.asking-discard: RowQuestion {
+                // i18n: Recordings, question before the recording in progress is thrown away; {} is how long it is ("12:31")
+                question: @tr("Discard this recording of {}? It can’t be brought back.", RecordingsBridge.elapsed);
+                // i18n: Recordings, button that confirms the question (verb)
+                action: @tr("Discard");
+                action-id: "recording-discard-confirm";
+                enabled: !RecordingsBridge.saving;
+                confirmed => { root.asking-discard = false; RecordingsBridge.recording-action("discard", "", ""); }
+                cancelled => { root.asking-discard = false; }
+            }
+            HorizontalLayout {
+                spacing: Space.room;
+                if !RecordingsBridge.capturing: IconTextButton {
+                    text: @tr("Record");
+                    icon: @image-url("icons/mic.svg");
+                    primary: true;
+                    clicked => { RecordingsBridge.recording-action("start", "", ""); }
+                }
+                if RecordingsBridge.capturing: Text {
+                    font-family: Palette.chrome-family;
+                    text: RecordingsBridge.elapsed;
+                    color: Palette.danger;
+                    font-size: ChromeText.body;
+                    vertical-alignment: center;
+                }
+                if RecordingsBridge.capturing: TextButton {
+                    text: RecordingsBridge.paused ? @tr("Resume") : @tr("verb" => "Pause");
+                    enabled: !RecordingsBridge.saving;
+                    clicked => { RecordingsBridge.recording-action(RecordingsBridge.paused ? "resume" : "pause", "", ""); }
+                }
+                if RecordingsBridge.capturing: TextButton {
+                    text: @tr("Save");
+                    primary: true;
+                    enabled: !RecordingsBridge.saving;
+                    clicked => { RecordingsBridge.recording-action("stop_save", "", ""); }
+                }
+                if RecordingsBridge.capturing: TextButton {
+                    text: @tr("Discard");
+                    danger: true;
+                    enabled: !RecordingsBridge.saving && !root.asking-discard;
+                    clicked => {
+                        if (RecordingsBridge.worth-asking) { root.asking-discard = true; }
+                        else { RecordingsBridge.recording-action("discard", "", ""); }
+                    }
+                }
+                Text {
+                    text: RecordingsBridge.status;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                    font-size: ChromeText.small;
+                    color: Palette.muted;
                 }
             }
-        }
-        HorizontalLayout {
-            spacing: Space.room;
-            if !RecordingsBridge.capturing: IconTextButton {
-                text: @tr("Record");
-                icon: @image-url("icons/mic.svg");
-                primary: true;
-                clicked => { RecordingsBridge.recording-action("start", "", ""); }
-            }
-            if RecordingsBridge.capturing: Text {
-                font-family: Palette.chrome-family;
-                text: RecordingsBridge.elapsed;
+            if RecordingsBridge.problem != "": Text {
+                text: RecordingsBridge.problem;
+                wrap: word-wrap;
                 color: Palette.danger;
-                font-size: ChromeText.body;
-                vertical-alignment: center;
-            }
-            if RecordingsBridge.capturing: TextButton {
-                text: RecordingsBridge.paused ? @tr("Resume") : @tr("verb" => "Pause");
-                enabled: !RecordingsBridge.saving;
-                clicked => { RecordingsBridge.recording-action(RecordingsBridge.paused ? "resume" : "pause", "", ""); }
-            }
-            if RecordingsBridge.capturing: TextButton {
-                text: @tr("Save");
-                primary: true;
-                enabled: !RecordingsBridge.saving;
-                clicked => { RecordingsBridge.recording-action("stop_save", "", ""); }
-            }
-            if RecordingsBridge.capturing: TextButton {
-                text: @tr("Discard");
-                danger: true;
-                enabled: !RecordingsBridge.saving;
-                clicked => { RecordingsBridge.recording-action("discard", "", ""); }
-            }
-            Text {
-                text: RecordingsBridge.status;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-                overflow: elide;
                 font-size: ChromeText.small;
-                color: Palette.muted;
             }
-        }
-        if RecordingsBridge.problem != "": Text {
-            text: RecordingsBridge.problem;
-            wrap: word-wrap;
-            color: Palette.danger;
-            font-size: ChromeText.small;
-        }
-        if RecordingsBridge.player && PlaybackBridge.kind == "audio": MediaPlayer {
-            height: Grid.u88;
-            reduced-motion: ChatLook.reduced-motion;
-        }
-        if RecordingsBridge.clips.length == 0
-            && (RecordingsBridge.query != "" || (!RecordingsBridge.pending && !RecordingsBridge.capturing)): Text {
-            font-family: Palette.chrome-family;
-            text: RecordingsBridge.query == "" ? @tr("Saved recordings will appear here.") : @tr("No matching recordings");
-            font-size: ChromeText.body;
-            color: Palette.muted;
-            horizontal-alignment: center;
-        }
-        ScrollView {
-            vertical-stretch: 1;
-            VerticalLayout {
-                for i in Math.min(RecordingsBridge.clips.length, more.shown): ClipCard { clip-row: RecordingsBridge.clips[i]; }
-                more := ShowMore { total: RecordingsBridge.clips.length; padding-top: Space.room; }
-                Rectangle { vertical-stretch: 1; }
+            if RecordingsBridge.player && PlaybackBridge.kind == "audio": MediaPlayer {
+                height: Grid.u88;
+                reduced-motion: ChatLook.reduced-motion;
+            }
+            if RecordingsBridge.clips.length == 0
+                && (RecordingsBridge.query != "" || (!RecordingsBridge.pending && !RecordingsBridge.capturing)): Text {
+                font-family: Palette.chrome-family;
+                text: RecordingsBridge.query == "" ? @tr("Saved recordings will appear here.") : @tr("No matching recordings");
+                font-size: ChromeText.body;
+                color: Palette.muted;
+                horizontal-alignment: center;
+            }
+            scroll := ScrollView {
+                vertical-stretch: 1;
+                horizontal-scrollbar-policy: always-off;
+                content-width: self.visible-width;
+                content-height: clips.preferred-height;
+                clips := VerticalLayout {
+                    width: scroll.visible-width;
+                    height: self.preferred-height;
+                    padding-right: Look.reserved-track;
+                    for i in Math.min(RecordingsBridge.clips.length, more.shown): ClipCard { clip-row: RecordingsBridge.clips[i]; }
+                    more := ShowMore { total: RecordingsBridge.clips.length; padding-top: Space.room; }
+                }
             }
         }
     }

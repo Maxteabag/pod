@@ -197,16 +197,16 @@ pub(super) fn run(out: String) {
         open_row_menu("open the row menu for deletion"),
         pick_row_action("open delete confirmation", 3),
         capture(&out, "recordings-confirm", |_| {
-            // i18n: Recording card, final action to delete a clip
-            super::labelled(&clarp_core::tr!("Permanently delete recording")).is_some()
+            // i18n: Recordings, button that confirms the question (verb)
+            super::labelled(&clarp_core::tr!("verb" => "Delete")).is_some()
         }),
         // i18n: Recording card, close the confirmation and keep the clip
         activate_clip_action("cancel deleting", clarp_core::tr!("Cancel")),
         (
             "verify cancellation",
             Box::new(|_, w, _| {
-                // i18n: Recording card, final action to delete a clip
-                if super::labelled(&clarp_core::tr!("Permanently delete recording")).is_some() {
+                // i18n: Recordings, button that confirms the question (verb)
+                if super::labelled(&clarp_core::tr!("verb" => "Delete")).is_some() {
                     return false;
                 }
                 check(

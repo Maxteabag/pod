@@ -1,11 +1,18 @@
-import { Grid } from "@beauty/tokens.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
 import { ScrollView } from "std-widgets.slint";
-import { Pane, Label, Wave } from "calls/stage.slint";
+import { GlassPage } from "glass.slint";
+import { Wave } from "calls/stage.slint";
 import { Palette, ChromeText } from "theme.slint";
 import { Field, Editor } from "fields.slint";
-import { TextButton } from "kit/buttons.slint";
+import { ToggleRow } from "agent_controls.slint";
+import { IconButton, TextButton } from "kit/buttons.slint";
+import { Divider, SectionTitle } from "kit/cards.slint";
+import { PageHeader } from "kit/page_header.slint";
+import { RowMenu } from "kit/row_menu.slint";
 import { ShowMore } from "kit/show_more.slint";
 import { RecordingsBridge, RecordingRow } from "recordings.slint";
+
+// i18n-screen: meetings
 
 export global MeetingBridge {
     in-out property <string> title;
@@ -22,97 +29,155 @@ export global MeetingBridge {
     callback meeting-action(string, string);
 }
 
-export component Meetings inherits Rectangle {
-    background: Palette.screen;
-    VerticalLayout {
-        padding: Grid.u11;
-        spacing: Grid.u7;
-        HorizontalLayout {
-            Label { text: @tr("Meetings"); font-size: Grid.u12; horizontal-stretch: 1; }
-            Label { text: RecordingsBridge.status; color: Palette.muted; }
-        }
-        Pane {
-            height: Math.min(Grid.u150, root.height * 0.46);
-            HorizontalLayout {
-                padding: Grid.u9; spacing: Grid.u9;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    spacing: Grid.u5;
-                    Label {
-                        text: MeetingBridge.active ? (RecordingsBridge.paused ? @tr("Paused") : @tr("Recording")) : MeetingBridge.mix ? @tr("Mic + system audio") : @tr("Default microphone");
-                        color: MeetingBridge.active ? Palette.danger : Palette.muted;
-                        horizontal-alignment: center;
-                    }
-                    Label {
-                        text: MeetingBridge.active ? RecordingsBridge.elapsed : "00:00";
-                        font-size: Grid.u20; horizontal-alignment: center;
-                    }
-                    Wave { level: MeetingBridge.level; vertical-stretch: 1; }
-                    if MeetingBridge.can-mix && !MeetingBridge.active: TextButton {
-                        text: MeetingBridge.mix ? @tr("Use mic only") : @tr("Include system audio");
-                        clicked => { MeetingBridge.mix = !MeetingBridge.mix; }
-                    }
-                    if !MeetingBridge.active: TextButton {
-                        text: @tr("Start meeting"); primary: true;
-                        enabled: !RecordingsBridge.capturing;
-                        clicked => { MeetingBridge.meeting-action("start", ""); }
-                    }
-                    if MeetingBridge.active: HorizontalLayout {
-                        spacing: Grid.u3;
-                        TextButton {
-                            text: RecordingsBridge.paused ? @tr("Resume") : @tr("Pause");
-                            enabled: !RecordingsBridge.saving;
-                            clicked => { RecordingsBridge.recording-action(RecordingsBridge.paused ? "resume" : "pause", "", ""); }
-                        }
-                        TextButton {
-                            text: @tr("Stop & save"); primary: true; enabled: !RecordingsBridge.saving;
-                            clicked => { RecordingsBridge.recording-action("stop_save", "", ""); }
-                        }
-                    }
-                }
-                VerticalLayout {
-                    horizontal-stretch: 2;
-                    spacing: Grid.u4;
-                    Field { text <=> MeetingBridge.title; placeholder-text: @tr("Meeting title"); }
-                    Label { text: @tr("Notes"); color: Palette.muted; }
-                    Editor { text <=> MeetingBridge.notes; wrap: word-wrap; vertical-stretch: 1; }
-                    Field { text <=> MeetingBridge.tags; placeholder-text: @tr("Tags, comma separated"); }
-                }
+component Line inherits Text {
+    color: Palette.text;
+    font-family: Palette.chrome-family;
+    font-size: ChromeText.hint;
+    vertical-alignment: center;
+    min-width: 0px;
+}
+
+component MeetingRow inherits Rectangle {
+    in property <RecordingRow> meeting;
+    property <bool> previewed: MeetingBridge.preview-id == root.meeting.key;
+    height: body.preferred-height;
+    body := HorizontalLayout {
+        padding-top: Space.room;
+        padding-bottom: Space.room;
+        spacing: Space.room;
+        VerticalLayout {
+            alignment: start;
+            IconButton {
+                icon: @image-url("icons/play.svg");
+                label: @tr("verb" => "Play");
+                clicked => { RecordingsBridge.recording-action("play", root.meeting.key, ""); }
             }
         }
-        if RecordingsBridge.problem != "": Label { text: RecordingsBridge.problem; color: Palette.danger; }
-        Label { text: @tr("Recent meetings"); font-size: Grid.u9; }
-        if MeetingBridge.recent.length == 0: Label {
-            text: @tr("Saved meetings sync to Recordings on this Host."); color: Palette.muted;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Space.pin;
+            Line { text: root.meeting.title; font-size: ChromeText.body; font-weight: 500; overflow: elide; }
+            if root.meeting.detail != "": Line { text: root.meeting.detail; color: Palette.muted; font-size: ChromeText.small; overflow: elide; }
+            if root.previewed || root.meeting.notes != "": Line {
+                text: root.previewed ? MeetingBridge.preview : root.meeting.notes;
+                font-size: ChromeText.detail;
+                wrap: word-wrap;
+                overflow: elide;
+                vertical-alignment: top;
+                max-height: Grid.u41;
+            }
         }
-        ScrollView {
-            vertical-stretch: 1;
-            VerticalLayout {
-                spacing: Grid.u5;
-                for i in Math.min(MeetingBridge.recent.length, more.shown): entry := Pane {
-                    property <RecordingRow> meeting: MeetingBridge.recent[i];
-                    height: details.preferred-height;
-                    details := VerticalLayout {
-                        padding: Grid.u7; spacing: Grid.optical7;
-                        HorizontalLayout {
-                            Label { text: entry.meeting.title; horizontal-stretch: 1; }
-                            Label { text: entry.meeting.detail; color: Palette.muted; font-size: ChromeText.small; }
-                        }
-                        if entry.meeting.notes != "" || MeetingBridge.preview-id == entry.meeting.key: Text {
-                            text: MeetingBridge.preview-id == entry.meeting.key ? MeetingBridge.preview : entry.meeting.notes;
-                            color: Palette.text; font-size: ChromeText.body; wrap: word-wrap; overflow: elide; max-height: Grid.u41;
-                        }
-                        HorizontalLayout {
-                            spacing: Grid.u3;
-                            TextButton { enabled: !MeetingBridge.working; text: @tr("Transcribe"); clicked => { MeetingBridge.meeting-action("transcribe", entry.meeting.key); } }
-                            TextButton { text: @tr("Open in Recordings"); clicked => { MeetingBridge.meeting-action("open", entry.meeting.key); } }
-                            // i18n: Meetings, button (verb phrase) on a saved meeting: send it to an agent
-                            TextButton { text: @tr("Send to agent"); clicked => { MeetingBridge.meeting-action("send", entry.meeting.key); } }
-                        }
-                    }
+        VerticalLayout {
+            alignment: start;
+            RowMenu {
+                // i18n: Meetings, the "…" button at the end of a row; {0} is the meeting's title
+                label: @tr("More actions for {0}", root.meeting.title);
+                actions: [
+                    // i18n: Meetings, row menu (verb): writes down what was said
+                    { id: "transcribe", label: @tr("Transcribe"), disabled: MeetingBridge.working },
+                    // i18n: Meetings, row menu (verb phrase) on a saved meeting: send it to an agent
+                    { id: "send", label: @tr("Send to agent") },
+                    // i18n: Meetings, row menu (verb phrase): shows the meeting on the Recordings page
+                    { id: "open", label: @tr("Open in Recordings") },
+                ];
+                chosen(op) => { MeetingBridge.meeting-action(op, root.meeting.key); }
+            }
+        }
+    }
+    Divider { y: parent.height - self.height; }
+}
+
+export component Meetings inherits GlassPage {
+    callback close();
+    VerticalLayout {
+        width: Math.min(parent.width, Grid.u620);
+        x: (parent.width - self.width) / 2;
+        height: parent.height;
+        PageHeader {
+            // i18n: page title (noun, plural)
+            title: @tr("Meetings");
+            close => { root.close(); }
+            Field {
+                horizontal-stretch: 1;
+                text <=> RecordingsBridge.query;
+                // i18n: Meetings, hint in the search field
+                placeholder-text: @tr("Search meetings");
+                accessible-label: self.placeholder-text;
+                search-icon: true;
+                clearable: true;
+                edited(q) => { RecordingsBridge.recording-action("search", "", q); }
+            }
+        }
+        VerticalLayout {
+            padding: Space.large;
+            spacing: Space.large;
+            HorizontalLayout {
+                spacing: Space.large;
+                cross-axis-alignment: center;
+                Field {
+                    horizontal-stretch: 1;
+                    text <=> MeetingBridge.title;
+                    // i18n: Meetings, hint in the field for the name of the meeting about to be recorded
+                    placeholder-text: @tr("Meeting title (optional)");
                 }
-                more := ShowMore { total: MeetingBridge.recent.length; }
-                Rectangle { vertical-stretch: 1; }
+                if MeetingBridge.can-mix && !MeetingBridge.active: ToggleRow {
+                    horizontal-stretch: 0;
+                    control-id: "meeting-computer-sound";
+                    // i18n: Meetings, switch: also record what the computer plays, such as the others in a video call (noun)
+                    label: @tr("Computer sound");
+                    checked: MeetingBridge.mix;
+                    toggled(on) => { MeetingBridge.mix = on; }
+                }
+                if !MeetingBridge.active: TextButton {
+                    text: @tr("Start meeting");
+                    primary: true;
+                    enabled: !RecordingsBridge.capturing;
+                    clicked => { MeetingBridge.meeting-action("start", ""); }
+                }
+                if MeetingBridge.active: Line {
+                    horizontal-stretch: 0;
+                    text: RecordingsBridge.elapsed;
+                    color: RecordingsBridge.paused ? Palette.muted : Palette.danger;
+                    font-size: ChromeText.body;
+                    font-weight: 600;
+                }
+                if MeetingBridge.active: TextButton {
+                    text: RecordingsBridge.paused ? @tr("Resume") : @tr("Pause");
+                    enabled: !RecordingsBridge.saving;
+                    clicked => { RecordingsBridge.recording-action(RecordingsBridge.paused ? "resume" : "pause", "", ""); }
+                }
+                if MeetingBridge.active: TextButton {
+                    text: @tr("Stop & save");
+                    primary: true;
+                    enabled: !RecordingsBridge.saving;
+                    clicked => { RecordingsBridge.recording-action("stop_save", "", ""); }
+                }
+            }
+            if MeetingBridge.active: Wave { level: MeetingBridge.level; height: Grid.u24; }
+            if MeetingBridge.active: Editor {
+                text <=> MeetingBridge.notes;
+                // i18n: Meetings, accessibility label of the field for notes taken while the meeting is recorded (noun)
+                accessible-label: @tr("Notes");
+                wrap: word-wrap;
+                height: Grid.u60;
+            }
+            if MeetingBridge.active: Field { text <=> MeetingBridge.tags; placeholder-text: @tr("Tags, comma separated"); }
+            if RecordingsBridge.problem != "": Line { text: RecordingsBridge.problem; wrap: word-wrap; color: Palette.danger; }
+            if RecordingsBridge.status != "": Line { text: RecordingsBridge.status; wrap: word-wrap; color: Palette.muted; }
+            if MeetingBridge.recent.length == 0: Line {
+                text: RecordingsBridge.query == "" ? @tr("Recorded meetings will appear here.") : @tr("No matching meetings");
+                color: Palette.muted;
+            }
+            if MeetingBridge.recent.length > 0: SectionTitle { text: @tr("Recent meetings"); }
+            ScrollView {
+                vertical-stretch: 1;
+                content-width: self.visible-width;
+                VerticalLayout {
+                    padding-right: Space.large;
+                    alignment: start;
+                    for i in Math.min(MeetingBridge.recent.length, more.shown): MeetingRow { meeting: MeetingBridge.recent[i]; }
+                    more := ShowMore { total: MeetingBridge.recent.length; padding-top: Space.room; }
+                }
             }
         }
     }
