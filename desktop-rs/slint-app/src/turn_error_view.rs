@@ -15,6 +15,7 @@ use clarp_core::turn_error_text as text;
 use clarp_engine::{Change, Engine, RetryState, SignInState};
 use slint::{ModelRc, VecModel};
 
+use crate::platform::clipboard::{Contents, Request};
 use crate::{App, AppWindow, ErrorAction, ErrorCard};
 
 // i18n-screen: chat
@@ -104,6 +105,13 @@ fn open_page(url: &str) {
     if let Err(error) = spawned {
         eprintln!("clarp-slint: could not open the sign-in page: {error}");
     }
+}
+
+/// Whether the copied text can be a sign-in code: one word, and not the
+/// page's own address. Anything else on the clipboard stays there.
+fn is_code(copied: &str) -> bool {
+    let copied = copied.trim();
+    !copied.is_empty() && !copied.contains(char::is_whitespace) && !copied.contains("://")
 }
 
 /// What the sign-in button says in `state`.
@@ -285,12 +293,19 @@ pub(crate) fn open(app: &App, window: &AppWindow, key: &str) -> bool {
             let state = app.engine.borrow().backend_sign_in(session, &backend);
             match state {
                 Some(SignInState::Browser { url, .. }) => open_page(&url),
-                Some(SignInState::NeedsCode { url }) => match crate::platform::clipboard::text() {
-                    Some(code) if !code.trim().is_empty() && !code.contains("://") => {
-                        app.engine.borrow_mut().send_backend_sign_in_code(session, &backend, &code);
-                    }
-                    _ => open_page(&url),
-                },
+                Some(SignInState::NeedsCode { url }) => {
+                    let session = session.to_owned();
+                    crate::platform::clipboard::read(Request::Text, move |contents| {
+                        let Some(app) = crate::app() else { return };
+                        match contents {
+                            Contents::Text(code) if is_code(&code) => {
+                                app.engine.borrow_mut().send_backend_sign_in_code(&session, &backend, &code);
+                                app.refresh(&[Change::Conversation(session)]);
+                            }
+                            _ => open_page(&url),
+                        }
+                    });
+                }
                 _ => app.engine.borrow_mut().start_backend_sign_in(session, &backend),
             }
             refresh(app);
@@ -314,4 +329,17 @@ pub(crate) fn open(app: &App, window: &AppWindow, key: &str) -> bool {
         _ => {}
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_code;
+
+    #[test]
+    fn only_a_copied_code_is_sent_as_one() {
+        assert!(is_code(" aB3-x_9#state \n"));
+        for other in ["", "  ", "https://example.org/sign-in", "a line from a letter"] {
+            assert!(!is_code(other), "{other:?}");
+        }
+    }
 }
