@@ -2,27 +2,33 @@
 msgid "Contents and search"
 msgstr "Innhold og søk"
 
-#. Report navigation and heading search
-msgid "Find in report"
-msgstr "Finn i rapporten"
+#. PDF preview navigation
+msgid "Find in PDF preview"
+msgstr "Finn i PDF-forhåndsvisningen"
 
-#. Report navigation and heading search
-msgid "No headings. Type to search."
-msgstr "Ingen overskrifter. Skriv for å søke."
+msgid "Find in code"
+msgstr "Finn i koden"
 
 #. Only the displayed differences between revisions
 msgid "Find in diff"
 msgstr "Finn i endringene"
 
-msgid "Find in code"
-msgstr "Finn i koden"
+#. Report navigation and heading search
+msgid "Find in report"
+msgstr "Finn i rapporten"
 
 msgid "Find in source"
 msgstr "Finn i kildeteksten"
 
-#. PDF preview navigation
-msgid "Find in PDF preview"
-msgstr "Finn i PDF-forhåndsvisningen"
+msgid "Incomplete PDF preview"
+msgstr "Ufullstendig PDF-forhåndsvisning"
+
+#. Report navigation and heading search
+msgid "No headings. Type to search."
+msgstr "Ingen overskrifter. Skriv for å søke."
+
+msgid "No matches in preview text"
+msgstr "Ingen treff i forhåndsvisningens tekst"
 
 msgid "Page {}"
 msgstr "Side {}"
@@ -33,11 +39,5 @@ msgstr "Side {} av {}"
 msgid "Showing {} of {} pages"
 msgstr "Viser {} av {} sider"
 
-msgid "Incomplete PDF preview"
-msgstr "Ufullstendig PDF-forhåndsvisning"
-
 msgid "Text search unavailable"
 msgstr "Tekstsøk er utilgjengelig"
-
-msgid "No matches in preview text"
-msgstr "Ingen treff i forhåndsvisningens tekst"

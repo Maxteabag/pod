@@ -1,18 +1,6 @@
-#. Organization rooms, empty list
-msgid "No rooms yet."
-msgstr "Ingen rom ennå."
-
 #. Organization rooms, two ways to join a first conversation
 msgid "Create a room or ask a teammate to invite you."
 msgstr "Opprett et rom eller be en kollega om en invitasjon."
-
-#. Organization rooms, empty history while posting is paused
-msgid "No messages yet."
-msgstr "Ingen meldinger ennå."
-
-#. Organization rooms, sign in before loading rooms
-msgid "Sign in on the Overview tab first."
-msgstr "Logg inn på fanen Oversikt først."
 
 #. Organization rooms, confirmation after pausing a room
 msgid "Emergency stop activated. Posting is paused."
@@ -22,6 +10,14 @@ msgstr "Nødstopp aktivert. Du kan ikke sende meldinger nå."
 msgid "Enter a room name."
 msgstr "Skriv inn et romnavn."
 
+#. Organization rooms, empty history while posting is paused
+msgid "No messages yet."
+msgstr "Ingen meldinger ennå."
+
+#. Organization rooms, empty list
+msgid "No rooms yet."
+msgstr "Ingen rom ennå."
+
 #. Organization rooms, confirmation after creating a room
 msgid "Room created."
 msgstr "Rommet er opprettet."
@@ -29,3 +25,7 @@ msgstr "Rommet er opprettet."
 #. Organization rooms, confirmation after resuming a room
 msgid "Room resumed. You can post again."
 msgstr "Rommet er aktivt igjen. Du kan sende meldinger."
+
+#. Organization rooms, sign in before loading rooms
+msgid "Sign in on the Overview tab first."
+msgstr "Logg inn på fanen Oversikt først."

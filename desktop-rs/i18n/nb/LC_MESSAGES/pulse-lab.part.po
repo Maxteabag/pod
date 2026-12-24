@@ -1,32 +1,17 @@
+msgid "Never run"
+msgstr "Aldri kjørt"
+
 msgid "Pulse Lab"
 msgstr "Pulse Lab"
-
-msgid "High"
-msgstr "Høy"
 
 msgid "Running…"
 msgstr "Kjører…"
 
-msgid "Active"
-msgstr "Aktiv"
-
-msgid "Off"
-msgstr "Av"
-
-msgid "Never run"
-msgstr "Aldri kjørt"
-
-msgid "Just now"
-msgstr "Akkurat nå"
-
-msgid "{} min ago"
-msgstr "{} min siden"
+msgid "{} d ago"
+msgstr "{} d siden"
 
 msgid "{} h ago"
 msgstr "{} t siden"
 
-msgid "{} d ago"
-msgstr "{} d siden"
-
-msgid "Open"
-msgstr "Åpne"
+msgid "{} min ago"
+msgstr "{} min siden"

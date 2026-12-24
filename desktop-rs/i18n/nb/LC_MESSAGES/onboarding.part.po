@@ -1,310 +1,36 @@
-#. Organization, next steps for a signed-in member
-msgid "Connected to {}. Open Rooms or Agents to start chatting."
-msgstr "Koblet til {}. Åpne Rom eller Agenter for å starte en samtale."
-
-#. Organization, required fields for a new owner
-msgid "Enter the setup key, name and email."
-msgstr "Skriv inn oppsettsnøkkel, navn og e-postadresse."
-
-#. Organization, destination preview before sharing a private invitation code
-msgid "Join at {}"
-msgstr "Bli med på {}"
-
-#. Organization, success after redeeming an invitation
-msgid "You’ve joined your team."
-msgstr "Du er med i teamet."
-
-#. Organization, the pasted value is incomplete or for a different purpose
-msgid "Check the invite link or ask your team for a new one."
-msgstr "Sjekk invitasjonslenken eller be teamet om en ny."
-
-#. Organization, invitation contains an unusable destination
-msgid "Ask your team for a link with a valid address."
-msgstr "Be teamet om en lenke med gyldig adresse."
-
-#. Organization, the invitation code needs a separate address
-msgid "Enter your team’s full address below, including https://."
-msgstr "Skriv inn hele adressen til teamet nedenfor, inkludert https://."
-
-#. composer, accessibility label and tooltip of the voice dictation button
-msgid "Record a voice message"
-msgstr "Spill inn en talemelding"
-
-#. composer, short label at the left of the live transcript preview while voice is recorded; the dot stays
-msgid "Mic to send"
-msgstr "Klikk på mikrofonen for å sende"
-
-#. Connection page first-run card heading above one-line install command
-msgid "Setting up your own computer?"
-msgstr "Vil du sette opp din egen datamaskin?"
-
-#. Connection page first-run note explaining loopback auto-probe
-msgid "Run this command in Terminal, then choose Connect."
-msgstr "Kjør denne kommandoen i Terminal, og velg deretter Koble til."
-
-#. Connection page, placeholder of the optional device token field (not required for local Hosts)
-msgid "Device key (optional on this computer)"
-msgstr "Enhetsnøkkel (valgfritt på denne maskinen)"
-
-#. Connection page, accessibility label of the access token field (noun: a secret key)
-msgid "Device key"
-msgstr "Enhetsnøkkel"
-
-#. Connection page, line over the pairing code field: pair a remote Host using a one-time code or pairing link
-msgid "Paste a pairing link, or enter the address above and a one-time code below."
-msgstr "Lim inn en sammenkoblingslenke, eller skriv inn adressen ovenfor og en engangskode nedenfor."
-
-#. Pairing field, hint for the one-time secret
-msgid "Pairing link or code"
-msgstr "Lenke eller kode for sammenkobling"
-
-#. Connection page, section heading for adding an organization-managed Host by domain or URL
-msgid "Sign in through work"
-msgstr "Logg inn via jobben"
-
-#. Connection page, placeholder for organization domain or URL to discover a Managed Host
-msgid "Company address (e.g. acme.com)"
-msgstr "Bedriftsadresse (f.eks. acme.com)"
-
-#. Connection status while retrying an interrupted connection to a Host.
-msgid "Reconnecting…"
-msgstr "Kobler til på nytt…"
-
-#. Connection status when the desktop cannot reach the Host.
-msgid "Offline"
-msgstr "Frakoblet"
-
-#. Connection status when credentials have expired or were refused.
-msgid "Sign in again"
-msgstr "Logg inn på nytt"
-
-#. Connection status during exchange of the one-time pairing code
-msgid "Pairing…"
-msgstr "Kobler sammen…"
-
-#. Connection page, button (verb phrase): delete the access token this computer has saved
-msgid "Forget device key"
-msgstr "Glem enhetsnøkkelen"
-
-#. Welcome, button opening the organization invitation form
-msgid "Use an invite"
-msgstr "Bruk invitasjon"
-
-#. Welcome, button to close the local sample conversation
-msgid "Close demo"
-msgstr "Lukk demo"
-
-#. Welcome, button to reveal a sample conversation without connecting
-msgid "Try the demo"
-msgstr "Prøv demoen"
-
-#. Welcome, sample reply showing how a chat can turn notes into tasks
-msgid "Before Friday\n1. Mia, share the prices.\n2. Leo, book a room.\nOn Friday, compare prices and pick an option."
-msgstr "Før fredag\n1. Mia deler prisene.\n2. Leo bestiller et rom.\nPå fredag sammenligner vi prisene og velger et alternativ."
-
-#. First-run onboarding page title when no local Pod Host is running yet
-msgid "Welcome to Pod"
-msgstr "Velkommen til Pod"
-
-#. First-run onboarding subtitle explaining local install or remote pairing
-msgid "Try a sample chat or connect to the computer that runs Pod."
-msgstr "Prøv en eksempelsamtale eller koble til maskinen som kjører Pod."
-
-#. First-run onboarding note below the install command
-msgid "Run this command in Terminal. Pod will connect automatically."
-msgstr "Kjør denne kommandoen i Terminal. Pod kobler til automatisk."
-
-#. First-run onboarding button (verb phrase): open remote pairing / connection dialog
-msgid "Pair another computer"
-msgstr "Koble til en annen maskin"
-
-#. Organization, first step for an invited employee
-msgid "Join your team"
-msgstr "Bli med i teamet ditt"
-
-#. Organization, how to use a full link or a separate code
-msgid "Paste your invite link. If you only have a code, enter your team’s address below too."
-msgstr "Lim inn invitasjonslenken. Har du bare en kode, må du også skrive inn adressen til teamet nedenfor."
-
-#. Organization, secret invitation field
-msgid "Invite link or code"
-msgstr "Invitasjonslenke eller kode"
-
-#. Organization connection, button to check whether the server responds
-msgid "Check connection"
-msgstr "Sjekk tilkoblingen"
-
-#. Organization connection, button to renew the current device's access token
-msgid "Renew access"
-msgstr "Forny tilgang"
-
-#. Organization owner setup, description of the single-use credential supplied by the server
-msgid "Only the person setting up the team needs this step."
-msgstr "Dette trinnet er bare for den som setter opp teamet."
-
-#. Organization owner setup, label for the owner's one-time setup credential
-msgid "Owner setup key"
-msgstr "Oppsettsnøkkel for eier"
-
-#. Organization owner setup, hint inside the one-time credential field
-msgid "Paste the setup key"
-msgstr "Lim inn oppsettsnøkkelen"
-
-#. Organization owner setup, button to register the first owner and this device
-msgid "Create owner account"
-msgstr "Opprett eierkonto"
-
-#. Personal computer setup, heading above approval controls
-msgid "Connect a personal computer"
-msgstr "Koble til en privat datamaskin"
-
-#. empty chat welcome prompt; {} is the agent's name
-msgid "Ask {} to draft a meeting agenda. Type below or click the mic to record and click again to send."
-msgstr "Be {} lage en møteagenda. Skriv nedenfor, eller klikk på mikrofonen for å ta opp og klikk igjen for å sende."
-
-#. empty chat pane welcome subtitle
-msgid "Open a chat in the sidebar or start one below."
-msgstr "Åpne en samtale i sidefeltet eller start en ny nedenfor."
-
-#. New Session dialog, title (noun: a new chat to start)
-msgid "New chat"
-msgstr "Ny samtale"
-
-#. Chat starter, draft a meeting agenda
-msgid "Plan a meeting"
-msgstr "Planlegg et møte"
-
-#. Chat starter, editable request inserted into the message box
-msgid "Draft a 15-minute agenda for a weekly team check-in."
-msgstr "Lag en agenda til et ukentlig teammøte på 15 minutter."
-
-#. Chat starter, plan a project
-msgid "Plan a project"
-msgstr "Planlegg et prosjekt"
-
-#. Chat starter, editable request inserted into the message box
-msgid "Ask me three questions to help me plan a project."
-msgstr "Still meg tre spørsmål som hjelper meg å planlegge et prosjekt."
-
-#. Chat starter, review changes to a project
-msgid "Review changes"
-msgstr "Se over endringer"
-
-#. Chat starter, editable request inserted into the message box
-msgid "Review my latest code changes and explain any risks in plain language."
-msgstr "Se over de siste kodeendringene mine og forklar eventuelle risikoer på en enkel måte."
-
-#. Chat starter, draft an email
-msgid "Draft an email"
-msgstr "Skriv et e-postutkast"
-
-#. Chat starter, editable request inserted into the message box
-msgid "Draft a friendly reminder to send feedback by Friday."
-msgstr "Skriv en vennlig påminnelse om å gi tilbakemelding innen fredag."
-
-#. Instant New Chat Canvas subtitle below the greeting
-msgid "Edit your message below, then send it."
-msgstr "Rediger meldingen nedenfor og send den."
-
-#. Instant New Chat Canvas status line while creating the agent session
-msgid "Starting a chat with {}…"
-msgstr "Starter en samtale med {}…"
-
-#. Quick chat setup, error when the user requests a new chat while disconnected
-msgid "Connect a computer before starting a chat."
-msgstr "Koble til en datamaskin før du starter en samtale."
-
-#. Connection page, remote computer address field
-msgid "Computer address"
-msgstr "Datamaskinens adresse"
-
-#. Connection page, button (verb phrase): discover and add an organization-managed Host
-msgid "Sign in"
-msgstr "Logg inn"
-
-#. Welcome, button to hide local installation instructions
-msgid "Hide setup steps"
-msgstr "Skjul oppsett"
-
-#. Welcome, button to reveal local installation instructions
-msgid "Set up this computer"
-msgstr "Sett opp denne maskinen"
-
-#. Organization, shortcut for signed-in members
-msgid "Rooms"
-msgstr "Rom"
-
-#. Organization rooms, guidance before selection or empty history message after selection
-msgid "Loading messages…"
-msgstr "Laster inn meldinger…"
-
-#. Organization, no rooms have been shared yet
-msgid "Ask a teammate to add you to a room."
-msgstr "Be noen på teamet om å legge deg til i et rom."
-
-#. Organization, a room must be selected first
-msgid "Choose a room to read the conversation."
-msgstr "Velg et rom for å lese samtalen."
-
-#. Organization, suggest how to begin in an empty room
-msgid "Say hello and share what you’re working on."
-msgstr "Si hei og fortell hva du jobber med."
-
-#. empty chat, example request when voice is unavailable
-msgid "Try asking for a meeting agenda in the message box below."
-msgstr "Prøv å be om en møteagenda i meldingsfeltet nedenfor."
-
-#. Organization, confirm the invitation
-msgid "Join Organization"
-msgstr "Bli med i organisasjonen"
-
-#. Organization rooms, transient status while opening the live message stream
-msgid "Connecting"
-msgstr "Kobler til"
-
-#. Organization rooms, room type option for a direct conversation
-msgid "Direct"
-msgstr "Direkte"
-
-#. Organization rooms, badge identifying a participant from outside the organization
-msgid "External"
-msgstr "Ekstern"
-
-#. Organization rooms, message field hint for the paused or writable state
-msgid "Message"
-msgstr "Melding"
-
-#. Organization rooms, empty state pointing to the room creation form below
-msgid "No rooms yet. Create one below."
-msgstr "Ingen rom ennå. Opprett et nedenfor."
-
-#. Organization rooms, message field hint for the paused or writable state
-msgid "Room is paused"
-msgstr "Rommet er satt på pause"
-
-#. Organization rooms, hint for the title of the room
-msgid "Room name"
-msgstr "Romnavn"
+#. Organization, sign-in renewal succeeded
+msgid "Access renewed."
+msgstr "Tilgangen er fornyet."
 
 #. composer, accessibility label and tooltip of the universal "+" context menu button
 msgid "Add context, files, or modes"
 msgstr "Legg til kontekst, filer eller moduser"
 
-#. composer, placeholder of the message editor in Standard mode; {} is the agent's name
-msgid "Message {}…"
-msgstr "Skriv til {}…"
+#. Organization navigation, tab for agents shared with the member's groups
+msgid "Agents"
+msgstr "Agenter"
 
-#. composer, accessibility label of the inline model & effort selector pill
-msgid "Model: {}"
-msgstr "Modell: {}"
+#. Organization, no rooms have been shared yet
+msgid "Ask a teammate to add you to a room."
+msgstr "Be noen på teamet om å legge deg til i et rom."
 
-#. composer, placeholder of the message editor in Standard mode when no agent name is set
-msgid "Reply…"
-msgstr "Svar…"
+#. Chat starter, editable request inserted into the message box
+msgid "Ask me three questions to help me plan a project."
+msgstr "Still meg tre spørsmål som hjelper meg å planlegge et prosjekt."
 
-#. composer, hover tooltip on the Standard-mode Send button
-msgid "Send · right-click to steer or queue"
-msgstr "Send · høyreklikk for å styre eller legge i kø"
+#. Organization, invitation contains an unusable destination
+msgid "Ask your team for a link with a valid address."
+msgstr "Be teamet om en lenke med gyldig adresse."
+
+#. Organization, team setup has not assigned a computer
+msgid "Ask your team to check which computer is assigned to you."
+msgstr "Be teamet sjekke hvilken datamaskin du har fått tildelt."
+
+#. empty chat welcome prompt; {} is the agent's name
+msgid ""
+"Ask {} to draft a meeting agenda. Type below or click the mic to record and click again to send."
+msgstr ""
+"Be {} lage en møteagenda. Skriv nedenfor, eller klikk på mikrofonen for å ta opp og klikk igjen for å sende."
 
 #. Quick chat setup, accessible name for having the app choose an agent persona
 msgid "Auto persona"
@@ -318,29 +44,17 @@ msgstr "Tilbake til samtalen"
 msgid "Back to chat · Esc"
 msgstr "Tilbake til samtalen · Esc"
 
-#. Instant New Chat Canvas button that opens the full advanced New Session dialog
-msgid "More options…"
-msgstr "Flere valg…"
-
-#. Instant New Chat Canvas greeting heading
-msgid "What would you like to work on?"
-msgstr "Hva vil du jobbe med?"
-
-#. Organization navigation, tab for agents shared with the member's groups
-msgid "Agents"
-msgstr "Agenter"
-
-#. Organization, signed-in status badge when the member role has not loaded yet.
-msgid "Connected"
-msgstr "Tilkoblet"
-
-#. Organization navigation, tab for administration of organization and group rules
-msgid "Policies"
-msgstr "Retningslinjer"
-
-#. Organization header, button ending this device's organization session
-msgid "Sign out"
-msgstr "Logg ut"
+#. Welcome, sample reply showing how a chat can turn notes into tasks
+msgid ""
+"Before Friday\n"
+"1. Mia, share the prices.\n"
+"2. Leo, book a room.\n"
+"On Friday, compare prices and pick an option."
+msgstr ""
+"Før fredag\n"
+"1. Mia deler prisene.\n"
+"2. Leo bestiller et rom.\n"
+"På fredag sammenligner vi prisene og velger et alternativ."
 
 #. composer, link beside the transcribing notice (an action: cancel the transcription)
 msgid "Cancel transcription"
@@ -350,9 +64,269 @@ msgstr "Avbryt transkribering"
 msgid "Canvas"
 msgstr "Lerret"
 
+#. Organization connection, button to check whether the server responds
+msgid "Check connection"
+msgstr "Sjekk tilkoblingen"
+
+#. Organization, the pasted value is incomplete or for a different purpose
+msgid "Check the invite link or ask your team for a new one."
+msgstr "Sjekk invitasjonslenken eller be teamet om en ny."
+
+#. Pairing, a work invitation or an incomplete pairing link is in the wrong field
+msgid "Check the pairing link. For a work invite, choose Use an invite."
+msgstr "Sjekk sammenkoblingslenken. Velg Bruk invitasjon hvis lenken er fra jobben."
+
+#. Organization, the address check did not reach the team
+msgid "Check your team’s address and your connection, then try again."
+msgstr "Sjekk adressen til teamet og tilkoblingen, og prøv igjen."
+
+#. Organization, a room must be selected first
+msgid "Choose a room to read the conversation."
+msgstr "Velg et rom for å lese samtalen."
+
+#. Welcome, button to close the local sample conversation
+msgid "Close demo"
+msgstr "Lukk demo"
+
+#. Connection page, placeholder for organization domain or URL to discover a Managed Host
+msgid "Company address (e.g. acme.com)"
+msgstr "Bedriftsadresse (f.eks. acme.com)"
+
+#. Connection page, remote computer address field
+msgid "Computer address"
+msgstr "Datamaskinens adresse"
+
+#. Quick chat setup, error when the user requests a new chat while disconnected
+msgid "Connect a computer before starting a chat."
+msgstr "Koble til en datamaskin før du starter en samtale."
+
+#. Personal computer setup, heading above approval controls
+msgid "Connect a personal computer"
+msgstr "Koble til en privat datamaskin"
+
+#. Organization Add Managed Host button to provision a managed Host using the active org session
+msgid "Connect my computer"
+msgstr "Koble til maskinen min"
+
+#. Organization, signed-in status badge when the member role has not loaded yet.
+msgid "Connected"
+msgstr "Tilkoblet"
+
+#. Organization, next steps for a signed-in member
+msgid "Connected to {}. Open Rooms or Agents to start chatting."
+msgstr "Koblet til {}. Åpne Rom eller Agenter for å starte en samtale."
+
+#. Organization rooms, transient status while opening the live message stream
+msgid "Connecting"
+msgstr "Kobler til"
+
+#. Organization, starting the connection after selecting a work computer
+msgid "Connecting to {}…"
+msgstr "Kobler til {}…"
+
+#. Quick chat setup, fallback error when session creation fails
+msgid "Couldn’t start the chat. Try again."
+msgstr "Kunne ikke starte samtalen. Prøv igjen."
+
+#. Organization owner setup, button to register the first owner and this device
+msgid "Create owner account"
+msgstr "Opprett eierkonto"
+
+#. Connection page, accessibility label of the access token field (noun: a secret key)
+msgid "Device key"
+msgstr "Enhetsnøkkel"
+
+#. Connection page, placeholder of the optional device token field (not required for local Hosts)
+msgid "Device key (optional on this computer)"
+msgstr "Enhetsnøkkel (valgfritt på denne maskinen)"
+
+#. Organization rooms, room type option for a direct conversation
+msgid "Direct"
+msgstr "Direkte"
+
+#. Chat starter, editable request inserted into the message box
+msgid "Draft a 15-minute agenda for a weekly team check-in."
+msgstr "Lag en agenda til et ukentlig teammøte på 15 minutter."
+
+#. Chat starter, editable request inserted into the message box
+msgid "Draft a friendly reminder to send feedback by Friday."
+msgstr "Skriv en vennlig påminnelse om å gi tilbakemelding innen fredag."
+
+#. Chat starter, draft an email
+msgid "Draft an email"
+msgstr "Skriv et e-postutkast"
+
+#. Instant New Chat Canvas subtitle below the greeting
+msgid "Edit your message below, then send it."
+msgstr "Rediger meldingen nedenfor og send den."
+
+#. Organization, required fields for a new owner
+msgid "Enter the setup key, name and email."
+msgstr "Skriv inn oppsettsnøkkel, navn og e-postadresse."
+
+#. Connection dialog, a link was pasted in the company address field
+msgid "Enter your company address or use the pairing field for a computer link."
+msgstr ""
+"Skriv inn bedriftsadressen eller lim inn lenken til datamaskinen i sammenkoblingsfeltet."
+
+#. Pairing dialog, a code requires the computer's address
+msgid "Enter your computer’s address above or paste the full pairing link."
+msgstr ""
+"Skriv inn adressen til datamaskinen ovenfor eller lim inn hele sammenkoblingslenken."
+
+#. Organization, the invitation code needs a separate address
+msgid "Enter your team’s full address below, including https://."
+msgstr "Skriv inn hele adressen til teamet nedenfor, inkludert https://."
+
+#. Organization rooms, badge identifying a participant from outside the organization
+msgid "External"
+msgstr "Ekstern"
+
+#. Organization, looking up the company address
+msgid "Finding your team…"
+msgstr "Finner teamet ditt…"
+
+#. Connection page, button (verb phrase): delete the access token this computer has saved
+msgid "Forget device key"
+msgstr "Glem enhetsnøkkelen"
+
+#. Organization, address check confirms which team answered
+msgid "Found {}. Check the team name before joining."
+msgstr "Fant {}. Sjekk teamnavnet før du blir med."
+
+#. Organization, invite sign-in after looking up a company address
+msgid "Found {}. Use your invite to join, then choose Connect my computer."
+msgstr ""
+"Fant {}. Bruk invitasjonen til å bli med, og velg deretter Koble til maskinen min."
+
+#. Organization, waiting for a computer to be assigned
+msgid "Getting your work computer ready…"
+msgstr "Gjør klar jobbmaskinen din…"
+
+#. Welcome, sample email reply. No message is sent.
+msgid ""
+"Hi everyone, could you share your feedback by Friday? A few bullet points are plenty. Thanks for taking a look!"
+msgstr ""
+"Hei, alle sammen! Kan dere gi tilbakemelding innen fredag? Noen få punkter holder. Takk for at dere tar en titt!"
+
+#. Welcome, button to hide local installation instructions
+msgid "Hide setup steps"
+msgstr "Skjul oppsett"
+
+#. Organization, secret invitation field
+msgid "Invite link or code"
+msgstr "Invitasjonslenke eller kode"
+
+#. Organization, confirm the invitation
+msgid "Join Organization"
+msgstr "Bli med i organisasjonen"
+
+#. Organization, destination preview before sharing a private invitation code
+msgid "Join at {}"
+msgstr "Bli med på {}"
+
+#. Organization, first step for an invited employee
+msgid "Join your team"
+msgstr "Bli med i teamet ditt"
+
+#. Organization rooms, guidance before selection or empty history message after selection
+msgid "Loading messages…"
+msgstr "Laster inn meldinger…"
+
+#. Organization rooms, message field hint for the paused or writable state
+msgid "Message"
+msgstr "Melding"
+
+#. composer, placeholder of the message editor in Standard mode; {} is the agent's name
+msgid "Message {}…"
+msgstr "Skriv til {}…"
+
+#. composer, short label at the left of the live transcript preview while voice is recorded; the dot stays
+msgid "Mic to send"
+msgstr "Klikk på mikrofonen for å sende"
+
+#. composer, accessibility label of the inline model & effort selector pill
+msgid "Model: {}"
+msgstr "Modell: {}"
+
+#. Instant New Chat Canvas button that opens the full advanced New Session dialog
+msgid "More options…"
+msgstr "Flere valg…"
+
+#. New Session dialog, title (noun: a new chat to start)
+msgid "New chat"
+msgstr "Ny samtale"
+
+#. Organization rooms, empty state pointing to the room creation form below
+msgid "No rooms yet. Create one below."
+msgstr "Ingen rom ennå. Opprett et nedenfor."
+
+#. Connection status when the desktop cannot reach the Host.
+msgid "Offline"
+msgstr "Frakoblet"
+
+#. Organization owner setup, description of the single-use credential supplied by the server
+msgid "Only the person setting up the team needs this step."
+msgstr "Dette trinnet er bare for den som setter opp teamet."
+
+#. empty chat pane welcome subtitle
+msgid "Open a chat in the sidebar or start one below."
+msgstr "Åpne en samtale i sidefeltet eller start en ny nedenfor."
+
+#. Organization owner setup, label for the owner's one-time setup credential
+msgid "Owner setup key"
+msgstr "Oppsettsnøkkel for eier"
+
+#. First-run onboarding button (verb phrase): open remote pairing / connection dialog
+msgid "Pair another computer"
+msgstr "Koble til en annen maskin"
+
+#. Pairing field, hint for the one-time secret
+msgid "Pairing link or code"
+msgstr "Lenke eller kode for sammenkobling"
+
+#. Connection status during exchange of the one-time pairing code
+msgid "Pairing…"
+msgstr "Kobler sammen…"
+
+#. Connection page, line over the pairing code field: pair a remote Host using a one-time code or pairing link
+msgid "Paste a pairing link, or enter the address above and a one-time code below."
+msgstr ""
+"Lim inn en sammenkoblingslenke, eller skriv inn adressen ovenfor og en engangskode nedenfor."
+
+#. Organization owner setup, hint inside the one-time credential field
+msgid "Paste the setup key"
+msgstr "Lim inn oppsettsnøkkelen"
+
+#. Organization, how to use a full link or a separate code
+msgid ""
+"Paste your invite link. If you only have a code, enter your team’s address below too."
+msgstr ""
+"Lim inn invitasjonslenken. Har du bare en kode, må du også skrive inn adressen til teamet nedenfor."
+
 #. Message composer, badge showing that planning mode is selected
 msgid "Plan"
 msgstr "Plan"
+
+#. Chat starter, draft a meeting agenda
+msgid "Plan a meeting"
+msgstr "Planlegg et møte"
+
+#. Chat starter, plan a project
+msgid "Plan a project"
+msgstr "Planlegg et prosjekt"
+
+#. Organization navigation, tab for administration of organization and group rules
+msgid "Policies"
+msgstr "Retningslinjer"
+
+#. Connection status while retrying an interrupted connection to a Host.
+msgid "Reconnecting…"
+msgstr "Kobler til på nytt…"
+
+#. composer, accessibility label and tooltip of the voice dictation button
+msgid "Record a voice message"
+msgstr "Spill inn en talemelding"
 
 #. Message composer, accessibility label for clearing the Canvas mode selection
 msgid "Remove Canvas mode"
@@ -362,78 +336,125 @@ msgstr "Fjern lerretsmodus"
 msgid "Remove Plan mode"
 msgstr "Fjern planmodus"
 
-#. Invite redemption, no confirmed membership and no automatic repeat
-msgid "We couldn’t confirm your invitation. Check your connection or ask your team for a new link."
-msgstr "Vi kunne ikke bekrefte invitasjonen. Sjekk tilkoblingen eller be teamet om en ny lenke."
+#. Organization connection, button to renew the current device's access token
+msgid "Renew access"
+msgstr "Forny tilgang"
 
-#. Pairing, a work invitation or an incomplete pairing link is in the wrong field
-msgid "Check the pairing link. For a work invite, choose Use an invite."
-msgstr "Sjekk sammenkoblingslenken. Velg Bruk invitasjon hvis lenken er fra jobben."
+#. composer, placeholder of the message editor in Standard mode when no agent name is set
+msgid "Reply…"
+msgstr "Svar…"
 
-#. Pairing dialog, a code requires the computer's address
-msgid "Enter your computer’s address above or paste the full pairing link."
-msgstr "Skriv inn adressen til datamaskinen ovenfor eller lim inn hele sammenkoblingslenken."
+#. Chat starter, review changes to a project
+msgid "Review changes"
+msgstr "Se over endringer"
 
-#. Quick chat setup, fallback error when session creation fails
-msgid "Couldn’t start the chat. Try again."
-msgstr "Kunne ikke starte samtalen. Prøv igjen."
+#. Chat starter, editable request inserted into the message box
+msgid "Review my latest code changes and explain any risks in plain language."
+msgstr ""
+"Se over de siste kodeendringene mine og forklar eventuelle risikoer på en enkel måte."
 
-#. Welcome, sample email reply. No message is sent.
-msgid "Hi everyone, could you share your feedback by Friday? A few bullet points are plenty. Thanks for taking a look!"
-msgstr "Hei, alle sammen! Kan dere gi tilbakemelding innen fredag? Noen få punkter holder. Takk for at dere tar en titt!"
+#. Organization rooms, message field hint for the paused or writable state
+msgid "Room is paused"
+msgstr "Rommet er satt på pause"
+
+#. Organization rooms, hint for the title of the room
+msgid "Room name"
+msgstr "Romnavn"
+
+#. Organization, shortcut for signed-in members
+msgid "Rooms"
+msgstr "Rom"
+
+#. Connection page first-run note explaining loopback auto-probe
+msgid "Run this command in Terminal, then choose Connect."
+msgstr "Kjør denne kommandoen i Terminal, og velg deretter Koble til."
+
+#. First-run onboarding note below the install command
+msgid "Run this command in Terminal. Pod will connect automatically."
+msgstr "Kjør denne kommandoen i Terminal. Pod kobler til automatisk."
+
+#. Organization, suggest how to begin in an empty room
+msgid "Say hello and share what you’re working on."
+msgstr "Si hei og fortell hva du jobber med."
+
+#. composer, hover tooltip on the Standard-mode Send button
+msgid "Send · right-click to steer or queue"
+msgstr "Send · høyreklikk for å styre eller legge i kø"
+
+#. Welcome, button to reveal local installation instructions
+msgid "Set up this computer"
+msgstr "Sett opp denne maskinen"
+
+#. Connection page first-run card heading above one-line install command
+msgid "Setting up your own computer?"
+msgstr "Vil du sette opp din egen datamaskin?"
 
 #. Welcome, switch between the two local example chats
 msgid "Show another example"
 msgstr "Vis et annet eksempel"
 
-#. Chat, failed to load the first page
-msgid "We couldn’t load the messages. Check your connection and try again."
-msgstr "Kunne ikke laste inn meldingene. Sjekk tilkoblingen og prøv igjen."
+#. Connection page, button (verb phrase): discover and add an organization-managed Host
+msgid "Sign in"
+msgstr "Logg inn"
 
-#. Organization, address check confirms which team answered
-msgid "Found {}. Check the team name before joining."
-msgstr "Fant {}. Sjekk teamnavnet før du blir med."
-
-#. Organization, the address check did not reach the team
-msgid "Check your team’s address and your connection, then try again."
-msgstr "Sjekk adressen til teamet og tilkoblingen, og prøv igjen."
+#. Connection status when credentials have expired or were refused.
+msgid "Sign in again"
+msgstr "Logg inn på nytt"
 
 #. Organization, no saved access to renew
 msgid "Sign in again to renew access."
 msgstr "Logg inn igjen for å fornye tilgangen."
 
-#. Organization, sign-in renewal succeeded
-msgid "Access renewed."
-msgstr "Tilgangen er fornyet."
-
-#. Organization, team setup has not assigned a computer
-msgid "Ask your team to check which computer is assigned to you."
-msgstr "Be teamet sjekke hvilken datamaskin du har fått tildelt."
-
-#. Organization, starting the connection after selecting a work computer
-msgid "Connecting to {}…"
-msgstr "Kobler til {}…"
-
-#. Organization, waiting for a computer to be assigned
-msgid "Getting your work computer ready…"
-msgstr "Gjør klar jobbmaskinen din…"
+#. Connection page, section heading for adding an organization-managed Host by domain or URL
+msgid "Sign in through work"
+msgstr "Logg inn via jobben"
 
 #. Organization, user must finish sign-in in the browser
 msgid "Sign in using your browser, then return to Pod."
 msgstr "Logg inn i nettleseren, og gå deretter tilbake til Pod."
 
-#. Organization, looking up the company address
-msgid "Finding your team…"
-msgstr "Finner teamet ditt…"
+#. Organization header, button ending this device's organization session
+msgid "Sign out"
+msgstr "Logg ut"
 
-#. Organization, invite sign-in after looking up a company address
-msgid "Found {}. Use your invite to join, then choose Connect my computer."
-msgstr "Fant {}. Bruk invitasjonen til å bli med, og velg deretter Koble til maskinen min."
+#. Instant New Chat Canvas status line while creating the agent session
+msgid "Starting a chat with {}…"
+msgstr "Starter en samtale med {}…"
 
-#. Connection dialog, a link was pasted in the company address field
-msgid "Enter your company address or use the pairing field for a computer link."
-msgstr "Skriv inn bedriftsadressen eller lim inn lenken til datamaskinen i sammenkoblingsfeltet."
+#. First-run onboarding subtitle explaining local install or remote pairing
+msgid "Try a sample chat or connect to the computer that runs Pod."
+msgstr "Prøv en eksempelsamtale eller koble til maskinen som kjører Pod."
 
-#. Organization Add Managed Host button to provision a managed Host using the active org session
-msgid "Connect my computer"
-msgstr "Koble til maskinen min"
+#. empty chat, example request when voice is unavailable
+msgid "Try asking for a meeting agenda in the message box below."
+msgstr "Prøv å be om en møteagenda i meldingsfeltet nedenfor."
+
+#. Welcome, button to reveal a sample conversation without connecting
+msgid "Try the demo"
+msgstr "Prøv demoen"
+
+#. Welcome, button opening the organization invitation form
+msgid "Use an invite"
+msgstr "Bruk invitasjon"
+
+#. Invite redemption, no confirmed membership and no automatic repeat
+msgid ""
+"We couldn’t confirm your invitation. Check your connection or ask your team for a new link."
+msgstr ""
+"Vi kunne ikke bekrefte invitasjonen. Sjekk tilkoblingen eller be teamet om en ny lenke."
+
+#. Chat, failed to load the first page
+msgid "We couldn’t load the messages. Check your connection and try again."
+msgstr "Kunne ikke laste inn meldingene. Sjekk tilkoblingen og prøv igjen."
+
+#. First-run onboarding page title when no local Pod Host is running yet
+msgid "Welcome to Pod"
+msgstr "Velkommen til Pod"
+
+#. Instant New Chat Canvas greeting heading
+msgid "What would you like to work on?"
+msgstr "Hva vil du jobbe med?"
+
+#. Organization, success after redeeming an invitation
+msgid "You’ve joined your team."
+msgstr "Du er med i teamet."

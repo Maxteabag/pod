@@ -1,8 +1,23 @@
-msgid "Untitled plan"
-msgstr "Plan uten navn"
+msgid "Ask an agent anything…"
+msgstr "Spør en agent om noe …"
+
+msgid "Attach active window screenshot"
+msgstr "Legg ved skjermbilde av aktivt vindu"
+
+msgid "Attach window screenshot"
+msgstr "Legg ved bilde av vinduet"
+
+msgid "Capturing…"
+msgstr "Tar skjermbilde …"
+
+msgid "Include active window context"
+msgstr "Ta med kontekst fra aktivt vindu"
 
 msgid "Last active"
 msgstr "Sist aktiv"
+
+msgid "Loading media…"
+msgstr "Laster inn medieinnhold …"
 
 msgid "New quick chat"
 msgstr "Ny hurtigchat"
@@ -10,32 +25,17 @@ msgstr "Ny hurtigchat"
 msgid "Open in Pod"
 msgstr "Åpne i Pod"
 
-msgid "Capturing…"
-msgstr "Tar skjermbilde …"
-
-msgid "Attach window screenshot"
-msgstr "Legg ved bilde av vinduet"
-
-msgid "Reply to {}…"
-msgstr "Svar {} …"
-
-msgid "Ask an agent anything…"
-msgstr "Spør en agent om noe …"
-
-msgid "Attach active window screenshot"
-msgstr "Legg ved skjermbilde av aktivt vindu"
-
-msgid "Include active window context"
-msgstr "Ta med kontekst fra aktivt vindu"
-
-msgid "Loading media…"
-msgstr "Laster inn medieinnhold …"
-
 msgid "Open in main window"
 msgstr "Åpne i hovedvinduet"
+
+msgid "Part {0}/{1}"
+msgstr "Del {0}/{1}"
 
 msgid "Remove screenshot"
 msgstr "Fjern skjermbilde"
 
-msgid "Part {0}/{1}"
-msgstr "Del {0}/{1}"
+msgid "Reply to {}…"
+msgstr "Svar {} …"
+
+msgid "Untitled plan"
+msgstr "Plan uten navn"

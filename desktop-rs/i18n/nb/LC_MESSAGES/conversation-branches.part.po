@@ -7,7 +7,8 @@ msgid "Choose a previous conversation or start fresh with this agent."
 msgstr "Velg en tidligere samtale eller start på nytt med denne agenten."
 
 #. Settings > Chats > Chat view, 1-line summary in Ctrl+K search
-msgid "Choose how much of the same chat to show. Switching views keeps the agent and history."
+msgid ""
+"Choose how much of the same chat to show. Switching views keeps the agent and history."
 msgstr "Velg detaljnivå i samme chat. Agenten og historikken er de samme."
 
 #. shorter version of compare side by side
@@ -19,8 +20,10 @@ msgid "Compare side by side"
 msgstr "Sammenlign side ved side"
 
 #. Settings > Chats > Chat view, 1-line description of Conversation mode
-msgid "Conversation shows replies and progress. When enabled, a busy agent can answer through a temporary fork."
-msgstr "Samtale viser svar og fremdrift. Når funksjonen er på, kan en opptatt agent svare i en midlertidig gren."
+msgid ""
+"Conversation shows replies and progress. When enabled, a busy agent can answer through a temporary fork."
+msgstr ""
+"Samtale viser svar og fremdrift. Når funksjonen er på, kan en opptatt agent svare i en midlertidig gren."
 
 #. saved chat picker, the same agent now has the chosen conversation
 msgid "Conversation switched."
@@ -46,6 +49,12 @@ msgstr "Kunne ikke kopiere oversikten. {}"
 msgid "Could not load this agent’s conversations."
 msgstr "Kunne ikke laste samtalene til denne agenten."
 
+#. explains why forking will not start any work
+msgid ""
+"Create an agent with recent text through the selected or latest message. It waits for you and shares this folder."
+msgstr ""
+"Opprett en agent med nylig tekst til og med valgt eller siste melding. Den venter på deg og bruker samme mappe."
+
 #. agent needs an answer on a pending card
 msgid "Decision pending"
 msgstr "Venter på en avgjørelse"
@@ -65,6 +74,10 @@ msgstr "Forgren herfra"
 #. whether choosing the action keeps the same agent
 msgid "Fork from here · new agent"
 msgstr "Forgren herfra · ny agent"
+
+#. last source message included in the selected fork
+msgid "Fork point"
+msgstr "Forgreningspunkt"
 
 #. branch link to an independent chat
 msgid "Fork › {}"
@@ -102,10 +115,6 @@ msgstr "Ingen lagrede samtaler ennå"
 msgid "No stalls or quota warnings"
 msgstr "Ingen stopp eller kvotevarsler"
 
-#. explains why forking will not start any work
-msgid "Create an agent with recent text through the selected or latest message. It waits for you and shares this folder."
-msgstr "Opprett en agent med nylig tekst til og med valgt eller siste melding. Den venter på deg og bruker samme mappe."
-
 #. chat list, provider warns the limit is close
 msgid "Quota low"
 msgstr "Lite kvote igjen"
@@ -123,8 +132,10 @@ msgid "Saved chats · same agent"
 msgstr "Lagrede chatter · samme agent"
 
 #. Settings > Chats > Chat view, 1-line description of Session mode
-msgid "Session shows tools and agent messages in this chat. Automatic forks are off."
-msgstr "Økt viser verktøy og agentmeldinger i denne chatten. Automatisk forgrening er slått av."
+msgid ""
+"Session shows tools and agent messages in this chat. Automatic forks are off."
+msgstr ""
+"Økt viser verktøy og agentmeldinger i denne chatten. Automatisk forgrening er slått av."
 
 #. switches the same chat between replies and detailed work
 msgid "Show Conversation with replies"
@@ -145,6 +156,10 @@ msgstr "Vis stopp og kvotevarsler, også for skjulte hjelpere."
 #. copied brief warning
 msgid "Some information may be out of date."
 msgstr "Noe informasjon kan være utdatert."
+
+#. a source link could not find the exact message
+msgid "Source opened. The fork point is unavailable in this view."
+msgstr "Kilden er åpnet. Forgreningspunktet er utilgjengelig i denne visningen."
 
 #. chat list, a turn has stopped responding
 msgid "Stalled"
@@ -168,11 +183,14 @@ msgstr "Bytter samtale…"
 
 #. cannot switch a busy or changed chat from history
 msgid "This chat is busy or changed. Reopen saved chats when it is idle."
-msgstr "Chatten er opptatt eller endret. Åpne lagrede chatter igjen når den er ledig."
+msgstr ""
+"Chatten er opptatt eller endret. Åpne lagrede chatter igjen når den er ledig."
 
 #. switching a saved conversation affects every device for the same agent
-msgid "This switches the same agent on all devices. The current messages go into saved conversations."
-msgstr "Dette bytter samtale for samme agent på alle enheter. Meldingene du har nå, blir lagret."
+msgid ""
+"This switches the same agent on all devices. The current messages go into saved conversations."
+msgstr ""
+"Dette bytter samtale for samme agent på alle enheter. Meldingene du har nå, blir lagret."
 
 #. fork on a pending, offline or unavailable message
 msgid "Wait for a saved message in this chat before forking."
@@ -185,11 +203,3 @@ msgstr "Følg med"
 #. command palette, filter the fleet by operational issues
 msgid "Watch stalled and limited agents"
 msgstr "Følg med på stopp og kvoter"
-
-#. last source message included in the selected fork
-msgid "Fork point"
-msgstr "Forgreningspunkt"
-
-#. a source link could not find the exact message
-msgid "Source opened. The fork point is unavailable in this view."
-msgstr "Kilden er åpnet. Forgreningspunktet er utilgjengelig i denne visningen."

@@ -2,22 +2,22 @@
 msgid "No activity recorded yet."
 msgstr "Ingen aktivitet er registrert ennå."
 
-#. Activity log, actor when no individual member was recorded.
-msgctxt "org.activity"
-msgid "System"
-msgstr "System"
-
 #. Activity event blocked by policy.
 msgctxt "org.activity"
 msgid "Denied"
 msgstr "Nektet"
+
+#. Activity event that ended in an error.
+msgctxt "org.activity"
+msgid "Failed"
+msgstr "Mislyktes"
 
 #. Activity event explicitly rejected.
 msgctxt "org.activity"
 msgid "Rejected"
 msgstr "Avvist"
 
-#. Activity event that ended in an error.
+#. Activity log, actor when no individual member was recorded.
 msgctxt "org.activity"
-msgid "Failed"
-msgstr "Mislyktes"
+msgid "System"
+msgstr "System"

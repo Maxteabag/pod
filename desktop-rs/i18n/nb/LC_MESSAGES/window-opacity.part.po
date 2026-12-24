@@ -1,23 +1,25 @@
-#. Appearance, whole-window opacity
-msgid "Window opacity"
-msgstr "Vindusopasitet"
-
-#. Appearance, whole-window opacity
-msgid "Window transparency needs a compositor and a compatible renderer."
-msgstr "Gjennomsiktige vinduer krever en komposittbehandler og støtte i grafikkmotoren."
+#. Appearance, chat pane header visibility
+msgid "Chat header"
+msgstr "Samtaleoverskrift"
 
 #. Appearance, chat pane and window controls
-msgid "Show/hide header"
-msgstr "Vis/skjul topptekst"
+msgid "Let the desktop show through. Lower opacity can reduce readability."
+msgstr ""
+"La skrivebordet skinne gjennom. Lavere opasitet kan gjøre teksten vanskeligere å lese."
 
 #. Appearance, chat pane and window controls
 msgid "Show the name, status and controls above each chat."
 msgstr "Vis navn, status og kontroller over hver samtale."
 
 #. Appearance, chat pane and window controls
-msgid "Let the desktop show through. Lower opacity can reduce readability."
-msgstr "La skrivebordet skinne gjennom. Lavere opasitet kan gjøre teksten vanskeligere å lese."
+msgid "Show/hide header"
+msgstr "Vis/skjul topptekst"
 
-#. Appearance, chat pane header visibility
-msgid "Chat header"
-msgstr "Samtaleoverskrift"
+#. Appearance, whole-window opacity
+msgid "Window opacity"
+msgstr "Vindusopasitet"
+
+#. Appearance, whole-window opacity
+msgid "Window transparency needs a compositor and a compatible renderer."
+msgstr ""
+"Gjennomsiktige vinduer krever en komposittbehandler og støtte i grafikkmotoren."

@@ -1,7 +1,9 @@
+#. Command palette, description of Zen reading mode
+msgid ""
+"Show only the active chat transcript. Toggle again or press Esc to restore the layout."
+msgstr ""
+"Vis bare den aktive samtalen. Bytt på nytt eller trykk Esc for å gjenopprette oppsettet."
+
 #. Command palette, keyboard settings and keyboard help
 msgid "Zen reading mode"
 msgstr "Zen-lesemodus"
-
-#. Command palette, description of Zen reading mode
-msgid "Show only the active chat transcript. Toggle again or press Esc to restore the layout."
-msgstr "Vis bare den aktive samtalen. Bytt på nytt eller trykk Esc for å gjenopprette oppsettet."

@@ -1,43 +1,43 @@
-#. Shared agents, empty catalog or no match for the entered group
-msgid "No shared agents visible for your groups yet."
-msgstr "Ingen agenter er delt med gruppene dine ennå."
-
-#. Organization shared agents, instructions shown before the member selects an agent
-msgid "Select a shared agent to chat."
-msgstr "Velg en delt agent for å starte en samtale."
-
 #. Shared agents, field containing a redacted name
 msgid "Agent name"
 msgstr "Agentnavn"
-
-#. Shared agents, previously shared without message history
-msgid "Without history"
-msgstr "Uten historikk"
-
-#. Shared agents, previously shared with message history
-msgid "With history"
-msgstr "Med historikk"
-
-#. Shared agents, field containing a redacted summary
-msgid "Summary"
-msgstr "Sammendrag"
-
-#. Shared agents, number of redactions reported after sharing
-msgid "Redactions: {}"
-msgstr "Sladdinger: {}"
 
 #. Shared agents, successful message submission
 msgid "Message sent to the shared agent."
 msgstr "Meldingen er sendt til den delte agenten."
 
-#. Shared agents, successful transfer with agent name and identifier
-msgid "Shared agent {0} ({1})."
-msgstr "Delte agenten {0} ({1})."
+#. Shared agents, one-based position in the submitted conversation
+msgid "Message {}"
+msgstr "Melding {}"
 
 #. Shared agents, status after sharing when the server reported no redactions
 msgid "No redactions reported."
 msgstr "Ingen sladdinger rapportert."
 
-#. Shared agents, one-based position in the submitted conversation
-msgid "Message {}"
-msgstr "Melding {}"
+#. Shared agents, empty catalog or no match for the entered group
+msgid "No shared agents visible for your groups yet."
+msgstr "Ingen agenter er delt med gruppene dine ennå."
+
+#. Shared agents, number of redactions reported after sharing
+msgid "Redactions: {}"
+msgstr "Sladdinger: {}"
+
+#. Organization shared agents, instructions shown before the member selects an agent
+msgid "Select a shared agent to chat."
+msgstr "Velg en delt agent for å starte en samtale."
+
+#. Shared agents, successful transfer with agent name and identifier
+msgid "Shared agent {0} ({1})."
+msgstr "Delte agenten {0} ({1})."
+
+#. Shared agents, field containing a redacted summary
+msgid "Summary"
+msgstr "Sammendrag"
+
+#. Shared agents, previously shared with message history
+msgid "With history"
+msgstr "Med historikk"
+
+#. Shared agents, previously shared without message history
+msgid "Without history"
+msgstr "Uten historikk"

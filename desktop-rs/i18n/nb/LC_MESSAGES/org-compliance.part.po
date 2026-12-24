@@ -1,72 +1,54 @@
-#. Organization settings, name of the person responsible for the attestation
-msgctxt "org.attestation"
-msgid "Owner"
-msgstr "Eier"
+#. Organization settings, compliance checks and owner reviews
+msgid "AI disclosure"
+msgstr "Informasjon om KI-bruk"
 
-#. Organization settings, the value required by the review rule
-msgctxt "org.attestation"
-msgid "Required: {}"
-msgstr "Påkrevd: {}"
+#. Organization settings, compliance checks and owner reviews
+msgid "AI impact assessment"
+msgstr "Konsekvensvurdering av KI"
 
-#. Organization settings, dates are recorded at the start of the given UTC day
-msgid "Review and expiry dates (YYYY-MM-DD, 00:00 UTC)"
-msgstr "Dato for gjennomgang og utløp (ÅÅÅÅ-MM-DD, 00:00 UTC)"
+#. Organization settings, compliance checks and owner reviews
+msgid "AI literacy"
+msgstr "KI-kompetanse"
 
-#. Organization settings, date of last review
-msgid "Reviewed"
-msgstr "Gjennomgått"
+#. Organization settings, compliance checks and owner reviews
+msgid "Access review"
+msgstr "Tilgangsgjennomgang"
 
-#. Organization settings, date the attestation expires
-msgid "Expires"
-msgstr "Utløper"
+#. Organization settings, compliance dashboard
+msgid "Action needed"
+msgstr "Tiltak kreves"
 
-#. Organization settings, register the review for this control
-msgid "Record attestation"
-msgstr "Registrer bekreftelse"
+#. Organization settings, compliance checks and owner reviews
+msgid "Active SCIM credential issuer"
+msgstr "Aktiv utsteder av SCIM-legitimasjon"
 
-#. Organization settings, opens a confirmation before remediation
-msgid "Fix"
-msgstr "Rett"
+#. Organization settings, compliance checks and owner reviews
+msgid "Active organization owners"
+msgstr "Aktive organisasjonseiere"
+
+#. Organization settings, compliance dashboard
+msgid "All clear"
+msgstr "Alt i orden"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Allow direct model selection"
+msgstr "Tillat direkte modellvalg"
 
 #. Organization settings, opens the attestation editor
 msgid "Attest"
 msgstr "Bekreft"
 
-#. Organization settings, discard pending checkbox edits
-msgid "Discard changes"
-msgstr "Forkast endringer"
-
-#. Organization settings, apply selected frameworks without changing custom rules
-msgid "Save frameworks"
-msgstr "Lagre rammeverk"
-
-#. Organization settings, controls requiring human review
-msgid "Organizational attestations"
-msgstr "Organisatoriske bekreftelser"
-
-#. Organization settings, confirm applying the proposed change
-msgid "Remediate"
-msgstr "Gjennomfør retting"
-
-#. Organization settings, one control meets its configured rule
-msgid "Meets rule"
-msgstr "Oppfyller regelen"
-
-#. Organization settings, badge for a failing control
-msgid "Rule unmet"
-msgstr "Oppfyller ikke regelen"
-
 #. Organization settings, an owner must attest to the control
 msgid "Attestation required"
 msgstr "Krever bekreftelse"
 
-#. Organization settings, the write succeeded and checks were refreshed
-msgid "Saved and refreshed"
-msgstr "Lagret og oppdatert"
+#. Organization settings, compliance checks and owner reviews
+msgid "Audit log integrity"
+msgstr "Revisjonsloggens integritet"
 
-#. Organization settings, the revision changed before the write
-msgid "Settings changed elsewhere. Review the updated checks before trying again."
-msgstr "Innstillingene ble endret et annet sted. Se gjennom de oppdaterte kontrollene før du prøver igjen."
+#. Organization settings, compliance checks and owner reviews
+msgid "Biometric notice applicability"
+msgstr "Behov for varsel om biometri"
 
 #. Organization settings, failed or ambiguous response followed by a successful read
 msgid "Change unconfirmed. Check the refreshed values below."
@@ -76,234 +58,255 @@ msgstr "Endringen er ikke bekreftet. Kontroller de oppdaterte verdiene nedenfor.
 msgid "Change {0} from {1} to {2} for this organization?"
 msgstr "Endre {0} fra {1} til {2} for denne organisasjonen?"
 
-#. Organization settings, a new attestation needs an owner and valid UTC dates
-msgid "Enter an owner, a review date up to today and a future expiry date."
-msgstr "Oppgi en eier, en gjennomgangsdato senest i dag og en fremtidig utløpsdato."
-
 #. Organization settings, never automatically repeat an unconfirmed change
 msgid "Could not verify the latest settings. Reload before making another change."
-msgstr "Kunne ikke bekrefte de siste innstillingene. Last inn på nytt før du gjør flere endringer."
+msgstr ""
+"Kunne ikke bekrefte de siste innstillingene. Last inn på nytt før du gjør flere endringer."
 
-#. Organization settings, compliance checks and owner reviews
-msgid "Managed model routing"
-msgstr "Styrt modellruting"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Allow direct model selection"
-msgstr "Tillat direkte modellvalg"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Model gateway URL"
-msgstr "URL til modellgateway"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Direct model access grants"
-msgstr "Tildelt direkte modelltilgang"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Fallback profile for sensitive data"
-msgstr "Reserveprofil for sensitive data"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Default routing profiles"
-msgstr "Standardprofiler for ruting"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Require local speech transcription"
-msgstr "Krev lokal transkribering av tale"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Data classification"
-msgstr "Dataklassifisering"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Reserve budget before use"
-msgstr "Reserver budsjett før bruk"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Time to revoke access (ms)"
-msgstr "Tid før tilgangen fjernes (ms)"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Log retention (days)"
-msgstr "Lagringstid for logger (dager)"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "EU data residency"
-msgstr "Datalagring og behandling i EU"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Mark AI-generated content"
-msgstr "Merk KI-generert innhold"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Immutable deployment digests"
-msgstr "Uforanderlige kontrollsummer for utrulling"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Audit log integrity"
-msgstr "Revisjonsloggens integritet"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Exposed gateway credentials"
-msgstr "Eksponert påloggingsinformasjon for gatewayen"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Active organization owners"
-msgstr "Aktive organisasjonseiere"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Invitations from inactive members"
-msgstr "Invitasjoner fra inaktive medlemmer"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Unapproved MCP servers"
-msgstr "Ikke-godkjente MCP-servere"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Members without a hard spending limit"
-msgstr "Medlemmer uten fast utgiftsgrense"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "OIDC groups granting ownership"
-msgstr "OIDC-grupper som gir eierskap"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Active SCIM credential issuer"
-msgstr "Aktiv utsteder av SCIM-legitimasjon"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "AI literacy"
-msgstr "KI-kompetanse"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "AI disclosure"
-msgstr "Informasjon om KI-bruk"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Biometric notice applicability"
-msgstr "Behov for varsel om biometri"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Data protection impact assessment"
-msgstr "Vurdering av personvernkonsekvenser"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Subprocessor register"
-msgstr "Register over underleverandører"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Data retention schedule"
-msgstr "Plan for datalagring"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Statement of Applicability"
-msgstr "Anvendelseserklæring"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "AI impact assessment"
-msgstr "Konsekvensvurdering av KI"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Quality management review"
-msgstr "Gjennomgang av kvalitetsstyring"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Environmental aspects"
-msgstr "Miljøaspekter"
-
-#. Organization settings, compliance checks and owner reviews
-msgid "Access review"
-msgstr "Tilgangsgjennomgang"
+#. Organization settings, compliance dashboard
+msgid "Custom"
+msgstr "Egendefinert"
 
 #. Organization settings, compliance checks and owner reviews
 msgid "Custom rules"
 msgstr "Egendefinerte regler"
 
 #. Organization settings, compliance checks and owner reviews
-msgid "Informational"
-msgstr "Til informasjon"
+msgid "Data classification"
+msgstr "Dataklassifisering"
 
 #. Organization settings, compliance checks and owner reviews
-msgid "No data"
-msgstr "Ingen data"
+msgid "Data protection impact assessment"
+msgstr "Vurdering av personvernkonsekvenser"
 
 #. Organization settings, compliance checks and owner reviews
-msgid "No attestation recorded"
-msgstr "Ingen bekreftelse registrert"
+msgid "Data retention schedule"
+msgstr "Plan for datalagring"
 
 #. Organization settings, compliance checks and owner reviews
-msgid "Protected identifier"
-msgstr "Skjermet identifikator"
+msgid "Default routing profiles"
+msgstr "Standardprofiler for ruting"
 
-#. Organization settings, flagged controls and total per framework
-msgid "{0} of {1} flagged"
-msgstr "{0} av {1} merket"
+#. Organization settings, compliance checks and owner reviews
+msgid "Direct model access grants"
+msgstr "Tildelt direkte modelltilgang"
 
-#. Organization settings, removing a framework deletes recorded reviews
-msgid "Remove these frameworks and delete their recorded reviews?"
-msgstr "Fjerne disse rammeverkene og slette de registrerte gjennomgangene?"
+#. Organization settings, discard pending checkbox edits
+msgid "Discard changes"
+msgstr "Forkast endringer"
 
-#. Organization settings, compliance dashboard
-msgid "Without it: {}"
-msgstr "Uten tiltaket: {}"
+#. Organization settings, compliance checks and owner reviews
+msgid "EU data residency"
+msgstr "Datalagring og behandling i EU"
 
-#. Organization settings, compliance dashboard
-msgid "With it: {}"
-msgstr "Med tiltaket: {}"
+#. Organization settings, a new attestation needs an owner and valid UTC dates
+msgid "Enter an owner, a review date up to today and a future expiry date."
+msgstr "Oppgi en eier, en gjennomgangsdato senest i dag og en fremtidig utløpsdato."
 
-#. Organization settings, compliance dashboard
-msgid "How to fix"
-msgstr "Slik retter du det"
+#. Organization settings, compliance checks and owner reviews
+msgid "Environmental aspects"
+msgstr "Miljøaspekter"
 
-#. Organization settings, compliance dashboard
-msgid "Open tab"
-msgstr "Åpne fane"
+#. Organization settings, date the attestation expires
+msgid "Expires"
+msgstr "Utløper"
 
-#. Organization settings, compliance dashboard
-msgid "No controls match these filters."
-msgstr "Ingen kontroller samsvarer med filtrene."
+#. Organization settings, compliance checks and owner reviews
+msgid "Exposed gateway credentials"
+msgstr "Eksponert påloggingsinformasjon for gatewayen"
 
-#. Organization settings, compliance dashboard
-msgid "Selected control checks and recorded reviews only. No legal certification."
-msgstr "Kun valgte kontroller og registrerte gjennomganger. Ingen juridisk sertifisering."
+#. Organization settings, compliance checks and owner reviews
+msgid "Fallback profile for sensitive data"
+msgstr "Reserveprofil for sensitive data"
 
-#. Organization settings, compliance dashboard
-msgid "Passing"
-msgstr "Godkjent"
+#. Organization settings, opens a confirmation before remediation
+msgid "Fix"
+msgstr "Rett"
 
 #. Organization settings, compliance dashboard
 msgid "Frameworks"
 msgstr "Rammeverk"
 
 #. Organization settings, compliance dashboard
-msgid "Action needed"
-msgstr "Tiltak kreves"
+msgid "How to fix"
+msgstr "Slik retter du det"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Immutable deployment digests"
+msgstr "Uforanderlige kontrollsummer for utrulling"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Informational"
+msgstr "Til informasjon"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Invitations from inactive members"
+msgstr "Invitasjoner fra inaktive medlemmer"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Log retention (days)"
+msgstr "Lagringstid for logger (dager)"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Managed model routing"
+msgstr "Styrt modellruting"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Mark AI-generated content"
+msgstr "Merk KI-generert innhold"
+
+#. Organization settings, one control meets its configured rule
+msgid "Meets rule"
+msgstr "Oppfyller regelen"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Members without a hard spending limit"
+msgstr "Medlemmer uten fast utgiftsgrense"
 
 #. Organization settings, compliance dashboard
-msgid "Custom"
-msgstr "Egendefinert"
+msgid "Missing approvals: {}"
+msgstr "Manglende godkjenninger: {}"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Model gateway URL"
+msgstr "URL til modellgateway"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "No attestation recorded"
+msgstr "Ingen bekreftelse registrert"
 
 #. Organization settings, compliance dashboard
-msgid "Where: {}"
-msgstr "Sted: {}"
-
-#. Organization settings, compliance dashboard
-msgid "{} to fix"
-msgstr "{} å rette"
-
-#. Organization settings, compliance dashboard
-msgid "All clear"
-msgstr "Alt i orden"
+msgid "No controls match these filters."
+msgstr "Ingen kontroller samsvarer med filtrene."
 
 #. Organization settings, compliance dashboard
 msgid "No controls reported"
 msgstr "Ingen kontroller rapportert"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "No data"
+msgstr "Ingen data"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "OIDC groups granting ownership"
+msgstr "OIDC-grupper som gir eierskap"
+
+#. Organization settings, compliance dashboard
+msgid "Open tab"
+msgstr "Åpne fane"
+
+#. Organization settings, controls requiring human review
+msgid "Organizational attestations"
+msgstr "Organisatoriske bekreftelser"
+
+#. Organization settings, compliance dashboard
+msgid "Passing"
+msgstr "Godkjent"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Protected identifier"
+msgstr "Skjermet identifikator"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Quality management review"
+msgstr "Gjennomgang av kvalitetsstyring"
+
+#. Organization settings, register the review for this control
+msgid "Record attestation"
+msgstr "Registrer bekreftelse"
+
+#. Organization settings, confirm applying the proposed change
+msgid "Remediate"
+msgstr "Gjennomfør retting"
+
+#. Organization settings, removing a framework deletes recorded reviews
+msgid "Remove these frameworks and delete their recorded reviews?"
+msgstr "Fjerne disse rammeverkene og slette de registrerte gjennomgangene?"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Require local speech transcription"
+msgstr "Krev lokal transkribering av tale"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Reserve budget before use"
+msgstr "Reserver budsjett før bruk"
+
+#. Organization settings, dates are recorded at the start of the given UTC day
+msgid "Review and expiry dates (YYYY-MM-DD, 00:00 UTC)"
+msgstr "Dato for gjennomgang og utløp (ÅÅÅÅ-MM-DD, 00:00 UTC)"
+
+#. Organization settings, date of last review
+msgid "Reviewed"
+msgstr "Gjennomgått"
+
+#. Organization settings, badge for a failing control
+msgid "Rule unmet"
+msgstr "Oppfyller ikke regelen"
+
+#. Organization settings, apply selected frameworks without changing custom rules
+msgid "Save frameworks"
+msgstr "Lagre rammeverk"
+
+#. Organization settings, the write succeeded and checks were refreshed
+msgid "Saved and refreshed"
+msgstr "Lagret og oppdatert"
+
+#. Organization settings, compliance dashboard
+msgid "Selected control checks and recorded reviews only. No legal certification."
+msgstr ""
+"Kun valgte kontroller og registrerte gjennomganger. Ingen juridisk sertifisering."
+
+#. Organization settings, the revision changed before the write
+msgid "Settings changed elsewhere. Review the updated checks before trying again."
+msgstr ""
+"Innstillingene ble endret et annet sted. Se gjennom de oppdaterte kontrollene før du prøver igjen."
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Statement of Applicability"
+msgstr "Anvendelseserklæring"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Subprocessor register"
+msgstr "Register over underleverandører"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Time to revoke access (ms)"
+msgstr "Tid før tilgangen fjernes (ms)"
+
+#. Organization settings, compliance checks and owner reviews
+msgid "Unapproved MCP servers"
+msgstr "Ikke-godkjente MCP-servere"
 
 #. Organization settings, compliance dashboard
 msgid "Unrestricted"
 msgstr "Ubegrenset"
 
 #. Organization settings, compliance dashboard
-msgid "Missing approvals: {}"
-msgstr "Manglende godkjenninger: {}"
+msgid "Where: {}"
+msgstr "Sted: {}"
+
+#. Organization settings, compliance dashboard
+msgid "With it: {}"
+msgstr "Med tiltaket: {}"
+
+#. Organization settings, compliance dashboard
+msgid "Without it: {}"
+msgstr "Uten tiltaket: {}"
+
+#. Organization settings, flagged controls and total per framework
+msgid "{0} of {1} flagged"
+msgstr "{0} av {1} merket"
+
+#. Organization settings, compliance dashboard
+msgid "{} to fix"
+msgstr "{} å rette"
+
+#. Organization settings, name of the person responsible for the attestation
+msgctxt "org.attestation"
+msgid "Owner"
+msgstr "Eier"
+
+#. Organization settings, the value required by the review rule
+msgctxt "org.attestation"
+msgid "Required: {}"
+msgstr "Påkrevd: {}"
