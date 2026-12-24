@@ -72,6 +72,9 @@ mod tests {
     fn a_failure_never_shows_a_code_or_an_address() {
         for (message, status) in [
             ("HTTP 404 Not Found", 404),
+            ("404 Not Found", 404),
+            ("503 Service Unavailable", 503),
+            ("413 Payload Too Large", 413),
             ("not found", 404),
             ("Gateway Timeout", 504),
             ("contact is busy", 409),

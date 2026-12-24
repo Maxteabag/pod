@@ -399,11 +399,12 @@ fn the_rules_refuse_internal_words_raw_ids_statuses_and_the_catalogue_s_phrasing
 #[test]
 fn a_bare_code_is_not_shown_as_an_error() {
     use clarp_core::ui_text::is_sentence;
-    for code in ["", "not found", "timeout", "HTTP 404", "Unauthorized", "Gateway Timeout"] {
+    for code in ["", "not found", "timeout", "HTTP 404", "404 Not Found", "Unauthorized", "Gateway Timeout"] {
         assert!(!is_sentence(code), "refused: {code:?}");
     }
     for words in [
         "The agent's terminal closed.",
+        "128 files were sent.",
         "终端已关闭。",
         "टर्मिनल बंद हो गया।",
     ] {
