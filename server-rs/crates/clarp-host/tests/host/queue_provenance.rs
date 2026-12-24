@@ -246,7 +246,7 @@ fn only_a_waiting_goal_check_in_refuses_new_words() {
         put("task-goal-wake"),
         (
             409,
-            json!({ "error": "a goal's check-in is the Host's own and cannot be edited" })
+            json!({ "error": "a goal's check-in is Pod's own and cannot be edited" })
         )
     );
     let (status, reply) = put("task-goal-typed");

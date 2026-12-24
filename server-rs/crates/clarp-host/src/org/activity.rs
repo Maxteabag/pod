@@ -71,7 +71,10 @@ pub(crate) async fn get(
         || principal != Principal::Administrator
         || principal.is_agent_request(&headers)
     {
-        return Err(ApiError::new(StatusCode::FORBIDDEN, "Host owner required"));
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "Only the owner of this computer can see this.",
+        ));
     }
     Ok((
         [(header::CACHE_CONTROL, "no-store")],

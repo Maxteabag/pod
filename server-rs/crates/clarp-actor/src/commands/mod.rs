@@ -325,7 +325,7 @@ impl Actor {
         now_ms: i64,
     ) -> Result<(Result<usize, String>, Outputs), ActorError> {
         if self.recorder.last_seq() != 0 {
-            let refusal = "the agent already has a history on this Host".to_string();
+            let refusal = "the agent already has a history on this computer".to_string();
             return Ok((Err(refusal), Outputs::default()));
         }
         let count = rows.len();

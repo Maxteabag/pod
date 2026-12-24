@@ -70,7 +70,7 @@ pub fn parse_call_options_query(
     valid_handoff_id: impl Fn(&str) -> bool,
 ) -> Result<CallOptionsQuery, String> {
     if !query_values(query, "podcast_artifact").is_empty() {
-        return Err("Podcast detours are not available on this Host".to_string());
+        return Err("Podcast detours are not available on this computer".to_string());
     }
 
     for name in ["thread_id", "new_conversation"] {

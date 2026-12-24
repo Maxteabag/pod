@@ -54,10 +54,10 @@ const EFFORTS: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh",
 /// What a change is answered with on a Host that does not keep this machine's tools: the
 /// tools' logins, settings and stores are one per machine, and the Host beside this one
 /// that keeps them is where a provider is signed in or out (the lead's ruling of 20 Nov 2026).
-pub const NOT_KEPT: &str = "This Host does not keep this machine's tools; sign in to a model provider on the Host that does.";
+pub const NOT_KEPT: &str = "This computer does not keep its own tools; sign in to a model provider where they are kept.";
 pub const UNREADABLE: &str = "OpenCode's credential store could not be read";
 pub const UNWRITABLE: &str = "OpenCode's credential store could not be written";
-pub const NOT_INSTALLED: &str = "OpenCode is not installed on this Host";
+pub const NOT_INSTALLED: &str = "OpenCode is not installed on this computer";
 pub const NOT_STARTED: &str = "OpenCode did not start";
 pub const NOT_ANSWERED: &str = "OpenCode did not answer the sign-in";
 pub const NO_CODE_WAITING: &str = "No sign-in is waiting for a code";

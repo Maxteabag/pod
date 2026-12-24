@@ -314,12 +314,8 @@ pub fn explained_in(failure: &Failure<'_>, zone: &jiff::tz::TimeZone) -> Value {
             "Denne gratismodellen fra OpenCode virker bare i OpenCodes egne apper. Velg en annen modell.",
         ),
         "connection" => Said::new(
-            format!(
-                "Lost the connection to {at_en}, and the Host's retries did not get through. Try again."
-            ),
-            format!(
-                "Forbindelsen til {at_nb} brøt, og Hostens nye forsøk kom ikke gjennom. Prøv igjen."
-            ),
+            format!("Lost the connection to {at_en}, and retrying did not help. Try again."),
+            format!("Forbindelsen til {at_nb} brøt, og nye forsøk hjalp ikke. Prøv igjen."),
         ),
         "network_gone" => Said::new(
             "This computer had no network for 15 minutes, so the turn stopped. Try again once it is online.",
@@ -327,10 +323,10 @@ pub fn explained_in(failure: &Failure<'_>, zone: &jiff::tz::TimeZone) -> Value {
         ),
         "provider_busy" => Said::new(
             format!(
-                "{at_en} is overloaded right now, and the Host's retries did not get through. Try again in a minute, or switch model."
+                "{at_en} is overloaded right now, and retrying did not help. Try again in a minute, or switch model."
             ),
             format!(
-                "{at_nb} er overbelastet akkurat nå, og Hostens nye forsøk kom ikke gjennom. Prøv igjen om et minutt, eller bytt modell."
+                "{at_nb} er overbelastet akkurat nå, og nye forsøk hjalp ikke. Prøv igjen om et minutt, eller bytt modell."
             ),
         ),
         "provider_down" => Said::new(
@@ -366,16 +362,16 @@ pub fn explained_in(failure: &Failure<'_>, zone: &jiff::tz::TimeZone) -> Value {
             format!("{at_nb} stoppet uventet. Prøv igjen."),
         ),
         "ended_from_outside" => Said::new(
-            "Something outside Clarp ended the turn. Send the message again.",
-            "Noe utenfor Clarp avbrøt turen. Send meldingen igjen.",
+            "Something outside Pod ended the turn. Send the message again.",
+            "Noe utenfor Pod avbrøt turen. Send meldingen igjen.",
         ),
         "interrupted" => Said::new(
             "The turn was cut off before it finished. Send the message again.",
             "Turen ble avbrutt før den var ferdig. Send meldingen igjen.",
         ),
         "not_started" => Said::new(
-            "The Host could not start the turn. Try again.",
-            "Hosten fikk ikke startet turen. Prøv igjen.",
+            "The computer could not start the turn. Try again.",
+            "Datamaskinen fikk ikke startet turen. Prøv igjen.",
         ),
         "folder_missing" => {
             let dir = failures::missing_folder(said)
@@ -418,8 +414,8 @@ pub fn explained_in(failure: &Failure<'_>, zone: &jiff::tz::TimeZone) -> Value {
             format!("Økten hos {at_nb} er i bruk av en annen prosess. Prøv igjen om litt."),
         ),
         "moved" => Said::new(
-            "This agent moved to another Host. Continue the conversation there.",
-            "Agenten er flyttet til en annen Host. Fortsett samtalen der.",
+            "This agent moved to another computer. Continue the conversation there.",
+            "Agenten er flyttet til en annen datamaskin. Fortsett samtalen der.",
         ),
         _ => Said::new(
             format!("The turn failed at {at_en}. Try again, or switch model if it happens again."),

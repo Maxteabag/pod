@@ -70,17 +70,17 @@ fn not_here(what: &str) -> ToolAnswer {
     let message = match what {
         "setup" | "onboard" => format!(
             "pod-admin {what}: not supported. Run `pod-admin pair create` to connect a device, \
-             `pod-admin url` to check the Host address, or `pod-admin doctor` to verify setup."
+             `pod-admin url` to check the computer's address, or `pod-admin doctor` to verify setup."
         ),
         "network" => "pod-admin network: run `clarp-host network` for network commands, \
-             or `tailscale serve --bg <port>` to expose this Host on your tailnet."
+             or `tailscale serve --bg <port>` to expose this computer on your tailnet."
             .to_owned(),
-        "tts" => "pod-admin tts: configure text-to-speech providers and API keys in Pod Settings -> \
-             Voice & Transcription or ~/.config/clarp-host/config.toml."
+        "tts" => "pod-admin tts: configure text-to-speech providers and API keys in Pod Settings, \
+             Speech and voice, or ~/.config/clarp-host/config.toml."
             .to_owned(),
         "transcription" => "pod-admin transcription: use `pod-admin transcription discover` to inspect \
              available engines, `pod-admin transcription agent` for per-agent settings, or configure \
-             engines in Pod Settings -> Voice & Transcription."
+             engines in Pod Settings, Speech and voice."
             .to_owned(),
         "push" => "pod-admin push: push registrations are managed per paired device (`pod-admin pair list`)."
             .to_owned(),

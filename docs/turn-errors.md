@@ -90,23 +90,23 @@ weekday within a week, else with the date. Backend and model names are never tra
 | `error.auth` | Your {backend} sign-in has expired. Sign in again, then try again. | backend |
 | `error.account_plan` | Your {backend} plan does not include {model}. Switch model or account. | backend, model |
 | `error.free_model_restricted` | This free OpenCode model only runs in OpenCode's own apps. Choose another model. | |
-| `error.connection` | Lost the connection to {backend}, and the Host's retries did not get through. Try again. | backend |
+| `error.connection` | Lost the connection to {backend}, and retrying did not help. Try again. | backend |
 | `error.network_gone` | This computer had no network for 15 minutes, so the turn stopped. Try again once it is online. | |
-| `error.provider_busy` | {backend} is overloaded right now, and the Host's retries did not get through. Try again in a minute, or switch model. | backend |
+| `error.provider_busy` | {backend} is overloaded right now, and retrying did not help. Try again in a minute, or switch model. | backend |
 | `error.provider_down` | The provider of {model} is unavailable right now. Try again later, or switch model. | model |
 | `error.invalid_request` | {backend} rejected the conversation history. Start a fresh session with the same conversation and try again. | backend |
 | `error.refused` | The model refused to answer (a safety filter blocked it). Rephrase, or switch model. | |
 | `error.prompt_too_long` | This conversation has grown too long for the model. Compact it and continue. | |
 | `error.timeout` | {backend} stopped responding. Try again. | backend |
 | `error.runner_exit` | {backend} stopped unexpectedly. Try again. | backend |
-| `error.ended_from_outside` | Something outside Clarp ended the turn. Send the message again. | |
+| `error.ended_from_outside` | Something outside Pod ended the turn. Send the message again. | |
 | `error.interrupted` | The turn was cut off before it finished. Send the message again. | |
-| `error.not_started` | The Host could not start the turn. Try again. | |
+| `error.not_started` | The computer could not start the turn. Try again. | |
 | `error.folder_missing` | This agent's folder {folder} no longer exists. Recreate it, or make a new agent in another folder. | folder |
 | `error.folder_missing_no_path` | This agent's folder no longer exists. Recreate it, or make a new agent in another folder. | |
 | `error.provider_mismatch` | This agent ran on another model provider than the one it is bound to. Check its Codex home and provider. | |
 | `error.session_locked` | The {backend} session is busy in another process. Try again in a moment. | backend |
-| `error.moved` | This agent moved to another Host. Continue the conversation there. | |
+| `error.moved` | This agent moved to another computer. Continue the conversation there. | |
 | `error.unknown` | The turn failed at {backend}. Try again, or switch model if it happens again. | backend |
 | `error.action.retry` | Try again | |
 | `error.action.retry_at` | Try again at {time} | time (the action's `at_ms`) |

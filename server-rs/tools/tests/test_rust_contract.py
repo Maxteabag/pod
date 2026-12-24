@@ -103,6 +103,7 @@ def test_optional_features_keep_their_introduction_contract():
         286: {"lockdown_mode"},
         288: {"voice_barge_in_arbiter"},
         295: {"casual_view"},
+        298: {"server_release_date"},
         297: {"client_control_android"},
     }
     offered = features()

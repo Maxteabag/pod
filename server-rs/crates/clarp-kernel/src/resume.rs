@@ -308,7 +308,7 @@ pub fn sent(
     if delivery.unconfirmed {
         let message = format!(
             "The prompt for this stop is saved in {name}'s chat, but {name} did not start and \
-             the Host cannot send it again. Open {name}'s chat and send a message to continue."
+             Pod cannot send it again. Open {name}'s chat and send a message to continue."
         );
         let body = json!({
             "ok": false, "error": "delivery_unconfirmed", "saved": true, "message": message,

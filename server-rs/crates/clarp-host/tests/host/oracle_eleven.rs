@@ -363,7 +363,7 @@ fn an_unconfigured_elevenlabs_key_reports_the_effective_oracle_fallback() {
     assert!(reply.get("elevenlabs").is_none());
     assert_eq!(
         reply["fallback_reason"],
-        "Eleven Realtime needs an ElevenLabs API key on this Host"
+        "Eleven Realtime needs an ElevenLabs API key on this computer"
     );
     assert_eq!(host.get(PICKER), reply);
 }
@@ -387,7 +387,7 @@ fn a_shared_host_needs_explicit_opt_in_before_elevenlabs_can_be_selected() {
         Some(&json!({"provider":"elevenlabs","model":MAX})),
     );
     assert_eq!(status, 409);
-    assert_eq!(reply["error"], "Eleven Realtime is disabled on this Host");
+    assert_eq!(reply["error"], "Eleven Realtime is disabled on this computer");
     assert_eq!(host.get(PICKER), before);
     assert_eq!(host.get("/oracle/status")["v2"]["voice_provider"], "openai");
 }

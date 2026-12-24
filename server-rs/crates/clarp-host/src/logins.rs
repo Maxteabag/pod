@@ -186,9 +186,9 @@ pub fn told(home: &Path, every: bool, now_ms: i64) -> Value {
                 });
                 row["note"] = json!(if present {
                     if *tool == "agy" {
-                        "Sign in by running agy on the Host."
+                        "Sign in by running agy on the computer."
                     } else {
-                        "Sign in to Muse Code on the Host."
+                        "Sign in to Muse Code on the computer."
                     }
                 } else {
                     ""

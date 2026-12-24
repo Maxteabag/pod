@@ -273,7 +273,7 @@ impl OracleControlPort for App {
                 if voice_told(self, &self.fleet.directory())["muse"].is_null() {
                     return Err(ApiError::new(
                         StatusCode::CONFLICT,
-                        "Muse Realtime Voice unavailable on this Host",
+                        "Muse Realtime Voice unavailable on this computer",
                     ));
                 }
                 if let Some(voice) = voice {
@@ -288,7 +288,7 @@ impl OracleControlPort for App {
             {
                 return Err(ApiError::new(
                     StatusCode::CONFLICT,
-                    "Eleven Realtime is disabled on this Host",
+                    "Eleven Realtime is disabled on this computer",
                 ));
             }
             if chosen == "gemini" {
@@ -354,7 +354,7 @@ impl OracleControlPort for App {
                     .map_err(|_| {
                         ApiError::new(
                             StatusCode::INTERNAL_SERVER_ERROR,
-                            "The Host could not update its speech configuration",
+                            "The computer could not update its speech configuration",
                         )
                     })?;
             }

@@ -127,7 +127,9 @@ the check, start **Update Pod Host** when the Host supports it, or copy the
 installer command for the owner to run on the Host. The card requires a Host
 that serves `GET /server-update`.
 `GET /server-update` checks the published release for five minutes at a time.
-`?force=1` checks again. Read `checked` and `can_update_in_app` before suggesting
+`?force=1` checks again. From contract 298 (`server_release_date`) the answer also
+has `latest_released_at_ms`, when that release was published, or `null`; name the
+update to the user by that date, not by its commit. Read `checked` and `can_update_in_app` before suggesting
 Update Pod. Older Hosts need one installer update first. Managed Hosts and Hosts
 with `CLARP_DISABLE_IN_APP_UPDATE=1` keep their existing deployment process.
 

@@ -156,10 +156,7 @@ fn server_update_requires_a_bearer_and_a_full_scope() {
         let (exit, stdout, stderr) = agent_update(&disabled, &native, &turn);
         assert_eq!(exit, 69, "{stderr}");
         assert!(stdout.is_empty(), "{stdout}");
-        assert!(
-            stderr.contains("In-app Host updates are not supported"),
-            "{stderr}"
-        );
+        assert!(stderr.contains("Pod cannot update itself here"), "{stderr}");
     }
 }
 
@@ -226,7 +223,7 @@ fn server_update_cache_force_fallback_offline() {
     assert_eq!(host.ask("POST", UPDATE, None).1["updating"], false);
     assert_eq!(
         agent_update(&host, &place, &turn),
-        (0, "Your Host is up to date.\n".into(), String::new())
+        (0, "Pod is up to date.\n".into(), String::new())
     );
     assert!(!place.root.join("run/self-update.json").exists());
     assert_eq!(get("?force=true")["latest_version"], &NEW[..12]);
@@ -245,10 +242,7 @@ fn server_update_cache_force_fallback_offline() {
     let (exit, stdout, stderr) = agent_update(&host, &place, &turn);
     assert_eq!(exit, 1, "{stderr}");
     assert!(stdout.is_empty(), "{stdout}");
-    assert!(
-        stderr.contains("Could not check for Host updates"),
-        "{stderr}"
-    );
+    assert!(stderr.contains("Could not check for updates"), "{stderr}");
 }
 
 #[cfg(target_os = "linux")]
@@ -399,7 +393,7 @@ fi
         reply["message"]
             .as_str()
             .unwrap()
-            .contains("Host update started")
+            .contains("Pod is updating")
     );
     wait_for("signed update request attribution", || {
         host.heard.lock().unwrap().lines().any(|line| {
@@ -467,14 +461,14 @@ sha256sum *.tar.gz > SHA256SUMS
     assert!(built.status.success(), "{built:?}");
     let (code, stdout, stderr) = agent_update(&restarted, &place, &turn);
     assert_eq!(code, 0, "{stderr}");
-    assert!(stdout.contains("Host update started"), "{stdout}");
+    assert!(stdout.contains("Pod is updating"), "{stdout}");
     wait_for("verified installer", || home.join("ready").is_file());
     assert_eq!(restarted.get(UPDATE)["updating"], true);
     assert!(
         restarted.get(UPDATE)["status_message"]
             .as_str()
             .unwrap()
-            .contains("Updating Host")
+            .contains("Updating Pod")
     );
     assert_eq!(
         restarted.ask_as(&tools, "POST", UPDATE, None).1["message"],

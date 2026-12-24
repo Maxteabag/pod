@@ -467,13 +467,13 @@ async fn save_muse_key(
     if app.config.auth_token.is_empty() {
         return Err(ApiError::new(
             StatusCode::UNAUTHORIZED,
-            "Host owner authentication required",
+            "Sign in as the owner of this computer first.",
         ));
     }
     if !principal.connector_owner(&app) || principal.is_agent_request(&headers) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
-            "Host owner access required",
+            "Only the owner of this computer can do this.",
         ));
     }
     let request = serde_json::from_slice::<Value>(&body).ok();
@@ -496,14 +496,14 @@ async fn save_muse_key(
     if choice["muse_key_configurable"] != true {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
-            "Meta API keys are configurable on personal Hosts with a speech configuration file",
+            "Meta API keys can only be set on a personal computer with a speech configuration file",
         ));
     }
     let file = OwnerFile::new(app.config.speech_keys.clone());
     file.set_muse_key(key).map_err(|_| {
         ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "The Host could not update its speech configuration",
+            "The computer could not update its speech configuration",
         )
     })?;
     Ok(Json(voice_told(&app, &directory)))

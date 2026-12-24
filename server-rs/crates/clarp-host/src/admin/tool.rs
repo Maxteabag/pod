@@ -204,18 +204,32 @@ pub fn tool(mut args: impl Iterator<Item = String>, token: &str, owner_mode: boo
         && !env.contains_key("CLAUDE_PWA_SESSION")
         && !env.contains_key("CLARP_SESSION")
     {
-        return match marked_request("POST", &address, "/server-update", token, true, Some(&json!({}))) {
+        return match marked_request(
+            "POST",
+            &address,
+            "/server-update",
+            token,
+            true,
+            Some(&json!({})),
+        ) {
             Ok((200 | 202, body)) if body["ok"] == true => ToolOutcome {
                 exit: 0,
-                stdout: format!("{}\n", body["message"].as_str().unwrap_or("Update accepted.")),
+                stdout: format!(
+                    "{}\n",
+                    body["message"].as_str().unwrap_or("Update accepted.")
+                ),
                 stderr: String::new(),
             },
             Ok((409, _)) => unavailable(
-                "Use the Pod Host installer (install-from-release or install-host) on this machine.".into(),
+                "Use the Pod installer (install-from-release or install-host) on this computer."
+                    .into(),
             ),
             Ok((_, body)) => unavailable(
-                body["message"].as_str().or_else(|| body["error"].as_str())
-                    .unwrap_or("Host update refused.").into(),
+                body["message"]
+                    .as_str()
+                    .or_else(|| body["error"].as_str())
+                    .unwrap_or("The update was refused.")
+                    .into(),
             ),
             Err(why) => unavailable(why),
         };

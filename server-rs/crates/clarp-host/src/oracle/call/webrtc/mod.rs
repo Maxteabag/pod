@@ -247,7 +247,7 @@ fn provider_for(app: &App, offer: &Offer) -> Result<(Provider, String, Value), R
     if offer.podcast.is_some() {
         return Err((
             StatusCode::BAD_REQUEST,
-            "Oracle WebRTC podcast context is unavailable on this Host",
+            "Oracle WebRTC podcast context is unavailable on this computer",
         ));
     }
     let provider = Provider::new(app, key.clone()).map_err(|_| UNAVAILABLE)?;

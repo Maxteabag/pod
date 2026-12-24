@@ -165,7 +165,7 @@ async fn status(
     let status_message = if updating {
         "Staging CLI toolchain update…".to_string()
     } else if native.is_none() {
-        "Managed CLI toolchain updates are disabled or managed externally.".to_string()
+        "Pod does not update the command-line tools on this computer.".to_string()
     } else if !checked {
         "Could not query npm registry for CLI toolchain updates.".to_string()
     } else if any_available {
@@ -247,7 +247,7 @@ async fn run_update(
     automatic: bool,
 ) -> Result<Json<Value>, ApiError> {
     let Some((share_dir, config_dir)) = crate::server_update::native_installation(app) else {
-        let message = "Managed CLI toolchain updates are not supported on this Host installation.";
+        let message = "Pod cannot update the command-line tools on this computer.";
         return Err(ApiError::custom(
             StatusCode::CONFLICT,
             message,

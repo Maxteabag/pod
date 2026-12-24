@@ -247,7 +247,7 @@ async fn carry(
             line.tell(Told::Text(
                 json!({
                     "type":"oracle_v2.webrtc_failed",
-                    "message":"The Host could not record the finalized Oracle session"
+                    "message":"The computer could not record the finalized Oracle session"
                 })
                 .to_string(),
             ))

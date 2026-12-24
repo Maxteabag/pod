@@ -284,7 +284,7 @@
      "openai"
     ],
     "default": "openai",
-    "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
+    "fallback_reason": "Gemini Live needs a Gemini API key on this computer",
     "gemini": {
      "model": "gemini-4-live",
      "voice": "Kore"
@@ -307,7 +307,7 @@
      "openai"
     ],
     "default": "openai",
-    "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
+    "fallback_reason": "Gemini Live needs a Gemini API key on this computer",
     "gemini": {
      "model": "gemini-4-live",
      "voice": "Kore"
@@ -382,7 +382,7 @@
      "openai"
     ],
     "default": "openai",
-    "fallback_reason": "Gemini Live needs a Gemini API key on this Host",
+    "fallback_reason": "Gemini Live needs a Gemini API key on this computer",
     "gemini": {
      "model": "gemini-4-live",
      "voice": "Kore"

@@ -149,13 +149,13 @@ impl Fleet {
             .any(|member| member.record.agent_id == record.agent_id)
         {
             return Err(format!(
-                "this Host already has the agent {}",
+                "this computer already has the agent {}",
                 record.agent_id
             ));
         }
         if self.taken(&record.session) {
             return Err(format!(
-                "this Host already has an agent called {}",
+                "this computer already has an agent called {}",
                 record.session
             ));
         }

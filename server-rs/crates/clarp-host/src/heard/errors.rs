@@ -92,15 +92,13 @@ pub(super) fn disabled_response(reason: DisabledReason) -> Told {
     let (error_code, detail, hint) = match reason {
         DisabledReason::NoEnginesConfigured => (
             "transcription_unconfigured",
-            "No speech-to-text engine is configured on this Host.",
-            "Call GET /transcription/discover (or run `clarp-admin transcription discover`), \
-             install a local model, or add a cloud STT API key in Settings -> Voice & Transcription.",
+            "Speech to text is not set up on this computer.",
+            "Choose a transcription engine in Settings, Speech and voice.",
         ),
         DisabledReason::LocalEngineUnavailable => (
             "local_transcription_disabled",
-            "Local speech-to-text (faster-whisper) is not installed on this Host.",
-            "Install a local model in Settings -> Voice & Transcription, or choose an available \
-             cloud engine via GET /transcription/discover.",
+            "Speech to text on this computer is not installed.",
+            "Install a model or choose another engine in Settings, Speech and voice.",
         ),
     };
     (
@@ -152,14 +150,13 @@ fn classify_failure_detail(raw: &str, default_error: &'static str) -> Option<Cla
         || lower.contains("credentials are not configured")
         || lower.contains("project is not configured")
     {
-        let user_detail = missing_credential_detail(raw, &lower);
+        let user_detail = missing_credential_detail(&lower);
         return Some(ClassifiedFailure {
             status: StatusCode::INTERNAL_SERVER_ERROR,
             error: default_error,
             error_code: "missing_api_key",
             detail: user_detail,
-            hint: "Add the provider API key to ~/.config/clarp-host/env (or config.toml), or switch \
-             engines via Settings -> Voice & Transcription or GET /transcription/discover.",
+            hint: "Add the key or choose another engine in Settings, Speech and voice.",
         });
     }
     if lower.contains("ffmpeg is not installed") || lower.contains("ffmpeg is required") {
@@ -167,9 +164,8 @@ fn classify_failure_detail(raw: &str, default_error: &'static str) -> Option<Cla
             status: StatusCode::INTERNAL_SERVER_ERROR,
             error: default_error,
             error_code: "missing_ffmpeg",
-            detail: "ffmpeg is not installed on this Host (required to decode audio for this transcription provider)."
-                .to_owned(),
-            hint: "Install ffmpeg on the Host machine, or choose another engine in Settings -> Voice & Transcription.",
+            detail: "This engine needs ffmpeg, which is not installed on this computer.".to_owned(),
+            hint: "Install ffmpeg on the computer, or choose another engine in Settings, Speech and voice.",
         });
     }
     if lower.contains("http 402")
@@ -178,31 +174,28 @@ fn classify_failure_detail(raw: &str, default_error: &'static str) -> Option<Cla
     {
         return Some(ClassifiedFailure {
             status: StatusCode::PAYMENT_REQUIRED,
-            error: "Transcription provider credits are depleted (HTTP 402). Check billing or switch transcription engines.",
+            error: "The transcription provider is out of credits. Top up, or choose another engine.",
             error_code: "provider_quota_exceeded",
-            detail: "The transcription provider refused the request because billing or prepayment credits are depleted (HTTP 402)."
-                .to_owned(),
-            hint: "Check your provider account quota/credits, or switch to another engine via GET /transcription/discover.",
+            detail: "The transcription provider is out of credits.".to_owned(),
+            hint: "Top up the provider account, or choose another engine in Settings, Speech and voice.",
         });
     }
     if lower.contains("http 401") {
         return Some(ClassifiedFailure {
             status: StatusCode::UNAUTHORIZED,
-            error: "Transcription provider rejected the configured API key (HTTP 401).",
+            error: "The transcription provider did not accept the key.",
             error_code: "provider_auth_failed",
-            detail: "The transcription provider rejected the configured credentials (HTTP 401)."
-                .to_owned(),
-            hint: "Verify your provider API key in ~/.config/clarp-host/env or Settings -> Voice & Transcription.",
+            detail: "The transcription provider did not accept the key.".to_owned(),
+            hint: "Check the key in Settings, Speech and voice.",
         });
     }
     if lower.contains("http 403") {
         return Some(ClassifiedFailure {
             status: StatusCode::FORBIDDEN,
-            error: "Transcription provider denied access for the configured credentials (HTTP 403).",
+            error: "The transcription provider denied access with this key.",
             error_code: "provider_auth_failed",
-            detail: "The transcription provider denied access for the configured credentials (HTTP 403)."
-                .to_owned(),
-            hint: "Verify your provider API key and account permissions in ~/.config/clarp-host/env or Settings -> Voice & Transcription.",
+            detail: "The transcription provider denied access with this key.".to_owned(),
+            hint: "Check the key and what the account may use in Settings, Speech and voice.",
         });
     }
     if lower.contains("http 429") {
@@ -210,9 +203,8 @@ fn classify_failure_detail(raw: &str, default_error: &'static str) -> Option<Cla
             status: StatusCode::INTERNAL_SERVER_ERROR,
             error: default_error,
             error_code: "provider_quota_exceeded",
-            detail: "The transcription provider refused the request due to rate limits (HTTP 429)."
-                .to_owned(),
-            hint: "Try again shortly, or switch to another engine via GET /transcription/discover.",
+            detail: "The transcription provider is getting too many requests right now.".to_owned(),
+            hint: "Try again shortly, or choose another engine in Settings, Speech and voice.",
         });
     }
     if lower.contains("http 5") {
@@ -220,9 +212,8 @@ fn classify_failure_detail(raw: &str, default_error: &'static str) -> Option<Cla
             status: StatusCode::INTERNAL_SERVER_ERROR,
             error: default_error,
             error_code: "provider_unavailable",
-            detail: "The upstream transcription provider returned a temporary server error."
-                .to_owned(),
-            hint: "Try again shortly, or switch to another engine in Settings -> Voice & Transcription.",
+            detail: "The transcription provider has a temporary problem.".to_owned(),
+            hint: "Try again shortly, or choose another engine in Settings, Speech and voice.",
         });
     }
     if raw.starts_with("unknown transcription engine:") {
@@ -230,31 +221,26 @@ fn classify_failure_detail(raw: &str, default_error: &'static str) -> Option<Cla
             status: StatusCode::INTERNAL_SERVER_ERROR,
             error: default_error,
             error_code: "unknown_engine",
-            detail: raw.to_owned(),
-            hint: "Call GET /transcription/discover or open Settings -> Voice & Transcription to see available engines.",
+            detail: "The chosen transcription engine is not available on this computer.".to_owned(),
+            hint: "Choose another engine in Settings, Speech and voice.",
         });
     }
     None
 }
 
-fn missing_credential_detail(raw: &str, lower: &str) -> String {
+fn missing_credential_detail(lower: &str) -> String {
     if lower.contains("deepgram") {
-        "Deepgram API key is not configured (set DEEPGRAM_API_KEY in ~/.config/clarp-host/env or [deepgram] api_key in config.toml)."
-            .to_owned()
+        "The Deepgram key is missing.".to_owned()
     } else if lower.contains("elevenlabs") {
-        "ElevenLabs API key is not configured (set ELEVEN_API_KEY in ~/.config/clarp-host/env or [elevenlabs] api_key in config.toml)."
-            .to_owned()
+        "The ElevenLabs key is missing.".to_owned()
     } else if lower.contains("cartesia") {
-        "Cartesia API key is not configured (set CARTESIA_API_KEY in ~/.config/clarp-host/env or [cartesia] api_key in config.toml)."
-            .to_owned()
+        "The Cartesia key is missing.".to_owned()
     } else if lower.contains("gemini") {
-        "Gemini API key is not configured (set GEMINI_API_KEY in ~/.config/clarp-host/env, [gemini] api_key in config.toml, or ~/.config/gemini-api/config.yaml)."
-            .to_owned()
+        "The Gemini key is missing.".to_owned()
     } else if lower.contains("google") {
-        "Google Chirp STT credentials are not configured (set GOOGLE_APPLICATION_CREDENTIALS and [google_stt] project in ~/.config/clarp-host/config.toml)."
-            .to_owned()
+        "The Google Cloud sign-in for transcription is missing.".to_owned()
     } else {
-        format!("{raw}.")
+        "The key or sign-in for the transcription provider is missing.".to_owned()
     }
 }
 
@@ -273,7 +259,7 @@ mod tests {
             body["hint"]
                 .as_str()
                 .unwrap()
-                .contains("/transcription/discover")
+                .contains("Settings, Speech and voice")
         );
 
         let (status, body) = AttemptError::Disabled(DisabledReason::LocalEngineUnavailable).told();
@@ -289,12 +275,7 @@ mod tests {
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(body["error"], "transcription failed");
         assert_eq!(body["error_code"], "missing_api_key");
-        assert!(
-            body["detail"]
-                .as_str()
-                .unwrap()
-                .contains("DEEPGRAM_API_KEY")
-        );
+        assert!(body["detail"].as_str().unwrap().contains("Deepgram key"));
 
         let (status, body) = engine_failure(Failure::Failed, "ffmpeg is not installed").told();
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
@@ -307,7 +288,7 @@ mod tests {
         assert_eq!(status, StatusCode::UNAUTHORIZED);
         assert_eq!(
             body["error"],
-            "Transcription provider rejected the configured API key (HTTP 401)."
+            "The transcription provider did not accept the key."
         );
         assert_eq!(body["error_code"], "provider_auth_failed");
         assert!(!body.to_string().contains("invalid_api_key"));
@@ -320,7 +301,7 @@ mod tests {
         assert_eq!(status, StatusCode::FORBIDDEN);
         assert_eq!(
             body["error"],
-            "Transcription provider denied access for the configured credentials (HTTP 403)."
+            "The transcription provider denied access with this key."
         );
         assert_eq!(body["error_code"], "provider_auth_failed");
         assert!(!body.to_string().contains("secret-project-id"));
@@ -339,10 +320,10 @@ mod tests {
         assert!(!status.is_server_error());
         assert_eq!(
             body["error"],
-            "Transcription provider credits are depleted (HTTP 402). Check billing or switch transcription engines."
+            "The transcription provider is out of credits. Top up, or choose another engine."
         );
         assert_eq!(body["error_code"], "provider_quota_exceeded");
-        assert!(body["detail"].as_str().unwrap().contains("402"));
+        assert!(!body.to_string().contains("HTTP"));
         assert!(!body.to_string().contains("FAILED_PRECONDITION"));
     }
 

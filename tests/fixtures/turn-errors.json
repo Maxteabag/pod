@@ -379,8 +379,8 @@
     "key": "error.provider_busy",
     "severity": "warning",
     "text": {
-     "en": "Claude is overloaded right now and the Host's retries did not get through. Try again in a minute, or switch model.",
-     "nb": "Claude er overbelastet akkurat nå, og Hostens nye forsøk kom ikke gjennom. Prøv igjen om et minutt, eller bytt modell."
+     "en": "Claude is overloaded right now, and retrying did not help. Try again in a minute, or switch model.",
+     "nb": "Claude er overbelastet akkurat nå, og nye forsøk hjalp ikke. Prøv igjen om et minutt, eller bytt modell."
     },
     "actions": [
      {

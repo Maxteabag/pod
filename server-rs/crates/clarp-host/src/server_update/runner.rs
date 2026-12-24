@@ -110,10 +110,9 @@ impl Installation {
 
     pub(super) fn message(&self) -> Option<String> {
         let attempt = self.attempt()?;
-        let target = attempt["target"].as_str()?;
-        (attempt["result"] != "success").then(|| format!(
-            "Host update to {target} failed or was interrupted. See logs/self-update.log and try again."
-        ))
+        attempt["target"].as_str()?;
+        (attempt["result"] != "success")
+            .then(|| "The last update did not finish. Try again.".to_owned())
     }
 
     // A bad release must not restart a rolled-back Host on every poll.

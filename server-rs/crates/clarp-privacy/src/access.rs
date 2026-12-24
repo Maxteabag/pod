@@ -9,7 +9,7 @@ pub const REFUSED: &str = "bound_conversation";
 pub const TOOL_REFUSED: i32 = 77;
 
 /// Refusal message for routes whose responses cannot be JSON-redacted while an agent is withheld.
-pub const OWNER_ONLY_MESSAGE: &str = "Only the owner reads this while the Host has an agent bound to a model \
+pub const OWNER_ONLY_MESSAGE: &str = "Only the owner reads this while this computer has an agent bound to a model \
         provider of its own whose words are not yours to read.";
 
 /// Who is reading.

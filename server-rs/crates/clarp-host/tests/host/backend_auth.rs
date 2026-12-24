@@ -5,7 +5,7 @@
 use super::*;
 
 const NOT_KEPT: &str =
-    "This Host does not keep this machine's tools; sign the tool in or out on the Host that does.";
+    "This computer does not keep its own tools; sign the tool in or out where they are kept.";
 
 /// Stand-ins for Claude Code, Codex and Grok that do what each does to sign in and out, in the
 /// home `home`, and write down every command they were given in `<home>/asked`.

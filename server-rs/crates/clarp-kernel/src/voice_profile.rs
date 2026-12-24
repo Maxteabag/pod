@@ -566,10 +566,10 @@ pub fn not_spoken_words(reason: &str, provider_label: &str, name: &str, partly: 
     let words = match reason {
         NO_VOICE => format!("Not spoken: {provider} has no voice for {name}."),
         VOICE_UNAVAILABLE => format!("Not spoken: {provider} cannot use the voice set for {name}."),
-        NOT_CONFIGURED => format!("Not spoken: {provider} is not set up on this Host."),
-        PROVIDER_OFF => "Not spoken: voice output is off on this Host.".to_string(),
+        NOT_CONFIGURED => format!("Not spoken: {provider} is not set up on this computer."),
+        PROVIDER_OFF => "Not spoken: voice output is off on this computer.".to_string(),
         PROVIDER_FAILED => format!("Not spoken: {provider} did not make the clip."),
-        HOST_FAILED => "Not spoken: the Host could not make the clip.".to_string(),
+        HOST_FAILED => "Not spoken: the computer could not make the clip.".to_string(),
         _ => "Not spoken.".to_string(),
     };
     if !partly {
