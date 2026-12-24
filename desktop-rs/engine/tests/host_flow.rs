@@ -269,7 +269,7 @@ fn drafts_and_attachments_belong_to_the_chat_and_survive_a_restart() {
     std::fs::write(&broken, "x").unwrap();
     d.engine.attach_file("mike", &broken);
     d.until("refused", |e| e.attachments("mike").first().is_some_and(|a| a["status"] == "failed"));
-    assert!(d.engine.error().contains("upload refused"), "{:?}", d.engine.error());
+    assert_eq!(d.engine.error(), "The computer had a problem. Try again.");
     let failed = d.engine.attachments("mike")[0]["id"].as_str().unwrap().to_owned();
     d.engine.remove_attachment("mike", &failed);
     assert!(d.engine.attachments("mike").is_empty() && d.engine.can_send("mike"));
@@ -373,7 +373,7 @@ fn connecting_pairing_and_forgetting_a_host() {
     }
     assert!(host.requests("POST", "/pairing/exchange").is_empty());
     d.engine.pair_device(&host.base, "999999");
-    d.until("pairing refused", |e| e.connection_state() == "offline" && e.error().contains("pairing code expired"));
+    d.until("pairing refused", |e| e.connection_state() == "offline" && e.error().starts_with("This pairing code has expired"));
     d.engine.pair_device(&host.base, "123456");
     d.until("paired and live", |e| e.connection_state() == "live");
     let exchange = host.requests("POST", "/pairing/exchange").pop().unwrap();

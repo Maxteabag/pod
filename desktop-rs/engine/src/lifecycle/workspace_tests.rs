@@ -47,9 +47,9 @@ fn late_results_and_errors_cannot_replace_identically_named_children() {
     assert!(engine.directory_suggestions().is_empty());
     folders(&mut engine, &old, "/old");
     assert!(engine.directory_suggestions_loading());
-    engine.handle_failure(&latest, "unreadable", 403);
+    engine.handle_failure(&latest, "This folder cannot be read.", 403);
     assert!(!engine.directory_suggestions_loading());
-    assert!(engine.error().contains("unreadable"));
+    assert_eq!(engine.error(), "This folder cannot be read.");
 }
 
 #[test]

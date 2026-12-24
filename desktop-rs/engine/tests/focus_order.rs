@@ -336,11 +336,11 @@ fn an_explicit_host_refusal_of_the_current_visit_stays_visible() {
     });
     host.control(
         "/__control/fail",
-        json!({"path":"/select","status":409,"response":{"error":"focus refusal"}}),
+        json!({"path":"/select","status":409,"response":{"error":"This chat cannot be opened now."}}),
     );
     d.engine.select("mike");
     d.until("the refusal is reported", |e| {
-        e.error().contains("focus refusal")
+        e.error() == "This chat cannot be opened now."
     });
     assert_eq!(d.engine.selected_session(), "mike");
     assert_eq!(writes(&host, "POST"), ["rachel", "mike"]);

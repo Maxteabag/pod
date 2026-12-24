@@ -504,7 +504,7 @@ async fn managed_host_waits_only_for_an_explicit_pending_assignment() {
             fixture(vec![(route, json!({}), status, json!({"error":code}))]).await;
         let error = client.provision_my_host().await.unwrap_err();
         assert!(
-            error.contains(code) || error.contains(&status.to_string()),
+            error.ends_with('.') && !error.contains(code) && !error.contains(&status.to_string()),
             "{error}"
         );
         server.await.unwrap();

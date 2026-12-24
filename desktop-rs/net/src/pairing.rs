@@ -45,7 +45,7 @@ pub async fn exchange(base: &Url, code: &str, device_name: &str) -> Result<Strin
     let body = response.bytes().await.map_err(|error| tr!("Could not read the pairing reply: {}", error))?;
     if !status.is_success() {
         eprintln!("clarp-net: pairing refused ({status})");
-        return Err(clarp_core::failure_text::plain(&error_message(&body, ""), status.as_u16()));
+        return Err(clarp_core::failure_text::pairing(&error_message(&body, ""), status.as_u16()));
     }
     match serde_json::from_slice::<Value>(&body) {
         Ok(Value::Object(reply)) => device_token(&reply),

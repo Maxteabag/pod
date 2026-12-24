@@ -193,12 +193,12 @@ fn an_empty_pool_and_a_refused_folder_end_the_launch() {
     assert!(pool.get("name").is_none());
 
     host.control("/__control/create", json!({"respond": {"status": 403, "body": {
-        "error": "workspace_path_forbidden", "message": "path /home/clarp is outside the Clarp workspace root /data/workspace"}}}));
+        "error": "workspace_path_forbidden", "message": "Choose a folder inside /data/workspace."}}}));
     d.engine.set_launch_directory(" /home/clarp ");
     assert_eq!(d.engine.launch_directory(), "/home/clarp");
     assert!(d.engine.start_anonymous_agent("codex", "", ""));
     d.until("the Host's message", |e| !e.error().is_empty());
-    assert_eq!(d.engine.error(), "path /home/clarp is outside the Clarp workspace root /data/workspace", "no HTTP suffix");
+    assert_eq!(d.engine.error(), "Choose a folder inside /data/workspace.", "no HTTP suffix");
     assert_eq!(d.engine.starting_contact(), "");
     assert_eq!(host.requests("POST", "/agents")[1]["body"]["cwd"], "/home/clarp");
     assert!(!d.changes.iter().any(|c| matches!(c, Change::AgentMutated(_))));

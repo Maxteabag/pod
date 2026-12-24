@@ -223,6 +223,50 @@ fn the_desktop_draws_no_text_the_rubric_refuses() {
     assert!(found.is_empty(), "screen text the rubric refuses:\n{}", found.join("\n"));
 }
 
+/// The server's files whose sentences the app shows as they are.
+const SERVER_SOURCES: &[&str] = &[
+    "clarp-host/src/server_update/mod.rs",
+    "clarp-host/src/server_update/release.rs",
+    "clarp-host/src/server_update/runner.rs",
+    "clarp-host/src/toolchain_update/mod.rs",
+    "clarp-host/src/admin_ops/mod.rs",
+    "clarp-host/src/heard/errors.rs",
+    "clarp-host/src/router/routes.rs",
+    "clarp-host/src/org/activity.rs",
+    "clarp-kernel/src/voice_profile.rs",
+    "clarp-kernel/src/turn_error.rs",
+    "clarp-kernel/src/contacts.rs",
+    "clarp-oracle/src/session.rs",
+];
+
+/// The server speaks of the computer too, in English and Norwegian, and
+/// sends people to Settings, never to a file, a key or a log.
+#[test]
+fn the_server_s_sentences_say_computer_and_name_no_files() {
+    let crates = desktop().join("../server-rs/crates");
+    let refused = Regex::new(
+        r"\bHost(?:en|s|ens)?\b|\bClarp\b|~/\.config|\bbearer\b|\blogs/|[A-Z]+_API_KEY",
+    )
+    .expect("static pattern");
+    let mut found = Vec::new();
+    for name in SERVER_SOURCES {
+        let source = fs::read_to_string(crates.join(name)).expect("a listed file is there");
+        let source = source.split("#[cfg(test)]").next().unwrap_or_default();
+        let lines: Vec<&str> = source.lines().collect();
+        for literal in literals(source) {
+            // A sentence, not a key, a path or a name the code compares.
+            if literal.text.trim().contains(' ')
+                && !logs_only(lines[literal.line - 1])
+                && allowed(&lines, literal.line) != Some(true)
+                && refused.is_match(&literal.text).unwrap_or(false)
+            {
+                found.push(format!("{name}:{}: {:?}", literal.line, literal.text));
+            }
+        }
+    }
+    assert!(found.is_empty(), "sentences the app shows as they are:\n{}", found.join("\n"));
+}
+
 /// Status, error and notice lines go through `tr!`, and only a clock or an
 /// amount pads its numbers.
 #[test]
