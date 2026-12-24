@@ -170,6 +170,7 @@ export component Meetings inherits GlassPage {
                 retry => { RecordingsBridge.recording-action("search", "", RecordingsBridge.query); }
             }
             if RecordingsBridge.loaded && RecordingsBridge.load-problem == "" && MeetingBridge.recent.length == 0: Line {
+                // i18n: meetings page, shown when the list is empty (or when a search finds none)
                 text: RecordingsBridge.query == "" ? @tr("No meetings yet") : @tr("No matching meetings");
                 color: Palette.muted;
             }

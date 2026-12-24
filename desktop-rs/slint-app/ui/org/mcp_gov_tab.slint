@@ -296,6 +296,7 @@ component ServerForm inherits VerticalLayout {
             horizontal-stretch: 1;
             Field {
                 text <=> OrgGovBridge.mcp-allowed-tools;
+                // i18n: Organization MCP server form, name of the field with the tools agents may use
                 accessible-label: @tr("Allowed tools");
                 // i18n: Organization MCP server form, shown in the empty "Allowed tools" field: nothing is left out
                 placeholder-text: @tr("All tools");
@@ -308,7 +309,9 @@ component ServerForm inherits VerticalLayout {
             horizontal-stretch: 1;
             Field {
                 text <=> OrgGovBridge.mcp-approval-tools;
+                // i18n: Organization MCP server form, name of the field with the tools a person must approve
                 accessible-label: @tr("Tools that need approval");
+                // i18n: Organization MCP server form, shown in an empty field that takes several tool names
                 placeholder-text: @tr("Separate with commas");
                 follow-caret: true;
             }

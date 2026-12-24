@@ -325,6 +325,7 @@ export component ComposerNotices inherits VerticalLayout {
             HorizontalLayout {
                 padding-left: Space.room;
                 padding-right: Space.room;
+                // i18n: chat composer, tip over the recipient button; {} is the agent or conversation the message goes to
                 Text { text: @tr("Sends to {}", root.route); color: Palette.text; font-size: ChromeText.detail; vertical-alignment: center; }
             }
         }

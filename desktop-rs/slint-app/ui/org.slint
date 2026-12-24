@@ -210,6 +210,7 @@ export component OrgView inherits GlassPage {
                     ? @tr("Sign out of {}? Shared rooms and rules stop working on this computer.", OrgBridge.org-name)
                     // i18n: Organization, question before ending this computer's session, when its name is not known
                     : @tr("Sign out of your organization? Shared rooms and rules stop working on this computer.");
+                // i18n: Organization, button that ends this computer's session after the question
                 action: @tr("Sign out");
                 action-id: "org-sign-out-confirm";
                 confirmed => {
@@ -251,6 +252,7 @@ export component OrgView inherits GlassPage {
                         size: Grid.u13;
                         icon-size: Grid.u6;
                         icon: @image-url("icons/close.svg");
+                        // i18n: Organization page header, name of the close button
                         label: @tr("Close");
                         align-tip-end: true;
                         clicked => { OrgBridge.dismiss-banner(); }

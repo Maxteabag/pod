@@ -361,6 +361,7 @@ pub fn host_provider_connectors(app: &App) -> (bool, bool, String, Vec<ProviderC
         if !p.client.as_ref().is_some_and(|c| c.current())
             || !app.engine.borrow().host_mode_info().oauth_connectors
         {
+            // i18n: connectors page, shown when no service has been added
             return (false, false, tr!("No connectors yet."), Vec::new());
         }
         let busy = p.task.is_some();
@@ -372,6 +373,7 @@ pub fn host_provider_connectors(app: &App) -> (bool, bool, String, Vec<ProviderC
         } else if busy && !p.loaded {
             tr!("Loading…")
         } else if p.loaded && p.list.connectors.is_empty() {
+            // i18n: connectors page, shown when no service has been added
             tr!("No connectors yet.")
         } else {
             String::new()

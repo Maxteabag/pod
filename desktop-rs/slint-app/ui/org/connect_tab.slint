@@ -515,6 +515,7 @@ component DirectoryUser inherits VerticalLayout {
     if root.asking && root.user.active: RowQuestion {
         // i18n: Organization directory sync, question before disabling an account; {} is the person's name
         question: @tr("Deactivate {}? They can no longer sign in to the organization.", root.name);
+        // i18n: Organization directory sync, button that disables the person's account after the question
         action: @tr("Deactivate");
         action-id: "scim-user-confirm:" + root.user.id;
         confirmed => {
@@ -542,6 +543,7 @@ component DirectoryForm inherits VerticalLayout {
         // i18n: Organization directory sync, button issuing a new directory integration credential
         TextButton {
             accessible-id: "scim-token-new";
+            // i18n: Organization directory sync, button issuing a new directory integration credential
             text: @tr("Generate token");
             enabled: OrgBridge.signed-in && !root.asks-token;
             clicked => {

@@ -356,6 +356,7 @@ component Overview inherits VerticalLayout {
     if root.asks-discard && OrgCompliance.dirty: RowQuestion {
         // i18n: Organization settings, question before the unsaved choice of frameworks is thrown away
         question: @tr("Discard your changes? The frameworks go back to what was saved.");
+        // i18n: Organization settings, button that throws away the unsaved choice of frameworks
         action: @tr("Discard changes");
         action-id: "report-discard-confirm";
         enabled: OrgConsole.editable;

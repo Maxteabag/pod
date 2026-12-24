@@ -225,6 +225,7 @@ export component QuickSummonOverlay inherits Rectangle {
                     Switch {
                         y: (parent.height - self.height) / 2;
                         control-id: "quick-summon-open-main";
+                        // i18n: quick chat window, switch: also show the conversation in the main window
                         label: @tr("Open the chat after sending");
                         checked: QuickSummonBridge.open-in-main;
                         toggled(on) => {

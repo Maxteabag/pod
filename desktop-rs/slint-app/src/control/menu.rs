@@ -127,6 +127,7 @@ const EXTRA: &[Extra] = &[
     ("list-working", "working", tr!("Working"), "chats"),
     ("list-needs-you", "needs", tr!("Needs you"), "chats"),
     ("list-snoozed", "snoozed", tr!("Snoozed"), "chats"),
+    // i18n: command menu, opens the list of chats agents have with each other
     ("list-rooms", "rooms", tr!("Agent conversations"), "chats"),
     ("recent-agents", "recent", tr!("Recent agents"), "chats"),
     ("switcher", "switcher", tr!("Command palette"), "chats"),

@@ -67,6 +67,7 @@ component ProfileRow inherits VerticalLayout {
     if root.asking: RowQuestion {
         // i18n: Organization Model Routing, question before removing a profile; {} is its name
         question: @tr("Remove {}? Members can no longer choose it once you save.", root.profile.title);
+        // i18n: Organization Model Routing, button that removes the profile after the question
         action: @tr("Remove");
         action-id: "routing-remove-confirm:" + root.profile.id;
         confirmed => {
