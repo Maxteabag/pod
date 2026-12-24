@@ -85,6 +85,7 @@ component QueueActions inherits Rectangle {
     }
     manage-button := TextButton {
         x: root.width - self.width;
+        width: Math.min(self.min-width, root.room);
         y: root.tall ? action.height + Space.tight : (root.height - self.height) / 2;
         height: Grid.u12;
         // i18n: chat, button in the waiting-messages line (verb: opens the list to edit or send the waiting messages)

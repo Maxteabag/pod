@@ -145,20 +145,20 @@ export component ComposerPlusMenuBody inherits GlassPopup {
                 cross-axis-alignment: center;
                 padding-left: Space.room;
                 padding-right: Space.room;
-                spacing: Space.normal;
+                spacing: Space.room;
                 Image {
                     source: @image-url("../icons/checklist.svg");
-                    width: ChromeText.detail;
-                    height: ChromeText.detail;
+                    width: Grid.u7;
+                    height: Grid.u7;
                     colorize: MentionBridge.mode-plan ? Palette.accent : Palette.muted;
                     accessible-role: none;
                 }
                 // i18n: composer mode chip: Plan mode
-                Text { text: @tr("Plan"); color: Palette.text; font-size: ChromeText.detail; font-weight: 400; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                Text { text: @tr("Plan"); color: Palette.text; font-size: ChromeText.hint; font-weight: 400; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                 if MentionBridge.mode-plan: Image {
                     source: @image-url("../icons/check.svg");
-                    width: ChromeText.detail;
-                    height: ChromeText.detail;
+                    width: Grid.u7;
+                    height: Grid.u7;
                     colorize: Palette.accent;
                     accessible-role: none;
                 }
@@ -180,20 +180,20 @@ export component ComposerPlusMenuBody inherits GlassPopup {
                 cross-axis-alignment: center;
                 padding-left: Space.room;
                 padding-right: Space.room;
-                spacing: Space.normal;
+                spacing: Space.room;
                 Image {
                     source: @image-url("../icons/canvas.svg");
-                    width: ChromeText.detail;
-                    height: ChromeText.detail;
+                    width: Grid.u7;
+                    height: Grid.u7;
                     colorize: MentionBridge.mode-canvas ? Palette.accent : Palette.muted;
                     accessible-role: none;
                 }
                 // i18n: composer mode chip: Canvas mode
-                Text { text: @tr("Canvas"); color: Palette.text; font-size: ChromeText.detail; font-weight: 400; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                Text { text: @tr("Canvas"); color: Palette.text; font-size: ChromeText.hint; font-weight: 400; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                 if MentionBridge.mode-canvas: Image {
                     source: @image-url("../icons/check.svg");
-                    width: ChromeText.detail;
-                    height: ChromeText.detail;
+                    width: Grid.u7;
+                    height: Grid.u7;
                     colorize: Palette.accent;
                     accessible-role: none;
                 }
@@ -215,20 +215,20 @@ export component ComposerPlusMenuBody inherits GlassPopup {
                 cross-axis-alignment: center;
                 padding-left: Space.room;
                 padding-right: Space.room;
-                spacing: Space.normal;
+                spacing: Space.room;
                 Image {
                     source: @image-url("../icons/rail-search.svg");
-                    width: ChromeText.detail;
-                    height: ChromeText.detail;
+                    width: Grid.u7;
+                    height: Grid.u7;
                     colorize: MentionBridge.mode-research ? Palette.accent : Palette.muted;
                     accessible-role: none;
                 }
                 // i18n: composer mode chip: Deep Research mode
-                Text { text: @tr("Deep research"); color: Palette.text; font-size: ChromeText.detail; font-weight: 400; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                Text { text: @tr("Deep research"); color: Palette.text; font-size: ChromeText.hint; font-weight: 400; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                 if MentionBridge.mode-research: Image {
                     source: @image-url("../icons/check.svg");
-                    width: ChromeText.detail;
-                    height: ChromeText.detail;
+                    width: Grid.u7;
+                    height: Grid.u7;
                     colorize: Palette.accent;
                     accessible-role: none;
                 }

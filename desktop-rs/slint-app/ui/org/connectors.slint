@@ -13,7 +13,7 @@ component ConnectorsHead inherits VerticalLayout {
     spacing: Space.small;
     OrgHead {
         title: root.head.label;
-        if root.head.kind == "info": Busy { }
+        if root.head.kind == "info": Busy { horizontal-stretch: 0; }
         if root.head.on: TextButton {
             accessible-id: root.head.id;
             // i18n: button that reads the list once more after it could not be loaded

@@ -341,7 +341,8 @@ export component Settings inherits GlassPage {
                     padding-right: self.padding-left;
                     padding-top: Space.normal;
                     // Room for a short confirmation, so it never covers a card or a row.
-                    padding-bottom: Grid.u16 + Grid.u12 + Space.small;
+                    // A very short window needs the room for its rows.
+                    padding-bottom: root.height < Grid.u200 ? Space.large : Grid.u16 + Grid.u12 + Space.small;
                     spacing: Space.room;
             if root.query != "" && root.rows.length == 0: Text {
                 // i18n: Settings page, empty state when no setting matches the search

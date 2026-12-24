@@ -254,6 +254,11 @@ export component SkillsInspector inherits Modal {
                                 color: Palette.chrome-text;
                                 wrap: word-wrap;
                             }
+                            if SkillsInspectorBridge.selected-row.policy != "": Label {
+                                text: SkillsInspectorBridge.selected-row.policy;
+                                color: Palette.chrome-text;
+                                wrap: word-wrap;
+                            }
                         }
                         Divider {}
                         VerticalLayout {
@@ -270,11 +275,6 @@ export component SkillsInspector inherits Modal {
                                 // i18n: Skills & tools, the opened item: where it comes from
                                 name: @tr("Source");
                                 value: SkillsInspectorBridge.selected-row.scope-label;
-                            }
-                            if SkillsInspectorBridge.selected-row.policy != "": Label {
-                                text: SkillsInspectorBridge.selected-row.policy;
-                                font-size: ChromeText.detail;
-                                wrap: word-wrap;
                             }
                             if SkillsInspectorBridge.selected-row.version != "": Fact {
                                 column: root.column;
