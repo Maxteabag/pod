@@ -525,7 +525,17 @@ impl Engine {
             // Refused in the Host's words: a turn still runs, the message is
             // not steerable, another sender's, or already gone (404).
             if self.queue.sends.remove(tag) && matches!(status, 404 | 409) {
-                self.queue.refused = if message.trim().is_empty() { "a turn still runs".to_owned() } else { message.trim().to_owned() };
+                let words = message.trim();
+                // Without the computer's words, the transport put the status there.
+                self.queue.refused = if !words.is_empty() && !words.starts_with(&status.to_string()) {
+                    words.to_owned()
+                } else if status == 404 {
+                    // i18n: chat, line under the waiting messages, after "Not sent now: ": it was sent or removed meanwhile (lowercase)
+                    clarp_core::tr!("the message is no longer waiting")
+                } else {
+                    // i18n: chat, line under the waiting messages, after "Not sent now: " (lowercase)
+                    clarp_core::tr!("a turn still runs")
+                };
                 self.queue.refused_session = session.clone();
                 self.changes.push(Change::Queue(session));
                 return true;

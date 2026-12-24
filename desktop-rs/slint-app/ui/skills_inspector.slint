@@ -53,14 +53,13 @@ component Fact inherits HorizontalLayout {
     in property <string> name;
     in property <string> value;
     in property <length> column;
-    in property <bool> code;
     spacing: Space.room;
     Caption { width: root.column; text: root.name; wrap: word-wrap; vertical-alignment: top; }
     Label {
         horizontal-stretch: 1;
         text: root.value;
-        font-family: root.code ? Palette.code-family : Palette.chrome-family;
-        font-size: root.code ? ChromeText.small : ChromeText.detail;
+        font-family: Palette.chrome-family;
+        font-size: ChromeText.detail;
         wrap: word-wrap;
         vertical-alignment: top;
     }
@@ -287,7 +286,6 @@ export component SkillsInspector inherits Modal {
                                 // i18n: Skills & tools, the opened tool: how it is reached and signed in to
                                 name: @tr("Connection");
                                 value: SkillsInspectorBridge.selected-row.meta;
-                                code: true;
                             }
                         }
                     }

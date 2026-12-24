@@ -43,7 +43,7 @@ impl Engine {
             || self.module_catalogue_failure(tag, &detail, status)
             || self.pulse_lab_failure(tag, &detail, status)
             || self.provider_failure(tag, message, status, &detail)
-            || self.dashboards_failure(tag, &detail)
+            || self.dashboards_failure(tag, status, &detail)
             || self.avatar_failure(tag, &detail)
             || self.profile_failure(tag, message, status, &detail)
             || self.publications_failure(tag, message, status, &detail)

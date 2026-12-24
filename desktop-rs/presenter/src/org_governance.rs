@@ -240,10 +240,10 @@ fn exception(policy: &str, enabled: bool) -> String {
 }
 
 /// How requests sign in to a server. A server without sign-in has no line.
-fn sign_in(mode: &str) -> String {
+pub(crate) fn sign_in(mode: &str) -> String {
     match mode {
-        // i18n: Organization MCP server, requests sign in with Microsoft Entra as the member who makes them
-        "obo_entra" => tr!("Entra, on behalf of the user"),
+        // i18n: how requests sign in to an organization's server: with the Microsoft account of the member who asks
+        "obo_entra" => tr!("The user’s Microsoft account"),
         "bearer" => tr!("Bearer token"),
         "" | "none" => String::new(),
         other => other.to_owned(),

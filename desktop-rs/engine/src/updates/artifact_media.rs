@@ -247,7 +247,9 @@ impl Engine {
         owner.transcript_images.remove(&request.tag);
         match result {
             Ok(bytes) => (TranscriptImageReply::Received(Ok(bytes)), None),
-            Err((message, status)) => (TranscriptImageReply::Received(Err(message)), Some(status)),
+            Err((message, status)) => {
+                (TranscriptImageReply::Received(Err(clarp_core::failure_text::plain(&message, status))), Some(status))
+            }
         }
     }
 

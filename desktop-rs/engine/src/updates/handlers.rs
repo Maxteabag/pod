@@ -199,13 +199,7 @@ impl Engine {
                 self.updates.feed(feed).owed = owed;
                 return true;
             }
-            // A list is not a thing that can have been deleted.
-            self.updates.error = if matches!(status, 404 | 410) {
-                // i18n: Updates, the list could not be loaded; a "Try again" button follows
-                tr!("This list couldn’t be loaded.")
-            } else {
-                detail.to_owned()
-            };
+            self.updates.error = clarp_core::failure_text::list(detail, status);
             if feed == Feed::Jobs {
                 self.updates.jobs_error = detail.to_owned();
                 self.changes.push(Change::Processes);

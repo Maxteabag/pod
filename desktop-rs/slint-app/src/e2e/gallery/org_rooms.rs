@@ -53,7 +53,11 @@ fn measure(w: &AppWindow, scene: &str) {
     println!("room state {scene} selected={has_room} paused={} live={} messages={}",
         b.get_selected_room_stopped(), b.get_room_stream_live(), b.get_room_messages().row_count());
     for id in ["room-refresh", "room-create", "room-state", "room-compose", "room-send"] {
-        if id == "room-state" && !has_room {
+        if matches!(id, "room-state" | "room-compose" | "room-send") && !has_room {
+            check(
+                crate::org_view::check::item(w, id).is_none(),
+                &format!("{scene} no {id} before a room is chosen"),
+            );
             continue;
         }
         if id == "room-create" && !b.get_room_form() {

@@ -557,7 +557,7 @@ impl Engine {
                 return true;
             }
             self.intentions.loading = false;
-            self.intentions.error = detail.to_owned();
+            self.intentions.error = clarp_core::failure_text::list(detail, status);
             self.changes.push(Change::Intentions);
             return true;
         }

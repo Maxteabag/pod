@@ -45,6 +45,16 @@ pub fn plain(message: &str, status: u16) -> String {
     }
 }
 
+/// The words for a list that did not come. `detail` is what `plain` said. A
+/// list is not a thing that can have been deleted.
+pub fn list(detail: &str, status: u16) -> String {
+    match status {
+        // i18n: any page with a list, it could not be loaded; a "Try again" button follows
+        404 | 410 => tr!("This list couldn’t be loaded."),
+        _ => detail.to_owned(),
+    }
+}
+
 /// The words for a pairing code the computer refused; `plain` for the rest.
 pub fn pairing(message: &str, status: u16) -> String {
     match status {
@@ -74,6 +84,14 @@ mod tests {
             assert!(!shown.contains(message) && shown.ends_with('.'), "{message}: {shown}");
             assert!(!shown.contains(char::is_numeric), "{shown}");
         }
+    }
+
+    #[test]
+    fn a_missing_list_is_not_said_to_be_deleted() {
+        for status in [404, 410] {
+            assert_eq!(super::list(&plain("", status), status), "This list couldn’t be loaded.");
+        }
+        assert_eq!(super::list(&plain("", 504), 504), plain("", 504));
     }
 
     #[test]

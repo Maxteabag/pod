@@ -318,7 +318,7 @@ export component OrgRoomsTab inherits HorizontalLayout {
             }
 
             // At larger text scales give the draft the full conversation width.
-            Rectangle {
+            if root.selected: Rectangle {
                 property <bool> stacked: !root.short-panel && self.width < 28 * ChromeText.label;
                 height: Grid.u18 + (self.stacked ? Space.tight + send.height : 0px);
                 Field {
