@@ -223,7 +223,7 @@ fn contacts_are_assigned_and_paths_suggested() {
     assert_eq!(body, json!({"session": "rachel", "mode": "choose", "name": "Paula"}));
     d.engine.assign_contact("rachel", "choose", "Nobody");
     d.until("a refused assignment", |e| !e.error().is_empty());
-    assert_eq!(d.engine.error(), "The computer is busy with this. Try again in a moment.");
+    assert_eq!(d.engine.error(), "The computer could not do this right now. Refresh and try again.");
     d.engine.clear_error();
 
     d.engine.request_directory_suggestions(" /home/fake ");
