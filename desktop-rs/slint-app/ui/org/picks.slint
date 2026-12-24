@@ -1,0 +1,80 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Palette, ChromeText } from "../theme.slint";
+import { IconButton } from "../kit/buttons.slint";
+import { SelectBox, FollowSelect } from "../agent_controls.slint";
+import { OrgBridge, OrgPick } from "models.slint";
+import { OrgField } from "parts.slint";
+
+// i18n-screen: Organization forms
+
+// One group, picked by its name.
+export component OrgGroupSelect inherits FollowSelect {
+    in property <string> group;
+    // The first choice, for no particular group. Without it a group must be picked.
+    in property <string> none;
+    // Written before the group's ID in the value, such as "group:".
+    in property <string> prefix;
+    callback picked(string);
+    property <[OrgPick]> choices: OrgBridge.pick-menu(OrgBridge.group-picks, root.none, root.prefix, root.group);
+    // i18n: Organization forms, label of the menu that picks one group (noun)
+    accessible-label: @tr("Group");
+    placeholder-text: root.choices.length == 0
+        // i18n: Organization forms, the organization has no groups to choose from
+        ? @tr("No groups yet")
+        // i18n: Organization forms, hint in the menu before a group is picked
+        : @tr("Choose a group");
+    model: OrgBridge.pick-labels(root.choices);
+    option-ids: OrgBridge.pick-ids(root.choices);
+    index: OrgBridge.index-of(self.option-ids, root.group);
+    selected => { root.picked(self.option-ids[self.current-index]); }
+}
+
+// Several groups, rooms or skills: a menu adds one, the cross takes it away.
+export component OrgPickMany inherits OrgField {
+    in property <string> input-id;
+    in property <string> hint;
+    in property <string> empty;
+    in property <bool> enabled: true;
+    in property <[OrgPick]> options;
+    // The chosen IDs, separated by commas.
+    in-out property <string> value;
+    property <[OrgPick]> rest: OrgBridge.picks-rest(root.options, root.value);
+    SelectBox {
+        accessible-id: root.input-id;
+        accessible-label: root.label;
+        placeholder-text: root.options.length == 0 ? root.empty : root.hint;
+        model: OrgBridge.pick-labels(root.rest);
+        option-ids: OrgBridge.pick-ids(root.rest);
+        current-index: -1;
+        enabled: root.enabled && root.rest.length > 0;
+        selected => {
+            let id = self.option-ids[self.current-index];
+            self.current-index = -1;
+            root.value = OrgBridge.picks-toggled(root.value, id);
+        }
+    }
+    for pick in OrgBridge.picks-chosen(root.options, root.value): HorizontalLayout {
+        padding-left: Space.medium;
+        spacing: Space.small;
+        cross-axis-alignment: center;
+        Text {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            text: pick.label;
+            color: Palette.text;
+            font-size: ChromeText.hint;
+            wrap: word-wrap;
+        }
+        IconButton {
+            accessible-id: root.input-id + "-remove:" + pick.id;
+            size: Grid.u13;
+            icon-size: Grid.u6;
+            icon: @image-url("../icons/close.svg");
+            // i18n: Organization forms, button that takes one chosen group, room or skill away; {} is its name
+            label: @tr("Remove {}", pick.label);
+            align-tip-end: true;
+            enabled: root.enabled;
+            clicked => { root.value = OrgBridge.picks-toggled(root.value, pick.id); }
+        }
+    }
+}

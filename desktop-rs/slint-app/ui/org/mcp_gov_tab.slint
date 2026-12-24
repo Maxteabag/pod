@@ -127,7 +127,7 @@ component ServerRow inherits VerticalLayout {
         RowQuestion {
             question: root.server.delete-question;
             // i18n: Organization > MCP servers, button that deletes the server named in the question (verb phrase)
-            action: @tr("Delete server");
+            action: @tr("Delete MCP server");
             action-id: "org-server-confirm:" + root.server.id;
             confirmed => { OrgGovBridge.delete-gov-mcp(root.server.id); }
             cancelled => { OrgGovBridge.confirming = ""; }
@@ -158,11 +158,11 @@ component ServerForm inherits VerticalLayout {
         }
         OrgField {
             // i18n: Organization MCP server form, field label: the short permanent identifier
-            label: @tr("Server ID");
+            label: @tr("MCP server ID");
             horizontal-stretch: 1;
             Field {
                 input-id: "org-server-id";
-                accessible-label: @tr("Server ID");
+                accessible-label: @tr("MCP server ID");
                 text <=> OrgGovBridge.mcp-id;
                 follow-caret: true;
             }
@@ -343,7 +343,7 @@ component ServerForm inherits VerticalLayout {
         TextButton {
             accessible-id: "org-server-save";
             // i18n: Organization MCP form primary save button (verb phrase)
-            text: OrgGovBridge.mcp-edit-id != "" ? @tr("Update server") : @tr("Add server");
+            text: OrgGovBridge.mcp-edit-id != "" ? @tr("Save MCP server") : @tr("Add MCP server");
             primary: true;
             enabled: OrgBridge.signed-in && !OrgBridge.busy && !OrgCompliance.editor-saving && OrgCompliance.protected-tab != "mcp";
             clicked => { OrgGovBridge.save-gov-mcp(); }
@@ -360,7 +360,7 @@ component ServerFilter inherits HorizontalLayout {
         search-icon: true;
         clearable: true;
         // i18n: Organization MCP servers, search field (verb phrase)
-        placeholder-text: @tr("Filter servers");
+        placeholder-text: @tr("Filter MCP servers");
         accessible-label: self.placeholder-text;
         edited => { OrgGovBridge.filter-gov-mcp(); }
     }
@@ -424,7 +424,7 @@ export component OrgMcpGovTab inherits VerticalLayout {
                 TextButton {
                     accessible-id: "org-server-add";
                     // i18n: Organization > MCP servers, button that opens the form for a new server (verb phrase)
-                    text: @tr("Add server…");
+                    text: @tr("Add MCP server…");
                     primary: true;
                     enabled: OrgBridge.signed-in;
                     clicked => { OrgGovBridge.clear-mcp-form(); OrgGovBridge.mcp-form = true; }

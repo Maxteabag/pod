@@ -142,6 +142,16 @@ fn confirmed(window: &AppWindow, kind: &str, id: &str) -> bool {
 
 // ---- Async refreshes
 
+/// The organization's skills by ID, once its Skills page was read.
+pub(super) fn skill_names() -> Vec<(String, String)> {
+    EDITORS.with_borrow(|s| {
+        s.gov_skills
+            .iter()
+            .map(|k| (k.id.clone(), k.name.clone()))
+            .collect()
+    })
+}
+
 pub(super) fn run_refresh_gov_skills(window: &AppWindow) {
     let Some((runtime, client, cfg)) = current_client(window) else { return };
     if !cfg.has_session() {
@@ -510,9 +520,20 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
         let id = g.get_mcp_id().to_string();
         // POST replaces an existing registration. Never turn a draft
         // into an update after a refresh reveals that the ID is taken.
-        if edit_id.is_empty() && EDITORS.with_borrow(|s| s.gov_mcp_servers.iter().any(|server| server.id == id.trim())) {
+        if edit_id.is_empty()
+            && EDITORS.with_borrow(|s| {
+                s.gov_mcp_servers
+                    .iter()
+                    .any(|server| server.id == id.trim())
+            })
+        {
             // i18n: Organization, an existing server must be selected explicitly for editing
-            set_error(&window, clarp_core::tr!("Server ID already in use. Edit the listed server or choose another ID."));
+            set_error(
+                &window,
+                clarp_core::tr!(
+                    "MCP server ID already in use. Edit the listed one or choose another ID."
+                ),
+            );
             return;
         }
         let name = g.get_mcp_name().to_string();
@@ -757,7 +778,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
         let host_name = g.get_mh_name().trim().to_owned();
         let host_url = g.get_mh_url().trim().to_owned();
         if host_name.is_empty() || host_url.is_empty() {
-            set_error(&window, tr!("Enter a host name and HTTPS URL."));
+            set_error(&window, tr!("Enter a computer name and HTTPS URL."));
             return;
         }
         let user_id = g.get_mh_user_id().trim().to_owned();
@@ -815,7 +836,7 @@ pub(super) fn wire(gov: &OrgGovBridge<'_>) {
                     Ok(()) => {
                         set_status(&window, {
                             // i18n: Organization > Managed hosts, after removing one
-                            tr!("Host removed.")
+                            tr!("Computer removed.")
                         });
                         run_refresh_managed_hosts(&window);
                     }

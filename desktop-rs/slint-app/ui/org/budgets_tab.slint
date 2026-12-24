@@ -4,23 +4,29 @@ import { ScrollView } from "std-widgets.slint";
 import { Palette, Look } from "../theme.slint";
 import { SelectBox } from "../agent_controls.slint";
 import { Field } from "../fields.slint";
-import { TextButton } from "../kit/buttons.slint";
+import { TextButton, IconButton, IconTextButton } from "../kit/buttons.slint";
 import { Badge, Chip } from "../kit/chips.slint";
 import { OrgBridge, OrgCard } from "models.slint";
+import { OrgHead } from "parts.slint";
 import { OrgConsole, ConsoleBar, ConsoleText, CapRow, UsageRow } from "console.slint";
 
 component BudgetEditor inherits OrgCard {
-    // i18n: Usage and budgets, heading above the monthly spending limit editor
-    title: @tr("Monthly budget");
-    if OrgConsole.target-index < 0: ConsoleText {
-        // i18n: Usage and budgets, prompt to select an existing account or group
-        text: @tr("Member or group");
-        color: Palette.muted;
+    OrgHead {
+        // i18n: Usage and budgets, heading above the monthly spending limit editor
+        title: @tr("Monthly budget");
+        IconButton {
+            accessible-id: "budget-close";
+            icon: @image-url("../icons/close.svg");
+            label: @tr("Close");
+            align-tip-end: true;
+            clicked => { OrgConsole.budget-open = false; }
+        }
     }
     target := SelectBox {
         accessible-id: "budget-target";
         // i18n: Usage and budgets, choose the member or group this cap applies to
         accessible-label: @tr("Member or group");
+        placeholder-text: @tr("Member or group");
         model: OrgConsole.targets;
         enabled: OrgConsole.editable;
         current-index <=> OrgConsole.target-index;
@@ -63,13 +69,6 @@ component BudgetEditor inherits OrgCard {
         alignment: end;
         spacing: Space.normal;
         TextButton {
-            accessible-id: "budget-refresh";
-            // i18n: Usage and budgets, reload the last 30 days and monthly limits
-            text: @tr("Refresh");
-            enabled: OrgConsole.editable;
-            clicked => { OrgBridge.select-tab("budgets"); }
-        }
-        TextButton {
             accessible-id: "budget-save";
             // i18n: Usage and budgets, create or update a monthly limit
             text: @tr("Save budget");
@@ -106,7 +105,7 @@ component BudgetRow inherits VerticalLayout {
         }
         TextButton {
             accessible-id: "budget-edit:" + root.cap.index;
-            // i18n: Usage and budgets, load this limit in the editor above
+            // i18n: Usage and budgets, open this limit in the form
             text: @tr("Edit");
             enabled: OrgConsole.editable;
             clicked => { root.edit(root.cap.index); }
@@ -133,6 +132,34 @@ export component BudgetsTab inherits VerticalLayout {
     min-height: 0px;
     spacing: Space.normal;
     ConsoleBar {}
+    HorizontalLayout {
+        vertical-stretch: 0;
+        alignment: end;
+        spacing: Space.normal;
+        cross-axis-alignment: center;
+        IconButton {
+            accessible-id: "budget-refresh";
+            icon: @image-url("../icons/refresh.svg");
+            // i18n: Usage and budgets, reload the last 30 days and monthly limits
+            label: @tr("Refresh");
+            align-tip-end: true;
+            enabled: OrgConsole.editable;
+            clicked => { OrgBridge.select-tab("budgets"); }
+        }
+        IconTextButton {
+            accessible-id: "budget-new";
+            icon: @image-url("../icons/plus.svg");
+            // i18n: Usage and budgets, button that opens the form for a monthly limit (noun phrase)
+            text: @tr("New budget");
+            primary: !OrgConsole.budget-open;
+            enabled: OrgConsole.editable && OrgConsole.budget-writable && !OrgConsole.budget-open;
+            clicked => {
+                OrgConsole.choose-target(-1);
+                OrgConsole.budget-open = true;
+                scroll.content-y = 0px;
+            }
+        }
+    }
     scroll := ScrollView {
         min-width: 0px;
         min-height: 0px;
@@ -142,8 +169,8 @@ export component BudgetsTab inherits VerticalLayout {
         column := VerticalLayout {
             width: parent.width;
             spacing: Space.room;
-            padding-right: Space.normal;
-            BudgetEditor {
+            padding-right: Space.large;
+            if OrgConsole.budget-open: BudgetEditor {
                 accessible-id: "budget-editor";
                 accessible-role: groupbox;
             }
@@ -162,6 +189,7 @@ export component BudgetsTab inherits VerticalLayout {
                     cap: item;
                     edit(index) => {
                         OrgConsole.choose-target(index);
+                        OrgConsole.budget-open = true;
                         scroll.content-y = 0px;
                     }
                 }

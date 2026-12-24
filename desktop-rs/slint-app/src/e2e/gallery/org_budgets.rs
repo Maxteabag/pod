@@ -88,6 +88,15 @@ fn measure(w: &AppWindow, scene: &str) {
     for id in ["budget-target", "budget-amount", "budget-soft", "budget-hard",
         "budget-refresh", "budget-save", "budget-editor", "budget-limits", "budget-usage"]
     {
+        // The editor and its fields exist only while the form is open.
+        let form = !matches!(id, "budget-refresh" | "budget-limits" | "budget-usage");
+        if form && !c.get_budget_open() {
+            check(
+                item(w, id).is_none(),
+                &format!("{scene} {id} waits for New budget"),
+            );
+            continue;
+        }
         let Some(node) = item(w, id) else {
             check(false, &format!("missing {id}"));
             continue;
@@ -214,11 +223,13 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     }));
     stages.push(feeds::capture(out, "spend-02-empty", ready, |w| {
         measure(w, "empty");
+        check(item(w, "budget-new").is_some(), "New budget opens the form");
     }));
     stages.push(reveal("budget-usage"));
     stages.push(feeds::capture(out, "spend-03-no-usage", ready, |w| {
         measure(w, "no-usage");
         populate(w, "llm", false);
+        w.global::<OrgConsole>().set_budget_open(true);
     }));
     stages.push(reveal("budget-editor"));
     stages.push(feeds::capture(out, "spend-04-unselected", ready, |w| {

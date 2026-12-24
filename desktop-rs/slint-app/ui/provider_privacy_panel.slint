@@ -12,7 +12,6 @@ export struct ProviderConnectorRow {
     url: string,
     connected: bool,
     status-label: string,
-    scopes-summary: string,
     require-write-approval: bool,
     can-manage: bool,
 }
@@ -32,6 +31,8 @@ export global ProviderBridge {
     in property <string> error;
     in property <bool> connectors-busy;
     in property <string> connectors-notice;
+    // The notice is a problem.
+    in property <bool> connectors-failed;
     in property <[ProviderConnectorRow]> connectors;
     callback discover-provider(string);
     callback refresh-balance();
@@ -74,7 +75,7 @@ component PrivacyCard inherits ProviderCard {
     property <bool> is-verified: ProviderBridge.privacy-status == "verified";
     property <bool> is-tampered: ProviderBridge.privacy-status == "tampered";
     accessible-id: "verify-privacy-panel";
-    // i18n: Privacy and connectors page, heading over whether the Host's privacy was checked
+    // i18n: Privacy and connectors page, heading over whether the computer's privacy was checked
     accessible-label: @tr("Privacy");
 
     VerticalLayout {
@@ -87,7 +88,7 @@ component PrivacyCard inherits ProviderCard {
                 horizontal-stretch: 1;
                 spacing: Space.pin;
                 ProviderHeading {
-                    // i18n: Privacy and connectors page, heading over whether the Host's privacy was checked
+                    // i18n: Privacy and connectors page, heading over whether the computer's privacy was checked
                     text: @tr("Privacy");
                 }
                 ProviderDetail {
@@ -102,7 +103,7 @@ component PrivacyCard inherits ProviderCard {
                 clicked => { ProviderBridge.copy-verification(); }
             }
             TextButton {
-                // i18n: Privacy and connectors page, button: checks the Host's privacy now
+                // i18n: Privacy and connectors page, button: checks the computer's privacy now
                 text: ProviderBridge.busy ? @tr("Verifying…") : @tr("Verify privacy");
                 primary: !root.is-verified;
                 enabled: ProviderBridge.online && !ProviderBridge.busy;
@@ -136,8 +137,7 @@ component ConnectorItemRow inherits VerticalLayout {
                 horizontal-stretch: 1;
                 spacing: Space.pin;
                 ProviderHeading { text: root.item.name; }
-                if root.item.connected && root.item.scopes-summary != "": ProviderDetail { text: root.item.scopes-summary; }
-                if !root.item.connected: ProviderDetail { text: root.item.status-label; }
+                ProviderDetail { text: root.item.status-label; }
             }
             TextButton {
                 text: root.item.connected ? @tr("Disconnect") : @tr("Connect");
@@ -170,7 +170,7 @@ export component ProviderPrivacyPanel inherits VerticalLayout {
     accessible-label: @tr("Privacy and connectors");
 
     if !ProviderBridge.offered: ProviderDetail {
-        text: @tr("Privacy and connectors are only active on managed Pod Hosts.");
+        text: @tr("Privacy and connectors are only active on computers your organization manages.");
     }
 
     if ProviderBridge.offered: ScrollView {
@@ -217,7 +217,7 @@ export component ProviderPrivacyPanel inherits VerticalLayout {
                         text: ProviderBridge.usage-summary;
                     }
 
-                    // i18n: Privacy and connectors page, label of the address of the service the Host runs on
+                    // i18n: Privacy and connectors page, label of the address of the service the computer runs on
                     ProviderDetail { text: @tr("Service address"); }
                     HorizontalLayout {
                         spacing: Space.small;
@@ -263,6 +263,7 @@ export component ProviderPrivacyPanel inherits VerticalLayout {
 
             if ProviderBridge.connectors-notice != "": ProviderDetail {
                 text: ProviderBridge.connectors-notice;
+                color: ProviderBridge.connectors-failed ? Palette.danger : Palette.muted;
             }
 
             if ProviderBridge.connectors.length > 0: ProviderCard {

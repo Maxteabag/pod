@@ -56,12 +56,18 @@ fn measure(w: &AppWindow, scene: &str) {
         if id == "room-state" && !has_room {
             continue;
         }
+        if id == "room-create" && !b.get_room_form() {
+            check(
+                crate::org_view::check::item(w, id).is_none(),
+                &format!("{scene} no open form"),
+            );
+            continue;
+        }
         let item = crate::org_view::check::item(w, id);
         let bounds = item.as_ref().map(row_overlap_checks::rect);
         println!("room control {scene} {id} {bounds:?} in window {}", in_window(w, bounds));
         check(in_window(w, bounds), &format!("{scene} {id} inside window"));
         let label = match id {
-            "room-refresh" => tr!("Refresh"),
             "room-create" => tr!("Create room"),
             "room-state" if b.get_selected_room_stopped() => tr!("Resume room"),
             "room-state" => tr!("Pause room"),
@@ -142,6 +148,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         measure(w, "list");
         let b = w.global::<OrgBridge>();
         check(b.get_rooms().row_count() == 3 && b.get_selected_room_id().is_empty(), "rooms without selection");
+        b.set_room_form(true);
         b.set_new_room_name("Winter service changes".into());
         b.set_new_room_group("regional-timetable-planning".into());
     }));
@@ -159,6 +166,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         check(b.get_new_room_kind() == "dm", "local direct draft");
         b.set_new_room_name("".into());
         b.set_new_room_kind("group".into());
+        b.set_room_form(false);
         show(w, "works", false, false, vec![]);
         b.set_busy(true);
     }));

@@ -60,7 +60,7 @@ fn placement(w: &AppWindow, scene: &str, ids: &[&str]) {
         let message = if scene == "empty" {
             tr!("No shared agents visible for your groups yet.")
         } else {
-            tr!("Check the group and refresh to see shared agents.")
+            tr!("No agents are shared with this group.")
         };
         caption(w, scene, "shared-catalog", &message);
     }
@@ -81,7 +81,12 @@ fn placement(w: &AppWindow, scene: &str, ids: &[&str]) {
         caption(w, scene, "shared-conversation", &meta);
     }
     if scene == "form" {
-        for label in [tr!("Agent name"), tr!("Group ID"), tr!("Skills (comma-separated)"), tr!("Summary")] {
+        for label in [
+            tr!("Agent name"),
+            tr!("Group"),
+            tr!("Skills"),
+            tr!("Summary"),
+        ] {
             caption(w, scene, "shared-form", &label);
         }
     }
@@ -107,9 +112,8 @@ fn placement(w: &AppWindow, scene: &str, ids: &[&str]) {
         check(visible, &format!("{scene} {id} in viewport"));
         match id {
             "shared-send" => caption(w, scene, id, &tr!("Send")),
-            "shared-refresh" => caption(w, scene, id, &tr!("Refresh")),
             "shared-publish" => caption(w, scene, id, &tr!("Share agent")),
-            "shared-report" => (),
+            "shared-report" | "shared-refresh" | "shared-filter" | "shared-group" | "shared-skills" => (),
             _ => {
                 let clip = item.and_then(|it| chrome_layout_checks::ancestors(it)
                     .find(|a| a.downcast::<Clip>().is_some_and(|c| c.as_pin_ref().clip()))
@@ -195,6 +199,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         placement(w, "turn", &["shared-turn", "shared-send"]);
         check(w.global::<OrgBridge>().get_agent_turns().row_count() == 1, "attributed history");
         let b = w.global::<OrgBridge>();
+        b.set_share_form(true);
         b.set_grad_name("Station accessibility desk".into());
         b.set_grad_group("passenger-information".into());
         b.set_grad_skills("routes, access, timetables".into());

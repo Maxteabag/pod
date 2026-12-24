@@ -1,86 +1,96 @@
-import { ScrollView } from "std-widgets.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Palette, ChromeText } from "../theme.slint";
-import { TextButton } from "../kit/buttons.slint";
-import { ToggleRow } from "../agent_controls.slint";
-import { OrgBridge, OrgCard } from "models.slint";
+import { TextButton, IconButton } from "../kit/buttons.slint";
+import { ToggleRow, Busy } from "../agent_controls.slint";
+import { SettingRow } from "../settings.slint";
+import { OrgBridge } from "models.slint";
 import { OrgCompliance, InlineWarning } from "compliance.slint";
+import { OrgHead, OrgDivider, OrgBody } from "parts.slint";
+
+// The page's own line: its name, Refresh, and what went wrong or is loading.
+component ConnectorsHead inherits VerticalLayout {
+    in property <SettingRow> head;
+    spacing: Space.small;
+    OrgHead {
+        title: root.head.label;
+        if root.head.kind == "info": Busy { }
+        if root.head.kind == "action": IconButton {
+            accessible-id: root.head.id;
+            icon: @image-url("../icons/refresh.svg");
+            label: root.head.detail;
+            align-tip-end: true;
+            clicked => { OrgBridge.connector-action(root.head.id); }
+        }
+    }
+    if root.head.warning != "" || root.head.description != "": Text {
+        text: root.head.warning != "" ? root.head.warning : root.head.description;
+        color: root.head.warning != "" ? Palette.danger : Palette.muted;
+        font-size: ChromeText.detail;
+        min-width: 0px;
+        wrap: word-wrap;
+    }
+}
+
+component ConnectorLine inherits HorizontalLayout {
+    in property <SettingRow> item;
+    spacing: Space.room;
+    cross-axis-alignment: center;
+    VerticalLayout {
+        min-width: 0px;
+        horizontal-stretch: 1;
+        spacing: Space.pin;
+        Text {
+            text: root.item.label;
+            color: Palette.text;
+            font-size: root.item.kind == "action" ? ChromeText.label : ChromeText.hint;
+            font-weight: root.item.kind == "action" ? 600 : 400;
+            min-width: 0px;
+            wrap: word-wrap;
+        }
+        if root.item.description != "": Text {
+            text: root.item.description;
+            color: Palette.muted;
+            font-size: ChromeText.detail;
+            min-width: 0px;
+            wrap: word-wrap;
+        }
+    }
+    // The rule as it stands, for members who cannot change it.
+    if root.item.kind == "info": Text {
+        text: root.item.detail;
+        color: Palette.muted;
+        font-size: ChromeText.detail;
+        vertical-alignment: center;
+    }
+    if root.item.kind == "action": TextButton {
+        accessible-id: root.item.id;
+        text: root.item.detail;
+        accessible-label: root.item.label + ", " + root.item.detail;
+        clicked => { OrgBridge.connector-action(root.item.id); }
+    }
+}
 
 export component ConnectorsTab inherits VerticalLayout {
     min-width: 0px;
     min-height: 0px;
-    property <bool> compact: root.height < Grid.u170;
-    ScrollView {
-        vertical-stretch: 1;
-        min-width: 0px;
-        min-height: 0px;
-        horizontal-scrollbar-policy: always-off;
-        content-width: self.visible-width;
-        content-height: column.preferred-height;
-        column := VerticalLayout {
-            width: parent.width;
-            height: self.preferred-height;
-            padding-right: Space.normal;
-            padding-bottom: root.compact ? Space.tight : Space.section;
-            if OrgBridge.connector-rows.length > 0: OrgCard {
-                accessible-role: groupbox;
-                accessible-id: "org-connector-list";
-                VerticalLayout {
-                    spacing: root.compact ? Space.tight : Space.room;
-                    for row[idx] in OrgBridge.connector-rows: VerticalLayout {
-                        spacing: root.compact ? Space.tight : Space.normal;
-                        // Each service follows the previous service's policy.
-                        if idx > 1 && row.kind == "action": Rectangle {
-                            height: Grid.pixel;
-                            background: Palette.rule;
-                        }
-                        if row.kind == "toggle": ToggleRow {
-                            label: row.label;
-                            checked: row.on;
-                            control-id: row.id;
-                            toggled(on) => { OrgBridge.connector-action(row.id); }
-                        }
-                        if row.kind != "toggle": HorizontalLayout {
-                            spacing: Space.room;
-                            VerticalLayout {
-                                min-width: 0px;
-                                horizontal-stretch: 1;
-                                alignment: center;
-                                spacing: Space.tight;
-                                Text {
-                                    text: row.label;
-                                    color: Palette.text;
-                                    font-size: idx == 0 ? ChromeText.copy : ChromeText.control;
-                                    font-weight: idx == 0 || row.kind == "action" ? 600 : 400;
-                                    min-width: 0px;
-                                    wrap: word-wrap;
-                                }
-                                if row.description != "" || (idx == 0 && row.kind == "info"): Text {
-                                    text: idx == 0 && row.kind == "info" ? row.detail : row.description;
-                                    color: Palette.muted;
-                                    font-size: ChromeText.detail;
-                                    min-width: 0px;
-                                    wrap: word-wrap;
-                                }
-                            }
-                            // The rule as it stands, for members who cannot change it.
-                            if idx > 0 && row.kind == "info": Text {
-                                text: row.detail;
-                                color: Palette.muted;
-                                font-size: ChromeText.detail;
-                                vertical-alignment: center;
-                            }
-                            if row.kind != "info": TextButton {
-                                accessible-id: row.id;
-                                y: idx == 0 ? 0px : (parent.height - self.height) / 2;
-                                text: row.detail;
-                                accessible-label: row.label + ", " + row.detail;
-                                clicked => { OrgBridge.connector-action(row.id); }
-                            }
-                        }
-                        for issue in OrgCompliance.for-keys([row.key]): InlineWarning { entry: issue; }
-                    }
+    OrgBody {
+        VerticalLayout {
+            accessible-role: groupbox;
+            accessible-id: "org-connector-list";
+            spacing: Space.room;
+            for row[idx] in OrgBridge.connector-rows: VerticalLayout {
+                spacing: Space.normal;
+                if idx == 0: ConnectorsHead { head: row; }
+                // Each connector's switch belongs to the line above it.
+                if idx > 0 && row.kind == "action": OrgDivider { }
+                if row.kind == "toggle": ToggleRow {
+                    label: row.label;
+                    checked: row.on;
+                    control-id: row.id;
+                    toggled(on) => { OrgBridge.connector-action(row.id); }
                 }
+                if idx > 0 && row.kind != "toggle": ConnectorLine { item: row; }
+                for issue in OrgCompliance.for-keys([row.key]): InlineWarning { entry: issue; }
             }
         }
     }

@@ -1,12 +1,14 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Palette, ChromeText } from "../theme.slint";
 import { TextButton } from "../kit/buttons.slint";
+import { RowQuestion } from "../kit/question.slint";
 import { ShowMore } from "../kit/show_more.slint";
 import { ToggleRow, FollowSelect } from "../agent_controls.slint";
 import { Field } from "../fields.slint";
 import { OrgCompliance, InlineWarning } from "compliance.slint";
 import { OrgConsole } from "console.slint";
 import { OrgBridge, OrgScimUserItem } from "models.slint";
+import { OrgPickMany } from "picks.slint";
 import { OrgGovBridge } from "enterprise_models.slint";
 import { OrgHead, OrgDivider, OrgBody, OrgFact, OrgField, OrgMark, OrgDisclosure } from "parts.slint";
 
@@ -80,11 +82,12 @@ component ServerSection inherits VerticalLayout {
     // Keep room for an address beside the localized actions. Below this
     // threshold the buttons move as a group without replacing the editor.
     private property <length> inline-address-width: 30 * ChromeText.label;
+    private property <bool> asking;
     accessible-role: groupbox;
     accessible-id: "overview-server";
     spacing: Space.room;
-    // i18n: Organization connection, heading for the server address and session controls
-    OrgHead { title: @tr("Server"); }
+    // i18n: Organization connection, heading for the organization's web address and session controls
+    OrgHead { title: @tr("Address"); }
     OrgDivider { }
     Rectangle {
         min-width: server-actions.preferred-width;
@@ -112,7 +115,7 @@ component ServerSection inherits VerticalLayout {
             spacing: Space.normal;
             TextButton {
                 accessible-id: "overview-check";
-                // i18n: Organization connection, button to check whether the server responds
+                // i18n: Organization connection, button to check whether the address answers
                 text: @tr("Check connection");
                 enabled: !OrgBridge.busy && OrgBridge.server-url != "";
                 clicked => { OrgBridge.check-health(); }
@@ -125,12 +128,23 @@ component ServerSection inherits VerticalLayout {
             }
             if OrgBridge.signed-in && OrgBridge.device-id != "": TextButton {
                 accessible-id: "overview-revoke";
-                // i18n: Organization connection, button to revoke this device's access
-                text: @tr("Revoke device");
+                // i18n: Organization connection, button that asks before ending this computer's access (verb phrase)
+                text: @tr("Remove access…");
                 danger: true;
-                clicked => { OrgBridge.revoke-device(); }
+                enabled: !OrgBridge.busy && !root.asking;
+                clicked => { root.asking = true; }
             }
         }
+    }
+    if root.asking && OrgBridge.signed-in: RowQuestion {
+        // i18n: Organization connection, question before ending this computer's access to the organization
+        question: @tr("Remove this computer’s access? To come back you’ll need a new invite, or to sign in through work again.");
+        // i18n: Organization connection, button that ends this computer's access (verb phrase)
+        action: @tr("Remove access");
+        action-id: "overview-revoke-confirm";
+        enabled: !OrgBridge.busy;
+        confirmed => { root.asking = false; OrgBridge.revoke-device(); }
+        cancelled => { root.asking = false; }
     }
     // The address answered: name the organization behind it.
     if OrgBridge.server-healthy && OrgBridge.org-name != "": Text {
@@ -148,14 +162,14 @@ component WorkSection inherits VerticalLayout {
     in property <bool> primary;
     // A bare domain can use a little less space than a full server URL.
     private property <length> inline-domain-width: 28 * ChromeText.label;
-    // i18n: Organization Add Managed Host button, waiting for the connection
+    // i18n: Organization Add Managed computer button, waiting for the connection
     private property <string> connecting-label: @tr("Connecting…");
-    // i18n: Organization Add Managed Host button to discover and connect (verb phrase)
+    // i18n: Organization Add Managed computer button to discover and connect (verb phrase)
     private property <string> sign-in-label: @tr("Sign in");
     accessible-role: groupbox;
     accessible-id: "overview-work";
     spacing: Space.room;
-    // i18n: Organization Overview tab card title for adding an organization-managed Host
+    // i18n: Organization Overview tab card title for adding an organization-managed computer
     OrgHead { title: @tr("Sign in through work"); }
     OrgDivider { }
     Rectangle {
@@ -171,7 +185,7 @@ component WorkSection inherits VerticalLayout {
             wrap-value: true;
             input-id: "overview-domain";
             text <=> OrgGovBridge.managed-domain;
-            // i18n: Organization Add Managed Host placeholder for org domain or URL
+            // i18n: Organization Add Managed computer placeholder for org domain or URL
             placeholder-text: @tr("acme.com or https://org.acme.com");
             accepted => { OrgGovBridge.discover-and-add-managed-host(OrgGovBridge.managed-domain); }
         }
@@ -202,14 +216,14 @@ component WorkSection inherits VerticalLayout {
             }
             if OrgBridge.signed-in: TextButton {
                 accessible-id: "overview-computer";
-                // i18n: Organization Add Managed Host button to provision a managed Host using the active org session
+                // i18n: Organization Add Managed computer button to provision a managed computer using the active org session
                 text: @tr("Connect my computer");
                 enabled: !OrgGovBridge.managed-host-busy;
                 clicked => { OrgGovBridge.provision-managed-host(); }
             }
             if !OrgBridge.signed-in && OrgGovBridge.discovered-oidc-enabled: TextButton {
                 accessible-id: "overview-sso";
-                // i18n: Organization Add Managed Host button to sign in with SSO / OIDC
+                // i18n: Organization Add Managed computer button to sign in with SSO / OIDC
                 text: @tr("Sign in with SSO");
                 enabled: !OrgGovBridge.managed-host-busy;
                 clicked => { OrgGovBridge.start-oidc-login(); }
@@ -262,13 +276,6 @@ export component OrgOverviewTab inherits VerticalLayout {
                     // i18n: Organization, signed-in users can still review another invitation
                     text: @tr("Use an invite");
                     clicked => { root.show-invite = !root.show-invite; }
-                }
-                TextButton {
-                    // i18n: Organization, shortcut for signed-in members
-                    text: @tr("Rooms");
-                    accessible-id: "org-start-rooms";
-                    primary: !root.show-invite && OrgBridge.join-input == "";
-                    clicked => { OrgBridge.select-tab("rooms"); }
                 }
             }
             OrgDivider { }
@@ -349,12 +356,12 @@ component ComputerForm inherits VerticalLayout {
         cross-axis-alignment: end;
         OrgField {
             horizontal-stretch: 1;
-            // i18n: Personal Host enrollment, label of the code shown on the other computer
+            // i18n: Personal computer enrollment, label of the code shown on the other computer
             label: @tr("Code from the other computer");
             Field { text <=> OrgBridge.device-user-code; accessible-label: @tr("Code from the other computer"); placeholder-text: "XXXX-XXXX"; }
         }
         TextButton {
-            // i18n: Personal Host enrollment, button confirming the code from the other computer
+            // i18n: Personal computer enrollment, button confirming the code from the other computer
             text: @tr("Approve code");
             primary: true;
             enabled: OrgBridge.signed-in && OrgBridge.device-user-code != "";
@@ -366,12 +373,12 @@ component ComputerForm inherits VerticalLayout {
         cross-axis-alignment: end;
         OrgField {
             horizontal-stretch: 1;
-            // i18n: Personal Host enrollment, label of the name of the computer that asks for a code
+            // i18n: Personal computer enrollment, label of the name of the computer that asks for a code
             label: @tr("This computer’s name");
             Field { text <=> OrgBridge.device-host-name; accessible-label: @tr("This computer’s name"); }
         }
         TextButton {
-            // i18n: Personal Host enrollment, button to begin device authorization
+            // i18n: Personal computer enrollment, button to begin device authorization
             text: @tr("Get a code");
             clicked => { OrgBridge.start-device-flow(); }
         }
@@ -394,11 +401,15 @@ component RunnerForm inherits VerticalLayout {
             label: @tr("Runner name");
             Field { text <=> OrgBridge.runner-name; accessible-label: @tr("Runner name"); placeholder-text: "eng-runner-01"; }
         }
-        OrgField {
+        OrgPickMany {
             horizontal-stretch: 1;
+            input-id: "runner-groups";
             // i18n: Organization shared runners, label for the groups allowed to use this computer
             label: @tr("Assigned groups");
-            Field { text <=> OrgBridge.runner-groups; accessible-label: @tr("Assigned groups"); placeholder-text: "engineering, sales"; }
+            hint: @tr("Choose groups");
+            empty: @tr("No groups yet");
+            options: OrgBridge.group-picks;
+            value <=> OrgBridge.runner-groups;
         }
     }
     HorizontalLayout {
@@ -441,6 +452,7 @@ component SignOnForm inherits VerticalLayout {
         // i18n: Organization single sign-on, label of the identity provider's address
         SignOnField { label: @tr("Issuer URL"); hint: "https://login.example.com"; value <=> OrgBridge.oidc-issuer-url; }
         // i18n: Organization single sign-on, hint for the application's identifier from the provider
+        // ui-text: allow (the identity provider's own name for the field)
         SignOnField { label: @tr("Client ID"); value <=> OrgBridge.oidc-client-id; }
     }
     HorizontalLayout {

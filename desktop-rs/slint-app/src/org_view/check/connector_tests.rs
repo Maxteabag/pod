@@ -31,6 +31,10 @@ fn check_connector_controls() {
     b.on_connector_action(move |id| events.borrow_mut().push((id.to_string(), 0)));
     let rows = ModelRc::new(VecModel::from(vec![
         SettingRow {
+            label: "Connectors".into(),
+            ..Default::default()
+        },
+        SettingRow {
             kind: "action".into(),
             id: "connector:sample:connect:0".into(),
             label: "Notes".into(),
@@ -47,7 +51,7 @@ fn check_connector_controls() {
     ]));
     w.set_setting_rows(rows.clone());
     w.set_settings_scope("host".into());
-    w.set_setting_current(0);
+    w.set_setting_current(1);
     w.set_surface("settings".into());
     w.show().unwrap();
     w.window()

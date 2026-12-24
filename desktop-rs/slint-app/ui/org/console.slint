@@ -6,7 +6,7 @@ import { TextButton } from "../kit/buttons.slint";
 
 export struct MemberRow {
     id: string, name: string, email: string, status: string, tone: string,
-    role: string, role-index: int, detail: string, active: bool,
+    role: string, role-index: int, detail: string, note: string, active: bool,
     invitation: bool, manageable: bool, revocable: bool,
 }
 export struct CapRow {
@@ -31,6 +31,8 @@ export global OrgConsole {
     in property <[string]> invite-roles;
     in property <[string]> roles;
     in-out property <int> invite-index;
+    in-out property <bool> invite-open;
+    in-out property <bool> budget-open;
     in-out property <string> query;
     in property <[MemberRow]> people;
     in property <[CapRow]> caps;

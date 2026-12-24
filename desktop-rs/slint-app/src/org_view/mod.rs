@@ -16,6 +16,7 @@ mod governance;
 mod groups;
 mod managed_host;
 mod oidc_callback;
+mod picks;
 mod policy_editor;
 mod rooms;
 
@@ -26,7 +27,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use clarp_core::org_client::{
-    self, OrgAgentTurnResult, OrgArtifactDetail, OrgArtifactSummary, OrgConfig,
+    self, OrgAgentTurnResult, OrgArtifactDetail, OrgArtifactSummary, OrgAuditEntry, OrgConfig,
     OrgRoomMessage, OrgRoomSummary, OrgSharedAgent, OrgSignedBundle, OrgUserProfile,
 };
 use clarp_net::org::OrgHttpClient;
@@ -60,6 +61,9 @@ struct OrgState {
     agent_turns: Vec<OrgAgentTurnResult>,
     artifacts: Vec<OrgArtifactSummary>,
     selected_artifact: Option<OrgArtifactDetail>,
+    /// Newest first, as many as `audit_limit` allows.
+    audit: Vec<OrgAuditEntry>,
+    audit_limit: i64,
 }
 
 thread_local! {
@@ -173,6 +177,10 @@ fn sync_config_to_bridge(window: &AppWindow, cfg: &OrgConfig) {
     bridge.set_user_email("".into());
     bridge.set_user_groups_label("".into());
     bridge.set_user_admin_groups_label("".into());
+    bridge.set_room_form(false);
+    bridge.set_audit_rows(Default::default());
+    bridge.set_audit_more(false);
+    bridge.set_share_form(false);
     bridge.set_directory_users(Default::default());
     bridge.set_scim_users(Default::default());
     bridge.set_created_runner_info("".into());
@@ -275,7 +283,10 @@ pub fn wire(window: &AppWindow) {
             return;
         }
         match tab_str.as_str() {
-            "connect" | "setup" => run_check_health(&window),
+            "connect" | "setup" => {
+                groups::load(&window);
+                run_check_health(&window);
+            }
             "connectors" => crate::connectors::refresh_org(&window),
             "rooms" => run_refresh_rooms(&window),
             "agents" => run_refresh_agents(&window),
@@ -301,6 +312,7 @@ pub fn wire(window: &AppWindow) {
 
     auth::wire(&bridge);
     groups::wire(&bridge);
+    picks::wire(&bridge);
     console::wire(window);
     rooms::wire(&bridge);
     agents::wire(&bridge);

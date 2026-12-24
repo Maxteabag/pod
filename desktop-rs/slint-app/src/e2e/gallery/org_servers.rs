@@ -59,7 +59,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     })));
     stages.push(feeds::capture(out, "servers-01-list", ready, |w| {
         check(w.global::<OrgGovBridge>().get_gov_mcp_servers().row_count() == 3, "three sample servers");
-        action(w, "org-server-add", &tr!("Add server…"));
+        action(w, "org-server-add", &tr!("Add MCP server…"));
     for text in [ "Timetable", "https://rail.invalid/mcp", "arrivals, departures"] {
             label(w, "org-server-row:timetable", text);
     }
@@ -119,7 +119,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             "the question names the server and its group",
         );
         check(
-            in_window(w, labelled(&tr!("Delete server"))),
+            in_window(w, labelled(&tr!("Delete MCP server"))),
             "the button repeats the action",
         );
         // Another row's question does not answer this one.
@@ -191,7 +191,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     }));
     stages.push(reveal("org-server-save"));
     stages.push(feeds::capture(out, "servers-11-save", ready, |w| {
-        action(w, "org-server-save", &tr!("Update server"));
+        action(w, "org-server-save", &tr!("Save MCP server"));
         action(w, "org-server-cancel", &tr!("Cancel"));
         check(
             !w.global::<OrgGovBridge>().get_mcp_enabled(),
@@ -205,6 +205,6 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
             !b.get_mcp_form() && b.get_mcp_edit_id().is_empty()
             && b.get_mcp_name().is_empty(),
             "Cancel clears the form");
-        action(w, "org-server-add", &tr!("Add server…"));
+        action(w, "org-server-add", &tr!("Add MCP server…"));
     }));
 }

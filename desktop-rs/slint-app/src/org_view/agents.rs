@@ -15,6 +15,7 @@ use super::{
 };
 
 pub(super) fn sync_agents_model(window: &AppWindow) {
+    let names = super::groups::directory(window);
     let (rows, selected) = STATE.with(|s| {
         let st = s.borrow();
         let sel = st
@@ -28,7 +29,7 @@ pub(super) fn sync_agents_model(window: &AppWindow) {
             .map(|a| OrgSharedAgentItem {
                 agent_id: a.agent_id.clone().into(),
                 name: a.name.clone().into(),
-                group_slug: a.group_slug.clone().into(),
+                group_slug: names.group(&a.group_slug).into(),
                 mode: a.mode.clone().into(),
                 summary: a.summary.clone().into(),
                 skills_label: a.skills.join(", ").into(),
@@ -44,6 +45,7 @@ pub(super) fn sync_agents_model(window: &AppWindow) {
         (rows, sel)
     });
     let bridge = window.global::<OrgBridge>();
+    super::picks::sync_skills(window);
     model_sync::sync_model_rc(&bridge.get_shared_agents(), rows, |m| {
         bridge.set_shared_agents(m)
     });
@@ -56,7 +58,7 @@ pub(super) fn sync_agents_model(window: &AppWindow) {
             tr!("No group")
         } else {
             // i18n: Shared agents, group that can access this agent
-            tr!("Group: {}", ag.group_slug)
+            tr!("Group: {}", names.group(&ag.group_slug))
         };
         let mode = match ag.mode.as_str() {
             // i18n: Shared agents, previously shared without message history
@@ -166,6 +168,7 @@ pub(super) fn run_refresh_agents(window: &AppWindow) {
         set_error(window, tr!("Sign in on the Overview tab first."));
         return;
     }
+    super::groups::load(window);
     let filter = window.global::<OrgBridge>().get_agents_group_filter().to_string();
     set_busy(window, true);
     runtime.spawn(async move {
@@ -215,6 +218,7 @@ pub(super) fn run_refresh_artifacts(window: &AppWindow) {
         set_error(window, tr!("Sign in on the Overview tab first."));
         return;
     }
+    super::groups::load(window);
     let bridge = window.global::<OrgBridge>();
     let q = bridge.get_artifacts_query().to_string();
     let scope = artifact_filter_scope(&bridge);
@@ -306,10 +310,14 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         let mode = b.get_grad_mode().to_string();
         let summary = b.get_grad_summary().to_string();
         let skills = split_csv(&b.get_grad_skills());
-        let transcript_raw = b.get_grad_transcript().to_string();
+        let transcript_raw = if mode == "scrubbed_history" {
+            b.get_grad_transcript().to_string()
+        } else {
+            String::new()
+        };
         if name.trim().is_empty() || group.trim().is_empty() {
             // i18n: Shared agents, required fields before sharing
-            set_error(&window, tr!("Enter an agent name and a group ID."));
+            set_error(&window, tr!("Enter a name and choose a group."));
             return;
         }
         let transcript: Vec<OrgTranscriptEntry> = transcript_raw
@@ -350,7 +358,9 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                     Ok(tr) => {
                         let b = window.global::<OrgBridge>();
                         show_redactions(&b, tr.redactions_count, &tr.redacted_fields);
+                        b.set_share_form(false);
                         b.set_grad_name(SharedString::new());
+                        b.set_grad_skills(SharedString::new());
                         b.set_grad_summary(SharedString::new());
                         b.set_grad_transcript(SharedString::new());
                         set_status(

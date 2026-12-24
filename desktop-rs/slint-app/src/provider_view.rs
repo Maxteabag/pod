@@ -49,14 +49,15 @@ pub fn show(app: &App, window: &AppWindow) {
         (vm, engine.connected(), state.busy(), state.error.clone())
     };
 
-    let (connectors_busy, connectors_notice, connectors): (
+    let (connectors_busy, connectors_failed, connectors_notice, connectors): (
+        bool,
         bool,
         String,
         Vec<ProviderConnectorRow>,
     ) = if vm.offered {
         crate::connectors::host_provider_connectors(app)
     } else {
-        (false, String::new(), Vec::new())
+        (false, false, String::new(), Vec::new())
     };
 
     let bridge = window.global::<ProviderBridge>();
@@ -75,6 +76,7 @@ pub fn show(app: &App, window: &AppWindow) {
     bridge.set_privacy_detail(vm.privacy_detail.into());
     bridge.set_error(error.into());
     bridge.set_connectors_busy(connectors_busy);
+    bridge.set_connectors_failed(connectors_failed);
     bridge.set_connectors_notice(connectors_notice.into());
     bridge.set_connectors(model(connectors));
 }

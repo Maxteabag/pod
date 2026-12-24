@@ -11,7 +11,9 @@ use clarp_presenter::org_governance::Directory;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use super::{console, current_client};
-use crate::{AppWindow, NavEntry, OrgBridge, OrgDirectoryUserItem, OrgGovBridge, OrgGroupItem};
+use crate::{
+    AppWindow, NavEntry, OrgBridge, OrgDirectoryUserItem, OrgGovBridge, OrgGroupItem, OrgPick,
+};
 
 /// A search shows this many people; more typing narrows it.
 const MATCHES: usize = 5;
@@ -80,7 +82,10 @@ pub(super) fn load(w: &AppWindow) {
             }
             let Some(w) = crate::window() else { return };
             match directory {
-                Ok(directory) => set_directory(&w, &directory),
+                Ok(directory) => {
+                    set_directory(&w, &directory);
+                    console::name_groups(&w);
+                }
                 // The profile's groups stay in use; the next visit tries again.
                 Err(_) => GROUPS.with_borrow_mut(|g| g.loading = false),
             }
@@ -125,6 +130,13 @@ fn sync(w: &AppWindow) {
             })
             .collect()
     });
+    let picks: Vec<OrgPick> = rows
+        .iter()
+        .map(|group| OrgPick {
+            id: group.slug.clone(),
+            label: group.name.clone(),
+        })
+        .collect();
     let manageable = || rows.iter().filter(|group| group.manageable);
     let group_labels: Vec<SharedString> = manageable().map(|group| group.name.clone()).collect();
     let group_ids: Vec<SharedString> = manageable().map(|group| group.slug.clone()).collect();
@@ -142,6 +154,7 @@ fn sync(w: &AppWindow) {
     b.set_scope_ids(list(ids));
     b.set_group_labels(list(group_labels));
     b.set_group_ids(list(group_ids));
+    b.set_group_picks(ModelRc::new(VecModel::from(picks)));
     b.set_groups(ModelRc::new(VecModel::from(rows)));
     // A group administrator cannot open the organization's own rules.
     if !admin && b.get_scope_ids().row_count() > 0 {

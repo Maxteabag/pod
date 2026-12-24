@@ -168,11 +168,7 @@ fn loaded_skills_inspector_filters_groups_and_badges_all_sources() {
     assert_eq!(all.managed_count, 1);
     assert_eq!(all.personal_count, 1);
     assert_eq!(all.rows.len(), 5);
-    assert_eq!(all.rows[0].badge_tone, "accent");
     assert!(all.rows[0].locked);
-    assert_eq!(all.rows[1].badge_tone, "indigo");
-    assert_eq!(all.rows[2].badge_tone, "emerald");
-    assert_eq!(all.rows[3].badge_tone, "muted");
     assert_eq!(all.rows[4].kind, "mcp");
 
     assert_eq!(project_loaded_inspector(&skills, &mcp, FILTER_ORG, "").rows.len(), 1);

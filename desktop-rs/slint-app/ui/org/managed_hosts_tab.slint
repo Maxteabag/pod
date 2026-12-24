@@ -48,7 +48,7 @@ component HostRow inherits VerticalLayout {
         RowMenu {
             // i18n: list row, accessible name of the "…" button; {0} is the row's name
             label: @tr("More actions for {0}", root.host.host-name);
-            // i18n: Organization Managed hosts tab, row menu action; asks before removing the Host (verb)
+            // i18n: Organization Managed hosts tab, row menu action; asks before removing the computer (verb)
             actions: [{ id: "remove", label: @tr("Remove…"), danger: true, disabled: false }];
             chosen => { OrgGovBridge.confirming = "host:" + root.host.id; }
         }
@@ -56,9 +56,9 @@ component HostRow inherits VerticalLayout {
     OrgFact { label: @tr("Used by"); value: root.host.used-by; }
     OrgFact { label: @tr("Address"); value: root.host.host-url; }
     if root.host.host-mode != "managed": OrgFact {
-        // i18n: Organization Managed hosts, label of how the Host is run (noun)
+        // i18n: Organization Managed hosts, label of how the computer is run (noun)
         label: @tr("Type");
-        // i18n: Organization Managed hosts, the member runs this Host themselves
+        // i18n: Organization Managed hosts, the member runs this computer themselves
         value: @tr("Self-hosted");
     }
     if root.host.updated-label != "": Text {
@@ -72,8 +72,8 @@ component HostRow inherits VerticalLayout {
         padding-top: Space.small;
         RowQuestion {
             question: root.host.delete-question;
-            // i18n: Organization > Managed Hosts, button that removes the Host named in the question (verb phrase)
-            action: @tr("Remove Host");
+            // i18n: Organization > Managed computers, button that removes the computer named in the question (verb phrase)
+            action: @tr("Remove computer");
             action-id: "managed-confirm:" + root.host.id;
             confirmed => { OrgGovBridge.delete-managed-host(root.host.id); }
             cancelled => { OrgGovBridge.confirming = ""; }
@@ -86,8 +86,8 @@ component HostForm inherits VerticalLayout {
     property <string> audience: OrgGovBridge.mh-user-id != "" || OrgGovBridge.mh-user-query != "" ? "user"
         : OrgGovBridge.mh-group-slug != "" ? "group" : "org";
     spacing: Space.room;
-    // i18n: Organization Managed hosts tab, title of the form for a new Host (verb phrase)
-    OrgHead { title: @tr("Add Host"); }
+    // i18n: Organization Managed hosts tab, title of the form for a new computer (verb phrase)
+    OrgHead { title: @tr("Add computer"); }
     OrgDivider { }
     HostField {
         input-id: "managed-name";
@@ -106,11 +106,11 @@ component HostForm inherits VerticalLayout {
             accessible-id: "managed-audience";
             accessible-label: @tr("Used by");
             model: [
-                // i18n: Organization Managed hosts form, the Host serves everyone who has no other Host
-                @tr("Everyone without their own Host"),
-                // i18n: Organization Managed hosts form, the Host serves one group
+                // i18n: Organization Managed hosts form, the computer serves everyone who has no other computer
+                @tr("Everyone without their own computer"),
+                // i18n: Organization Managed hosts form, the computer serves one group
                 @tr("One group"),
-                // i18n: Organization Managed hosts form, the Host serves one member
+                // i18n: Organization Managed hosts form, the computer serves one member
                 @tr("One person"),
             ];
             option-ids: ["org", "group", "user"];
@@ -153,12 +153,12 @@ component HostForm inherits VerticalLayout {
         query <=> OrgGovBridge.mh-user-query;
     }
     OrgField {
-        // i18n: Organization Managed Hosts form, label of the optional secret for the Host
-        label: @tr("Host token (optional)");
+        // i18n: Organization Managed computers form, label of the optional secret for the computer
+        label: @tr("Computer token (optional)");
         Field {
             text <=> OrgGovBridge.mh-token;
             input-type: password;
-            accessible-label: @tr("Host token (optional)");
+            accessible-label: @tr("Computer token (optional)");
         }
     }
     HorizontalLayout {
@@ -171,8 +171,8 @@ component HostForm inherits VerticalLayout {
         }
         TextButton {
             accessible-id: "managed-register";
-            // i18n: Organization Managed Hosts form submit button (verb phrase)
-            text: @tr("Add Host");
+            // i18n: Organization Managed computers form submit button (verb phrase)
+            text: @tr("Add computer");
             primary: true;
             enabled: OrgBridge.signed-in && !OrgBridge.busy
                 && (root.audience == "org" || (root.audience == "group" ? OrgGovBridge.mh-group-slug != "" : OrgGovBridge.mh-user-id != ""));
@@ -191,12 +191,12 @@ export component OrgManagedHostsTab inherits VerticalLayout {
         if !root.form: VerticalLayout {
             spacing: Space.room;
             OrgHead {
-                // i18n: Organization Managed Hosts tab card title (noun phrase)
-                title: @tr("Managed hosts");
+                // i18n: Organization Managed computers tab card title (noun phrase)
+                title: @tr("Managed computers");
                 TextButton {
                     accessible-id: "managed-add";
-                    // i18n: Organization > Managed hosts, button that opens the form for a new Host (verb phrase)
-                    text: @tr("Add Host…");
+                    // i18n: Organization > Managed hosts, button that opens the form for a new computer (verb phrase)
+                    text: @tr("Add computer…");
                     primary: true;
                     enabled: OrgBridge.signed-in;
                     clicked => { OrgGovBridge.host-form = true; }
@@ -208,7 +208,7 @@ export component OrgManagedHostsTab inherits VerticalLayout {
                 accessible-role: text;
                 accessible-label: self.text;
                 // i18n: Organization Managed hosts, empty list
-                text: @tr("No managed hosts yet.");
+                text: @tr("No managed computers yet.");
                 color: Palette.muted;
                 font-size: ChromeText.detail;
                 wrap: word-wrap;

@@ -158,7 +158,7 @@ pub fn project(state: &ProviderState, host_name: &str) -> ProviderViewModel {
     let (privacy_status, privacy_badge, privacy_detail) = match &state.privacy.status {
         VerificationStatus::Verified => (
             "verified".to_owned(),
-            // i18n: Privacy and connectors page, result of the check: the Host runs on protected hardware and holds the user's own key
+            // i18n: Privacy and connectors page, result of the check: the computer runs on protected hardware and holds the user's own key
             tr!("Verified private"),
             String::new(),
         ),
