@@ -3,27 +3,34 @@
 use clarp_core::tr;
 use clarp_engine::pulse_lab_api::PulseLabTier;
 
-/// How much a Pulse Lab tier uses.
-pub fn usage_tier_label(usage_tier: &str) -> String {
-    match usage_tier {
-        // i18n: Pulse Lab, how many tokens a tier uses
-        "moderate" => tr!("Moderate usage"),
-        // i18n: Pulse Lab, how many tokens a tier uses
-        "high" => tr!("High usage"),
-        // i18n: Pulse Lab, how many tokens a tier uses
-        "very_high" => tr!("Very high usage"),
-        other => other.replace('_', " "),
+// i18n-screen: pulse_lab
+
+/// What a tier gives you. The ones this app knows are said in its language;
+/// a new one keeps the computer's own words.
+pub fn what_you_get(tier: &PulseLabTier) -> String {
+    match tier.id.as_str() {
+        // i18n: Pulse Lab, what the item gives you
+        "pulse" => tr!("A short briefing on recent work"),
+        // i18n: Pulse Lab, what the item gives you
+        "dynamic" => tr!("A page that changes shape with the day’s work"),
+        // i18n: Pulse Lab, what the item gives you
+        "fluid" => tr!("Finds what matters to you, whatever you do"),
+        // i18n: Pulse Lab, what the item gives you
+        "fantasy" => tr!("Surprise pieces in text, pictures or sound"),
+        _ => tier.description.clone(),
     }
 }
 
-/// Compact token count string (`0`, `840`, `124K`, `1.4M`).
-pub fn format_tokens(tokens: u64) -> String {
-    if tokens >= 1_000_000 {
-        format!("{:.1}M", tokens as f64 / 1_000_000.0)
-    } else if tokens >= 1_000 {
-        format!("{}K", (tokens + 500) / 1_000)
-    } else {
-        tokens.to_string()
+/// How much a Pulse Lab tier uses.
+fn usage_label(usage_tier: &str) -> String {
+    match usage_tier {
+        // i18n: Pulse Lab, how much of the subscription an item uses
+        "moderate" => tr!("Moderate use"),
+        // i18n: Pulse Lab, how much of the subscription an item uses
+        "high" => tr!("High use"),
+        // i18n: Pulse Lab, how much of the subscription an item uses
+        "very_high" => tr!("Very high use"),
+        other => clarp_core::text::sentence_case(&other.replace('_', " ")),
     }
 }
 
@@ -47,18 +54,26 @@ pub fn format_last_run(last_run_at_ms: Option<i64>, now_ms: i64) -> String {
     }
 }
 
-/// Combined live telemetry line for a Pulse Lab tier card.
-pub fn telemetry_line(tier: &PulseLabTier, now_ms: i64) -> String {
+/// What a tier costs: how much, how often, and when it last ran if it has.
+pub fn cost_line(tier: &PulseLabTier, now_ms: i64) -> String {
+    let usage = usage_label(&tier.usage_tier);
+    let mins = tier.interval_mins;
+    let cost = if mins > 0 && mins.is_multiple_of(60) {
+        // i18n: Pulse Lab, what an item costs; {0} is "High use", {n} the hours between runs
+        tr!(
+            "{0}, every hour" | "{0}, every {n} hours" % mins / 60,
+            usage
+        )
+    } else {
+        // i18n: Pulse Lab, what an item costs; {0} is "High use", {n} the minutes between runs
+        tr!("{0}, every minute" | "{0}, every {n} minutes" % mins, usage)
+    };
+    if tier.last_run_at_ms.is_none() {
+        return cost;
+    }
     let last = format_last_run(tier.last_run_at_ms, now_ms);
-    let tokens = format_tokens(tier.tokens_24h);
-    let cadence = tr!("Every {} min", tier.interval_mins);
-    // i18n: Pulse Lab, facts about a tier; {} are when it last ran, the tokens it used in 24 hours, and "Every 30 min"
-    tr!(
-        "Last run: {}. {} tokens in 24 hours. {}",
-        last,
-        tokens,
-        cadence
-    )
+    // i18n: Pulse Lab, what an item costs and when it last ran; {0} is "High use, every 20 minutes", {1} "12 min ago"
+    tr!("{0}. Last run: {1}", cost, last)
 }
 
 #[cfg(test)]
@@ -66,11 +81,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn formats_tokens() {
-        assert_eq!(format_tokens(0), "0");
-        assert_eq!(format_tokens(950), "950");
-        assert_eq!(format_tokens(124_285), "124K");
-        assert_eq!(format_tokens(1_420_000), "1.4M");
+    fn an_item_says_what_it_gives_and_what_it_costs() {
+        let mut tier = PulseLabTier {
+            id: "dynamic".into(),
+            usage_tier: "high".into(),
+            interval_mins: 20,
+            ..Default::default()
+        };
+        assert_eq!(
+            what_you_get(&tier),
+            "A page that changes shape with the day’s work"
+        );
+        assert_eq!(cost_line(&tier, 0), "High use, every 20 minutes");
+        tier.last_run_at_ms = Some(0);
+        assert_eq!(
+            cost_line(&tier, 20 * 60_000),
+            "High use, every 20 minutes. Last run: 20 min ago"
+        );
+        tier.interval_mins = 60;
+        tier.last_run_at_ms = None;
+        tier.usage_tier = "very_high".into();
+        assert_eq!(cost_line(&tier, 0), "Very high use, every hour");
     }
 
     #[test]

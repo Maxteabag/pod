@@ -20,9 +20,8 @@ use serde_json::{Value, json};
 use crate::edge::{ApiError, App};
 use crate::pusher::attention_arbiter::{is_non_frontier_model, resolve_frontier_runtime};
 
-pub const USAGE_WARNING: &str = "Pulse Lab runs experimental raw-compute frontier models \
-periodically over your full Pod history. All tiers are OFF by default and are built for users \
-with generous or flat-rate subscription usage.";
+pub const USAGE_WARNING: &str = "Reads your whole Pod history with large models. \
+Can use up a subscription quickly. Everything here is off until you turn it on.";
 
 const STORE_FILE: &str = "pulse_lab.json";
 const TWENTY_FOUR_HOURS_MS: i64 = 24 * 60 * 60 * 1000;
@@ -35,7 +34,9 @@ struct TierSpec {
     dashboard_id: &'static str,
     title: &'static str,
     icon: &'static str,
+    /// What you get, in one plain sentence. Every app shows it as it is.
     description: &'static str,
+    /// What it costs, in one plain sentence.
     how_it_works: &'static str,
     usage_tier: &'static str,
     default_interval_mins: u32,
@@ -47,8 +48,8 @@ const TIER_SPECS: &[TierSpec] = &[
         dashboard_id: "pulse-briefing",
         title: "Pulse",
         icon: "flask",
-        description: "Fixed-structure briefing over recent Pod activity.",
-        how_it_works: "Synthesizes recent Pod sessions, decisions, and jobs into a crisp structured briefing on a schedule.",
+        description: "A short briefing on recent work.",
+        how_it_works: "Uses a moderate amount of your subscription each time it runs.",
         usage_tier: "moderate",
         default_interval_mins: 15,
     },
@@ -57,8 +58,8 @@ const TIER_SPECS: &[TierSpec] = &[
         dashboard_id: "dynamic-pulse",
         title: "Dynamic Pulse",
         icon: "flask",
-        description: "Lossless zero-filter map-reduce inventing emergent pod_ui_v2 + recursive drill-downs over your workflow.",
-        how_it_works: "Runs lossless map-reduce over full recent Pod transcripts without filtering, inventing a fresh native pod_ui_v2 layout and recursive drill-downs each cycle.",
+        description: "A page that changes shape with the day's work.",
+        how_it_works: "Uses a lot of your subscription: it reads all recent chats each time it runs.",
         usage_tier: "high",
         default_interval_mins: 20,
     },
@@ -67,8 +68,8 @@ const TIER_SPECS: &[TierSpec] = &[
         dashboard_id: "fluid-pulse",
         title: "Fluid Pulse",
         icon: "flask",
-        description: "Zero-bias lossless compute with no workflow/dev assumptions — discovers what matters to your flow from raw Pod primitives.",
-        how_it_works: "Reads raw Pod primitives with zero workflow or developer assumptions, discovering what matters most to your current flow and rendering it natively.",
+        description: "Finds what matters to you, whatever you do.",
+        how_it_works: "Uses a lot of your subscription: it reads all recent activity each time it runs.",
         usage_tier: "high",
         default_interval_mins: 30,
     },
@@ -77,8 +78,8 @@ const TIER_SPECS: &[TierSpec] = &[
         dashboard_id: "fantasy-pulse",
         title: "Fantasy Pulse",
         icon: "flask",
-        description: "Unbounded autonomous creative agent — chooses its own time horizon, abstraction, and medium (text, visuals, audio, interactive views) to create experiences, not just summarize.",
-        how_it_works: "Wakes an autonomous frontier creative agent with freedom over time horizon, abstraction, and multimodal media (text, visuals, audio, interactive views) to craft living experiences.",
+        description: "Surprise pieces in text, pictures or sound.",
+        how_it_works: "Uses the most of your subscription: a large model works freely each time it runs.",
         usage_tier: "very_high",
         default_interval_mins: 60,
     },

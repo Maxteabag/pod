@@ -69,7 +69,18 @@ fn fresh_install_defaults_all_four_tiers_to_disabled() {
     let dir = temp_dir("fresh");
     let snap = build_snapshot(&dir, 1_800_000_000_000, false);
     assert_eq!(snap.tiers.len(), 4);
-    assert!(snap.usage_warning.contains("OFF by default"));
+    assert!(snap.usage_warning.contains("off until you turn it on"));
+    for text in snap
+        .tiers
+        .iter()
+        .flat_map(|tier| [&tier.description, &tier.how_it_works])
+        .chain([&snap.usage_warning])
+    {
+        let lower = text.to_lowercase();
+        for jargon in ["map-reduce", "pod_ui", "primitive", "frontier", "raw-compute", "lossless"] {
+            assert!(!lower.contains(jargon), "{jargon} in {text}");
+        }
+    }
     let ids: Vec<&str> = snap.tiers.iter().map(|t| t.id.as_str()).collect();
     assert_eq!(ids, vec!["pulse", "dynamic", "fluid", "fantasy"]);
     for tier in &snap.tiers {
