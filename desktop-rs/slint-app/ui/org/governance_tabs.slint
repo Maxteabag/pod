@@ -1,11 +1,13 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ScrollView } from "std-widgets.slint";
-import { Palette, ChromeText } from "../theme.slint";
-import { TextButton } from "../kit/buttons.slint";
-import { ToggleRow } from "../agent_controls.slint";
+import { Palette, Look, ChromeText } from "../theme.slint";
+import { TextButton, IconButton } from "../kit/buttons.slint";
+import { RowMenu } from "../kit/row_menu.slint";
+import { ShowMore } from "../kit/show_more.slint";
+import { ToggleRow, FollowSelect } from "../agent_controls.slint";
 import { Field } from "../fields.slint";
 import { OrgCompliance, InlineWarning } from "compliance.slint";
-import { OrgBridge, OrgGroupItem, OrgPolicyRuleItem, FormLabel } from "models.slint";
+import { OrgBridge, OrgGroupItem, OrgPolicyRuleItem, OrgAuditRow } from "models.slint";
 import { OrgGovBridge } from "enterprise_models.slint";
 import { OrgHead, OrgDivider, OrgBody, OrgFact, OrgField, OrgChoice, OrgScopeSelect, OrgPersonField } from "parts.slint";
 
@@ -368,9 +370,8 @@ component RulesInForce inherits VerticalLayout {
             // i18n: Loaded policy data classification.
             : OrgBridge.bundle-classification == "internal" ? @tr("org.policy" => "Internal")
             : OrgBridge.bundle-classification == "confidential_local"
-            // i18n: Organization policy, members' data is confidential and never leaves their own Host
-            ? @tr("Confidential, stays on this Host") : OrgBridge.bundle-classification;
-        tint: OrgBridge.bundle-classification == "confidential_local" ? Palette.warning : Palette.text;
+            // i18n: Organization policy, members' data is confidential and never leaves their own computer
+            ? @tr("Confidential, stays on this computer") : OrgBridge.bundle-classification;
     }
     if OrgBridge.bundle-local-stt: OrgFact {
         label: @tr("Speech");
@@ -441,45 +442,137 @@ export component OrgPoliciesTab inherits VerticalLayout {
     }
 }
 
+// One event: what happened, who did it, how it went when it did not simply
+// work, and when. The server's own names open with the row.
+component ActivityRow inherits Rectangle {
+    in property <OrgAuditRow> event;
+    in property <bool> narrow;
+    in property <bool> open;
+    callback toggled();
+    property <color> tint: root.event.outcome-tone == "danger" ? Palette.danger
+        : root.event.outcome-tone == "warn" ? Palette.warning : Palette.muted;
+    accessible-role: button;
+    accessible-id: "activity-row:" + root.event.seq;
+    accessible-label: root.event.action;
+    accessible-expanded: root.open;
+    accessible-action-default => { root.toggled(); }
+    border-radius: Look.r-option;
+    background: touch.has-hover ? Palette.hover : transparent;
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+    VerticalLayout {
+        padding: Space.normal;
+        spacing: Space.small;
+        HorizontalLayout {
+            spacing: Space.normal;
+            VerticalLayout {
+                horizontal-stretch: 3;
+                min-width: 0px;
+                Text {
+                    text: root.event.action;
+                    color: Palette.text;
+                    font-size: ChromeText.label;
+                    min-width: 0px;
+                    wrap: word-wrap;
+                }
+                if root.narrow: PolicyText { text: root.event.member; }
+            }
+            if !root.narrow: PolicyText { text: root.event.member; width: Grid.u80; vertical-alignment: center; }
+            Text {
+                width: root.narrow ? self.preferred-width : Grid.u80;
+                text: root.event.outcome;
+                color: root.tint;
+                font-size: ChromeText.detail;
+                vertical-alignment: center;
+            }
+            Text {
+                width: root.narrow ? self.preferred-width : Grid.u70;
+                text: root.event.time-label;
+                color: Palette.muted;
+                font-size: ChromeText.detail;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+        }
+        if root.open: VerticalLayout {
+            spacing: Space.tight;
+            // i18n: Organization activity, opened row: label of the event's name as the log stores it
+            OrgFact { label: @tr("org.activity" => "Event"); value: root.event.event; }
+            // i18n: Organization activity, opened row: label of the item the event was about
+            if root.event.resource != "": OrgFact { label: @tr("org.activity" => "Item"); value: root.event.resource; }
+            // i18n: Organization activity, opened row: label of the event's number in the log
+            OrgFact { label: @tr("org.activity" => "Number"); value: root.event.seq; }
+            // i18n: Organization activity, opened row: label of the exact time
+            if root.event.exact-time != "": OrgFact { label: @tr("org.activity" => "Time"); value: root.event.exact-time; }
+        }
+    }
+}
+
 export component OrgAuditTab inherits VerticalLayout {
+    property <bool> narrow: root.width < 48 * ChromeText.label;
+    property <string> open-row;
     spacing: Space.medium;
     min-width: 0px;
     min-height: 0px;
 
     HorizontalLayout {
+        vertical-stretch: 0;
         spacing: Space.normal;
         cross-axis-alignment: center;
-        FormLabel {
-            // i18n: Activity toolbar, maximum number of recent events to load.
-            text: @tr("org.activity" => "Event limit");
-        }
         Field {
-            input-id: "activity-limit";
-            // i18n: Activity toolbar, screen reader label for the maximum event count.
-            accessible-label: @tr("org.activity" => "Event limit");
-            width: Grid.u40;
-            horizontal-stretch: 0;
-            text <=> OrgBridge.audit-limit;
-            placeholder-text: "100";
+            horizontal-stretch: 1;
+            input-id: "activity-search";
+            search-icon: true;
+            clearable: true;
+            text <=> OrgBridge.audit-query;
+            // i18n: Organization activity, search field (verb phrase)
+            placeholder-text: @tr("Search activity");
+            accessible-label: self.placeholder-text;
+            edited => { OrgBridge.filter-audit(); }
         }
-        Rectangle { horizontal-stretch: 1; }
-        TextButton {
+        FollowSelect {
+            accessible-id: "activity-filter";
+            horizontal-stretch: 0;
+            width: Grid.u80;
+            // i18n: Organization activity, accessibility label of the menu that narrows the list (verb)
+            accessible-label: @tr("org.activity" => "Show");
+            model: [
+                // i18n: Organization activity, menu choice: every event
+                @tr("org.activity" => "Everything"),
+                // i18n: Organization activity, menu choice: events that failed or were refused
+                @tr("org.activity" => "Problems"),
+                // i18n: Organization activity, menu choice: events that wait for someone
+                @tr("org.activity" => "Waiting"),
+            ];
+            option-ids: ["", "problem", "waiting"];
+            index: OrgBridge.index-of(self.option-ids, OrgBridge.audit-filter);
+            selected => {
+                OrgBridge.audit-filter = self.option-ids[self.current-index];
+                OrgBridge.filter-audit();
+            }
+        }
+        IconButton {
             accessible-id: "activity-refresh";
+            icon: @image-url("../icons/refresh.svg");
             // i18n: Organization, button reloading recent activity.
-            text: @tr("Refresh");
+            label: @tr("Refresh");
+            align-tip-end: true;
             clicked => { OrgBridge.refresh-audit(); }
         }
-        TextButton {
-            accessible-id: "activity-verify";
-            // i18n: Organization, button checking the integrity of the activity log.
-            text: @tr("Verify integrity");
+        RowMenu {
+            // i18n: Organization activity, accessible name of the "…" button above the list
+            label: @tr("More actions");
             enabled: OrgBridge.signed-in;
-            clicked => { OrgBridge.verify-audit-chain(); }
+            // i18n: Organization, menu action checking the integrity of the activity log.
+            actions: [{ id: "verify", label: @tr("Verify integrity"), danger: false, disabled: false }];
+            chosen => { OrgBridge.verify-audit-chain(); }
         }
     }
 
     for issue in OrgCompliance.for-keys(["audit.chain_valid", "infrastructure.log_retention_days"]): InlineWarning { entry: issue; }
-    ScrollView {
+    log := ScrollView {
         vertical-stretch: 1;
         min-height: 0px;
         min-width: 0px;
@@ -487,83 +580,41 @@ export component OrgAuditTab inherits VerticalLayout {
         content-width: self.visible-width;
         content-height: events.preferred-height;
         events := VerticalLayout {
-            width: parent.width;
+            width: log.visible-width;
             height: self.preferred-height;
-            spacing: Space.normal;
-            padding-right: Space.normal;
+            padding-right: Space.large;
             padding-bottom: Space.section;
 
-            if OrgBridge.audit-rows.length == 0: Text {
-                // i18n: Organization, empty activity log.
-                text: @tr("No activity recorded yet.");
+            if OrgBridge.audit-rows.length == 0 && !OrgBridge.busy: Text {
+                text: OrgBridge.audit-query == "" && OrgBridge.audit-filter == ""
+                    // i18n: Organization, empty activity log.
+                    ? @tr("No activity recorded yet.")
+                    // i18n: Organization activity, nothing matches the search or the menu
+                    : @tr("No matching activity");
                 color: Palette.muted;
                 font-size: ChromeText.detail;
                 wrap: word-wrap;
             }
-            for row[idx] in OrgBridge.audit-rows: VerticalLayout {
-                accessible-role: groupbox;
-                accessible-id: "activity-row:" + row.seq;
-                spacing: Space.normal;
-                if idx > 0: OrgDivider { }
-                VerticalLayout {
-                    spacing: Space.tight;
-                    HorizontalLayout {
-                        spacing: Space.normal;
-                        cross-axis-alignment: center;
-                        Text {
-                            text: row.action;
-                            color: Palette.text;
-                            font-size: ChromeText.label;
-                            font-weight: 600;
-                            horizontal-stretch: 1;
-                            min-width: 0px;
-                            wrap: word-wrap;
-                        }
-                        Text {
-                            text: row.outcome;
-                            color: row.outcome-tone == "danger" ? Palette.danger
-                                : row.outcome-tone == "warn" ? Palette.warning
-                                : row.outcome-tone == "good" ? Palette.success : Palette.chrome-text;
-                            font-size: ChromeText.detail;
-                            font-weight: 600;
-                            horizontal-alignment: right;
-                            min-width: 0px;
-                            wrap: word-wrap;
-                        }
-                    }
-                    Text {
-                        text: row.member;
-                        color: Palette.chrome-text;
-                        font-size: ChromeText.detail;
-                        min-width: 0px;
-                        wrap: word-wrap;
-                    }
-                    if row.resource != "": Text {
-                        text: row.resource;
-                        color: Palette.chrome-text;
-                        font-size: ChromeText.detail;
-                        min-width: 0px;
-                        wrap: word-wrap;
-                    }
-                    HorizontalLayout {
-                        spacing: Space.normal;
-                        Text {
-                            text: "#" + row.seq;
-                            color: Palette.muted;
-                            font-family: Palette.code-family;
-                            font-size: ChromeText.note;
-                        }
-                        if row.time-label != "": Text {
-                            text: row.time-label;
-                            color: Palette.muted;
-                            font-family: Palette.code-family;
-                            font-size: ChromeText.note;
-                            horizontal-stretch: 1;
-                            horizontal-alignment: right;
-                            min-width: 0px;
-                            wrap: word-wrap;
-                        }
-                    }
+            for i in Math.min(OrgBridge.audit-rows.length, more.shown): entry := VerticalLayout {
+                property <OrgAuditRow> event: OrgBridge.audit-rows[i];
+                if i > 0: OrgDivider { }
+                ActivityRow {
+                    event: entry.event;
+                    narrow: root.narrow;
+                    open: root.open-row == entry.event.seq;
+                    toggled => { root.open-row = root.open-row == entry.event.seq ? "" : entry.event.seq; }
+                }
+            }
+            more := ShowMore { total: OrgBridge.audit-rows.length; shown: 50; padding-top: Space.room; }
+            if OrgBridge.audit-more && more.shown >= OrgBridge.audit-rows.length: HorizontalLayout {
+                padding-top: Space.room;
+                alignment: center;
+                TextButton {
+                    accessible-id: "activity-older";
+                    // i18n: Organization activity, button that loads events from before the last one shown (verb phrase)
+                    text: @tr("Show older");
+                    enabled: !OrgBridge.busy;
+                    clicked => { more.shown += 100; OrgBridge.older-audit(); }
                 }
             }
         }

@@ -144,9 +144,12 @@ fn inspect(w: &AppWindow, scene: &str) {
             continue;
         };
         let r = row_overlap_checks::rect(&node);
+        // Search and Refresh stay above the scrolling list.
+        let size = w.window().size().to_logical(w.window().scale_factor());
         let v = chrome_layout_checks::ancestors(node.clone())
             .find(|it| it.downcast::<Flickable>().is_some())
-            .map(|it| row_overlap_checks::rect(&it));
+            .map(|it| row_overlap_checks::rect(&it))
+            .or(Some((0., 0., size.width, size.height)));
         println!("directory control {scene} {id} {r:?} viewport {v:?}");
         let on_form = matches!(scene, "loading" | "empty" | "draft" | "return");
         let on_search = matches!(scene, "search" | "no-match");
@@ -154,6 +157,15 @@ fn inspect(w: &AppWindow, scene: &str) {
             || (on_search && id == "members-refresh")
         {
             check(visible(Some(r), v), &format!("{scene} {id} control visible"));
+        }
+        if let ("invite-groups" | "invite-rooms", "draft" | "return") = (id, scene) {
+            let chosen = if id == "invite-groups" { GROUPS } else { ROOMS };
+            for one in chosen.split(", ") {
+                check(
+                    item(w, &format!("{id}-remove:{one}")).is_some(),
+                    &format!("{scene} {one} can be taken away"),
+                );
+            }
         }
         if id == "invite-role" {
             let role = usize::try_from(c.get_invite_index()).ok()
@@ -164,7 +176,7 @@ fn inspect(w: &AppWindow, scene: &str) {
             }
             println!("directory picker {scene} {id} {role:?} {label:?}");
         }
-        if matches!(id, "invite-name" | "invite-email" | "invite-groups" | "invite-rooms" | "members-search") {
+        if matches!(id, "invite-name" | "invite-email" | "members-search") {
             let clip = chrome_layout_checks::ancestors(node.clone())
                 .find(|it| it.downcast::<Clip>().is_some_and(|c| c.as_pin_ref().clip()))
                 .map(|it| row_overlap_checks::rect(&it));
@@ -172,8 +184,6 @@ fn inspect(w: &AppWindow, scene: &str) {
             let expected = match (scene, id) {
                 ("draft" | "return", "invite-name") => NAME,
                 ("draft" | "return", "invite-email") => EMAIL,
-                ("draft" | "return", "invite-groups") => GROUPS,
-                ("draft" | "return", "invite-rooms") => ROOMS,
                 ("no-match", "members-search") => "station",
                 _ => continue,
             };
@@ -202,44 +212,36 @@ fn inspect(w: &AppWindow, scene: &str) {
             ("role", &person.role), ("status", &person.status), ("detail", &person.detail)]
         {
             let bounds = errorbar::label_bounds(&card, text.as_str());
+            if text.is_empty() {
+                continue;
+            }
             // An active member is the normal case and carries no badge.
             let shown = part != "status" || person.invitation || person.tone != "good";
             check(if shown { visible(bounds, viewport) } else { bounds.is_none() }, &format!("{scene} {part} profile readable"));
             println!("directory label {scene} {part} {text:?} {bounds:?}");
         }
-        for (part, expected) in [
-            ("member-role", person.manageable),
-            ("member-change", person.manageable),
-            ("member-toggle", person.manageable),
-            ("org-offboard", person.manageable && person.active),
-            ("member-revoke", person.revocable),
-        ] {
-            let control = item(w, &format!("{part}:sample"));
-            let r = control.as_ref().map(row_overlap_checks::rect);
-            if let Some(node) = control {
-                let words = match part {
-                    "member-role" => person.role.to_string(),
-                    // i18n: Members, review a proposed role change
-                    "member-change" => tr!("Change role"),
-                    // i18n: Members, disable an active account
-                    "member-toggle" if person.active => tr!("Disable"),
-                    // i18n: Members, enable a disabled account
-                    "member-toggle" => tr!("Enable"),
-                    // i18n: Members, start the offboarding review
-                    "org-offboard" => tr!("Offboard"),
-                    // i18n: Members, invalidate a pending invite
-                    "member-revoke" => tr!("Revoke invite"),
-                    _ => unreachable!(),
-                };
-                let label = errorbar::label_bounds(&node, words.as_str());
-                check(
-                    visible(r, viewport) && visible(label, r),
-                    &format!("{scene} {part} action readable"),
-                );
-                println!("directory caption {scene} {part} {words:?} {label:?}");
-            }
-            println!("directory action {scene} {part} {r:?}");
-            check(r.is_some() == expected, &format!("{scene} {part} availability"));
+        let role = item(w, "member-role:sample");
+        let r = role.as_ref().map(row_overlap_checks::rect);
+        println!("directory action {scene} member-role {r:?}");
+        check(
+            role.is_some() == person.manageable,
+            &format!("{scene} member-role availability"),
+        );
+        if role.is_some() {
+            check(
+                visible(r, viewport),
+                &format!("{scene} member-role action readable"),
+            );
+        }
+        // Disable, Offboard and Revoke are in the row's menu.
+        let menu = labelled(&tr!("More actions for {0}", person.name));
+        println!("directory action {scene} menu {menu:?}");
+        check(
+            menu.is_some() == (person.manageable || person.revocable),
+            &format!("{scene} menu availability"),
+        );
+        if menu.is_some() {
+            check(visible(menu, viewport), &format!("{scene} menu readable"));
         }
     }
 }
@@ -307,6 +309,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         org.set_invite_groups("".into());
         org.set_invite_rooms("".into());
         example(w, "empty");
+        w.global::<OrgConsole>().set_invite_open(true);
         w.global::<OrgConsole>().set_loading(true);
         true
     })));
@@ -326,12 +329,10 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     stages.push(feeds::capture(out, "people-03-draft", ready, |w| {
         inspect(w, "draft");
     }));
-    stages.push(reveal("members-search"));
     stages.push(feeds::capture(out, "people-04-search", ready, |w| {
         inspect(w, "search");
         w.global::<OrgConsole>().set_query("station".into());
     }));
-    stages.push(reveal("members-search"));
     stages.push(feeds::capture(out, "people-05-no-match", ready, |w| {
         inspect(w, "no-match");
         w.global::<OrgConsole>().set_query("".into());

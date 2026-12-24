@@ -28,6 +28,12 @@ export struct OrgGroupItem {
     manageable: bool,
 }
 
+// Something a form can choose: a group, a room or a skill.
+export struct OrgPick {
+    id: string,
+    label: string,
+}
+
 export struct OrgRoomItem {
     room-id: string,
     name: string,
@@ -101,6 +107,9 @@ export struct OrgAuditRow {
     resource: string,
     outcome: string,
     outcome-tone: string,
+    // What the server wrote, for the opened row.
+    event: string,
+    exact-time: string,
     hash-short: string,
 }
 
@@ -110,6 +119,17 @@ export global OrgBridge {
     in property <bool> busy;
     in property <string> status-message;
     in property <string> error-message;
+
+    // What the forms offer by name.
+    in property <[OrgPick]> group-picks;
+    in property <[OrgPick]> room-picks;
+    in property <[OrgPick]> skill-picks;
+    pure callback pick-labels([OrgPick]) -> [string];
+    pure callback pick-ids([OrgPick]) -> [string];
+    pure callback pick-menu([OrgPick], string, string, string) -> [OrgPick];
+    pure callback picks-chosen([OrgPick], string) -> [OrgPick];
+    pure callback picks-rest([OrgPick], string) -> [OrgPick];
+    pure callback picks-toggled(string, string) -> string;
 
     in property <[SettingRow]> connector-rows;
     callback connector-action(string);
@@ -144,7 +164,7 @@ export global OrgBridge {
 
     // Tier 1: Device Code Approval & Start
     in-out property <string> device-user-code;
-    in-out property <string> device-host-name: "Personal Pod Host";
+    in-out property <string> device-host-name: "Personal computer";
     in property <string> device-flow-result;
 
     // Tier 1: Create Invite (admin)
@@ -186,6 +206,7 @@ export global OrgBridge {
     in property <bool> room-stream-live;
     in property <string> peer-card-summary;
     in property <[OrgRoomMessageItem]> room-messages;
+    in-out property <bool> room-form;
     in-out property <string> new-room-name;
     in-out property <string> new-room-kind: "group";
     in-out property <string> new-room-group;
@@ -203,6 +224,7 @@ export global OrgBridge {
     in property <[OrgAgentTurnItem]> agent-turns;
     in-out property <string> agent-turn-body;
     // Graduate Local Agent -> Shared Org Agent form
+    in-out property <bool> share-form;
     in-out property <string> grad-name;
     in-out property <string> grad-group;
     in-out property <string> grad-mode: "clean_handoff";
@@ -282,7 +304,11 @@ export global OrgBridge {
 
     // Audit Log
     in property <[OrgAuditRow]> audit-rows;
-    in-out property <string> audit-limit: "100";
+    in-out property <string> audit-query;
+    // "", "problem" or "waiting".
+    in-out property <string> audit-filter;
+    // The server may have older events than those loaded.
+    in property <bool> audit-more;
 
     // Callbacks
     callback select-tab(string);
@@ -337,6 +363,8 @@ export global OrgBridge {
     callback resolve-approval(string, bool);
 
     callback refresh-audit();
+    callback filter-audit();
+    callback older-audit();
     callback verify-audit-chain();
 }
 

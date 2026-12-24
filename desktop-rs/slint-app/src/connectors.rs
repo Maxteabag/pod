@@ -1,12 +1,8 @@
 //! Shared Settings and Organization connector rows. Each surface owns its
 //! authenticated client, browser listener and model independently.
 use crate::{App, AppWindow, OrgBridge, ProviderConnectorRow, SettingRow};
-use chrono::{DateTime, Local};
-use clarp_core::{
-    i18n::{self, format},
-    tr,
-};
-use clarp_net::connectors::{Client, Connector, Failure, List};
+use clarp_core::tr;
+use clarp_net::connectors::{Client, Failure, List};
 use clarp_presenter::settings_layout::SettingScope;
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::{cell::RefCell, sync::Arc};
@@ -30,7 +26,10 @@ struct Panel {
     list: List,
     revision: Uuid,
     task: Option<JoinHandle<()>>,
+    /// The connector whose sign-in is open in the browser.
     connecting: Option<String>,
+    /// The list was read at least once.
+    loaded: bool,
     error: Option<Failure>,
 }
 
@@ -105,12 +104,7 @@ impl Scope {
             p.revision = revision;
             p.error = None;
             p.connecting = match &action {
-                Action::Connect(id) => p
-                    .list
-                    .connectors
-                    .iter()
-                    .find(|item| item.id == *id)
-                    .map(|item| item.name.clone()),
+                Action::Connect(id) => Some(id.clone()),
                 _ => None,
             };
             p.task = Some(app.engine.borrow().runtime().spawn(async move {
@@ -135,6 +129,7 @@ impl Scope {
                         p.task = None;
                         p.connecting = None;
                         p.error = result.err().or_else(|| list.as_ref().err().copied());
+                        p.loaded |= list.is_ok();
                         p.list = list.unwrap_or_default();
                     });
                     self.show(&app, &window);
@@ -203,6 +198,23 @@ impl Panel {
         self.display_rows(scope, self.task.is_some())
     }
 
+    /// Why the last request failed. No raw network errors are displayed.
+    fn problem(&self) -> String {
+        match self.error {
+            // i18n: Connectors, the list could not be read or changed.
+            Some(Failure::Request) => tr!("The connectors didn’t answer. Refresh and try again."),
+            // i18n: Connectors, loopback or system browser could not start.
+            Some(Failure::Browser) => tr!("Could not start browser sign-in."),
+            // i18n: Connectors, sign-in refused in browser.
+            Some(Failure::Denied) => tr!("Sign-in was declined."),
+            // i18n: Connectors, no matching callback before the deadline.
+            Some(Failure::Timeout) => tr!("Sign-in timed out. Try again."),
+            None => String::new(),
+        }
+    }
+
+    /// The heading comes first, with Refresh, a problem or what is loading.
+    /// Each connector follows with one status, one button and its switch.
     fn display_rows(&self, scope: Scope, busy: bool) -> Vec<SettingRow> {
         let row = |kind: &str, key: &str, label: String, detail: String, description: String| {
             SettingRow {
@@ -210,56 +222,50 @@ impl Panel {
                 id: self.key(key).into(),
                 label: label.into(),
                 detail: detail.into(),
+                essential: !description.is_empty(),
                 description: description.into(),
                 scope: SettingScope::Host.wire().into(),
-                scope_label: SettingScope::Host.badge_label().into(),
                 ..Default::default()
             }
         };
-        // i18n: Settings and Organization, heading for MCP connections using browser sign-in.
-        let title = tr!("MCP connectors");
-        if let Some(name) = &self.connecting {
-            let title = format!("{title}, {name}");
-            // i18n: Connectors, button to stop waiting for the browser.
-            let cancel = tr!("Cancel");
-            // i18n: Connectors, prompt while the browser is open.
-            let prompt = tr!("Finish signing in using your browser.");
-            return vec![row("action", "cancel", title, cancel, prompt)];
-        }
-        if busy {
-            // i18n: Connectors, progress while retrieving or changing server state.
-            return vec![row("info", "", title, tr!("Working…"), String::new())];
-        }
-        let notice = match self.error {
-            // i18n: Connectors, request failed. No raw network errors are displayed.
-            Some(Failure::Request) => tr!("Connector request failed. Refresh and try again."),
-            // i18n: Connectors, loopback or system browser could not start.
-            Some(Failure::Browser) => tr!("Could not start browser sign-in."),
-            // i18n: Connectors, sign-in refused in browser.
-            Some(Failure::Denied) => tr!("Sign-in was declined."),
-            // i18n: Connectors, no matching callback before the deadline.
-            Some(Failure::Timeout) => tr!("Sign-in timed out. Try again."),
-            // i18n: Connectors, empty list on the current server.
-            None if self.list.connectors.is_empty() => tr!("No connectors configured."),
-            None => String::new(),
+        // i18n: Settings and Organization, heading for accounts agents can use, connected with browser sign-in.
+        let title = tr!("Connectors");
+        let mut head = if busy && self.connecting.is_none() {
+            // i18n: Connectors, progress while retrieving or changing them.
+            row("info", "", title, tr!("Loading…"), String::new())
+        } else {
+            let empty = if self.loaded && self.error.is_none() && self.list.connectors.is_empty() {
+                // i18n: Connectors, empty list.
+                tr!("No connectors yet")
+            } else {
+                String::new()
+            };
+            // i18n: Connectors, button to reload the list.
+            row("action", "refresh", title, tr!("Refresh"), empty)
         };
-        // i18n: Connectors, button to reload the list.
-        let mut rows = vec![row("action", "refresh", title, tr!("Refresh"), notice)];
+        head.warning = self.problem().into();
+        let mut rows = vec![head];
         for (i, item) in self.list.connectors.iter().enumerate() {
-            let (verb, button, status) = if item.connected {
+            let waiting = self.connecting.as_ref() == Some(&item.id);
+            let (key, button, status) = if waiting {
+                // i18n: Connectors, button to stop waiting for the browser, and the status beside it.
+                (
+                    "cancel".to_owned(),
+                    tr!("Cancel"),
+                    tr!("Finish signing in using your browser."),
+                )
+            } else if item.connected {
                 // i18n: Connectors, disconnect button and current connected status.
-                ("disconnect", tr!("Disconnect"), tr!("Connected"))
+                (
+                    format!("disconnect:{i}"),
+                    tr!("Disconnect"),
+                    tr!("Connected"),
+                )
             } else {
                 // i18n: Connectors, connect button and current disconnected status.
-                ("connect", tr!("Connect"), tr!("Not connected"))
+                (format!("connect:{i}"), tr!("Connect"), tr!("Not connected"))
             };
-            let mut service = row(
-                "action",
-                &format!("{verb}:{i}"),
-                format!("{}, {status}", item.name),
-                button,
-                details(item, scope),
-            );
+            let mut service = row("action", &key, item.name.clone(), button, status);
             if scope == Scope::Org {
                 service.key = format!("connectors.{}.https", item.id).into();
             }
@@ -310,39 +316,10 @@ pub(crate) fn gallery_rows(
         revision: Uuid::nil(),
         task: None,
         connecting,
+        loaded: true,
         error,
     }
     .display_rows(Scope::Org, busy)
-}
-
-fn details(item: &Connector, scope: Scope) -> String {
-    let lang = i18n::current();
-    let mut parts = vec![];
-    if !item.scopes.is_empty() {
-        // i18n: Connectors, list of access scopes granted to this connector.
-        parts.push(tr!("Scopes: {}", format::and_list(lang, &item.scopes)));
-    }
-    if let Some(at) = item.expires_at.and_then(|s| DateTime::from_timestamp(s, 0)) {
-        let local = at.with_timezone(&Local);
-        let date = format::date(lang, local.date_naive());
-        let time = format::time(lang, local.time(), format::Clock::H24);
-        // i18n: Connectors, expiration shown in local time. {0} is a date and {1} is a time.
-        parts.push(tr!("Expires {0} at {1}", date, time));
-    }
-    if let Ok(mut url) = url::Url::parse(&item.url) {
-        url.set_query(None);
-        url.set_fragment(None);
-        let _ = url.set_username("");
-        let _ = url.set_password(None);
-        if matches!(url.scheme(), "http" | "https") {
-            // Give the address its own line in the wrapping organization card.
-            if scope == Scope::Org && !parts.is_empty() {
-                return format!("{}\n{url}", parts.join(clarp_core::text::list_comma()));
-            }
-            parts.push(url.to_string());
-        }
-    }
-    parts.join(clarp_core::text::list_comma())
 }
 
 pub fn host_rows(app: &App) -> Vec<SettingRow> {
@@ -376,25 +353,26 @@ pub fn host_action(app: &App, window: &AppWindow, key: &str) {
     Scope::Host.activate(app, window, key);
 }
 
-pub fn host_provider_connectors(app: &App) -> (bool, String, Vec<ProviderConnectorRow>) {
+/// Busy, whether the notice is a problem, the notice and the connectors.
+pub fn host_provider_connectors(app: &App) -> (bool, bool, String, Vec<ProviderConnectorRow>) {
     HOST.with_borrow(|p| {
         if !p.client.as_ref().is_some_and(|c| c.current())
             || !app.engine.borrow().host_mode_info().oauth_connectors
         {
-            return (false, tr!("No connectors configured."), Vec::new());
+            return (false, false, tr!("No connectors yet"), Vec::new());
         }
         let busy = p.task.is_some();
-        let notice = if let Some(name) = &p.connecting {
-            format!("{name}, {}", tr!("Finish signing in using your browser."))
+        let problem = p.problem();
+        let notice = if !problem.is_empty() {
+            problem
+        } else if p.connecting.is_some() {
+            tr!("Finish signing in using your browser.")
+        } else if busy && !p.loaded {
+            tr!("Loading…")
+        } else if p.loaded && p.list.connectors.is_empty() {
+            tr!("No connectors yet")
         } else {
-            match p.error {
-                Some(Failure::Request) => tr!("Connector request failed. Refresh and try again."),
-                Some(Failure::Browser) => tr!("Could not start browser sign-in."),
-                Some(Failure::Denied) => tr!("Sign-in was declined."),
-                Some(Failure::Timeout) => tr!("Sign-in timed out. Try again."),
-                None if p.list.connectors.is_empty() => tr!("No connectors configured."),
-                None => String::new(),
-            }
+            String::new()
         };
         let rows = p
             .list
@@ -411,12 +389,11 @@ pub fn host_provider_connectors(app: &App) -> (bool, String, Vec<ProviderConnect
                     tr!("Not connected")
                 }
                 .into(),
-                scopes_summary: details(item, Scope::Host).into(),
                 require_write_approval: item.require_approval_for_writes,
                 can_manage: p.list.can_manage,
             })
             .collect();
-        (busy, notice, rows)
+        (busy, p.error.is_some(), notice, rows)
     })
 }
 
@@ -496,6 +473,44 @@ pub fn org_action(key: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clarp_net::connectors::Connector;
+
+    #[test]
+    fn connectors_show_loading_problems_and_the_open_sign_in_where_they_belong() {
+        let mut panel = Panel::default();
+        assert_eq!(panel.display_rows(Scope::Org, true)[0].kind, "info");
+        // Nothing was read yet, so the list is not called empty.
+        assert!(
+            panel.display_rows(Scope::Org, false)[0]
+                .description
+                .is_empty()
+        );
+        panel.loaded = true;
+        assert_eq!(
+            panel.display_rows(Scope::Org, false)[0].description,
+            "No connectors yet"
+        );
+        panel.error = Some(Failure::Denied);
+        let head = panel.display_rows(Scope::Org, false).remove(0);
+        assert_eq!(
+            (head.warning.as_str(), head.description.as_str()),
+            ("Sign-in was declined.", "")
+        );
+        panel.error = None;
+        panel.list.connectors.push(Connector {
+            id: "a".into(),
+            name: "Notes".into(),
+            url: "https://mcp.test".into(),
+            connected: false,
+            scopes: vec![],
+            expires_at: None,
+            require_approval_for_writes: true,
+        });
+        panel.connecting = Some("a".into());
+        let rows = panel.display_rows(Scope::Org, true);
+        assert_eq!(rows[1].detail, "Cancel");
+        assert!(rows[1].id.ends_with(":cancel"));
+    }
 
     #[test]
     fn connectors_rows_respect_policy_and_reject_stale_or_mismatched_actions() {
@@ -523,14 +538,10 @@ mod tests {
                 assert!(rows[1].key.is_empty() && rows[2].key.is_empty());
             }
             assert_eq!(rows[2].kind, "info");
-            assert!(rows[1].description.contains("read"));
-            assert!(rows[1].description.contains("https://mcp.test/tools"));
+            // The name, one status and one button. No address or access scope.
             assert_eq!(
-                rows[1].description.ends_with("\nhttps://mcp.test/tools"),
-                scope == Scope::Org
-            );
-            assert!(
-                !rows[1].description.contains("private") && !rows[1].description.contains("pass")
+                (rows[1].label.as_str(), rows[1].description.as_str()),
+                ("Notes", "Not connected")
             );
             assert!(panel.action(&rows[2].id).is_none());
             assert!(matches!(panel.action(&rows[1].id), Some(Action::Connect(id)) if id=="a"));

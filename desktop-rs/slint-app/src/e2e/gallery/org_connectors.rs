@@ -63,11 +63,19 @@ fn present(w: &AppWindow, scene: &str) {
 
 fn measure(w: &AppWindow, scene: &str) {
     let rows = w.global::<OrgBridge>().get_connector_rows();
+    // The heading, then a service and its rule for each connector.
     let count = match scene {
         "multiple" => 5,
         "on" | "off" | "long" | "enabled" | "disabled" => 3,
         _ => 1,
     };
+    let problem = matches!(scene, "request" | "browser" | "declined" | "timeout");
+    check(
+        rows.row_data(0).is_some_and(|head| {
+            head.warning.is_empty() != problem && (head.kind == "info") == (scene == "working")
+        }),
+        &format!("{scene} heading shows loading or the problem"),
+    );
     check(rows.row_count() == count, &format!("{scene} connector count"));
     let Some(card) = crate::org_view::check::item(w, "org-connector-list") else {
         return check(false, "missing connector list");
@@ -80,13 +88,20 @@ fn measure(w: &AppWindow, scene: &str) {
     let visible = |bounds: Option<Rect>| {
         in_window(w, bounds) && bounds.zip(viewport).is_some_and(|(r, v)| within(&r, &v))
     };
-    let mut description_bottom = None;
     for (i, row) in rows.iter().enumerate() {
         println!("connector entry {scene} {i} {} {:?} {:?} {:?}", row.kind, row.label, row.detail, row.description);
         for (part, text) in [
             ("name", row.label.as_str()),
             ("description", row.description.as_str()),
-            ("info", if row.kind == "info" { row.detail.as_str() } else { "" }),
+            ("problem", row.warning.as_str()),
+            (
+                "info",
+                if row.kind == "info" && i > 0 {
+                    row.detail.as_str()
+                } else {
+                    ""
+                },
+            ),
         ] {
             if !text.is_empty() {
                 // Every service has the same switch label, so place a switch by its control.
@@ -99,27 +114,6 @@ fn measure(w: &AppWindow, scene: &str) {
                 };
                 println!("connector text {scene} {i} {part} {bounds:?}");
                 check(visible(bounds), &format!("{scene} {i} {part} connector text fits"));
-                if part == "description" && i > 0 {
-                    description_bottom = bounds.map(|r| r.1 + r.3);
-                    check(
-                        text.lines().next_back().is_some_and(|line| line.starts_with("https://")),
-                        &format!("{scene} {i} connector address on its own line"),
-                    );
-                }
-                if part == "name" && i > 0 && row.kind != "action" {
-                    check(
-                        bounds.zip(description_bottom.take()).is_some_and(|(r, end)| {
-                            (0.0..=r.3 + 16.0).contains(&(r.1 - end))
-                        }),
-                        &format!("{scene} {i} policy beside service"),
-                    );
-                }
-                if part == "info" && i == 0 {
-                    check(
-                        bounds.is_some_and(|r| r.1 + r.3 - area.1 <= 96.0 && area.3 <= 128.0),
-                        "compact connector progress",
-                    );
-                }
             }
         }
         if row.kind == "info" {
@@ -129,11 +123,15 @@ fn measure(w: &AppWindow, scene: &str) {
             check(false, &format!("{scene} missing control {i}"));
             continue;
         };
+        // Refresh in the heading is an icon.
         let caption = errorbar::label_bounds(&button, row.detail.as_str());
         let rect = row_overlap_checks::rect(&button);
-        println!("connector control {scene} {i} {rect:?} caption {caption:?} viewport {viewport:?}");
+        println!(
+            "connector control {scene} {i} {rect:?} caption {caption:?} viewport {viewport:?}"
+        );
         check(
-            visible(Some(rect)) && (row.kind == "toggle" || caption.is_some_and(|r| within(&r, &rect))),
+            visible(Some(rect))
+                && (i == 0 || row.kind == "toggle" || caption.is_some_and(|r| within(&r, &rect))),
             &format!("{scene} {i} connector action fits"),
         );
     }

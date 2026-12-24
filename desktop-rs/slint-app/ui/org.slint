@@ -79,8 +79,8 @@ export component OrgView inherits GlassPage {
         { id: "heading-setup", label: @tr("org.navigation" => "Setup"), heading: true, hidden: false },
         // i18n: Organization navigation, page with the server address and ways to sign in (noun)
         { id: "setup", label: @tr("org.navigation" => "Connection"), heading: false, hidden: false },
-        // i18n: Organization navigation, page with the Hosts the organization runs for members (noun phrase)
-        { id: "managed-hosts", label: @tr("Managed hosts"), heading: false, hidden: !OrgGovBridge.is-org-admin },
+        // i18n: Organization navigation, page with the computers the organization runs for members (noun phrase)
+        { id: "managed-hosts", label: @tr("Managed computers"), heading: false, hidden: !OrgGovBridge.is-org-admin },
         // i18n: Organization navigation, page with the audit log
         { id: "audit", label: @tr("Activity"), heading: false, hidden: false },
     ];

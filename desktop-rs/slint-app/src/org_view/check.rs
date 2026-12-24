@@ -236,7 +236,7 @@ fn verify_warning(c: &OrgConsole<'_>, action: &str) {
         "sky@example.test",
         "signs them out",
         "revokes their invitations and access",
-        "suspends their personal managed Host",
+        "suspends their personal managed computer",
     ] {
         assert!(
             question.contains(expected),
@@ -363,7 +363,7 @@ impl Check {
         let expected = if self.control.join("pending").exists()
             || self.control.join("reload-failure").exists()
         {
-            "Access revoked. Host shutdown is pending."
+            "Access revoked. The computer is still shutting down."
         } else {
             normal
         };
@@ -494,6 +494,8 @@ impl Check {
                     );
                 }
                 self.shot("members");
+                c.set_invite_open(true);
+                headless::full_frame();
                 center(&w, "invite-role");
                 click(&w, "invite-name");
                 headless::type_text("New");
@@ -552,7 +554,7 @@ impl Check {
                 assert_eq!(c.get_error(), "Could not refresh members and invitations.");
                 assert_eq!(
                     c.get_access_notice(),
-                    "Access revoked. Host shutdown is pending."
+                    "Access revoked. The computer is still shutting down."
                 );
                 assert_eq!(c.get_people().row_count(), 0);
                 let keep = self.control.join("stale-other").exists();
@@ -618,7 +620,6 @@ impl Check {
                 assert!(!sky().active);
                 self.verify_revocation(&w, "Member updated");
                 self.shot("disabled");
-                assert!(item(&w, "org-offboard:sky").is_none());
                 c.invoke_offboard("sky".into());
                 assert!(c.get_question().is_empty());
                 c.invoke_toggle_active("sky".into());
@@ -628,11 +629,11 @@ impl Check {
                 assert!(sky().active);
                 assert_eq!(c.get_notice(), "Member updated");
                 assert!(c.get_access_notice().is_empty());
-                if !scroll_to(&w, "org-offboard:sky") {
+                if !scroll_to(&w, "member-role:sky") {
                     return;
                 }
                 self.shot("filtered");
-                click(&w, "org-offboard:sky");
+                c.invoke_offboard("sky".into());
             }
             12 => {
                 verify_warning(&c, "Offboard");
@@ -666,13 +667,12 @@ impl Check {
                     }
                 }
                 assert!(c.get_error().is_empty());
-                assert!(!sky().active && sky().detail.contains("No Host assigned"));
+                assert!(!sky().active && sky().detail.contains("No computer assigned"));
                 assert!(
                     c.get_people()
                         .iter()
                         .any(|r| r.id == "withdrawn" && r.status == "Revoked")
                 );
-                assert!(item(&w, "org-offboard:sky").is_none());
                 self.shot("offboarded");
                 open_page(&w, "budgets");
             }
@@ -730,6 +730,8 @@ impl Check {
                     labels.iter().any(|s| s.as_str() == group),
                     "missing budget target {group}"
                 );
+                c.set_budget_open(true);
+                headless::full_frame();
                 center(&w, "budget-target");
                 center(&w, "budget-save");
                 self.shot("budgets");

@@ -75,9 +75,9 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         }),
     ));
     stages.push(feeds::capture(out, "hosts-01-empty", ready, |w| {
-        action(w, "managed-add", &tr!("Add Host…"));
+        action(w, "managed-add", &tr!("Add computer…"));
         check(
-            in_window(w, labelled(&tr!("No managed hosts yet."))),
+            in_window(w, labelled(&tr!("No managed computers yet."))),
             "an empty list is explained",
         );
         show(w, &examples());
@@ -91,7 +91,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         label(
             w,
             "managed-row:central",
-            &tr!("Everyone without their own Host"),
+            &tr!("Everyone without their own computer"),
         );
         show(w, &examples()[1..2]);
     }));
@@ -165,7 +165,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                 && g.get_mh_user_query() == "Alexandra Louise Morgan-Sørensen",
             "the match fills in the member",
         );
-        action(w, "managed-register", &tr!("Add Host"));
+        action(w, "managed-register", &tr!("Add computer"));
     }));
     stages.push(reveal("managed-name"));
     stages.push(feeds::capture(out, "hosts-09-draft", ready, |w| {

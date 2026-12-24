@@ -135,11 +135,11 @@ fn delete_question(name: &str, scope: &str, directory: &Directory) -> String {
 /// The same question for a managed Host, by who is assigned to it.
 fn remove_host_question(name: &str, user: Option<&str>, group: Option<&str>) -> String {
     match (user, group) {
-        // i18n: Organization > Managed Hosts, question in the row before removing; {0} is the Host's name, {1} the member's
+        // i18n: Organization > Managed computers, question in the row before removing; {0} is the computer's name, {1} the member's
         (Some(user), _) => tr!("Remove {0}? {1} loses access.", name, user),
-        // i18n: Organization > Managed Hosts, question in the row before removing; {0} is the Host's name, {1} the group's
+        // i18n: Organization > Managed computers, question in the row before removing; {0} is the computer's name, {1} the group's
         (None, Some(group)) => tr!("Remove {0}? The {1} group loses access.", name, group),
-        // i18n: Organization > Managed Hosts, question in the row before removing the Host used by everyone without their own; {} is its name
+        // i18n: Organization > Managed computers, question in the row before removing the computer used by everyone without their own; {} is its name
         (None, None) => tr!(
             "Remove {}? Everyone using the organization default loses access.",
             name
@@ -443,8 +443,8 @@ pub fn project_managed_hosts(
             let group = h.group_slug.as_deref().map(|slug| directory.group(slug));
             let used_by = match (user, group) {
                 (Some(name), _) | (None, Some(name)) => name.to_owned(),
-                // i18n: Organization > Managed hosts, the Host serves members who have no other Host
-                (None, None) => tr!("Everyone without their own Host"),
+                // i18n: Organization > Managed hosts, the computer serves members who have no other computer
+                (None, None) => tr!("Everyone without their own computer"),
             };
             let host_name = if h.host_name.trim().is_empty() {
                 h.id.clone()
@@ -791,6 +791,6 @@ mod tests {
         assert_eq!(vms[0].used_by, "Alice Morgan");
         assert!(vms[0].delete_question.contains("Alice Morgan"));
         assert_eq!(vms[1].used_by, "finance");
-        assert_eq!(vms[2].used_by, "Everyone without their own Host");
+        assert_eq!(vms[2].used_by, "Everyone without their own computer");
     }
 }

@@ -42,7 +42,7 @@ pub(super) fn title(key: &str) -> String {
         // i18n: Organization settings, name of the gateway.credential_matches control
         "gateway.credential_matches" => tr!("Exposed gateway credentials"),
         // i18n: Organization settings, name of the members.pending_host_stops control
-        "members.pending_host_stops" => tr!("Pending Host shutdowns"),
+        "members.pending_host_stops" => tr!("Pending computer shutdowns"),
         // i18n: Organization settings, name of the members.active_owners control
         "members.active_owners" => tr!("Active organization owners"),
         // i18n: Organization settings, name of the invites.inactive_issuers control
@@ -110,7 +110,7 @@ fn scoped_title(key: &str) -> String {
     }
     if let Some(target) = id("managed_hosts.", ".https") {
         // i18n: Organization settings, name of the managed_hosts.*.https control with its target ID
-        return tr!("Managed Host HTTPS: {}", target);
+        return tr!("Managed computer HTTPS: {}", target);
     }
     if let Some(target) = id("members.", ".remaining_access") {
         // i18n: Organization settings, name of the members.*.remaining_access control with its target ID

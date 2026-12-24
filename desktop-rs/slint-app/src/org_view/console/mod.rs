@@ -94,6 +94,15 @@ pub(super) fn epoch() -> u64 {
     EPOCH.get()
 }
 
+/// The directory arrived after the members did: show its group names.
+pub(super) fn name_groups(w: &AppWindow) {
+    if w.global::<OrgBridge>().get_active_tab() == "members"
+        && w.global::<OrgConsole>().get_question().is_empty()
+    {
+        rows::people(w);
+    }
+}
+
 pub(super) fn is_tab(tab: &str) -> bool {
     matches!(tab, "members" | "budgets" | "compliance")
 }
@@ -139,6 +148,8 @@ pub(super) fn reset(w: &AppWindow) {
     c.set_error("".into());
     c.set_role_label("".into());
     c.set_query("".into());
+    c.set_invite_open(false);
+    c.set_budget_open(false);
     c.set_people(Default::default());
     c.set_caps(Default::default());
     c.set_budget_writable(false);
@@ -353,7 +364,11 @@ pub(super) fn select(w: &AppWindow) {
     let b = w.global::<OrgBridge>();
     match b.get_active_tab().as_str() {
         "compliance" => run(w, Operation::Compliance(None)),
-        "members" => run(w, Operation::Members),
+        "members" => {
+            super::groups::load(w);
+            super::picks::load_rooms(w);
+            run(w, Operation::Members);
+        }
         "budgets" => run(w, Operation::Spending),
         _ => {}
     }
@@ -565,6 +580,7 @@ fn apply(w: &AppWindow, reply: Reply) -> Option<Operation> {
                 });
             });
             clear_invite(&b, &c);
+            c.set_invite_open(false);
             b.set_created_invite_code(created.code.into());
             b.set_created_invite_url(created.join_url.into());
             return Some(Operation::Members);
@@ -572,8 +588,8 @@ fn apply(w: &AppWindow, reply: Reply) -> Option<Operation> {
         Reply::AccessRevoked(id, action, receipt) => {
             invalidate_access(w, &id);
             let notice = match (action, receipt.pending_stops) {
-                // i18n: Members, access has ended but shutdown is unconfirmed. Keep Host as a product name.
-                (_, Some(1..)) => tr!("Access revoked. Host shutdown is pending."),
+                // i18n: Members, access has ended but shutdown is unconfirmed.
+                (_, Some(1..)) => tr!("Access revoked. The computer is still shutting down."),
                 // i18n: Members, successful completion of offboarding
                 (Revocation::Offboard, _) => tr!("Member offboarded"),
                 // i18n: Members, confirmation that the account update succeeded
@@ -619,6 +635,7 @@ fn apply(w: &AppWindow, reply: Reply) -> Option<Operation> {
                 d.budgets.retain(|v| v.target != budget.target);
                 d.budgets.push(budget);
             });
+            c.set_budget_open(false);
             rows::spending(w);
             // i18n: Usage and budgets, confirms the monthly limit was saved
             c.set_notice(tr!("Budget saved").into());

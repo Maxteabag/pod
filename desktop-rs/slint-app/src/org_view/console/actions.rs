@@ -88,9 +88,9 @@ fn change(id: &str, action: MemberAction) {
                 question,
             )
         };
-        // i18n: Members, warning shown for both disabling access and offboarding. Keep Host as a product name.
+        // i18n: Members, warning shown for both disabling access and offboarding.
         let warning = tr!(
-            "This signs them out, revokes their invitations and access, and suspends their personal managed Host."
+            "This signs them out, revokes their invitations and access, and suspends their personal managed computer."
         );
         (op, format!("{question} {warning}"))
     } else if matches!(action, MemberAction::Toggle) {
@@ -132,7 +132,7 @@ fn create(w: &AppWindow) {
     }
     if b.get_org_id().is_empty() {
         // i18n: Members, missing organization identifier needed to build the link
-        c.set_error(tr!("Check the server on Overview before inviting members.").into());
+        c.set_error(tr!("Check the connection on Overview before inviting members.").into());
         return;
     }
     c.set_notice("".into());
@@ -264,6 +264,9 @@ pub(super) fn wire(w: &AppWindow) {
         w.global::<OrgConsole>().set_confirm_label("".into());
         if confirmed && let Some(op) = op {
             run(&w, op);
+        } else if w.global::<OrgBridge>().get_active_tab() == "members" {
+            // The role menu goes back to the member's current role.
+            rows::people(&w);
         }
     });
     c.bind_choose_target(|index| {

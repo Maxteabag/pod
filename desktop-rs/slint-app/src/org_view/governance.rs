@@ -2,6 +2,7 @@
 
 use crate::control::bindings::*;
 
+use clarp_core::i18n::format::Clock;
 use clarp_core::org_client::OrgBundleFetch;
 use clarp_core::tr;
 use slint::{ComponentHandle, SharedString};
@@ -119,40 +120,55 @@ pub(super) fn run_refresh_mcp(window: &AppWindow) {
     });
 }
 
+/// How many events one request brings, and how many more each step back adds.
+const AUDIT_PAGE: i64 = 200;
+const AUDIT_MOST: i64 = 1000;
+
 pub(super) fn sync_activity(
     window: &AppWindow,
     entries: Vec<clarp_core::org_client::OrgAuditEntry>,
 ) {
+    super::STATE.with_borrow_mut(|s| s.audit = entries);
+    show_activity(window);
+}
+
+fn show_activity(window: &AppWindow) {
     let bridge = window.global::<OrgBridge>();
-    let rows: Vec<OrgAuditRow> = clarp_presenter::org::project_audit_rows(entries)
+    let names = super::groups::directory(window);
+    let clock = if crate::look::clock_key().0 {
+        Clock::H24
+    } else {
+        Clock::H12
+    };
+    let (events, more) = super::STATE.with_borrow(|s| {
+        let limit = s.audit_limit.max(AUDIT_PAGE);
+        (
+            clarp_presenter::org::project_audit_rows(
+                &s.audit,
+                &names,
+                bridge.get_audit_filter().as_str(),
+                bridge.get_audit_query().as_str(),
+                clock,
+            ),
+            s.audit.len() as i64 >= limit && limit < AUDIT_MOST,
+        )
+    });
+    let rows: Vec<OrgAuditRow> = events
         .into_iter()
-        .map(|e| {
-            let (outcome, tone) = clarp_presenter::org::activity_outcome(&e.outcome);
-            let member = if e.system_actor {
-                // i18n: Activity log, actor when no individual member was recorded.
-                tr!("org.activity" => "System")
-            } else {
-                // i18n: Activity event, member identifier.
-                tr!("org.activity" => "Member: {}", e.member)
-            };
-            let resource = if e.resource.is_empty() {
-                String::new()
-            } else {
-                // i18n: Activity event, name or identifier of the affected resource.
-                tr!("org.activity" => "Resource: {}", e.resource)
-            };
-            OrgAuditRow {
-                seq: e.seq.to_string().into(),
-                time_label: e.time_label.into(),
-                member: member.into(),
-                action: e.action.into(),
-                resource: resource.into(),
-                outcome: outcome.into(),
-                outcome_tone: tone.into(),
-                hash_short: e.hash_short.into(),
-            }
+        .map(|e| OrgAuditRow {
+            seq: e.seq.to_string().into(),
+            time_label: e.time_label.into(),
+            exact_time: e.exact_time.into(),
+            member: e.member.into(),
+            action: e.title.into(),
+            event: e.action.into(),
+            resource: e.resource.into(),
+            outcome: e.outcome.into(),
+            outcome_tone: e.tone.into(),
+            hash_short: e.hash_short.into(),
         })
         .collect();
+    bridge.set_audit_more(more);
     model_sync::sync_model_rc(&bridge.get_audit_rows(), rows, |m| bridge.set_audit_rows(m));
 }
 
@@ -174,20 +190,29 @@ pub(super) fn run_refresh_audit(window: &AppWindow) {
         set_error(window, tr!("Sign in on the Overview tab first."));
         return;
     }
-    let limit = window
-        .global::<OrgBridge>()
-        .get_audit_limit()
-        .trim()
-        .parse::<i64>()
-        .unwrap_or(100)
-        .clamp(1, 1000);
+    let limit = super::STATE.with_borrow(|s| s.audit_limit).max(AUDIT_PAGE);
+    let nameless =
+        slint::Model::row_count(&window.global::<OrgBridge>().get_directory_users()) == 0;
+    let generation = super::console::epoch();
     set_busy(window, true);
     runtime.spawn(async move {
         let res = client.list_audit(0, limit).await;
+        // Members who may not read the directory see the IDs instead.
+        let users = if nameless {
+            client.list_users().await.ok()
+        } else {
+            None
+        };
         let _ = slint::invoke_from_event_loop(move || {
             let Some(window) = crate::window() else {
                 return;
             };
+            if generation != super::console::epoch() {
+                return;
+            }
+            if let Some(users) = users {
+                sync_directory(&window, users);
+            }
             match res {
                 Ok(entries) => {
                     sync_activity(&window, entries);
@@ -350,6 +375,22 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         if let Some(window) = crate::window() {
             run_refresh_audit(&window);
         }
+    });
+
+    bridge.bind_filter_audit(|| {
+        if let Some(window) = crate::window() {
+            show_activity(&window);
+        }
+    });
+
+    bridge.bind_older_audit(|| {
+        let Some(window) = crate::window() else {
+            return;
+        };
+        super::STATE.with_borrow_mut(|s| {
+            s.audit_limit = (s.audit_limit.max(AUDIT_PAGE) + AUDIT_PAGE).min(AUDIT_MOST);
+        });
+        run_refresh_audit(&window);
     });
 
     bridge.bind_verify_audit_chain(|| {

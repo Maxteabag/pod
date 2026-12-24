@@ -142,6 +142,7 @@ fn measure(w: &AppWindow, scene: &str) {
             "pub-toggle" => caption(w, scene, id, &tr!("Publish artifact")),
             "pub-submit" => caption(w, scene, id, &tr!("Publish")),
             "pub-inspect" => caption(w, scene, id, &tr!("Open in side panel")),
+            "pub-group" | "pub-scope" => (),
             _ => {
                 let clip = control.and_then(|input| chrome_layout_checks::ancestors(input)
                     .find(|a| a.downcast::<Clip>().is_some_and(|c| c.as_pin_ref().clip()))

@@ -110,7 +110,7 @@ impl Walk {
                 assert!(org.get_join_input().is_empty());
                 assert_eq!(org.get_user_id(), "sky");
                 self.shot("joined");
-                click(w, "org-start-rooms");
+                w.global::<OrgBridge>().invoke_select_tab("rooms".into());
             }
             _ => {
                 if org.get_busy() {

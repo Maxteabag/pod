@@ -72,7 +72,6 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         ] {
             label(w, "profile-card", text);
         }
-        action(w, "org-start-rooms", &tr!("Rooms"));
         check(
             item(w, "overview-server").is_none() && item(w, "org-invite-join").is_none(),
             "a connected member sees no connection forms",
@@ -93,7 +92,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         field(w, "org-team-address", ADDRESS);
         action(w, "overview-check", &tr!("Check connection"));
         action(w, "overview-renew", &tr!("Renew access"));
-        action(w, "overview-revoke", &tr!("Revoke device"));
+        action(w, "overview-revoke", &tr!("Remove access…"));
         let org = w.global::<OrgBridge>();
         org.set_server_healthy(true);
         org.set_org_name(TEAM.into());
@@ -186,7 +185,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     ));
     stages.push(feeds::capture(out, "overview-09-signed-out", ready, |w| {
         check(
-            item(w, "profile-card").is_none() && item(w, "org-start-rooms").is_none(),
+            item(w, "profile-card").is_none(),
             "no profile without a session",
         );
     }));

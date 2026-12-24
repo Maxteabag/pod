@@ -24,6 +24,8 @@ pub(super) fn stop_room_stream() {
 }
 
 pub(super) fn sync_rooms_model(window: &AppWindow) {
+    super::picks::sync_rooms(window);
+    let names = super::groups::directory(window);
     let (items, selected) = STATE.with(|s| {
         let st = s.borrow();
         let sel = st
@@ -38,7 +40,9 @@ pub(super) fn sync_rooms_model(window: &AppWindow) {
                 room_id: r.room_id.clone().into(),
                 name: r.name.clone().into(),
                 kind: r.kind.clone().into(),
-                group_slug: r.group_slug.clone().unwrap_or_default().into(),
+                group_slug: names
+                    .group(r.group_slug.as_deref().unwrap_or_default())
+                    .into(),
                 max_hops: r.max_hops as i32,
                 stopped: r.stopped,
                 selected: r.room_id == st.selected_room_id,
@@ -51,8 +55,11 @@ pub(super) fn sync_rooms_model(window: &AppWindow) {
     if let Some(room) = selected {
         bridge.set_selected_room_id(room.room_id.clone().into());
         bridge.set_selected_room_name(room.name.clone().into());
-        let meta = room.group_slug.clone().unwrap_or_default();
-        bridge.set_selected_room_meta(meta.into());
+        bridge.set_selected_room_meta(
+            names
+                .group(room.group_slug.as_deref().unwrap_or_default())
+                .into(),
+        );
         bridge.set_selected_room_stopped(room.stopped);
     } else {
         bridge.set_selected_room_id(SharedString::new());
@@ -96,6 +103,7 @@ pub(super) fn run_refresh_rooms(window: &AppWindow) {
         set_error(window, tr!("Sign in on the Overview tab first."));
         return;
     }
+    super::groups::load(window);
     set_busy(window, true);
     runtime.spawn(async move {
         let res = client.list_rooms().await;
@@ -275,6 +283,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                         window
                             .global::<OrgBridge>()
                             .set_new_room_name(SharedString::new());
+                        window.global::<OrgBridge>().set_room_form(false);
                         STATE.with(|s| s.borrow_mut().rooms.push(room));
                         sync_rooms_model(&window);
                         // i18n: Organization rooms, confirmation after creating a room

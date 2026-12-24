@@ -74,7 +74,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
     }));
     stages.push(feeds::capture(out, "policies-03-rules", ready, |w| {
         for text in [
-            tr!("Confidential, stays on this Host"),
+            tr!("Confidential, stays on this computer"),
             tr!("Recognized on this computer"),
             "publish-announcement, share-document".into(),
             "unpublished-timetables.invalid, preview.invalid".into(),

@@ -1,6 +1,7 @@
 use super::*;
 use crate::{CapRow, MemberRow, UsageRow};
 use clarp_core::i18n::{current, format};
+use clarp_presenter::org_governance::Directory;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn role(role: &str) -> String {
@@ -29,14 +30,8 @@ pub(super) fn manageable(p: &Person, cfg: &OrgConfig) -> bool {
         && (p.role != "org_owner" || cfg.is_org_owner())
 }
 
-fn person(p: &Person) -> MemberRow {
-    let groups = if p.groups.is_empty() {
-        // i18n: Members, this account or invitation has no group assignments
-        tr!("No groups")
-    } else {
-        // i18n: Members, list of group slugs
-        tr!("Groups: {}", p.groups.join(", "))
-    };
+fn person(p: &Person, names: &Directory) -> MemberRow {
+    let groups: Vec<&str> = p.groups.iter().map(|slug| names.group(slug)).collect();
     MemberRow {
         id: p.id.clone().into(),
         name: p.name.clone().into(),
@@ -46,13 +41,13 @@ fn person(p: &Person) -> MemberRow {
             .iter()
             .position(|r| *r == p.role)
             .map_or(-1, |i| i as i32),
-        detail: groups.into(),
+        detail: groups.join(clarp_core::text::list_comma()).into(),
         ..Default::default()
     }
 }
 
-fn account(m: &Member, cfg: &OrgConfig) -> MemberRow {
-    let mut r = person(&m.person);
+fn account(m: &Member, cfg: &OrgConfig, names: &Directory) -> MemberRow {
+    let mut r = person(&m.person, names);
     r.active = m.active;
     r.manageable = manageable(&m.person, cfg);
     r.tone = if r.active { "good" } else { "danger" }.into();
@@ -64,18 +59,11 @@ fn account(m: &Member, cfg: &OrgConfig) -> MemberRow {
         tr!("Disabled")
     }
     .into();
-    let host = match m.host_name.as_ref().or(m.host_id.as_ref()) {
-        // i18n: Members, assigned managed Host's name or identifier
-        Some(name) => tr!("Host: {}", name),
-        // i18n: Members, this member has no managed Host
-        None => tr!("No Host assigned"),
-    };
-    r.detail = format!("{}, {host}", r.detail).into();
     r
 }
 
-fn invitation(i: &Invitation) -> MemberRow {
-    let mut r = person(&i.person);
+fn invitation(i: &Invitation, names: &Directory) -> MemberRow {
+    let mut r = person(&i.person, names);
     r.invitation = true;
     r.revocable = i.status == "pending" && i.person.role != "org_owner";
     let (status, tone) = match i.status.as_str() {
@@ -95,8 +83,7 @@ fn invitation(i: &Invitation) -> MemberRow {
     {
         let day = at.with_timezone(&chrono::Local).date_naive();
         // i18n: Members, expiry date of a pending invitation
-        let expiry = tr!("Expires {}", format::date(current(), day));
-        r.detail = format!("{}, {expiry}", r.detail).into();
+        r.note = tr!("Expires {}", format::date(current(), day)).into();
     }
     r
 }
@@ -111,12 +98,12 @@ pub(crate) fn gallery_members(w: &AppWindow, members: Vec<Member>, invites: Vec<
     c.set_role_label(role("org_owner").into());
     let mut rows = Vec::new();
     for member in members {
-        let mut row = account(&member, &OrgConfig::default());
+        let mut row = account(&member, &OrgConfig::default(), &Directory::default());
         // Include both editable and read-only examples in the isolated gallery.
         row.manageable = member.person.role == "org_admin";
         rows.push(row);
     }
-    rows.extend(invites.iter().map(invitation));
+    rows.extend(invites.iter().map(|i| invitation(i, &Directory::default())));
     c.set_people(model(rows));
 }
 
@@ -124,11 +111,12 @@ pub(super) fn people(w: &AppWindow) {
     let c = w.global::<OrgConsole>();
     let query = c.get_query().trim().to_lowercase();
     let cfg = STATE.with_borrow(|s| s.config.clone());
+    let names = crate::org_view::groups::directory(w);
     let items = DATA.with_borrow(|d| {
         d.members
             .iter()
-            .map(|m| account(m, &cfg))
-            .chain(d.invites.iter().map(invitation))
+            .map(|m| account(m, &cfg, &names))
+            .chain(d.invites.iter().map(|i| invitation(i, &names)))
             .filter(|row| {
                 [
                     &row.name,

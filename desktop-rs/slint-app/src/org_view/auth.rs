@@ -173,6 +173,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                         STATE.with(|s| {
                             let mut st = s.borrow_mut();
                             let prev_base = st.config.effective_base_url();
+                            st.audit.clear();
                             if let Some(app) = crate::app() {
                                 st.config.clear_auth(app.engine.borrow_mut().settings_mut());
                                 remove_org_secrets(&app, &prev_base);
@@ -200,6 +201,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                 st.config.clear_auth(app.engine.borrow_mut().settings_mut());
                 remove_org_secrets(&app, &prev_base);
             }
+            st.audit.clear();
             st.rooms.clear();
             st.room_messages.clear();
             st.agents.clear();
@@ -343,13 +345,13 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                         b.set_device_user_code(SharedString::new());
                         b.set_device_flow_result(
                             {
-                                // i18n: Organization, a device was approved; {} is its Host
+                                // i18n: Organization, a device was approved; {} is its computer
                                 clarp_core::tr!("Approved {}.", apr.host_id)
                             }
                             .into(),
                         );
                         set_status(&window, {
-                            // i18n: Organization, a device was approved; {} is its Host
+                            // i18n: Organization, a device was approved; {} is its computer
                             clarp_core::tr!("Approved {}.", apr.host_id)
                         });
                     }
@@ -366,7 +368,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         };
         let host = window.global::<OrgBridge>().get_device_host_name().to_string();
         let name = if host.trim().is_empty() {
-            "Personal Pod Host".to_owned()
+            "Personal computer".to_owned()
         } else {
             host
         };
@@ -395,7 +397,7 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
                             &window,
                             {
                             // i18n: Organization, a device code was made and must now be approved
-                            clarp_core::tr!("Approve the code to connect the Host.")}
+                            clarp_core::tr!("Approve the code to connect the computer.")}
                         );
                     }
                     Err(err) => set_error(&window, err),
