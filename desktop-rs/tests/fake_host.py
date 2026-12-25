@@ -317,7 +317,7 @@ send_while_working = {"on": False, "value": "steer", "fallback": None}
 # One agent's change in its roster event (feature roster_fields, Rust Host
 # contract 182) and the read of one row, GET /agents/<session> (agent_row,
 # 183): off until /__control/roster-rows turns them on.
-roster_rows = {"fields": False, "row": False, "active_only": False}
+roster_rows = {"fields": False, "row": False, "active_only": False, "archived_page": 0}
 # The kinds whose events carry `fields`, and those an app reads one row for.
 ROSTER_CARRIED = ("helper-state", "mute-changed", "chat_view", "agent-transit", "availability")
 # A stalled turn (feature stalled_turn, Host contract 149): on, as a current
@@ -2176,8 +2176,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.notification_reply(200, captured)
         if url.path == "/agents/archived" and roster_rows["active_only"]:
             with state_lock:
-                page = [a for a in agents if a.get("archived_at") is not None]
-                return self.reply(200, {"agents": page, "total": len(page), "next_cursor": None})
+                away = [a for a in agents if a.get("archived_at") is not None]
+                start = int(query.get("cursor") or 0)
+                end = start + (roster_rows["archived_page"] or int(query.get("limit") or 100))
+                return self.reply(200, {"agents": away[start:end], "total": len(away),
+                                        "next_cursor": str(end) if end < len(away) else None})
         if url.path.startswith("/agents/") and roster_rows["row"] and url.path.count("/") == 2:
             # One agent's row, exactly as the snapshot has it.
             session = unquote(url.path[len("/agents/"):])
@@ -3090,6 +3093,8 @@ class Handler(BaseHTTPRequestHandler):
             roster_rows["fields"] = bool(body.get("fields", True))
             roster_rows["row"] = bool(body.get("row", True))
             roster_rows["active_only"] = bool(body.get("active_only", False))
+            # The most archived agents one page holds; 0: as many as were asked for.
+            roster_rows["archived_page"] = int(body.get("archived_page", 0))
             return self.reply(200, {"ok": True})
         if url.path == "/__control/roster-event":
             # Test control: one agent's change ({session, kind, set, parent:

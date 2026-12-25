@@ -213,7 +213,7 @@ impl App {
                     crate::model_sync::sync_vec_model(&self.rooms, rooms);
                 }
                 if archived_changed {
-                    let (archived, archived_count): (Vec<ChatRow>, i32) = {
+                    let (archived, archived_count, more): (Vec<ChatRow>, i32, bool) = {
                         let engine = self.engine.borrow();
                         let rows = engine
                             .archived()
@@ -224,10 +224,13 @@ impl App {
                                 ..crate::view::session_row(&engine, row, 0, &selected, 0)
                             })
                             .collect();
-                        (rows, engine.archived_count() as i32)
+                        (rows, engine.archived_count() as i32, engine.has_more_archived())
                     };
                     if window.get_archived_count() != archived_count {
                         window.set_archived_count(archived_count);
+                    }
+                    if window.get_archived_more() != more {
+                        window.set_archived_more(more);
                     }
                     let archived =
                         self.frozen_order(&self.archived, self.with_portraits(&window, archived, avatar_view::List::Archive));

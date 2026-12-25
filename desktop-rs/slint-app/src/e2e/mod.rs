@@ -131,6 +131,8 @@ mod availability_checks;
 // ---- the agent list kept, marked stale and retried when the snapshot fails
 mod roster_checks;
 mod explorer_checks;
+// ---- the archive, a page at a time
+mod archive_checks;
 // ---- a running helper under a finished one stays openable (#937)
 mod nested_helper_checks;
 // ---- a narrow window: the panes stay inside it
@@ -790,6 +792,7 @@ pub fn start_check(name: &str, out: String) {
         "select-text" => select_text_check(out),
         "sidebar" => sidebar_check(out),
         "sidebar-calm" => sidebar_calm::run(out),
+        "archive" => archive_checks::archive_check(out),
         "nested-helper" => nested_helper_checks::nested_helper_check(out),
         "nested-helper-host" => nested_helper_checks::nested_helper_host_check(out),
         // ---- updates

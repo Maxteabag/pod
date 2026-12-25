@@ -215,6 +215,7 @@ Settings.reset string,bool void ui.appwindow.setting_reset
 Settings.scope_chosen string void ui.appwindow.settings_scope_chosen
 Settings.searched string void ui.appwindow.settings_searched
 SideNav.chosen string void window.pointer
+Sidebar.archive_more - void ui.appwindow.archive_more
 Sidebar.archive_toggled bool void ui.appwindow.archive_toggled
 Sidebar.chosen string void ui.appwindow.chat_chosen
 Sidebar.done_toggled string void ui.appwindow.done_helpers_toggled
