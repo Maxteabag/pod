@@ -197,12 +197,25 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let server = std::thread::spawn(move || {
-            use std::io::{Read, Write};
+            use std::io::{BufRead, Read, Write};
             let (mut stream, _) = listener.accept().unwrap();
-            let mut buf = [0u8; 4096];
-            let n = stream.read(&mut buf).unwrap();
-            let req = String::from_utf8_lossy(&buf[..n]).into_owned();
-            let body = req.split("\r\n\r\n").nth(1).unwrap_or_default().to_owned();
+            // The headers and the body may arrive apart: read as far as the length says.
+            let mut request = std::io::BufReader::new(stream.try_clone().unwrap());
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                request.read_line(&mut line).unwrap();
+                if line.trim().is_empty() {
+                    break;
+                }
+                if let Some((name, value)) = line.split_once(':')
+                    && name.eq_ignore_ascii_case("content-length")
+                {
+                    length = value.trim().parse().unwrap();
+                }
+            }
+            let mut body = vec![0u8; length];
+            request.read_exact(&mut body).unwrap();
             let reply = b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nID3!";
             stream.write_all(reply).unwrap();
             body
@@ -225,7 +238,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(size, 4);
-        let captured: Value = serde_json::from_str(&server.join().unwrap()).unwrap();
+        let captured: Value = serde_json::from_slice(&server.join().unwrap()).unwrap();
         assert_eq!(captured["text"], "Hello world.");
     }
 }

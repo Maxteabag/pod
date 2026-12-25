@@ -32,6 +32,9 @@ pub(crate) fn sealed(
     named: &[&str],
 ) -> BTreeMap<OsString, OsString> {
     let mut given = clarp_sealed::sealed(runner, place, &programs(), named);
+    // No model list, remote catalogue or package registry is asked over the network: a test that
+    // wants one names a loopback address.
+    given.insert("CLARP_SEALED".into(), "1".into());
     // Keep the background provider catalogue worker off in test Hosts.
     given.insert("CLARP_VOICE_NAMES_WORKER".into(), "0".into());
     // Router tests use explicit recall fixtures instead of the machine's transcript index.
