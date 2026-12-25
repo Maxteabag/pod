@@ -13,9 +13,12 @@ export component Switch inherits Rectangle {
     width: Grid.u18;
     height: Grid.u10;
     border-radius: Design.card;
-    background: root.checked ? Palette.accent : Palette.control;
+    // A switch that cannot change drops the accent, so "on but inactive" never reads as live.
+    property <color> on-tone: root.enabled ? Palette.accent : Palette.faint;
+    background: root.checked ? root.on-tone : Palette.control;
     border-width: Grid.pixel;
-    border-color: root.keyboard-selected ? Palette.chrome-text : root.checked ? Palette.accent : Palette.border;
+    // The off track's edge uses the muted ink: the border tone fell below 3:1 on light surfaces.
+    border-color: root.keyboard-selected ? Palette.chrome-text : root.checked ? root.on-tone : Palette.muted;
     opacity: root.enabled ? 1 : 0.5;
     accessible-role: switch;
     accessible-id: root.control-id;
