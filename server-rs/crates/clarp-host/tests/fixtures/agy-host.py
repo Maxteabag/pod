@@ -69,15 +69,15 @@ def prompt(mid, sid, words):
         record("tokens", [sid, os.environ["CLARP_PROVIDER_TURN"]])
         return finish(mid, sid, "done")
     if scenario == "router":
-        packet = json.loads(words.split("INPUT:\n", 1)[1])
+        packet, _ = json.JSONDecoder().raw_decode(words.split("INPUT:\n", 1)[1])
         record("asked", {"utterance": packet["utterance"], "args": sys.argv[1:], "model": selected("model"),
                          "effort": selected("thought_level"), "home": str(Path.home()),
                          "login_linked": (Path.home() / ".gemini/oauth_creds.json").is_symlink()})
         if "broken" in packet["utterance"]:
             print("workspace discovery warning", file=sys.stderr, flush=True)
             return peer.error(mid, -32603, "out of quota")
-        return finish(mid, sid, json.dumps({"kind": "agent_message", "target_session": "anna",
-                                           "confidence": 0.95, "addressing": True}))
+        return finish(mid, sid, json.dumps({"action": "route", "target_session": "anna",
+                                           "reason": "the notes are with Anna", "clarify_question": None}))
     if scenario == "speech":
         if "voice-fixture-next" in words:
             return finish(mid, sid, "<speak>Next turn only.</speak>")

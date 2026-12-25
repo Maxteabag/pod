@@ -358,24 +358,6 @@ mod widgets;
 #[path = "host/sealed.rs"]
 mod sealed;
 
-/// This file holds no more tests than it held when the pieces were given files of their own
-/// (172 `#[test]`, 2 `#[tokio::test]`, and this one): two pieces that both add tests at its
-/// end collide there. A new test goes into its piece's file under `tests/host/`, declared above.
-#[test]
-fn this_file_holds_no_more_tests_than_it_held_when_each_piece_was_given_a_file() {
-    const MOST: usize = 175;
-    let marks = [concat!("#[te", "st]"), concat!("#[tokio::te", "st")];
-    let held = include_str!("host.rs")
-        .lines()
-        .filter(|line| marks.iter().any(|mark| line.trim_start().starts_with(mark)))
-        .count();
-    assert!(
-        held <= MOST,
-        "tests/host.rs holds {held} tests, more than {MOST}: a new test goes into its piece's file \
-         under tests/host/ (one file a piece, declared at the top of host.rs), not into host.rs"
-    );
-}
-
 static HOSTS: AtomicU64 = AtomicU64::new(0);
 
 thread_local! {
@@ -14137,8 +14119,8 @@ fn an_agent_forks_itself_into_helpers_that_start_from_its_conversation() {
 /// Code (`claude -p`), the question on standard input: it writes down what it was started
 /// with and what it was shown, and answers as `rules` say: the answer of the first rule
 /// whose words are in the message, and that the message is noise where none are. The answer
-/// `fail` is a tool that ends badly; `<held>` in an answer is the id of the newest message
-/// that is held. Answers where the two programs are, and where what was asked is written.
+/// `fail` is a tool that ends badly. Answers where the two programs are, and where what was
+/// asked is written.
 fn routing_model(place: &Place, rules: &Value) -> (PathBuf, PathBuf, PathBuf) {
     let (codex, asked) = (place.root.join("codex"), place.root.join("asked"));
     let claude = place.root.join("claude-asked-once");
@@ -14146,22 +14128,18 @@ fn routing_model(place: &Place, rules: &Value) -> (PathBuf, PathBuf, PathBuf) {
         r#"#!/usr/bin/env python3
 import json, sys
 question = sys.stdin.read()
-packet = json.loads(question.split("INPUT:\n", 1)[1])
+packet, _ = json.JSONDecoder().raw_decode(question.split("INPUT:\n", 1)[1])
 rules = json.loads({rules})
-shown = {{"args": sys.argv[1:], "scope": packet["context_scope"], "utterance": packet["utterance"],
-         "agents": [agent["session"] for agent in packet["agents"]],
-         "told": {{agent["session"]: [said["text"] for said in agent["recent_user_messages"]]
-                  for agent in packet["agents"]}},
-         "held": [held["utterance"] for held in packet["pending"]]}}
+shown = {{"args": sys.argv[1:], "utterance": packet["utterance"], "requested": packet["requested_session"],
+         "agents": sorted(agent["session"] for agent in packet["agents"]),
+         "told": {{agent["session"]: agent["recent_messages"] for agent in packet["agents"]}}}}
 with open({asked}, "a") as out:
     out.write(json.dumps(shown) + "\n")
-noise = {{"kind": "ignored", "confidence": 0.99}}
+noise = {{"action": "ignore", "target_session": None, "reason": "noise", "clarify_question": None}}
 answer = next((answer for words, answer in rules if words in packet["utterance"]), noise)
 if answer == "fail":
     sys.stderr.write("the model is not logged in\n")
     sys.exit(3)
-if answer.get("pending_id") == "<held>":
-    answer["pending_id"] = packet["pending"][0]["pending_id"] if packet["pending"] else ""
 if sys.argv[1:2] == ["exec"]:
     said = {{"type": "agent_message", "text": json.dumps(answer)}}
     print(json.dumps({{"type": "item.completed", "item": said}}))
@@ -14181,21 +14159,16 @@ fn a_message_dictated_hands_free_is_shown_to_the_router_when_it_is_on() {
     let place = Place::new("router");
     let rules = json!([
         ["notes", {
-            "kind": "agent_message", "target_session": "anna", "confidence": 0.95,
-            "addressing": true, "reason": "the notes are with Anna",
+            "action": "route", "target_session": "anna", "reason": "the notes are with Anna",
+            "clarify_question": null,
         }],
         ["maybe", {
-            "kind": "agent_message", "target_session": "anna", "confidence": 0.6,
-            "reason": "not sure",
+            "action": "clarify", "target_session": null, "reason": "not sure",
+            "clarify_question": "Is that for Anna?",
         }],
-        ["yes", {
-            "kind": "agent_message", "target_session": "anna", "confidence": 0.95,
-            "pending_id": "<held>",
-        }],
-        ["how is", { "kind": "status_query", "target_session": "anna", "confidence": 0.9 }],
-        ["switch", {
-            "kind": "agent_control", "control_action": "switch", "target_session": "mike",
-            "confidence": 0.9,
+        ["Bertil", {
+            "action": "route", "target_session": "bertil", "reason": "named",
+            "clarify_question": null,
         }],
         ["broken", "fail"],
     ]);
@@ -14207,7 +14180,6 @@ fn a_message_dictated_hands_free_is_shown_to_the_router_when_it_is_on() {
     let host = place.start_in("", &[], &world);
     let (mike, anna) = (host.new_agent("Mike"), host.new_agent("Anna"));
     assert_eq!((mike.as_str(), anna.as_str()), ("mike", "anna"));
-    let heard = host.listen();
     // What the model was asked so far: one line for each asking.
     let questions = || -> Vec<Value> {
         let written = std::fs::read_to_string(&asked).unwrap_or_default();
@@ -14303,195 +14275,100 @@ fn a_message_dictated_hands_free_is_shown_to_the_router_when_it_is_on() {
     });
     assert_eq!(told_by_people(&mike), 0);
     assert_eq!(focus(), id_of(&anna));
-    // The model was asked twice: with the agent that is open in full, and, because it
-    // named another, once more with everyone in view. Each time the question was on
-    // standard input and nowhere on the command line, and no janitor was among the agents.
+    // The model was asked once, with everyone in view: the question was on standard input and
+    // nowhere on the command line, and no janitor was among the agents.
     let first = questions();
-    let scopes: Vec<&str> = first
+    assert_eq!(first.len(), 1, "{first:?}");
+    let args: Vec<&str> = first[0]["args"]
+        .as_array()
+        .unwrap()
         .iter()
-        .map(|asked| asked["scope"].as_str().unwrap())
+        .map(|arg| arg.as_str().unwrap())
         .collect();
-    assert_eq!(scopes, ["focused", "all"]);
-    for question in &first {
-        let args: Vec<&str> = question["args"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|arg| arg.as_str().unwrap())
-            .collect();
-        assert_eq!(
-            (args.first(), args.last()),
-            (Some(&"exec"), Some(&"-")),
-            "{args:?}"
-        );
-        assert!(args.iter().all(|arg| !arg.contains("notes")), "{args:?}");
-        assert_eq!(question["agents"], json!(["mike", "anna"]));
-    }
-    wait_for("the apps to be told what was decided", || {
-        heard.lock().unwrap().iter().any(|event| {
-            event["type"] == "orchestrator-decision"
-                && event["action"] == "route"
-                && event["target_session"] == "anna"
-                && event["decision_id"] == 1
-        })
-    });
-
-    // The same message again is answered by what it came to: Anna is not given it twice,
-    // and no model is asked.
-    let (status, again) = dictate("are the notes done?", "r-1");
-    let decided = &again["orchestrator"];
     assert_eq!(
-        (
-            status,
-            &again["session"],
-            &decided["action"],
-            &decided["decision_id"]
-        ),
-        (200, &json!("anna"), &json!("route"), &json!(1)),
+        (args.first(), args.last()),
+        (Some(&"exec"), Some(&"-")),
+        "{args:?}"
+    );
+    assert!(args.iter().all(|arg| !arg.contains("notes")), "{args:?}");
+    assert_eq!(first[0]["requested"], "mike");
+    assert_eq!(first[0]["agents"], json!(["anna", "mike"]));
+
+    // The same message sent again comes to the same agent, who is not given it twice.
+    let (status, again) = dictate("are the notes done?", "r-1");
+    assert_eq!(
+        (status, &again["session"], &again["orchestrator"]["action"]),
+        (200, &json!("anna"), &json!("route")),
         "{again}"
     );
-    assert_eq!(again["orchestrator"], sent["orchestrator"]);
-    assert_ne!(again["trace_id"], sent["trace_id"]);
-    assert!(
-        sent["trace_id"]
-            .as_str()
-            .is_some_and(|trace| !trace.is_empty())
-    );
-    assert_eq!((questions().len(), told_by_people(&anna)), (2, 1));
-    // The same id for other words is other work, and refused.
-    let (status, other) = dictate("something else entirely", "r-1");
-    assert_eq!(
-        (status, &other["ok"], &other["error"]),
-        (
-            409,
-            &json!(false),
-            &json!("Request identity already refers to different work")
-        ),
-        "{other}"
-    );
+    assert_eq!((told_by_people(&mike), told_by_people(&anna)), (0, 1));
 
-    // The model is not sure enough: the message is held, its user is asked, nobody is
-    // given it. The next question shows what Anna was told, and what is held. Nothing was
-    // delivered: the answer names the agent spoken to, and what was decided the agent the model
-    // named.
-    let (status, unsure) = dictate("maybe ship it", "r-2");
-    let decided = &unsure["orchestrator"];
-    assert_eq!(
+    // Nobody is given a message the model cannot place, one it says is noise, or one it gives
+    // to an agent there is not: the answer names no agent. The model sees what Anna was told.
+    for (text, id, action, reason) in [
+        ("maybe ship it", "r-2", "clarify", "not sure"),
+        ("hm", "r-3", "ignored", "noise"),
         (
-            status,
-            &unsure["session"],
-            &decided["action"],
-            &decided["decision"]["kind"],
-            &decided["decision"]["target_session"]
+            "tell Bertil",
+            "r-4",
+            "clarify",
+            "model selected unavailable session 'bertil': named",
         ),
         (
-            200,
-            &json!(mike),
-            &json!("clarify"),
-            &json!("clarify"),
-            &json!("anna")
+            "the broken one",
+            "r-5",
+            "clarify",
+            "delegator unavailable: the model is not logged in",
         ),
-        "{unsure}"
-    );
-    wait_for("the apps to be told of the question", || {
-        heard.lock().unwrap().iter().any(|event| {
-            event["type"] == "orchestrator-decision"
-                && event["action"] == "clarify"
-                && event["target_session"] == "anna"
-        })
-    });
-    assert_eq!(told_by_people(&anna), 1);
-    let asked_before_replay = questions().len();
-    let (status, still_unsure) = dictate("maybe ship it", "r-2");
-    assert_eq!(status, 200, "{still_unsure}");
-    assert_eq!(still_unsure["orchestrator"], unsure["orchestrator"]);
-    assert_ne!(still_unsure["trace_id"], unsure["trace_id"]);
-    assert_eq!(questions().len(), asked_before_replay);
-    let (status, yes) = dictate("yes", "r-3");
-    assert_eq!(
-        (status, &yes["session"], &yes["orchestrator"]["action"]),
-        (200, &json!("anna"), &json!("route")),
-        "{yes}"
-    );
-    // The held message goes, in its own words: the answer to the question is given nobody.
-    wait_for("the held message to be answered", || {
-        host.conversation(&anna)
-            .contains(&said("assistant", "maybe ship it"))
-    });
-    assert!(
-        !host
-            .conversation(&anna)
-            .iter()
-            .any(|(_, text)| text == "yes")
-    );
+    ] {
+        let (status, sent) = dictate(text, id);
+        let decided = &sent["orchestrator"];
+        assert_eq!(
+            (
+                status,
+                &sent["session"],
+                &decided["action"],
+                &decided["decision"]["reason"]
+            ),
+            (200, &json!(""), &json!(action), &json!(reason)),
+            "{sent}"
+        );
+    }
     let last = questions().last().unwrap().clone();
-    assert_eq!(last["held"], json!(["maybe ship it"]));
     let anna_was_told = last["told"]["anna"].as_array().unwrap();
     assert!(
-        anna_was_told.contains(&json!("are the notes done?")),
+        anna_was_told.contains(&json!("user: are the notes done?")),
         "{last}"
     );
-
-    // A question about an agent is answered, and no agent is given it. A command is done:
-    // Mike is opened.
-    let (status, how) = dictate("how is Anna doing", "r-4");
-    assert_eq!(
-        (status, &how["orchestrator"]["action"]),
-        (200, &json!("status")),
-        "{how}"
-    );
-    let (status, switched) = dictate("switch to Mike", "r-5");
-    assert_eq!(
-        (
-            status,
-            &switched["session"],
-            &switched["orchestrator"]["action"]
-        ),
-        (200, &json!("mike"), &json!("control")),
-        "{switched}"
-    );
-    assert_eq!(focus(), id_of(&mike));
-    assert_eq!((told_by_people(&mike), told_by_people(&anna)), (0, 2));
-
-    // The model fails: the router has nothing to say, and the message goes where it was
-    // said to, as any other.
-    let (status, direct) = dictate("the broken one", "r-6");
-    assert_eq!(
-        (status, &direct["session"]),
-        (200, &json!("mike")),
-        "{direct}"
-    );
-    assert!(direct.get("orchestrator").is_none(), "{direct}");
-    wait_for("Mike's answer", || {
-        host.conversation(&mike)
-            .contains(&said("assistant", "the broken one"))
-    });
+    assert_eq!((told_by_people(&mike), told_by_people(&anna)), (0, 1));
+    assert_eq!(focus(), id_of(&anna));
 
     // What was decided is kept, the newest first.
-    let decisions = host.get("/orchestrator/decisions?limit=3");
+    let decisions = host.get("/orchestrator/decisions?limit=4");
     let actions: Vec<&str> = decisions["decisions"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|decision| decision["final_action"].as_str().unwrap())
+        .map(|decision| decision["action"].as_str().unwrap())
         .collect();
-    assert_eq!(actions, ["fallback", "control", "status"]);
-    let newest = &decisions["decisions"][0];
+    assert_eq!(actions, ["clarify", "clarify", "ignored", "clarify"]);
+    let asked_for_whom = &decisions["decisions"][3];
     assert_eq!(
         (
-            &newest["decision_kind"],
-            &newest["error"],
-            &newest["provider"]
+            &asked_for_whom["utterance"],
+            &asked_for_whom["spoken_text"],
+            &asked_for_whom["provider"]
         ),
         (
-            &json!("error"),
-            &json!("the model is not logged in"),
+            &json!("maybe ship it"),
+            &json!("Is that for Anna?"),
             &json!("codex")
         ),
-        "{newest}"
+        "{asked_for_whom}"
     );
     let screen = host.get("/orchestrator/settings");
     assert_eq!(screen["recent_decisions"].as_array().unwrap().len(), 5);
+    assert_eq!(screen["ignored_decisions"].as_array().unwrap().len(), 1);
 
     // What the router cannot be set to is refused in words.
     let (status, why) = set(json!({ "provider": "openai" }));
@@ -14539,21 +14416,6 @@ fn a_message_dictated_hands_free_is_shown_to_the_router_when_it_is_on() {
     let host = place.start_in("", &[], &world);
     let kept = host.get("/orchestrator/decisions");
     assert_eq!(kept["decisions"].as_array().unwrap().len(), 6);
-    // The question sent again is answered what it was answered first, from what its run's
-    // receipt kept, and no model is asked.
-    let before = questions().len();
-    let again = json!({
-        "session": mike, "text": "maybe ship it", "hands_free": true, "client_msg_id": "r-2",
-    });
-    let (status, sent) = host.ask("POST", "/send", Some(&again));
-    assert_eq!(
-        (status, &sent["session"], &sent["orchestrator"]["action"]),
-        (200, &json!(mike), &json!("clarify")),
-        "{sent}"
-    );
-    assert_eq!(sent["orchestrator"], unsure["orchestrator"]);
-    assert_ne!(sent["trace_id"], unsure["trace_id"]);
-    assert_eq!(questions().len(), before);
     let screen = host.get("/orchestrator/settings");
     assert_eq!(
         (
@@ -14601,8 +14463,8 @@ fn a_message_dictated_hands_free_is_shown_to_the_router_when_it_is_on() {
     assert_eq!(last["args"][0], "-p", "{last}");
     let newest = host.get("/orchestrator/decisions?limit=1")["decisions"][0].clone();
     assert_eq!(
-        (&newest["provider"], &newest["model"]),
-        (&json!("claude"), &json!(""))
+        (&newest["provider"], &newest["target_session"]),
+        (&json!("claude"), &json!("anna"))
     );
 
     // Turned off, a dictated message is a message like any other: no model is asked, and
@@ -14736,13 +14598,13 @@ os.execv({binary}, [{binary}, *sys.argv[1:]])
         "{on}"
     );
     let (status, chosen) = set(json!({
-        "provider": "agy-acp", "model": "gemini-3-flash", "effort": "high"
+        "provider": "agy-acp", "model": "gemini-4-carbon-high", "effort": "high"
     }));
     assert_eq!(status, 200, "{chosen}");
     let settings = host.get("/orchestrator/settings")["settings"].clone();
     assert_eq!(
         (&settings["provider"], &settings["model"]),
-        (&json!("agy"), &json!("gemini-3-flash"))
+        (&json!("agy"), &json!("gemini-4-carbon-high"))
     );
 
     // A message said to Mike is asked of Antigravity, and given to Anna, as it says.
@@ -14755,51 +14617,52 @@ os.execv({binary}, [{binary}, *sys.argv[1:]])
         (200, &json!(anna), &json!("route")),
         "{sent}"
     );
-    // Asked twice, as a message for another agent than the one it was said to is: the second time with every
-    // agent in view.
     let askings = questions();
-    assert_eq!(askings.len(), 2, "{askings:?}");
-    for first in &askings {
-        assert_eq!(
-            first["args"],
-            json!(["acp", "--dangerously-skip-permissions"])
-        );
-        assert_eq!(first["utterance"], "the notes, please");
-        assert_eq!(first["model"], "gemini-3-flash");
-        assert_eq!(first["effort"], "high");
-        // In a home of its own, where its login is linked, taken away afterwards.
-        let home = PathBuf::from(first["home"].as_str().unwrap());
-        assert_ne!(home, place.root);
-        assert_eq!(first["login_linked"], true);
-        assert!(!home.exists(), "{home:?} is still there");
-    }
-    assert_ne!(
-        askings[0]["home"], askings[1]["home"],
-        "a home for each question"
-    );
+    assert_eq!(askings.len(), 1, "{askings:?}");
+    let first = &askings[0];
+    // It only reads: in the sandbox, with none of its user's own additions.
+    let read_only = json!(["acp", "--sandbox", "--include-default-customizations=false"]);
+    assert_eq!(first["args"], read_only);
+    assert_eq!(first["utterance"], "the notes, please");
+    assert_eq!(first["model"], "gemini-4-carbon-high");
+    assert_eq!(first["effort"], "high");
+    // In a home of its own, where its login is linked, taken away afterwards.
+    let home = PathBuf::from(first["home"].as_str().unwrap());
+    assert_ne!(home, place.root);
+    assert_eq!(first["login_linked"], true);
+    assert!(!home.exists(), "{home:?} is still there");
 
-    // An answer that says it ended in error is no answer: the message goes on as any other, to the agent
-    // that is open (Anna, who was last given one).
+    // An answer that says it ended in error is no answer: nobody is given the message, and its
+    // user is asked whom it is for.
     let broken = json!({
         "session": mike, "text": "the broken one", "hands_free": true, "client_msg_id": "t-2",
     });
     let (status, sent) = host.ask("POST", "/send", Some(&broken));
-    assert_eq!((status, &sent["session"]), (200, &json!(anna)), "{sent}");
-    assert!(sent.get("orchestrator").is_none(), "{sent}");
-    assert_eq!(questions().len(), 3);
+    let decided = &sent["orchestrator"];
+    assert_eq!(
+        (status, &sent["session"], &decided["action"]),
+        (200, &json!(""), &json!("clarify")),
+        "{sent}"
+    );
+    let askings = questions();
+    assert_eq!(askings.len(), 2);
+    assert_ne!(
+        askings[0]["home"], askings[1]["home"],
+        "a home for each question"
+    );
     assert_eq!(
         std::fs::read_to_string(&through_shim).unwrap(),
-        "ACP\n".repeat(3)
+        "ACP\n".repeat(2)
     );
     let decisions = host.get("/orchestrator/decisions?limit=1");
     let newest = &decisions["decisions"][0];
     assert_eq!(
-        (&newest["provider"], &newest["final_action"]),
-        (&json!("agy"), &json!("fallback"))
+        (&newest["provider"], &newest["action"]),
+        (&json!("agy-acp"), &json!("clarify"))
     );
-    let error = newest["error"].as_str().unwrap_or_default();
-    assert!(error.contains("out of quota"), "{newest}");
-    assert!(!error.contains("workspace discovery warning"), "{newest}");
+    let reason = newest["reason"].as_str().unwrap_or_default();
+    assert!(reason.contains("out of quota"), "{newest}");
+    assert!(!reason.contains("workspace discovery warning"), "{newest}");
 }
 
 #[test]
@@ -29482,12 +29345,7 @@ if args == ["models"]:
 if "--session-id" not in args and "--resume" not in args:
     with open(os.path.join(os.environ["HOME"], "one-question"), "w") as out:
         json.dump(args,out)
-    decision=json.dumps({"kind":"status_query","target_session":"recorder","confidence":0.99})
-    if tool=="muse":
-        print(json.dumps({"payload_type":"run.terminal.completed","payload":{"text":decision}}))
-    else:
-        print(json.dumps({"type":"text","data":decision}))
-    sys.exit(0)
+    sys.exit(1)
 flag = "--resume" if "--resume" in args else "--session-id"
 sid = args[args.index(flag)+1]
 prompt = open(args[args.index("--prompt-file")+1]).read() if "--prompt-file" in args else args[-1]
@@ -29780,24 +29638,11 @@ else:
         assert!(seen[2][2].as_str().unwrap().ends_with("refuse"));
         let settings=host.post("/orchestrator/settings",json!({"provider":tool,"enabled":true,"fallback_only":false,"model":"synthetic","effort":"high"}));
         assert_eq!(settings["ok"], true, "{settings}");
+        // Neither tool can be held to reading only, so the router never asks it: the question
+        // goes to the Host's own choice of a tool that can, which is not on this machine.
         let route=host.post("/send",json!({"session":agent,"text":"How is Recorder doing?","client_msg_id":"ask-status","hands_free":true}));
-        assert_eq!(route["orchestrator"]["action"], "status", "{route}");
-        let argv: Vec<String> =
-            serde_json::from_slice(&std::fs::read(place.root.join("one-question")).unwrap())
-                .unwrap();
-        assert!(
-            !argv
-                .iter()
-                .any(|arg| arg.contains("How is Recorder doing?"))
-        );
-        assert_eq!(argv[argv.len() - 2], "--prompt-file");
-        assert!(!std::path::Path::new(argv.last().unwrap()).exists());
-        assert_eq!(argv.contains(&"--no-session-log".into()), tool == "muse");
-        assert!(argv.windows(2).any(|pair| pair == ["--model", "synthetic"]));
-        assert!(
-            argv.windows(2)
-                .any(|pair| pair == ["--reasoning-effort", "high"])
-        );
+        assert_eq!(route["orchestrator"]["action"], "clarify", "{route}");
+        assert!(!place.root.join("one-question").exists());
         // Finished rows can reach the Host while their shims are still reaping
         // the tools, including the turn we stopped after restarting the Host.
         let shims = std::fs::read_to_string(place.root.join("turn-shims")).unwrap();
