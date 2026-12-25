@@ -644,3 +644,105 @@ fn bound_privacy_wildcard_and_double_slash_routes_never_bypass_via_query_params(
         Some("art-secret/html")
     );
 }
+
+#[tokio::test]
+async fn bound_privacy_a_stream_follows_the_directory_as_it_changes() {
+    let place = crate::unkept::at_the_port::place("privacy-stream");
+    let app = place.app().await;
+    let made = app
+        .fleet
+        .create(clarp_protocol::requests::CreateAgentRequest {
+            name: "Ada".into(),
+            backend: Some("scripted".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    let agent = app.member(&made.session).unwrap().agent.clone();
+    let directory = |records: Vec<AgentRecord>| {
+        let member = |record| {
+            Arc::new(crate::fleet::Member {
+                record,
+                agent: agent.clone(),
+            })
+        };
+        Arc::new(Directory {
+            members: records.into_iter().map(member).collect(),
+            ..Directory::default()
+        })
+    };
+    let free = record("ben", "", "");
+    let bound = record("ada", "/homes/ada", "theirs");
+    let mut let_in = bound.clone();
+    let_in.readers = vec![free.agent_id.clone()];
+
+    // The one stream reads under a directory where it may not read, one where it was let in,
+    // one where it may not again, and one with a name it did not know.
+    let frame = b"data: {\"session\":\"ada\",\"persona\":\"EVE\",\"text\":\"secret\"}\n\n";
+    let reader = Reader::agent(&free);
+    let mut known = Judged::new(reader.clone());
+    let mut shown = Vec::new();
+    for records in [
+        vec![free.clone(), bound.clone()],
+        vec![free.clone(), let_in],
+        vec![free.clone(), bound.clone()],
+        vec![free.clone(), bound, record("eve", "", "")],
+        vec![free],
+    ] {
+        let now = directory(records);
+        for _ in 0..2 {
+            let kept = known.now(&now).map(|withheld| withheld.frame(frame));
+            let anew = withheld_in(&now, &reader).map(|withheld| withheld.frame(frame));
+            assert_eq!(kept, anew);
+            shown.push(kept.map(|frame| {
+                let frame = String::from_utf8(frame).unwrap();
+                (frame.contains("secret"), frame.contains("EVE"))
+            }));
+        }
+    }
+    let hidden = Some((false, false));
+    let named = Some((false, true));
+    assert_eq!(
+        shown,
+        [
+            hidden, hidden, None, None, hidden, hidden, named, named, None, None
+        ]
+    );
+}
+
+/// Which agent is where is handed on from one directory to the next; what they are called is
+/// not, since it is what a reader is let see.
+#[tokio::test]
+async fn bound_privacy_an_agent_given_a_new_name_is_known_by_it_at_once() {
+    let place = crate::unkept::at_the_port::place("privacy-renamed");
+    let app = place.app().await;
+    let made = app
+        .fleet
+        .create(clarp_protocol::requests::CreateAgentRequest {
+            name: "Ada".into(),
+            backend: Some("scripted".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    let before = app.fleet.directory();
+    assert!(before.anyone(&made.session).is_some());
+    let old = before.names().clone();
+    let named = crate::fleet::Amend::Rename("Eve".into());
+    app.fleet
+        .amend(made.session.clone(), named)
+        .await
+        .unwrap()
+        .unwrap();
+    let now = app.fleet.directory();
+    assert!(Arc::ptr_eq(
+        before.index.get().unwrap(),
+        now.index.get().unwrap()
+    ));
+    let everyone = now.members.iter().chain(&now.janitors);
+    let anew = clarp_privacy::names_of(everyone.map(|member| member.record.as_agent_privacy()));
+    assert_eq!(**now.names(), anew);
+    assert_ne!(*now.names(), old);
+}

@@ -1,6 +1,6 @@
 //! Immutable fleet directory snapshots, lookup indices, and live helper activity queries.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 use clarp_kernel::devices::PushBook;
@@ -8,6 +8,7 @@ use clarp_kernel::helpers;
 use clarp_kernel::launch_directories::{Ledger, Owners};
 use clarp_kernel::personas::Book;
 
+use crate::bound_privacy::AsAgentPrivacy as _;
 use crate::pairing::{self, Device, Scope};
 use crate::wire;
 
@@ -85,6 +86,7 @@ pub struct Directory {
     /// keeps a removed agent's row.
     pub gone: Arc<BTreeMap<String, (String, String)>>,
     pub(crate) index: OnceLock<DirectoryIndex>,
+    pub(crate) names: OnceLock<Arc<HashSet<String>>>,
 }
 
 type PartitionedMembers = (Vec<Arc<Member>>, Vec<Arc<Member>>, Option<Arc<Member>>);
@@ -111,6 +113,16 @@ impl Directory {
     fn index(&self) -> &DirectoryIndex {
         self.index
             .get_or_init(|| DirectoryIndex::build(&self.members, &self.janitors))
+    }
+
+    /// The personas and the sessions of its agents and janitors, as `bound_privacy` keeps them
+    /// visible: made once, since a directory never changes.
+    pub(crate) fn names(&self) -> &Arc<HashSet<String>> {
+        self.names.get_or_init(|| {
+            let everyone = self.members.iter().chain(&self.janitors);
+            let everyone = everyone.map(|member| member.record.as_agent_privacy());
+            Arc::new(clarp_privacy::names_of(everyone))
+        })
     }
 
     /// A setting's text, when it is set.

@@ -1,6 +1,7 @@
 //! JSON and SSE frame redaction engine for withheld bound agents.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use serde_json::{Map, Value};
 
@@ -87,7 +88,21 @@ pub struct Withheld {
     /// Withheld agents by both `agent_id` and `session`.
     agents: HashSet<String>,
     /// Known agent personas and sessions (preserved under `NAME_KEYS`).
-    names: HashSet<String>,
+    names: Arc<HashSet<String>>,
+}
+
+/// The personas and sessions of `agents`: what a [`Withheld`] among them keeps visible. The same
+/// for every reader.
+pub fn names_of<'a>(agents: impl IntoIterator<Item = AgentPrivacy<'a>>) -> HashSet<String> {
+    let mut names = HashSet::new();
+    for agent in agents {
+        for name in [agent.persona, agent.session] {
+            if !names.contains(name) {
+                names.insert(name.to_string());
+            }
+        }
+    }
+    names
 }
 
 impl Withheld {
@@ -97,17 +112,31 @@ impl Withheld {
         agents: impl IntoIterator<Item = AgentPrivacy<'a>>,
         reader: &Reader,
     ) -> Option<Self> {
-        let mut withheld = Self::default();
+        let agents: Vec<_> = agents.into_iter().collect();
+        Self::among_named(agents.iter().copied(), reader, || {
+            Arc::new(names_of(agents.iter().copied()))
+        })
+    }
+
+    /// As [`Self::among`], for a caller that keeps the [`names_of`] the same agents: they are
+    /// asked for only where something is withheld.
+    pub fn among_named<'a>(
+        agents: impl IntoIterator<Item = AgentPrivacy<'a>>,
+        reader: &Reader,
+        names: impl FnOnce() -> Arc<HashSet<String>>,
+    ) -> Option<Self> {
+        let mut withheld = HashSet::new();
         for agent in agents {
-            withheld.names.insert(agent.persona.to_string());
-            withheld.names.insert(agent.session.to_string());
             if !may_read(reader, &agent) {
-                withheld.agents.insert(agent.agent_id.to_string());
-                withheld.agents.insert(agent.session.to_string());
+                withheld.insert(agent.agent_id.to_string());
+                withheld.insert(agent.session.to_string());
             }
         }
-        withheld.agents.remove("");
-        (!withheld.agents.is_empty()).then_some(withheld)
+        withheld.remove("");
+        (!withheld.is_empty()).then(|| Self {
+            agents: withheld,
+            names: names(),
+        })
     }
 
     /// Whether this agent (by id or session) is withheld.

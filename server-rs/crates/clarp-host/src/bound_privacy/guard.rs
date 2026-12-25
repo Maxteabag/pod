@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use clarp_privacy::routes::{About, UNKNOWN_AGENT, effective_class, evaluate_named, path_segments};
 pub use clarp_privacy::routes::{CLASSES, Class, Names, class_of};
 
-use super::{REFUSED, Reader, Withheld, reader_of, refused, withheld_of};
+use super::{Judged, REFUSED, Reader, Withheld, reader_of, refused, withheld_of};
 use crate::edge::{App, Principal};
 use crate::fleet::Member;
 
@@ -253,13 +253,14 @@ async fn blanked(response: Response, withheld: &Withheld, readable: bool) -> Res
 
 fn sse_filtered(body: Body, app: App, reader: Reader) -> Body {
     let inner = body.into_data_stream();
-    let judged = move |frame: &[u8]| match withheld_of(&app, &reader) {
+    let mut known = Judged::new(reader);
+    let judged = move |frame: &[u8]| match known.now(&app.fleet.directory()) {
         Some(withheld) => withheld.frame(frame),
         None => frame.to_vec(),
     };
     let frames = futures_util::stream::unfold(
         (inner, Vec::<u8>::new(), judged, false),
-        |(mut inner, mut held, judged, done)| async move {
+        |(mut inner, mut held, mut judged, done)| async move {
             if done {
                 return None;
             }

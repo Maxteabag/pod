@@ -17,7 +17,7 @@ pub use policy::{
     ASKED, Asked, Binding, Change, ReadersChange, apply_reader_list, binding_card, must_ask,
     reader_card,
 };
-pub use redact::{CARRIED, NAME_KEYS, WHOSE, Withheld, is_token, kept_key};
+pub use redact::{CARRIED, NAME_KEYS, WHOSE, Withheld, is_token, kept_key, names_of};
 pub use routes::{
     About, CLASSES, Class, Names, class_of, effective_class, evaluate_named, path_segments,
     percent_decode_segment,
