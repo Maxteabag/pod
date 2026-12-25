@@ -484,7 +484,19 @@ impl MockHost {
                             ),
                             "/attention" => (200, None, json!({"items": []}).to_string()),
                             "/background-jobs" => (200, None, json!({"jobs": []}).to_string()),
-                            "/agent-conversations" => (200, None, json!({"conversations": []}).to_string()),
+                            "/agent-conversations" => {
+                                let tag = "W/\"rooms-v1\"".to_owned();
+                                if inm.as_deref() == Some(tag.as_str()) {
+                                    (304, Some(tag), String::new())
+                                } else {
+                                    let room = json!({
+                                        "conversation_id": "pair:ag-1:ag-2",
+                                        "title": "Rachel and Mike",
+                                        "latest_revision": 4
+                                    });
+                                    (200, Some(tag), json!({"conversations": [room]}).to_string())
+                                }
+                            }
                             "/intentions" => {
                                 let omit = query.contains("include_uncaptured=false");
                                 let uncaptured = if omit {
@@ -788,6 +800,27 @@ fn snapshot_and_artifacts_short_circuit_on_etag_304_and_load_archived_lazily() {
         e.archived().agents().len() == 2 && !e.has_more_archived()
     });
     assert_eq!(host.requests("/agents/archived").len(), 2);
+}
+
+#[test]
+fn an_unchanged_list_of_agent_conversations_is_read_again_as_a_304_and_keeps_its_rooms() {
+    let host = MockHost::start();
+    let mut d = MiniDriver::new(&host.base);
+    d.engine.start();
+    let polls = |host: &MockHost| host.requests("/agent-conversations");
+    d.until("the first list of rooms", |e| e.rooms().len() == 1);
+    d.settle(Duration::from_millis(600));
+    let before = polls(&host).len();
+    assert_eq!((polls(&host)[0].if_none_match.clone(), polls(&host)[0].status), (None, 200));
+
+    host.push_sse(json!({"type": "transcript-updated", "session": "rachel"}));
+    d.until("the next poll", |_| polls(&host).len() > before);
+    d.settle(Duration::from_millis(200));
+    let last = polls(&host).pop().unwrap();
+    assert_eq!(last.if_none_match.as_deref(), Some("W/\"rooms-v1\""));
+    assert_eq!(last.status, 304);
+    assert_eq!(d.engine.rooms().len(), 1, "a 304 keeps the rooms held");
+    assert_eq!(d.engine.rooms()[0]["conversation_id"], "pair:ag-1:ag-2");
 }
 
 #[test]

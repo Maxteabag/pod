@@ -158,7 +158,7 @@ or artifact list of a large fleet can be), and OkHttp caches only with a `Cache`
 app gets 304s once its client keeps the response. The iOS build that carries the list cache keeps
 these two answers in a memory-only `URLCache` of 32 MB, so an answer of up to about 1.6 MB
 (decoded) is revalidated by URLSession itself; a larger one is fetched whole. Any other app
-that wants the saving keeps the body and its tag itself and sends `If-None-Match` explicitly. Every other route stays `no-store`. A Host without the feature sends no `ETag` and ignores `If-None-Match`.
+that wants the saving keeps the body and its tag itself and sends `If-None-Match` explicitly. Except `GET /agent-conversations` ("Pair conversations"), every other route stays `no-store`. A Host without the feature sends no `ETag` and ignores `If-None-Match`.
 
 ### Changed list transfers
 
@@ -1305,6 +1305,10 @@ GET /agent-conversations
                        "sender_name", "delivery", "revision"}}]}
 GET /log?session=pair:…:…&limit=100[&after_revision=N|&before=<message_id>]
 ```
+
+With feature `agent_conversations_etag` (Rust Host contract 299) the list carries a weak `ETag`:
+send it back in `If-None-Match`, and while nothing changed for the same caller the Host answers
+`304 Not Modified` with no body, by the rules of [Unchanged lists](#unchanged-lists-etag-and-304-feature-list_etags-rust-host-contract-181).
 
 The pair `/log` shares the ordinary response shape and revision clock. Each turn
 carries `sender_*` = the author. A delivered prompt is `role: user`,
