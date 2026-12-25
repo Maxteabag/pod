@@ -1221,13 +1221,17 @@ tools=0
 # Never install a bare `pod` binary (collides with CocoaPods on macOS).
 primary_suffixes=(
     admin app recordings connectors goal sub-agent agent-artifacts agent-bg agent-tasks
-    media-publish story memory status-fork adopt tui
+    media-publish story status-fork adopt tui
     message-watch podcast-history github-workflow-artifact
 )
 # The Rust dispatcher answers these directly; the remaining generated tools are refusal stubs
 # unless backed by a bundled skill script below.
 rust_suffixes=(agent-bg admin goal agent-tasks agent-artifacts story)
-stub_suffixes=(memory tui podcast-history github-workflow-artifact)
+stub_suffixes=(tui podcast-history github-workflow-artifact)
+# This Host has no `memory` tool, and says so by having none: these tools come first on an agent's
+# path, so a refusal stub under that name hid the user's own working clarp-memory. The stub an
+# earlier install left goes too, and with it the wrappers that only led to it (below).
+rm -f "$share/tools/pod-memory" "$share/tools/clarp-memory"
 rust_tools=()
 _link_clarp_alias() {
     local suffix="$1"
@@ -1239,7 +1243,7 @@ for suffix in $( {
     printf '%s\n' "${rust_suffixes[@]}" "${stub_suffixes[@]}"
     ls "$python_share"/bin 2>/dev/null | sed -n 's/^clarp-//p' || true
 } | sort -u); do
-    case "$suffix" in app|recordings|connectors|ctl|sub-agent|media-publish|status-fork|adopt|message-watch) continue ;; esac
+    case "$suffix" in app|recordings|connectors|ctl|sub-agent|media-publish|status-fork|adopt|message-watch|memory) continue ;; esac
     cat > "$share/tools/.pod-$suffix.new" <<EOF
 #!/bin/sh
 # Written by install-host: one of an agent's own tools on the Pod Host.
@@ -1853,6 +1857,13 @@ def can_manage(path: Path, target: Path) -> bool:
         except OSError:
             pass
     return False
+
+# Wrappers of an earlier install for a tool this Host does not have. A program of the user's own
+# under the name stays.
+for name in ("pod-memory", "clarp-memory"):
+    path = bin_dir / name
+    if (path.exists() or path.is_symlink()) and can_manage(path, tools_dir / name):
+        path.unlink()
 
 for suffix in suffixes:
     for prefix, fallback_prefix in (("pod", "clarp"), ("clarp", "pod")):

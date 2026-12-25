@@ -141,6 +141,11 @@ def builds(machine, letters):
 
 def test_the_steady_release_survives_two_installs_and_the_rollback_starts_it(machine):
     v = builds(machine, "abcd")
+    # A Host that ran says which releases its agents' skills are linked into: none here. Where none
+    # has said so, every release is kept.
+    record = machine.share / "data/install.json"
+    record.parent.mkdir(parents=True)
+    record.write_text('{"linked_releases": []}\n')
     machine.install("a")
     machine.backdate(31)
     said = machine.install("b").stdout
@@ -156,7 +161,9 @@ def test_the_steady_release_survives_two_installs_and_the_rollback_starts_it(mac
     assert machine.steady() == v["a"]
     assert "echo clarp-host d" in machine.running_binary()
 
-    calls_before = (machine.standin / "systemctl.log").read_text().count("restart clarp-host.service")
+    # Started or restarted: which of the two depends on whether its socket holds the port.
+    started = "start clarp-host.service"
+    calls_before = (machine.standin / "systemctl.log").read_text().count(started)
     said = machine.run("--rollback").stdout
     assert f"rolled back: left {v['d']}, started {v['a']}" in said
     assert "echo clarp-host a" in machine.running_binary()
@@ -166,7 +173,7 @@ def test_the_steady_release_survives_two_installs_and_the_rollback_starts_it(mac
     assert unit == (machine.releases / v["a"] / "clarp-host.service").read_text()
     assert f"releases/{v['a']}/skills" in unit
     log = (machine.standin / "systemctl.log").read_text()
-    assert log.count("restart clarp-host.service") == calls_before + 1
+    assert log.count(started) == calls_before + 1
     # The release started is the one on record as current now.
     assert f"version={v['a']}" in (machine.releases / "current").read_text()
 
@@ -296,6 +303,14 @@ def test_install_host_writes_primary_pod_cli_wrappers_and_silent_clarp_aliases(m
     custom = local_bin / "pod-memory"
     custom.write_text("#!/bin/sh\necho custom-user-tool\n")
     custom.chmod(0o755)
+    # What an earlier install left: a refusal stub that hid the user's own tool of that name, and
+    # a wrapper that led to it.
+    stubs = machine.share / "tools"
+    stubs.mkdir(parents=True, exist_ok=True)
+    (stubs / "pod-memory").write_text("#!/bin/sh\nexit 69\n")
+    (stubs / "clarp-memory").symlink_to("pod-memory")
+    stale = local_bin / "clarp-memory"
+    stale.write_text("#!/bin/sh\n# managed-by-clarp\nexit 69\n")
 
     out = machine.run(
         "--from", str(machine.base / "dist-a"),
@@ -304,11 +319,11 @@ def test_install_host_writes_primary_pod_cli_wrappers_and_silent_clarp_aliases(m
         "--seats-tool", "off", "--whisper", "off", "--speech-keys", "off",
         "--push-keys", "off", "--push-relay", "off", "--files-only",
     ).stdout
-    assert "the agents' own tools: 16 names" in out
+    assert "the agents' own tools: 18 names" in out
 
     suffixes = (
         "admin", "goal", "sub-agent", "agent-artifacts", "agent-bg", "agent-tasks",
-        "media-publish", "story", "memory", "status-fork", "adopt", "tui",
+        "media-publish", "story", "status-fork", "adopt", "tui", "app", "connectors", "recordings",
         "message-watch", "podcast-history", "github-workflow-artifact", "ctl",
     )
     tools = machine.share / "tools"
@@ -326,11 +341,13 @@ def test_install_host_writes_primary_pod_cli_wrappers_and_silent_clarp_aliases(m
         assert "# managed-by-clarp" in clarp_bin.read_text()
 
         pod_bin = local_bin / f"pod-{suffix}"
-        if suffix == "memory":
-            assert pod_bin.read_text() == "#!/bin/sh\necho custom-user-tool\n"
-        else:
-            assert pod_bin.is_file() and os.access(pod_bin, os.X_OK), pod_bin
-            assert "# managed-by-clarp" in pod_bin.read_text()
+        assert pod_bin.is_file() and os.access(pod_bin, os.X_OK), pod_bin
+        assert "# managed-by-clarp" in pod_bin.read_text()
+
+    assert custom.read_text() == "#!/bin/sh\necho custom-user-tool\n"
+    assert not os.path.lexists(stale), "a wrapper that led to the stub goes with it"
+    for name in ("pod-memory", "clarp-memory"):
+        assert not os.path.lexists(tools / name), "no stub hides the user's own tool"
 
     # Exercise the installed script without the checkout or a real Host.
     # A different Host's tool on PATH must not receive the call.
