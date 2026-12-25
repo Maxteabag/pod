@@ -78,11 +78,13 @@ fn a_shim_is_started_with_everything_its_turn_needs() {
         .iter()
         .filter(|(_, value)| value.is_some())
         .count();
+    // The agent's own setting, the Host's, and the path with the agent CLIs' folders on it.
     assert_eq!(
         given.len(),
-        configured + 1,
+        configured + 2,
         "the agent and its Host settings"
     );
+    assert!(given.iter().any(|(name, _)| *name == "PATH"), "{given:?}");
 }
 
 #[test]

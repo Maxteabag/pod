@@ -550,7 +550,7 @@ fn a_turn_whose_tool_is_signed_out_under_it_ends_on_the_login_and_holds_nothing(
     let said = host.conversation(&agent);
     assert!(
         said.iter()
-            .any(|(_, text)| text.starts_with("Sign-in expired")
+            .any(|(_, text)| text.starts_with("Not signed in")
                 && text.contains("Not logged in. Please run /login")),
         "{said:?}"
     );

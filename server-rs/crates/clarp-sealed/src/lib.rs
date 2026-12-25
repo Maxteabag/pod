@@ -324,9 +324,6 @@ pub const NOT_READ: &[&str] = &[
     "POD_",
     // Set from the chosen cwd for the shim child, never read from the ambient environment.
     "PWD",
-    // Looked up in an OpenCode turn's own environment, which names the file the lane's server
-    // reads (issue 763); never read from the Host's.
-    "OPENCODE_CONFIG",
     "POST",
     "PUSH_NOW",
     "RING_URGENT",

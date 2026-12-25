@@ -57,7 +57,8 @@ fn admin_gap_paths_names_the_rust_installation() {
 #[test]
 fn admin_gap_help_reports_the_selected_command_without_dispatching() {
     for (args, expected) in [
-        ("--help", "usage: pod-admin [-h]"),
+        ("--help", "usage: pod-admin COMMAND [ARGS...]"),
+        ("-h", "usage: pod-admin COMMAND [ARGS...]"),
         (
             "agent --help",
             "usage: pod-admin agent [-h] {archive,create,fork,helper-state,provider,transit}",
@@ -76,6 +77,13 @@ fn admin_gap_help_reports_the_selected_command_without_dispatching() {
         assert!(answer.stdout.starts_with(expected), "{}", answer.stdout);
         assert!(answer.stderr.is_empty());
     }
+    // The overview says what every command is for, the ones a new user needs first.
+    let overview = help(&["--help".to_string()]).unwrap().stdout;
+    assert!(overview.contains("  doctor  "), "{overview}");
+    assert!(
+        overview.contains("check the Host, each agent CLI"),
+        "{overview}"
+    );
     assert!(help(&["prompt", "--text", "--help"].map(str::to_string)).is_none());
 }
 
