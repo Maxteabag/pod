@@ -25,9 +25,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Extension, Json, Router};
-use clarp_kernel::chip::{
-    self, Activity, Attention, Budget, Fleet, Left, Pacer, Register, Shown, Spent,
-};
+use clarp_kernel::chip::{self, Activity, Attention, Budget, Fleet, Left, Pacer, Register, Spent};
 use serde_json::{Value, json};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
@@ -38,6 +36,9 @@ use crate::edge::{ApiError, App, Principal};
 use crate::pairing::Scope;
 use crate::relay::{Limited, Outcome, Push, Relay};
 use clarp_kernel::alert_routes::{ActivityRoutes, Path};
+
+mod roster;
+use roster::Known;
 
 /// What this desk keeps, declared once (`kept.rs`: the registry walks it at every start).
 pub(crate) const KEPT: &[crate::kept::Kind] =
@@ -64,6 +65,7 @@ struct Held {
     register: Register,
     budget: Budget<Carried>,
     badge_at_ms: i64,
+    roster: Known,
 }
 
 /// The chip of this Host.
@@ -78,31 +80,6 @@ pub struct Chip {
     /// Where the relay tells of its limits: held here too, so that it stays open on a Host
     /// that has no relay.
     _limits: UnboundedSender<Limited>,
-}
-
-/// What the Host knows of every agent, as the chip's rules read it: the janitors too, since the
-/// stream of turns the chip follows tells of their turns as well, and a quiet agent's work is not
-/// "agents working" (the kernel's one definition of quiet).
-fn roster(app: &App) -> Fleet {
-    let directory = app.fleet.directory();
-    let everyone = directory.members.iter().chain(directory.janitors.iter());
-    let agents = everyone.map(|member| {
-        let record = &member.record;
-        let helper_of = match (&record.parent_agent_id, record.is_helper()) {
-            (Some(parent), true) => parent.clone(),
-            _ => String::new(),
-        };
-        let shown = Shown {
-            session: record.session.clone(),
-            persona: record.persona.clone(),
-            helper_of,
-            archived: record.archived_at_ms.is_some(),
-            janitor: record.is_quiet(),
-            activity: Value::Null,
-        };
-        (record.agent_id.clone(), shown)
-    });
-    agents.collect()
 }
 
 fn seconds(now_ms: i64) -> f64 {
@@ -149,6 +126,7 @@ impl Chip {
                 register: Register::kept(activities),
                 budget: Budget::new(Spent::kept(kept.get(DAY).map(Vec::as_slice))),
                 badge_at_ms: 0,
+                roster: Known::default(),
             });
         }
         held.as_mut()
@@ -158,7 +136,8 @@ impl Chip {
     pub async fn present(&self, app: &App) -> Option<Value> {
         let mut guard = self.held.lock().await;
         let held = Self::read(&mut guard, app).await.ok()?;
-        Some(held.pacer.now(&roster(app), app.clock.now_ms()))
+        let roster = held.roster.now(&app.fleet.directory());
+        Some(held.pacer.now(&roster, app.clock.now_ms()))
     }
     async fn keep_register(app: &App, register: &Register) -> Result<(), Unavailable> {
         let activities: Vec<&Activity> = register.activities().collect();
@@ -257,7 +236,8 @@ impl Chip {
         let Ok(held) = Self::read(&mut guard, app).await else {
             return;
         };
-        let (roster, now_ms) = (roster(app), app.clock.now_ms());
+        let now_ms = app.clock.now_ms();
+        let roster = held.roster.now(&app.fleet.directory());
         self.count_badge(app, held, &roster, now_ms, false);
         let directory = app.fleet.directory();
         let recipient = event["agent_id"].as_str().unwrap_or_default();
@@ -306,7 +286,8 @@ impl Chip {
         let Ok(held) = Self::read(&mut guard, app).await else {
             return;
         };
-        let (roster, now_ms) = (roster(app), app.clock.now_ms());
+        let now_ms = app.clock.now_ms();
+        let roster = held.roster.now(&app.fleet.directory());
         self.count_badge(app, held, &roster, now_ms, true);
     }
 
@@ -337,7 +318,8 @@ impl Chip {
         let Ok(held) = Self::read(&mut guard, app).await else {
             return;
         };
-        let (roster, now_ms) = (roster(app), app.clock.now_ms());
+        let now_ms = app.clock.now_ms();
+        let roster = held.roster.now(&app.fleet.directory());
         if held.pacer.wake_at().is_some_and(|wake| wake <= now_ms) {
             self.count_badge(app, held, &roster, now_ms, false);
             if let Some(push) = held.pacer.woken(&roster, now_ms) {

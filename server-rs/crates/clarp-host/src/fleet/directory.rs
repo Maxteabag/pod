@@ -14,7 +14,7 @@ use crate::wire;
 
 use super::{Member, Peer};
 
-#[derive(Default)]
+#[derive(Default, PartialEq, Eq)]
 pub(crate) struct DirectoryIndex {
     member_by_session: HashMap<String, usize>,
     member_by_id: HashMap<String, usize>,
@@ -85,7 +85,8 @@ pub struct Directory {
     /// agent wrote, or that answers one, still names it by them, as the Python Host's roster
     /// keeps a removed agent's row.
     pub gone: Arc<BTreeMap<String, (String, String)>>,
-    pub(crate) index: OnceLock<DirectoryIndex>,
+    pub(crate) index: OnceLock<Arc<DirectoryIndex>>,
+    /// Never handed on with the index, which stands when an agent is renamed.
     pub(crate) names: OnceLock<Arc<HashSet<String>>>,
 }
 
@@ -109,10 +110,63 @@ pub(super) fn apart(members: &[Arc<Member>]) -> PartitionedMembers {
     (roster, janitors, oracle_internal)
 }
 
+/// Whether two lists name the same agents in the same places.
+fn same_places(before: &[Arc<Member>], now: &[Arc<Member>]) -> bool {
+    before.len() == now.len()
+        && before.iter().zip(now).all(|(before, now)| {
+            Arc::ptr_eq(before, now)
+                || (before.record.agent_id == now.record.agent_id
+                    && before.record.session == now.record.session)
+        })
+}
+
 impl Directory {
+    /// The index of the directory before, for one that names the same agents in the same
+    /// places: most changes of the fleet are of one agent's record or cursor and move nobody,
+    /// and a new index is a copy of every name.
+    pub(super) fn index_kept(
+        &self,
+        members: &[Arc<Member>],
+        janitors: &[Arc<Member>],
+    ) -> OnceLock<Arc<DirectoryIndex>> {
+        match self.index.get() {
+            Some(index)
+                if same_places(&self.members, members) && same_places(&self.janitors, janitors) =>
+            {
+                debug_assert!(**index == DirectoryIndex::build(members, janitors));
+                OnceLock::from(index.clone())
+            }
+            _ => OnceLock::new(),
+        }
+    }
+
+    /// Whether what a chat shows of coordination is chosen from the same records as here
+    /// ([`crate::hidden_coordination::Roster`]).
+    pub(super) fn choices_stand(
+        &self,
+        members: &[Arc<Member>],
+        janitors: &[Arc<Member>],
+        oracle_internal: Option<&Arc<Member>>,
+    ) -> bool {
+        let same = |before: &Arc<Member>, now: &Arc<Member>| {
+            Arc::ptr_eq(before, now)
+                || crate::hidden_coordination::Roster::same(&before.record, &now.record)
+        };
+        let all = |before: &[Arc<Member>], now: &[Arc<Member>]| {
+            before.len() == now.len() && before.iter().zip(now).all(|(a, b)| same(a, b))
+        };
+        all(&self.members, members)
+            && all(&self.janitors, janitors)
+            && match (&self.oracle_internal, oracle_internal) {
+                (Some(before), Some(now)) => same(before, now),
+                (None, None) => true,
+                _ => false,
+            }
+    }
+
     fn index(&self) -> &DirectoryIndex {
         self.index
-            .get_or_init(|| DirectoryIndex::build(&self.members, &self.janitors))
+            .get_or_init(|| Arc::new(DirectoryIndex::build(&self.members, &self.janitors)))
     }
 
     /// The personas and the sessions of its agents and janitors, as `bound_privacy` keeps them

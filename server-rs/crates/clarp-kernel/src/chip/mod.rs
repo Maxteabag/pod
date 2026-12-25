@@ -20,7 +20,7 @@ mod budget;
 
 pub use budget::{Activity, BURST, Budget, DAY_MOST, Day, Left, REFILL_S, Register, Spent};
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -294,42 +294,29 @@ fn of<'a>(fleet: &'a [(String, Shown)], agent_id: &str) -> Option<&'a Shown> {
     all.find(|(id, _)| id == agent_id).map(|(_, agent)| agent)
 }
 
-/// The top-level agent of every agent that may show: itself, or the agent it works under,
+/// The top-level agent of an agent that may show: itself, or the agent it works under,
 /// however many helpers deep. A helper names its parent by id, else by session. One whose
 /// parent may not show is its own, and so is every one of helpers that name each other.
-fn owners<'a>(listed: &[(&'a str, &'a Shown)]) -> BTreeMap<&'a str, &'a str> {
-    let mut alias: BTreeMap<&str, &str> = BTreeMap::new();
-    for (agent_id, _) in listed {
-        alias.entry(*agent_id).or_insert(*agent_id);
-    }
-    for (agent_id, agent) in listed {
-        if !agent.session.is_empty() {
-            alias.entry(agent.session.as_str()).or_insert(*agent_id);
-        }
-    }
-    let agent_of: BTreeMap<&str, &Shown> = listed.iter().copied().collect();
-    let parent = |agent_id: &str| -> Option<&'a str> {
-        let agent = agent_of.get(agent_id)?;
-        if agent.helper_of.is_empty() {
+fn owner_of<'a>(listed: &[(&'a str, &'a Shown)], agent: (&'a str, &'a Shown)) -> &'a str {
+    let parent = |(agent_id, agent): (&str, &Shown)| -> Option<(&'a str, &'a Shown)> {
+        let named = agent.helper_of.as_str();
+        if named.is_empty() {
             return None;
         }
-        let found = alias.get(agent.helper_of.as_str()).copied()?;
-        (found != agent_id).then_some(found)
+        let by_id = listed.iter().find(|(id, _)| *id == named);
+        let found = by_id.or_else(|| listed.iter().find(|(_, agent)| agent.session == named))?;
+        (found.0 != agent_id).then_some(*found)
     };
-    let mut owners = BTreeMap::new();
-    for (agent_id, _) in listed {
-        let mut seen = BTreeSet::from([*agent_id]);
-        let mut top = *agent_id;
-        while let Some(up) = parent(top) {
-            if !seen.insert(up) {
-                top = *agent_id;
-                break;
-            }
-            top = up;
+    let mut seen = vec![agent.0];
+    let mut top = agent;
+    while let Some(up) = parent(top) {
+        if seen.contains(&up.0) {
+            return agent.0;
         }
-        owners.insert(*agent_id, top);
+        seen.push(up.0);
+        top = up;
     }
-    owners
+    top.0
 }
 
 /// What the chip says of a fleet. `seen` are the agents the stream of turns told of, with
@@ -344,21 +331,28 @@ pub fn content(
     attention: &Attention,
     now_ms: i64,
 ) -> Value {
-    let mut all: Vec<(&str, &Shown)> = roster
-        .iter()
-        .map(|(agent_id, agent)| (agent_id.as_str(), agent))
-        .collect();
+    // The fleet is thousands of agents where those the stream told of are a few: it is walked
+    // once, not once for each of them.
+    let mut told: HashMap<&str, &Shown> = HashMap::with_capacity(seen.len());
     for (agent_id, agent) in seen {
-        if of(roster, agent_id).is_none() {
-            all.push((agent_id, agent));
+        told.entry(agent_id).or_insert(agent);
+    }
+    let mut known: HashSet<&str> = HashSet::with_capacity(seen.len());
+    let mut listed: Vec<(&str, &Shown)> = Vec::new();
+    for (agent_id, agent) in roster {
+        if told.contains_key(agent_id.as_str()) {
+            known.insert(agent_id);
+        }
+        if agent.listed() {
+            listed.push((agent_id, agent));
         }
     }
-    let listed: Vec<(&str, &Shown)> = all
-        .into_iter()
-        .filter(|(_, agent)| agent.listed())
-        .collect();
+    for (agent_id, agent) in seen {
+        if !known.contains(agent_id.as_str()) && agent.listed() {
+            listed.push((agent_id, agent));
+        }
+    }
     let is_listed = |agent_id: &str| listed.iter().any(|(id, _)| *id == agent_id);
-    let owners = owners(&listed);
     let items = attention.each();
     let flagged: BTreeSet<&str> = items
         .iter()
@@ -368,7 +362,7 @@ pub fn content(
     let other = items.iter().filter(|agent| !is_listed(agent)).count();
     let row_of = |agent_id: &str| -> Row {
         match (
-            of(seen, agent_id),
+            told.get(agent_id).copied(),
             listed.iter().find(|(id, _)| *id == agent_id),
         ) {
             (Some(agent), _) => Row::of(agent_id, agent),
@@ -386,11 +380,11 @@ pub fn content(
     // Each top-level agent with the agents under it that the stream told of or the badge
     // names, in the order the agents came.
     let mut teams: Vec<(&str, Vec<&str>)> = Vec::new();
-    for (agent_id, _) in &listed {
-        if of(seen, agent_id).is_none() && !flagged.contains(agent_id) {
+    for (agent_id, agent) in &listed {
+        if !told.contains_key(agent_id) && !flagged.contains(agent_id) {
             continue;
         }
-        let owner = owners.get(agent_id).copied().unwrap_or(*agent_id);
+        let owner = owner_of(&listed, (*agent_id, *agent));
         match teams.iter_mut().find(|(top, _)| *top == owner) {
             Some((_, members)) => members.push(*agent_id),
             None => teams.push((owner, vec![*agent_id])),

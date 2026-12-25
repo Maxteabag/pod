@@ -126,10 +126,33 @@ impl Fleet {
     }
 
     pub(super) fn publish(&self) {
-        let settings = Arc::new(self.settings.clone());
+        // What a change of one agent leaves as it was is handed on, not made again: this runs
+        // several times a turn, and all of it is as long as the fleet.
+        let before = self.directory.borrow().clone();
+        let settings_stand = *before.settings == self.settings;
+        let settings = if settings_stand {
+            before.settings.clone()
+        } else {
+            Arc::new(self.settings.clone())
+        };
         // The one that works out what agents' tools are told reads the same settings.
         self.works.telling.settings_are(settings.clone());
         let (roster, janitors, oracle_internal) = apart(&self.members);
+        let index = before.index_kept(&roster, &janitors);
+        let choices = || {
+            crate::hidden_coordination::Roster::of(
+                &self.settings,
+                self.members.iter().map(|member| &member.record),
+            )
+        };
+        let coordination = if settings_stand
+            && before.choices_stand(&roster, &janitors, oracle_internal.as_ref())
+        {
+            debug_assert!(before.coordination == choices());
+            before.coordination.clone()
+        } else {
+            choices()
+        };
         self.directory.send_replace(Arc::new(Directory {
             launch_usage: self.launch_usage.clone(),
             cwd_owners: self.cwd_owners.clone(),
@@ -142,13 +165,10 @@ impl Fleet {
             cursors: self.cursors.clone(),
             legacy_peers: self.legacy_peers.clone(),
             settings,
-            coordination: crate::hidden_coordination::Roster::of(
-                &self.settings,
-                self.members.iter().map(|member| &member.record),
-            ),
+            coordination,
             personas: self.book.clone(),
             gone: Arc::new(self.gone.clone()),
-            index: OnceLock::new(),
+            index,
             names: OnceLock::new(),
         }));
         self.epochs.directory.fetch_add(1, Ordering::Release);
