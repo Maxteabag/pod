@@ -104,7 +104,11 @@ component ArtifactRow inherits Rectangle {
     // What went wrong, else how far it has come or when it is.
     property <string> state: root.artifact.outcome != "" ? root.artifact.outcome
         : root.artifact.progress != "" ? root.artifact.progress : root.artifact.countdown;
-    property <string> source: root.artifact.agent == "" ? root.artifact.kind : @tr("{0}, {1}", root.artifact.kind, root.artifact.agent);
+    // A generic kind word ("Artifact") says nothing the row does not; only real kinds are named.
+    property <bool> generic-kind: root.artifact.raw-kind == "" || root.artifact.raw-kind == "artifact" || root.artifact.raw-kind == "item";
+    property <string> kind-word: root.generic-kind ? "" : root.artifact.kind;
+    property <string> source: root.artifact.agent == "" ? root.kind-word
+        : root.kind-word == "" ? root.artifact.agent : @tr("{0}, {1}", root.kind-word, root.artifact.agent);
     changed selected => { root.scroll-pending = root.selected; }
     Timer {
         interval: 1ms;
@@ -141,9 +145,9 @@ component ArtifactRow inherits Rectangle {
         VerticalLayout {
             horizontal-stretch: 1;
             Label { text: root.artifact.title; font-weight: 500; }
-            if !root.asking: Caption {
+            if !root.asking && (root.source != "" || root.artifact.form): Caption {
                 // i18n: Updates page, artifact row, after the kind when this app cannot show an interactive form
-                text: root.artifact.form ? root.source + ". " + @tr("Interactive form unavailable") : root.source;
+                text: root.artifact.form ? (root.source == "" ? "" : root.source + ". ") + @tr("Interactive form unavailable") : root.source;
                 font-size: ChromeText.small;
             }
             // i18n: Updates page, question in the row before an artifact is deleted
