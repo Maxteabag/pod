@@ -2292,6 +2292,24 @@ behind it. The field is
 `false` on every other item and absent on other events; an older Host sends neither, and takes
 one item per turn.
 
+**Other agents' waiting messages are read together** (Rust Host contract 306, feature
+`agent_messages_read_together`). When a turn starts for another agent's message and more such
+messages wait directly behind it, the turn takes all of them, as it does the user's: each leaves
+the queue as a started item, is a `/log` row of its own whose `read_into` names the turn, and
+keeps its mark for the agents. The prompt names every sender first and then holds each message
+under `[1] From <name> (<session>):`, `[2] From …`. The answer is one turn, on the first
+message's; `GET /log?session=pair:…` shows it in the pair of each agent it answers. The run
+stops at the first item that is not another agent's plain message: the user's, a front desk's
+relay, an automation's, one sent with `queue_if_busy`, one a Stop holds, one that is spoken or in
+a call, a command of the tool's own (`/…`), one from an agent this Host does not know, or one
+from an agent whose words have other readers (feature `bound_privacy`) than those of the agents
+already in the prompt. That item keeps its own turn. When the turn ends before its tool did
+anything, whoever stopped it or however it failed, the messages after the first wait again,
+behind the user's items and ahead of the rest: the user's Stop holds them like all that waits,
+and after a failure each has a turn of its own. When it had begun its work they end with it; the
+note an agent gets to take up a turn that was cut short names each of them. Their queue items say
+`read_together: false`: that field is about the user's own messages.
+
 **An agent that moved to another Host** (feature `agent_moved`). When another Host (the
 Rust Host) has imported an agent and taken up its native session, it marks the agent moved:
 `POST /agent-moved {"session", "moved_to": {"host", "id"}}`, and takes the move back with

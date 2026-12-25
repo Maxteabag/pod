@@ -102,12 +102,27 @@ impl Policy {
     }
 }
 
-pub fn reminder(session: &str, sender: Option<&str>) -> String {
-    let sender = sender
-        .filter(|sender| !sender.is_empty())
-        .map_or_else(String::new, |name| format!(" ({name})"));
+/// `senders`: who sent the messages the turn answers, one for each message it began with; empty
+/// where a sender has no name.
+pub fn reminder(session: &str, senders: &[&str]) -> String {
+    let mut names: Vec<&str> = Vec::new();
+    for name in senders.iter().filter(|name| !name.is_empty()) {
+        if !names.contains(name) {
+            names.push(name);
+        }
+    }
+    let named = if names.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", names.join(", "))
+    };
+    let answers = if senders.len() > 1 {
+        "messages from other agents"
+    } else {
+        "a message from another agent"
+    };
     format!(
-        "Coordination: this turn answers a message from another agent{sender}. The user has \
+        "Coordination: this turn answers {answers}{named}. The user has \
          chosen not to see such turns in this chat, so nothing you write in it, your final \
          reply included, reaches the user. To tell the user something, run \
          `pod-admin tell-user --from {session} --text '...'`: it appears in this chat \

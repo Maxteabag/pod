@@ -16,7 +16,9 @@ impl Work {
                 self.agent
                     .gathered(*turn)
                     .iter()
-                    .filter(|one| one.given_back >= TAKEN_FOR_NOTHING - 1)
+                    // Another agent's message always comes to a turn of its own: each turn
+                    // that gives some back has ended the one it began for.
+                    .filter(|one| !one.from_agent && one.given_back >= TAKEN_FOR_NOTHING - 1)
                     .map(|one| AgentEvent::Turn {
                         turn: one.turn,
                         change: TurnEvent::Settled {

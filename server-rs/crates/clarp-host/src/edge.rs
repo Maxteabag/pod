@@ -44,7 +44,7 @@ pub(crate) use types::body_text;
 pub use types::{ApiError, Asker, Door};
 
 /// The contract this Host speaks. Apps discover available features in `FEATURES`.
-pub const HOST_CONTRACT: u64 = 305;
+pub const HOST_CONTRACT: u64 = 306;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// Advertise optional capabilities only when this Host can serve them.
@@ -405,6 +405,7 @@ pub const FEATURES: &[(&str, u64)] = &[
     // numbered, as one turn when it starts; a queue item and the event it joined with say
     // `read_together` while a turn runs that cannot take it (owner, 23 Nov 2026).
     ("queued_read_together", 169),
+    ("agent_messages_read_together", 306), // other agents' too, each under its sender's name
     // A Codex agent can be bound to a model provider of its own (`codex_home`,
     // `codex_provider` on `POST /agents` and `POST /agent-provider`): its turns run in that
     // Codex home and on that provider only, and fail as `provider_mismatch` otherwise. An

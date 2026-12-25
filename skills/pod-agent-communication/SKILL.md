@@ -130,6 +130,14 @@ you in the order they were said: a newer one is not read into your turn while an
 older one still waits. Either way, send it once: the queue shows it until it is
 read.
 
+On a Rust Host from contract 306 (feature `agent_messages_read_together`), messages
+from several agents that wait for the same busy agent reach it as one turn. The
+prompt lists the senders and then gives each message under `[1] From <name>
+(<session>):`, `[2] From …`. Treat them as separate messages: do what each one asks,
+and answer each sender that needs an answer on its own (`reply` with that message's
+request id, or `prompt --to` its session). An answer to one sender does not reach the
+others.
+
 Whether a message sent now would be read into an agent's running turn or wait for
 it to end: on a Rust Host from contract 197 (feature `queue_steer`),
 `GET /turn-queue?session=<agent>` says `steerable: true` while its running turn takes

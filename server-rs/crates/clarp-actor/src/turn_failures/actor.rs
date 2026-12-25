@@ -406,7 +406,32 @@ impl Actor {
             return Ok(None);
         }
         let agent = self.recorder.agent();
-        if agent.live().is_some() || agent.waiting().any(|w| w.origin.is_user_send()) {
+        // What the turn gave back is heard in the turn it gets, not in this note.
+        let live = agent.live();
+        let comes_again = |seq: u64| {
+            agent.waiting().any(|waiting| waiting.message_seq == seq)
+                || live.is_some_and(|live| {
+                    live.message_seq() == seq
+                        || agent
+                            .gathered(live.id())
+                            .iter()
+                            .any(|one| one.message_seq == seq)
+                })
+        };
+        let seqs: Vec<u64> = seqs
+            .iter()
+            .copied()
+            .filter(|seq| !comes_again(*seq))
+            .collect();
+        // A turn that had read several agents' messages owes each of them, also where the next
+        // agent's message has begun its turn already.
+        let from_agent = |seq: &&u64| {
+            self.message_at(**seq)
+                .is_ok_and(|one| matches!(one.origin, Origin::Agent { .. }))
+        };
+        let owes_many = seqs.iter().filter(from_agent).count() > 1;
+        let moved_on = live.is_some_and(|live| !owes_many || live.origin().is_user_send());
+        if moved_on || agent.waiting().any(|w| w.origin.is_user_send()) {
             return Ok(None);
         }
         let interrupted = agent.last().is_some_and(|last| {
@@ -420,11 +445,17 @@ impl Actor {
             return Ok(None);
         }
         let mut texts = Vec::with_capacity(seqs.len());
-        for &seq in seqs {
+        for seq in seqs {
             if let Ok(message) = self.message_at(seq) {
                 let trimmed = message.text.trim();
                 if !trimmed.is_empty() {
-                    texts.push(clarp_kernel::python::first(trimmed, 600).to_owned());
+                    let from = if matches!(message.origin, Origin::Agent { .. }) {
+                        format!(" from {}", together::sender_label(&message))
+                    } else {
+                        String::new()
+                    };
+                    let said = clarp_kernel::python::first(trimmed, 600).to_owned();
+                    texts.push((from, said));
                 }
             }
         }
@@ -436,7 +467,7 @@ impl Actor {
                 "Your turn was cut short before it answered because its process ended \
                  unexpectedly. Take that work up again from where it stopped (check what you \
                  already did before repeating anything). The message said: \u{ab}{}\u{bb}",
-                texts[0]
+                texts[0].1
             )
         } else {
             let mut body = String::from(
@@ -444,10 +475,11 @@ impl Actor {
                  unexpectedly. Take these messages up again from where it stopped (check what \
                  you already did before repeating anything):",
             );
-            body.push_str(&format!("\n- Original message: \u{ab}{}\u{bb}", texts[0]));
-            for follow in &texts[1..] {
+            let (from, first) = &texts[0];
+            body.push_str(&format!("\n- Original message{from}: \u{ab}{first}\u{bb}"));
+            for (from, follow) in &texts[1..] {
                 body.push_str(&format!(
-                    "\n- Message read into the turn: \u{ab}{follow}\u{bb}"
+                    "\n- Message{from} read into the turn: \u{ab}{follow}\u{bb}"
                 ));
             }
             body

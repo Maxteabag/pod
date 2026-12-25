@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use axum::Json;
 use axum::extract::{Extension, State};
 use axum::http::HeaderMap;
-use clarp_actor::conversation::{Versioned, Which};
-use clarp_kernel::conversation::Entry;
+use clarp_actor::conversation::{ReadAt, Versioned, Which};
+use clarp_kernel::conversation::{Entry, Message};
 use clarp_kernel::turn::Origin;
 use futures_util::stream::{self, StreamExt as _};
 use serde_json::{Value, json};
@@ -223,52 +223,58 @@ fn extract_pair_rows(
     entries: Vec<Versioned>,
     only_other: Option<&str>,
 ) -> Vec<ProjectedRow> {
+    // A turn that began with several agents' messages answers each of them.
+    let mut began_with: HashMap<u64, Vec<String>> = HashMap::new();
+    for version in &entries {
+        if let Entry::Message(message) = &version.entry
+            && let Some(into) = &version.read_into
+            && into.at == ReadAt::Start
+            && let Some(from) = sent_by(message)
+        {
+            began_with
+                .entry(into.turn)
+                .or_default()
+                .push(from.to_string());
+        }
+    }
     let mut out = Vec::new();
     for version in entries {
-        let (other_id, kind) = match &version.entry {
+        let (others, kind) = match &version.entry {
             Entry::Message(message) => {
-                let from = message
-                    .sender
-                    .as_ref()
-                    .map(|s| s.agent_id.as_str())
-                    .filter(|id| !id.is_empty())
-                    .or(match &message.origin {
-                        Origin::Agent { agent_id } if !agent_id.is_empty() => {
-                            Some(agent_id.as_str())
-                        }
-                        _ => None,
-                    });
-                let Some(from) = from else {
+                let Some(from) = sent_by(message) else {
                     continue;
                 };
-                if from == owner_agent_id {
-                    continue;
-                }
-                (from.to_string(), PairRowKind::Sent)
+                (vec![from.to_string()], PairRowKind::Sent)
             }
             Entry::Reply(reply) => {
                 let Origin::Agent { agent_id } = &reply.origin else {
                     continue;
                 };
-                if agent_id.is_empty() || agent_id == owner_agent_id {
+                if agent_id.is_empty() {
                     continue;
                 }
-                (agent_id.clone(), PairRowKind::PrivateReply)
+                let mut asked = vec![agent_id.clone()];
+                for from in began_with.get(&reply.turn).into_iter().flatten() {
+                    if !asked.contains(from) {
+                        asked.push(from.clone());
+                    }
+                }
+                (asked, PairRowKind::PrivateReply)
             }
             _ => continue,
         };
-        if let Some(target) = only_other
-            && other_id != target
-        {
-            continue;
+        for other_id in others {
+            if other_id == owner_agent_id || only_other.is_some_and(|target| other_id != target) {
+                continue;
+            }
+            out.push(ProjectedRow {
+                version: version.clone(),
+                owner_agent_id: owner_agent_id.to_string(),
+                other_agent_id: other_id,
+                kind,
+                pair_revision: 0,
+            });
         }
-        out.push(ProjectedRow {
-            version,
-            owner_agent_id: owner_agent_id.to_string(),
-            other_agent_id: other_id,
-            kind,
-            pair_revision: 0,
-        });
     }
     out
 }
@@ -289,6 +295,19 @@ fn number_after(prev: u64, row: &ProjectedRow) -> u64 {
         .unwrap_or(0)
         .saturating_mul(64);
     base.max(prev.saturating_add(1))
+}
+
+/// The agent that sent a message, when one did.
+fn sent_by(message: &Message) -> Option<&str> {
+    message
+        .sender
+        .as_ref()
+        .map(|s| s.agent_id.as_str())
+        .filter(|id| !id.is_empty())
+        .or(match &message.origin {
+            Origin::Agent { agent_id } if !agent_id.is_empty() => Some(agent_id.as_str()),
+            _ => None,
+        })
 }
 
 fn sort_and_number(rows: &mut [ProjectedRow]) {

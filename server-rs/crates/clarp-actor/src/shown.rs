@@ -537,10 +537,28 @@ impl Actor {
             )
         });
         let said = clarp_kernel::python::first(message.text.trim(), 600);
+        // What the cut turn had read with that message. Whether it goes back to the queue is
+        // settled only once the turn is over (it does when nothing was done for it).
+        let mut also = String::new();
+        for one in agent.gathered(live.id()) {
+            let read = self.message_at(one.message_seq)?;
+            if also.is_empty() {
+                also.push_str(
+                    " That turn had also read the messages below. One that comes to you again \
+                     as a message of its own is handled then; take up the others the same way, \
+                     and answer each sender:",
+                );
+            }
+            also.push_str(&format!(
+                "\n- From {}: \u{ab}{}\u{bb}",
+                together::sender_label(&read),
+                clarp_kernel::python::first(read.text.trim(), 600)
+            ));
+        }
         let text = format!(
             "Your turn on {what} was cut short because the owner wrote to you, and the \
              owner's message went first. Take that work up again now: finish what you had \
-             begun, or do it if you had not begun.{answer} It said: \u{ab}{said}\u{bb}"
+             begun, or do it if you had not begun.{answer} It said: \u{ab}{said}\u{bb}{also}"
         );
         let coordination = self.mark(live.id().0)?;
         Ok(Some(GoesFirst {

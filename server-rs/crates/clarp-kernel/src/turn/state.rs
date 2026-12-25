@@ -18,6 +18,9 @@ pub struct Queued {
     /// other, without their tool having done anything for it (`Agent::give_back`). Rebuilt
     /// from the agent's log like the rest of its state, so a restart keeps it.
     pub given_back: u32,
+    /// Another agent's message that a turn read with others and that failed before its tool did
+    /// anything: it has a turn of its own now, so that no message fails for another's sake.
+    pub alone: bool,
 }
 
 /// A turn whose tool process is being started: for the first time, or again.
@@ -177,6 +180,7 @@ impl Queued {
                 user_word,
                 attempt: 1,
                 given_back: 0,
+                alone: false,
             },
             event,
         )

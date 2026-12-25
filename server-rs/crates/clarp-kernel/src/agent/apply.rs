@@ -7,7 +7,7 @@ use crate::turn::{
     TurnId,
 };
 
-use super::types::gives_back;
+use super::types::{gives_back, gives_back_to_agents, plain_from_agent};
 use super::{Agent, AgentEvent, IMPORT, Note, Rest};
 
 impl Agent {
@@ -31,6 +31,7 @@ impl Agent {
                     self.held_user_word.insert(*turn);
                 }
                 self.live = None;
+                self.live_shares = false;
                 self.live_from_queue = false;
                 self.live_takeover = None;
                 self.live_resumed_session = false;
@@ -94,6 +95,8 @@ impl Agent {
                             origin: waiting.origin.clone(),
                             accepted_at_ms: waiting.accepted_at_ms,
                             given_back: waiting.given_back,
+                            from_agent: plain_from_agent(waiting),
+                            unheld: self.unheld.contains(turn),
                         });
                 }
                 self.mailbox.remove(position);
@@ -152,6 +155,9 @@ impl Agent {
                     self.user_stop_floor = (by == crate::control::USER).then_some(self.next_turn);
                 }
                 self.unheld.clear();
+                for gathered in self.gathered.values_mut().flatten() {
+                    gathered.unheld = false;
+                }
                 self.stop_released.clear();
                 // A Stop after a take-over holds the message that took over with the rest.
                 self.taking_over = None;
@@ -481,8 +487,15 @@ impl Agent {
                     self.joins.clear();
                     self.carried_joins.clear();
                     let gathered = self.gathered.remove(&turn).unwrap_or_default();
-                    if !self.live_worked && gives_back(&ended.outcome) {
-                        self.give_back(gathered);
+                    let returns = if self.live_shares {
+                        gives_back_to_agents(&ended.outcome)
+                    } else {
+                        gives_back(&ended.outcome)
+                    };
+                    self.live_shares = false;
+                    if !self.live_worked && returns {
+                        let alone = matches!(ended.outcome, Outcome::Failed { .. });
+                        self.give_back(gathered, alone);
                     } else {
                         // What the turn took into its prompt is over with it, also where no
                         // process settled it (a turn held back for a move ends without one).
@@ -578,6 +591,7 @@ impl Agent {
             self.taking_over = None;
         }
         let user_word = queued.user_word;
+        let shares = plain_from_agent(&queued);
         match Turn::Queued(queued).apply(change)? {
             Turn::Settled(ended) => {
                 self.held_user_word.remove(&turn);
@@ -592,6 +606,7 @@ impl Agent {
                     self.live_resumed_session = self.backend_session.is_some();
                     self.live_worked = false;
                     self.live_user_word = user_word;
+                    self.live_shares = shares && takeover.is_none();
                     self.live_takeover.clone_from(takeover);
                     if let Some(start) = takeover {
                         self.bind_session(Some(&start.session));

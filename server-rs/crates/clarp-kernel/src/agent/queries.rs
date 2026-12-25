@@ -7,7 +7,7 @@ use crate::control::Control;
 use crate::steering::{FollowUp, Gathered, Join, Stage};
 use crate::turn::{Admission, COMPACTION, Origin, Parked, Queued, Settled, Turn, TurnId};
 
-use super::types::joins_live;
+use super::types::{joins_live, plain_from_agent};
 use super::{Agent, Note, Refusal, Rest, TRANSIT_CHECKPOINT, ToolSelection, TransitCheckpoint};
 
 impl Agent {
@@ -24,8 +24,8 @@ impl Agent {
         &self.carried_joins
     }
 
-    /// The user's messages this turn took into its own prompt, in order: none for a turn that
-    /// took none, or that has ended.
+    /// The messages this turn took into its own prompt, in order (the user's, or other agents'):
+    /// none for a turn that took none, or that has ended.
     pub fn gathered(&self, turn: TurnId) -> &[Gathered] {
         self.gathered.get(&turn).map_or(&[], Vec::as_slice)
     }
@@ -43,17 +43,26 @@ impl Agent {
             && !self.joins.contains_key(&queued.id)
     }
 
+    /// Whether a waiting message of another agent's would go to the tool together with those of
+    /// other agents beside it, held by no Stop and not reserved for a process that runs. Whom
+    /// they are from, who may read them and what else they carry, the actor asks the log.
+    fn goes_with_agents(&self, queued: &Queued) -> bool {
+        plain_from_agent(queued) && !self.holds(queued.id) && !self.joins.contains_key(&queued.id)
+    }
+
     /// The waiting messages that go to the tool with the message of the turn that is being
     /// started, as [`Command::Join`] with [`Join::together`] takes them: those directly
-    /// behind it in the mailbox, in order, newer than it, while each [`goes_together`]. The
-    /// first that does not ends the run, and it and all after it keep their own turns.
+    /// behind it in the mailbox, in order, newer than it, while each [`goes_together`], or,
+    /// for a turn that began for another agent's message, while each is another agent's too.
+    /// The first that does not ends the run, and it and all after it keep their own turns.
     ///
     /// [`goes_together`]: Self::goes_together
     pub fn waiting_together(&self) -> Vec<TurnId> {
         let Some(Turn::Starting(starting)) = &self.live else {
             return Vec::new();
         };
-        if starting.attempt > 1 || starting.ran_before || !starting.origin.is_user_send() {
+        let shares = self.live_shares || starting.origin.is_user_send();
+        if starting.attempt > 1 || starting.ran_before || !shares {
             return Vec::new();
         }
         let mut newest = self
@@ -63,7 +72,12 @@ impl Agent {
         self.mailbox
             .iter()
             .take_while(|queued| {
-                let next = queued.id > newest && self.goes_together(queued);
+                let goes = if self.live_shares {
+                    self.goes_with_agents(queued)
+                } else {
+                    self.goes_together(queued)
+                };
+                let next = queued.id > newest && goes;
                 newest = queued.id;
                 next
             })
@@ -126,6 +140,7 @@ impl Agent {
                     user_word: false,
                     attempt: starting.attempt.saturating_add(1),
                     given_back: 0,
+                    alone: false,
                 })
             }
             Turn::Parked(parked) if parked.id == turn && !parked.ran => Some(Queued {
@@ -137,6 +152,7 @@ impl Agent {
                 user_word: false,
                 attempt: parked.attempts.saturating_add(1),
                 given_back: 0,
+                alone: false,
             }),
             _ => None,
         }
@@ -470,7 +486,7 @@ impl Agent {
             && self
                 .mailbox
                 .iter()
-                .any(|waiting| waiting.id == turn && joins_live(waiting))
+                .any(|waiting| waiting.id == turn && (join.together || joins_live(waiting)))
             && !self.holds(turn)
             && (!join.together || self.can_gather(turn, join.into))
             && !join.uuid.is_empty()
@@ -534,7 +550,7 @@ impl Agent {
 
     /// A message goes into the prompt of the turn that is being started only as the next of
     /// [`Agent::waiting_together`], and only once the one before it was read: so the prompt
-    /// holds the user's messages in the order they were said, and none twice.
+    /// holds the messages in the order they were said, and none twice.
     fn can_gather(&self, turn: TurnId, into: TurnId) -> bool {
         self.live_id() == Some(into)
             && !self
@@ -548,28 +564,45 @@ impl Agent {
     /// in the order they were said: behind a direct message, which runs before everything,
     /// and ahead of the rest. Their rows stay where they are, and a turn that takes one again
     /// writes no second row (the journal's `enter`). A Stop's hold holds them with the rest.
-    pub(super) fn give_back(&mut self, gathered: Vec<Gathered>) {
-        if gathered.is_empty() {
+    /// Other agents' messages wait as they did before they were taken: behind all that is the
+    /// user's, ahead of the rest. `alone`: the turn failed, and each has its own turn now.
+    pub(super) fn give_back(&mut self, gathered: Vec<Gathered>, alone: bool) {
+        let Some(first) = gathered.first() else {
             return;
-        }
-        let at = self
-            .mailbox
-            .iter()
-            .position(|waiting| waiting.admission != Admission::Direct)
-            .unwrap_or(self.mailbox.len());
+        };
+        let at = if first.from_agent {
+            crate::user_word::slot(
+                self.mailbox
+                    .iter()
+                    .map(|waiting| self.has_owner_priority(waiting)),
+            )
+        } else {
+            self.mailbox
+                .iter()
+                .position(|waiting| waiting.admission != Admission::Direct)
+                .unwrap_or(self.mailbox.len())
+        };
         for (offset, one) in gathered.into_iter().enumerate() {
             self.waited.insert(one.turn);
+            if one.from_agent && one.unheld && self.paused {
+                self.unheld.insert(one.turn);
+            }
             self.mailbox.insert(
                 at + offset,
                 Queued {
                     id: one.turn,
                     message_seq: one.message_seq,
                     origin: one.origin,
-                    admission: Admission::Queue,
+                    admission: if one.from_agent {
+                        Admission::Later
+                    } else {
+                        Admission::Queue
+                    },
                     accepted_at_ms: one.accepted_at_ms,
-                    user_word: true,
+                    user_word: !one.from_agent,
                     attempt: 1,
                     given_back: one.given_back.saturating_add(1),
+                    alone: one.from_agent && alone,
                 },
             );
         }

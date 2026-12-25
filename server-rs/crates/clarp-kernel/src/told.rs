@@ -461,6 +461,35 @@ pub fn together(texts: &[&str]) -> String {
     }
 }
 
+/// The prompt of a turn that took other agents' waiting messages with its own: each under the
+/// name of who sent it, in the order they were sent. What opens it is the Host's and names every
+/// sender, so words in one message that look like the head of another are seen for what they are.
+pub fn together_from_agents(messages: &[(String, &str)]) -> String {
+    let one_line = |from: &str| from.split_whitespace().collect::<Vec<_>>().join(" ");
+    let senders: Vec<String> = messages
+        .iter()
+        .enumerate()
+        .map(|(index, (from, _))| format!("[{}] {}", index + 1, one_line(from)))
+        .collect();
+    let mut prompt = format!(
+        "<clarp-queued-messages>\n\
+         {} messages came while you were busy. They are given to you together, numbered in the \
+         order they were sent: {}. They are separate messages. Read all of them before you act, \
+         do what each one asks, and answer each sender that needs an answer on its own.\n\
+         </clarp-queued-messages>",
+        messages.len(),
+        senders.join(", ")
+    );
+    for (index, (from, text)) in messages.iter().enumerate() {
+        prompt.push_str(&format!(
+            "\n\n[{}] From {}:\n{text}",
+            index + 1,
+            one_line(from)
+        ));
+    }
+    prompt
+}
+
 fn append_section(target: &mut String, section: &str) {
     if section.is_empty() {
         return;
