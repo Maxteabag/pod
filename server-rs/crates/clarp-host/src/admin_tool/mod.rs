@@ -214,6 +214,49 @@ fn left_out(parsed: &crate::artifact_tool::Parsed, needed: &[&str]) -> Option<St
     })
 }
 
+/// What `pod-admin`, `pod-admin -h` and `pod-admin --help` print: every command with what it
+/// is for, the ones a new user needs first. `pod-admin COMMAND -h` says a command's options.
+const OVERVIEW: &str = "usage: pod-admin COMMAND [ARGS...]   (pod-admin COMMAND -h for a command's options)
+
+Getting started:
+  doctor             check the Host, each agent CLI (installed, signed in) and linger, with the fix
+  agent              create, list, archive and change agents (agent create NAME --backend codex --cwd DIR)
+  sessions           list the agents and what they are doing
+  pair               connect a phone or another computer (pair create)
+  url                print this Host's address
+
+Talking to agents:
+  prompt             send a message to an agent (prompt --to NAME --text TEXT)
+  stop               stop an agent's running turn
+  repair             restart an agent that is stuck
+  model              show or change an agent's model and effort
+  search             search past conversations, tool calls and files
+  schedule           send messages later or on a schedule
+  request, reply     ask another agent for something, and answer such a request
+  tell-user          send the user a message from an agent
+
+Agents and automation:
+  persona, portrait  an agent's identity, voice and picture
+  janitor, trigger   background maintenance agents and what wakes them
+  intention          the user's intentions found in messages and recordings
+  controller-action  actions the voice controller may run
+  skills             show the agent skills and repair their links
+  front-desk         ask the front desk (organization Hosts)
+  experience         a summary of how turns went lately
+  bookkeeping        audio bookkeeping on and off
+
+Calls, voice and devices:
+  call, oracle       phone calls and the voice assistant
+  voice, transcription  voice settings and speech-to-text models
+  location, calendar ask the user's phone for its location, add a calendar event
+  client-log         read what the apps logged
+
+The Host:
+  update, rollback   install a newer Pod, or go back to the one before
+  backup             back the Host's data up, check or restore a backup
+  paths              print where the Host keeps its data
+  peers              list the other Hosts this one knows";
+
 /// Usage lines and value-taking flags from the Python argparse tree, with the
 /// Rust commands added. Reading help never dispatches the command.
 fn help(args: &[String]) -> Option<ToolAnswer> {
@@ -248,6 +291,9 @@ fn help(args: &[String]) -> Option<ToolAnswer> {
         prefix += 1;
     }
     let path = args[..prefix].join(" ");
+    if path.is_empty() {
+        return Some(ToolAnswer::printed(0, OVERVIEW));
+    }
     let (valued, line) = usage_of(&path)?;
     let mut tail = args[prefix..].iter();
     while let Some(arg) = tail.next() {
@@ -362,6 +408,6 @@ pub async fn run(app: &App, call: &ToolCall, owner_token: bool) -> ToolAnswer {
             messaging::control(app, call, command, rest).await
         }
         Some((command, _)) => not_here(command),
-        None => ToolAnswer::said(2, "usage: pod-admin COMMAND ..."),
+        None => ToolAnswer::said(2, OVERVIEW),
     }
 }

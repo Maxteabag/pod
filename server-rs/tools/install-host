@@ -261,7 +261,7 @@ EOF
 judge_current() {
     local version since restarts now count state cores ran_steady
     version="$(kept_value "$releases/current" version)"
-    [ -n "$version" ] || { echo "install-host: no release has a start on record to judge"; return 0; }
+    [ -n "$version" ] || return 0
     if [ "$version" != "$(cat "$share/data/DEPLOYED_VERSION" 2>/dev/null || true)" ]; then
         echo "install-host: $version, on record as current, is not the release installed now: not judged"
         return 0
@@ -861,6 +861,19 @@ for entry in "${entries[@]}"; do
     entry="$(own_copy "$entry")"
     case ":$own_path:" in *":$entry:"*) ;; *) own_path="${own_path:+$own_path:}$entry" ;; esac
 done
+# The path of whoever installs (their login shell's, with ~/.opencode/bin, an npm prefix or nvm's
+# Node in it) and the folders the agent CLIs' own installers use are added after what the Host
+# had, so that a CLI installed before this install is found, and one installed into one of those
+# folders later too, without installing again (the Host also looks there at every launch).
+IFS=: read -r -a installer_path <<< "${PATH:-}"
+for entry in ${installer_path[@]+"${installer_path[@]}"} \
+    "$HOME/.local/bin" "$HOME/.opencode/bin" "$HOME/.bun/bin" "$HOME/.npm-global/bin" \
+    "$HOME/.volta/bin" "$HOME/.cargo/bin" /usr/local/bin /opt/homebrew/bin \
+    /home/linuxbrew/.linuxbrew/bin /usr/bin /bin; do
+    case "$entry" in /*) ;; *) continue ;; esac
+    case "$entry" in "$python_share/bin"|"$share/tools"|"$share/bin"|/tmp/*|"$HOME/.cache/"*) continue ;; esac
+    case ":$own_path:" in *":$entry:"*) ;; *) own_path="${own_path:+$own_path:}$entry" ;; esac
+done
 # This Host's own tools first: a name found there is never looked for further.
 tools_path="$share/tools:$own_path"
 claude="$(own_copy "${claude:-$(unit_sets CLARP_CLAUDE_PROGRAM)}")"
@@ -878,6 +891,19 @@ claude="${claude:-$(PATH="$tools_path" command -v claude || true)}"
 codex="${codex:-$(PATH="$tools_path" command -v codex || true)}"
 agy="${agy:-$(PATH="$tools_path" command -v agy || true)}"
 opencode="${opencode:-$(PATH="$tools_path" command -v opencode || true)}"
+# Pod runs OpenCode 1.x: a 2.x serves another API. One that was not named is not pinned, and
+# its agents are told at their first message what to install instead.
+opencode_pin=1.18.33
+if [ -n "$opencode" ]; then
+    opencode_said="$( (command -v timeout >/dev/null 2>&1 && timeout 20 "$opencode" --version || "$opencode" --version) 2>/dev/null | head -1 || true)"
+    case "$opencode_said" in
+        [2-9].*|v[2-9].*|*\ [2-9].*)
+            echo "warning: $opencode is OpenCode $opencode_said, and Pod runs OpenCode 1.x." >&2
+            echo "  Install 1.x with: curl -fsSL https://opencode.ai/install | bash -s -- --version $opencode_pin" >&2
+            [ -n "$(chosen_get opencode)" ] || opencode=""
+            ;;
+    esac
+fi
 # Every Claude turn asks for its thinking in words (--thinking-display summarized). A Claude
 # Code that does not take the option would fail every turn, so it is refused here, at the
 # update: one that takes it refuses a wrong value and names the right ones.
@@ -1924,23 +1950,26 @@ if [ "$is_macos" = 1 ]; then
 else
     echo "installed: $share/bin/clarp-host ($version), unit $units/clarp-host.service"
 fi
+# The push relay Pod's apps use by default is said by name, not by its address.
+relay_said="$push_relay"
+[ "$push_relay" = "https://clarp-audio-central.peter-w-adams96.workers.dev" ] && relay_said="Pod's push relay"
 if [ -n "$push_keys" ]; then
-    pushes="directly with the owner's APNs/FCM keys"
+    pushes="directly with your APNs/FCM keys"
     if [ -n "$push_relay" ]; then
-        pushes="$pushes and through $push_relay for phones that gave a grant"
+        pushes="$pushes and through $relay_said for phones that allowed it"
     fi
 elif [ -n "$push_relay" ]; then
-    pushes="through $push_relay for phones that gave a grant"
+    pushes="through $relay_said for phones that allowed it"
 else
-    pushes="nowhere (neither direct keys nor a relay are configured)"
+    pushes="nowhere (no push keys or relay are set up)"
 fi
-echo "it listens on $listen as \"$name\"; pushes go $pushes"
+echo "it listens on $listen as \"$name\"; notifications go $pushes"
 if [ "$accounts" = follow ]; then
-    echo "a turn whose account is out waits for another login (the other Host's selector puts it in place)"
+    echo "when an account runs out of usage, a turn waits for another Host on this computer to switch accounts"
 elif [ "$accounts" = select ]; then
-    echo "a turn whose account is out waits while this Host runs the owner's selector (the commands under [agents] in the owner's file)"
+    echo "when an account runs out of usage, this Host switches to another of your accounts"
 else
-    echo "a turn whose account is out ends and says so (nobody on this machine changes logins)"
+    echo "when an account runs out of usage, the turn ends and says when to try again"
 fi
 if [ "$whisper" != off ]; then
     echo "speech in: its own engine, the model $whisper_model ($whisper_compute), run by $whisper${whisper_source:+ from the files in $whisper_source}"
@@ -1969,8 +1998,34 @@ else
     echo "contact pictures: off (--contact-pictures on turns it on): nothing is drawn, nothing is spent"
 fi
 [ -s "$kept" ] && echo "kept with the installation: $(tr '\n' ' ' < "$kept")"
-echo "turns run: claude = ${claude:-not found}, codex = ${codex:-not found}, agy = ${agy:-not found}, opencode/deepseek = ${opencode:-not found}"
+echo "agent CLIs: claude = ${claude:-not found}, codex = ${codex:-not found}, agy = ${agy:-not found}, opencode = ${opencode:-not found}"
+echo "  (a CLI installed later is found at the next message, without installing Pod again)"
 echo "the agents' own tools: $tools names in $share/tools"
+# What a new user does next, said once the Host runs: one agent CLI, the check, a device.
+next_steps() {
+    local port="${listen##*:}" lan_listen=""
+    case "$listen" in 127.*|localhost:*|\[::1\]:*) lan_listen=" (first install again with --listen 0.0.0.0:$port)" ;; esac
+    if [ -z "$claude$codex$opencode$agy" ]; then
+        echo
+        echo "next: install and sign in to one agent CLI (any one is enough):"
+        echo "  Claude Code: curl -fsSL https://claude.ai/install.sh | bash && claude auth login"
+        echo "  Codex:       npm install -g @openai/codex && codex login --device-auth"
+        echo "  OpenCode:    curl -fsSL https://opencode.ai/install | bash -s -- --version $opencode_pin   (free models, no account)"
+    fi
+    echo
+    echo "check that agents can work: pod-admin doctor"
+    if [ "$is_macos" != 1 ] && [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null || true)" != yes ]; then
+        echo "warning: agents stop when you log out of this computer. Keep them running with:"
+        echo "  loginctl enable-linger \"\$USER\"   (if that is refused, an administrator runs: sudo loginctl enable-linger $(id -un))"
+    fi
+    echo
+    echo "connect an app:"
+    echo "  Desktop on this computer: open Pod Desktop; it finds this Host by itself."
+    echo "  iPhone (iOS 26+): get \"Pod - AI Agents\" from https://apps.apple.com/app/id6777478543, then pair:"
+    echo "    Tailscale:      tailscale serve --bg $port && pod-admin pair create"
+    echo "    Same Wi-Fi:     pod-admin pair create --url http://<lan-ip>:$port --allow-local$lan_listen"
+    echo "    Your own relay: pod-admin pair create --relay   (see docs/security/relay-authentication.md)"
+}
 if [ "$is_macos" = 1 ]; then
     cat > "$share/bin/.clarp-host-launch.new" <<EOF
 #!/usr/bin/env bash
@@ -2097,11 +2152,7 @@ EOF
     else
         echo "not started: launchctl bootstrap gui/$(id -u) $launchd_plist starts it"
     fi
-    echo "to pair a phone:"
-    echo "  Recommended (Tailscale): tailscale serve --bg ${listen##*:} && pod-admin pair create"
-    echo "    (or: pod-admin pair create --url https://<your-machine>.<your-tailnet>.ts.net)"
-    echo "  Same Wi-Fi (LAN):        pod-admin pair create --url http://<lan-ip>:${listen##*:} --allow-loopback"
-    echo "  Relay:                   pod-admin pair create --relay"
+    next_steps
     exit 0
 fi
 [ "$files_only" = 1 ] && { echo "files only: systemd was not asked"; exit 0; }
@@ -2145,8 +2196,4 @@ print(" ".join(parts))' 2>/dev/null || echo "its start could not be read")
 else
     echo "not started: systemctl --user enable --now clarp-host.socket clarp-host.service starts it"
 fi
-echo "to pair a phone:"
-echo "  Recommended (Tailscale): tailscale serve --bg ${listen##*:} && pod-admin pair create"
-echo "    (or: pod-admin pair create --url https://<your-machine>.<your-tailnet>.ts.net)"
-echo "  Same Wi-Fi (LAN):        pod-admin pair create --url http://<lan-ip>:${listen##*:} --allow-loopback"
-echo "  Relay:                   pod-admin pair create --relay"
+next_steps
