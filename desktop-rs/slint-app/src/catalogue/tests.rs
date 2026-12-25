@@ -251,6 +251,13 @@ fn registered_settings_split_cleanly_between_client_and_host_and_cross_scope_sea
         "connection",
         "orchestrator",
         "kept-most",
+        "second-thought",
+        "lingering",
+        "proactive-provider",
+        "proactive-model",
+        "proactive-quiet-start",
+        "proactive-quiet-end",
+        "proactive-daily-limit",
     ] {
         let s = setting(id).unwrap_or_else(|| panic!("{id} must be registered"));
         assert_eq!(scope_for(s.id(), s.section), SettingScope::Host, "{id} must be Host");

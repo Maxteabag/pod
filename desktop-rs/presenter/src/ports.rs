@@ -51,6 +51,11 @@ pub trait ProfileDataPort {
     fn casual_view_offered(&self, _session: &str) -> bool {
         false
     }
+    /// The agent's Second Thought and Lingering choices, None on a Host
+    /// without `proactive_thinking`.
+    fn agent_proactive(&self, _session: &str) -> Option<clarp_core::proactive::AgentProactive> {
+        None
+    }
     fn chat_view_menu_value(&self, session: &str) -> &'static str;
     fn chat_view_conversation(&self, session: &str) -> bool;
     fn profile_error(&self) -> &str;

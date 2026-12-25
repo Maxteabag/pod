@@ -122,6 +122,10 @@ pub fn stops(shown: &Shown) -> Vec<Stop> {
         add(id.into(), "model");
     }
     add("heartbeat".into(), "autonomy");
+    if shown.proactive {
+        add("second-thought".into(), "autonomy");
+        add("lingering".into(), "autonomy");
+    }
     if !shown.notify_shown {
         add("push-alerts".into(), "autonomy");
     } else {

@@ -198,6 +198,21 @@ pub fn wire(window: &AppWindow) {
             }
         });
     });
+    // Second Thought and Lingering: 0 Follow global setting, 1 On, 2 Off.
+    let proactive = |kind: clarp_core::proactive::Kind| {
+        move |index: i32| {
+            with_session(|app, _, session| {
+                use clarp_core::proactive::Choice;
+                let choice = Choice::ALL.get(index.max(0) as usize).copied().unwrap_or_default();
+                let now = app.engine.borrow().agent_proactive(session).map(|p| kind.choice(&p));
+                if now.is_some_and(|now| now != choice) {
+                    app.engine.borrow_mut().set_agent_proactive(session, kind, choice);
+                }
+            });
+        }
+    };
+    bridge.bind_set_second_thought(proactive(clarp_core::proactive::Kind::SecondThought));
+    bridge.bind_set_lingering(proactive(clarp_core::proactive::Kind::Lingering));
     bridge.bind_set_chat_view(|index| {
         with_session(|app, _, session| {
             let casual = {

@@ -93,6 +93,8 @@ export component AgentProfile inherits Modal {
         RowLabel { text: @tr("Model"); }
         RowLabel { text: @tr("Effort"); }
         RowLabel { text: @tr("Voice"); }
+        if root.info.proactive-shown: RowLabel { text: @tr("Second Thought"); } // i18n: agent profile, row label (noun): Second Thought (nb "Ettertanke")
+        if root.info.proactive-shown: RowLabel { text: @tr("Lingering"); } // i18n: agent profile, row label (noun): Lingering (nb "Bakgrunnstanker")
         RowLabel { text: @tr("Chat view"); }
         if root.info.agent-messages-shown: RowLabel { text: @tr("Messages between agents"); }
         RowLabel { text: @tr("Tool activity"); }
@@ -397,6 +399,50 @@ export component AgentProfile inherits Modal {
                                     }
                                 }
                             }
+                        }
+                        // Second Thought and Lingering: this agent's own choice, else the global switch.
+                        if root.info.proactive-shown: SettingRow {
+                            // i18n: agent profile, row label (noun): a frontier model double-checks this agent's answers and speaks up only when it matters (nb "Ettertanke")
+                            label: @tr("Second Thought");
+                            label-width: root.label-width;
+                            Spot {
+                                spot: "second-thought";
+                                horizontal-stretch: 1;
+                                SelectBox {
+                                    horizontal-stretch: 1;
+                                    model: ProfileBridge.proactive-choices;
+                                    current-index: root.info.second-thought-index;
+                                    // i18n: agent profile, accessibility label of the Second Thought drop-down (noun)
+                                    accessible-label: @tr("Second Thought");
+                                    selected => { ProfileBridge.set-second-thought(self.current-index); }
+                                    changed has-focus => { ProfileBridge.choice-focused = self.has-focus; }
+                                }
+                            }
+                        }
+                        if root.info.proactive-shown: SettingRow {
+                            // i18n: agent profile, row label (noun): one background mind follows this chat and rarely taps the user on the shoulder (nb "Bakgrunnstanker")
+                            label: @tr("Lingering");
+                            label-width: root.label-width;
+                            Spot {
+                                spot: "lingering";
+                                horizontal-stretch: 1;
+                                SelectBox {
+                                    horizontal-stretch: 1;
+                                    model: ProfileBridge.proactive-choices;
+                                    current-index: root.info.lingering-index;
+                                    // i18n: agent profile, accessibility label of the Lingering drop-down (noun)
+                                    accessible-label: @tr("Lingering");
+                                    selected => { ProfileBridge.set-lingering(self.current-index); }
+                                    changed has-focus => { ProfileBridge.choice-focused = self.has-focus; }
+                                }
+                            }
+                        }
+                        if root.info.proactive-shown: Text {
+                            // i18n: Agent profile, the line under the Second Thought and Lingering drop-downs
+                            text: @tr("Follows the global setting unless you choose On or Off for this agent.");
+                            color: Palette.muted;
+                            font-size: ChromeText.note;
+                            wrap: word-wrap;
                         }
                         // i18n: agent profile, switch label (noun): phone/desktop notifications from this agent
                         if !root.info.notify-shown: SettingRow {

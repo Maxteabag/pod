@@ -1,0 +1,71 @@
+#. Settings, section heading: Second Thought and Lingering
+msgid "Proactive thinking"
+msgstr "Pensamiento proactivo"
+
+#. Settings and agent profile, name of the feature (nb Ettertanke)
+msgid "Second Thought"
+msgstr "Segunda opinión"
+
+#. Settings and agent profile, name of the feature (nb Bakgrunnstanker)
+msgid "Lingering"
+msgstr "Reflexión de fondo"
+
+#. Settings > Proactive thinking, under the Second Thought switch
+msgid "After you talk with an agent, a frontier model double-checks the answer and speaks up only when it finds something that changes what you’d do. Silent by default; respects quiet hours."
+msgstr "Después de hablar con un agente, un modelo de frontera revisa la respuesta y solo interviene cuando encuentra algo que cambiaría lo que harías. En silencio por defecto; respeta las horas de silencio."
+
+#. Settings > Proactive thinking, under the Lingering switch
+msgid "One background mind follows your chats and rarely taps you on the shoulder with something worth knowing. Silent by default; respects quiet hours."
+msgstr "Una mente de fondo sigue tus chats y rara vez te da un toque en el hombro con algo que vale la pena saber. En silencio por defecto; respeta las horas de silencio."
+
+#. Settings > Proactive thinking, row label: when quiet hours begin
+msgid "Quiet hours start"
+msgstr "Inicio de las horas de silencio"
+
+#. Settings > Proactive thinking, under Quiet hours start
+msgid "No taps from this hour, in the computer’s local time."
+msgstr "Sin toques desde esta hora, en la hora local del equipo."
+
+#. Settings > Proactive thinking, row label: when quiet hours end
+msgid "Quiet hours end"
+msgstr "Fin de las horas de silencio"
+
+#. Settings > Proactive thinking, under Quiet hours end
+msgid "Taps may come again from this hour. The same hour as the start means no quiet hours."
+msgstr "Los toques pueden volver desde esta hora. La misma hora que el inicio significa sin horas de silencio."
+
+#. Settings > Proactive thinking, under Provider
+msgid "The service that runs Second Thought and Lingering."
+msgstr "El servicio que ejecuta Segunda opinión y Reflexión de fondo."
+
+#. Settings > Proactive thinking, under Model
+msgid "Use a frontier model. Small models gave wrong or harmful nudges in testing."
+msgstr "Usa un modelo de frontera. Los modelos pequeños dieron avisos erróneos o dañinos en las pruebas."
+
+#. Settings > Proactive thinking, row label: most taps per day
+msgid "Taps per day"
+msgstr "Toques por día"
+
+#. Settings > Proactive thinking, under Taps per day
+msgid "The most taps per day, across all agents."
+msgstr "El máximo de toques por día, entre todos los agentes."
+
+#. Settings > Proactive thinking, under Taps per day; {} is how many taps came today
+msgid "The most taps per day, across all agents. Used today: {}"
+msgstr "El máximo de toques por día, entre todos los agentes. Usados hoy: {}"
+
+#. error banner: the agent cannot use Second Thought or Lingering
+msgid "This agent can’t use proactive thinking"
+msgstr "Este agente no puede usar el pensamiento proactivo"
+
+#. error banner: an agent's Second Thought or Lingering choice was not saved; {} is the reason
+msgid "Could not save this agent’s choice: {}"
+msgstr "No se pudo guardar la elección de este agente: {}"
+
+#. Agent profile, Second Thought and Lingering drop-downs, option
+msgid "Follow global setting"
+msgstr "Seguir el ajuste global"
+
+#. Agent profile, the line under the Second Thought and Lingering drop-downs
+msgid "Follows the global setting unless you choose On or Off for this agent."
+msgstr "Sigue el ajuste global a menos que elijas Activado o Desactivado para este agente."

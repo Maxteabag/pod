@@ -115,11 +115,6 @@ impl Settings {
             _ => {}
         }
     }
-
-    /// The same start and end hour means no quiet hours.
-    pub fn has_quiet_hours(&self) -> bool {
-        self.quiet_hours_start != self.quiet_hours_end
-    }
 }
 
 /// One agent's own choice for one behaviour.
@@ -158,17 +153,6 @@ impl Choice {
 
     pub fn index(self) -> usize {
         Choice::ALL.iter().position(|c| *c == self).unwrap_or(0)
-    }
-
-    pub fn label(self) -> String {
-        match self {
-            // i18n: Agent profile, Second Thought and Lingering drop-downs, choice: this agent does what the global setting says
-            Choice::Default => tr!("Follow global setting"),
-            // i18n: Agent profile, Second Thought and Lingering drop-downs, choice: on for this agent (adjective, not a verb)
-            Choice::On => tr!("On"),
-            // i18n: Agent profile, Second Thought and Lingering drop-downs, choice: off for this agent (adjective, not a verb)
-            Choice::Off => tr!("Off"),
-        }
     }
 }
 
@@ -248,44 +232,12 @@ impl Kind {
             Kind::Lingering => agent.lingering,
         }
     }
-
-    /// The behaviour's name (Settings switch, profile row).
-    pub fn title(self) -> String {
-        match self {
-            // i18n: Settings > Proactive thinking and agent profile, name of the feature where a model re-reads a finished exchange and speaks up only when it matters (product-style name, noun; nb "Ettertanke")
-            Kind::SecondThought => tr!("Second Thought"),
-            // i18n: Settings > Proactive thinking and agent profile, name of the feature where one background mind follows the chats and rarely taps the user on the shoulder (noun; nb "Bakgrunnstanker")
-            Kind::Lingering => tr!("Lingering"),
-        }
-    }
-
-    /// The line under the global switch.
-    pub fn about(self) -> String {
-        match self {
-            // i18n: Settings > Proactive thinking, the line under the Second Thought switch saying what it does
-            Kind::SecondThought => tr!("After you talk with an agent, a frontier model double-checks the answer and speaks up only when it finds something that changes what you’d do. Silent by default; respects quiet hours."),
-            // i18n: Settings > Proactive thinking, the line under the Lingering switch saying what it does
-            Kind::Lingering => tr!("One background mind follows your chats and rarely taps you on the shoulder with something worth knowing. Silent by default; respects quiet hours."),
-        }
-    }
 }
 
 /// The settings section's title.
 pub fn section_title() -> String {
     // i18n: Settings page, section heading (noun phrase): background models that may speak up in chats on their own (Second Thought, Lingering)
     tr!("Proactive thinking")
-}
-
-/// The line on the agent profile under the two rows.
-pub fn agent_about() -> String {
-    // i18n: Agent profile, the line under the Second Thought and Lingering drop-downs
-    tr!("Follows the global setting unless you choose On or Off for this agent.")
-}
-
-/// The note on the model row.
-pub fn model_note() -> String {
-    // i18n: Settings > Proactive thinking, the line under the Model row: why the model must be a large one
-    tr!("Use a frontier model. Small models gave wrong or harmful nudges in testing.")
 }
 
 /// An hour as the settings show it ("22:00").
@@ -336,16 +288,14 @@ mod tests {
     }
 
     #[test]
-    fn a_write_shows_at_once_and_equal_hours_mean_no_quiet_hours() {
+    fn a_write_shows_at_once() {
         let mut settings = Settings::default();
-        assert!(settings.has_quiet_hours());
         settings.apply("lingering_enabled", &json!(true));
         settings.apply("quiet_hours_end", &json!(22));
         settings.apply("model", &json!("claude-opus-5-6"));
         settings.apply("unknown", &json!(1));
         assert!(settings.lingering_enabled);
-        assert_eq!(settings.model, "claude-opus-5-6");
-        assert!(!settings.has_quiet_hours());
+        assert_eq!((settings.model.as_str(), settings.quiet_hours_end), ("claude-opus-5-6", 22));
         assert_eq!(hour_text(8), "08:00");
         assert_eq!(hour_text(22), "22:00");
     }

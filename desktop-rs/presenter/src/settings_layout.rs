@@ -81,6 +81,7 @@ pub const HOST_SECTIONS: &[&str] = &[
     "MANAGED ORGANIZATION",
     "SKILLS & TOOLS",
     "CHATS",
+    "PROACTIVE THINKING",
     "VOICE & AUDIO",
     "NOTIFICATIONS",
     "KEPT PROCESSES",
@@ -99,7 +100,7 @@ pub fn sections_for_scope(scope: SettingScope) -> &'static [&'static str] {
 /// (saved locally on this computer) vs `Host` (calls a Host REST API or
 /// reflects live connected-Host state).
 pub fn scope_for(id: &str, section: &str) -> SettingScope {
-    if matches!(section, "KEPT PROCESSES" | "HOST STATUS" | "SKILLS & TOOLS" | "MANAGED ORGANIZATION") {
+    if matches!(section, "KEPT PROCESSES" | "HOST STATUS" | "SKILLS & TOOLS" | "MANAGED ORGANIZATION" | "PROACTIVE THINKING") {
         return SettingScope::Host;
     }
     // Host-wide per-event notification toggles (`POST /notification-settings`).
@@ -429,11 +430,14 @@ pub fn essential_description(id: &str) -> bool {
                 | "credentialscommand"
                 | "credentialsremovecommand"
                 | "credentialsstorecommand"
+                | "lingering"
                 | "oracle-muse-key"
                 | "pause-mobile-push"
                 | "pref-import"
                 | "pref-reset-all"
+                | "proactive-model"
                 | "scroll-dashcam"
+                | "second-thought"
                 | "shared-filesystem"
         )
 }
@@ -454,7 +458,7 @@ pub fn section_in_scope_category(scope: SettingScope, section: &str, category: &
             matches!(section, "ALL SETTINGS" | "ABOUT" | "SETTINGS FILE" | "DIAGNOSTICS")
         }
         (SettingScope::Host, "processes") => matches!(section, "HOST" | "MANAGED ORGANIZATION" | "SKILLS & TOOLS" | "KEPT PROCESSES"),
-        (SettingScope::Host, "chats") => matches!(section, "CHATS" | "NOTIFICATIONS"),
+        (SettingScope::Host, "chats") => matches!(section, "CHATS" | "PROACTIVE THINKING" | "NOTIFICATIONS"),
         (SettingScope::Host, "speech") => matches!(section, "VOICE & AUDIO"),
         (SettingScope::Host, "status") => matches!(section, "MANAGED ORGANIZATION" | "SKILLS & TOOLS" | "HOST STATUS"),
         _ => true,

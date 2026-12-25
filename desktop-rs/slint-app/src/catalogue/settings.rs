@@ -21,6 +21,7 @@ use crate::{App, AppWindow};
 pub(super) fn register() -> Vec<Setting> {
     let mut all = Vec::new();
     all.extend(chats());
+    all.extend(super::proactive::register());
     all.extend(experiments());
     all.extend(startup());
     all.extend(super::language::register());

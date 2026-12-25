@@ -1,0 +1,71 @@
+#. Settings, section heading: Second Thought and Lingering
+msgid "Proactive thinking"
+msgstr "Proaktiv tenkning"
+
+#. Settings and agent profile, name of the feature (nb Ettertanke)
+msgid "Second Thought"
+msgstr "Ettertanke"
+
+#. Settings and agent profile, name of the feature (nb Bakgrunnstanker)
+msgid "Lingering"
+msgstr "Bakgrunnstanker"
+
+#. Settings > Proactive thinking, under the Second Thought switch
+msgid "After you talk with an agent, a frontier model double-checks the answer and speaks up only when it finds something that changes what you’d do. Silent by default; respects quiet hours."
+msgstr "Når du har snakket med en agent, dobbeltsjekker en frontmodell svaret og sier fra bare når den finner noe som endrer hva du ville gjort. Stille som standard; respekterer stilletiden."
+
+#. Settings > Proactive thinking, under the Lingering switch
+msgid "One background mind follows your chats and rarely taps you on the shoulder with something worth knowing. Silent by default; respects quiet hours."
+msgstr "Ett bakgrunnssinn følger chattene dine og prikker deg sjelden på skulderen med noe verdt å vite. Stille som standard; respekterer stilletiden."
+
+#. Settings > Proactive thinking, row label: when quiet hours begin
+msgid "Quiet hours start"
+msgstr "Stilletid starter"
+
+#. Settings > Proactive thinking, under Quiet hours start
+msgid "No taps from this hour, in the computer’s local time."
+msgstr "Ingen prikk på skulderen fra denne timen, i datamaskinens lokale tid."
+
+#. Settings > Proactive thinking, row label: when quiet hours end
+msgid "Quiet hours end"
+msgstr "Stilletid slutter"
+
+#. Settings > Proactive thinking, under Quiet hours end
+msgid "Taps may come again from this hour. The same hour as the start means no quiet hours."
+msgstr "Fra denne timen kan det komme prikk på skulderen igjen. Samme time som starten betyr ingen stilletid."
+
+#. Settings > Proactive thinking, under Provider
+msgid "The service that runs Second Thought and Lingering."
+msgstr "Tjenesten som kjører Ettertanke og Bakgrunnstanker."
+
+#. Settings > Proactive thinking, under Model
+msgid "Use a frontier model. Small models gave wrong or harmful nudges in testing."
+msgstr "Bruk en frontmodell. Små modeller ga feil eller skadelige dytt i testing."
+
+#. Settings > Proactive thinking, row label: most taps per day
+msgid "Taps per day"
+msgstr "Prikk per dag"
+
+#. Settings > Proactive thinking, under Taps per day
+msgid "The most taps per day, across all agents."
+msgstr "Høyst så mange prikk per dag, for alle agenter til sammen."
+
+#. Settings > Proactive thinking, under Taps per day; {} is how many taps came today
+msgid "The most taps per day, across all agents. Used today: {}"
+msgstr "Høyst så mange prikk per dag, for alle agenter til sammen. Brukt i dag: {}"
+
+#. error banner: the agent cannot use Second Thought or Lingering
+msgid "This agent can’t use proactive thinking"
+msgstr "Denne agenten kan ikke bruke proaktiv tenkning"
+
+#. error banner: an agent's Second Thought or Lingering choice was not saved; {} is the reason
+msgid "Could not save this agent’s choice: {}"
+msgstr "Kunne ikke lagre valget for denne agenten: {}"
+
+#. Agent profile, Second Thought and Lingering drop-downs, option
+msgid "Follow global setting"
+msgstr "Følg global innstilling"
+
+#. Agent profile, the line under the Second Thought and Lingering drop-downs
+msgid "Follows the global setting unless you choose On or Off for this agent."
+msgstr "Følger den globale innstillingen med mindre du velger På eller Av for denne agenten."
