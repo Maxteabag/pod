@@ -15,6 +15,7 @@
 //! what a tool answered is given to it.
 
 use std::collections::BTreeSet;
+use std::sync::LazyLock;
 
 use clarp_kernel::python;
 use serde_json::{Map, Value, json};
@@ -38,23 +39,35 @@ const CLAUDE_ALIASES: [&str; 6] = ["sonnet", "opus", "haiku", "fable", "best", "
 /// The sign that parts what a model is from what is said in its praise.
 const POINT: char = '\u{b7}';
 
+/// The card of every tool, read from the table once. The table is part of the program and
+/// never changes while it runs, and a card is asked for once for every agent of a list.
+static CARDS: LazyLock<Map<String, Value>> = LazyLock::new(|| {
+    let Ok(Value::Object(mut cards)) = serde_json::from_str::<Value>(TABLE) else {
+        return Map::new();
+    };
+    let acp = acp_card(cards.get("agy").unwrap_or(&Value::Null));
+    cards.insert(crate::agy_acp::ID.to_string(), acp);
+    let gateway = json!({
+        "shown": {
+            "label": "Model profiles",
+            "detail": "Choose a model profile.",
+            "supports_mcp": true,
+        },
+        "efforts": crate::gateway::EFFORTS,
+    });
+    cards.insert(crate::gateway::ID.to_string(), gateway);
+    cards
+});
+
+/// What is declared of a tool, to look at. Null for a tool this Host does not run.
+pub(crate) fn card(tool: &str) -> &'static Value {
+    static NONE: Value = Value::Null;
+    CARDS.get(tool).unwrap_or(&NONE)
+}
+
 /// What is declared of a tool. Empty for a tool this Host does not run.
 pub fn declared(tool: &str) -> Value {
-    let table: Value = serde_json::from_str(TABLE).unwrap_or_default();
-    if tool == crate::agy_acp::ID {
-        return acp_card(&table["agy"]);
-    }
-    if tool == crate::gateway::ID {
-        return json!({
-            "shown": {
-                "label": "Model profiles",
-                "detail": "Choose a model profile.",
-                "supports_mcp": true,
-            },
-            "efforts": crate::gateway::EFFORTS,
-        });
-    }
-    table[tool].clone()
+    card(tool).clone()
 }
 
 /// The card of Antigravity over ACP: the `agy` card's models, efforts and sign-in, shown
