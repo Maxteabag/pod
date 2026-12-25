@@ -39,6 +39,7 @@
           "view": {"enum": ["conversation", "session"], "description": "chat_view: the view this row belongs to."},
           "session_rows": {"type": "integer", "minimum": 0, "description": "chat_view: on a settled turn's anchor, the number of rows omitted by Conversation view."},
           "trace_id": {"type": "string"},
+          "proactive": {"enum": ["second_thought", "lingering"], "description": "feature proactive_thinking (Rust Host contract 304): on a system row, the track of proactive thinking that delivered it."},
           "phase": {"enum": ["commentary", "final", null]},
           "sent_at": {"type": "string", "description": "Host contract 115, feature waited_send_order: on a user row that waited for a running turn, when it was sent; its timestamp is when its own turn started."},
           "turn": {

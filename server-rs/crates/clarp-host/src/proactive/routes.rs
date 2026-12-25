@@ -71,7 +71,10 @@ pub(crate) async fn agent_set(
     for track in [Track::SecondThought, Track::Lingering] {
         if let Some(raw) = asked.get(track.word()) {
             let choice = raw.as_str().and_then(Choice::parse).ok_or_else(|| {
-                bad(&format!("{} must be one of: default, on, off", track.word()))
+                bad(&format!(
+                    "{} must be one of: default, on, off",
+                    track.word()
+                ))
             })?;
             writes.push((track, choice));
         }

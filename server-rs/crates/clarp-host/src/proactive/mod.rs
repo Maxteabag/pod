@@ -334,7 +334,10 @@ pub(crate) fn delivered_kind(row_id: &str) -> Option<&'static str> {
     [Track::SecondThought, Track::Lingering]
         .into_iter()
         .map(Track::word)
-        .find(|word| rest.strip_prefix(word).is_some_and(|tail| tail.starts_with('-')))
+        .find(|word| {
+            rest.strip_prefix(word)
+                .is_some_and(|tail| tail.starts_with('-'))
+        })
 }
 
 /// The local time now, in the Host's own zone.

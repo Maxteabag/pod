@@ -3,10 +3,11 @@ use super::*;
 /// Answers an agent's turn (one file, after an `ls`) and a read-only check, which it tells apart
 /// by the check's `--no-session-persistence`: the check's prompt and arguments are kept, and it
 /// speaks.
-const CLAUDE: &str = r#"#!/usr/bin/env python3
+const CLAUDE: &str = r##"#!/usr/bin/env python3
 import json
 import pathlib
 import sys
+import uuid
 
 if "--version" in sys.argv:
     print("2.1.320 (Claude Code)")
@@ -17,27 +18,33 @@ if "--no-session-persistence" in sys.argv:
     prompt = sys.stdin.read()
     with (root / "checks.jsonl").open("a") as lines:
         lines.write(json.dumps({"argv": sys.argv[1:], "prompt": prompt}) + "\n")
-    print(json.dumps({"speak": True, "message": "On second thought: ask for the statement first.",
-                      "private_note": "a new fact"}))
+    if "<notebook>" in prompt:
+        chat = prompt.split("] #", 1)[1].split("\n", 1)[0]
+        print(json.dumps({"messages": [{"chat": "#" + chat, "text": "Worth a look: the README."}],
+                          "notebook": "# Notes\n- the user looked at the files", "private_note": "n"}))
+    else:
+        print(json.dumps({"speak": True, "message": "On second thought: ask for the statement first.",
+                          "private_note": "a new fact"}))
     raise SystemExit(0)
 
 incoming = json.loads(sys.stdin.readline())
+turn = uuid.uuid4().hex
 
 def send(kind, **fields):
     print(json.dumps({"type": kind, "session_id": "proactive-fixture", **fields}), flush=True)
 
 send("system", subtype="init")
-send("assistant", message={"id": "msg_work", "role": "assistant", "content": [
-    {"type": "tool_use", "id": "toolu_ls", "name": "Bash", "input": {"command": "ls"}}
+send("assistant", message={"id": "msg_work_" + turn, "role": "assistant", "content": [
+    {"type": "tool_use", "id": "toolu_ls_" + turn, "name": "Bash", "input": {"command": "ls"}}
 ]})
 send("user", message={"role": "user", "content": [
-    {"type": "tool_result", "tool_use_id": "toolu_ls", "content": "a.txt"}
+    {"type": "tool_result", "tool_use_id": "toolu_ls_" + turn, "content": "a.txt"}
 ]})
-send("assistant", message={"id": "msg_final", "role": "assistant", "content": [
+send("assistant", message={"id": "msg_final_" + turn, "role": "assistant", "content": [
     {"type": "text", "text": "One file."}
 ]})
 send("result", subtype="success", is_error=False, result="One file.")
-"#;
+"##;
 
 fn row(host: &Host, session: &str) -> Value {
     host.get("/agents/snapshot")["agents"]
@@ -89,7 +96,11 @@ fn a_second_thought_runs_only_where_it_is_on_and_speaks_into_that_chat_with_the_
     assert_eq!(status, 200, "{changed}");
     assert_eq!(changed["second_thought_enabled"], false);
     assert_eq!(changed["daily_budget"], 1);
-    let (status, _) = host.ask("PUT", "/proactive-settings", Some(&json!({"quiet_hours_start": 24})));
+    let (status, _) = host.ask(
+        "PUT",
+        "/proactive-settings",
+        Some(&json!({"quiet_hours_start": 24})),
+    );
     assert_eq!(status, 400);
 
     // Off: a finished turn is checked by nobody.
@@ -135,7 +146,10 @@ fn a_second_thought_runs_only_where_it_is_on_and_speaks_into_that_chat_with_the_
         .find(|row| row["proactive"] == "second_thought")
         .unwrap();
     assert_eq!(tap["origin"], "system");
-    assert_eq!(tap["text"], "On second thought: ask for the statement first.");
+    assert_eq!(
+        tap["text"],
+        "On second thought: ask for the statement first."
+    );
 
     let asked = checks(&place);
     assert_eq!(asked.len(), 1);
@@ -143,21 +157,34 @@ fn a_second_thought_runs_only_where_it_is_on_and_speaks_into_that_chat_with_the_
     assert!(prompt.contains("Silence is the default."), "{prompt}");
     assert!(prompt.contains("User: And now?"), "{prompt}");
     assert!(prompt.contains("- Bash [ok]: ls -> a.txt"), "{prompt}");
-    assert!(prompt.contains("Agent (the quick reply): One file."), "{prompt}");
+    assert!(
+        prompt.contains("Agent (the quick reply): One file."),
+        "{prompt}"
+    );
     let argv: Vec<&str> = asked[0]["argv"]
         .as_array()
         .unwrap()
         .iter()
         .map(|arg| arg.as_str().unwrap())
         .collect();
-    assert!(argv.windows(2).any(|pair| pair == ["--model", "claude-opus-5-6"]));
-    assert!(argv.windows(2).any(|pair| pair == ["--tools", "WebSearch,WebFetch"]));
+    assert!(
+        argv.windows(2)
+            .any(|pair| pair == ["--model", "claude-opus-5-6"])
+    );
+    assert!(
+        argv.windows(2)
+            .any(|pair| pair == ["--tools", "WebSearch,WebFetch"])
+    );
     assert_eq!(host.get("/proactive-settings")["taps_today"], 1);
 
     // The day's one tap is spent: the next turn is not even checked.
     host.send(&session, "One more?", "proactive-3");
     wait_for("the third turn", || {
-        host.turns(&session).iter().filter(|row| row["text"] == "One file.").count() == 3
+        host.turns(&session)
+            .iter()
+            .filter(|row| row["text"] == "One file.")
+            .count()
+            == 3
     });
     std::thread::sleep(Duration::from_secs(4));
     assert_eq!(checks(&place).len(), 1);
@@ -188,4 +215,69 @@ fn a_second_thought_runs_only_where_it_is_on_and_speaks_into_that_chat_with_the_
     let restarted = place.start_in("", &[], &world);
     assert_eq!(row(&restarted, &session)["second_thought"], "on");
     assert_eq!(restarted.get("/proactive-settings")["daily_budget"], 1);
+}
+
+#[test]
+fn lingering_reads_the_new_exchanges_once_keeps_its_notebook_and_taps_the_chat_it_is_about() {
+    let place = Place::new("lingering");
+    let claude = place.root.join("claude");
+    program(&claude, CLAUDE);
+    let world = [("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap())];
+    let host = place.start_in("", &[], &world);
+    let made = host.post("/agents", json!({"name": "Reader", "backend": "claude"}));
+    let session = made["session"].as_str().unwrap().to_owned();
+    let (status, changed) = host.ask(
+        "PUT",
+        "/proactive-settings",
+        Some(&json!({"lingering_enabled": true, "quiet_hours_start": 0, "quiet_hours_end": 0})),
+    );
+    assert_eq!(status, 200, "{changed}");
+    assert_eq!(changed["lingering_enabled"], true);
+    assert_eq!(changed["second_thought_enabled"], false);
+    host.send(&session, "What is here?", "lingering-1");
+    wait_for("the turn", || host.state(&session) == "done");
+    // It thinks when it starts, and then not again for hours.
+    host.kill();
+    let host = place.start_in("", &[], &world);
+    wait_for("the tap in the chat", || {
+        host.turns(&session)
+            .iter()
+            .any(|row| row["proactive"] == "lingering")
+    });
+    let turns = host.turns(&session);
+    let tap = turns
+        .iter()
+        .find(|row| row["proactive"] == "lingering")
+        .unwrap();
+    assert_eq!(tap["text"], "Worth a look: the README.");
+    assert_eq!(tap["origin"], "system");
+    let asked = checks(&place);
+    assert_eq!(
+        asked.len(),
+        1,
+        "Second Thought is off: only Lingering asked"
+    );
+    let prompt = asked[0]["prompt"].as_str().unwrap();
+    assert!(
+        prompt.contains(&format!("] #{session}\nUser: What is here?")),
+        "{prompt}"
+    );
+    assert!(prompt.contains("Agent (excerpt): One file."), "{prompt}");
+    let data = place.root.join("data");
+    assert_eq!(
+        std::fs::read_to_string(data.join("lingering-notebook.md")).unwrap(),
+        "# Notes\n- the user looked at the files"
+    );
+    assert_eq!(host.get("/proactive-settings")["taps_today"], 1);
+    host.kill();
+    let host = place.start_in("", &[], &world);
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(checks(&place).len(), 1);
+    assert_eq!(
+        host.turns(&session)
+            .iter()
+            .filter(|row| row["proactive"] == "lingering")
+            .count(),
+        1
+    );
 }

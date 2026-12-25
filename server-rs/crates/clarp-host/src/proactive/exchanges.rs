@@ -71,7 +71,10 @@ impl Exchange {
 /// Rows still being written and rows of a turn that answers another agent are left out.
 pub(crate) fn pair(rows: &[Versioned]) -> Vec<Exchange> {
     let mut out: Vec<Exchange> = Vec::new();
-    for row in rows.iter().filter(|row| !row.live && row.coordination.is_none()) {
+    for row in rows
+        .iter()
+        .filter(|row| !row.live && row.coordination.is_none())
+    {
         match &row.entry {
             Entry::Message(message)
                 if message.sender.is_none()
@@ -120,8 +123,7 @@ pub(crate) fn pair(rows: &[Versioned]) -> Vec<Exchange> {
                 exchange.revision = exchange.revision.max(row.revision);
             }
             Entry::Reply(reply) if reply.origin.is_user_send() => {
-                let Some(exchange) = out.iter_mut().rev().find(|ex| ex.has_turn(reply.turn))
-                else {
+                let Some(exchange) = out.iter_mut().rev().find(|ex| ex.has_turn(reply.turn)) else {
                     continue;
                 };
                 let text = clean_for_display(&reply.text, false).trim().to_owned();
@@ -163,7 +165,12 @@ fn used(exchange: &mut Exchange, tool: &ToolCall) {
         tool.name,
         cut(&one_line(&brief(&tool.input)), TOOL_INPUT_CHARS)
     );
-    if let Some(output) = tool.output.as_deref().map(one_line).filter(|o| !o.is_empty()) {
+    if let Some(output) = tool
+        .output
+        .as_deref()
+        .map(one_line)
+        .filter(|o| !o.is_empty())
+    {
         line.push_str(" -> ");
         line.push_str(&cut(&output, TOOL_OUTPUT_CHARS));
     }
@@ -172,7 +179,16 @@ fn used(exchange: &mut Exchange, tool: &ToolCall) {
 
 /// What a tool was asked, in short: the field that says it where there is one.
 fn brief(input: &Value) -> String {
-    for key in ["command", "file_path", "path", "query", "url", "pattern", "skill", "prompt"] {
+    for key in [
+        "command",
+        "file_path",
+        "path",
+        "query",
+        "url",
+        "pattern",
+        "skill",
+        "prompt",
+    ] {
         if let Some(text) = input.get(key).and_then(Value::as_str) {
             return text.to_owned();
         }
@@ -203,10 +219,18 @@ pub(crate) const CONTEXT_EXCHANGES: usize = 10;
 
 /// The conversation a Second Thought reads: up to [`CONTEXT_EXCHANGES`] exchanges before the one
 /// at `at`, shortened, then that one whole with its tool calls. `when` writes a time.
-pub(crate) fn transcript(exchanges: &[Exchange], at: usize, when: impl Fn(i64) -> String) -> String {
+pub(crate) fn transcript(
+    exchanges: &[Exchange],
+    at: usize,
+    when: impl Fn(i64) -> String,
+) -> String {
     let mut lines = Vec::new();
     for before in &exchanges[at.saturating_sub(CONTEXT_EXCHANGES)..at] {
-        lines.push(format!("[{}] User: {}", when(before.ts_ms), cut(&before.user, 1500)));
+        lines.push(format!(
+            "[{}] User: {}",
+            when(before.ts_ms),
+            cut(&before.user, 1500)
+        ));
         lines.push(format!("Agent: {}", cut(&before.reply(), 2500)));
     }
     let this = &exchanges[at];

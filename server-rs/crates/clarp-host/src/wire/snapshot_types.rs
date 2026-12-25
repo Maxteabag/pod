@@ -241,6 +241,11 @@ pub(crate) struct WireAgentRow {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub conversation_fork: Option<bool>,
     pub chat_view: clarp_kernel::chat_view::View,
+    /// The agent's own proactive thinking choices (`default`, `on`, `off`), and whether it may
+    /// have any (contract 304).
+    pub second_thought: &'static str,
+    pub lingering: &'static str,
+    pub proactive_eligible: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub working_audience: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]

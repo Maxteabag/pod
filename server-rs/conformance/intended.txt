@@ -194,6 +194,12 @@ log-row-field-added:session_id  the producing tool session where the Host knows 
 # unless the agent is configured for forks. The retired reference has no flag.
 agent-row-field-added:conversation_fork  agent rows in the snapshot, archived roster and made-agent response
 
+# Proactive thinking (Rust Host contract 304) adds each agent's own choices and whether it may
+# have any. The retired reference has no such fields (docs/differences.md, "Proactive thinking").
+agent-row-field-added:second_thought  agent rows in the snapshot, archived roster and made-agent response
+agent-row-field-added:lingering  agent rows in the snapshot, archived roster and made-agent response
+agent-row-field-added:proactive_eligible  agent rows in the snapshot, archived roster and made-agent response
+
 # Issue 729, Rust Host contract 162 (feature turn_end_reason). The retired Python
 # reference says nothing on a turn's end of why it did not complete. Match only text
 # added as `reason` on the `turn` of a row in a successful GET /log response.

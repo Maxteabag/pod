@@ -42,6 +42,9 @@ const SETTLE: Duration = Duration::from_secs(2);
 const WITHIN: Duration = Duration::from_secs(10 * 60);
 /// How many rows of the chat are read for the exchanges before the one checked.
 const ROWS: usize = 240;
+/// Only a turn that just ended is checked: switching the track on for a chat does not check the
+/// turn it ended on hours ago.
+const FRESH_MS: i64 = 2 * 60 * 1000;
 
 pub(super) fn start(app: &App) {
     let app = app.clone();
@@ -82,6 +85,7 @@ pub(super) fn start(app: &App) {
                 continue;
             };
             if turn.ended_at_ms < started
+                || app.clock.now_ms() - turn.ended_at_ms > FRESH_MS
                 || !turn.origin.is_users_words()
                 || turn.outcome != Outcome::Completed
                 || view.status.live.is_some()
@@ -152,7 +156,10 @@ async fn run(app: &App, member: &Arc<Member>, turn: &Settled) -> &'static str {
         return "error: conversation unavailable";
     };
     let all = exchanges::pair(&page.entries);
-    let Some(at) = all.iter().rposition(|exchange| exchange.has_turn(turn.id.0)) else {
+    let Some(at) = all
+        .iter()
+        .rposition(|exchange| exchange.has_turn(turn.id.0))
+    else {
         return "skipped: exchange not found";
     };
     if all[at].reply().is_empty() {
@@ -161,11 +168,19 @@ async fn run(app: &App, member: &Arc<Member>, turn: &Settled) -> &'static str {
     let zone = jiff::tz::TimeZone::system();
     let when = |ms: i64| {
         jiff::Timestamp::from_millisecond(ms)
-            .map(|at| at.to_zoned(zone.clone()).strftime("%Y-%m-%d %H:%M").to_string())
+            .map(|at| {
+                at.to_zoned(zone.clone())
+                    .strftime("%Y-%m-%d %H:%M")
+                    .to_string()
+            })
             .unwrap_or_default()
     };
     let sent = jiff::Timestamp::from_millisecond(turn.ended_at_ms)
-        .map(|at| at.to_zoned(zone.clone()).strftime("%A %Y-%m-%d %H:%M").to_string())
+        .map(|at| {
+            at.to_zoned(zone.clone())
+                .strftime("%A %Y-%m-%d %H:%M")
+                .to_string()
+        })
         .unwrap_or_default();
     let prompt = PROMPT
         .replace("{when}", &sent)
@@ -182,7 +197,10 @@ async fn run(app: &App, member: &Arc<Member>, turn: &Settled) -> &'static str {
     let answer = match crate::once::read_on(app, &settings.provider, &reading, WITHIN).await {
         Ok(answer) => answer,
         Err(why) => {
-            eprintln!("clarp-host: a second thought was not answered: {}", why.words());
+            eprintln!(
+                "clarp-host: a second thought was not answered: {}",
+                why.words()
+            );
             return "error: no answer";
         }
     };

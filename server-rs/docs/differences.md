@@ -817,6 +817,14 @@ for issue 718: a fork's first action can repeat in the window between that actio
 read of it, when the agent's own turn ends in that window or the Host is away; the message is
 then answered once, by the agent's own session.
 
+Proactive thinking (contract 304, feature `proactive_thinking`) is on the Rust Host only. Every
+agent row carries `second_thought` and `lingering` (`default`, `on`, `off`: the agent's own choice)
+and `proactive_eligible` (false for helpers, janitors, internal and archived agents, and agents bound
+to a provider of their own); a tap the Host delivered is a system row of `GET /log` that carries
+`proactive`. Both tracks are off until the owner turns them on (`/proactive-settings`,
+`POST /agent-proactive`). The retired Python reference has none of it. The conformance register
+covers the three row fields' addition in the snapshot, archived roster and made-agent response.
+
 ## Native Host updates
 
 On a native release install, run `pod-admin update` from an agent turn to

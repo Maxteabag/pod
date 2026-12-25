@@ -1355,7 +1355,11 @@ fn a_reading_that_may_use_the_web_gets_web_search_and_fetch_and_nothing_else() {
     let allowed = ["--allowedTools", "WebSearch,WebFetch"];
     assert!(launch.args.windows(2).any(|pair| pair == allowed));
     assert!(launch.args.contains(&"--strict-mcp-config".to_string()));
-    assert!(!launch.args.contains(&"--dangerously-skip-permissions".to_string()));
+    assert!(
+        !launch
+            .args
+            .contains(&"--dangerously-skip-permissions".to_string())
+    );
     assert!(!launch.args.iter().any(|arg| arg.contains("Bash")));
 }
 
