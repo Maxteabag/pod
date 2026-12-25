@@ -32,11 +32,36 @@ journalctl --user -u clarp-host.service --since -1h   # what it said
 pod-admin experience --open                         # what users are running into
 ```
 
-`pod-admin doctor`, `backup create|verify|restore`, `rollback` and
-`skills repair-links` belonged to the retired Python Host. On the Rust Host they
-answer "not available on this Host yet (the Rust Host). Nothing was done." Use
-the routes below instead, and never hand-edit a release under
-`~/.local/share/clarp-host/releases`.
+`pod-admin doctor` (`--json` for the same as JSON) checks the Host and whether
+agents can work on it. It lists each agent CLI (Claude Code, Codex, OpenCode,
+Antigravity, Grok) as ready, not installed, not signed in, or a version Pod
+cannot run (OpenCode 2.x), each with the exact install or sign-in command. It
+names agents whose CLI is not ready. On a Linux systemd Host it also checks
+whether the Host keeps running after its user logs out (fix:
+`loginctl enable-linger "$USER"`). It exits 1 and ends with "Not ready" while
+anything needs fixing; it is not OK while no CLI is ready. Never hand-edit a
+release under `~/.local/share/clarp-host/releases`.
+
+## Agent CLIs: found live, missing ones said at once (Rust Host contract 303)
+
+On a Host with feature `tool_missing`, the Host looks for an agent's CLI just
+before every turn. It looks on its own `PATH` and in the folders the official
+installers use (`~/.local/bin`, `~/.opencode/bin`, `~/.bun/bin`,
+`~/.npm-global/bin`, every nvm/fnm Node, `/usr/local/bin`, Homebrew). A CLI
+installed after the Host started therefore works at the next message, with no
+reinstall or restart. A turn whose CLI is missing, or is OpenCode 2.x (Pod runs
+OpenCode 1.x, pinned at 1.18.33), fails at once with the turn error code
+`tool_missing`. Its sentence names the install and sign-in commands
+(`clarp_kernel::tool_setup`). It is never retried, so install the CLI and send
+the message again. A tool that was never signed in fails as `auth` with the key
+`error.auth_not_signed_in` ("not signed in yet"), not "expired".
+
+A single-user Host (installed with no `--accounts` mode, the default) signs its
+tools in from the apps. `/backend-auth` rows say `can_login: true` for Claude,
+Codex and Grok, and the error card's Sign in button runs `claude auth login`,
+`codex login --device-auth` or `grok login --device-auth` on the Host. Only a
+Host installed with `--accounts follow`, beside another Host that keeps the
+machine's tools, refuses.
 
 ## Where the installation lives
 
@@ -332,13 +357,12 @@ sqlite3 ~/.local/share/clarp-host/data/fleet.db ".backup '/private/dir/fleet.db'
 
 ## Skill links
 
-The Host links the agents' skills when it keeps the machine's tools
-(`install-host --accounts select`): each release ships its skills under
+The Host links the agents' skills unless it follows another Host on its
+machine (`--accounts follow`): each release ships its skills under
 `releases/<version>`, and at its start the Host moves every link a release
-before it left. `pod-admin skills repair-links` is not available on the Rust
-Host; a link that reads as outdated is put right at the Host's next start. With
-`--accounts follow` or `none` the Host links no skills: whoever keeps the
-machine's tools does.
+before it left. `pod-admin skills repair-links` puts a link that reads as
+outdated right; the Host's next start does too. With `--accounts follow` the
+Host links no skills: whoever keeps the machine's tools does.
 
 ## Codex chat turns on a lane (Rust Host)
 
