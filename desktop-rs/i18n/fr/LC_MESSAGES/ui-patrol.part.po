@@ -1,0 +1,3 @@
+#. archived chats list, empty state: no chat has been archived
+msgid "No archived chats"
+msgstr "Aucune conversation archivée"
