@@ -94,72 +94,116 @@ async fn read(
     agent_id: &str,
     conversation_id: &str,
 ) -> Result<Line, ApiError> {
-    let mut page = agent
-        .tail(EXTRACT_PAGE_SIZE, Which::All)
-        .await
-        .map_err(ApiError::from)?;
-    let begins_after = page.begins_after;
-    let known = settled().get(agent_id).cloned().filter(|known| {
-        known.conversation_id == conversation_id && known.begins_after == begins_after
-    });
-    // The newest page is read each time: a reply is still being written there.
-    let mut newest: Option<Line> = None;
-    let mut older = Line::default();
-    let mut through: Option<String> = None;
-    let mut met = false;
-    let mut pages_read = 0usize;
-    let mut prev_oldest: Option<String> = None;
-    loop {
-        pages_read += 1;
-        let known_at = known.as_ref().and_then(|known| {
-            page.entries
-                .iter()
-                .rposition(|row| row.entry.id() == known.through)
-        });
-        met = met || known_at.is_some();
-        let messages: Vec<SessionMessage> = page.entries[known_at.map_or(0, |at| at + 1)..]
-            .iter()
-            .filter_map(versioned_to_message)
-            .collect();
-        let part = Line::of(&messages);
-        if newest.is_none() {
-            newest = Some(part);
-        } else {
-            through = through.or_else(|| messages.last().map(|m| m.id.clone()));
-            older = part.then(older);
-        }
-        if met || !page.has_more || pages_read >= EXTRACT_MAX_PAGES {
-            break;
-        }
-        let Some(oldest) = page.entries.first().map(|row| row.entry.id().to_string()) else {
-            break;
-        };
-        if prev_oldest.as_deref() == Some(oldest.as_str()) {
-            break;
-        }
-        prev_oldest = Some(oldest.clone());
-        match agent
-            .before(oldest, EXTRACT_PAGE_SIZE, Which::All)
-            .await
-            .map_err(ApiError::from)?
-        {
-            Some(next) if !next.entries.is_empty() => page = next,
-            _ => break,
-        }
-    }
-    if let Some(known) = known.filter(|_| met) {
-        older = known.line.then(older);
-    }
-    if let Some(through) = through {
+    let known = settled()
+        .get(agent_id)
+        .cloned()
+        .filter(|known| known.conversation_id == conversation_id);
+    let walk = Walk::of(agent, known).await?;
+    #[cfg(debug_assertions)]
+    walk.is_that_of_the_whole_chat(agent).await?;
+    if let Some((through, line)) = walk.settles {
         settled().insert(
             agent_id.to_owned(),
             Settled {
                 conversation_id: conversation_id.to_owned(),
-                begins_after,
+                begins_after: walk.begins_after,
                 through,
-                line: older.clone(),
+                line,
             },
         );
     }
-    Ok(older.then(newest.unwrap_or_default()))
+    Ok(walk.line)
+}
+
+/// One reading of a chat, from its newest page back to what was known of it.
+struct Walk {
+    line: Line,
+    /// What of it can be kept: up to and with which message, and the line of that.
+    settles: Option<(String, Line)>,
+    begins_after: u64,
+    /// The chat's newest change when the reading began.
+    #[cfg(debug_assertions)]
+    head_revision: u64,
+}
+
+impl Walk {
+    async fn of(agent: &AgentHandle, known: Option<Settled>) -> Result<Self, ApiError> {
+        let mut page = agent
+            .tail(EXTRACT_PAGE_SIZE, Which::All)
+            .await
+            .map_err(ApiError::from)?;
+        let begins_after = page.begins_after;
+        #[cfg(debug_assertions)]
+        let head_revision = page.head_revision;
+        let known = known.filter(|known| known.begins_after == begins_after);
+        // The newest page is read each time: a reply is still being written there.
+        let mut newest: Option<Line> = None;
+        let mut older = Line::default();
+        let mut through: Option<String> = None;
+        let mut met = false;
+        let mut pages_read = 0usize;
+        let mut prev_oldest: Option<String> = None;
+        loop {
+            pages_read += 1;
+            let known_at = known.as_ref().and_then(|known| {
+                page.entries
+                    .iter()
+                    .rposition(|row| row.entry.id() == known.through)
+            });
+            met = met || known_at.is_some();
+            let messages: Vec<SessionMessage> = page.entries[known_at.map_or(0, |at| at + 1)..]
+                .iter()
+                .filter_map(versioned_to_message)
+                .collect();
+            let part = Line::of(&messages);
+            if newest.is_none() {
+                newest = Some(part);
+            } else {
+                through = through.or_else(|| messages.last().map(|m| m.id.clone()));
+                older = part.then(older);
+            }
+            if met || !page.has_more || pages_read >= EXTRACT_MAX_PAGES {
+                break;
+            }
+            let Some(oldest) = page.entries.first().map(|row| row.entry.id().to_string()) else {
+                break;
+            };
+            if prev_oldest.as_deref() == Some(oldest.as_str()) {
+                break;
+            }
+            prev_oldest = Some(oldest.clone());
+            match agent
+                .before(oldest, EXTRACT_PAGE_SIZE, Which::All)
+                .await
+                .map_err(ApiError::from)?
+            {
+                Some(next) if !next.entries.is_empty() => page = next,
+                _ => break,
+            }
+        }
+        if let Some(known) = known.filter(|_| met) {
+            older = known.line.then(older);
+        }
+        Ok(Self {
+            settles: through.map(|through| (through, older.clone())),
+            line: older.then(newest.unwrap_or_default()),
+            begins_after,
+            #[cfg(debug_assertions)]
+            head_revision,
+        })
+    }
+
+    /// In a debug build every reading is held against one that knows nothing beforehand, when
+    /// the chat did not change between the two.
+    #[cfg(debug_assertions)]
+    async fn is_that_of_the_whole_chat(&self, agent: &AgentHandle) -> Result<(), ApiError> {
+        let whole = Box::pin(Self::of(agent, None)).await?;
+        if (whole.begins_after, whole.head_revision) == (self.begins_after, self.head_revision) {
+            assert_eq!(
+                self.line, whole.line,
+                "what was kept of a chat is not the chat"
+            );
+        }
+        Ok(())
+    }
 }
