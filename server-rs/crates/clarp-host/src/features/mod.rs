@@ -47,6 +47,7 @@ mod inbox;
 pub mod intentions;
 pub mod janitors;
 pub mod meetings;
+mod module_store;
 pub mod oracle;
 pub mod package_control;
 mod packages;
