@@ -44,7 +44,7 @@ pub(crate) use types::body_text;
 pub use types::{ApiError, Asker, Door};
 
 /// The contract this Host speaks. Apps discover available features in `FEATURES`.
-pub const HOST_CONTRACT: u64 = 301;
+pub const HOST_CONTRACT: u64 = 302;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// Advertise optional capabilities only when this Host can serve them.
@@ -52,6 +52,11 @@ const CHIP: &str = "live_activity_push";
 const SEATS: &str = "hotseat_desk";
 
 pub const FEATURES: &[(&str, u64)] = &[
+    // `elevenlabs:scribe_v3` beside `elevenlabs:scribe_v2` among the hosted engines.
+    ("transcription_scribe_v3", 302),
+    // OpenRouter's engines (`openrouter:microsoft/mai-transcribe-2.5` and two more) behind
+    // one OpenRouter key; each accepts an agent's set of languages.
+    ("transcription_openrouter", 302),
     // A routed send's `orchestrator.decision` carries `dispatches` and `unplaced`.
     ("multi_intent_routing", 301),
     // `playback_progress` on audio rows, and `GET`/`PUT /artifacts/{id}/playback-progress`.

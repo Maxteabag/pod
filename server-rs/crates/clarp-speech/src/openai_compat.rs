@@ -2,8 +2,9 @@
 //!
 //! One [`Listener`] implementation covers every cloud and local engine speaking the
 //! `/v1/audio/transcriptions` multipart contract: OpenAI (`gpt-4o-transcribe` / `whisper-1`),
-//! Groq (`whisper-large-v3-turbo`), Fireworks Whisper, Mistral Voxtral, Speaches,
-//! `whisper.cpp` server, and LocalAI.
+//! Groq (`whisper-large-v3-turbo`), Fireworks Whisper, Mistral Voxtral, OpenRouter
+//! (`microsoft/mai-transcribe-2.5`, `elevenlabs/scribe-v3`), Speaches, `whisper.cpp` server,
+//! and LocalAI.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -24,9 +25,30 @@ pub const FIREWORKS_ENDPOINT: &str =
     "https://audio-turbo.us-virginia-1.direct.fireworks.ai/v1/audio/transcriptions";
 /// Default Mistral Voxtral audio transcriptions endpoint.
 pub const MISTRAL_ENDPOINT: &str = "https://api.mistral.ai/v1/audio/transcriptions";
+/// OpenRouter's audio transcriptions endpoint, one key for engines of several makers.
+pub const OPENROUTER_ENDPOINT: &str = "https://openrouter.ai/api/v1/audio/transcriptions";
+/// The engine OpenRouter hears with unless another is named.
+pub const OPENROUTER_MODEL: &str = "microsoft/mai-transcribe-2.5";
+/// What OpenRouter is told of the makers it may route a clip to: none that keeps what it
+/// hears to train on.
+const OPENROUTER_PROVIDER: &str = r#"{"data_collection":"deny"}"#;
+/// How many words to listen for one OpenRouter request carries, and how long each may be.
+const OPENROUTER_TERMS: usize = 100;
+const OPENROUTER_TERM_CHARS: usize = 49;
 
 /// Maximum characters of comma-joined vocabulary prompt forwarded to the provider.
 const MAX_PROMPT_CHARS: usize = 800;
+
+/// Which fields a request carries beside the model and the file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldStyle {
+    /// OpenAI's own: `response_format`, a single `language`, and the words as a `prompt`.
+    OpenAi,
+    /// OpenRouter's: each word as a `keyterms[]` field and the `provider` routing preference.
+    /// No `language` (a maker that does not know a code answers 400; every engine listed
+    /// finds the language by itself), no `prompt` and no `response_format`.
+    OpenRouter,
+}
 
 /// One [`Listener`] supporting any OpenAI-compatible `/v1/audio/transcriptions` endpoint.
 pub struct OpenAiCompatibleListener {
@@ -36,6 +58,7 @@ pub struct OpenAiCompatibleListener {
     response_format: String,
     key: Key,
     requires_api_key: bool,
+    style: FieldStyle,
     timeout: Duration,
     forms: AtomicU64,
 }
@@ -56,6 +79,7 @@ impl OpenAiCompatibleListener {
             response_format: "json".to_string(),
             key,
             requires_api_key,
+            style: FieldStyle::OpenAi,
             timeout: Duration::from_secs(60),
             forms: AtomicU64::new(0),
         }
@@ -103,6 +127,22 @@ impl OpenAiCompatibleListener {
             env_key("MISTRAL_API_KEY"),
             true,
         )
+    }
+
+    /// OpenRouter preset (`microsoft/mai-transcribe-2.5`, reads `OPENROUTER_API_KEY` unless
+    /// overridden via [`Self::with_key`]). Another of its engines is named with
+    /// [`Self::with_model`] (`elevenlabs/scribe-v3`).
+    pub fn openrouter() -> Self {
+        let mut listener = Self::new(
+            "OpenRouter",
+            OPENROUTER_ENDPOINT,
+            OPENROUTER_MODEL,
+            env_key("OPENROUTER_API_KEY"),
+            true,
+        );
+        listener.style = FieldStyle::OpenRouter;
+        listener.response_format.clear();
+        listener
     }
 
     /// Local OpenAI-compatible server preset (Speaches, `whisper.cpp` server, LocalAI).
@@ -176,11 +216,30 @@ impl OpenAiCompatibleListener {
         self.requires_api_key
     }
 
+    pub fn style(&self) -> FieldStyle {
+        self.style
+    }
+
     /// Builds the multipart text fields preceding the `file` part.
     ///
     /// Multi-language sets (`"en,nb"`) are omitted so the engine auto-detects the spoken language.
     pub fn fields(&self, asked: &Asked<'_>) -> Vec<(&'static str, String)> {
         let mut fields = vec![("model", self.model.clone())];
+        if self.style == FieldStyle::OpenRouter {
+            fields.extend(
+                terms(asked.listen_for)
+                    .into_iter()
+                    .take(OPENROUTER_TERMS)
+                    .map(|term| {
+                        (
+                            "keyterms[]",
+                            term.chars().take(OPENROUTER_TERM_CHARS).collect(),
+                        )
+                    }),
+            );
+            fields.push(("provider", OPENROUTER_PROVIDER.to_string()));
+            return fields;
+        }
         if !self.response_format.is_empty() {
             fields.push(("response_format", self.response_format.clone()));
         }
@@ -328,6 +387,8 @@ pub(crate) fn parse_response(provider_name: &str, answer: &Value) -> Result<Hear
         .as_f64()
         .or_else(|| answer["duration"].as_str()?.trim().parse().ok())
         .or_else(|| answer["segments"].as_array()?.last()?.get("end")?.as_f64())
+        // OpenRouter says how long the clip was in what it bills.
+        .or_else(|| answer["usage"]["seconds"].as_f64())
         .unwrap_or(0.0);
 
     if let Some(raw_segments) = answer["segments"].as_array() {

@@ -1572,7 +1572,8 @@
  "labels": {"cartesia": {"a0000000-0000-4000-8000-00000000000a": "Uuid voice", "c0000000-0000-4000-8000-0000000000ad": "Ada of the list", "ca-own": "  "}, "deepgram": {"aura-2-thalia-en": "Thalia", "flux-haley-en": "Haley"}, "elevenlabs": {"el-own": "", "nPczCjzI2devNBz1zQrb": "Brian"}, "google": {"nb-NO-Chirp3-HD-Achernar": "Achernar", "nb-NO-Chirp3-HD-Achird": "Achird", "nb-NO-Chirp3-HD-Algenib": "Algenib", "nb-NO-Chirp3-HD-Algieba": "Algieba", "nb-NO-Chirp3-HD-Alnilam": "Alnilam", "nb-NO-Chirp3-HD-Aoede": "Aoede", "nb-NO-Chirp3-HD-Autonoe": "Autonoe", "nb-NO-Chirp3-HD-Callirrhoe": "Callirrhoe", "nb-NO-Chirp3-HD-Charon": "Charon", "nb-NO-Chirp3-HD-Despina": "Despina", "nb-NO-Chirp3-HD-Enceladus": "Enceladus", "nb-NO-Chirp3-HD-Erinome": "Erinome", "nb-NO-Chirp3-HD-Fenrir": "Fenrir", "nb-NO-Chirp3-HD-Gacrux": "Gacrux", "nb-NO-Chirp3-HD-Iapetus": "Iapetus", "nb-NO-Chirp3-HD-Kore": "Kore", "nb-NO-Chirp3-HD-Laomedeia": "Laomedeia", "nb-NO-Chirp3-HD-Leda": "Leda", "nb-NO-Chirp3-HD-Orus": "Orus", "nb-NO-Chirp3-HD-Puck": "Puck", "nb-NO-Chirp3-HD-Pulcherrima": "Pulcherrima", "nb-NO-Chirp3-HD-Rasalgethi": "Rasalgethi", "nb-NO-Chirp3-HD-Sadachbia": "Sadachbia", "nb-NO-Chirp3-HD-Sadaltager": "Sadaltager", "nb-NO-Chirp3-HD-Schedar": "Schedar", "nb-NO-Chirp3-HD-Sulafat": "Sulafat", "nb-NO-Chirp3-HD-Umbriel": "Umbriel", "nb-NO-Chirp3-HD-Vindemiatrix": "Vindemiatrix", "nb-NO-Chirp3-HD-Zephyr": "Zephyr", "nb-NO-Chirp3-HD-Zubenelgenubi": "Zubenelgenubi"}},
  "language_set_providers": [
   "elevenlabs",
-  "google"
+  "google",
+  "openrouter"
  ],
  "providers": [
   {"id": "cartesia", "name": "Cartesia Sonic", "streaming": true},

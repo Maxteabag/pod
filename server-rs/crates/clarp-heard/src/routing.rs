@@ -4,6 +4,7 @@ use serde_json::{Map, Value, json};
 
 /// Built-in cloud engine identifiers recognized by the Host.
 pub const SCRIBE: &str = "elevenlabs:scribe_v2";
+pub const SCRIBE_V3: &str = "elevenlabs:scribe_v3";
 pub const NOVA: &str = "deepgram:nova-3";
 pub const CHIRP: &str = "google:chirp_3";
 pub const GEMINI_TRANSCRIBE: &str = "google:gemini-transcribe-1";
@@ -11,6 +12,17 @@ pub const GEMINI_TRANSCRIBE_SMART: &str = "google:gemini-transcribe-1-smart";
 pub const GEMINI_TRANSCRIBE_LIVE: &str = "google:gemini-transcribe-live-1";
 pub const CARTESIA_INK_2: &str = "cartesia:ink-2";
 pub const CARTESIA_INK_WHISPER: &str = "cartesia:ink-whisper";
+/// OpenRouter's engines: `openrouter:` before the model as OpenRouter names it.
+pub const OPENROUTER_MAI: &str = "openrouter:microsoft/mai-transcribe-2.5";
+pub const OPENROUTER_SCRIBE_V3: &str = "openrouter:elevenlabs/scribe-v3";
+pub const OPENROUTER_VOXTRAL: &str = "openrouter:mistralai/voxtral-mini-transcribe-3-1";
+
+/// The model OpenRouter is asked for, when `engine` is one of its engines.
+pub fn openrouter_model(engine: &str) -> Option<&str> {
+    engine
+        .strip_prefix("openrouter:")
+        .filter(|model| !model.trim().is_empty())
+}
 
 /// Returns `true` when `model` is one of the Gemini Transcribe 1 batch engine IDs.
 pub fn is_gemini_transcribe_model(model: &str) -> bool {

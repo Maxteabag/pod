@@ -1,5 +1,16 @@
+use std::fmt;
 use std::fs::File;
 use std::io::Read;
+
+/// The administrator's other tokens, never written out.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct AdministratorAliases(pub(super) Vec<String>);
+
+impl fmt::Debug for AdministratorAliases {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("[redacted]")
+    }
+}
 
 pub const USAGE: &str = "usage: clarp-host [--data DIR] [--run DIR] [--listen ADDR:PORT] \
 [--engine sqlite|memory] [--codec zstd|none] [--blobs files|memory] \

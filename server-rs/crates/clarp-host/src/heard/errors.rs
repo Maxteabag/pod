@@ -229,7 +229,9 @@ fn classify_failure_detail(raw: &str, default_error: &'static str) -> Option<Cla
 }
 
 fn missing_credential_detail(lower: &str) -> String {
-    if lower.contains("deepgram") {
+    if lower.contains("openrouter") {
+        "The OpenRouter key is missing.".to_owned()
+    } else if lower.contains("deepgram") {
         "The Deepgram key is missing.".to_owned()
     } else if lower.contains("elevenlabs") {
         "The ElevenLabs key is missing.".to_owned()

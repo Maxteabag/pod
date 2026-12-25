@@ -22,7 +22,7 @@ pub type Key = Box<dyn Fn() -> Option<String> + Send + Sync>;
 
 pub struct Scribe {
     key: Key,
-    /// The model, by ElevenLabs' own name (`scribe_v2`).
+    /// The model, by ElevenLabs' own name (`scribe_v3`, `scribe_v2`).
     model: String,
     endpoint: String,
     timeout: Duration,
@@ -347,6 +347,30 @@ Content-Type: audio/mp4\r\n\r\n\x00\x01clip\r\n------clarpB--\r\n";
         assert!(request.contains(
             "filename=\"audio.m4a\"\r\nContent-Type: audio/mp4\r\n\r\nmade-up audio\r\n"
         ));
+    }
+
+    #[test]
+    fn scribe_v3_is_asked_for_by_its_name_with_the_same_words_to_listen_for() {
+        let (address, received) = stand_in(
+            "200 OK",
+            r#"{"text":"Det skal funke.","language_code":"nor","words":[{"end":1.5}]}"#,
+        );
+        let scribe = Scribe::new("scribe_v3", with_key()).at(address);
+        let clip = Clip {
+            audio: b"made-up audio",
+            content_type: "audio/wav",
+        };
+        let said = scribe
+            .hear(clip, asked("Clarp, Maximus", Some("no,en")))
+            .unwrap();
+        assert_eq!(said, Heard::text("Det skal funke.", 1.5));
+        let request = received.recv().unwrap();
+        assert!(request.contains("name=\"model_id\"\r\n\r\nscribe_v3\r\n"));
+        assert!(request.contains("name=\"tag_audio_events\"\r\n\r\nfalse\r\n"));
+        assert!(request.contains("name=\"keyterms\"\r\n\r\nClarp\r\n"));
+        assert!(request.contains("name=\"keyterms\"\r\n\r\nMaximus\r\n"));
+        // A set of languages is left to the engine.
+        assert!(!request.contains("name=\"language_code\""));
     }
 
     #[test]

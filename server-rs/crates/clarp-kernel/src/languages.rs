@@ -27,7 +27,7 @@ pub const NO_CODE: &str = "language must be an ISO 639-1 code such as 'en' or 'n
 pub const NO_SET: &str = "agent language must be a string of ISO language codes";
 pub const TOO_MANY: &str = "agent language set accepts at most three language codes";
 pub const SET_NEEDS: &str =
-    "agent language-set recognition requires Google Chirp or ElevenLabs Scribe";
+    "agent language-set recognition requires Google Chirp, ElevenLabs Scribe or OpenRouter";
 
 /// A value as the Python Host writes it into a text (`str(value)`).
 fn shown(value: &Value) -> String {
@@ -252,17 +252,19 @@ pub fn languages_changed_for(
 }
 
 /// The providers whose engines over the network can be handed a set of languages.
-pub const SET_PROVIDERS: [&str; 2] = ["elevenlabs", "google"];
+pub const SET_PROVIDERS: [&str; 3] = ["elevenlabs", "google", "openrouter"];
 
 /// The language an engine over the network is handed for a clip. A set of languages is
-/// something only two of them take: Google's Chirp is told the set, and ElevenLabs Scribe
-/// is told nothing and finds out by itself. Any other engine cannot hear such an agent.
+/// something only three of them take: Google's Chirp is told the set, and ElevenLabs Scribe
+/// is told nothing and finds out by itself. OpenRouter's engines are never told a language:
+/// each finds it by itself, and one refuses a code it does not know. Any other engine cannot
+/// hear such an agent.
 pub fn handed(language: &str, provider: &str) -> Result<Option<String>, &'static str> {
     let several = language.contains(',');
     if several && !SET_PROVIDERS.contains(&provider) {
         return Err(SET_NEEDS);
     }
-    let finds_out = provider == "elevenlabs" && several;
+    let finds_out = (provider == "elevenlabs" && several) || provider == "openrouter";
     Ok((!finds_out).then(|| language.to_string()))
 }
 
@@ -311,6 +313,8 @@ mod tests {
         assert_eq!(handed("no,en", "deepgram"), Err(SET_NEEDS));
         assert_eq!(handed("no,en", "cartesia"), Err(SET_NEEDS));
         assert_eq!(handed("en", "deepgram"), Ok(Some("en".to_string())));
+        assert_eq!(handed("no,en", "openrouter"), Ok(None));
+        assert_eq!(handed("no", "openrouter"), Ok(None));
         assert_eq!(own_language("small.en"), Some("en"));
         assert_eq!(own_language("large-v3-turbo"), None);
     }

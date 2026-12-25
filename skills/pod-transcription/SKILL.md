@@ -28,9 +28,29 @@ pod-admin transcription agent --session SESSION --engines elevenlabs:scribe_v2,g
 pod-admin transcription agent --language default --engines default   # heard like every agent
 ```
 
-Engines are tried in the order given; a set of languages needs Google Chirp or
-ElevenLabs Scribe. It holds from the next clip. The Python Host has no such
-command: there the owner sets it in the app's transcription settings.
+Engines are tried in the order given; a set of languages needs Google Chirp,
+ElevenLabs Scribe or an OpenRouter engine. It holds from the next clip. The
+Python Host has no such command: there the owner sets it in the app's
+transcription settings.
+
+## Hosted engines
+
+A Rust Host at contract 302 or later (features `transcription_scribe_v3` and
+`transcription_openrouter` in `GET /server-info`) also hears with:
+
+- `elevenlabs:scribe_v3`: ElevenLabs Scribe v3, with the ElevenLabs key.
+  `elevenlabs:scribe_v2` stays available for agents already set to it.
+- `openrouter:microsoft/mai-transcribe-2.5` (best on Norwegian in the owner's
+  benchmark), `openrouter:elevenlabs/scribe-v3` and
+  `openrouter:mistralai/voxtral-mini-transcribe-3-1`: through OpenRouter, with
+  `[openrouter].api_key` in the owner's config, `OPENROUTER_API_KEY`, or the
+  OpenRouter key the Host's OpenCode agents already use. These engines detect
+  the language themselves and are never told one, so they hear an agent with a
+  language set such as `no,en`.
+
+`GET /transcription-providers` lists which of them this Host can use
+(`available`). Never set an engine its row marks unavailable, and never one an
+older Host does not list.
 
 For managed model recommendations and downloads, use the
 `pod-transcription-model-installation` skill.

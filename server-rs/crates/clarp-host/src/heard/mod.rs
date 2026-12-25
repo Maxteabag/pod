@@ -47,6 +47,7 @@ use clarp_kernel::said::Who;
 use clarp_speech::chirp::Chirp;
 use clarp_speech::listen::{Asked, Clip, Heard, Listener, Observation};
 use clarp_speech::nova::Nova;
+use clarp_speech::openai_compat::OpenAiCompatibleListener;
 use clarp_speech::scribe::Scribe;
 use clarp_speech::whisper::{self, Whisper, Worker};
 use serde_json::{Value, json};
@@ -79,8 +80,12 @@ pub struct Ears {
     inventory: inventory::Inventory,
     variants: variants::Variants,
     settings_lock: tokio::sync::Mutex<()>,
-    /// ElevenLabs Scribe, which is there when its key is.
+    /// ElevenLabs Scribe v2 and v3, which are there when their key is.
     scribe: Arc<dyn Listener>,
+    scribe_v3: Arc<dyn Listener>,
+    /// OpenRouter's engines, under the names a client asks for them by, which are there when
+    /// its key is.
+    openrouter: Vec<(&'static str, Arc<dyn Listener>)>,
     /// Deepgram Nova, which is there when its key is.
     nova: Arc<dyn Listener>,
     ink: Arc<dyn Listener>,
@@ -108,7 +113,7 @@ pub struct Ears {
 use clarp_heard::{
     CARTESIA_INK_2, CARTESIA_INK_WHISPER, CHIRP, ENGINE_KEY, GEMINI_TRANSCRIBE,
     GEMINI_TRANSCRIBE_LIVE, GEMINI_TRANSCRIBE_SMART, LIVE_STREAMING_KEY, LIVE_STREAMING_PATH,
-    LONG_FORM_MODEL_KEY, LONG_FORM_THRESHOLD_KEY, NOVA, SCRIBE, TURN_TAKING_KEY,
+    LONG_FORM_MODEL_KEY, LONG_FORM_THRESHOLD_KEY, NOVA, SCRIBE, SCRIBE_V3, TURN_TAKING_KEY,
 };
 
 /// An engine that was chosen for a clip.
@@ -182,11 +187,29 @@ impl Ears {
             .recover(fleet, &config.data_dir.join("models"), active.as_deref())
             .await?;
         let keys = OwnerFile::new(config.speech_keys.clone());
-        let read = keys.clone();
-        let mut scribe = Scribe::new("scribe_v2", Box::new(move || read.key("elevenlabs")));
-        if !config.scribe_endpoint.is_empty() {
-            scribe = scribe.at(config.scribe_endpoint.clone());
-        }
+        let scribe = |model: &str| -> Arc<dyn Listener> {
+            let read = keys.clone();
+            let mut scribe = Scribe::new(model, Box::new(move || read.key("elevenlabs")));
+            if !config.scribe_endpoint.is_empty() {
+                scribe = scribe.at(config.scribe_endpoint.clone());
+            }
+            Arc::new(scribe)
+        };
+        let openrouter = PROVIDERS
+            .iter()
+            .filter(|provider| provider.id == "openrouter")
+            .flat_map(|provider| provider.models)
+            .map(|model| -> (&'static str, Arc<dyn Listener>) {
+                let read = keys.clone();
+                let mut engine = OpenAiCompatibleListener::openrouter()
+                    .with_model(model.model)
+                    .with_key(Box::new(move || openrouter_key(&read)));
+                if !config.openrouter_stt_endpoint.is_empty() {
+                    engine = engine.at(config.openrouter_stt_endpoint.clone());
+                }
+                (model.id, Arc::new(engine))
+            })
+            .collect();
         let read = keys.clone();
         let mut nova = Nova::new("nova-3", Box::new(move || read.key("deepgram")));
         if !config.nova_endpoint.is_empty() {
@@ -235,7 +258,9 @@ impl Ears {
             workspace: Default::default(),
             curated: Default::default(),
             settings_lock: Default::default(),
-            scribe: Arc::new(scribe),
+            scribe: scribe("scribe_v2"),
+            scribe_v3: scribe("scribe_v3"),
+            openrouter,
             nova: Arc::new(nova),
             ink: ink("ink-2"),
             ink_whisper: ink("ink-whisper"),
@@ -313,6 +338,7 @@ impl Ears {
     fn has(&self, provider: &str) -> bool {
         match provider {
             "elevenlabs" | "deepgram" | "cartesia" => self.keys.key(provider).is_some(),
+            "openrouter" => openrouter_key(&self.keys).is_some(),
             "google" => {
                 let file = self.keys.read();
                 file.is_some_and(|file| owner::google_speech(&file).is_some())
@@ -425,14 +451,18 @@ impl Ears {
         };
         let engine = match model {
             SCRIBE => &self.scribe,
+            SCRIBE_V3 => &self.scribe_v3,
             NOVA => &self.nova,
             CARTESIA_INK_2 => &self.ink,
             CARTESIA_INK_WHISPER => &self.ink_whisper,
             CHIRP => &self.chirp,
             GEMINI_TRANSCRIBE => &self.gemini_transcribe,
             GEMINI_TRANSCRIBE_SMART => &self.gemini_transcribe_smart,
-            // An engine the contract lists and this Host does not have.
-            _ => return Err(engine_failure(Failure::UnknownModel, model)),
+            _ => match self.openrouter.iter().find(|(id, _)| *id == model) {
+                Some((_, engine)) => engine,
+                // An engine the contract lists and this Host does not have.
+                None => return Err(engine_failure(Failure::UnknownModel, model)),
+            },
         };
         let available = if clarp_heard::is_gemini_transcribe_model(model) {
             self.has_gemini()
@@ -597,6 +627,16 @@ impl Ears {
             }
         }
     }
+}
+
+/// OpenRouter's key: the owner's file (`[openrouter].api_key`), else this Host's environment
+/// (`OPENROUTER_API_KEY`), else the key the Host's OpenCode agents already reach OpenRouter
+/// with. Read when a clip is to be heard, kept nowhere.
+fn openrouter_key(keys: &OwnerFile) -> Option<String> {
+    keys.key("openrouter").or_else(|| {
+        let home = std::env::var_os("HOME").map(PathBuf::from)?;
+        crate::logins::opencode::openrouter_key(&home)
+    })
 }
 
 /// What an app is told when a clip was not turned into text: a status, and a body that

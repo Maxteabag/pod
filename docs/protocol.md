@@ -3121,6 +3121,13 @@ client shows it and derives nothing from `voice_id`.
   row has `accepts_language_set`, whether it can be handed a set such as `no,en`. An engine
   that cannot refuses a recording for an agent with a set, so a client can warn before
   recording ("this model cannot hear this agent's languages").
+- Hosted engines (Rust Host contract 302, features `transcription_scribe_v3` and
+  `transcription_openrouter`): `elevenlabs:scribe_v3` beside `elevenlabs:scribe_v2`, and the
+  provider `openrouter` with `openrouter:microsoft/mai-transcribe-2.5`,
+  `openrouter:elevenlabs/scribe-v3` and `openrouter:mistralai/voxtral-mini-transcribe-3-1`.
+  An OpenRouter engine is never handed a language (each detects it), so its `languages` in a
+  profile are empty and it accepts a set. A client lists the rows it is given and needs no
+  table of its own.
 - **`origin`, `engine_origin`, `language_origin` and `silent_reason` are open sets.** The
   documented values are `own` and `default` (a later Host adds `parent`), and for
   `silent_reason`: `no_voice` (no voice for the provider), `voice_unavailable` (the agent has a

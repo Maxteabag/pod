@@ -106,6 +106,7 @@ def test_optional_features_keep_their_introduction_contract():
         298: {"server_release_date"},
         300: {"audio_playback_progress", "audio_playback_history"},
         301: {"multi_intent_routing"},
+        302: {"transcription_scribe_v3", "transcription_openrouter"},
         299: {"agent_conversations_etag"},
         297: {"client_control_android"},
     }

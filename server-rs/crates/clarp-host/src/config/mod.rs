@@ -4,19 +4,10 @@
 //! stores the logs, the compressor, the store of the files agents publish, the way shims are
 //! started. Changing one is a restart with a different word, not a change of code.
 
-use std::{fmt, net::SocketAddr};
+use std::net::SocketAddr;
 
 use clarp_kernel::address::Local;
 use std::path::PathBuf;
-
-#[derive(Clone, PartialEq, Eq)]
-struct AdministratorAliases(Vec<String>);
-
-impl fmt::Debug for AdministratorAliases {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("[redacted]")
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
@@ -167,6 +158,8 @@ pub struct Config {
     pub transcription_engine: String,
     /// Another address for ElevenLabs Scribe: a stand-in on this machine. Empty: the real one.
     pub scribe_endpoint: String,
+    /// The same for OpenRouter's transcriptions endpoint. Empty: the real one.
+    pub openrouter_stt_endpoint: String,
     pub judge_endpoint: String,
     /// The same for Deepgram's engine that hears clips, and for its engine that finds the
     /// ends of turns on a stream of speech, which is a socket on this machine.
@@ -243,7 +236,7 @@ pub const EXPLAIN_WITHIN_MS: u64 = 45_000;
 
 mod auth;
 pub use auth::USAGE;
-use auth::load_auth_token;
+use auth::{AdministratorAliases, load_auth_token};
 
 mod gateway;
 mod paths;
@@ -496,6 +489,7 @@ impl Config {
         let web = |variable: &str| here(variable, Local::WEB);
         let judge_endpoint = web("CLARP_JUDGE_ENDPOINT")?;
         let scribe_endpoint = web("CLARP_SCRIBE_ENDPOINT")?;
+        let openrouter_stt_endpoint = web("CLARP_OPENROUTER_STT_ENDPOINT")?;
         let deepgram_voice_endpoint = web("CLARP_DEEPGRAM_VOICE_ENDPOINT")?;
         let ink_endpoint = web("CLARP_INK_ENDPOINT")?;
         let google_voice_endpoint = web("CLARP_GOOGLE_VOICE_ENDPOINT")?;
@@ -699,6 +693,7 @@ impl Config {
             static_dir,
             transcription_engine,
             scribe_endpoint,
+            openrouter_stt_endpoint,
             judge_endpoint,
             nova_endpoint,
             flux_endpoint,

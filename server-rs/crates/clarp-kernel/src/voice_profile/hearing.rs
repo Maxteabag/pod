@@ -90,6 +90,9 @@ pub fn hearing(view: &HostView, who: Who<'_>) -> Value {
     } else if heard::provider_of(first) == "elevenlabs" && spoken.len() > 1 {
         // Scribe is handed no language for a set: it finds it itself.
         spoken = Vec::new();
+    } else if heard::provider_of(first) == "openrouter" {
+        // OpenRouter's engines are handed no language at all: each finds it itself.
+        spoken = Vec::new();
     }
     let device_may_override = view.organization.is_none() && engine_origin == DEFAULT;
     // What a hosted engine chosen on the phone is handed for this agent.

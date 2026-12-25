@@ -268,7 +268,7 @@ pub struct Provider {
 }
 
 /// The providers the contract knows, in its order.
-pub const PROVIDERS: [Provider; 4] = [
+pub const PROVIDERS: [Provider; 5] = [
     Provider {
         id: "deepgram",
         name: "Deepgram",
@@ -292,14 +292,24 @@ pub const PROVIDERS: [Provider; 4] = [
         streaming: true,
         turn_detection: "native",
         turn_detection_model: "",
-        models: &[CloudModel {
-            id: "elevenlabs:scribe_v2",
-            model: "scribe_v2",
-            name: "ElevenLabs Scribe v2",
-            biasing: "keyterms",
-            capacity: 100,
-            max_term_chars: Some(49),
-        }],
+        models: &[
+            CloudModel {
+                id: "elevenlabs:scribe_v3",
+                model: "scribe_v3",
+                name: "ElevenLabs Scribe v3",
+                biasing: "keyterms",
+                capacity: 100,
+                max_term_chars: Some(49),
+            },
+            CloudModel {
+                id: "elevenlabs:scribe_v2",
+                model: "scribe_v2",
+                name: "ElevenLabs Scribe v2",
+                biasing: "keyterms",
+                capacity: 100,
+                max_term_chars: Some(49),
+            },
+        ],
     },
     Provider {
         id: "cartesia",
@@ -342,6 +352,42 @@ pub const PROVIDERS: [Provider; 4] = [
             capacity: 0,
             max_term_chars: None,
         }],
+    },
+    // Engines of several makers behind one OpenRouter key. Each finds the language by
+    // itself and is never handed one: a maker that does not know a code refuses the clip.
+    Provider {
+        id: "openrouter",
+        name: "OpenRouter",
+        credential: "OPENROUTER_API_KEY",
+        streaming: false,
+        turn_detection: "native",
+        turn_detection_model: "",
+        models: &[
+            CloudModel {
+                id: "openrouter:microsoft/mai-transcribe-2.5",
+                model: "microsoft/mai-transcribe-2.5",
+                name: "MAI-Transcribe 2.5 (OpenRouter)",
+                biasing: "keyterms",
+                capacity: 100,
+                max_term_chars: Some(49),
+            },
+            CloudModel {
+                id: "openrouter:elevenlabs/scribe-v3",
+                model: "elevenlabs/scribe-v3",
+                name: "ElevenLabs Scribe v3 (OpenRouter)",
+                biasing: "keyterms",
+                capacity: 100,
+                max_term_chars: Some(49),
+            },
+            CloudModel {
+                id: "openrouter:mistralai/voxtral-mini-transcribe-3-1",
+                model: "mistralai/voxtral-mini-transcribe-3-1",
+                name: "Voxtral Mini Transcribe 3.1 (OpenRouter)",
+                biasing: "keyterms",
+                capacity: 100,
+                max_term_chars: Some(49),
+            },
+        ],
     },
 ];
 

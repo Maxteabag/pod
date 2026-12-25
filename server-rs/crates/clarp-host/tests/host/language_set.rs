@@ -169,10 +169,17 @@ fn a_language_set_is_heard_only_by_engines_the_owner_chose() {
         refusal,
         json!({
             "error": "language_set_unsupported",
-            "message": "deepgram:nova-3 cannot hear this agent's languages (no, en); choose an engine that can: elevenlabs:scribe_v2, google:chirp_3 (elevenlabs:scribe_v2 already failed for this recording; the Host's own engine is off)",
+            "message": "deepgram:nova-3 cannot hear this agent's languages (no, en); choose an engine that can: elevenlabs:scribe_v3, elevenlabs:scribe_v2, google:chirp_3, openrouter:microsoft/mai-transcribe-2.5, openrouter:elevenlabs/scribe-v3, openrouter:mistralai/voxtral-mini-transcribe-3-1 (elevenlabs:scribe_v2 already failed for this recording; the Host's own engine is off)",
             "engine": NOVA,
             "languages": ["no", "en"],
-            "engines": [SCRIBE, "google:chirp_3"],
+            "engines": [
+                "elevenlabs:scribe_v3",
+                SCRIBE,
+                "google:chirp_3",
+                "openrouter:microsoft/mai-transcribe-2.5",
+                "openrouter:elevenlabs/scribe-v3",
+                "openrouter:mistralai/voxtral-mini-transcribe-3-1",
+            ],
             "reasons": ["elevenlabs:scribe_v2 already failed for this recording", "the Host's own engine is off"],
         })
     );
