@@ -1,6 +1,8 @@
 # Run a personal Pod Host
 
-The [quick start](../README.md#install) uses prebuilt binaries. The Host runs under your OS account and keeps working while the client is disconnected. Closing the laptop can still suspend the Host. On Linux the installer tries to enable user lingering so the service survives logout.
+The [three install steps](../README.md#install-in-three-steps) use prebuilt binaries. The Host runs under your OS account and keeps working while the client is disconnected. Closing the laptop can still suspend the Host.
+
+On Linux the installer tries to enable user lingering so the service survives logout. Where it may not (a minimal VPS or container without polkit), it says so and carries on. Run `loginctl enable-linger "$USER"`, or have an administrator run `sudo loginctl enable-linger <user>`. Until then, systemd stops the Host and its running agents when your last session ends, and `pod-admin doctor` warns.
 
 ## Install and maintain the Host
 
@@ -10,7 +12,9 @@ Run the same installer to update an existing Host. It retains the CLI paths and 
 
 The installer writes the owner CLI under `~/.local/bin`. If the command is missing in a new terminal, add that directory to your shell’s PATH. Run `pod-admin paths` to find this installation’s configuration, database, logs, service and tools. The share directory holds binaries under `bin/`, conversations and SQLite state under `data/`, and rollback files under `releases/`. Protect the configuration and data as you would the projects themselves.
 
-If `pod-admin doctor` cannot reach the service, check the installer output, user session and chosen port. A healthy Host can still lack a usable model login. Run the selected provider’s CLI as the same user in the same project first.
+If `pod-admin doctor` cannot reach the service, check the installer output, user session and chosen port. A healthy Host can still lack a usable agent CLI. `doctor` shows each backend: whether its CLI is found, whether its version is supported and whether it is signed in, with the exact command that fixes it. The Host looks for CLIs each time it starts a turn, in `~/.local/bin`, `~/.npm-global/bin`, `~/.opencode/bin`, `~/.bun/bin`, nvm’s Node directories, `/usr/local/bin`, `/opt/homebrew/bin` and your login shell’s PATH. A CLI installed after the Host works without reinstalling it. To pin one program, pass its path to the installer, for example `--codex ~/bin/codex`.
+
+On a Host with one user, the apps’ **Sign in** button runs the CLI’s own sign-in (`claude auth login`, `codex login --device-auth` and so on) and shows its link and code. You can also sign in from a terminal as the user that runs the Host.
 
 ## Work with agents
 
@@ -22,7 +26,18 @@ Local transcription needs a Python environment with faster-whisper and model fil
 
 ## Connect another device
 
-Create a new pairing for each device. A phone cannot reach a computer at the phone’s own loopback address. Use a private HTTPS route such as Tailscale Serve, or pass your own reachable HTTPS origin with `--url` to `pod-admin pair create`. A Host configured for a [connection relay](../relay/README.md) also accepts `--relay`. The installer leaves that relay off by default.
+Create a new pairing for each device. Desktop on the Host’s own machine needs none: it connects to the local Host by itself. A phone cannot reach a computer at the phone’s own loopback address, so it needs one of these routes:
+
+- **Tailscale (recommended).** Install Tailscale on both devices, then run `tailscale serve --bg 7690` and `pod-admin pair create` on the Host. The pairing uses the HTTPS address Serve gives the Host.
+- **Your own HTTPS proxy.** Point it at `127.0.0.1:7690` and run `pod-admin pair create --url https://pod.example.com`.
+- **Same Wi-Fi, plain HTTP.** The Host listens on the loopback only by default, so reinstall it listening on all interfaces, then pair with its LAN address. `--allow-local` (or its alias `--allow-loopback`) lets `pair create` accept a private address. Traffic is unencrypted on your network, so use this only on a network you trust.
+
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/Maxteabag/pod/main/server-rs/tools/install-from-release | bash -s -- --listen 0.0.0.0:7690
+  pod-admin pair create --url http://192.168.1.20:7690 --allow-local
+  ```
+
+- **A relay you run.** Deploy the [connection relay](../relay/README.md) to your own Cloudflare account, turn it on with the installer’s `--relay on`, then run `pod-admin pair create --relay`. The installer leaves the relay off by default, and Pod does not run a public relay for you.
 
 Keep the QR code and its one-use link private. After pairing, the device has its own token. Use `pod-admin pair list` to find the device ID and `pod-admin pair revoke` with that ID to withdraw access. See [authentication boundaries](security/relay-authentication.md#authentication-boundaries) before choosing a relay operator.
 
