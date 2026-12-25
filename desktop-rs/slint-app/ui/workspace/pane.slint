@@ -78,6 +78,10 @@ export component Pane inherits Rectangle {
     border-width: root.multi-pane && !Design.borderless && !root.pane.is-artifact ? (root.pane.active ? Grid.optical1_5 : Grid.pixel) : 0px;
     border-color: root.pane.active ? (Palette.accent.with-alpha(0.70)) : Palette.border;
     border-radius: (root.multi-pane ? Design.chip : 0px);
+    // A pane on the window's top edge meets it square, like the sidebar beside it.
+    in property <bool> flush-top;
+    border-top-left-radius: root.flush-top ? 0px : self.border-radius;
+    border-top-right-radius: self.border-top-left-radius;
     animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
     clip: true;
     function report() {
@@ -506,8 +510,9 @@ export component Pane inherits Rectangle {
     }
     VerticalLayout {
         visible: !root.pane.is-artifact;
+        // No inset on top: every pane's header rule meets the sidebar's at 41 px.
         padding: !root.zen-reading && root.multi-pane ? Space.pin : 0px;
-        // The transcript and composer share the pane.
+        padding-top: 0px;
         Rectangle {
           vertical-stretch: 1;
           // The pane may shrink to the window: the chat wraps inside it

@@ -125,8 +125,8 @@ export component Workspace inherits Rectangle {
     property <bool> warning-shown: !root.zen-reading && root.save-warning != "";
     // The transient notice floats over one complete row. Never push the
     // transcript down when an error arrives or expose part of a portrait.
-    out property <length> banner-height: root.tabs-shown ? root.bar-height : root.save-warning != "" ? root.top : root.active-gap / 2 + (root.splits.length > 0 ? Space.pin : 0px)
-            + Look.header-height;
+    // Panes on the top edge sit flush, so their header rule meets the sidebar's.
+    out property <length> banner-height: root.tabs-shown ? root.bar-height : root.save-warning != "" ? root.top : Look.header-height;
     property <length> area-height: root.height - root.top;
     // AppWindow already fills Palette.window behind Workspace; keeping this
     // transparent avoids a redundant full-window fill on every frame.
@@ -260,7 +260,7 @@ export component Workspace inherits Rectangle {
         return Math.round(p.x * root.width / Grid.pixel) * Grid.pixel + root.active-gap / 2;
     }
     pure function pane-y(p: PaneView) -> length {
-        return root.top + Math.round(p.y * root.area-height / Grid.pixel) * Grid.pixel + root.active-gap / 2;
+        return root.top + Math.round(p.y * root.area-height / Grid.pixel) * Grid.pixel + (p.y > 0 ? root.active-gap / 2 : 0px);
     }
     pure function pane-width(p: PaneView) -> length {
         return Math.max(Grid.pixel, Math.round(p.width * root.width / Grid.pixel) * Grid.pixel - root.active-gap);
@@ -271,8 +271,7 @@ export component Workspace inherits Rectangle {
         return root.absolute-position.x + Math.min(left, root.width - span - Space.normal);
     }
     public pure function menu-y(p: PaneView) -> length {
-        let top = root.absolute-position.y + root.pane-y(p)
-            + (root.splits.length > 0 ? Space.pin : 0px);
+        let top = root.absolute-position.y + root.pane-y(p);
         return top + (Look.chat-header ? Look.header-height : 0px) + Space.tight;
     }
     for pane in root.panes: Pane {
@@ -283,7 +282,8 @@ export component Workspace inherits Rectangle {
         x: root.zen-reading ? 0px : root.pane-x(pane);
         y: root.zen-reading ? 0px : root.pane-y(pane);
         width: root.zen-reading ? root.width : root.pane-width(pane);
-        height: root.zen-reading ? root.height : Math.max(Grid.pixel, Math.round(pane.height * root.area-height / Grid.pixel) * Grid.pixel - root.active-gap);
+        height: root.zen-reading ? root.height : Math.max(Grid.pixel, Math.round(pane.height * root.area-height / Grid.pixel) * Grid.pixel - (pane.y > 0 ? root.active-gap : root.active-gap / 2));
+        flush-top: pane.y == 0;
         pane: pane;
         pane-press: root.pane-press;
         chats-active: root.chats-active;

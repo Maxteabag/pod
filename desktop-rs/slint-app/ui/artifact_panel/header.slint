@@ -23,7 +23,7 @@ export component ArtifactPanelAuxTabs inherits Rectangle {
     property <bool> stack: self.pair-width + frame-actions.inline-width + Space.tight
         + 2 * Space.normal > self.width;
     property <length> edge: self.stack ? Space.tight : Space.normal;
-    height: Math.max(Look.header-height, Math.max(strip.height, frame-actions.height) + 2 * Space.small);
+    height: Math.max(Look.header-height, Math.max(strip.height, frame-actions.height) + 2 * Space.tight); // one 41 px rule with its neighbours
     strip := Rectangle {
         accessible-role: groupbox;
         accessible-id: "artifact-panel-strip";
