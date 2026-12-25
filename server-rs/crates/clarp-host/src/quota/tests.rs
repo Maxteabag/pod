@@ -14,6 +14,16 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 #[test]
+fn an_agent_that_is_not_opened_yet_is_no_sign_that_its_tool_is_used() {
+    let now = 1_790_000_000_000;
+    let opening = Some(crate::agent::OPENING);
+    assert!(!in_use(None, None, now));
+    assert!(!in_use(opening, None, now));
+    assert!(in_use(opening, Some(now), now));
+    assert!(in_use(Some("its journal cannot be read"), None, now));
+}
+
+#[test]
 fn a_waiting_turn_and_a_hard_limit_are_told_by_the_pool_while_its_judgement_holds() {
     use clarp_kernel::quota_near::Failover;
     let desk = Desk::default();

@@ -87,7 +87,14 @@ pub struct With<'a> {
     pub now_ms: i64,
 }
 
-// A broken actor's activity is unknown, so leave automatic refresh eligible.
+/// Whether an agent's tool is used, as far as its view tells. A broken actor's activity is
+/// unknown, so it leaves the automatic refresh eligible. An agent that is not opened yet is not
+/// broken: what is known of it is what was read, and an idle one is no reason to ask.
+fn in_use(broken: Option<&str>, latest_turn_activity: Option<i64>, now: i64) -> bool {
+    broken.is_some_and(|why| why != crate::agent::OPENING)
+        || clarp_kernel::usage_ask::agy_recent_activity(latest_turn_activity, now)
+}
+
 fn agy_in_use(directory: &crate::fleet::Directory, now: i64) -> bool {
     directory
         .members
@@ -99,8 +106,7 @@ fn agy_in_use(directory: &crate::fleet::Directory, now: i64) -> bool {
         })
         .any(|member| {
             let view = member.agent.view();
-            view.broken.is_some()
-                || clarp_kernel::usage_ask::agy_recent_activity(view.latest_turn_activity, now)
+            in_use(view.broken.as_deref(), view.latest_turn_activity, now)
         })
 }
 
