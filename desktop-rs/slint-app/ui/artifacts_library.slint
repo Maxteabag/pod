@@ -414,13 +414,17 @@ export component ArtifactsLibrary inherits GlassPage {
             background: Glass.enabled ? Glass.layer : transparent;
             backdrop-blur: Glass.blur;
             vertical-stretch: 0;
+            // The title row matches every page header: 41 px with its rule, 16 px inset.
+            // Rows that only some states add sit below it.
             VerticalLayout {
-                padding-left: Space.section;
-                padding-right: Space.section;
-                padding-top: Space.room;
-                padding-bottom: Space.room;
+                padding-left: Space.large;
+                padding-right: Space.large;
+                padding-bottom: root.narrow || ArtifactsLibraryBridge.creating || ArtifactsLibraryBridge.library-error != ""
+                    || (ArtifactsLibraryBridge.moving-title != "" && !ArtifactsLibraryBridge.moving-in-detail) ? Space.room : 0px;
                 spacing: Space.normal;
                 HorizontalLayout {
+                    height: Look.header-height - Grid.pixel;
+                    cross-axis-alignment: center;
                     spacing: Space.room;
                     Text {
                         font-family: Palette.chrome-family;
@@ -454,12 +458,10 @@ export component ArtifactsLibrary inherits GlassPage {
                     if root.visible && ArtifactsLibraryBridge.loading: Spinner {
                         width: Grid.u8;
                         height: Grid.u8;
-                        y: (parent.height - self.height) / 2;
                         indeterminate: true;
                     }
                     if !root.narrow: LibraryMenu { width: Grid.u90; }
                     if ArtifactsLibraryBridge.can-create: IconButton {
-                        y: (parent.height - self.height) / 2;
                         icon: @image-url("icons/plus.svg");
                         // i18n: Artifacts Library, button beside the menu of libraries (noun phrase: add a library)
                         label: @tr("New library");
@@ -471,7 +473,6 @@ export component ArtifactsLibrary inherits GlassPage {
                     }
                     if !root.narrow: KindMenu { width: Grid.u90; }
                     IconButton {
-                        y: (parent.height - self.height) / 2;
                         size: Grid.u15;
                         icon: @image-url("icons/close.svg");
                         // i18n: Artifacts Library page, close button that returns to chats

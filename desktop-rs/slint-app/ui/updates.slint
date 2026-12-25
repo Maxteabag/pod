@@ -7,11 +7,12 @@ import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ScrollView, Spinner } from "std-widgets.slint";
 import { Palette, Look } from "theme.slint";
-import { DecisionSnoozeButtons, IconButton, IconTextButton, TextButton } from "kit/buttons.slint";
+import { DecisionSnoozeButtons, IconTextButton, TextButton } from "kit/buttons.slint";
 import { Divider, SectionTitle } from "kit/cards.slint";
 import { Label, Caption, Meter } from "kit/labels.slint";
 import { KindIcons } from "kit/kind_icons.slint";
 import { LoadProblem } from "kit/load_problem.slint";
+import { PageHeader } from "kit/page_header.slint";
 import { RowMenu } from "kit/row_menu.slint";
 import { TooltipArea } from "tooltip.slint";
 import { AgentAvatar } from "avatar.slint";
@@ -370,45 +371,28 @@ export component Updates inherits GlassPage {
         width: parent.width;
         height: parent.height;
         spacing: 0px;
+        // The page header every page shares: 41 px with its rule, title 16 px in.
+        PageHeader {
+            // i18n: Updates page, title at the top (noun, plural)
+            title: NavBridge.update-filter == "jobs" ? @tr("Background jobs") : NavBridge.update-filter == "decisions" ? @tr("Decisions") : @tr("Updates");
+            refreshable: true;
+            busy: root.loading;
+            refresh => { root.refresh(); }
+            close => { root.close(); }
+            Rectangle { horizontal-stretch: 1; }
+            if root.visible && root.loading: Spinner { width: Grid.u8; height: Grid.u8; indeterminate: true; }
+        }
         Rectangle {
-            height: header.preferred-height;
-            background: root.translucent && LiquidPrism.gpu ? Palette.window.with-alpha(0.68) : transparent;
-            backdrop-blur: root.translucent && LiquidPrism.gpu ? Grid.u3 : 0px;
-            header := VerticalLayout {
+            vertical-stretch: 1;
+            VerticalLayout {
                 width: Math.min(parent.width, Grid.u520);
+                height: parent.height;
                 x: (parent.width - self.width) / 2;
-                padding: Space.gutter;
-                spacing: Space.normal;
-                HorizontalLayout {
-                    cross-axis-alignment: center;
-                    spacing: Space.normal;
-                    Text {
-                        // i18n: Updates page, title at the top (noun, plural)
-                        text: NavBridge.update-filter == "jobs" ? @tr("Background jobs") : NavBridge.update-filter == "decisions" ? @tr("Decisions") : @tr("Updates");
-                        color: Palette.text;
-                        font-size: ChromeText.title;
-                        font-family: Palette.chrome-family;
-                        font-weight: 600;
-                    }
-                    Rectangle { horizontal-stretch: 1; }
-                    if root.visible && root.loading: Spinner { width: Grid.u8; height: Grid.u8; indeterminate: true; }
-                    IconButton {
-                        size: Grid.u15;
-                        icon: @image-url("icons/refresh.svg");
-                        // i18n: Updates page, refresh button (verb phrase)
-                        label: @tr("Refresh updates");
-                        shortcut-action: "refresh";
-                        clicked => { root.refresh(); }
-                    }
-                    IconButton {
-                        size: Grid.u15;
-                        icon: @image-url("icons/close.svg");
-                        // i18n: Updates page, close button that returns to chats
-                        label: @tr("Back to chats");
-                        shortcut-action: "chats";
-                        clicked => { root.close(); }
-                    }
-                }
+                padding-left: Space.large;
+                padding-right: Space.large;
+                padding-top: Space.gutter;
+                padding-bottom: Space.inset;
+                spacing: Space.gutter;
                 HorizontalLayout {
                     alignment: start;
                     spacing: Space.small;
@@ -430,25 +414,6 @@ export component Updates inherits GlassPage {
                         clicked => { root.filter = option.value; }
                     }
                 }
-            }
-            Rectangle {
-                y: parent.height - Grid.pixel;
-                width: parent.width;
-                height: Grid.pixel;
-                background: Palette.rule;
-            }
-        }
-        Rectangle {
-            vertical-stretch: 1;
-            VerticalLayout {
-                width: Math.min(parent.width, Grid.u520);
-                height: parent.height;
-                x: (parent.width - self.width) / 2;
-                padding-left: Space.gutter;
-                padding-right: Space.gutter;
-                padding-top: Space.gutter;
-                padding-bottom: Space.inset;
-                spacing: Space.gutter;
                 if root.error != "": Rectangle {
                     background: Palette.danger-surface;
                     border-radius: Design.fine;
