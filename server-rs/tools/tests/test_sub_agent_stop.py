@@ -254,3 +254,28 @@ def test_watcher_wakes_immediately_from_sse_without_polling(tmp_path, monkeypatc
 
     assert sse_requests == ["/events?compact=1"]
     assert (sub_agent.DIR / "r1.exit").read_text() == "0\n"
+
+
+def test_status_asks_systemd_once_for_every_sub_agent(tmp_path, monkeypatch, capsys):
+    sub_agent, calls = setup(tmp_path, monkeypatch)
+    for name in ("r1", "r2", "r3"):
+        (sub_agent.DIR / f"{name}.prompt.md").write_text("task\n")
+    (sub_agent.DIR / "r3.exit").write_text("0\n")
+    systemctl = tmp_path / "bin/systemctl"
+    systemctl.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, sys\n"
+        f"open({str(calls)!r}, 'a').write(json.dumps(['systemctl'] + sys.argv[1:]) + '\\n')\n"
+        "for unit in sys.argv[4:]:\n"
+        "    print('active' if unit.endswith('-r2') else 'inactive')\n"
+        "sys.exit(3)\n")
+    assert sub_agent.main(["status"]) == 0
+    rows = [line.split() for line in capsys.readouterr().out.splitlines()]
+    assert [row[:3] for row in rows] == [
+        ["r1", "inactive", "exit=-"], ["r2", "active", "exit=-"], ["r3", "inactive", "exit=0"]]
+    assert rows[0][-1] == "helper=r1-helper"
+    assert len(units(calls)) == 1
+    assert sub_agent.main(["status", "r2"]) == 0
+    assert capsys.readouterr().out.split()[:2] == ["r2", "active"]
+    assert units(calls)[1:] == [
+        ["systemctl", "--user", "is-active", "--", "clarp-sub-agent-r2"]]

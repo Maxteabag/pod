@@ -576,15 +576,23 @@ def start(a: argparse.Namespace) -> int:
     return 0
 
 
+def _unit_states(units: list[str]) -> list[str]:
+    """Each unit's state, in order: one systemctl for many units, which answers a line for each."""
+    states: list[str] = []
+    for i in range(0, len(units), 500):
+        part = units[i:i + 500]
+        out = subprocess.run(["systemctl", "--user", "is-active", "--", *part],
+                             capture_output=True, text=True).stdout.splitlines()
+        states += out if len(out) == len(part) else [""] * len(part)
+    return states
+
+
 def status(a: argparse.Namespace) -> int:
     rows = sorted(DIR.glob("*.prompt.md")) if DIR.is_dir() else []
+    names = [n for f in rows if (n := f.name[: -len(".prompt.md")]) and a.name in (None, "", n)]
+    states = _unit_states([f"clarp-sub-agent-{n}" for n in names])
     shown = 0
-    for f in rows:
-        n = f.name[: -len(".prompt.md")]
-        if a.name and n != a.name:
-            continue
-        state = subprocess.run(["systemctl", "--user", "is-active", f"clarp-sub-agent-{n}"],
-                               capture_output=True, text=True).stdout.strip()
+    for n, state in zip(names, states):
         exit_file = DIR / f"{n}.exit"
         log = DIR / f"{n}.log"
         session = DIR / f"{n}.session"
