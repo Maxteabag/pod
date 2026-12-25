@@ -195,6 +195,55 @@ fn widgets_preview_artifacts_and_prompt_dispatch() {
     );
 }
 
+/// Every way a client reads a widget artifact names the widget and holds its rendered snapshot
+/// on the row itself.
+#[test]
+fn widgets_artifact_rows_carry_the_widget_in_every_representation() {
+    let place = Place::new("widgets-wire-rows");
+    let host = place.start_with_token(TOKEN);
+    host.post(
+        "/agents",
+        json!({"name":"Echo","session":"echo","backend":"scripted"}),
+    );
+    let mut request = template();
+    // Larger than any limit at which a list row clips or omits text.
+    let long = "x".repeat(20_000);
+    request["spec"]["body"]["children"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"type":"text","text":long}));
+    request["publish_to_session"] = json!("echo");
+    let (status, detail) = host.ask("PUT", "/widgets/score", Some(&request));
+    assert_eq!(status, 200, "{detail}");
+    assert_eq!(detail["spec"]["body"]["children"][0]["value"], "0");
+    let carries = |row: &Value, from: &str| {
+        assert_eq!(row["type"], "widget", "{from}: {row}");
+        assert_eq!(row["widget_id"], "score", "{from}: {row}");
+        assert_eq!(row["widget"]["id"], "score", "{from}: {row}");
+        assert_eq!(row["widget"]["spec"], detail["spec"], "{from}: {row}");
+    };
+    let posted = host.post(
+        "/widgets/score/publish",
+        json!({"session":"echo","caption":"Latest score"}),
+    );
+    carries(&posted["artifact"], "publish answer");
+
+    for query in ["", "&representation=flat-v1", "&representation=summary-v1"] {
+        let path = format!("/artifacts?session=echo{query}");
+        let listed = host.get(&path);
+        let rows = listed["artifacts"].as_array().unwrap();
+        // One from PUT's publish_to_session, one from POST publish.
+        assert_eq!(rows.len(), 2, "{path}: {listed}");
+        for row in rows {
+            carries(row, &path);
+            assert_eq!(row.get("payload").is_some(), query.is_empty(), "{path}");
+            let id = row["artifact_id"].as_str().unwrap();
+            let one = format!("/artifacts/{id}?{}", query.trim_start_matches('&'));
+            carries(&host.get(&one)["artifact"], &one);
+        }
+    }
+}
+
 fn pair_device(host: &Host, scope: &str) -> (String, String) {
     let issued = host.post(
         "/pairing/issue",

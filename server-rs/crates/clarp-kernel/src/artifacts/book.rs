@@ -109,6 +109,11 @@ impl Artifact {
                 item[key] = value.clone();
             }
         }
+        if self.kind == "widget" {
+            for (key, value) in clarp_artifacts::model::widget_fields(&payload) {
+                item[key] = value.clone();
+            }
+        }
         // A report's page is not here: whoever answers with this row puts it back, or says
         // what was left out ([`reports::with_page`], [`reports::without_page`]).
         if let Some(page) = &self.page {

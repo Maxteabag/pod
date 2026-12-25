@@ -7,6 +7,7 @@ use crate::cli::{
 use crate::model::{
     HTML_MAX_BYTES, LIST_INLINE_CONTENT_LIMIT, Representation, SAFE_INTEGER, approval_options,
     chart_is_typed, is_retired_artifact_type, parse_representation, scalar_value, shown_as_it_is,
+    widget_fields,
 };
 use crate::origins::connect_origins;
 use crate::projection::{
@@ -46,6 +47,21 @@ fn origins_normalizes_deduplicates_and_rejects_unsafe_inputs() {
         .map(|i| format!("https://h{i}.example.com"))
         .collect();
     assert!(connect_origins(&json!(nine)).is_err());
+}
+
+#[test]
+fn widget_fields_lift_only_a_typed_id_and_snapshot() {
+    let good = json!({"widget_id": "score", "widget": {"id": "score"}, "other": 1});
+    let lifted: Vec<_> = widget_fields(good.as_object().unwrap()).collect();
+    assert_eq!(
+        lifted,
+        vec![
+            ("widget_id", &json!("score")),
+            ("widget", &json!({"id": "score"}))
+        ]
+    );
+    let bad = json!({"widget_id": 7, "widget": "score"});
+    assert_eq!(widget_fields(bad.as_object().unwrap()).count(), 0);
 }
 
 #[test]

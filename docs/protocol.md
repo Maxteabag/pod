@@ -3945,7 +3945,9 @@ the capability and widget routes.
 - `POST /widgets/{id}/publish` takes `{"session":"…","caption":"…"}` and
   returns `{"artifact":<artifact>}`. It and PUT's `publish_to_session` publish
   an artifact of type `widget` with `payload.widget_id` and `payload.widget`
-  (a detail snapshot). The client can refresh the card by its widget ID.
+  (a detail snapshot). The artifact row also carries both as top-level
+  `widget_id` and `widget` in every representation, `flat-v1` and `summary-v1`
+  included. The client can refresh the card by its widget ID.
 
 Reads require the owner or a full-access paired device. Tools can write, run
 actions and publish. Limited devices receive 403. Bound-agent publication
