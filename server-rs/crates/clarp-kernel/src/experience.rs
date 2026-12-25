@@ -175,6 +175,13 @@ impl History {
         }
     }
 
+    /// The newest moment [`Self::window`] has something of: a window that begins after it is
+    /// empty, for as long as nothing more is observed. `0` where it has nothing.
+    pub(crate) fn newest_ms(&self) -> i64 {
+        let reads = self.reads.iter().map(|&(_, at, ..)| at);
+        reads.chain(self.failed.iter().copied()).max().unwrap_or(0)
+    }
+
     pub(crate) fn window<E>(
         &self,
         since: i64,
@@ -192,5 +199,33 @@ impl History {
             reads,
             failed: self.failed.iter().filter(|&&at| within(at)).count(),
         })
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_that_begins_after_the_newest_moment_is_empty() {
+        let any = |history: &History, since| {
+            let window = history.window(since, 1_000, |_| Ok::<_, ()>(true)).unwrap();
+            !window.reads.is_empty() || window.failed > 0
+        };
+        let mut history = History::default();
+        assert_eq!(history.newest_ms(), 0);
+        let read = Read {
+            waited_ms: 5,
+            steered: false,
+        };
+        history.reads.push_back((TurnId(1), 40, 1, read));
+        // A failure is counted at the start of its turn, which may lie before an earlier one's.
+        history.failed.extend([90, 70]);
+        assert_eq!(history.newest_ms(), 90);
+        assert!(any(&history, 90) && !any(&history, 91));
+        history.reads.push_back((TurnId(3), 120, 3, read));
+        assert_eq!(history.newest_ms(), 120);
+        assert!(any(&history, 120) && !any(&history, 121));
     }
 }

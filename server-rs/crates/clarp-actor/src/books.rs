@@ -3,6 +3,19 @@
 use super::*;
 
 impl Actor {
+    pub fn experience_window(
+        &self,
+        since: i64,
+        now: i64,
+    ) -> Result<clarp_kernel::experience::Window, ActorError> {
+        Ok(self.recorder.experience_window(since, now)?)
+    }
+
+    /// The newest moment an [`Self::experience_window`] has something of, or `0`.
+    pub fn experience_newest_ms(&self) -> i64 {
+        self.recorder.experience_newest_ms()
+    }
+
     /// The newest `limit` things of the conversation, as a chat opens.
     pub fn tail(&self, limit: usize) -> Result<Page, ActorError> {
         self.tail_of(limit, Which::All)
