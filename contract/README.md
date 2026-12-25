@@ -14,6 +14,8 @@ these files are the parts a computer can verify.
   modules (`static/lib/conversation-sync.js`, `delivery.js`, `protocol.js`).
   The PWA's conversation store (`web/src/stores/conversations.svelte.js`)
   is an adapter over the same reducer, so the fixtures test what ships.
+  The desktop drives its own engine and conversation through them
+  (`desktop-rs/engine/src/contract_fixture_tests.rs`).
   The Host's protocol tests (`server-rs/crates/clarp-protocol/tests`) read
   them too.
 - `fixtures/voice-display.json` — the written text left once `<vox>` fillers

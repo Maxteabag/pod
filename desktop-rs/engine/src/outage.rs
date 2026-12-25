@@ -34,7 +34,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
-use clarp_core::conversation::Conversation;
+use clarp_core::conversation::{Conversation, LoadKind};
 use clarp_core::endpoint::SseTiming;
 use clarp_core::outage::transient;
 use clarp_core::roster::Roster;
@@ -72,9 +72,10 @@ pub(crate) struct OutageState {
     /// Bumped by every drop, round start and reset: fences catch-up rounds.
     pub(crate) generation: u64,
     pub(crate) catch_up: Option<CatchUp>,
-    /// Every `/log` request's number, and the one each chat waits for.
+    /// Every `/log` request's number, and the one each chat waits for with
+    /// the read it asked.
     pub(crate) log_seq: u64,
-    pub(crate) log_sent: HashMap<String, (u64, bool)>,
+    pub(crate) log_sent: HashMap<String, (u64, LoadKind)>,
     /// A chat's `/log` retry after a failure on the way: its tries and the
     /// token of the retry that is due.
     pub(crate) log_retry: HashMap<String, (u32, u64)>,
@@ -383,12 +384,18 @@ impl Engine {
     }
 
     /// A `/log` request for `session` is sent: it gets the next number.
-    pub(crate) fn log_request_sent(&mut self, session: &str, mode: &str) -> String {
+    pub(crate) fn log_request_sent(&mut self, session: &str, kind: LoadKind) -> String {
         self.outage.log_seq += 1;
         let number = self.outage.log_seq;
         self.outage
             .log_sent
-            .insert(session.to_owned(), (number, mode == "older"));
+            .insert(session.to_owned(), (number, kind));
+        let mode = match kind {
+            LoadKind::Tail => "tail",
+            LoadKind::Replace => "replace",
+            LoadKind::Delta => "delta",
+            LoadKind::Older => "older",
+        };
         format!("history:{number}:log-{mode}:{session}")
     }
 
@@ -417,16 +424,16 @@ impl Engine {
 
     /// A `/log` answer for `session` was applied and nothing more is queued
     /// for it.
-    pub(crate) fn catch_up_log(&mut self, session: &str, answered: Option<(u64, bool)>) {
+    pub(crate) fn catch_up_log(&mut self, session: &str, answered: Option<(u64, LoadKind)>) {
         self.outage.log_retry.remove(session);
         if !self.outage_catching_up() {
             self.begin_after_read();
             return;
         }
         let settled = !self.log_in_flight.contains(session) && !self.pending_log_mode.contains_key(session);
-        if let (Some(round), Some((seq, older))) = (self.outage.catch_up.as_mut(), answered)
+        if let (Some(round), Some((seq, kind))) = (self.outage.catch_up.as_mut(), answered)
             && settled
-            && !older
+            && kind != LoadKind::Older
             && seq > round.log_after
         {
             round.logs.remove(session);

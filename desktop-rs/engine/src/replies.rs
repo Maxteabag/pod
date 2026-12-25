@@ -580,7 +580,7 @@ mod history_tests {
         let session = "oak:two";
         let mut engine = cached(session);
         assert!(engine.begin_log_request(session, "delta"));
-        let queued = engine.log_request_sent(session, "delta");
+        let queued = engine.log_request_sent(session, LoadKind::Delta);
         // Reset both halves of the connection after the network client
         // has queued a reply, but before the engine drains its channel.
         engine.reset_transient_state();
@@ -589,7 +589,7 @@ mod history_tests {
             .catching_up
             .insert(session.into(), engine.outage.log_seq);
         assert!(engine.begin_log_request(session, "delta"));
-        let fresh = engine.log_request_sent(session, "delta");
+        let fresh = engine.log_request_sent(session, LoadKind::Delta);
         let expected = engine.outage.log_sent[session];
         engine.handle_reply(empty(queued.clone()));
         engine.handle_reply(failed(queued));
@@ -607,7 +607,7 @@ mod history_tests {
             let session = "reed";
             let mut engine = cached(session);
             assert!(engine.begin_log_request(session, "delta"));
-            let old = engine.log_request_sent(session, "delta");
+            let old = engine.log_request_sent(session, LoadKind::Delta);
             let before = engine.outage.log_seq;
             if viewport {
                 engine.reconcile_log(session, crate::viewport::Read::Delta);
@@ -615,8 +615,8 @@ mod history_tests {
                 engine.open_log(session);
             }
             engine.handle_reply(failed(old));
-            let (next, older) = engine.outage.log_sent[session];
-            assert!(next > before && !older && engine.catching_up.contains_key(session));
+            let (next, asked) = engine.outage.log_sent[session];
+            assert!(next > before && asked == LoadKind::Delta && engine.catching_up.contains_key(session));
             engine.handle_reply(empty(format!("history:{next}:log-delta:{session}")));
             assert!(
                 !engine.catching_up.contains_key(session)
@@ -627,7 +627,7 @@ mod history_tests {
 
     #[test]
     fn a_failed_page_from_before_the_stream_reopened_keeps_the_required_delta() {
-        for mode in ["older", "delta"] {
+        for (mode, kind) in [("older", LoadKind::Older), ("delta", LoadKind::Delta)] {
             let session = "reed";
             let mut engine = cached(session);
             assert!(!engine.viewport_streaming());
@@ -638,7 +638,7 @@ mod history_tests {
             assert!(visible.contains(&"") && visible.contains(&session));
             assert!(!engine.live_kept_sessions().contains(""));
             assert!(engine.begin_log_request(session, mode));
-            let page = engine.log_request_sent(session, mode);
+            let page = engine.log_request_sent(session, kind);
             let before = engine.outage.log_seq;
 
             // Only the stream drops. The old HTTP request is still in flight
@@ -653,12 +653,12 @@ mod history_tests {
 
             engine.handle_reply(failed(page));
             assert!(engine.outage_catching_up());
-            let &(next, older) = engine
+            let &(next, asked) = engine
                 .outage
                 .log_sent
                 .get(session)
                 .expect("the new stream still needs its own delta");
-            assert!(next > before && !older);
+            assert!(next > before && asked == LoadKind::Delta);
             assert!(!engine.pending_log_mode.contains_key(session));
             engine.handle_reply(empty(format!("history:{next}:log-delta:{session}")));
             assert!(!engine.outage_active());
@@ -675,8 +675,8 @@ mod history_tests {
         engine.connected = true;
         engine.outage_stream_connected();
         engine.catch_up_snapshot(engine.snapshot_generation);
-        let (current, older) = engine.outage.log_sent[session];
-        assert!(!older);
+        let (current, asked) = engine.outage.log_sent[session];
+        assert_eq!(asked, LoadKind::Delta);
         engine.request_delta(session);
         assert_eq!(engine.pending_log_mode[session], "delta");
         engine.handle_reply(failed(format!("history:{current}:log-delta:{session}")));
