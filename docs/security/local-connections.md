@@ -1,5 +1,10 @@
 # Automatic encrypted local connections
 
+> **Not available on the Rust Host yet.** This page describes a design the apps
+> understand, but the Host does not offer it: `pod-admin` has no `network local`
+> command and the Host opens no local HTTPS listener. To reach a Host on the same
+> Wi-Fi today, follow [Connect another device](../personal-host.md#connect-another-device).
+
 Enable local access on the computer once:
 
 ```bash

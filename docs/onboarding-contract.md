@@ -1,7 +1,7 @@
-# Clarp onboarding contract
+# Pod onboarding contract
 
-This document fixes the ownership boundaries shared by the CLI, Textual UI,
-server, and iOS client. User interfaces call these contracts; they do not
+This document fixes the ownership boundaries shared by the CLI, the Host and
+the apps. User interfaces call these contracts; they do not
 implement a second installer.
 
 ## Voice output
@@ -37,24 +37,32 @@ next request.
 
 ## Networking
 
-Tailscale is optional. A Computer may use:
+The Host listens on `127.0.0.1:7690` by default. Tailscale is optional. A device
+reaches the Host through one of:
 
-- `tailscale`: loopback server plus HTTPS Tailscale Serve.
-- `lan`: loopback/LAN bind plus Bonjour `_clarp._tcp` discovery.
-- `manual`: an operator-provided HTTPS reverse-proxy URL.
-- `off`: local-only access.
+- Tailscale Serve: the loopback Host behind `tailscale serve --bg 7690`; `pod-admin
+  pair create` finds the Serve address by itself.
+- An operator's HTTPS reverse proxy: `pod-admin pair create --url https://…`.
+- The LAN: the Host reinstalled with `--listen 0.0.0.0:7690`, paired with
+  `pod-admin pair create --url http://<lan-ip>:7690 --allow-local`
+  (`--allow-loopback` is the same flag). The Host does not advertise itself on
+  Bonjour.
+- A relay the user runs: the installer's `--relay on`, then `pod-admin pair create
+  --relay`.
+- None: Desktop on the same machine connects to the local Host without pairing.
 
-Changing network exposure is explicit. The setup UI may detect Tailscale but
-must not modify Serve, Funnel, DNS, firewall, or public exposure without the
-user selecting that mode. Public Funnel is not configured by Clarp.
+Changing network exposure is explicit. Nothing in Pod modifies Serve, Funnel,
+DNS, firewall, or public exposure without the user asking for it. Public Funnel
+is not configured by Pod.
 
 ## Interfaces
 
 - `pod-admin` subcommands are the automation and recovery authority.
-- `pod-tui` is the friendly setup/configuration/doctor interface and invokes
-  those same service functions.
-- A Host is installed on Linux with
-  `curl -fsSL https://raw.githubusercontent.com/Maxteabag/clarp/main/server-rs/tools/install-from-release | bash`,
+  `pod-admin doctor` reports the Host, linger on Linux, and each backend's CLI,
+  version and sign-in, with the command that fixes each.
+- The Host has no interactive setup interface; `pod-tui` is not part of it yet.
+- A Host is installed on Linux or macOS with
+  `curl -fsSL https://raw.githubusercontent.com/Maxteabag/pod/main/server-rs/tools/install-from-release | bash`,
   which runs `server-rs/tools/install-from-release`: it installs the newest
   `host-builds` release without asking anything, so it serves automation too.
   Options after `bash -s --` go to `server-rs/tools/install-host`.
