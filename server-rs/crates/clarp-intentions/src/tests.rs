@@ -625,6 +625,41 @@ fn legacy_items_and_question_metadata_round_trip_without_weakening_tasks() {
 }
 
 #[test]
+fn a_note_is_kept_when_the_status_stays_as_it_was() {
+    let request = |body| serde_json::from_value(body).unwrap();
+    let mut records = Vec::new();
+    for (at_ms, body) in [
+        (1, json!({"title":"Ship it", "status":"active"})),
+        (2, json!({"note":" CI is red ", "actor":"hygiene"})),
+        (3, json!({"status":"active", "note":"CI is green"})),
+        // Nothing said, and the status as it was: nothing to tell.
+        (4, json!({"summary":"Ship the fix", "note":"  "})),
+        (5, json!({"status":"done", "force_without_evidence":true})),
+        (
+            6,
+            json!({"title":"Ship it now", "force_without_evidence":true}),
+        ),
+    ] {
+        apply_upsert_record(&mut records, "ship", request(body), at_ms).unwrap();
+    }
+    let told: Vec<_> = records[0]
+        .status_history
+        .iter()
+        .map(|told| (told.at_ms, &*told.status, &*told.actor, &*told.note))
+        .collect();
+    let forced = "Marked done without evidence (explicit override)";
+    assert_eq!(
+        told,
+        [
+            (1, "active", "api", ""),
+            (2, "active", "hygiene", "CI is red"),
+            (3, "active", "api", "CI is green"),
+            (5, "done", "api", forced),
+        ]
+    );
+}
+
+#[test]
 fn quick_chat_retries_and_delivery_windows() {
     use crate::quick_chat::{capture, link};
     let mut records = Vec::new();

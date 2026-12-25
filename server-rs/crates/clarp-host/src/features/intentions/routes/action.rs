@@ -2,7 +2,6 @@
 use super::*;
 use crate::edge::Principal;
 use axum::{Extension, http::HeaderMap};
-use clarp_intentions::model::StatusHistoryEntry;
 use clarp_intentions::quick_chat::UNROUTED;
 
 #[derive(Deserialize)]
@@ -200,23 +199,11 @@ pub(super) async fn save(
     let saved = tokio::task::spawn_blocking(move || -> Result<String, ApiError> {
         let _guard = lock_store();
         let mut records = clarp_intentions::store::try_load_tracked_records(&root, now)?;
-        let index = records
-            .iter()
-            .position(|r| r.id == id)
-            .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "intention not found"))?;
-        let count = records[index].status_history.len();
-        let note = patch.note.clone().unwrap_or_default();
-        apply_upsert_record(&mut records, &id, patch, now)?;
-        let record = &mut records[index];
-        // Re-asking an already active question is also a user action.
-        if record.status_history.len() == count {
-            record.status_history.push(StatusHistoryEntry {
-                status: record.status.clone(),
-                actor: "user".into(),
-                at_ms: now,
-                note,
-            });
+        if !records.iter().any(|r| r.id == id) {
+            return Err(ApiError::new(StatusCode::NOT_FOUND, "intention not found"));
         }
+        // Re-asking an already active question is also a user action: its note is kept.
+        apply_upsert_record(&mut records, &id, patch, now)?;
         save_tracked_records(&root, &records)?;
         Ok(id)
     })
