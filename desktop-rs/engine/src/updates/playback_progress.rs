@@ -13,12 +13,15 @@ const MOST: usize = 256;
 #[derive(Default)]
 pub(crate) struct Places {
     offered: bool,
+    history_offered: bool,
     heard: std::collections::HashMap<String, Kept>,
 }
 
 impl Engine {
     pub(crate) fn note_playback_progress_offer(&mut self, info: &Object) {
         self.playback_places.offered = clarp_core::host_mode::has_server_info_feature(info, FEATURE);
+        self.playback_places.history_offered =
+            clarp_core::host_mode::has_server_info_feature(info, clarp_core::listening::FEATURE);
     }
 
     pub(crate) fn forget_playback_places(&mut self) {
@@ -56,6 +59,11 @@ impl Engine {
         (matches!(row["type"].as_str(), Some("audio" | "podcast"))
             && owner.server_info_loaded && owner.playback_places.offered)
             .then(|| owner.endpoint())?
+    }
+
+    /// Whether that Host keeps what was listened to as well.
+    pub fn keeps_playback_history(&self, id: &str) -> bool {
+        self.artifact_with_owner(id).is_some_and(|(_, owner)| owner.playback_places.history_offered)
     }
 }
 
@@ -118,6 +126,10 @@ mod tests {
         let info = json!({"capabilities":{"features":[FEATURE]}});
         e.note_playback_progress_offer(info.as_object().unwrap());
         assert_eq!(e.playback_place_endpoint("book").unwrap().1, "token");
+        assert!(!e.keeps_playback_history("book"));
+        let info = json!({"capabilities":{"features":[FEATURE, clarp_core::listening::FEATURE]}});
+        e.note_playback_progress_offer(info.as_object().unwrap());
+        assert!(e.keeps_playback_history("book"));
         assert!(e.playback_place_endpoint("page").is_none());
         assert!(e.playback_place_endpoint("gone").is_none());
     }

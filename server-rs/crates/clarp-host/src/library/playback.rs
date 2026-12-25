@@ -144,6 +144,24 @@ async fn audio_maker(
     Ok(member.clone())
 }
 
+/// The agent whose audio this is, for a report that the user listens to it: that comes from
+/// their own devices with full access, and never from an agent.
+pub(super) async fn listened_by_user(
+    app: &App,
+    id: &str,
+    principal: &Principal,
+    headers: &HeaderMap,
+) -> Result<Arc<Member>, ApiError> {
+    events::full(principal)?;
+    if *principal == Principal::Tools {
+        return Err(refused(
+            StatusCode::FORBIDDEN,
+            "playback progress comes from the user's own devices",
+        ));
+    }
+    audio_maker(app, id, principal, headers).await
+}
+
 /// `GET /artifacts/<id>/playback-progress`.
 pub(super) async fn read(
     app: &App,
@@ -164,14 +182,7 @@ pub(super) async fn write(
     principal: &Principal,
     headers: &HeaderMap,
 ) -> Result<Value, ApiError> {
-    events::full(principal)?;
-    if *principal == Principal::Tools {
-        return Err(refused(
-            StatusCode::FORBIDDEN,
-            "playback progress comes from the user's own devices",
-        ));
-    }
-    let member = audio_maker(app, id, principal, headers).await?;
+    let member = listened_by_user(app, id, principal, headers).await?;
     let report = PlaybackReport::parse(&object(body)?)
         .map_err(|why| refused(StatusCode::BAD_REQUEST, why))?;
     let (app, id) = (app.clone(), id.to_owned());

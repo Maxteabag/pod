@@ -63,12 +63,18 @@ pub struct SharedDbHygieneReport {
     pub gallery: bool,
     pub playback: bool,
     pub client_events: bool,
+    pub listening: bool,
     pub search: bool,
 }
 
 impl SharedDbHygieneReport {
     pub fn all_ok(self) -> bool {
-        self.fleet && self.gallery && self.playback && self.client_events && self.search
+        self.fleet
+            && self.gallery
+            && self.playback
+            && self.client_events
+            && self.listening
+            && self.search
     }
 }
 

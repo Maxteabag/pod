@@ -3693,6 +3693,92 @@ place; one that is paused or closed takes the new one.
 while playing. Do not report merely because the artifact was opened: that would move the place of the
 device the user is really listening on.
 
+### What the user has listened to: `playback-history`
+
+Feature `audio_playback_history` (Host contract 300; gate on the feature). The place above says where
+to go on; it is overwritten by the next one. The history keeps every stretch of audio the user played,
+for good, so that "what did I play on Sunday?" and "how much of this book have I heard?" have an
+answer. **The Host does not derive it from the places:** a client reports both.
+
+**Reporting.** `PUT /artifacts/<id>/playback-history` with 1 to 500 stretches of that artifact:
+
+```json
+{"sessions": [{"session_id": "5f0c1c2e9d", "chapter_index": 1,
+               "started_at_ms": 1798194000000, "ended_at_ms": 1798194300000,
+               "position_start_ms": 300000, "position_end_ms": 900000,
+               "listened_ms": 300000, "duration_ms": 3600000, "completed": false}]}
+```
+
+| Key | Type | Meaning |
+|---|---|---|
+| `session_id` | string, 1 to 64 of `A-Z a-z 0-9 - _` | The device's own name for the stretch; a UUID will do. It is unique per device. |
+| `chapter_index` | integer 0 to 4294967295, or `null` | Zero-based index into `chapters`. Left out or `null` in audio with chapters, the Host finds the chapter of the main file from `position_start_ms`. |
+| `started_at_ms`, `ended_at_ms` | integer | When, in epoch milliseconds by the device's clock. At most 24 hours apart. A stretch that ends ahead of the Host's clock is moved back to end now. |
+| `position_start_ms`, `position_end_ms` | integer | From and to where in the media file, by the same rule as `position_sec` (**milliseconds here**): in a one-file audiobook it is the time in the whole recording. The end is not before the start. |
+| `listened_ms` | integer | Time spent with sound playing, pauses left out. At double speed it is half of the audio covered. Never kept as more than `ended_at_ms - started_at_ms`. |
+| `duration_ms` | integer or `null`, optional | The length of that media file, used where the artifact does not say it. |
+| `completed` | boolean, optional | The chapter (or audio without chapters) played to its end. The Host also sets it where the stretch ends within 2 seconds of the chapter's end. |
+
+A stretch is played without a jump, inside one chapter: **a seek or another chapter ends it** and the
+next one gets a new `session_id`. A pause may end it or lie inside it. Everything between the two
+positions counts as heard, so a stretch that ran across a seek would claim what was skipped.
+
+Send a stretch again under the same `session_id` as it grows, for example along with each report of the
+place, so that a crash loses only seconds. The longest report stands: a repeated or late one changes
+nothing, so retry freely. While offline, keep the stretches and send them later; their times are kept.
+Stretches of under 2 seconds need not be sent.
+
+The answer is `200 {"recorded": <number of different session_id>}`. A malformed stretch refuses the
+whole request with `400` and its number, `{"error": "sessions[1].listened_ms must be a non-negative
+integer"}`, and nothing is kept. The other refusals are those of `PUT …/playback-progress`; on
+`404` drop the stretches.
+
+**Reading.** `GET /artifacts/playback-history`, all parameters optional:
+
+| Parameter | Meaning |
+|---|---|
+| `artifact_id` | This artifact only. |
+| `search` | Artifacts whose title contains this text, in any case. |
+| `since_ms`, `until_ms` | What was playing at some time from `since_ms` up to, not including, `until_ms` (epoch milliseconds). A stretch across the edge of a day is in both days, whole. |
+| `limit` | 1 to 1000 `sessions`, 100 by default. |
+
+```json
+{"sessions": [{"session_id": "5f0c1c2e9d", "artifact_id": "A-1", "artifact_title": "A book",
+               "agent_id": "…", "chapter_index": 1, "chapter_title": "Two",
+               "chapter_start_ms": 300000, "chapter_duration_ms": 1200000,
+               "started_at_ms": 1798194000000, "ended_at_ms": 1798194300000,
+               "position_start_ms": 300000, "position_end_ms": 900000, "listened_ms": 300000,
+               "completed": false, "device_id": "…", "client": "ios"}],
+ "more": false,
+ "coverage": [{"artifact_id": "A-1", "artifact_title": "A book", "agent_id": "…",
+               "duration_ms": 3600000, "heard_ms": 600000, "heard_percent": 16.6,
+               "listened_ms": 300000, "completed": false,
+               "first_played_at_ms": 1798194000000, "last_played_at_ms": 1798194300000,
+               "chapter_count": 3, "chapters_completed": 0,
+               "chapters": [{"chapter_index": 1, "chapter_title": "Two", "duration_ms": 1200000,
+                             "heard_ms": 600000, "heard_percent": 50.0, "listened_ms": 300000,
+                             "completed": false, "last_played_at_ms": 1798194300000}]}]}
+```
+
+- `sessions` are the stretches, the latest begun first. `more` is `true` where `limit` left some out.
+  `chapter_index`, `chapter_title` and `chapter_duration_ms` may be `null`. `chapter_start_ms` is where
+  the chapter begins in its file. `client` is the platform from `X-Clarp-Client`, or `""`; `device_id`
+  is the paired device, or `administrator`.
+- `coverage` has one entry per artifact, the latest played first. It measures every stretch the filters
+  match, whatever `limit` is: without `since_ms` and `until_ms` it is all the user has ever heard, and
+  with them only what they heard then.
+- `heard_ms` is the audio covered: a part played twice counts once. `listened_ms` is the time spent, and
+  counts it twice. `heard_percent` is rounded down to a tenth, and `null` with `duration_ms` where a
+  length is not known.
+- A chapter is `completed` from 95 percent heard, or, where its length is not known, once it played to its
+  end. The artifact is once every chapter is. `chapters` lists those played, in order; the rest of
+  `chapter_count` was never played. In audio without chapters `chapter_count` is 0 and `chapters` is empty.
+
+The history stays when the artifact is discarded. Reading follows `GET /artifacts`: agents' tools and
+limited devices may, and audio of an agent whose words are withheld from the reader is left out.
+Errors: `400` for a parameter that is not a non-negative integer, or a `limit` out of range; `503`
+`listening history unavailable`. There is no event for the history.
+
 ### Artifact list summaries: `representation=summary-v1`
 
 `GET /artifacts`, `GET /pinned-artifacts` and `GET /attention/inbox` accept

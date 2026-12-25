@@ -56,6 +56,7 @@ pub(crate) mod claims;
 mod decision_routes;
 mod detail;
 pub(crate) mod libraries;
+pub(crate) mod listening;
 pub(crate) mod native_ui;
 mod pages;
 pub(crate) mod playback;
@@ -83,6 +84,7 @@ pub(crate) use decision_routes::KEPT as DECISION_OWNERS;
 pub(crate) use decision_routes::{
     DecisionRequest, asked_of, decide, decision_notice, publish_request, request,
 };
+pub use listening::Desk as ListeningDesk;
 pub(crate) use pages::shown;
 pub use port::{ArtifactsPort, routes_for};
 pub(crate) use type_routes::list as list_types;
@@ -720,5 +722,9 @@ pub fn routes() -> Router<App> {
     routes_for::<App>()
         .merge(type_routes::routes_for::<App>())
         .merge(native_ui::routes())
+        .route(
+            "/artifacts/playback-history",
+            axum::routing::get(listening::read),
+        )
         .merge(libraries::routes())
 }

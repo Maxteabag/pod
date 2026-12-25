@@ -61,13 +61,13 @@ function save(force = false) {
     if (!force && (pending !== null || now - lastSavedAt < 2000)) return;
     const state = {chapterIndex: selected, position: pending ?? audio.currentTime};
     const finished = audio.ended && selected === chapters.length - 1;
-    const json = JSON.stringify([state, finished]);
+    const json = JSON.stringify([state, finished, wantsPlayback]);
     if (json === lastSaved) return;
     lastSaved = json;
     lastSavedAt = now;
     keep(finished ? {chapterIndex: 0, position: chapters[0].start} : state);
     const duration = pending === null && Number.isFinite(audio.duration) ? audio.duration : null;
-    send({heard: {...state, duration, finished, settled: force}});
+    send({heard: {...state, duration, finished, settled: force, playing: wantsPlayback, rate: audio.playbackRate}});
 }
 
 function keep(state) {
@@ -245,7 +245,10 @@ audio.addEventListener("ended", () => {
         save(true);
     }
 });
-audio.addEventListener("playing", () => send("playing"));
+audio.addEventListener("playing", () => {
+    send("playing");
+    if (pending === null) save(true);
+});
 audio.addEventListener("pause", () => save(true));
 audio.addEventListener("error", () => {
     wantsPlayback = false;

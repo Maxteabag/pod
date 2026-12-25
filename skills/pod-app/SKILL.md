@@ -90,8 +90,11 @@ On Hosts listing `audio find` in `pod-app --help`, search all readable sessions 
 
 On contract 275, check `pod-app commands --category audio --device ID` for the selected client's playback controls. Use the published audio artifact ID. Positions and deltas are in seconds. The optional `--speed` sets playback speed for the artifact. Without `--position` or `--chapter`, Desktop goes on from where the user left off on a Host advertising `audio_playback_progress` (contract 300); pass `--position 0` to start over. The older `audio speed` command changes the voice setting.
 
+For "what did I play on Sunday?" or "how much of this book have I listened to?", use `audio history` on Hosts advertising `audio_playback_history` (contract 300). Turn a weekday into a date yourself: `audio history --day 2026-12-20`. For how much of a book, give part of its title and no time: `audio history "Set Your Voice Free"`; with a time, the percentages cover only that time. `heard_percent` counts a part played twice once, `listened_ms` is the time spent, and a chapter that is not listed was never played. Only listening reported by an app that supports it is there (Desktop does; other apps once they report it), and nothing from before the Host had the feature: say so rather than "you did not listen" when the answer is empty.
+
 ```text
 audio find [QUERY] [--session SESSION] [--limit N] [--json]
+audio history [TITLE] [--artifact ID] [--day DATE|today|yesterday] [--since TIME] [--until TIME] [--limit N] [--json]
 audio play-artifact ID [--position SEC] [--chapter N] [--speed X] [--background]
 audio pause
 audio resume

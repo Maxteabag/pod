@@ -118,6 +118,7 @@ pub async fn maintain_shared_databases(app: &App) -> SharedDbHygieneReport {
         gallery: app.gallery.maintain().await.is_ok(),
         playback: app.audio.maintain_playback().await.is_ok(),
         client_events: app.client_events.maintain().await.is_ok(),
+        listening: app.listening.maintain().await.is_ok(),
         search: app.search.maintain().await.is_ok(),
     }
 }

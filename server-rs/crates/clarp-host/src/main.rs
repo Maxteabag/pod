@@ -322,11 +322,14 @@ pub(crate) async fn serve(mut config: Config) -> Result<(), String> {
     let client_events =
         clarp_host::client_events::Desk::new(config.data_dir.join("client-events.sqlite"));
     client_events.age_out(clock.clone());
+    let listening =
+        clarp_host::library::ListeningDesk::new(config.data_dir.join("listening.sqlite"));
     let app = App {
         e2e_identity,
         managed,
         local_bridge: Arc::default(),
         client_events,
+        listening,
         capture,
         turns,
         form_event_writer: Arc::default(),

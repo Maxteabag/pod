@@ -1,9 +1,11 @@
 mod audio;
 mod discovery;
+mod history;
 use crate::bound_privacy::Reader;
 mod wave2;
 use super::*;
 use crate::tools::{ToolAnswer, ToolCall};
+use jiff::tz::TimeZone;
 use queue::Dispatch;
 
 const USAGE: &str = "pod-app [--device ID|ios|desktop|android|all] [--json] [--wait-ms 0..15000]
@@ -15,6 +17,10 @@ const USAGE: &str = "pod-app [--device ID|ios|desktop|android|all] [--json] [--w
   theme list|get|set THEME | nav ROUTE | chat open SESSION [--host-id ID]
   audio mute|unmute|speed NUMBER | oracle start [--fresh] [--contact NAME] | oracle stop
   audio find|list [QUERY] [--session SESSION] [--limit N] [--json] (all readable sessions, default 20)
+  audio history [TITLE] [--artifact ID] [--day DATE|today|yesterday] [--since TIME] [--until TIME]
+    [--limit N] [--json] What the user played, when, and how much of each chapter they have heard.
+    TIME is a date, a date and time, or epoch milliseconds, in the Host's time zone. Without a
+    time it covers everything ever recorded.
   audio play-artifact ID [--position SEC] [--chapter N] [--speed X] [--background]
     Chapters are zero-based. Updated apps open the player unless --background is set.
     During voice turns acknowledge before play, then stay silent.
@@ -267,6 +273,7 @@ async fn execute(
     let words = args.words.clone();
     match words.as_slice() {
         ["audio", "find" | "list", rest @ ..] => return discovery::find(app, reader, args, rest),
+        ["audio", "history", rest @ ..] => return history::read(app, reader, args, rest).await,
         ["devices"] => return Ok(json!({"devices":devices(app,target).await?})),
         ["schema"] => return schema::describe(app, target).await,
         ["theme", "list"] => return Ok(json!(schema::THEMES)),
@@ -403,6 +410,8 @@ pub(crate) async fn tool(app: &App, call: &ToolCall, reader: &Reader) -> ToolAns
                 value.to_string()
             } else if matches!(args.words.as_slice(), ["audio", "find" | "list", ..]) {
                 discovery::display(&value)
+            } else if matches!(args.words.as_slice(), ["audio", "history", ..]) {
+                history::display(&value, &TimeZone::system())
             } else if let Some(s) = value.as_str() {
                 s.into()
             } else {

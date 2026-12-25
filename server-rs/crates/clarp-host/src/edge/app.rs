@@ -31,6 +31,8 @@ pub struct App {
     pub local_bridge: Arc<crate::local_bridge::LocalBridge>,
     pub capture: Arc<crate::diagnostics::Capture>,
     pub client_events: Arc<crate::client_events::Desk>,
+    /// What the user has listened to.
+    pub listening: Arc<crate::library::ListeningDesk>,
     pub controller_actions: Arc<crate::controller_actions::Desk>,
     pub calendar_receipts: Arc<crate::calendar::Receipts>,
     pub oauth_connectors: Arc<std::sync::OnceLock<pod_oauth::Result<pod_oauth::Broker>>>,

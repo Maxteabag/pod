@@ -51,6 +51,7 @@ pub mod message_search;
 pub mod narrator;
 pub mod outage;
 pub mod panes;
+pub mod listening;
 pub mod playback_progress;
 pub mod prefs;
 pub mod presentation;

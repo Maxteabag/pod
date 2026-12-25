@@ -104,7 +104,7 @@ def test_optional_features_keep_their_introduction_contract():
         288: {"voice_barge_in_arbiter"},
         295: {"casual_view"},
         298: {"server_release_date"},
-        300: {"audio_playback_progress"},
+        300: {"audio_playback_progress", "audio_playback_history"},
         299: {"agent_conversations_etag"},
         297: {"client_control_android"},
     }

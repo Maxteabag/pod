@@ -313,6 +313,7 @@ fn report_types_summarize_and_roundtrip_dry_run_json() {
         gallery: true,
         playback: true,
         client_events: true,
+        listening: true,
         search: true,
     };
     assert!(db.all_ok());

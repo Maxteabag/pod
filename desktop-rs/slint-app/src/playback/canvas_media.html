@@ -40,6 +40,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const heard = {
             chapterIndex: null, position: audio.currentTime, finished: audio.ended,
             duration: Number.isFinite(audio.duration) ? audio.duration : null,
+            playing: !audio.paused, rate: audio.playbackRate,
         };
         const json = JSON.stringify(heard);
         if (json === saved) return;
@@ -55,7 +56,10 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     window.follow = state => { if (audio.paused) place(state.position); };
     audio.addEventListener('loadedmetadata', () => { if (start > 0) audio.currentTime = start; }, {once: true});
-    audio.addEventListener('playing', () => { touched = true; });
+    audio.addEventListener('playing', () => {
+        touched = true;
+        save(true);
+    });
     audio.addEventListener('timeupdate', () => save(false));
     for (const event of ['pause', 'seeked', 'ended']) audio.addEventListener(event, () => save(true));
     window.addEventListener('pagehide', () => save(true));

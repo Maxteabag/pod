@@ -7,7 +7,7 @@ use super::*;
 const PLACE: &str = "/artifacts/book/playback-progress";
 
 /// What the tests need: `book` has chapters, `song` has none, and `page` is read.
-fn published(host: &Host, session: &str) {
+pub(crate) fn published(host: &Host, session: &str) {
     let track = upload(host, session, "book.mp3", "audio/mpeg", b"ID3book");
     let mut book = publication(session, "book", &track);
     book["payload"]["duration_ms"] = json!(600_000);
