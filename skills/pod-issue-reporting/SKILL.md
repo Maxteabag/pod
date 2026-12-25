@@ -1,6 +1,6 @@
 ---
 name: pod-issue-reporting
-description: Detect and report Pod bugs, regressions, confusing behavior, and feature requests. Use when a user encounters trouble with Pod, wants Pod improved, or an agent fixes or works around a likely Pod product problem. Search Maxteabag/clarp before proposing a new issue. Do not use for unrelated projects merely accessed through Pod.
+description: Detect and report Pod bugs, regressions, confusing behavior, and feature requests. Use when a user encounters trouble with Pod, wants Pod improved, or an agent fixes or works around a likely Pod product problem. Search Maxteabag/pod before proposing a new issue. Do not use for unrelated projects merely accessed through Pod.
 ---
 
 # Pod issue reporting
@@ -22,9 +22,9 @@ Search open and closed issues and pull requests using short, non-sensitive terms
 from the component, symptom, and error. Prefer authenticated GitHub CLI:
 
 ```bash
-gh issue list --repo Maxteabag/clarp --state all --search "<terms>" --limit 20 \
+gh issue list --repo Maxteabag/pod --state all --search "<terms>" --limit 20 \
   --json number,title,state,url,labels,updatedAt
-gh pr list --repo Maxteabag/clarp --state all --search "<terms>" --limit 20 \
+gh pr list --repo Maxteabag/pod --state all --search "<terms>" --limit 20 \
   --json number,title,state,url,updatedAt
 ```
 
@@ -85,8 +85,8 @@ the approved body to a secure temporary file so shell interpolation cannot alter
 it, then use one of:
 
 ```bash
-gh issue create --repo Maxteabag/clarp --title "<title>" --body-file <file> --label <label>
-gh issue comment <number> --repo Maxteabag/clarp --body-file <file>
+gh issue create --repo Maxteabag/pod --title "<title>" --body-file <file> --label <label>
+gh issue comment <number> --repo Maxteabag/pod --body-file <file>
 ```
 
 An equivalent authenticated GitHub integration is acceptable. If no write-capable

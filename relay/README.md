@@ -82,9 +82,9 @@ anyone could speak to is never put on the relay.
 Check the connection, then pair an app through it:
 
 ```bash
-clarp-host network relay status
-CLARP_HOST_TOKEN="$(sed -n 's/^CLARP_HOST_TOKEN=//p' ~/.config/clarp-host/env)" \
-  clarp-admin pair create --relay --name "My phone"
+export CLARP_HOST_TOKEN="$(sed -n 's/^CLARP_HOST_TOKEN=//p' ~/.config/clarp-host/env)"
+~/.local/share/clarp-host/bin/clarp-host network relay status
+pod-admin pair create --relay --name "My phone"
 ```
 
 Pairing answers only the Host's owner, so it is run with the Host's administrator token,
@@ -118,7 +118,7 @@ last, so never give two Hosts the same `relay.json`.
   `?key=` query parameter for connectors that send it there, and the Clarp Host
   currently does, so the key appears in your Worker's request logs. Anyone with access
   to those logs can read it. Moving the Host to the header is
-  [issue #876](https://github.com/Maxteabag/clarp/issues/876).
+  [issue #876](https://github.com/Maxteabag/pod/issues/876).
 - **Strangers.** Anyone who knows a host id can send requests to it. The relay forwards
   them to the Host, which refuses them without a device token and answers 429 after
   repeated failures from one address. While the Host is offline the relay answers 503
