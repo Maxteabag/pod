@@ -8,7 +8,9 @@
 
 ## 1. Purpose
 
-Custom User-Defined Artifact Types bring the same declarative, drop-in extensibility that Clarp Dashboards provide for panels to the Artifacts library. Users and agents define a typed schema, card/detail layouts, and collection views once as an `ArtifactTypeSpec` JSON document, and the Host validates specifications, validates instance payloads, persists definitions, and automatically projects native quick-create forms for iOS, Android, and Desktop clients.
+Custom User-Defined Artifact Types bring the same declarative, drop-in extensibility that Clarp Dashboards provide for panels to the Artifacts library. Users and agents define a typed schema, card/detail layouts, and collection views once as an `ArtifactTypeSpec` JSON document, and the Host validates specifications, persists definitions, and automatically projects native quick-create forms for iOS, Android, and Desktop clients.
+
+**No instances yet.** No app draws an artifact of a type made of fields, and the Host files none: `POST /artifacts` refuses the type's own name, and refuses it as the `type_id` of a `native_ui` artifact (which takes `pod_ui_v1` types only). `validate_instance_payload` is therefore not called by the Host today. It is the check for the day instances exist: whichever route first files or edits one must call it with the stored spec before it writes, beside `library::native_ui::resolve`, which does the same for `pod_ui_v1` types. `tests/host/custom_type_instances.rs` holds the refusals until then.
 
 ---
 
@@ -19,7 +21,7 @@ flowchart TD
     subgraph Domain["clarp-artifacts::custom_types (Zero Host / Axum / Tokio)"]
         schema["schema.rs: ArtifactTypeSpec, ArtifactFieldDef, ArtifactFieldKind, ArtifactBlockSpec, CollectionViewSpec"]
         validate["validate.rs: validate_type_spec, extract_template_tokens, slug & limit guards"]
-        payload["payload.rs: validate_instance_payload, strict ISO-8601 & typed value validators"]
+        payload["payload.rs: typed value validators (a field default_value; validate_instance_payload once instances exist)"]
         form["form_projection.rs: project_create_form"]
         templates["templates.rs: invoice, pr_review, workout_log, incident_postmortem"]
     end

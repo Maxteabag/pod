@@ -4,7 +4,8 @@
 //! - Declarative type schemas (`ArtifactTypeSpec`, `ArtifactFieldDef`, `ArtifactFieldKind`,
 //!   `ArtifactBlockSpec`, `CollectionViewSpec`).
 //! - Deterministic spec validation (`validate_type_spec`), template token binding (`{{field}}`),
-//!   and strict instance payload validation (`validate_instance_payload`).
+//!   and strict instance payload validation (`validate_instance_payload`), which the Host will
+//!   call once it files artifacts of these types: it files none today.
 //! - Automatic quick-create form projection (`project_create_form`) for native clients.
 //! - Built-in starter templates (`invoice`, `pr_review`, `workout_log`, `incident_postmortem`).
 

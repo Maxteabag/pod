@@ -23,7 +23,11 @@ fn no_agent_is_given_a_heartbeat_in_the_owners_quiet_hours() {
     assert_eq!(given(&host), 0, "a heartbeat in the quiet hours");
     let shown = host.get(&format!("/agent-heartbeat/status?session={echo}"));
     assert_eq!(shown["schedule"]["enabled"], true, "{shown}");
-    assert_eq!(shown["schedule"]["next_heartbeat_at"], Value::Null, "{shown}");
+    assert_eq!(
+        shown["schedule"]["next_heartbeat_at"],
+        Value::Null,
+        "{shown}"
+    );
     drop(host);
 
     // Without quiet hours the same agent is due at once.
