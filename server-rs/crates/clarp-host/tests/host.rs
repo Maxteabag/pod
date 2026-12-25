@@ -171,6 +171,8 @@ mod issue_848_wal_reads;
 mod janitor_attention;
 #[path = "host/judgments.rs"]
 mod judgments;
+#[path = "host/kept_between_reads.rs"]
+mod kept_between_reads;
 #[path = "host/lane_settings.rs"]
 mod lane_settings;
 #[path = "host/language_set.rs"]
