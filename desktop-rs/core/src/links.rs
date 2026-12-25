@@ -1,8 +1,8 @@
-//! What the desktop may open for a chat (C++ `TerminalLaunch`,
-//! `LocalReport.h` and `AppController::openAgentTerminal`): an agent's
-//! terminal on its Host in the default terminal, and local report files an
-//! agent wrote. Transcript text is model, tool and web output, so each policy
-//! only ever widens to a named, checked target.
+//! What the desktop may open for a chat: an agent's terminal on its Host in
+//! the default terminal, a downloaded artifact from the cache, and the
+//! targets the system opener may be given. Transcript text is model, tool and
+//! web output, so each policy only ever widens to a named, checked target.
+//! A local path in it is never handed to the system opener.
 
 use std::path::{Path, PathBuf};
 
@@ -45,65 +45,6 @@ pub fn find_executable(name: &str) -> Option<PathBuf> {
             #[cfg(windows)]
             { path.is_file() }
         })
-}
-
-const REPORT_EXTENSIONS: &[&str] =
-    &["html", "htm", "pdf", "txt", "md", "csv", "log", "json", "png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"];
-
-/// A local report an agent wrote, as a canonical path, when it is a
-/// readable, non-executable HTML, PDF, text or image file (C++
-/// `localReportUrl`). The explicit report action only; never a general
-/// widening of which links open.
-pub fn local_report_path(link: &str) -> Option<PathBuf> {
-    #[cfg(unix)]
-    use std::os::unix::fs::PermissionsExt;
-    let path = if Path::new(link).is_absolute() && !link.starts_with("//") {
-        PathBuf::from(link)
-    } else {
-        let url = url::Url::parse(link).ok()?;
-        if url.scheme() != "file" || url.host_str().is_some_and(|h| !h.is_empty()) || url.query().is_some() || url.fragment().is_some() {
-            return None;
-        }
-        url.to_file_path().ok()?
-    };
-    #[cfg(windows)]
-    if !local_drive(&path) { return None; }
-    let canonical = std::fs::canonicalize(path).ok()?;
-    let metadata = std::fs::metadata(&canonical).ok()?;
-    if !metadata.is_file() { return None; }
-    #[cfg(windows)]
-    if !local_drive(&canonical) { return None; }
-    #[cfg(unix)]
-    let mode = metadata.permissions().mode();
-    // A privileged process may be allowed to read a mode-000 file: respect
-    // the file's own read bits as well as access.
-    #[cfg(unix)]
-    if mode & 0o444 == 0 || mode & 0o111 != 0 {
-        return None;
-    }
-    let extension = canonical.extension()?.to_str()?.to_lowercase();
-    if !REPORT_EXTENSIONS.contains(&extension.as_str()) {
-        return None;
-    }
-    let mut prefix = vec![0u8; 4096];
-    let read = std::io::Read::read(&mut std::fs::File::open(&canonical).ok()?, &mut prefix).ok()?;
-    prefix.truncate(read);
-    let contains = |needle: &[u8]| prefix.windows(needle.len()).any(|w| w == needle);
-    if prefix.starts_with(b"#!") || prefix.starts_with(b"\x7fELF") || prefix.starts_with(b"MZ") || contains(b"[Desktop Entry]") {
-        return None;
-    }
-    // The content must look like what the name says (C++ matches the MIME
-    // type by content): images and PDFs by magic, the rest as text.
-    let looks_right = match extension.as_str() {
-        "pdf" => prefix.starts_with(b"%PDF"),
-        "png" => prefix.starts_with(b"\x89PNG"),
-        "jpg" | "jpeg" => prefix.starts_with(b"\xff\xd8\xff"),
-        "gif" => prefix.starts_with(b"GIF8"),
-        "webp" => prefix.len() >= 12 && prefix.starts_with(b"RIFF") && &prefix[8..12] == b"WEBP",
-        "bmp" => prefix.starts_with(b"BM"),
-        _ => std::str::from_utf8(&prefix).is_ok() || std::str::from_utf8(&prefix[..prefix.len().saturating_sub(3)]).is_ok(),
-    };
-    looks_right.then_some(canonical)
 }
 
 /// Validates an artifact identifier against path traversal, separators, and

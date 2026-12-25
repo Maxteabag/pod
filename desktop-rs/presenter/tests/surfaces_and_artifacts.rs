@@ -17,7 +17,7 @@ use clarp_engine::Hydration;
 use clarp_presenter::artifact_panel::{
     PanelRoute, compute_unified_diff, excerpt_around_offset, extract_citations, format_file_size,
     format_html_export_doc, format_steer_prompt, is_image_file_artifact, is_pdf_artifact,
-    kind_badge, list_fingerprint, normalize_zoom, panel_route_for_artifact, parse_file_url,
+    kind_badge, list_fingerprint, normalize_zoom, panel_route_for_artifact, parse_file_url, read_cited_file,
     project_panel_artifacts, step_zoom_value, zoom_label,
 };
 use clarp_presenter::artifacts::{
@@ -838,4 +838,27 @@ fn intentions_and_org_presenters_format_stamps_progress_and_governance() {
     assert_eq!(audit[0].seq, 2);
     assert_eq!(audit[1].member, "System");
     assert_eq!(audit[1].hash_short, "abcdef012345");
+}
+
+#[test]
+fn a_cited_file_is_read_only_when_it_is_a_regular_file_and_only_its_start() {
+    let dir = std::env::temp_dir().join(format!("clarp-cited-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let write = |name: &str, bytes: &[u8]| {
+        let path = dir.join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path
+    };
+    assert_eq!(read_cited_file(&write("a.rs", b"fn a() {}\n")).as_deref(), Some("fn a() {}\n"));
+    assert_eq!(read_cited_file(&write("a.bin", b"\xff\xfe\x00")), None);
+    assert_eq!(read_cited_file(&dir.join("gone.rs")), None);
+    assert_eq!(read_cited_file(&dir), None, "a folder");
+    #[cfg(unix)]
+    assert_eq!(read_cited_file(std::path::Path::new("/dev/zero")), None, "a device has no end");
+    // One byte, then two-byte letters: the limit falls inside a letter.
+    let long = format!("a{}", "ø".repeat(200 * 1024));
+    let shown = read_cited_file(&write("long.md", long.as_bytes())).unwrap();
+    assert_eq!(shown.len(), 256 * 1024 - 1);
+    assert!(long.starts_with(&shown));
+    std::fs::remove_dir_all(dir).ok();
 }

@@ -1,4 +1,4 @@
-use clarp_core::links::{agent_terminal_command, local_report_path, terminal_command};
+use clarp_core::links::{agent_terminal_command, terminal_command};
 
 #[test]
 fn the_terminal_runs_this_desktop_as_the_bridge_to_the_hosts_terminal() {
@@ -18,57 +18,18 @@ fn the_terminal_runs_this_desktop_as_the_bridge_to_the_hosts_terminal() {
     assert_eq!((fallback.as_str(), &arguments[..2]), ("x-terminal-emulator", &["-e".to_owned(), "/opt/clarp/clarp-slint".to_owned()][..]));
 }
 
-#[test]
-#[cfg(unix)]
-fn only_readable_non_executable_reports_open() {
-    use std::os::unix::fs::PermissionsExt;
-    let directory = std::env::temp_dir().join(format!("clarp-reports-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
-    let write = |name: &str, bytes: &[u8], mode: u32| {
-        let path = directory.join(name);
-        std::fs::write(&path, bytes).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
-        path.to_string_lossy().into_owned()
-    };
-    let report = write("report.html", b"<html><body>ok</body></html>", 0o600);
-    assert!(local_report_path(&report).is_some());
-    assert!(local_report_path(&format!("file://{report}")).is_some());
-    assert!(local_report_path(&format!("file://{report}?x=1")).is_none(), "no query");
-    assert!(local_report_path(&format!("file://elsewhere{report}")).is_none(), "no remote host");
-    assert!(local_report_path(&write("run.html", b"<html>", 0o700)).is_none(), "executable");
-    assert!(local_report_path(&write("script.txt", b"#!/bin/sh\nrm -rf ~", 0o600)).is_none(), "a script by content");
-    assert!(local_report_path(&write("app.txt", b"[Desktop Entry]\nExec=x", 0o600)).is_none(), "a desktop entry");
-    assert!(local_report_path(&write("tool.sh", b"echo hi", 0o600)).is_none(), "unlisted extension");
-    assert!(local_report_path(&write("fake.png", b"not a png", 0o600)).is_none(), "content must match");
-    assert!(local_report_path(&write("real.png", b"\x89PNG\r\n\x1a\nrest", 0o600)).is_some());
-    assert!(local_report_path(&write("locked.txt", b"secret", 0o000)).is_none(), "no read bits");
-    assert!(local_report_path("/definitely/not/there.html").is_none());
-    assert!(local_report_path(&write("write-only.txt", b"text", 0o200)).is_none(), "write-only");
-    // A link opens its target, by the target's canonical path.
-    let alias = directory.join("alias.html");
-    std::os::unix::fs::symlink(&report, &alias).unwrap();
-    let canonical = std::fs::canonicalize(&report).unwrap();
-    assert_eq!(local_report_path(&format!("file://{}", alias.display())), Some(canonical.clone()));
-    assert!(local_report_path(&directory.to_string_lossy()).is_none(), "a directory");
-    std::fs::remove_dir_all(directory).ok();
-}
-
 #[cfg(windows)]
 #[test]
-fn only_local_drive_reports_open() {
+fn only_local_drive_paths_open() {
     use clarp_core::links::is_safe_opener_target;
     for name in ["CON.txt", "com1.png", "LPT².md", "NUL"] {
         assert_eq!(clarp_core::links::safe_cache_filename(name, "file"), format!("_{name}"));
     }
     let path = std::env::temp_dir().join(format!("pod report {}.txt", std::process::id()));
     std::fs::write(&path, "text").unwrap();
-    let url = url::Url::from_file_path(&path).unwrap();
-    assert!(local_report_path(url.as_str()).is_some());
-    assert!(local_report_path(path.to_str().unwrap()).is_some());
     assert!(is_safe_opener_target(path.canonicalize().unwrap().to_str().unwrap()));
     for denied in [r"\\server\share\a.txt", r"\\.\pipe\test", r"C:\folder\a:stream.txt", "file://server/share/x"] {
         assert!(!is_safe_opener_target(denied));
-        assert!(local_report_path(denied).is_none());
     }
     std::fs::remove_file(path).unwrap();
 }
@@ -83,6 +44,12 @@ fn artifact_id_and_cache_paths_block_traversal_and_nul() {
         assert!(safe_cache_file_path(Path::new("/cache"), "artifacts", bad, "a.pdf", "doc.pdf").is_err());
     }
     assert!(validate_artifact_id("art_123-abc.v1").is_ok());
+    // A story's video is saved the same way, whatever its Host names it.
+    for (name, saved) in [("../../clip?v=1.mp4", "clip_v_1.mp4"), ("..", "story.mp4"), ("-flag.mp4", "flag.mp4")] {
+        let video = safe_cache_file_path(Path::new("/cache"), "videos", "ok-id", name, "story.mp4").unwrap();
+        assert_eq!(video.file_name().unwrap(), saved);
+        assert!(video.starts_with("/cache/videos"));
+    }
     let resolved = safe_cache_file_path(Path::new("/cache"), "artifacts", "art_123", "../../-evil.pdf", "doc.pdf").unwrap();
     assert!(resolved.starts_with(Path::new("/cache/artifacts")));
     assert_eq!(resolved.file_name().and_then(|n| n.to_str()), Some("evil.pdf"));

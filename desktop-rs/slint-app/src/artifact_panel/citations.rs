@@ -87,13 +87,8 @@ pub fn open_message_sources(app: &App, window: &AppWindow, pane_id: &str, messag
 pub fn open_source_target(app: &App, window: &AppWindow, kind: &str, target: &str) {
     if (kind == "file" || target.starts_with("file://"))
         && let Some((path, range)) = parse_file_url(target)
-        && let Ok(raw) = std::fs::read_to_string(&path)
+        && let Some(capped) = read_cited_file(&path)
     {
-        let capped = if raw.len() > 256 * 1024 {
-            raw.chars().take(256 * 1024).collect::<String>()
-        } else {
-            raw
-        };
         let (shown_text, subtitle) = if let Some((start, end)) = range {
             let all_lines: Vec<&str> = capped.lines().collect();
             let lo = start.saturating_sub(1).min(all_lines.len());
