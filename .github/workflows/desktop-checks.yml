@@ -55,6 +55,8 @@ jobs:
         with:
           workspaces: desktop-rs
           shared-key: desktop-debug
+          # A red run saves its dependencies too, or every run until the next green one is cold.
+          cache-on-failure: true
       - name: Retained reply ordering negative control
         working-directory: desktop-rs
         run: |
@@ -196,7 +198,10 @@ jobs:
         with:
           workspaces: desktop-rs
           shared-key: desktop-debug
+          # A red run saves its dependencies too, or every run until the next green one is cold.
+          cache-on-failure: true
       - name: Build the app
+        id: app
         working-directory: desktop-rs
         run: |
           set -euo pipefail
@@ -249,6 +254,8 @@ jobs:
           print(f"component-lab gate PASS: {len(cases)} link probes + {len(by_story)} stories ({len(must_be_symmetric)} symmetric checks)")
           PY
       - name: Headless checks
+        # They need the app, not the gate above: one run reports both.
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
         working-directory: desktop-rs
         env:
           CHECKS: ${{ github.event.inputs.checks }}
@@ -295,6 +302,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: desktop-rs
+          shared-key: desktop-linux-release
+          cache-on-failure: true
       - name: Release build
         working-directory: desktop-rs
         # As desktop.yml publishes it: lean binary without E2E harness, symbols kept for the stall log.
@@ -303,15 +312,32 @@ jobs:
         with:
           name: clarp-slint-x86_64-linux
           path: /tmp/clarp-slint
+
+  # Beside `binary`, not after it: the E2E harness makes it a second release build of the app.
+  budget:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and check dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev \
+            libfontconfig1-dev libfreetype-dev libxkbcommon-dev libwayland-dev libx11-dev libudev-dev \
+            libgl-dev libegl-dev libwebkit2gtk-4.1-dev libgtk-3-dev \
+            dbus gnome-keyring python3 fonts-jetbrains-mono fonts-noto-core fonts-dejavu-core fonts-liberation2
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop-rs
+          shared-key: desktop-linux-release
+          # `binary` saves it: the two compile the same dependencies.
+          save-if: false
       # What animating costs the UI thread, on the release build with the E2E driver enabled (budget_checks.rs):
       # the table lands in the run's summary.
       - name: Build release binary with e2e harness for budget and diagnostics checks
         working-directory: desktop-rs
         run: cargo build --release --locked -p clarp-slint --features e2e && strip --strip-debug -o /tmp/clarp-slint-e2e target/release/clarp-slint
-      - name: Frame budget dependencies
-        run: |
-          sudo apt-get install -y --no-install-recommends dbus gnome-keyring python3 \
-            fonts-jetbrains-mono fonts-noto-core fonts-dejavu-core fonts-liberation2
       - name: Frame budget
         working-directory: desktop-rs
         env:
@@ -392,6 +418,7 @@ jobs:
         with:
           workspaces: desktop-rs
           shared-key: desktop-macos-debug
+          cache-on-failure: true
       - name: A throwaway default keychain
         # The Keychain round trip and the pair check write here, not the
         # runner's login keychain.
