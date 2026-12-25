@@ -301,7 +301,7 @@ export component ToggleRow inherits HorizontalLayout {
     callback toggled(bool);
     spacing: Space.room;
     min-height: Grid.u15;
-    Text { text: root.label; color: Palette.chrome-text; font-size: ChromeText.hint; vertical-alignment: center; horizontal-stretch: 1; }
+    Text { text: root.label; color: Palette.chrome-text; opacity: root.enabled ? 1 : 0.45; font-size: ChromeText.hint; vertical-alignment: center; horizontal-stretch: 1; }
     if root.note != "": Text { text: root.note; color: Palette.muted; font-size: ChromeText.note; vertical-alignment: center; }
     Switch {
         y: (parent.height - self.height) / 2;

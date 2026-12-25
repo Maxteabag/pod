@@ -50,6 +50,8 @@ export global OrchestratorBridge {
 export component OrchestratorDialog inherits Modal {
     card-width: Grid.u295;
     card-height: content.preferred-height;
+    // The options under the master switch read as dimmed while it is off.
+    property <float> option-opacity: OrchestratorBridge.enabled ? 1 : 0.45;
     dismissed => { OrchestratorBridge.close(); }
     // Holds the keyboard while the lazily-mounted dialog shows so Escape reaches the window.
     holder := FocusScope { width: 0; height: 0; }
@@ -74,26 +76,28 @@ export component OrchestratorDialog inherits Modal {
         ToggleRow {
             // i18n: Auto-routing dialog, label beside the switch: automatic routing runs only when the message names no agent
             label: @tr("Only when I don’t name an agent");
+            enabled: OrchestratorBridge.enabled;
             checked: OrchestratorBridge.fallback-only;
             toggled(on) => { OrchestratorBridge.fallback-only = on; }
         }
+        // Everything below the master switch only matters while it is on.
         HorizontalLayout {
             spacing: Space.room;
             VerticalLayout {
                 spacing: Space.tight;
                 horizontal-stretch: 1;
                 // i18n: Auto-routing dialog, label over the list of AI providers (noun)
-                Text { text: @tr("Provider"); color: Palette.chrome-text; font-size: ChromeText.detail; }
+                Text { text: @tr("Provider"); color: Palette.chrome-text; opacity: root.option-opacity; font-size: ChromeText.detail; }
                 // i18n: Auto-routing dialog, accessibility label of the AI provider list (noun)
-                SelectBox { model: OrchestratorBridge.provider-labels; current-index <=> OrchestratorBridge.provider-index; accessible-label: @tr("Provider"); }
+                SelectBox { enabled: OrchestratorBridge.enabled; opacity: root.option-opacity; model: OrchestratorBridge.provider-labels; current-index <=> OrchestratorBridge.provider-index; accessible-label: @tr("Provider"); }
             }
             VerticalLayout {
                 spacing: Space.tight;
                 horizontal-stretch: 1;
                 // i18n: Auto-routing dialog, label over the reasoning effort list (noun: how hard the model thinks)
-                Text { text: @tr("Effort"); color: Palette.chrome-text; font-size: ChromeText.detail; }
+                Text { text: @tr("Effort"); color: Palette.chrome-text; opacity: root.option-opacity; font-size: ChromeText.detail; }
                 // i18n: Auto-routing dialog, accessibility label of the reasoning effort list (noun)
-                SelectBox { model: OrchestratorBridge.effort-labels; current-index <=> OrchestratorBridge.effort-index; accessible-label: @tr("Effort"); }
+                SelectBox { enabled: OrchestratorBridge.enabled; opacity: root.option-opacity; model: OrchestratorBridge.effort-labels; current-index <=> OrchestratorBridge.effort-index; accessible-label: @tr("Effort"); }
             }
         }
         Rectangle {
@@ -135,20 +139,22 @@ export component OrchestratorDialog inherits Modal {
             Text {
                 // i18n: Auto-routing dialog, label over the slider (noun: how sure the routing model must be); {} is the value, 0.50 to 0.99
                 text: @tr("Confidence  {}", Math.round(OrchestratorBridge.confidence * 100) / 100);
-                color: Palette.chrome-text;
+                color: Palette.chrome-text; opacity: root.option-opacity;
                 font-size: ChromeText.detail;
             }
             Slider {
                 minimum: 0.5;
                 maximum: 0.99;
                 step: 0.01;
+                enabled: OrchestratorBridge.enabled;
                 value <=> OrchestratorBridge.confidence;
                 // i18n: Auto-routing dialog, accessibility label of the confidence slider (noun)
                 accessible-label: @tr("Confidence");
             }
             // i18n: Auto-routing dialog, label over the field that names a model to use instead of the provider's default (noun)
-            Text { text: @tr("Model"); color: Palette.chrome-text; font-size: ChromeText.detail; }
+            Text { text: @tr("Model"); color: Palette.chrome-text; opacity: root.option-opacity; font-size: ChromeText.detail; }
             Field {
+                enabled: OrchestratorBridge.enabled;
                 text <=> OrchestratorBridge.model;
                 // i18n: Auto-routing dialog, placeholder of the model field: empty means the provider's default model (noun/adjective)
                 placeholder-text: @tr("Default");
@@ -156,13 +162,14 @@ export component OrchestratorDialog inherits Modal {
                 accessible-label: @tr("Model");
             }
             // i18n: Auto-routing dialog, label over the box with the longest time routing may take (noun)
-            Text { text: @tr("Timeout (seconds)"); color: Palette.chrome-text; font-size: ChromeText.detail; }
+            Text { text: @tr("Timeout (seconds)"); color: Palette.chrome-text; opacity: root.option-opacity; font-size: ChromeText.detail; }
             HorizontalLayout {
                 alignment: start;
                 SpinBox {
                     width: Grid.u80;
                     minimum: 1;
                     maximum: 60;
+                    enabled: OrchestratorBridge.enabled;
                     value <=> OrchestratorBridge.timeout-seconds;
                     // i18n: Auto-routing dialog, accessibility label of the box with the longest time routing may take (noun)
                     accessible-label: @tr("Timeout (seconds)");
