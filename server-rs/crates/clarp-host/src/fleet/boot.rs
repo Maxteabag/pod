@@ -485,6 +485,7 @@ pub fn read(works: Works, mut store: Box<dyn KeyValue>) -> Result<(FleetHandle, 
         personas: book.clone(),
         gone: Arc::new(gone.clone()),
         index: OnceLock::new(),
+        names: OnceLock::new(),
     }));
     let read = Arc::new(read);
     if let Err(why) = works.hub.queue_roster(&read) {

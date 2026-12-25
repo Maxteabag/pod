@@ -4,6 +4,8 @@
 //! policy live in [`clarp_privacy`]. This module adapts them to Host types (`App`, `AgentRecord`,
 //! `Principal`, Axum middleware, and `ToolCall`).
 
+use std::sync::{Arc, Weak};
+
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
@@ -11,7 +13,7 @@ use serde_json::json;
 pub use clarp_privacy::{AgentPrivacy, AsAgentPrivacy, REFUSED, Reader, Withheld, refusal_words};
 
 use crate::edge::{App, Principal};
-use crate::fleet::AgentRecord;
+use crate::fleet::{AgentRecord, Directory};
 
 impl AsAgentPrivacy for AgentRecord {
     fn as_agent_privacy(&self) -> AgentPrivacy<'_> {
@@ -41,15 +43,52 @@ pub fn read_with(helper: &AgentRecord, maker: &AgentRecord) -> bool {
 
 /// What this reader may not read on this Host now; `None` where it may read everything.
 pub fn withheld_of(app: &App, reader: &Reader) -> Option<Withheld> {
+    withheld_in(&app.fleet.directory(), reader)
+}
+
+/// What this reader may not read in this directory; `None` where it may read everything.
+fn withheld_in(directory: &Directory, reader: &Reader) -> Option<Withheld> {
     if *reader == Reader::Owner {
         return None;
     }
-    let directory = app.fleet.directory();
-    let everyone = directory.members.iter().chain(directory.janitors.iter());
-    withheld_among(everyone.map(|member| &member.record), reader)
+    let everyone = directory.members.iter().chain(&directory.janitors);
+    Withheld::among_named(
+        everyone.map(|member| member.record.as_agent_privacy()),
+        reader,
+        || directory.names().clone(),
+    )
+}
+
+/// What one reader may not read, worked out anew only when the directory is another: a stream
+/// asks for every event. It is that reader's alone.
+struct Judged {
+    reader: Reader,
+    of: Weak<Directory>,
+    withheld: Option<Withheld>,
+}
+
+impl Judged {
+    fn new(reader: Reader) -> Self {
+        Self {
+            reader,
+            of: Weak::new(),
+            withheld: None,
+        }
+    }
+
+    /// What it may not read now that the directory is this one.
+    fn now(&mut self, directory: &Arc<Directory>) -> Option<&Withheld> {
+        // The weak reference keeps the address from being given to another directory.
+        if !std::ptr::eq(self.of.as_ptr(), Arc::as_ptr(directory)) {
+            self.withheld = withheld_in(directory, &self.reader);
+            self.of = Arc::downgrade(directory);
+        }
+        self.withheld.as_ref()
+    }
 }
 
 /// What this reader may not read among these agents; `None` where it may read them all.
+#[cfg(test)]
 pub fn withheld_among<'a>(
     records: impl IntoIterator<Item = &'a AgentRecord>,
     reader: &Reader,

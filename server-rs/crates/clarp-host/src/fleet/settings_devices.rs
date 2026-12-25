@@ -149,6 +149,7 @@ impl Fleet {
             personas: self.book.clone(),
             gone: Arc::new(self.gone.clone()),
             index: OnceLock::new(),
+            names: OnceLock::new(),
         }));
         self.epochs.directory.fetch_add(1, Ordering::Release);
     }
