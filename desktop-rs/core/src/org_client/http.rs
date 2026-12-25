@@ -366,15 +366,6 @@ impl OrgApiBuilder {
         }
     }
 
-    pub fn scim_list_groups(&self, scim_token: &str) -> OrgApiRequest {
-        OrgApiRequest {
-            method: "GET",
-            url: self.endpoint("/scim/v2/Groups"),
-            headers: self.bearer_headers(Some(scim_token)),
-            body: None,
-        }
-    }
-
     // ---- Directory, Groups, Policies & Skills
     pub fn me(&self) -> OrgApiRequest {
         OrgApiRequest {
@@ -548,14 +539,6 @@ impl OrgApiBuilder {
     }
 
     // ---- MCP Registry & Approvals
-    pub fn list_mcp_servers(&self) -> OrgApiRequest {
-        OrgApiRequest {
-            method: "GET",
-            url: self.endpoint("/v1/mcp/servers"),
-            headers: self.bearer_headers(None),
-            body: None,
-        }
-    }
 
     pub fn register_mcp_server(&self, server: &OrgRegisterMcpServer) -> OrgApiRequest {
         let mut body = Map::new();

@@ -1,6 +1,5 @@
 //! Query parsing, filter normalization, FTS5 term escaping, cursor parsing, and text capping.
 
-use std::borrow::Cow;
 use std::fmt::{self, Write as _};
 use std::time::Duration;
 
@@ -16,10 +15,6 @@ pub const MOST_POSITIONS: usize = 2000;
 pub const SNIPPET_WORDS: i64 = 16;
 /// Maximum UTF-8 byte length indexed per individual message row.
 pub const MAX_INDEXED_TEXT_BYTES: usize = 32 * 1024;
-/// Sentinel marking the start of a matched span inside an FTS5 snippet.
-pub const SNIPPET_OPEN: char = '\u{1}';
-/// Sentinel marking the end of a matched span inside an FTS5 snippet.
-pub const SNIPPET_CLOSE: char = '\u{2}';
 
 /// How many rows one indexer read asks of an agent.
 pub const PAGE_SIZE: usize = 200;
@@ -140,24 +135,6 @@ pub fn fts_query(words: &str) -> Option<String> {
         .map(|word| format!("\"{word}\"*"))
         .collect();
     (!terms.is_empty()).then(|| terms.join(" "))
-}
-
-/// Parses a positive integer pagination cursor from a previous search response.
-pub fn parse_cursor(text: &str) -> Result<i64, &'static str> {
-    text.trim()
-        .parse()
-        .ok()
-        .filter(|id: &i64| *id > 0)
-        .ok_or("unknown search cursor")
-}
-
-/// Strips snippet match sentinel characters (`\x01`, `\x02`) before indexing text.
-/// Zero-allocation borrow when neither sentinel is present.
-pub fn strip_snippet_sentinels(text: &str) -> Cow<'_, str> {
-    if !text.as_bytes().iter().any(|&b| b == 1 || b == 2) {
-        return Cow::Borrowed(text);
-    }
-    Cow::Owned(text.replace([SNIPPET_OPEN, SNIPPET_CLOSE], " "))
 }
 
 /// Caps a single indexed message body at [`MAX_INDEXED_TEXT_BYTES`] on a valid UTF-8 boundary.

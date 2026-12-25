@@ -197,37 +197,6 @@ pub fn parse_scim_users_list(obj: &Object) -> Vec<OrgScimUser> {
         .collect()
 }
 
-pub fn parse_scim_group(obj: &Object) -> OrgScimGroup {
-    let members = array(obj, "members")
-        .into_iter()
-        .filter_map(|m| {
-            m.as_object()
-                .map(|o| {
-                    let display = string(o, "display");
-                    if display.is_empty() {
-                        string(o, "value")
-                    } else {
-                        display
-                    }
-                })
-                .filter(|s| !s.is_empty())
-        })
-        .collect();
-    OrgScimGroup {
-        id: string(obj, "id"),
-        slug: string(obj, "slug"),
-        display_name: string(obj, "displayName"),
-        members,
-    }
-}
-
-pub fn parse_scim_groups_list(obj: &Object) -> Vec<OrgScimGroup> {
-    array(obj, "Resources")
-        .into_iter()
-        .filter_map(|v| v.as_object().map(parse_scim_group))
-        .collect()
-}
-
 pub fn parse_users_list(obj: &Object) -> Vec<OrgUserProfile> {
     array(obj, "users")
         .into_iter()

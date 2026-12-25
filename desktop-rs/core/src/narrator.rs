@@ -32,21 +32,6 @@ pub const TIMEOUT_MS: u64 = 65_000;
 
 pub const DETAIL_LEVELS: [&str; 5] = ["Developer", "Technical", "Balanced", "Plain English", "Grandma"];
 
-/// `DETAIL_LEVELS` in the app's language.
-pub fn detail_level_names() -> [String; 5] {
-    [
-        // i18n: Settings > Experiments, tool explanation level (noun): written for developers, shows the original calls
-        tr!("detail level" => "Developer"),
-        // i18n: Settings > Experiments, tool explanation level (adjective): commands and paths
-        tr!("detail level" => "Technical"),
-        // i18n: Settings > Experiments, tool explanation level (adjective): between technical and plain
-        tr!("detail level" => "Balanced"),
-        // i18n: Settings > Experiments, tool explanation level: everyday language (the name of the level, translate as "plain language")
-        tr!("detail level" => "Plain English"),
-        // i18n: Settings > Experiments, tool explanation level (playful noun): the simplest words, for someone with no technical knowledge
-        tr!("detail level" => "Grandma"),
-    ]
-}
 const LEVEL_DESCRIPTIONS: [&str; 5] = [
     "Original tool calls.",
     "Actions with commands and paths.",
@@ -234,22 +219,6 @@ impl Narrator {
     }
     pub fn level_description(&self) -> &'static str {
         LEVEL_DESCRIPTIONS[self.detail_level.clamp(0, 4) as usize]
-    }
-
-    /// `level_description` in the app's language.
-    pub fn level_description_words(&self) -> String {
-        match self.detail_level.clamp(0, 4) {
-            // i18n: Settings > Experiments, tool explanations at the Developer level: what it shows
-            0 => tr!("Original tool calls."),
-            // i18n: Settings > Experiments, tool explanations at the Technical level: what it shows
-            1 => tr!("Actions with commands and paths."),
-            // i18n: Settings > Experiments, tool explanations at the Balanced level: what it shows
-            2 => tr!("Actions with key technical details."),
-            // i18n: Settings > Experiments, tool explanations at the Plain English level: what it shows
-            3 => tr!("Everyday language, no code or paths."),
-            // i18n: Settings > Experiments, tool explanations at the Grandma level: what it shows
-            _ => tr!("Simple explanations, no technical terms."),
-        }
     }
 
     pub fn status(&self) -> String {

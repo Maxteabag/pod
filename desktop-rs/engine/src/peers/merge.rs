@@ -287,24 +287,6 @@ impl Engine {
         self.peers.merged.as_ref().map(|_| self.peers.artifacts.as_slice())
     }
 
-    /// The quiet line for peers that cannot be reached ("workstation
-    /// unreachable"); empty when every Host answers or the option is off.
-    /// Only while more than one Host is listed (a single Host keeps the
-    /// app's own connection banner), and a Host still connecting is quiet.
-    pub fn unreachable_hosts_note(&self) -> String {
-        if self.peers.merged.is_none() {
-            return String::new();
-        }
-        let labels: Vec<&str> = self
-            .peers
-            .list
-            .iter()
-            .filter(|p| p.settled && !Self::reachable(&p.engine))
-            .map(|p| p.label.as_str())
-            .collect();
-        all_hosts::unreachable_note(&labels)
-    }
-
     /// The peers' Updates lists reload with the primary's.
     pub(crate) fn peers_load_updates(&mut self, forced: bool) {
         for peer in &mut self.peers.list {
@@ -313,12 +295,6 @@ impl Engine {
             } else {
                 peer.engine.poll_updates();
             }
-        }
-    }
-
-    pub(crate) fn peers_release_explanation_view(&mut self, owner: u64) {
-        for peer in &mut self.peers.list {
-            peer.engine.release_explanation_view(owner);
         }
     }
 

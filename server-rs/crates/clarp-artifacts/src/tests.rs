@@ -5,9 +5,8 @@ use crate::cli::{
     validate_question_options,
 };
 use crate::model::{
-    HTML_MAX_BYTES, LIST_INLINE_CONTENT_LIMIT, Representation, SAFE_INTEGER, approval_options,
-    chart_is_typed, is_retired_artifact_type, parse_representation, scalar_value, shown_as_it_is,
-    widget_fields,
+    LIST_INLINE_CONTENT_LIMIT, Representation, SAFE_INTEGER, approval_options, chart_is_typed,
+    is_retired_artifact_type, parse_representation, scalar_value, shown_as_it_is, widget_fields,
 };
 use crate::origins::connect_origins;
 use crate::projection::{
@@ -16,7 +15,7 @@ use crate::projection::{
 };
 use crate::revisions::{
     ReportRevisionError, access_allows_version, catalog_version_of, report_slug,
-    validate_html_content, validate_report_revision_update,
+    validate_report_revision_update,
 };
 
 #[test]
@@ -123,10 +122,6 @@ fn revisions_enforce_immutability_size_limits_and_catalog_access() {
         validate_report_revision_update(Some("alpha"), true, Some("2"), "alpha", "2"),
         Err(ReportRevisionError::SameVersionConflict)
     );
-
-    assert!(validate_html_content("<h1>Report</h1>", HTML_MAX_BYTES).is_ok());
-    assert!(validate_html_content("   ", HTML_MAX_BYTES).is_err());
-    assert!(validate_html_content("123456", 5).is_err());
 
     assert_eq!(
         report_slug("Q4 Architecture & Perf!"),

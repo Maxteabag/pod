@@ -236,12 +236,6 @@ pub fn codex_sessions(
     listed
 }
 
-/// The model of the newest turn a Codex rollout holds: what its last `turn_context` says ran
-/// it. Read from the end, as far back as a turn's context is.
-pub fn codex_turn_model(rollout: &Path) -> Option<String> {
-    codex_turn(rollout)?.0
-}
-
 /// Read the newest turn's model and last request together. Stop at its turn_context
 /// even if it has no usage, so an earlier turn cannot supply a stale measurement.
 /// Memory is bounded by a block plus the longest line, even for long tool runs.

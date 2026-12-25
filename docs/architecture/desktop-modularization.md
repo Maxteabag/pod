@@ -139,7 +139,7 @@ Every Desktop module implements `PodDesktopFeature: Send + Sync`:
 - **Data Requirements (`engine/src/state.rs`, `host_status.rs`, `voice.rs`, `updates.rs`):** Network fetches for shared feeds are gated declaratively through `Engine::has_data_requirement`:
   - `needs_artifacts_and_attention_feed()` (`FeatureDataRequirement::ArtifactsFeed`) gates `/artifacts` and `/attention`.
   - `needs_transcription_capabilities()` (`FeatureDataRequirement::TranscriptionCapabilities`) gates `/transcription-capabilities`.
-  - `needs_voice_playback()` (`FeatureDataRequirement::VoicePlayback`) gates `/tts/providers` and `/clips/recoverable`.
+  - `has_data_requirement(FeatureDataRequirement::VoicePlayback)` gates `/tts/providers` and `/clips/recoverable`.
 
 ---
 

@@ -16,8 +16,6 @@ use crate::json::{self, Object};
 use crate::protocol::Message;
 
 pub const FEATURE: &str = "turn_error_explained";
-/// `POST /turn-retry` (same contract).
-pub const RETRY_FEATURE: &str = "turn_retry";
 pub const RETRY_PATH: &str = "/turn-retry";
 /// The key a live failed turn's card is drawn and kept by.
 pub const LIVE_PREFIX: &str = "turn-error:live:";

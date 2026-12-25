@@ -250,32 +250,6 @@ fn opened_work_in_logs_keeps_square_bands_and_continuous_joins() {
     }
 }
 
-#[test]
-fn busy_ink_requires_an_accent_arc_with_a_clear_center() {
-    let ink = [44, 191, 203];
-    let mark = Box2(0., 0., 16., 16.);
-    for scale in [1., 1.25, 2.] {
-        let shape = |min: f32, max: f32, tone| {
-            mark.spinner_ink(scale, ink, |x, y| {
-                let axis = |p: u32| (p as f32 + 0.5) / scale - 8.;
-                let distance = axis(x).hypot(axis(y));
-                Some(if (min..max).contains(&distance) {
-                    tone
-                } else {
-                    [21, 30, 44]
-                })
-            })
-            .unwrap()
-        };
-        assert!(shape(5., 7., ink).is_arc());
-        assert!(!shape(0., 4., ink).is_arc());
-        assert!(!shape(0., 7., ink).is_arc());
-        assert!(!shape(5., 7., [210, 90, 36]).is_arc());
-        assert!(!shape(0., 0., ink).is_arc());
-    }
-    assert!(mark.spinner_ink(1., ink, |_, _| None).is_none());
-}
-
 #[cfg(feature = "slint-audit")]
 mod source {
     use beauty_compiler::purity::inspect;

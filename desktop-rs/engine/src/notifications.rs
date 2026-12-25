@@ -201,11 +201,6 @@ impl Engine {
         self.api.post_json(SETTINGS_WRITE_TAG, SETTINGS_PATH, body, None);
     }
 
-    /// Asks the Host to mark the chat read; its receipt supplies the boundary.
-    pub fn mark_chat_read(&mut self, session: &str) {
-        self.mark_popup_read(session, "");
-    }
-
     /// A popup action addresses the Host that originally displayed the alert.
     pub fn mark_popup_read(&mut self, session: &str, host: &str) {
         on_peer!(self.peer_mut(session), |engine, local| engine

@@ -136,25 +136,6 @@ impl Actor {
             .map_err(|error| ActorError::Corrupt(format!("log item {}: {error}", stored.seq)))
     }
 
-    /// File the Host's opening reservation in the same message as the
-    /// assigned turn, so a crash cannot turn a matching client id into proof.
-    pub fn send_for_opening(
-        &mut self,
-        message: &Message,
-        admission: Admission,
-        reservation: serde_json::Value,
-        now_ms: i64,
-    ) -> Result<(Sent, Outputs), ActorError> {
-        self.take(
-            message,
-            admission,
-            Vec::new(),
-            Some(reservation),
-            &Marks::default(),
-            now_ms,
-        )
-    }
-
     /// Tells the agent something of the Host's own, and writes what belongs with it in the
     /// same append: a goal's record of the wake it is, a request's mark that its answer was
     /// told. So there is never a message without its record, nor a record of a message that

@@ -6,7 +6,7 @@
 //! when the pool is empty; one made with `mint_contact` always takes a new one; and
 //! `POST /agent-assign` gives a running agent a contact. A minted contact is a persona of the
 //! owner's with one of the curated given names of its tool's tier, a voice nobody speaks with
-//! (`personas::picked_voice`) and one of the tier's ways of speaking. Nothing outside the
+//! and one of the tier's ways of speaking. Nothing outside the
 //! Host is asked for any of it.
 //!
 //! The rules are the Python Host's own (`server/lib/contact_minting.py`,

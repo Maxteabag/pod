@@ -473,46 +473,6 @@ pub fn provider_message(message: &str) -> String {
     }
 }
 
-/// Whether a value counts as said, the way the Python Host's tools count it: nothing,
-/// zero, an empty text and an empty list do not.
-fn says(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(truth) => *truth,
-        Value::Number(number) => number.as_f64().is_some_and(|n| n != 0.0),
-        Value::String(text) => !text.is_empty(),
-        Value::Array(items) => !items.is_empty(),
-        Value::Object(fields) => !fields.is_empty(),
-    }
-}
-
-/// The kind of a turn's end, from the tool's own last word on it (Claude's `result`).
-/// A result that says it failed and gives no words anyone knows is told as `transient`:
-/// better told than silent.
-pub fn classify_result(event: &Value) -> &'static str {
-    let Some(fields) = event.as_object() else {
-        return CLEAN;
-    };
-    let written = |key: &str| match fields.get(key) {
-        Some(Value::String(text)) => text.clone(),
-        Some(value) if says(value) => value.to_string(),
-        _ => String::new(),
-    };
-    let subtype = written("subtype");
-    let failed =
-        fields.get("is_error").is_some_and(says) || subtype.to_lowercase().contains("error");
-    if !failed {
-        return CLEAN;
-    }
-    let text = ["result", "error", "message", "subtype"]
-        .map(written)
-        .join(" ");
-    match classify_error(&text) {
-        UNKNOWN => TRANSIENT,
-        kind => kind,
-    }
-}
-
 /// What a turn shows while it waits for an account. An empty model: no account has usage.
 /// A model, or none named: the active account does not serve it right now, while the rest
 /// of the pool works.

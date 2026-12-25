@@ -18,7 +18,7 @@ pub use budget::{
     same_backend_done_row, same_store_done_row, truncate_summary_markdown,
 };
 pub use manifest::{
-    CarriedWire, Changed, KEPT, Refused, RunningTransitView, TARGETS, TransitBook, TransitRecord,
+    CarriedWire, Changed, KEPT, Refused, TARGETS, TransitBook, TransitRecord,
     bound_provider_conflict_message, initial_phase, is_supported_target, is_terminal_phase,
     matches_query_session, optional_text_field,
 };

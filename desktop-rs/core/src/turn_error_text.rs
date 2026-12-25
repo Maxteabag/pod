@@ -24,9 +24,6 @@ use crate::turn_error::{Action, TurnError};
 /// The languages Clarp ships, as BCP-47 tags.
 pub const LANGUAGES: &[&str] = &["en", "nb", "zh-Hans", "hi", "es", "fr"];
 
-/// `error.repeat_count`'s key (a plural: [`repeat_count`]).
-pub const REPEAT_COUNT: &str = "error.repeat_count";
-
 /// The catalog's text for `key` in the language in use, its `{name}`
 /// placeholders still in it (`tr!` fills only `{}`, `{0}` and `{n}`); `None`
 /// for a key the catalog does not have. Untranslated, it is the English.

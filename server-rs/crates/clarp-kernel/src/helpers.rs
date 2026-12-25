@@ -15,8 +15,6 @@
 //! are put away, is decided here too. These are the Python Host's rules
 //! (`server/lib/policies/helper_state.py`).
 
-/// The roles an agent can be made with. A janitor is made another way.
-pub const CREATABLE_ROLES: [&str; 2] = ["agent", "helper"];
 /// The states nothing follows by itself.
 pub const FINISHED: [&str; 3] = ["done", "failed", "abandoned"];
 /// How long a helper that is done stays in the list before it is put away.

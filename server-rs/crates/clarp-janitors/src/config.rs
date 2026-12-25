@@ -58,35 +58,6 @@ pub fn parse_json_object(body: &[u8]) -> Option<Map<String, Value>> {
     }
 }
 
-/// Parses a signed decimal integer string (trimming whitespace, supporting `+`/`-` and `_`
-/// separators, capped at 4,300 digits) saturating to `i128`.
-pub fn parse_decimal_int(text: &str) -> Option<i128> {
-    let text = text.trim();
-    let (negative, digits) = match text.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, text.strip_prefix('+').unwrap_or(text)),
-    };
-    let mut value = 0_i128;
-    let mut count = 0usize;
-    let mut after_digit = false;
-    for sign in digits.chars() {
-        if sign == '_' && after_digit {
-            after_digit = false;
-            continue;
-        }
-        let digit = i128::from(sign.to_digit(10)?);
-        count += 1;
-        if count > 4_300 {
-            return None;
-        }
-        value = value
-            .saturating_mul(10)
-            .saturating_add(if negative { -digit } else { digit });
-        after_digit = true;
-    }
-    after_digit.then_some(value)
-}
-
 /// Parses `expected_revision` as a positive integer JSON value (accepting numbers and strings),
 /// delegating string integer parsing to `parse_int`.
 pub fn parse_revision_with(
@@ -111,20 +82,6 @@ pub fn parse_revision_with(
             Err("expected_revision must be a positive integer")
         }
         Some((whole, _)) => Ok(json!(u64::try_from(whole).unwrap_or(u64::MAX))),
-    }
-}
-
-/// Parses `expected_revision` using [`parse_decimal_int`].
-pub fn parse_revision(said: Option<&Value>) -> Result<Value, &'static str> {
-    parse_revision_with(said, parse_decimal_int)
-}
-
-/// Extracts the target session key from a `POST /janitors` request body.
-pub fn extract_session_key(asked: &Map<String, Value>) -> String {
-    match asked.get("session") {
-        Some(Value::String(session)) => session.trim().to_string(),
-        Some(Value::Null | Value::Bool(false)) | None => String::new(),
-        Some(other) => other.to_string(),
     }
 }
 

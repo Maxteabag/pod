@@ -14,15 +14,11 @@ use crate::tr;
 // i18n-screen: profile
 
 pub const FEATURE: &str = "agent_backend_transit";
-pub const ROW_TITLE: &str = "Backend";
 pub const TURN_BLOCKED: &str = "Stop the current turn first";
-pub const DEFAULT_MARK: &str = "Default";
 pub const CONFIRM_BODY: &str = "Keeps persona, goals and messages. Takes about a minute.";
-pub const SWITCH_BODY: &str = "Keeps conversation.";
 /// A Host that carries the tools too (feature `agent_backend_transit_tools`,
 /// contract 161) says so in the move's confirmation.
 pub const TOOLS_FEATURE: &str = "agent_backend_transit_tools";
-pub const CONFIRM_BODY_TOOLS: &str = "Carries messages, tool results and attachments.";
 
 /// What a move's confirmation says comes along, by what the Host carries.
 pub fn confirm_body(carries_tools: bool) -> String {
@@ -35,12 +31,10 @@ pub fn confirm_body(carries_tools: bool) -> String {
     }
 }
 pub const NO_ANSWER: &str = "Couldn't reach the computer. Try again.";
-pub const OPTIONS_FAILED: &str = "Couldn't read the backends";
 
 // The words above in the app's language (the constants stay the English the
 // checks compare with).
 
-/// `ROW_TITLE`.
 pub fn row_title() -> String {
     // i18n: agent profile, row title and picker title: the AI tool the agent runs on (Claude, Codex) (noun)
     tr!("Provider")
@@ -52,13 +46,11 @@ pub fn turn_blocked() -> String {
     tr!("Stop the current turn first")
 }
 
-/// `DEFAULT_MARK`.
 pub fn default_mark() -> String {
     // i18n: agent profile, Backend picker: marks the model the backend uses by default (adjective-like label, also a choice)
     tr!("model" => "Default")
 }
 
-/// `SWITCH_BODY`.
 pub fn switch_body() -> String {
     // i18n: agent profile, confirmation of switching the agent's model: the conversation stays
     tr!("Keeps conversation.")
@@ -70,7 +62,6 @@ pub fn no_answer() -> String {
     tr!("Couldn't reach the computer. Try again.")
 }
 
-/// `OPTIONS_FAILED`.
 pub fn options_failed() -> String {
     // i18n: agent profile, Backend picker error: the list of backends could not be read
     tr!("Couldn't read the providers")

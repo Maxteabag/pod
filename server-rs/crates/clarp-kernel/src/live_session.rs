@@ -152,11 +152,6 @@ impl Session {
         &self.reason
     }
 
-    /// Whether the call was under way: its voice took the opening.
-    pub fn was_under_way(&self) -> bool {
-        self.admitted
-    }
-
     pub fn call(&self) -> &Joined {
         &self.call
     }

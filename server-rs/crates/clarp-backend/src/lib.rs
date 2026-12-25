@@ -362,15 +362,6 @@ pub trait Backend: Send + Sync {
         false
     }
 
-    /// Plain reason conversation forks are unavailable on this backend, if unsupported.
-    fn conversation_fork_unsupported_reason(&self) -> Option<&'static str> {
-        if self.supports_conversation_fork() {
-            None
-        } else {
-            Some("backend does not support session forking")
-        }
-    }
-
     /// Transforms a normal [`Launch`] into a read-only conversation fork launch.
     fn apply_conversation_fork(
         &self,
@@ -579,11 +570,6 @@ pub fn context_window_for_model(id: &str, model: &str) -> Option<u64> {
 /// Whether the backend with this id supports read-only conversation forks (issue 891).
 pub fn supports_conversation_fork(id: &str) -> bool {
     by_id(id).is_some_and(|backend| backend.supports_conversation_fork())
-}
-
-/// Plain reason conversation forks are unavailable for the backend with this id, when unsupported.
-pub fn conversation_fork_unsupported_reason(id: &str) -> Option<&'static str> {
-    by_id(id).and_then(|backend| backend.conversation_fork_unsupported_reason())
 }
 
 /// The efforts an agent of the backend with this name may be set to.

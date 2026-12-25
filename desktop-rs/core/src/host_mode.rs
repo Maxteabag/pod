@@ -6,8 +6,6 @@ use serde_json::{Value, json};
 
 use crate::json::{self, Object};
 
-/// Feature advertised by `/server-info` when `host_mode == "managed"` is supported.
-pub const FEATURE_HOST_MODE_MANAGED: &str = "host_mode_managed";
 /// Feature advertised by `/server-info` when `GET /skills/loaded` and `GET /mcp/loaded` exist.
 pub const FEATURE_LOADED_SKILLS: &str = "loaded_skills";
 /// Feature advertised by `/server-info` when Managed Pod v1 (Contract 287) is active.

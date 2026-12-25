@@ -47,14 +47,6 @@ impl Engine {
     pub fn narrator_level_description(&self) -> &'static str {
         self.narrator.borrow().level_description()
     }
-    /// `narrator_detail_levels` in the app's language.
-    pub fn narrator_detail_level_names() -> [String; 5] {
-        clarp_core::narrator::detail_level_names()
-    }
-    /// `narrator_level_description` in the app's language.
-    pub fn narrator_level_words(&self) -> String {
-        self.narrator.borrow().level_description_words()
-    }
 
     /// The experiment on or off (the switcher's "plain-English tools").
     pub fn set_narrator_enabled(&mut self, enabled: bool) {
@@ -84,19 +76,6 @@ impl Engine {
     pub fn request_explanation(&mut self, session: &str, activity: &Object) {
         on_peer!(self.peer_mut(session), |engine, local| engine.request_explanation(local, activity));
         let effects = self.narrator.borrow_mut().request(&with_session(session, activity));
-        self.narrate(effects);
-    }
-
-    /// A shown activity keeps its explanation wanted; `owner` names the view.
-    pub fn acquire_explanation_view(&mut self, owner: u64, session: &str, activity: &Object) {
-        on_peer!(self.peer_mut(session), |engine, local| engine.acquire_explanation_view(owner, local, activity));
-        let effects = self.narrator.borrow_mut().acquire_view(owner, &with_session(session, activity));
-        self.narrate(effects);
-    }
-
-    pub fn release_explanation_view(&mut self, owner: u64) {
-        self.peers_release_explanation_view(owner);
-        let effects = self.narrator.borrow_mut().release_view(owner);
         self.narrate(effects);
     }
 

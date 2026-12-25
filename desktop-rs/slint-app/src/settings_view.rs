@@ -399,12 +399,6 @@ pub fn rows(app: &App) -> Vec<SettingRow> {
     all
 }
 
-/// The Settings page rows for `scope` and `category` with collapsed disclosures respected.
-#[allow(dead_code)]
-pub fn page_rows(app: &App, scope: SettingScope, category: &str) -> Vec<SettingRow> {
-    rows_for_scope(app, scope, category, false)
-}
-
 fn ordered_sections(scope: SettingScope) -> Vec<&'static str> {
     let mut out: Vec<&'static str> = sections_for_scope(scope).to_vec();
     for section in crate::catalogue::sections() {

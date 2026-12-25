@@ -42,8 +42,6 @@ pub const AUTO_FEATURE: &str = "lane_auto_limits";
 pub const LIMITS: &str = "limits";
 pub const AUTO: &str = "auto";
 pub const FIXED: &str = "fixed";
-/// The numbers auto uses, in the order they are shown.
-pub const AUTO_NUMBERS: [&str; 2] = ["reserve_percent", "ceiling"];
 /// The numbers that are the fixed limits: setting one switches the Host to fixed.
 pub const FIXED_NUMBERS: [&str; 2] = ["most", "memory_mb"];
 

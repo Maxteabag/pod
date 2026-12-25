@@ -313,10 +313,6 @@ impl Engine {
         Ok(Some((owner.form_event_store(), key)))
     }
 
-    pub fn owned_form_events_changed(&mut self, _artifact: &str, origin: &str, key: &str) {
-        self.wake_journal(None, origin, key);
-    }
-
     /// A page may outlive its row or its original peer engine.
     pub fn scoped_form_events_changed(&mut self, store: &FormEventStore, origin: &str, key: &str) {
         self.wake_journal(Some(store), origin, key);

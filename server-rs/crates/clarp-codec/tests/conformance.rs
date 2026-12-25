@@ -1,7 +1,7 @@
 //! Every compressor passes the port's suite, and the standard set switches without losing data.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use clarp_codec::{NoneCodec, TAG_NONE, TAG_ZSTD, Zstd, ZstdDict, standard_set};
+use clarp_codec::{NoneCodec, TAG_NONE, TAG_ZSTD, Zstd, standard_set};
 use clarp_ports::testkit::compressor_conformance;
 
 #[test]
@@ -15,13 +15,6 @@ fn zstd_passes_the_suite() {
 }
 
 #[test]
-fn zstd_with_a_dictionary_passes_the_suite() {
-    // Any bytes serve as a raw-content dictionary; a trained one only compresses better.
-    let dictionary = b"{\"role\":\"assistant\",\"text\":\"\",\"tools\":[],\"turn\":0}".repeat(40);
-    compressor_conformance(&ZstdDict::new(3, dictionary));
-}
-
-#[test]
 fn zstd_shrinks_prose() {
     use clarp_ports::codec::Compressor;
     let prose = b"The Host answers the apps. The runtime owns the agents. ".repeat(400);
@@ -31,25 +24,6 @@ fn zstd_shrinks_prose() {
         "repetitive prose compresses at least tenfold, got {} of {}",
         stored.len(),
         prose.len()
-    );
-}
-
-#[test]
-fn a_dictionary_is_needed_to_read_what_it_wrote() {
-    use clarp_ports::codec::Compressor;
-    let dictionary = b"common words that many bodies share, again and again. ".repeat(30);
-    let with = ZstdDict::new(3, dictionary);
-    let stored = with
-        .compress(b"common words that many bodies share")
-        .unwrap();
-    let wrong = ZstdDict::new(
-        3,
-        b"another dictionary entirely, nothing in common here at all".repeat(30),
-    );
-    let read = wrong.decompress(&stored);
-    assert!(
-        read.is_err() || read.unwrap() != b"common words that many bodies share",
-        "the wrong dictionary must not silently read the body"
     );
 }
 

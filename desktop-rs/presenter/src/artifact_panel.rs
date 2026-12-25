@@ -30,16 +30,6 @@ pub struct Citation {
     pub target: String,
 }
 
-/// One revision snapshot tracked inside the Living Canvas version history.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CanvasRevision {
-    pub version: i32,
-    pub label: String,
-    pub summary: String,
-    pub stamp: String,
-    pub text: String,
-}
-
 /// One line in a unified diff comparing two Living Canvas revisions.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiffLine {

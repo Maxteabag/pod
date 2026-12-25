@@ -8,8 +8,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use clarp_kernel::failures::{
-    self, Known, NOTIFY, QUOTA_UNCONFIRMED_MESSAGE, account_wait_message, classify_error,
-    classify_result, explain, is_account_wait_message, provider_message, told, usage_limit_resets,
+    self, Known, NOTIFY, QUOTA_UNCONFIRMED_MESSAGE, account_wait_message, classify_error, explain,
+    is_account_wait_message, provider_message, told, usage_limit_resets,
 };
 use serde_json::Value;
 
@@ -137,19 +137,6 @@ fn a_user_is_told_of_a_failed_turn_as_the_python_host_tells_it() {
         wrong.len(),
         wrong.join("\n")
     );
-}
-
-#[test]
-fn a_tools_last_word_on_a_turn_is_read_as_the_python_host_reads_it() {
-    let vectors = vectors();
-    for vector in vectors["results"].as_array().unwrap() {
-        assert_eq!(
-            classify_result(&vector["event"]),
-            vector["kind"].as_str().unwrap(),
-            "{}",
-            vector["event"]
-        );
-    }
 }
 
 #[test]

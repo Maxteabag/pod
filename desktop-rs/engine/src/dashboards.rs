@@ -106,10 +106,6 @@ impl Engine {
         &self.dashboards.toast
     }
 
-    pub fn dashboards_reload_nonce(&self) -> u64 {
-        self.dashboards.reload_nonce
-    }
-
     // ---- commands --------------------------------------------------------
 
     pub fn load_dashboards(&mut self) {

@@ -29,7 +29,7 @@ use agy::unquoted;
 pub use agy::{agy_kept, agy_sessions, agy_transcript};
 pub(crate) use codex::codex_turn;
 use codex::indexed_text;
-pub use codex::{codex_rollout, codex_sessions, codex_turn_model};
+pub use codex::{codex_rollout, codex_sessions};
 #[cfg(test)]
 use native::native_transcript_in;
 pub use native::{muse_data_home, native_home, native_sessions, native_transcript};

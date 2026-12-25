@@ -238,7 +238,7 @@ impl Hub {
         self.read_rows_at(&rows, now)
     }
 
-    /// As [`Hub::read_rows`], with how each row was read: [`READ_AT_START`], with the turn's own
+    /// As [`Hub::read_rows`], with how each row was read: `start`, with the turn's own
     /// message in the prompt it started with, or [`STEER`], into its process as it ran. The
     /// turn carries the words as `read_rows_at`, one for each of its `read_rows`, in the same
     /// order (issue 859): a client splits the turn's work at a steer only, as the row's own

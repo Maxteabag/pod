@@ -70,12 +70,6 @@ impl Actor {
         }
     }
 
-    /// The status line of the agent's turn. `None` for an agent that has run no turn since
-    /// the Host started.
-    pub fn shown_activity(&self) -> Option<&serde_json::Value> {
-        self.shown.activity()
-    }
-
     /// The conversation a turn is shown as part of.
     pub(super) fn shown_conversation(&self) -> String {
         if self.profile.conversation_id.is_empty() {

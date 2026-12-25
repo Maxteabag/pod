@@ -11,16 +11,16 @@ pub mod types;
 
 pub use policy::{
     HeldLimits, ReadBackoff, VerificationCache, earliest_reset_wake, next_look_delay,
-    normalize_used_up, pool_cancels, pool_judgment_expiry, round_to_minute, should_wake_sooner,
+    normalize_used_up, pool_judgment_expiry, round_to_minute, should_wake_sooner,
     shown_reset_for_pool, shown_signature,
 };
 pub use rollout::{
     claude_oauth_marker, completed_at, extract_chatgpt_tokens, parse_rollout_record, taken,
 };
 pub use types::{
-    CLAUDE, CODEX, Ending, Held, LOOKED_EVERY, LoginAccount, LoginProof, Looked, POOL_NOT_KNOWN,
-    POOL_TAKES_IT, READ_ASKED_EVERY_MS, SAID_BY_CLAUDE, SEEN_IN, SeatFailover, TAIL, Told, UsedUp,
-    VERIFICATION_MS, VerdictPair, Verification,
+    CLAUDE, CODEX, Ending, Held, LOOKED_EVERY, LoginAccount, LoginProof, Looked,
+    READ_ASKED_EVERY_MS, SAID_BY_CLAUDE, SEEN_IN, SeatFailover, TAIL, Told, UsedUp,
+    VERIFICATION_MS, Verification,
 };
 
 #[cfg(test)]

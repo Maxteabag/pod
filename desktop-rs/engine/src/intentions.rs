@@ -70,10 +70,6 @@ impl Intentions {
 impl Engine {
     // ---- queries ---------------------------------------------------------
 
-    pub fn intentions_payload(&self) -> &IntentionsPayload {
-        &self.intentions.payload
-    }
-
     pub fn intentions(&self) -> &[IntentionItem] {
         &self.intentions.payload.items
     }
@@ -353,26 +349,6 @@ impl Engine {
         }
         let tag = format!("intentions-action:status:{id}");
         self.api.upsert_intention(&tag, id, body);
-    }
-
-    /// Triages a captured intention (`PUT /intentions/{id}` with `status = "triaged"`).
-    pub fn triage_intention(&mut self, id: &str, owner_session: Option<&str>) {
-        let id = id.trim();
-        if id.is_empty() || !self.module_enabled(ClarpModule::Intentions) {
-            return;
-        }
-        self.intentions.mutating = true;
-        self.intentions.error.clear();
-        self.changes.push(Change::Intentions);
-        let mut body = json!({
-            "status": "triaged",
-            "actor": "user",
-        });
-        if let Some(owner) = owner_session.map(str::trim).filter(|s| !s.is_empty()) {
-            body["owner_session"] = Value::String(owner.to_owned());
-        }
-        self.api
-            .upsert_intention(&format!("intentions-action:triage:{id}"), id, body);
     }
 
     /// Marks an intention complete (`PUT /intentions/{id}` with `status = "done"`).

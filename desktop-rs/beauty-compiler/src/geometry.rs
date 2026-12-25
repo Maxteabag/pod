@@ -3,8 +3,6 @@
 mod choices;
 mod scroll;
 pub mod desktop;
-mod spinner;
-pub use spinner::SpinnerInk;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -93,19 +91,6 @@ impl Box2 {
                 || ring.right() + 2. <= fold.0 + slack
                 || fold.bottom() + 2. <= ring.1 + slack
                 || ring.bottom() + 2. <= fold.1 + slack)
-    }
-
-    /// A meter moved out of a folded keyboard composer shares the
-    /// title's line and leaves a visible gap before the header actions.
-    pub fn beside_title(self, title: Self, actions: Self, scale: f32) -> bool {
-        let epsilon = 0.51 / scale;
-        scale.is_finite()
-            && scale > 0.
-            && self.2 > 0.
-            && self.3 > 0.
-            && (self.center_y() - title.center_y()).abs() <= epsilon
-            && self.0 - title.right() >= 8. - epsilon
-            && actions.0 - self.right() >= 8. - epsilon
     }
 
     /// A compressed split still needs a visible status and two distinct
@@ -477,21 +462,6 @@ mod tests {
         assert!(pane.split_header(warning, library, menu));
         assert!(!pane.split_header(Box2(35., 2., 0., 12.), library, menu));
         assert!(!pane.split_header(warning, Box2(39., 2., 51., 28.), menu));
-    }
-
-    #[test]
-    fn keyboard_meter_must_clear_both_neighbours_and_share_the_title_baseline() {
-        let title = Box2(10., 8., 100., 20.);
-        let actions = Box2(300., 4., 90., 28.);
-        assert!(Box2(118., 8., 174., 20.).beside_title(title, actions, 2.));
-        for bad in [
-            Box2(118., 0., 174., 20.),
-            Box2(114., 8., 178., 20.),
-            Box2(118., 8., 176., 20.),
-            Box2(118., 8., 0., 20.),
-        ] {
-            assert!(!bad.beside_title(title, actions, 2.));
-        }
     }
 
     #[test]

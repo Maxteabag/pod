@@ -396,10 +396,6 @@ impl PaneTree {
         }
     }
 
-    pub fn has_pending_write(&self) -> bool {
-        self.pending_write.is_some()
-    }
-
     // ---- mutations -------------------------------------------------------
 
     fn next_id(&mut self, prefix: &str) -> String {
@@ -594,17 +590,6 @@ impl PaneTree {
             Some(Node::Leaf { session, .. }) if session != new_session => *session = new_session.to_owned(),
             _ => return,
         }
-        self.emit_tree();
-        self.emit_active();
-    }
-
-    pub fn set_pane_session(&mut self, pane_id: &str, new_session: &str) {
-        match self.root.find_mut(pane_id) {
-            Some(Node::Leaf { session, .. }) if session != new_session => *session = new_session.to_owned(),
-            _ => return,
-        }
-        self.active_pane_id = pane_id.to_owned();
-        self.zoomed_pane_id.clear();
         self.emit_tree();
         self.emit_active();
     }

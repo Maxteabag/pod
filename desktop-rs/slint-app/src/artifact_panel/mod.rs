@@ -38,7 +38,7 @@ mod history_tests;
 
 #[allow(unused_imports)]
 pub use clarp_presenter::artifact_panel::{
-    CanvasRevision, Citation, DiffLine, PanelRoute, artifact_summary, compute_unified_diff,
+    Citation, DiffLine, PanelRoute, artifact_summary, compute_unified_diff,
     excerpt_around_offset, extract_citations, format_file_size, format_steer_prompt,
     is_image_file_artifact, is_pdf_artifact, kind_badge, list_fingerprint, normalize_zoom,
     panel_route_for_artifact, parse_file_url, read_cited_file, session_artifacts, zoom_label,

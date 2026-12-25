@@ -24,9 +24,8 @@ pub use cli::{
 pub use config::{
     CONFIGURE_FIELDS, CREATE_FIELDS, FROM_A_JANITOR, OWN_TOOL, builtin_attachment_seeds,
     builtin_default_options, builtin_execution_candidates, builtin_session_name, can_change_tool,
-    expand_home_prefix, extract_session_key, is_backend_change_requested, normalize_scope,
-    parse_decimal_int, parse_json_object, parse_revision, parse_revision_with, pick_fields,
-    resolve_builtin_backend,
+    expand_home_prefix, is_backend_change_requested, normalize_scope, parse_json_object,
+    parse_revision_with, pick_fields, resolve_builtin_backend,
 };
 pub use policy::{frozen_managed_model, policy_mentions_provider};
 pub use run_state::{RunEndDecision, TurnOutcomeSummary, classify_turn_end, find_cut_off_runs};

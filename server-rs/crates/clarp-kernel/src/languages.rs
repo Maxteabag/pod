@@ -224,12 +224,6 @@ pub fn engines_changed_for(
     Ok(kept(entries))
 }
 
-/// The languages of single agents after a change: `{agent: language}`, where nothing or an
-/// empty text takes an agent's entry away.
-pub fn languages_changed(kept_now: Option<&str>, change: &Value) -> Result<String, String> {
-    languages_changed_for(kept_now, change, |_| Vec::new())
-}
-
 pub fn languages_changed_for(
     kept_now: Option<&str>,
     change: &Value,
