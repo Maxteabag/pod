@@ -8,7 +8,7 @@ pub struct Said {
 }
 
 impl Said {
-    pub(super) fn new(en: impl Into<String>, nb: impl Into<String>) -> Self {
+    pub(crate) fn new(en: impl Into<String>, nb: impl Into<String>) -> Self {
         Self {
             en: en.into(),
             nb: nb.into(),
@@ -225,7 +225,7 @@ pub(super) fn copy_text(
     zone: &jiff::tz::TimeZone,
 ) -> String {
     let mut out =
-        String::from("A Clarp agent turn failed. Diagnose it and tell me what to change.\n\n");
+        String::from("A Pod agent turn failed. Diagnose it and tell me what to change.\n\n");
     let _ = writeln!(out, "Code: {code}");
     if !failure.backend.is_empty() {
         let _ = writeln!(out, "Backend: {}", failure.backend);
@@ -245,7 +245,7 @@ pub(super) fn copy_text(
             at.to_zoned(zone.clone()).strftime("%Y-%m-%d %H:%M %Z")
         );
     }
-    let _ = writeln!(out, "Clarp told the user: {}", text.en);
+    let _ = writeln!(out, "Pod told the user: {}", text.en);
     if !detail.is_empty() {
         let _ = write!(out, "\nThe provider said:\n{detail}");
     }

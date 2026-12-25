@@ -30,7 +30,8 @@ impl Actor {
         }
         // Nothing was given to the tool: the turn is tried again, or ends with its sender told
         // (R121). An opening has a rule of its own, and a turn that is stopped ends. A turn
-        // the Host refused for its provider, or whose agent's folder is gone, ends at once:
+        // the Host refused for its provider, whose agent's folder is gone, or whose CLI is not
+        // installed, ends at once:
         // trying again would only be refused again until the agent is put right.
         let kind = failures::classify_error(reason);
         let starting = self.recorder.agent().stopping().is_none()
@@ -42,8 +43,14 @@ impl Actor {
         if starting && let Some(dir) = failures::missing_folder(reason) {
             self.never_run = Some(launch_refused::folder_missing_notice(dir));
         }
-        let refusable =
-            kind != failures::PROVIDER_MISMATCH && kind != failures::FOLDER_MISSING && starting;
+        // A CLI that is not installed is told at once, with what to install: no try installs it.
+        if starting && let Some(sentence) = failures::missing_tool(reason) {
+            self.never_run = Some(launch_refused::tool_missing_notice(sentence));
+        }
+        let refusable = kind != failures::PROVIDER_MISMATCH
+            && kind != failures::FOLDER_MISSING
+            && kind != failures::TOOL_MISSING
+            && starting;
         if refusable {
             let after = after_refusal(
                 &mut self.refused,

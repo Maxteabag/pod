@@ -572,6 +572,14 @@ the daily schedule.
   answers `GET /agents/{session}` with one row of the snapshot (feature `agent_row`). A phone re-read
   a 940 kB snapshot about 300 times an hour for events that changed one or two fields.
 
+- **A turn whose agent's CLI is missing says what to install (Rust contract 303).** The Python
+  Host tried a launch whose program was not on the computer again for minutes and then said
+  only the system's words. The Rust Host looks for the CLI just before each turn (and fork)
+  starts it, on its own `PATH` and the folders the official installers use, and a CLI that is
+  not there, or an OpenCode of the 2.x line, fails at once as `tool_missing`
+  (`failures::OWN_KINDS`), never tried again, with the install and sign-in commands
+  (`clarp_kernel::tool_setup`). A CLI installed meanwhile is found at the next turn.
+
 - **A turn whose agent's folder is gone says so (issue 758, Rust contract 173).** The Python
   Host started the tool in the agent's folder and, when that folder had been removed, failed
   with the system's words for the program it could not start. The Rust Host looks first: a

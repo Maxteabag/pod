@@ -108,6 +108,35 @@ pub fn missing_folder(said: &str) -> Option<&str> {
         .map(str::trim)
 }
 
+/// The agent's CLI is not on this computer, or is a version the Host cannot run (OpenCode
+/// 2.x): nothing can be started. Never tried again: no try installs it. The Host names it
+/// itself, before it starts anything, by the words [`tool_missing`] makes; a tool's own words
+/// never read as it. The CLI is looked for again at the next turn, so one installed meanwhile
+/// runs without a restart.
+pub const TOOL_MISSING: &str = "tool_missing";
+
+/// What the words of a turn whose CLI is missing begin with.
+const TOOL_MISSING_MARK: &str = "tool_missing:";
+
+/// The words a turn ends with whose backend's CLI is not on this computer (`unsupported`:
+/// the version found, where it is one the Host cannot run): the mark, the backend, then the
+/// sentence the user reads.
+pub fn tool_missing(backend: &str, unsupported: Option<&str>) -> String {
+    let said = crate::tool_setup::missing_said(backend, unsupported);
+    format!("{TOOL_MISSING_MARK} {backend} {}", said.en)
+}
+
+/// What follows the mark and the backend in words of a missing CLI: the sentence. `None` for
+/// any other words.
+pub fn missing_tool(said: &str) -> Option<&str> {
+    let rest = said.trim().strip_prefix(TOOL_MISSING_MARK)?.trim_start();
+    Some(
+        rest.split_once(' ')
+            .map_or(rest, |(_, sentence)| sentence)
+            .trim(),
+    )
+}
+
 /// What the user is told of a turn that could not start because its agent's folder is gone:
 /// which folder, and what to do. `missing`: what [`missing_folder`] found.
 pub fn folder_missing_sentence(missing: &str) -> String {
@@ -126,7 +155,7 @@ pub fn folder_missing_sentence(missing: &str) -> String {
 
 /// Whether a turn that failed of this kind never had its tool started.
 pub fn never_started(kind: &str) -> bool {
-    kind == NOT_STARTED || kind == FOLDER_MISSING
+    kind == NOT_STARTED || kind == FOLDER_MISSING || kind == TOOL_MISSING
 }
 
 /// What the words of a provider mismatch begin with, so that wherever they are read they are
@@ -140,7 +169,7 @@ pub fn provider_mismatch(why: &str) -> String {
 }
 
 /// The kinds the user is told of, once the Host has stopped trying.
-pub const NOTIFY: [&str; 17] = [
+pub const NOTIFY: [&str; 18] = [
     INVALID_REQUEST,
     REFUSED,
     SESSION_LOCKED,
@@ -158,10 +187,11 @@ pub const NOTIFY: [&str; 17] = [
     PROVIDER_MISMATCH,
     FOLDER_MISSING,
     ENDED_FROM_OUTSIDE,
+    TOOL_MISSING,
 ];
 
 /// The kinds this Host reads that the Python Host does not (`docs/differences.md`).
-pub const OWN_KINDS: [&str; 7] = [
+pub const OWN_KINDS: [&str; 8] = [
     INVALID_REQUEST,
     REFUSED,
     SESSION_LOCKED,
@@ -169,6 +199,7 @@ pub const OWN_KINDS: [&str; 7] = [
     PROVIDER_MISMATCH,
     FOLDER_MISSING,
     ENDED_FROM_OUTSIDE,
+    TOOL_MISSING,
 ];
 
 /// The words a turn ends with whose tool said the conversation is too long for its model:
@@ -386,6 +417,9 @@ pub fn classify_error(message: &str) -> &'static str {
     if text.starts_with(clarp_spool::FOLDER_MISSING_MARK) {
         return FOLDER_MISSING;
     }
+    if text.starts_with(TOOL_MISSING_MARK) {
+        return TOOL_MISSING;
+    }
     if text.starts_with(ENDED_FROM_OUTSIDE_MARK) {
         return ENDED_FROM_OUTSIDE;
     }
@@ -447,11 +481,42 @@ pub fn explain(message: &str) -> &'static str {
     }
 }
 
+/// What a turn whose tool says it was never signed in is told: not that a sign-in expired.
+pub const NOT_SIGNED_IN: &str =
+    "Not signed in yet — sign in to this tool on this computer, then try again";
+
+/// Whether a tool's words of a failed sign-in say that it was never signed in at all (Claude
+/// Code's "Not logged in · Please run /login"), rather than that a sign-in ran out.
+pub fn never_signed_in(said: &str) -> bool {
+    let lower = strip_ansi(said).to_lowercase();
+    ["not logged in", "please run /login", "not signed in"]
+        .iter()
+        .any(|words| lower.contains(words))
+}
+
+// The control sequences a terminal reads (colours, bold, cursor moves, titles), which a tool
+// prints for its terminal and a chat shows as garbage.
+static ANSI_RE: LazyLock<Regex> = LazyLock::new(|| {
+    #[allow(clippy::expect_used)]
+    Regex::new(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]")
+        .expect("a pattern of this module compiles")
+});
+
+/// Words a tool printed for a terminal, without the terminal's control sequences.
+pub fn strip_ansi(said: &str) -> std::borrow::Cow<'_, str> {
+    if said.contains('\x1b') {
+        ANSI_RE.replace_all(said, "")
+    } else {
+        std::borrow::Cow::Borrowed(said)
+    }
+}
+
 /// A failure as a person should read it: a provider's JSON body, which a tool appends to
 /// its own words, gives way to the message inside it. Anything else comes back as it was,
 /// without what is around it.
 pub fn provider_message(message: &str) -> String {
-    let text = message.trim();
+    let stripped = strip_ansi(message);
+    let text = stripped.trim();
     let Some(start) = text.find('{') else {
         return text.to_string();
     };
@@ -581,6 +646,9 @@ fn sentence(kind: &str, model: &str) -> String {
         FOLDER_MISSING => "The turn could not start: the agent's folder no longer exists. \
              Recreate it, or make a new agent in another folder"
             .to_string(),
+        TOOL_MISSING => "The turn could not start: the agent's CLI is not installed on this \
+             computer"
+            .to_string(),
         PROVIDER_MISMATCH => "This agent's turn was stopped: it ran, or would have run, on \
              another model provider than the one it is bound to. Check its Codex home and provider"
             .to_string(),
@@ -616,6 +684,18 @@ pub fn told(kind: &str, said: &str, model: &str, known: Known) -> Told {
             message,
         };
     }
+    // So is a CLI that is not installed: the Host's sentence says what to install and how to
+    // sign in; nothing was started that could have said more.
+    if let Some(sentence) = missing_tool(said) {
+        let message = sentence.trim_end_matches('.').to_string();
+        return Told {
+            summary: format!("{message}. Your message is saved."),
+            error: said.chars().take(200).collect(),
+            provider_message: String::new(),
+            row: format!("{message}."),
+            message,
+        };
+    }
     // So is a turn ended from outside: the Host's sentence names the signal, and the tool's
     // words, written as it was ended, say nothing of it.
     if let Some(sentence) = outside_sentence(said) {
@@ -629,10 +709,12 @@ pub fn told(kind: &str, said: &str, model: &str, known: Known) -> Told {
         };
     }
     let explained = explain(said);
-    let mut message = if explained.is_empty() {
-        sentence(kind, model)
-    } else {
+    let mut message = if !explained.is_empty() {
         explained.to_string()
+    } else if kind == AUTH && never_signed_in(said) {
+        NOT_SIGNED_IN.to_string()
+    } else {
+        sentence(kind, model)
     };
     if kind == USAGE_LIMIT && known.quota_confirmed == Some(false) {
         message = QUOTA_UNCONFIRMED_MESSAGE.to_string();
@@ -652,7 +734,7 @@ pub fn told(kind: &str, said: &str, model: &str, known: Known) -> Told {
     }
     Told {
         summary: format!("{message}. Your message is saved."),
-        error: said.chars().take(200).collect(),
+        error: strip_ansi(said).chars().take(200).collect(),
         provider_message: provider.chars().take(500).collect(),
         message,
         row,
