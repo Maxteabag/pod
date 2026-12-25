@@ -611,6 +611,7 @@ impl OwnerFile {
             "elevenlabs" => (&["elevenlabs", "api_key"], "ELEVEN_API_KEY"),
             "cartesia" => (&["cartesia", "api_key"], "CARTESIA_API_KEY"),
             "deepgram" => (&["deepgram", "api_key"], "DEEPGRAM_API_KEY"),
+            "openrouter" => (&["openrouter", "api_key"], "OPENROUTER_API_KEY"),
             // The voice of a ring held as a live voice call.
             "openai" => (&["openai", "api_key"], "OPENAI_API_KEY"),
             "anthropic" => (&["anthropic", "api_key"], "ANTHROPIC_API_KEY"),

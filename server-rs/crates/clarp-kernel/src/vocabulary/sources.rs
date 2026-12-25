@@ -283,6 +283,37 @@ mod tests {
     }
 
     #[test]
+    fn openrouter_and_scribe_v3_take_words_as_scribe_v2_does() {
+        let scribe = budget_for("elevenlabs", "scribe_v2");
+        for (provider, model) in [
+            ("elevenlabs", "scribe_v3"),
+            ("openrouter", "microsoft/mai-transcribe-2.5"),
+            ("openrouter", "elevenlabs/scribe-v3"),
+        ] {
+            let budget = budget_for(provider, model);
+            assert_eq!(
+                (budget.provider.as_str(), budget.model.as_str()),
+                (provider, model)
+            );
+            assert_eq!(
+                (
+                    budget.unit.as_str(),
+                    budget.capacity,
+                    budget.max_term_chars,
+                    budget.supports_prose
+                ),
+                (
+                    scribe.unit.as_str(),
+                    scribe.capacity,
+                    scribe.max_term_chars,
+                    scribe.supports_prose
+                ),
+                "{provider}:{model}"
+            );
+        }
+    }
+
+    #[test]
     fn a_list_for_deepgram_stays_within_its_terms_and_its_tokens() {
         let budget = budget_for("deepgram", "nova-3");
         let short: Vec<String> = (0..80).map(|n| format!("Ab{n}")).collect();

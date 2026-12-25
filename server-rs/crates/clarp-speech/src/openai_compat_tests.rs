@@ -282,3 +282,116 @@ fn missing_api_key_refuses_before_sending_and_errors_never_leak_secret() {
     assert!(why.starts_with("Fireworks request failed: "), "{why}");
     assert!(!why.contains("super-secret-fireworks-token"));
 }
+
+#[test]
+fn openrouter_preset_names_mai_transcribe_and_sends_only_fields_it_takes() {
+    let listener = OpenAiCompatibleListener::openrouter();
+    assert_eq!(listener.provider_name(), "OpenRouter");
+    assert_eq!(listener.endpoint(), OPENROUTER_ENDPOINT);
+    assert_eq!(listener.model(), "microsoft/mai-transcribe-2.5");
+    assert_eq!(listener.style(), FieldStyle::OpenRouter);
+    assert!(listener.requires_api_key());
+
+    let long = "x".repeat(60);
+    let line = format!("Clarp, Maximus, {long}");
+    let fields = listener.fields(&asked(&line, Some("no")));
+    let named: Vec<(&str, &str)> = fields
+        .iter()
+        .map(|(name, value)| (*name, value.as_str()))
+        .collect();
+    assert_eq!(
+        named,
+        [
+            ("model", "microsoft/mai-transcribe-2.5"),
+            ("keyterms[]", "Clarp"),
+            ("keyterms[]", "Maximus"),
+            ("keyterms[]", &long[..49]),
+            ("provider", r#"{"data_collection":"deny"}"#),
+        ]
+    );
+    // No language, prompt or response_format, whatever is asked: a maker that does not know
+    // a language code refuses the clip.
+    for language in [Some("nb"), Some("no,en"), None] {
+        let fields = OpenAiCompatibleListener::openrouter()
+            .with_model("elevenlabs/scribe-v3")
+            .fields(&asked("", language));
+        assert_eq!(
+            fields,
+            vec![
+                ("model", "elevenlabs/scribe-v3".to_string()),
+                ("provider", r#"{"data_collection":"deny"}"#.to_string()),
+            ],
+            "{language:?}"
+        );
+    }
+    let many = listener.fields(&asked(&"Clarp, ".repeat(150), None));
+    assert_eq!(
+        many.iter()
+            .filter(|(name, _)| *name == "keyterms[]")
+            .count(),
+        100
+    );
+}
+
+#[test]
+fn openrouter_clip_is_sent_with_bearer_key_and_its_answer_read() {
+    let (address, received) = stand_in(
+        "/api/v1/audio/transcriptions",
+        "200 OK",
+        r#"{"text":"Det skal funke i Clarp.","usage":{"seconds":8,"cost":0.0002}}"#,
+    );
+    let listener = OpenAiCompatibleListener::openrouter()
+        .with_model("elevenlabs/scribe-v3")
+        .with_key(static_key("secret-openrouter-key"))
+        .at(address);
+    let clip = Clip {
+        audio: b"made-up wav",
+        content_type: "audio/wav",
+    };
+    let mut observed = Observation::default();
+    let heard = listener
+        .hear_observed(clip, asked("Clarp", None), &mut observed)
+        .unwrap();
+    assert_eq!(heard, Heard::text("Det skal funke i Clarp.", 8.0));
+    assert_eq!(observed.handed.as_deref(), Some("auto"));
+    assert!(observed.sent());
+
+    let request = received.recv().unwrap();
+    let lower = request.to_lowercase();
+    assert!(request.starts_with("POST /api/v1/audio/transcriptions "));
+    assert!(lower.contains("authorization: bearer secret-openrouter-key"));
+    assert!(request.contains("name=\"model\"\r\n\r\nelevenlabs/scribe-v3\r\n"));
+    assert!(request.contains("name=\"keyterms[]\"\r\n\r\nClarp\r\n"));
+    assert!(request.contains("name=\"provider\"\r\n\r\n{\"data_collection\":\"deny\"}\r\n"));
+    for absent in ["language", "prompt", "response_format"] {
+        assert!(!request.contains(&format!("name=\"{absent}\"")), "{absent}");
+    }
+    assert!(
+        request
+            .contains("filename=\"audio.wav\"\r\nContent-Type: audio/wav\r\n\r\nmade-up wav\r\n")
+    );
+}
+
+#[test]
+fn openrouter_refusal_is_quoted_without_the_key() {
+    let (address, _received) = stand_in(
+        "/api/v1/audio/transcriptions",
+        "400 Bad Request",
+        r#"{"error":{"code":400,"message":"unsupported parameter"}}"#,
+    );
+    let listener = OpenAiCompatibleListener::openrouter()
+        .with_key(static_key("secret-openrouter-key"))
+        .at(address);
+    let clip = Clip {
+        audio: b"clip",
+        content_type: "audio/wav",
+    };
+    let Err(Deaf::Failed(why)) = listener.hear(clip, asked("", None)) else {
+        panic!("a refusal is a failure");
+    };
+    assert_eq!(
+        why,
+        r#"OpenRouter HTTP 400: {"error":{"code":400,"message":"unsupported parameter"}}"#
+    );
+    assert!(!why.contains("secret-openrouter-key"));
+}

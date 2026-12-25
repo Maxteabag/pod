@@ -109,7 +109,7 @@ const BASE_SPEC: SttServiceSpec = SttServiceSpec {
 };
 
 /// Curated Top-25+ transcription services registry covering 17 local/OS engines & dictation apps
-/// and 14 major cloud STT APIs (31 total entries).
+/// and 15 major cloud STT APIs (32 total entries).
 pub const TOP_25_STT_SERVICES: &[SttServiceSpec] = &[
     // --- Local inference engines & managed workers ---
     SttServiceSpec {
@@ -373,15 +373,35 @@ pub const TOP_25_STT_SERVICES: &[SttServiceSpec] = &[
     // --- Top Cloud STT APIs ---
     SttServiceSpec {
         id: "elevenlabs",
-        name: "ElevenLabs Scribe v2",
+        name: "ElevenLabs Scribe v3",
         protocol: IntegrationProtocol::ClarpNative,
-        default_model: "scribe_v2",
-        clarp_engine_id: Some("elevenlabs:scribe_v2"),
+        default_model: "scribe_v3",
+        // `scribe_v2` stays selectable for agents that were set to it; `scribe_v3_live` is
+        // ElevenLabs' streaming model, which this Host does not stream to yet.
+        alternate_models: &["scribe_v2", "scribe_v3_live"],
+        clarp_engine_id: Some("elevenlabs:scribe_v3"),
         default_endpoint: Some("https://api.elevenlabs.io/v1/speech-to-text"),
         env_vars: &["ELEVEN_API_KEY", "ELEVENLABS_API_KEY"],
         owner_config_section: Some("elevenlabs"),
         owner_config_key: Some("api_key"),
         tie_break_priority: 95,
+        ..BASE_SPEC
+    },
+    SttServiceSpec {
+        id: "openrouter",
+        name: "OpenRouter (MAI-Transcribe 2.5)",
+        protocol: IntegrationProtocol::OpenAiCompatible,
+        default_model: "microsoft/mai-transcribe-2.5",
+        alternate_models: &[
+            "elevenlabs/scribe-v3",
+            "mistralai/voxtral-mini-transcribe-3-1",
+        ],
+        clarp_engine_id: Some("openrouter:microsoft/mai-transcribe-2.5"),
+        default_endpoint: Some("https://openrouter.ai/api/v1/audio/transcriptions"),
+        env_vars: &["OPENROUTER_API_KEY"],
+        owner_config_section: Some("openrouter"),
+        owner_config_key: Some("api_key"),
+        tie_break_priority: 97,
         ..BASE_SPEC
     },
     SttServiceSpec {

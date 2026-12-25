@@ -65,6 +65,7 @@ fn registry_covers_all_required_top_25_services_with_unique_ids() {
         "groq",
         "fireworks",
         "mistral-voxtral",
+        "openrouter",
         "speaches",
         "whisper-cpp",
         "localai",
@@ -247,4 +248,54 @@ fn deepgram_catalog_lists_nova_3_and_nova_3_general() {
     assert_eq!(dg.default_model, "nova-3");
     assert_eq!(dg.clarp_engine_id, Some("deepgram:nova-3"));
     assert!(dg.alternate_models.contains(&"nova-3-general"));
+}
+
+#[test]
+fn elevenlabs_catalog_defaults_to_scribe_v3_and_keeps_scribe_v2() {
+    let eleven = find_service("elevenlabs").expect("elevenlabs in catalog");
+    assert_eq!(eleven.default_model, "scribe_v3");
+    assert_eq!(eleven.clarp_engine_id, Some("elevenlabs:scribe_v3"));
+    assert!(eleven.alternate_models.contains(&"scribe_v2"));
+    assert!(eleven.alternate_models.contains(&"scribe_v3_live"));
+}
+
+#[test]
+fn openrouter_catalog_lists_mai_transcribe_and_its_alternates_behind_one_key() {
+    let router = find_service("openrouter").expect("openrouter in catalog");
+    assert_eq!(router.category, ServiceCategory::CloudApi);
+    assert_eq!(router.protocol, IntegrationProtocol::OpenAiCompatible);
+    assert_eq!(router.default_model, "microsoft/mai-transcribe-2.5");
+    assert_eq!(
+        router.clarp_engine_id,
+        Some("openrouter:microsoft/mai-transcribe-2.5")
+    );
+    assert_eq!(
+        router.alternate_models,
+        [
+            "elevenlabs/scribe-v3",
+            "mistralai/voxtral-mini-transcribe-3-1"
+        ]
+    );
+    assert_eq!(
+        router.default_endpoint,
+        Some("https://openrouter.ai/api/v1/audio/transcriptions")
+    );
+    assert_eq!(router.env_vars, ["OPENROUTER_API_KEY"]);
+    assert_eq!(
+        (router.owner_config_section, router.owner_config_key),
+        (Some("openrouter"), Some("api_key"))
+    );
+    assert!(!router.privacy_local);
+
+    let report = rank_discovered_providers(&[ProbeSignal::present(
+        "openrouter",
+        SignalKind::CloudApiKeyPresent,
+        "env:OPENROUTER_API_KEY",
+    )]);
+    let rec = report.recommended.expect("recommended");
+    assert_eq!(rec.id, "openrouter");
+    assert_eq!(
+        rec.clarp_engine_id.as_deref(),
+        Some("openrouter:microsoft/mai-transcribe-2.5")
+    );
 }

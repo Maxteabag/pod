@@ -299,3 +299,23 @@ fn kept_job_record_and_wire_builders_preserve_shape() {
     assert!(!resolve_live_streaming(Some("false"), true));
     assert!(resolve_live_streaming(Some("true"), true));
 }
+
+#[test]
+fn openrouter_engines_name_the_model_openrouter_is_asked_for() {
+    assert_eq!(
+        openrouter_model(OPENROUTER_MAI),
+        Some("microsoft/mai-transcribe-2.5")
+    );
+    assert_eq!(
+        openrouter_model(OPENROUTER_SCRIBE_V3),
+        Some("elevenlabs/scribe-v3")
+    );
+    assert_eq!(
+        openrouter_model(OPENROUTER_VOXTRAL),
+        Some("mistralai/voxtral-mini-transcribe-3-1")
+    );
+    assert_eq!(openrouter_model("openrouter:"), None);
+    assert_eq!(openrouter_model(SCRIBE_V3), None);
+    assert_eq!(SCRIBE_V3, "elevenlabs:scribe_v3");
+    assert_eq!(SCRIBE, "elevenlabs:scribe_v2");
+}

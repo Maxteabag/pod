@@ -162,15 +162,19 @@
       "result": {
         "engine": "deepgram:nova-3",
         "engines": [
+          "elevenlabs:scribe_v3",
           "elevenlabs:scribe_v2",
-          "google:chirp_3"
+          "google:chirp_3",
+          "openrouter:microsoft/mai-transcribe-2.5",
+          "openrouter:elevenlabs/scribe-v3",
+          "openrouter:mistralai/voxtral-mini-transcribe-3-1"
         ],
         "error": "language_set_unsupported",
         "languages": [
           "no",
           "en"
         ],
-        "message": "deepgram:nova-3 cannot hear this agent's languages (no, en); choose an engine that can: elevenlabs:scribe_v2, google:chirp_3 (elevenlabs:scribe_v2 already failed for this recording; the Host's own engine already failed for this recording)",
+        "message": "deepgram:nova-3 cannot hear this agent's languages (no, en); choose an engine that can: elevenlabs:scribe_v3, elevenlabs:scribe_v2, google:chirp_3, openrouter:microsoft/mai-transcribe-2.5, openrouter:elevenlabs/scribe-v3, openrouter:mistralai/voxtral-mini-transcribe-3-1 (elevenlabs:scribe_v2 already failed for this recording; the Host's own engine already failed for this recording)",
         "reasons": [
           "elevenlabs:scribe_v2 already failed for this recording",
           "the Host's own engine already failed for this recording"
@@ -239,15 +243,19 @@
       "result": {
         "engine": "deepgram:nova-3",
         "engines": [
+          "elevenlabs:scribe_v3",
           "elevenlabs:scribe_v2",
-          "google:chirp_3"
+          "google:chirp_3",
+          "openrouter:microsoft/mai-transcribe-2.5",
+          "openrouter:elevenlabs/scribe-v3",
+          "openrouter:mistralai/voxtral-mini-transcribe-3-1"
         ],
         "error": "language_set_unsupported",
         "languages": [
           "no",
           "en"
         ],
-        "message": "deepgram:nova-3 cannot hear this agent's languages (no, en); choose an engine that can: elevenlabs:scribe_v2, google:chirp_3 (the Host's own engine already failed for this recording)",
+        "message": "deepgram:nova-3 cannot hear this agent's languages (no, en); choose an engine that can: elevenlabs:scribe_v3, elevenlabs:scribe_v2, google:chirp_3, openrouter:microsoft/mai-transcribe-2.5, openrouter:elevenlabs/scribe-v3, openrouter:mistralai/voxtral-mini-transcribe-3-1 (the Host's own engine already failed for this recording)",
         "reasons": [
           "the Host's own engine already failed for this recording"
         ]
@@ -272,15 +280,19 @@
       "result": {
         "engine": "deepgram:nova-3",
         "engines": [
+          "elevenlabs:scribe_v3",
           "elevenlabs:scribe_v2",
-          "google:chirp_3"
+          "google:chirp_3",
+          "openrouter:microsoft/mai-transcribe-2.5",
+          "openrouter:elevenlabs/scribe-v3",
+          "openrouter:mistralai/voxtral-mini-transcribe-3-1"
         ],
         "error": "language_set_unsupported",
         "languages": [
           "no",
           "en"
         ],
-        "message": "deepgram:nova-3 cannot hear this agent's languages (no, en); choose an engine that can: elevenlabs:scribe_v2, google:chirp_3 (the Host's own engine already failed for this recording)",
+        "message": "deepgram:nova-3 cannot hear this agent's languages (no, en); choose an engine that can: elevenlabs:scribe_v3, elevenlabs:scribe_v2, google:chirp_3, openrouter:microsoft/mai-transcribe-2.5, openrouter:elevenlabs/scribe-v3, openrouter:mistralai/voxtral-mini-transcribe-3-1 (the Host's own engine already failed for this recording)",
         "reasons": [
           "the Host's own engine already failed for this recording"
         ]
@@ -305,15 +317,19 @@
       "result": {
         "engine": "deepgram:nova-3",
         "engines": [
+          "elevenlabs:scribe_v3",
           "elevenlabs:scribe_v2",
-          "google:chirp_3"
+          "google:chirp_3",
+          "openrouter:microsoft/mai-transcribe-2.5",
+          "openrouter:elevenlabs/scribe-v3",
+          "openrouter:mistralai/voxtral-mini-transcribe-3-1"
         ],
         "error": "language_set_unsupported",
         "languages": [
           "no",
           "en"
         ],
-        "message": "deepgram:nova-3 cannot hear this agent's languages (no, en); choose an engine that can: elevenlabs:scribe_v2, google:chirp_3 (the Host's own engine already failed for this recording)",
+        "message": "deepgram:nova-3 cannot hear this agent's languages (no, en); choose an engine that can: elevenlabs:scribe_v3, elevenlabs:scribe_v2, google:chirp_3, openrouter:microsoft/mai-transcribe-2.5, openrouter:elevenlabs/scribe-v3, openrouter:mistralai/voxtral-mini-transcribe-3-1 (the Host's own engine already failed for this recording)",
         "reasons": [
           "the Host's own engine already failed for this recording"
         ]
@@ -338,15 +354,19 @@
       "result": {
         "engine": "deepgram:nova-3",
         "engines": [
+          "elevenlabs:scribe_v3",
           "elevenlabs:scribe_v2",
-          "google:chirp_3"
+          "google:chirp_3",
+          "openrouter:microsoft/mai-transcribe-2.5",
+          "openrouter:elevenlabs/scribe-v3",
+          "openrouter:mistralai/voxtral-mini-transcribe-3-1"
         ],
         "error": "language_set_unsupported",
         "languages": [
           "no",
           "en"
         ],
-        "message": "deepgram:nova-3 cannot hear this agent's languages (no, en); choose an engine that can: elevenlabs:scribe_v2, google:chirp_3 (the Host's own model faster-whisper:small.en hears only en)",
+        "message": "deepgram:nova-3 cannot hear this agent's languages (no, en); choose an engine that can: elevenlabs:scribe_v3, elevenlabs:scribe_v2, google:chirp_3, openrouter:microsoft/mai-transcribe-2.5, openrouter:elevenlabs/scribe-v3, openrouter:mistralai/voxtral-mini-transcribe-3-1 (the Host's own model faster-whisper:small.en hears only en)",
         "reasons": [
           "the Host's own model faster-whisper:small.en hears only en"
         ]
@@ -394,15 +414,19 @@
       "result": {
         "engine": "deepgram:nova-3",
         "engines": [
+          "elevenlabs:scribe_v3",
           "elevenlabs:scribe_v2",
-          "google:chirp_3"
+          "google:chirp_3",
+          "openrouter:microsoft/mai-transcribe-2.5",
+          "openrouter:elevenlabs/scribe-v3",
+          "openrouter:mistralai/voxtral-mini-transcribe-3-1"
         ],
         "error": "language_set_unsupported",
         "languages": [
           "no",
           "en"
         ],
-        "message": "deepgram:nova-3 cannot hear this agent's languages (no, en); choose an engine that can: elevenlabs:scribe_v2, google:chirp_3 (the Host's own engine is off)",
+        "message": "deepgram:nova-3 cannot hear this agent's languages (no, en); choose an engine that can: elevenlabs:scribe_v3, elevenlabs:scribe_v2, google:chirp_3, openrouter:microsoft/mai-transcribe-2.5, openrouter:elevenlabs/scribe-v3, openrouter:mistralai/voxtral-mini-transcribe-3-1 (the Host's own engine is off)",
         "reasons": [
           "the Host's own engine is off"
         ]
@@ -425,15 +449,19 @@
       "result": {
         "engine": "deepgram:nova-3",
         "engines": [
+          "elevenlabs:scribe_v3",
           "elevenlabs:scribe_v2",
-          "google:chirp_3"
+          "google:chirp_3",
+          "openrouter:microsoft/mai-transcribe-2.5",
+          "openrouter:elevenlabs/scribe-v3",
+          "openrouter:mistralai/voxtral-mini-transcribe-3-1"
         ],
         "error": "language_set_unsupported",
         "languages": [
           "no",
           "en"
         ],
-        "message": "deepgram:nova-3 cannot hear this agent's languages (no, en); choose an engine that can: elevenlabs:scribe_v2, google:chirp_3 (the Host's own engine is unavailable)",
+        "message": "deepgram:nova-3 cannot hear this agent's languages (no, en); choose an engine that can: elevenlabs:scribe_v3, elevenlabs:scribe_v2, google:chirp_3, openrouter:microsoft/mai-transcribe-2.5, openrouter:elevenlabs/scribe-v3, openrouter:mistralai/voxtral-mini-transcribe-3-1 (the Host's own engine is unavailable)",
         "reasons": [
           "the Host's own engine is unavailable"
         ]
@@ -458,15 +486,19 @@
       "result": {
         "engine": "deepgram:nova-3",
         "engines": [
+          "elevenlabs:scribe_v3",
           "elevenlabs:scribe_v2",
-          "google:chirp_3"
+          "google:chirp_3",
+          "openrouter:microsoft/mai-transcribe-2.5",
+          "openrouter:elevenlabs/scribe-v3",
+          "openrouter:mistralai/voxtral-mini-transcribe-3-1"
         ],
         "error": "language_set_unsupported",
         "languages": [
           "no",
           "en"
         ],
-        "message": "deepgram:nova-3 cannot hear this agent's languages (no, en); choose an engine that can: elevenlabs:scribe_v2, google:chirp_3 (the Host's own engine could not hear it)",
+        "message": "deepgram:nova-3 cannot hear this agent's languages (no, en); choose an engine that can: elevenlabs:scribe_v3, elevenlabs:scribe_v2, google:chirp_3, openrouter:microsoft/mai-transcribe-2.5, openrouter:elevenlabs/scribe-v3, openrouter:mistralai/voxtral-mini-transcribe-3-1 (the Host's own engine could not hear it)",
         "reasons": [
           "the Host's own engine could not hear it"
         ]
@@ -531,15 +563,19 @@
       "result": {
         "engine": "deepgram:nova-3",
         "engines": [
+          "elevenlabs:scribe_v3",
           "elevenlabs:scribe_v2",
-          "google:chirp_3"
+          "google:chirp_3",
+          "openrouter:microsoft/mai-transcribe-2.5",
+          "openrouter:elevenlabs/scribe-v3",
+          "openrouter:mistralai/voxtral-mini-transcribe-3-1"
         ],
         "error": "language_set_unsupported",
         "languages": [
           "no",
           "en"
         ],
-        "message": "deepgram:nova-3 cannot hear this agent's languages (no, en); choose an engine that can: elevenlabs:scribe_v2, google:chirp_3 (elevenlabs:scribe_v2 already failed for this recording; the Host's own engine is off)",
+        "message": "deepgram:nova-3 cannot hear this agent's languages (no, en); choose an engine that can: elevenlabs:scribe_v3, elevenlabs:scribe_v2, google:chirp_3, openrouter:microsoft/mai-transcribe-2.5, openrouter:elevenlabs/scribe-v3, openrouter:mistralai/voxtral-mini-transcribe-3-1 (elevenlabs:scribe_v2 already failed for this recording; the Host's own engine is off)",
         "reasons": [
           "elevenlabs:scribe_v2 already failed for this recording",
           "the Host's own engine is off"

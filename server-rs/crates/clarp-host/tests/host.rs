@@ -341,6 +341,8 @@ mod transcription_agent;
 mod transcription_errors;
 #[path = "host/transcription_inventory.rs"]
 mod transcription_inventory;
+#[path = "host/transcription_openrouter.rs"]
+mod transcription_openrouter;
 #[path = "host/uploads.rs"]
 mod uploads;
 #[path = "host/voice_barge_in_arbiter.rs"]
@@ -20578,7 +20580,12 @@ fn a_clip_is_heard_by_an_engine_over_the_network_with_a_key_read_where_the_owner
     );
     assert_eq!(
         able["models"],
-        json!([{ "id": "elevenlabs:scribe_v2", "name": "ElevenLabs Scribe v2", "provider": "elevenlabs",
+        json!([{ "id": "elevenlabs:scribe_v3", "name": "ElevenLabs Scribe v3", "provider": "elevenlabs",
+                 "model": "scribe_v3", "weight": "cloud", "available": true,
+                 "credential": "ELEVEN_API_KEY", "turn_detection": "native", "biasing": "keyterms",
+                 "accepts_language_set": true,
+                 "budget": { "unit": "terms", "capacity": 100, "max_term_chars": 49 } },
+               { "id": "elevenlabs:scribe_v2", "name": "ElevenLabs Scribe v2", "provider": "elevenlabs",
                  "model": "scribe_v2", "weight": "cloud", "available": true,
                  "credential": "ELEVEN_API_KEY", "turn_detection": "native", "biasing": "keyterms",
                  "accepts_language_set": true,
@@ -20594,7 +20601,7 @@ fn a_clip_is_heard_by_an_engine_over_the_network_with_a_key_read_where_the_owner
         .collect();
     assert_eq!(usable, ["elevenlabs"]);
     let models = settings["models"].as_array().unwrap();
-    assert_eq!(models.len(), 7);
+    assert_eq!(models.len(), 11);
     for id in [
         "google:gemini-transcribe-1",
         "google:gemini-transcribe-1-smart",

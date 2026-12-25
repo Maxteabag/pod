@@ -35,6 +35,17 @@
        "max_term_chars": 49,
        "unit": "terms"
       },
+      "id": "elevenlabs:scribe_v3",
+      "model": "scribe_v3",
+      "name": "ElevenLabs Scribe v3"
+     },
+     {
+      "biasing": "keyterms",
+      "budget": {
+       "capacity": 100,
+       "max_term_chars": 49,
+       "unit": "terms"
+      },
       "id": "elevenlabs:scribe_v2",
       "model": "scribe_v2",
       "name": "ElevenLabs Scribe v2"
@@ -96,6 +107,50 @@
      }
     ],
     "name": "Google Chirp",
+    "streaming": false,
+    "turn_detection": "native",
+    "turn_detection_model": ""
+   },
+   {
+    "credential": "OPENROUTER_API_KEY",
+    "id": "openrouter",
+    "kind": "cloud",
+    "models": [
+     {
+      "biasing": "keyterms",
+      "budget": {
+       "capacity": 100,
+       "max_term_chars": 49,
+       "unit": "terms"
+      },
+      "id": "openrouter:microsoft/mai-transcribe-2.5",
+      "model": "microsoft/mai-transcribe-2.5",
+      "name": "MAI-Transcribe 2.5 (OpenRouter)"
+     },
+     {
+      "biasing": "keyterms",
+      "budget": {
+       "capacity": 100,
+       "max_term_chars": 49,
+       "unit": "terms"
+      },
+      "id": "openrouter:elevenlabs/scribe-v3",
+      "model": "elevenlabs/scribe-v3",
+      "name": "ElevenLabs Scribe v3 (OpenRouter)"
+     },
+     {
+      "biasing": "keyterms",
+      "budget": {
+       "capacity": 100,
+       "max_term_chars": 49,
+       "unit": "terms"
+      },
+      "id": "openrouter:mistralai/voxtral-mini-transcribe-3-1",
+      "model": "mistralai/voxtral-mini-transcribe-3-1",
+      "name": "Voxtral Mini Transcribe 3.1 (OpenRouter)"
+     }
+    ],
+    "name": "OpenRouter",
     "streaming": false,
     "turn_detection": "native",
     "turn_detection_model": ""

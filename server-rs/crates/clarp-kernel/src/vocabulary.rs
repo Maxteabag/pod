@@ -59,6 +59,15 @@ pub fn budget_for(provider: &str, model: &str) -> Budget {
         base.max_term_chars = None;
         base.supports_prose = false;
     }
+    // OpenRouter's engines take each word as a field of its own, as Scribe does; none of
+    // them is told a prose prompt.
+    if key == "openrouter" {
+        base.provider = key;
+        base.unit = "terms".to_string();
+        base.capacity = 100;
+        base.max_term_chars = Some(49);
+        base.supports_prose = false;
+    }
     base
 }
 

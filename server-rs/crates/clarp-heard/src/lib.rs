@@ -29,9 +29,10 @@ pub use framing::{
 };
 pub use routing::{
     CARTESIA_INK_2, CARTESIA_INK_WHISPER, CHIRP, CLOUD_EARS_OFF, DEFAULT_WORD, GEMINI_TRANSCRIBE,
-    GEMINI_TRANSCRIBE_LIVE, GEMINI_TRANSCRIBE_SMART, NAMED_CHAT, NOVA, SCRIBE,
-    build_agent_hearing_entry, build_heard_as_view, filter_local_only_order,
-    is_gemini_transcribe_model, is_own_engine_alias, is_unknown_setting_engine,
+    GEMINI_TRANSCRIBE_LIVE, GEMINI_TRANSCRIBE_SMART, NAMED_CHAT, NOVA, OPENROUTER_MAI,
+    OPENROUTER_SCRIBE_V3, OPENROUTER_VOXTRAL, SCRIBE, SCRIBE_V3, build_agent_hearing_entry,
+    build_heard_as_view, filter_local_only_order, is_gemini_transcribe_model, is_own_engine_alias,
+    is_unknown_setting_engine, openrouter_model,
 };
 pub use settings::{
     DEFAULT_LONG_FORM_THRESHOLD_SEC, ENGINE_KEY, LIVE_STREAMING_KEY, LIVE_STREAMING_PATH,
