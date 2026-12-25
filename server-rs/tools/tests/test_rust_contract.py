@@ -108,6 +108,7 @@ def test_optional_features_keep_their_introduction_contract():
         301: {"multi_intent_routing"},
         302: {"transcription_scribe_v3", "transcription_openrouter"},
         303: {"tool_missing"},
+        304: {"proactive_thinking"},
         299: {"agent_conversations_etag"},
         297: {"client_control_android"},
     }

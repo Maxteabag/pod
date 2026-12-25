@@ -213,6 +213,11 @@ pub fn router(app: App) -> Router {
             get(crate::lane_settings::get).post(crate::lane_settings::set),
         )
         .route(
+            "/proactive-settings",
+            get(crate::proactive::get).put(crate::proactive::set),
+        )
+        .route("/agent-proactive", post(crate::proactive::agent_set))
+        .route(
             "/send-settings",
             get(crate::send_settings::get).post(crate::send_settings::set),
         )

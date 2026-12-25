@@ -1338,6 +1338,28 @@ fn a_reading_without_a_schema_has_its_instructions_as_the_system_prompt() {
 }
 
 #[test]
+fn a_reading_that_may_use_the_web_gets_web_search_and_fetch_and_nothing_else() {
+    let reading = crate::Reading {
+        asked: "the conversation".to_string(),
+        schema: r#"{"type":"object"}"#.to_string(),
+        model: Some("claude-opus-5-6".to_string()),
+        web: true,
+        ..crate::Reading::default()
+    };
+    let launch = Claude::with_program("/opt/claude")
+        .reads(&reading)
+        .unwrap()
+        .launch;
+    let tools = ["--tools", "WebSearch,WebFetch"];
+    assert!(launch.args.windows(2).any(|pair| pair == tools));
+    let allowed = ["--allowedTools", "WebSearch,WebFetch"];
+    assert!(launch.args.windows(2).any(|pair| pair == allowed));
+    assert!(launch.args.contains(&"--strict-mcp-config".to_string()));
+    assert!(!launch.args.contains(&"--dangerously-skip-permissions".to_string()));
+    assert!(!launch.args.iter().any(|arg| arg.contains("Bash")));
+}
+
+#[test]
 fn claude_reads_strips_tools_mcp_and_settings_while_preserving_frontier_model() {
     let claude = Claude::with_program("/opt/claude");
     let reading = crate::Reading {
@@ -1347,6 +1369,7 @@ fn claude_reads_strips_tools_mcp_and_settings_while_preserving_frontier_model() 
         model: Some("claude-opus-5-5".to_string()),
         effort: Some("low".to_string()),
         read_dir: None,
+        web: false,
     };
     let apart = claude.reads(&reading).expect("Claude implements reads");
     assert_eq!(apart.launch.program, "/opt/claude");

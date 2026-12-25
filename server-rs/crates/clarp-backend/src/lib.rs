@@ -108,6 +108,10 @@ pub struct Reading {
     /// Optional workspace directory for strictly read-only file inspection.
     /// When `None`, the tool runs in an empty scratch directory with all tools disabled.
     pub read_dir: Option<PathBuf>,
+    /// It may also search and read the web (Claude Code's `WebSearch` and `WebFetch`), and
+    /// nothing more: a check that is to find a new, verified fact needs the web to verify it.
+    /// A tool with no such way ignores it.
+    pub web: bool,
 }
 
 /// How to start a tool for a [`Reading`]: in a directory of its own that holds these files

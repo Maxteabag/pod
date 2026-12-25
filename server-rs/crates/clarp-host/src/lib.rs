@@ -128,6 +128,7 @@ pub mod process;
 pub mod profile;
 pub mod pulse_lab;
 pub mod push;
+pub mod proactive;
 pub mod pusher;
 pub mod quota;
 pub mod relay;

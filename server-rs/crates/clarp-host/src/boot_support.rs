@@ -261,6 +261,7 @@ pub(crate) async fn finish_startup(
     }
     clarp_host::heartbeat::run(app);
     app.features.start_workers(app);
+    clarp_host::proactive::start(app);
     clarp_host::seats::start_switcher(app);
     clarp_host::quota::watch(app);
     clarp_host::labels::run(app);

@@ -263,6 +263,8 @@ mod plan_closed;
 mod polling_and_payloads;
 #[path = "host/privacy_e2e/mod.rs"]
 mod privacy_e2e;
+#[path = "host/proactive_thinking.rs"]
+mod proactive_thinking;
 #[path = "host/prompt_diet.rs"]
 mod prompt_diet;
 #[path = "host/provider_tasks.rs"]

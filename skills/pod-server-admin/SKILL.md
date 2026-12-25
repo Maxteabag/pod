@@ -478,6 +478,32 @@ that did not answer within about two seconds. Reading it starts no lane.
 turn's `X-Pod-Turn`. The shapes are in the Host's `docs/protocol.md`, "The owner's settings of
 lanes".
 
+## Proactive thinking: Second Thought and Lingering (Rust Host contract 304, feature `proactive_thinking`)
+
+Two opt-in background behaviours, both off until the owner turns them on, globally or per agent:
+**Second Thought** re-reads a completed turn of the user's (with the tools the agent used) and speaks
+into that chat only when it finds a new, verified fact, a mistake or a clearly better option;
+**Lingering** is one shared background mind that reads the new exchanges of the chats where it is on,
+keeps one notebook (`lingering-notebook.md` in the Host's data folder, previous version in
+`lingering-notebook.md.bak`) and rarely taps the user in the chat it is about. Both respect quiet
+hours and one fleet-wide number of taps a day. A tap is a system row in the chat with `proactive`
+set; a silent check leaves nothing. Helpers, janitors, archived agents and agents bound to a
+provider of their own are never read. The Desktop app shows the switches (Settings, Proactive
+thinking) and each agent's Follow global / On / Off on its profile; iOS and Android do not yet.
+
+Only the owner turns these on or off. Do not change them for him unless he asked. On a Host whose
+`GET /server-info` lists `proactive_thinking` in `features`, read them:
+
+```bash
+curl -s -H "Authorization: Bearer $CLARP_AUTH_TOKEN" "$CLARP_SERVER_URL/proactive-settings"
+```
+
+When he asks, change them with `PUT /proactive-settings` (`second_thought_enabled`,
+`lingering_enabled`, `provider`, `model`, `quiet_hours_start`, `quiet_hours_end`, `daily_budget`) or one
+agent's choice with `POST /agent-proactive` (`{"session": "...", "second_thought": "on"}`, values
+`default`, `on`, `off`). Keep a frontier model: in the eval of 25 Dec 2026 a small model's nudges
+were useless or harmful. The shapes are in the Host's `docs/protocol.md`, "Proactive thinking".
+
 ## Muse chat turns on a lane (Rust Host, not built into any release yet)
 
 On a Rust Host built with issue 762's Muse lane (check that `clarp-host` knows
