@@ -105,9 +105,10 @@ export component ScopePill inherits Button {
     min-width: Grid.u12;
     preferred-width: Grid.u12;
     height: Design.target;
-    primary: root.on && !Design.ruled && !Design.borderless;
-    property <color> ink: root.primary ? Palette.accent-text : root.on ? Palette.accent
-        : root.hovered ? Palette.chrome-text : Palette.muted;
+    // The chosen tab is a soft accent tint with accent ink. The sliding
+    // highlight draws that tint when the list animates; otherwise the tab does.
+    selected: root.on && !Design.ruled && !Design.borderless && !ChatLook.interactive;
+    property <color> ink: root.on ? Palette.accent : root.hovered ? Palette.chrome-text : Palette.muted;
     subtle: true;
     hovered: touch.has-hover;
     down: touch.pressed;
@@ -659,12 +660,12 @@ export component Row inherits Rectangle {
                     }
                     contents := HorizontalLayout {
                         alignment: center;
+                        spacing: Space.pin;
+                        // The wrench says what the number counts: helpers and jobs at work.
+                        if root.work-count > 0: Image { width: Grid.u6; height: Grid.u6; y: (parent.height - self.height) / 2; source: @image-url("../icons/work.svg"); colorize: work-toggle.ink; accessible-role: none; }
                         if root.work-count > 0: Text {
                             text: root.work-count > 9 ? "9+" : root.work-count;
-                            font-size: ChromeText.note;
-                            font-weight: 600;
-                            vertical-alignment: center;
-                            color: work-toggle.ink;
+                            font-size: ChromeText.note; font-weight: 600; vertical-alignment: center; color: work-toggle.ink;
                             accessible-role: text;
                             accessible-id: "sidebar-work-count:" + root.chat.session;
                             accessible-value: self.text;
@@ -679,8 +680,7 @@ export component Row inherits Rectangle {
                         }
                     }
                     fold := TooltipArea {
-                        tip: work-toggle.accessible-label;
-                        shortcut-action: root.chat.selected
+                        tip: work-toggle.can-fold ? work-toggle.accessible-label : work-toggle.accessible-description; shortcut-action: root.chat.selected
                             ? (work-toggle.can-fold ? (root.chat.folded ? "unfold" : "fold") : "agent-processes") : ""; mouse-cursor: pointer; clicked => { parent.activate(); } }
                 }
                 if root.chat.unread: status-slot := Rectangle {

@@ -311,11 +311,8 @@ export component Sidebar inherits Surface {
                 clip: true;
                 height: Design.target + 2 * Space.tight;
                 border-radius: Design.inner + Space.tight;
-                backdrop-blur: LiquidPrism.gpu && !Design.ruled && !Design.borderless ? Grid.u3 : 0px;
-                background: Design.ruled || Design.borderless ? transparent
-                    : LiquidPrism.gpu ? Palette.sunken.with-alpha(0.62) : Palette.sunken;
-                border-width: Design.ruled || Design.borderless ? 0px : Design.stroke;
-                border-color: Palette.rule;
+                // The tabs sit straight on the sidebar: no box of their own.
+                background: transparent;
                 accessible-role: AccessibleRole.list;
                 accessible-id: "explorer-scopes";
                 // A single translation or large counter can be the widest.
@@ -347,10 +344,8 @@ export component Sidebar inherits Surface {
                     width: all-filter.width + Grid.u1;
                     height: self.underline ? Grid.u1 : all-filter.height + Grid.u1;
                     border-radius: Design.inner;
-                    backdrop-blur: LiquidPrism.gpu && !self.underline ? Grid.u2 : 0px;
-                    border-width: self.underline ? 0px : Grid.pixel;
-                    border-color: Palette.accent;
-                    background: self.underline ? Palette.accent : LiquidPrism.gpu ? Palette.accent.with-alpha(0.14) : Palette.control;
+                    // A soft tint under the accent ink, never a solid fill.
+                    background: self.underline ? Palette.accent : Palette.accent.with-alpha(0.14);
                 }
                 HorizontalLayout {
                     min-width: 0px;
@@ -362,7 +357,7 @@ export component Sidebar inherits Surface {
                     // i18n: chat list, filter pill above the chats: shows the chats whose agent is busy right now
                     work-filter := ScopePill { icon-only: scopes.icons; icon: @image-url("icons/work.svg"); label: @tr("Working"); count: root.triage-working; on: root.scope == "working"; accessible-id: "scope-working"; shortcut-action: "list-working"; clicked => { root.choose-scope("working"); } }
                     // i18n: chat list, filter pill above the chats: shows the chats waiting for the user's answer or attention
-                    attention-filter := ScopePill { icon-only: scopes.icons; show-icon-count: scopes.width >= Grid.u55; icon: @image-url("icons/rail-updates.svg"); label: root.width < Grid.u124 ? @tr("Needs") : @tr("Needs you"); full-label: @tr("Needs you"); count: root.triage-needs; on: root.scope == "needs-you"; accessible-id: "scope-needs-you"; shortcut-action: "list-needs-you"; clicked => { root.choose-scope("needs-you"); } }
+                    attention-filter := ScopePill { icon-only: scopes.icons; show-icon-count: scopes.width >= Grid.u55; icon: @image-url("icons/needs-you.svg"); label: root.width < Grid.u124 ? @tr("Needs") : @tr("Needs you"); full-label: @tr("Needs you"); count: root.triage-needs; on: root.scope == "needs-you"; accessible-id: "scope-needs-you"; shortcut-action: "list-needs-you"; clicked => { root.choose-scope("needs-you"); } }
                     // i18n: chat list, filter pill above the chats: shows the chats the user put off until later
                     snooze-filter := ScopePill { icon-only: scopes.icons; icon: @image-url("icons/clock.svg"); label: @tr("Snoozed"); count: root.triage-snoozed; on: root.scope == "snoozed"; accessible-id: "scope-snoozed"; shortcut-action: "list-snoozed"; clicked => { root.choose-scope("snoozed"); } }
                 }
@@ -517,6 +512,24 @@ export component Sidebar inherits Surface {
               color: Palette.muted;
               font-size: ChromeText.detail;
               horizontal-alignment: center;
+          }
+          // An archive still loading holds a count; only a truly empty one says so.
+          if root.showing-archive && root.archived.length == 0 && root.archived-count == 0: Text {
+              font-family: Palette.chrome-family;
+              y: Grid.u4;
+              width: parent.width;
+              // i18n: archived chats list, empty state: no chat has been archived
+              text: @tr("No archived chats");
+              color: Palette.muted;
+              font-size: ChromeText.detail;
+              horizontal-alignment: center;
+              accessible-id: "archive-empty";
+          }
+          // Rows that run on under the pinned switches end at a hairline, not mid-avatar.
+          if !root.minimal && flick.content-height + flick.content-y > flick.visible-height + Grid.pixel: Rectangle {
+              y: parent.height - self.height;
+              height: Design.stroke;
+              background: Palette.rule;
           }
         }
         // The archive comes a page at a time.
