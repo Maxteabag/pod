@@ -199,8 +199,8 @@ fn address(app: &App, parsed: &Parsed) -> Result<String, String> {
         parsed.flags.contains("--allow-local") || parsed.flags.contains("--allow-loopback");
     let raw = if parsed.flags.contains("--relay") {
         relay_url.ok_or_else(|| {
-            "managed relay is not configured on this Host. Configure a relay first \
-             (see docs/security/relay-authentication.md) or pair over Tailscale/LAN."
+            "no relay is set up on this Host. Pod does not run a public relay yet: deploy your \
+             own (see docs/security/relay-authentication.md), or pair over Tailscale or LAN."
                 .to_owned()
         })?
     } else if let Some(explicit) = parsed.option("--url").filter(|url| !url.trim().is_empty()) {
@@ -313,8 +313,8 @@ fn local_url_help(listen: SocketAddr, relay_configured: bool) -> String {
     let relay_step = if relay_configured {
         "Relay:\n  pod-admin pair create --relay".to_owned()
     } else {
-        "Relay (no relay configured yet):\n\
-         \x20 Configure a managed relay first (see docs/security/relay-authentication.md), then run:\n\
+        "Relay (none set up; Pod does not run a public relay yet):\n\
+         \x20 Deploy your own relay (see docs/security/relay-authentication.md), then run:\n\
          \x20 pod-admin pair create --relay"
             .to_owned()
     };
@@ -460,13 +460,13 @@ mod tests {
         assert!(err.contains("tailscale serve --bg 7690"));
         assert!(err.contains("pod-admin pair create --url http://<lan-ip>:7690 --allow-local"));
         assert!(err.contains("--allow-loopback"));
-        assert!(err.contains("no relay configured yet"));
+        assert!(err.contains("none set up; Pod does not run a public relay yet"));
         assert!(err.contains("pod-admin pair create --relay"));
 
         let lan_bound: SocketAddr = "0.0.0.0:7690".parse().unwrap();
         let err_relay = checked_url("http://192.168.1.5:7690", false, lan_bound, true).unwrap_err();
         assert!(!err_relay.contains("loopback only"));
-        assert!(!err_relay.contains("no relay configured yet"));
+        assert!(!err_relay.contains("none set up"));
         assert!(err_relay.contains("pod-admin pair create --relay"));
 
         // --allow-local / --allow-loopback permits private LAN/loopback URLs.
