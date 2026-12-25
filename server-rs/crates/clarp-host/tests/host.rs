@@ -193,6 +193,8 @@ mod launch_refused;
 mod list_etags;
 #[path = "host/live_model.rs"]
 mod live_model;
+#[path = "host/live_transcription.rs"]
+mod live_transcription;
 #[path = "host/lockdown.rs"]
 mod lockdown;
 #[path = "host/managed_skills.rs"]
