@@ -1,6 +1,7 @@
 //! The owner can change what a chat displays without touching its conversation.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 use axum::body::Bytes;
 use axum::extract::State;
@@ -13,15 +14,17 @@ use serde_json::{Value, json};
 use crate::edge::{ApiError, App, Principal};
 use crate::fleet::{AgentRecord, Directory};
 
-#[derive(Default)]
+/// Cloned, it is the same choices: one is handed on from directory to directory while nothing
+/// it is made of changes.
+#[derive(Clone, Default, PartialEq)]
 pub(crate) struct Roster {
     global: Visibility,
-    chats: HashMap<String, Chat>,
+    chats: Arc<HashMap<String, Chat>>,
 }
 
 /// One chat's choices: what holds when it has none of its own, its own, and whether its
 /// turns that answer another agent are kept out of it.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct Chat {
     default: Visibility,
     /// Where the default comes from: `global`, or `helper` for a helper's own chat.
@@ -84,7 +87,18 @@ impl Roster {
                 (agent.agent_id.clone(), chat)
             })
             .collect();
-        Self { global, chats }
+        Self {
+            global,
+            chats: Arc::new(chats),
+        }
+    }
+
+    /// Whether two records of an agent have the same choices under the same settings: all that
+    /// [`Roster::of`] reads of a record.
+    pub(crate) fn same(before: &AgentRecord, now: &AgentRecord) -> bool {
+        before.agent_id == now.agent_id
+            && before.backend == now.backend
+            && before.is_helper_chat() == now.is_helper_chat()
     }
 }
 
