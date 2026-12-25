@@ -322,6 +322,10 @@ pub fn row(version: &Versioned) -> Value {
         {
             row["origin"] = json!("system");
             row["text"] = json!(notice.text);
+            // A tap of proactive thinking says which track delivered it (contract 304).
+            if let Some(track) = crate::proactive::delivered_kind(&notice.id) {
+                row["proactive"] = json!(track);
+            }
             if let Some(trace_id) = notice.trace_id.as_deref().filter(|s| !s.is_empty()) {
                 row["trace_id"] = json!(trace_id);
             }

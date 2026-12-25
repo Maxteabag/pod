@@ -313,6 +313,12 @@ pub(crate) fn agent_row(member: &Member, context: &AgentRowContext<'_>) -> Value
         directory,
         &member.record.agent_id
     ));
+    // The agent's own proactive thinking choices, and whether it may have any (contract 304).
+    if let Value::Object(fields) = crate::proactive::row_fields(directory, &member.record) {
+        for (key, value) in fields {
+            row[key] = value;
+        }
+    }
     let working = view.working.as_ref();
     let sender = working
         .and_then(wire::WorkingWith::sender)

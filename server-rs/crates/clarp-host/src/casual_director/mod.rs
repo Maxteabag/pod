@@ -134,6 +134,7 @@ pub(super) fn build_reading_for_target(
         model: target.model.clone(),
         effort: target.effort.clone(),
         read_dir: None,
+        web: false,
     }
 }
 

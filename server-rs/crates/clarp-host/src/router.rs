@@ -423,6 +423,7 @@ fn build_reading(
         model: runtime.model.clone(),
         effort: runtime.effort.clone(),
         read_dir: None,
+        web: false,
     }
 }
 

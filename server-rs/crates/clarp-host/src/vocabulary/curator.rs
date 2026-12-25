@@ -247,6 +247,7 @@ async fn renew(app: App, agent_id: String) {
         model: Some(curator::MODEL.to_string()),
         effort: None,
         read_dir: None,
+        web: false,
     };
     let answered = crate::once::read_on(&app, "claude", &reading, WITHIN).await;
     match answered

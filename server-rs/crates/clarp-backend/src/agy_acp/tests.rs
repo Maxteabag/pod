@@ -75,6 +75,7 @@ fn an_isolated_question_uses_the_read_only_acp_driver() {
         model: Some("gemini-4-hydrogen-low".to_string()),
         effort: None,
         read_dir: None,
+        web: false,
     };
     let acp = AgyAcp::with_program("/opt/agy");
     let reads = acp.reads(&reading).unwrap();

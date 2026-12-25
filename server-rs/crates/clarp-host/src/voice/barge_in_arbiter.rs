@@ -320,6 +320,7 @@ pub(crate) fn build_reading(request: &BargeInArbiterRequest, runtime: &ArbiterRu
         model: runtime.model.clone(),
         effort: runtime.effort.clone(),
         read_dir: None,
+        web: false,
     }
 }
 

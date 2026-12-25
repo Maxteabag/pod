@@ -3358,6 +3358,75 @@ agent's next turn, and a lower limit applies when the next lane starts. When som
 every client is then sent `lane-settings-updated` with the new settings (without `held`). Read `GET /lane-settings` again
 on it. An older Host, or the Python Host, does not list `lane_settings` and answers `404`.
 
+### Proactive thinking: `/proactive-settings` and `/agent-proactive` (feature `proactive_thinking`, Rust Host contract 304)
+
+Two opt-in ways a frontier model thinks on after the user talked with an agent. Both are **off**
+until the owner turns them on, globally or for one agent, and both stay silent unless the model
+finds something worth saying.
+
+- **Second Thought**: when a turn the user asked for completes in a chat where it is on, the Host
+  runs one read-only check (no tools but web search and web fetch, no MCP, no conversation kept)
+  over the conversation: up to ten exchanges before, then the turn whole with the tools the agent
+  used and what they gave back. It speaks into that chat only when it found a new, verified fact, a
+  real mistake or a clearly better option. It runs on the user's own turns only, so idle agents cost
+  nothing.
+- **Lingering**: one shared background mind (never one per agent). At most every six hours, outside
+  quiet hours, it reads the exchanges that are new since it last read each chat where it is on
+  (rapid messages before one answer are one exchange; turns started by another agent or a trigger
+  are left out), keeps one plain notebook (`lingering-notebook.md` in the Host's data folder, the
+  version before each change kept as `lingering-notebook.md.bak`) and rarely taps the user in the
+  chat it is about. With nothing new to read it asks no model.
+
+Never read: helpers (and chats that were a helper's), janitors, internal agents, archived agents,
+and agents bound to a model provider of their own (`codex_provider`, `agy_provider`). Hard limits
+the Host keeps: quiet hours in the Host's local time, and a fleet-wide number of taps a day shared
+by both tracks. Once the day's taps are spent, nothing is checked until the next local day.
+
+`GET /proactive-settings` answers:
+
+```json
+{
+  "second_thought_enabled": false,
+  "lingering_enabled": false,
+  "provider": "claude",
+  "model": "claude-opus-5-6",
+  "quiet_hours_start": 22,
+  "quiet_hours_end": 8,
+  "daily_budget": 4,
+  "taps_today": 0
+}
+```
+
+- `provider`: `claude`, `codex` or `agy-acp` (a tool that can read without acting). `model`: the
+  model it runs on. Use a frontier model: in the eval of 25 Dec 2026 a small model was useful in
+  none of the times it spoke and harmful in most, the frontier model in 13 of 15.
+- `quiet_hours_start`, `quiet_hours_end`: local hours 0-23; quiet runs from start up to end, across
+  midnight when start is later. The same hour twice: never quiet.
+- `daily_budget`: 0-50 taps a day for the whole fleet. `taps_today`: taps delivered today (read only).
+
+`PUT /proactive-settings` takes any of the settable fields, answers the whole object, and every
+app is told with `{"type": "proactive-settings-updated", ...the same fields}`. A value out of range
+or of the wrong type answers `400` with `error` naming the field; what is not settable is ignored,
+so an app may send back what it read.
+
+Each agent row (`GET /agents/snapshot`) carries:
+
+- `second_thought`, `lingering`: the agent's own choice, `"default"` (follow the global switch),
+  `"on"` or `"off"`. Effective: `on` runs, `off` does not, `default` runs when the global switch is on.
+- `proactive_eligible`: `false` for an agent that is never read (above); show no controls for it.
+
+`POST /agent-proactive` with `{"session": "...", "second_thought": "on"}` (either key or both)
+sets the agent's choices and answers `{"ok": true, "session", "second_thought", "lingering",
+"proactive_eligible"}`. `400` for another word, `404` for no such agent, `409 not_eligible` for an
+agent that is never read. Apps are told with
+`{"type": "agent-roster", "kind": "proactive", "session", "agent_id", "fields": {"second_thought",
+"lingering", "proactive_eligible"}}`.
+
+A delivered tap is a quiet row of the Host's in that chat (`GET /log`): `origin: "system"`, the
+message in `text`, and `proactive`: `"second_thought"` or `"lingering"`. It is not spoken and pages
+nobody. An app that does not read `proactive` shows it as any system row. A silent check leaves
+nothing in the chat.
+
 ### Inspecting a background process: `GET /background-jobs/<job_id>`
 
 Returns 404 for an unknown job, otherwise:

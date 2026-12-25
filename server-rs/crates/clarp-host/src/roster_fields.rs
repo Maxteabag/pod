@@ -46,7 +46,13 @@ impl<'a> Roster<'a> {
 }
 
 /// The kinds whose events carry `fields`.
-pub const CARRIED: [&str; 4] = ["helper-state", "mute-changed", "chat_view", "agent-transit"];
+pub const CARRIED: [&str; 5] = [
+    "helper-state",
+    "mute-changed",
+    "chat_view",
+    "agent-transit",
+    crate::proactive::ROSTER_KIND,
+];
 
 /// Adds what the event's change moved to an `agent-roster` event of a carried kind about one
 /// agent the Host has, from the roster as it stands. Any other event is left as it is.
@@ -97,6 +103,7 @@ fn fields(kind: &str, roster: &Roster<'_>, member: &Member) -> Option<Value> {
         "chat_view" => Some(json!({
             "chat_view": crate::chat_view::preference(directory, &record.agent_id),
         })),
+        crate::proactive::ROSTER_KIND => Some(crate::proactive::row_fields(directory, record)),
         // A change of backend that begins: its row says so. One that ended changed the
         // agent's backend and model, and what follows from them: the row is read.
         "agent-transit" => {

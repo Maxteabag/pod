@@ -1,0 +1,388 @@
+//! Proactive thinking (feature `proactive_thinking`, contract 304): two opt-in ways a frontier
+//! model thinks on after the user talked with an agent, both off until the owner turns them on.
+//!
+//! - **Second Thought** ([`second_thought`]): when a turn the user asked for completes in a chat
+//!   where it is on, a read-only check re-reads the conversation (the turn's tool calls and what
+//!   they gave back included) and speaks up in that chat only when it finds something that would
+//!   change what the user does. It runs on the user's turns only, so a fleet of idle agents costs
+//!   nothing.
+//! - **Lingering** ([`lingering`]): one shared background mind, never one per agent, reads the
+//!   new exchanges of the chats where it is on, keeps one plain notebook, and rarely taps the user
+//!   on the shoulder in the chat it is about.
+//!
+//! What to say, and whether to say anything, is the model's judgement under a short prompt. The
+//! Host holds only plumbing and the hard boundaries: who may be read at all ([`eligible`]), the
+//! owner's quiet hours, and a fleet-wide cap on taps a day ([`ledger`]).
+
+pub(crate) mod exchanges;
+pub(crate) mod ledger;
+mod lingering;
+mod routes;
+mod second_thought;
+
+pub(crate) use routes::{agent_set, get, set};
+
+use clarp_kernel::python;
+use serde_json::{Value, json};
+
+use crate::edge::App;
+use crate::fleet::{AgentRecord, Directory};
+
+/// The kind of the event every app is told a change of the global settings by.
+pub(crate) const CHANGED: &str = "proactive-settings-updated";
+/// The `kind` of the `agent-roster` event a change of one agent's choices is told by.
+pub(crate) const ROSTER_KIND: &str = "proactive";
+/// The row id of a delivered tap begins with this, then the track's word: the wire marks such a
+/// row `proactive` ([`delivered_kind`]).
+pub(crate) const ROW_PREFIX: &str = "proactive-";
+
+/// The model these checks run on unless the owner chooses another. In the eval of 25 Dec 2026 a
+/// small model was right in none of the times it spoke and harmful in most; the frontier model
+/// was useful in 13 of 15. A weaker model is a worse product here, not a cheaper one.
+pub(crate) const DEFAULT_PROVIDER: &str = "claude";
+pub(crate) const DEFAULT_MODEL: &str = "claude-opus-5-6";
+/// The tools a check may run on: those that can read without acting ([`clarp_backend::Backend::reads`]).
+pub(crate) const PROVIDERS: [&str; 3] = ["claude", "codex", "agy-acp"];
+/// The most taps a day the owner may allow.
+pub(crate) const MAX_DAILY_BUDGET: u32 = 50;
+
+const KEY_SECOND_THOUGHT: &str = "proactive.second_thought_enabled";
+const KEY_LINGERING: &str = "proactive.lingering_enabled";
+const KEY_PROVIDER: &str = "proactive.provider";
+const KEY_MODEL: &str = "proactive.model";
+const KEY_QUIET_START: &str = "proactive.quiet_hours_start";
+const KEY_QUIET_END: &str = "proactive.quiet_hours_end";
+const KEY_BUDGET: &str = "proactive.daily_budget";
+
+/// One of the two ways of thinking on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Track {
+    SecondThought,
+    Lingering,
+}
+
+impl Track {
+    /// Its word on the wire: the key of an agent's choice, and a delivered row's `proactive`.
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            Self::SecondThought => "second_thought",
+            Self::Lingering => "lingering",
+        }
+    }
+
+    fn agent_key(self, agent_id: &str) -> String {
+        format!("proactive.{}.{agent_id}", self.word())
+    }
+}
+
+/// An agent's own choice for a track: follow the global switch, or on, or off.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Choice {
+    #[default]
+    Default,
+    On,
+    Off,
+}
+
+impl Choice {
+    pub(crate) fn parse(word: &str) -> Option<Self> {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "default" | "" => Some(Self::Default),
+            "on" => Some(Self::On),
+            "off" => Some(Self::Off),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::On => "on",
+            Self::Off => "off",
+        }
+    }
+
+    /// Whether the track runs for an agent with this choice under the global switch.
+    pub(crate) fn effective(self, global: bool) -> bool {
+        match self {
+            Self::Default => global,
+            Self::On => true,
+            Self::Off => false,
+        }
+    }
+}
+
+/// The owner's global settings. Both tracks are off until the owner turns them on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Settings {
+    pub second_thought: bool,
+    pub lingering: bool,
+    pub provider: String,
+    pub model: String,
+    /// The local hour quiet begins and the hour it ends; the same hour twice: never quiet.
+    pub quiet_start: u8,
+    pub quiet_end: u8,
+    /// How many taps, of both tracks together, the whole fleet may deliver in a local day.
+    pub daily_budget: u32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            second_thought: false,
+            lingering: false,
+            provider: DEFAULT_PROVIDER.to_owned(),
+            model: DEFAULT_MODEL.to_owned(),
+            quiet_start: 22,
+            quiet_end: 8,
+            daily_budget: 4,
+        }
+    }
+}
+
+impl Settings {
+    /// The settings as `stored` has them; what is not stored or is no value is the default.
+    pub(crate) fn read<'a>(stored: impl Fn(&str) -> Option<&'a str>) -> Self {
+        let base = Self::default();
+        let flag = |key: &str| stored(key).map(|word| word.trim() == "true");
+        let hour = |key: &str, or: u8| {
+            stored(key)
+                .and_then(|word| word.trim().parse::<u8>().ok())
+                .filter(|hour| *hour < 24)
+                .unwrap_or(or)
+        };
+        let word = |key: &str, or: String| {
+            stored(key)
+                .map(str::trim)
+                .filter(|word| !word.is_empty())
+                .map_or(or, str::to_owned)
+        };
+        Self {
+            second_thought: flag(KEY_SECOND_THOUGHT).unwrap_or(base.second_thought),
+            lingering: flag(KEY_LINGERING).unwrap_or(base.lingering),
+            provider: word(KEY_PROVIDER, base.provider),
+            model: word(KEY_MODEL, base.model),
+            quiet_start: hour(KEY_QUIET_START, base.quiet_start),
+            quiet_end: hour(KEY_QUIET_END, base.quiet_end),
+            daily_budget: stored(KEY_BUDGET)
+                .and_then(|word| word.trim().parse::<u32>().ok())
+                .map_or(base.daily_budget, |budget| budget.min(MAX_DAILY_BUDGET)),
+        }
+    }
+
+    pub(crate) fn of(directory: &Directory) -> Self {
+        Self::read(|key| directory.setting(key))
+    }
+
+    /// The settings as they are stored.
+    fn stored(&self) -> Vec<(String, String)> {
+        [
+            (KEY_SECOND_THOUGHT, self.second_thought.to_string()),
+            (KEY_LINGERING, self.lingering.to_string()),
+            (KEY_PROVIDER, self.provider.clone()),
+            (KEY_MODEL, self.model.clone()),
+            (KEY_QUIET_START, self.quiet_start.to_string()),
+            (KEY_QUIET_END, self.quiet_end.to_string()),
+            (KEY_BUDGET, self.daily_budget.to_string()),
+        ]
+        .into_iter()
+        .map(|(key, value)| (key.to_owned(), value))
+        .collect()
+    }
+
+    /// Takes in the fields of a request; refuses the first that is no value it can have.
+    pub(crate) fn apply(&mut self, asked: &Value) -> Result<(), String> {
+        let Some(asked) = asked.as_object() else {
+            return Err("bad json".to_owned());
+        };
+        for (key, value) in asked {
+            match key.as_str() {
+                "second_thought_enabled" | "lingering_enabled" => {
+                    let on = value
+                        .as_bool()
+                        .ok_or_else(|| format!("{key} must be true or false"))?;
+                    if key == "second_thought_enabled" {
+                        self.second_thought = on;
+                    } else {
+                        self.lingering = on;
+                    }
+                }
+                "provider" => {
+                    let provider = value.as_str().map(python::strip).unwrap_or_default();
+                    if !PROVIDERS.contains(&provider) {
+                        return Err(format!("provider must be one of: {}", PROVIDERS.join(", ")));
+                    }
+                    self.provider = provider.to_owned();
+                }
+                "model" => {
+                    let model = value.as_str().map(python::strip).unwrap_or_default();
+                    if model.is_empty() || model.len() > 200 {
+                        return Err("model must name a model".to_owned());
+                    }
+                    self.model = model.to_owned();
+                }
+                "quiet_hours_start" | "quiet_hours_end" => {
+                    let hour = value
+                        .as_u64()
+                        .filter(|hour| *hour < 24)
+                        .and_then(|hour| u8::try_from(hour).ok())
+                        .ok_or_else(|| format!("{key} must be an hour from 0 to 23"))?;
+                    if key == "quiet_hours_start" {
+                        self.quiet_start = hour;
+                    } else {
+                        self.quiet_end = hour;
+                    }
+                }
+                "daily_budget" => {
+                    self.daily_budget = value
+                        .as_u64()
+                        .filter(|budget| *budget <= u64::from(MAX_DAILY_BUDGET))
+                        .and_then(|budget| u32::try_from(budget).ok())
+                        .ok_or_else(|| {
+                            format!("daily_budget must be a number from 0 to {MAX_DAILY_BUDGET}")
+                        })?;
+                }
+                // What the Host says and is not set (`taps_today`) is ignored, so an app can
+                // send back what it read.
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the local hour `hour` falls in the quiet hours.
+    pub(crate) fn quiet_at(&self, hour: u8) -> bool {
+        quiet(hour, self.quiet_start, self.quiet_end)
+    }
+
+    pub(crate) fn global(&self, track: Track) -> bool {
+        match track {
+            Track::SecondThought => self.second_thought,
+            Track::Lingering => self.lingering,
+        }
+    }
+
+    /// The settings as the wire tells them, with the taps delivered today.
+    pub(crate) fn told(&self, taps_today: u32) -> Value {
+        json!({
+            "second_thought_enabled": self.second_thought,
+            "lingering_enabled": self.lingering,
+            "provider": self.provider,
+            "model": self.model,
+            "quiet_hours_start": self.quiet_start,
+            "quiet_hours_end": self.quiet_end,
+            "daily_budget": self.daily_budget,
+            "taps_today": taps_today,
+        })
+    }
+}
+
+/// Whether `hour` lies in the quiet hours from `start` up to `end`, across midnight where `start`
+/// is after `end`. The same hour twice is never quiet.
+pub(crate) fn quiet(hour: u8, start: u8, end: u8) -> bool {
+    match start.cmp(&end) {
+        std::cmp::Ordering::Equal => false,
+        std::cmp::Ordering::Less => hour >= start && hour < end,
+        std::cmp::Ordering::Greater => hour >= start || hour < end,
+    }
+}
+
+/// Whether the user's chat with this agent may be read by proactive thinking at all. Never a
+/// helper's chat or a janitor (thousands of them would each start checks and their turns are
+/// work between agents), never an internal or archived agent, and never an agent bound to a
+/// model provider of its own: what it says must not reach another provider.
+pub(crate) fn eligible(record: &AgentRecord) -> bool {
+    !record.is_helper_chat()
+        && !record.is_janitor
+        && !record.is_oracle_internal
+        && record.archived_at_ms.is_none()
+        && record.codex_provider.is_empty()
+        && record.agy_provider.is_empty()
+}
+
+/// An agent's own choice for a track, as the directory keeps it.
+pub(crate) fn choice(directory: &Directory, track: Track, agent_id: &str) -> Choice {
+    directory
+        .setting(&track.agent_key(agent_id))
+        .and_then(Choice::parse)
+        .unwrap_or_default()
+}
+
+/// Whether the track runs for this agent now: it is eligible, and its choice under the global
+/// switch says so.
+pub(crate) fn runs_for(
+    directory: &Directory,
+    settings: &Settings,
+    track: Track,
+    record: &AgentRecord,
+) -> bool {
+    eligible(record) && choice(directory, track, &record.agent_id).effective(settings.global(track))
+}
+
+/// The fields an agent's row carries.
+pub(crate) fn row_fields(directory: &Directory, record: &AgentRecord) -> Value {
+    json!({
+        "second_thought": choice(directory, Track::SecondThought, &record.agent_id).word(),
+        "lingering": choice(directory, Track::Lingering, &record.agent_id).word(),
+        "proactive_eligible": eligible(record),
+    })
+}
+
+/// The track a row the Host wrote with [`deliver`] was delivered by, from its id.
+pub(crate) fn delivered_kind(row_id: &str) -> Option<&'static str> {
+    let rest = row_id.strip_prefix(ROW_PREFIX)?;
+    [Track::SecondThought, Track::Lingering]
+        .into_iter()
+        .map(Track::word)
+        .find(|word| rest.strip_prefix(word).is_some_and(|tail| tail.starts_with('-')))
+}
+
+/// The local time now, in the Host's own zone.
+pub(crate) fn local_now(app: &App) -> jiff::Zoned {
+    jiff::Timestamp::from_millisecond(app.clock.now_ms())
+        .unwrap_or_else(|_| jiff::Timestamp::now())
+        .to_zoned(jiff::tz::TimeZone::system())
+}
+
+fn hour_of(at: &jiff::Zoned) -> u8 {
+    u8::try_from(at.hour()).unwrap_or(0)
+}
+
+/// The local day a tap is counted in.
+pub(crate) fn day_of(at: &jiff::Zoned) -> String {
+    at.strftime("%Y-%m-%d").to_string()
+}
+
+/// Writes a tap into the agent's chat as a quiet row of the Host's, once under `row_id`, after
+/// the last checks of the hard boundaries: not in quiet hours, and the fleet's taps of today
+/// not spent. Answers whether it was delivered.
+async fn deliver(app: &App, member: &crate::fleet::Member, row_id: String, text: &str) -> bool {
+    let settings = Settings::of(&app.fleet.directory());
+    let now = local_now(app);
+    if settings.quiet_at(hour_of(&now)) {
+        return false;
+    }
+    if !ledger::take(app, &day_of(&now), settings.daily_budget) {
+        return false;
+    }
+    match member.agent.note(row_id, text.trim().to_owned()).await {
+        Ok(written) => written,
+        Err(why) => {
+            eprintln!(
+                "clarp-host: proactive tap for {} was not written: {}",
+                member.record.session, why.0
+            );
+            false
+        }
+    }
+}
+
+/// Starts both tracks' workers. Each does nothing while no chat has its track on.
+pub fn start(app: &App) {
+    second_thought::start(app);
+    lingering::start(app);
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests;

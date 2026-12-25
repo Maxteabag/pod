@@ -1,0 +1,330 @@
+use clarp_actor::conversation::{ReadAt, ReadInto, Versioned};
+use clarp_kernel::conversation::{Entry, Message, Reply, ToolCall, ToolStatus};
+use clarp_kernel::turn::Origin;
+use serde_json::json;
+
+use super::exchanges::{self, Exchange};
+use super::ledger::{self, Ledger};
+use super::lingering::{self, Answer};
+use super::second_thought::spoken;
+use super::*;
+
+#[test]
+fn both_tracks_are_off_and_on_a_frontier_model_until_the_owner_says_otherwise() {
+    let settings = Settings::read(|_| None);
+    assert_eq!(settings, Settings::default());
+    assert!(!settings.second_thought);
+    assert!(!settings.lingering);
+    assert_eq!(settings.provider, "claude");
+    assert_eq!(settings.model, "claude-opus-5-6");
+    assert_eq!((settings.quiet_start, settings.quiet_end), (22, 8));
+    assert_eq!(settings.daily_budget, 4);
+    let told = settings.told(0);
+    assert_eq!(told["second_thought_enabled"], false);
+    assert_eq!(told["lingering_enabled"], false);
+    assert_eq!(told["taps_today"], 0);
+}
+
+#[test]
+fn a_change_takes_what_it_names_keeps_the_rest_and_refuses_what_is_no_value() {
+    let mut settings = Settings::default();
+    settings
+        .apply(&json!({"second_thought_enabled": true, "quiet_hours_end": 7, "taps_today": 3}))
+        .unwrap();
+    assert!(settings.second_thought);
+    assert!(!settings.lingering);
+    assert_eq!(settings.quiet_end, 7);
+    let stored = settings.stored();
+    let again = Settings::read(|key| {
+        stored
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
+    });
+    assert_eq!(again, settings);
+    for bad in [
+        json!({"second_thought_enabled": "yes"}),
+        json!({"quiet_hours_start": 24}),
+        json!({"daily_budget": 51}),
+        json!({"provider": "grok"}),
+        json!({"model": ""}),
+        json!([1]),
+    ] {
+        let mut copy = settings.clone();
+        assert!(copy.apply(&bad).is_err(), "{bad}");
+    }
+    // What is stored badly reads as the default.
+    let read = Settings::read(|key| (key == "proactive.quiet_hours_start").then_some("99"));
+    assert_eq!(read.quiet_start, 22);
+}
+
+#[test]
+fn an_agent_follows_the_global_switch_unless_it_chose_on_or_off() {
+    for global in [false, true] {
+        assert_eq!(Choice::Default.effective(global), global);
+        assert!(Choice::On.effective(global));
+        assert!(!Choice::Off.effective(global));
+    }
+    assert_eq!(Choice::parse("ON"), Some(Choice::On));
+    assert_eq!(Choice::parse("default"), Some(Choice::Default));
+    assert_eq!(Choice::parse("sometimes"), None);
+}
+
+#[test]
+fn helpers_janitors_archived_internal_and_bound_agents_are_never_read() {
+    let base = AgentRecord {
+        agent_id: "a".into(),
+        session: "a".into(),
+        ..AgentRecord::default()
+    };
+    assert!(eligible(&base));
+    let excluded: [fn(&mut AgentRecord); 7] = [
+        |r| r.role = "helper".into(),
+        |r| r.helper_chat = true,
+        |r| r.is_janitor = true,
+        |r| r.is_oracle_internal = true,
+        |r| r.archived_at_ms = Some(1),
+        |r| r.codex_provider = "own".into(),
+        |r| r.agy_provider = "own".into(),
+    ];
+    for change in excluded {
+        let mut record = base.clone();
+        change(&mut record);
+        assert!(!eligible(&record), "{record:?}");
+    }
+}
+
+#[test]
+fn quiet_hours_run_across_midnight_and_the_same_hour_twice_is_never_quiet() {
+    let quiet_at: Vec<u8> = (0..24).filter(|hour| quiet(*hour, 22, 8)).collect();
+    assert_eq!(quiet_at, vec![0, 1, 2, 3, 4, 5, 6, 7, 22, 23]);
+    let day: Vec<u8> = (0..24).filter(|hour| quiet(*hour, 9, 17)).collect();
+    assert_eq!(day, (9..17).collect::<Vec<u8>>());
+    assert!((0..24).all(|hour| !quiet(hour, 5, 5)));
+}
+
+#[test]
+fn the_fleet_gets_no_more_taps_a_day_than_the_budget_and_a_new_day_starts_at_none() {
+    let mut ledger = Ledger::default();
+    assert!((0..4).all(|_| ledger.take("2026-12-25", 4)));
+    assert!(!ledger.take("2026-12-25", 4));
+    assert_eq!(ledger.taps_on("2026-12-25"), 4);
+    assert_eq!(ledger.taps_on("2026-12-26"), 0);
+    assert!(ledger.take("2026-12-26", 4));
+    assert_eq!(ledger.taps, 1);
+    assert!(!Ledger::default().take("2026-12-26", 0));
+}
+
+fn row(entry: Entry, revision: u64, turn: Option<u64>) -> Versioned {
+    let mut row = Versioned::of(entry, revision, i64::try_from(revision).unwrap() * 1000);
+    row.turn_number = turn;
+    row
+}
+
+fn said(id: &str, text: &str, turn: u64) -> Versioned {
+    row(
+        Entry::Message(Message {
+            id: id.into(),
+            text: text.into(),
+            ..Message::default()
+        }),
+        0,
+        Some(turn),
+    )
+}
+
+fn answered(id: &str, text: &str, turn: u64, origin: Origin) -> Versioned {
+    row(
+        Entry::Reply(Reply {
+            id: id.into(),
+            turn,
+            text: text.into(),
+            origin,
+            ..Reply::default()
+        }),
+        0,
+        Some(turn),
+    )
+}
+
+fn tool(id: &str, turn: u64, command: &str, output: &str) -> ToolCall {
+    ToolCall {
+        id: id.into(),
+        turn,
+        name: "Bash".into(),
+        input: json!({"command": command}),
+        status: ToolStatus::Ok,
+        output: Some(output.into()),
+        ..ToolCall::default()
+    }
+}
+
+/// Numbers the rows in their order, as a conversation's revisions are.
+fn numbered(mut rows: Vec<Versioned>) -> Vec<Versioned> {
+    for (at, row) in rows.iter_mut().enumerate() {
+        row.revision = at as u64 + 1;
+        row.ts_ms = (at as i64 + 1) * 1000;
+    }
+    rows
+}
+
+#[test]
+fn rapid_messages_before_one_answer_are_one_exchange_and_other_agents_turns_are_no_answer() {
+    let agent = Origin::Agent {
+        agent_id: "other".into(),
+    };
+    let mut asked_by_agent = said("m-agent", "coordinate please", 3);
+    if let Entry::Message(message) = &mut asked_by_agent.entry {
+        message.origin = agent.clone();
+    }
+    let mut coordination = answered("r-coord", "done for the other agent", 3, agent.clone());
+    coordination.coordination = Some("other".into());
+    let rows = numbered(vec![
+        said("m1", "Can I resign with 14 days notice?", 1),
+        said("m2", "I mean from ECIT", 2),
+        answered("r1", "Yes, 14 days.", 1, Origin::User),
+        answered("r2", "Your contract says 14 days.", 2, Origin::User),
+        asked_by_agent,
+        coordination,
+        answered("r-agent", "agent turn reply", 3, agent),
+        said("m4", "Thanks", 4),
+        answered("r4", "You're welcome.", 4, Origin::User),
+    ]);
+    let all = exchanges::pair(&rows);
+    assert_eq!(all.len(), 2, "{all:?}");
+    assert_eq!(all[0].user, "Can I resign with 14 days notice?\nI mean from ECIT");
+    assert_eq!(all[0].turns, vec![1, 2]);
+    assert_eq!(all[0].reply(), "Yes, 14 days.\n\nYour contract says 14 days.");
+    assert_eq!(all[1].user, "Thanks");
+    assert_eq!(all[1].reply(), "You're welcome.");
+    assert_eq!(all[1].revision, 9);
+}
+
+#[test]
+fn a_message_steered_into_a_running_turn_joins_its_exchange_and_the_tools_come_along() {
+    let mut steered = said("m2", "also check the README", 2);
+    steered.read_into = Some(ReadInto {
+        trace_id: "t1".into(),
+        turn: 1,
+        at: ReadAt::Steer,
+    });
+    let mut working = answered("r1a", "Reading the files.", 1, Origin::User);
+    working.commentary = true;
+    working.tools = vec![tool("t-ls", 1, "ls -la", "a.txt README.md")];
+    let mut running = tool("t-run", 1, "sleep 99", "");
+    running.status = ToolStatus::Running;
+    let rows = numbered(vec![
+        said("m1", "What files are there?", 1),
+        working,
+        steered,
+        row(Entry::Tool(tool("t-cat", 1, "cat README.md", "# Title")), 0, Some(1)),
+        row(Entry::Tool(running), 0, Some(1)),
+        answered("r1b", "Two files: a.txt and README.md.", 1, Origin::User),
+    ]);
+    let all = exchanges::pair(&rows);
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert_eq!(all[0].user, "What files are there?\nalso check the README");
+    assert_eq!(all[0].reply(), "Two files: a.txt and README.md.");
+    assert_eq!(
+        all[0].tools,
+        vec![
+            "Bash [ok]: ls -la -> a.txt README.md".to_owned(),
+            "Bash [ok]: cat README.md -> # Title".to_owned(),
+        ]
+    );
+    let shown = exchanges::transcript(&all, 0, |_| "2026-12-25 10:00".into());
+    assert!(shown.contains("(Agent tool calls during this turn, abbreviated:)\n- Bash [ok]: ls -la"));
+    assert!(shown.contains("Agent (the quick reply): Two files"));
+}
+
+#[test]
+fn a_second_thought_sees_ten_exchanges_before_its_own_shortened() {
+    let mut all: Vec<Exchange> = Vec::new();
+    for at in 0..14 {
+        let rows = numbered(vec![
+            said("m", &format!("question {at}"), 1),
+            answered("r", &"x".repeat(3000), 1, Origin::User),
+        ]);
+        all.extend(exchanges::pair(&rows));
+    }
+    let shown = exchanges::transcript(&all, 13, |_| "t".into());
+    assert!(!shown.contains("question 2\n"));
+    assert!(shown.contains("question 3"));
+    assert!(shown.contains("[…500 chars cut]"));
+    assert!(shown.ends_with(&"x".repeat(3000)));
+}
+
+#[test]
+fn lingering_reads_what_is_new_since_its_cursor_and_a_new_chat_back_one_day() {
+    let rows = numbered(vec![
+        said("m1", "old", 1),
+        answered("r1", "old answer", 1, Origin::User),
+        said("m2", "new", 2),
+        answered("r2", "new answer", 2, Origin::User),
+        said("m3", "unanswered", 3),
+    ]);
+    let all = exchanges::pair(&rows);
+    let new = lingering::fresh(all.clone(), Some(2), 0);
+    assert_eq!(new.iter().map(|e| e.user.as_str()).collect::<Vec<_>>(), ["new"]);
+    let day = 24 * 60 * 60 * 1000;
+    assert_eq!(lingering::fresh(all.clone(), None, 2500 + day).len(), 1);
+    assert_eq!(lingering::fresh(all, None, 0).len(), 2);
+}
+
+fn scratch(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "clarp-proactive-{name}-{}-{}",
+        std::process::id(),
+        jiff::Timestamp::now().as_nanosecond()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn the_notebook_keeps_the_version_it_replaces_so_no_change_wipes_it() {
+    let dir = scratch("notebook");
+    assert_eq!(ledger::notebook(&dir), "");
+    assert!(ledger::keep_notebook(&dir, "# Notes\n- first").unwrap());
+    assert!(!dir.join(ledger::NOTEBOOK_BACKUP).exists());
+    assert!(!ledger::keep_notebook(&dir, "# Notes\n- first").unwrap());
+    assert!(ledger::keep_notebook(&dir, "# Notes\n- second").unwrap());
+    assert_eq!(ledger::notebook(&dir), "# Notes\n- second");
+    assert_eq!(
+        std::fs::read_to_string(dir.join(ledger::NOTEBOOK_BACKUP)).unwrap(),
+        "# Notes\n- first"
+    );
+    let leftovers: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+        .collect();
+    assert!(leftovers.is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn answers_are_read_as_silence_unless_they_speak_words() {
+    assert_eq!(
+        spoken(r#"{"speak": true, "message": " On second thought: X. ", "private_note": "n"}"#),
+        Some("On second thought: X.".to_owned())
+    );
+    assert_eq!(spoken(r#"{"speak": true, "message": "", "private_note": ""}"#), None);
+    assert_eq!(spoken(r#"{"speak": false, "message": "x", "private_note": ""}"#), None);
+    assert_eq!(spoken("not json"), None);
+    let answer = Answer::read(
+        r##"{"messages": [{"chat": "#aquaria", "text": "Ask first."}, {"chat": "", "text": "x"}],
+            "notebook": "", "private_note": "n"}"##,
+    )
+    .unwrap();
+    assert_eq!(answer.messages, vec![("#aquaria".to_owned(), "Ask first.".to_owned())]);
+    assert!(answer.notebook.is_empty());
+}
+
+#[test]
+fn a_delivered_row_says_which_track_wrote_it() {
+    assert_eq!(delivered_kind("proactive-second_thought-a-7"), Some("second_thought"));
+    assert_eq!(delivered_kind("proactive-lingering-a-ff00aa"), Some("lingering"));
+    assert_eq!(delivered_kind("proactive-other-a"), None);
+    assert_eq!(delivered_kind("call:1"), None);
+}

@@ -460,6 +460,7 @@ where
         model: None,
         effort: None,
         read_dir: None,
+        web: false,
     };
     match invoke(&reading).and_then(|raw| parse_verdict(&raw)) {
         Ok(verdict) => apply_safety_physics(candidate, verdict),
