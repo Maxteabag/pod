@@ -253,7 +253,6 @@ pub const ABSENT: &[(&str, &str)] = &[
     ("CLARP_SHIM_SOCKET", "caller"),
     ("DBUS_SESSION_BUS_ADDRESS", "caller"),
     // A switch: off unless a test turns it on.
-    ("CLARP_SEALED", "switch"),
     ("CLARP_FORK", "switch"),
     ("CLARP_HEARTBEATS_DISABLED", "switch"),
     ("CLARP_INTENTIONS_AUTO_CAPTURE", "switch"),
@@ -318,6 +317,8 @@ pub const NOT_READ: &[&str] = &[
     "CLAUDE_PWA_EXTRA",
     "DEPLOYED_VERSION",
     "GET",
+    // A folder many machines keep their repositories in (vocabulary/curator.rs).
+    "GIT",
     "LS",
     "POD_",
     // Set from the chosen cwd for the shim child, never read from the ambient environment.
