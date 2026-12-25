@@ -821,7 +821,7 @@ send("result", subtype="success", is_error=False, result=reply)
 
 #[test]
 fn intentions_janitor_runs_as_real_pod_agent_with_full_tools_and_no_vetoes() {
-    let place = Place::new("intentions-agent-janitor-hygiene");
+    let place = Place::new("janitor-hygiene");
     let claude = place.root.join("claude");
     program(&claude, CLAUDE_JANITOR_HARNESS);
     let host = place.start_in(
@@ -1002,7 +1002,7 @@ fn intentions_janitor_runs_as_real_pod_agent_with_full_tools_and_no_vetoes() {
 
 #[test]
 fn capture_and_idle_trigger_real_pod_agent_janitor() {
-    let place = Place::new("intentions-agent-janitor-capture");
+    let place = Place::new("janitor-capture");
     let claude = place.root.join("claude");
     program(&claude, CLAUDE_JANITOR_HARNESS);
     let host = place.start_in(
