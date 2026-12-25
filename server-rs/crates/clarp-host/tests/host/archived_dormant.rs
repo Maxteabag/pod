@@ -228,9 +228,22 @@ fn idle_active_agents_retire_after_window_and_wake_transparently() {
             .is_some_and(|rows| rows.iter().any(|r| r["role"] == "assistant"))
     });
 
+    let replied_ms = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as i128;
+
     // After completing the turn and idling past the window, the thread retires again.
     wait_for("woken active agent to retire again", || {
         idle_agent_thread_count(pid) == 0
+    });
+
+    // It is parked with when its last send was read or failed, not with when it was parked: the
+    // experience watch, which looks at the last minutes over and over, would wake it each time.
+    let kept = place.root.join("data/agents/idle-0000/boot-view.json");
+    wait_for("the parked agent's view to be kept", || {
+        std::fs::read(&kept)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .and_then(|view| view["experience_quiet_since_ms"].as_i64())
+            .is_some_and(|quiet| i128::from(quiet) <= replied_ms)
     });
 }
 

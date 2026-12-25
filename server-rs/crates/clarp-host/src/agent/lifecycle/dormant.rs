@@ -73,35 +73,11 @@ impl Worker {
         if prune_cursors && let Some(actor) = self.actor.as_mut() {
             let _ = actor.prune_obsolete_cursors();
         }
-        // Compute a sound lower bound for empty experience windows before locking `close -> slot`
-        // so periodic `experience_watch` sweeps never wake long-idle dormant agents.
-        let now_ms = self.now_ms();
-        let experience_quiet_since_ms = self.actor.as_ref().map(|actor| {
-            const QUIET_PROBE_MS: i64 = 24 * 60 * 60 * 1_000;
-            let probe_since = now_ms.saturating_sub(QUIET_PROBE_MS);
-            let view = self.view.borrow();
-            let looks_quiet_24h = view.last_real_message_ms < probe_since
-                && view.last_activity_ms < probe_since
-                && view.latest_turn_start < probe_since
-                && view
-                    .status
-                    .completed_at_ms
-                    .is_none_or(|at| at < probe_since)
-                && view
-                    .status
-                    .last
-                    .as_ref()
-                    .is_none_or(|last| last.ended_at_ms < probe_since);
-            if looks_quiet_24h
-                && let Ok(window) = actor.experience_window(probe_since, now_ms)
-                && window.reads.is_empty()
-                && window.failed == 0
-            {
-                probe_since
-            } else {
-                now_ms
-            }
-        });
+        // An idle agent's window of the experience watch is empty where it begins after the newest
+        // thing it has. Read before locking `close -> slot`; the periodic sweep then answers for
+        // the parked agent without waking it (a wake replays its log, and parks it again only for
+        // the next sweep to wake it).
+        let experience_quiet_since_ms = self.actor.as_ref().map(Actor::experience_newest_ms);
         // For SQLite logs during idle/archive retirement (never boot-time parking), drop the
         // actor's sole writer connection off-locks and run superseded-key + consolidated-goal
         // compaction plus legacy auto_vacuum migration / incremental_vacuum reclamation. Keeping a

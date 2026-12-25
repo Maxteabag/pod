@@ -533,14 +533,6 @@ impl Actor {
             .collect()
     }
 
-    pub fn experience_window(
-        &self,
-        since: i64,
-        now: i64,
-    ) -> Result<clarp_kernel::experience::Window, ActorError> {
-        Ok(self.recorder.experience_window(since, now)?)
-    }
-
     /// The item a user can edit or withdraw while it is waiting.
     pub fn queue_item(&self, turn: TurnId) -> Result<Option<Waiting>, ActorError> {
         self.recorder

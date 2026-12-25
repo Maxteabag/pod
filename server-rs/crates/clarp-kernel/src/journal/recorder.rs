@@ -377,6 +377,11 @@ impl Recorder {
         })
     }
 
+    /// The newest moment an [`Self::experience_window`] has something of, or `0`.
+    pub fn experience_newest_ms(&self) -> i64 {
+        self.experience.newest_ms()
+    }
+
     pub fn log(&self) -> &dyn AgentLog {
         self.log.as_ref()
     }
