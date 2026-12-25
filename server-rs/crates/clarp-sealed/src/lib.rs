@@ -255,6 +255,7 @@ pub const ABSENT: &[(&str, &str)] = &[
     // A switch: off unless a test turns it on.
     ("CLARP_FORK", "switch"),
     ("CLARP_HEARTBEATS_DISABLED", "switch"),
+    ("CLAUDE_PWA_HEARTBEAT_ACTIVE_HOURS", "switch"),
     ("CLARP_INTENTIONS_AUTO_CAPTURE", "switch"),
     ("CLARP_MODULES_PRESET", "switch"),
     ("CLARP_MODULES_ENABLE", "switch"),

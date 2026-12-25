@@ -133,6 +133,8 @@ mod goal_stdin;
 mod harness;
 #[path = "host/harness_providers.rs"]
 mod harness_providers;
+#[path = "host/heartbeat_quiet_hours.rs"]
+mod heartbeat_quiet_hours;
 #[path = "host/helper_conversation.rs"]
 mod helper_conversation;
 #[path = "host/helper_moved.rs"]
