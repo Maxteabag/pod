@@ -31253,13 +31253,10 @@ else:
     let before = asked().len();
     let (status, _) = dictate("one");
     assert_eq!(status, 200);
-    // A one-off model sees this Host's tool directory and its provider fixture.
+    // The question holds other agents' words: the model asked is told nothing of this Host.
     let child_paths: Value =
         serde_json::from_slice(&std::fs::read(place.root.join("child-paths")).unwrap()).unwrap();
-    assert_eq!(
-        child_paths,
-        json!([null, null, null, "/fixture/share", "fixture-provider"])
-    );
+    assert_eq!(child_paths, json!([null, null, null, null, null]));
     let tools: Vec<String> = asked()[before..].iter().map(|(t, _)| t.clone()).collect();
     assert_eq!(&tools[..2], ["codex", "claude"]);
     let decided = newest();
@@ -31458,12 +31455,7 @@ else:print(json.dumps({"type":"item.completed","item":{"type":"agent_message","t
     assert_eq!(dictate(&h, "one").1["session"], anna);
     assert_eq!(
         calls(),
-        vec![
-            json!(["codex", "primary"]),
-            json!(["claude", "alternate"]),
-            json!(["codex", "primary"]),
-            json!(["claude", "alternate"]),
-        ]
+        vec![json!(["codex", "primary"]), json!(["claude", "alternate"]),]
     );
     wait_for("a single delivery after the alternate answers", || {
         h.conversation(&anna)
@@ -31484,7 +31476,7 @@ else:print(json.dumps({"type":"item.completed","item":{"type":"agent_message","t
     let delegator = h.get("/janitors/clarp-message-delegator")["janitor"]["agent_id"].clone();
     drop(h);
     let first = receipts(&place);
-    assert_eq!(first.len(), 2);
+    assert_eq!(first.len(), 1);
     assert_eq!(
         (
             &first[0]["backend"],
@@ -31499,8 +31491,7 @@ else:print(json.dumps({"type":"item.completed","item":{"type":"agent_message","t
             &json!("completed")
         )
     );
-    // Routing away from Mike triggers a broad scan. Each phase owns a claim;
-    // the caller delivers the message only after both phases have finished.
+    // The one question owns one claim.
     let phases: Vec<_> = first
         .iter()
         .map(|row| {
@@ -31512,7 +31503,7 @@ else:print(json.dumps({"type":"item.completed","item":{"type":"agent_message","t
                 .unwrap()
         })
         .collect();
-    assert_eq!(phases, ["broad", "initial"]);
+    assert_eq!(phases, ["initial"]);
     assert!(first[0]["finished_at"].as_i64() >= first[0]["started_at"].as_i64());
     assert!(first[0]["result_json"].is_null());
     assert_eq!(first[0]["reason"], "RuntimeError");
@@ -31522,16 +31513,13 @@ else:print(json.dumps({"type":"item.completed","item":{"type":"agent_message","t
     assert_eq!(h.get(policy), saved);
     mode("ok");
     assert_eq!(dictate(&h, "two").1["session"], anna);
-    assert_eq!(
-        calls()[4..],
-        [json!(["codex", "primary"]), json!(["codex", "primary"])]
-    );
+    assert_eq!(calls()[2..], [json!(["codex", "primary"])]);
     drop(h);
     assert_eq!(receipts(&place), first);
     let h = start();
     mode("decline");
     let _ = dictate(&h, "denied");
-    assert_eq!(calls()[6..], [json!(["codex", "primary"])]);
+    assert_eq!(calls()[3..], [json!(["codex", "primary"])]);
     drop(h);
     assert_eq!(receipts(&place), first);
     // A crash can leave a durable running receipt. Restore that state for a distinct
@@ -31565,7 +31553,7 @@ else:print(json.dumps({"type":"item.completed","item":{"type":"agent_message","t
         std::fs::write(place.root.join("release"), "").unwrap();
         let (code, answer) = running.join().unwrap();
         assert_eq!(code, 200, "{answer}");
-        assert_eq!(answer["orchestrator"]["action"], "fallback", "{answer}");
+        assert_eq!(answer["orchestrator"]["action"], "clarify", "{answer}");
     });
 
     assert!(
@@ -31590,13 +31578,7 @@ else:print(json.dumps({"type":"item.completed","item":{"type":"agent_message","t
     mode("ok");
     let count = calls().len();
     assert_eq!(dictate(&h, "mixed").1["session"], anna);
-    assert_eq!(
-        &calls()[count..],
-        &[
-            json!(["claude", "alternate"]),
-            json!(["claude", "alternate"])
-        ]
-    );
+    assert_eq!(&calls()[count..], &[json!(["claude", "alternate"])]);
     drop(h);
     let rows = receipts(&place);
     assert!(rows.iter().any(|r| r["status"] == "cancelled"));
@@ -31624,7 +31606,7 @@ else:print(json.dumps({"type":"item.completed","item":{"type":"agent_message","t
             .iter()
             .filter(|r| r["model"] == "api-backup" && r["status"] == "failed")
             .count(),
-        3
+        2
     );
     let h = start();
     mode("managed");
@@ -31699,7 +31681,7 @@ if (root/"hang").exists() and tool=="opencode":
     import time
     time.sleep(20)
 if (root/"fail").exists():sys.exit(3)
-answer=json.dumps({"kind":"status_query","target_session":"recorder","confidence":0.99})
+answer=json.dumps({"action":"ignore","target_session":None,"reason":"synthetic","clarify_question":None})
 if tool=="muse": print(json.dumps({"payload_type":"run.terminal.completed","payload":{"text":answer}}))
 elif tool=="grok":print(json.dumps({"type":"text","data":answer}))
 elif tool=="codex":print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":answer}}))
@@ -31744,7 +31726,7 @@ else:print(answer)
     };
     let who = |tool: &str| json!({"provider":tool,"model":"synthetic-model"});
     let mut rev = 0;
-    for tool in ["claude", "codex", "grok", "muse"] {
+    for tool in ["claude", "codex"] {
         assert_eq!(
             save(
                 &host,
@@ -31763,9 +31745,8 @@ else:print(answer)
             let token = format!("private-test-utterance-{tool}-{broken}");
             let before = observed().len();
             let reply = ask(&token, &token);
-            if !broken {
-                assert_eq!(reply.1["orchestrator"]["action"], "status", "{reply:?}");
-            }
+            let done = if broken { "clarify" } else { "ignored" };
+            assert_eq!(reply.1["orchestrator"]["action"], done, "{reply:?}");
             let rows = observed();
             assert_eq!(rows.len(), before + 1);
             let row = rows.last().unwrap();
@@ -31775,25 +31756,27 @@ else:print(answer)
                 !argv.iter().any(|a| a.as_str().unwrap().contains(&token)),
                 "{tool} prompt on argv"
             );
-            if matches!(tool, "grok" | "muse") {
-                assert_eq!(argv[argv.len() - 2], "--prompt-file");
-                assert_eq!(row["stdin"], "");
-                assert!(row["contents"].as_str().unwrap().contains(&token));
-                assert_eq!(row["directory_mode"], 0o700);
-                assert_eq!(row["mode"], 0o600);
-                let path = std::path::Path::new(row["path"].as_str().unwrap());
-                assert!(!path.exists());
-                assert!(!path.parent().unwrap().exists());
-            } else {
-                assert!(row["stdin"].as_str().unwrap().contains(&token));
-                if tool == "codex" {
-                    assert_eq!(argv.last().unwrap(), "-");
-                }
+            assert!(row["stdin"].as_str().unwrap().contains(&token));
+            if tool == "codex" {
+                assert_eq!(argv.last().unwrap(), "-");
             }
             if broken {
                 std::fs::remove_file(flag).unwrap();
             }
         }
+    }
+    // These act without asking in a turn, so they are never given somebody's words to place:
+    // the next model of the chain is asked instead.
+    for tool in ["grok", "muse"] {
+        let patch = json!({"model_chain":[who(tool),who("claude")]});
+        assert_eq!(save(&host, json!(rev), patch).0, 200);
+        rev += 1;
+        let before = observed().len();
+        let reply = ask("a question for a reader", &format!("reader-{tool}"));
+        assert_eq!(reply.1["orchestrator"]["action"], "ignored", "{reply:?}");
+        let rows = observed();
+        assert_eq!(rows.len(), before + 1);
+        assert_eq!(rows[before]["tool"], "claude");
     }
     assert_eq!(
         save(
@@ -31807,12 +31790,15 @@ else:print(answer)
     let before = observed().len();
     assert_eq!(
         ask("short question", "small-argv").1["orchestrator"]["action"],
-        "status"
+        "ignored"
     );
     assert_eq!(observed()[before]["tool"], "opencode");
     let before = observed().len();
     let long = format!("private-broad-question-{}", "x".repeat(131072));
-    assert_eq!(ask(&long, "overflow").1["orchestrator"]["action"], "status");
+    assert_eq!(
+        ask(&long, "overflow").1["orchestrator"]["action"],
+        "ignored"
+    );
     let rows = observed();
     assert_eq!(
         rows.len(),
@@ -31825,7 +31811,7 @@ else:print(answer)
     std::fs::write(doors.root.join("hang"), "").unwrap();
     assert_eq!(
         ask("short timeout question", "timeout-fallback").1["orchestrator"]["action"],
-        "status"
+        "ignored"
     );
     let revision = host.get(policy)["revision"].clone();
     assert_eq!(
@@ -31836,7 +31822,7 @@ else:print(answer)
     let recent = host.get("/orchestrator/decisions");
     assert_eq!(
         recent["decisions"][0]["error"],
-        "opencode timed out after 0.4 s"
+        "opencode timed out after 1 s"
     );
     drop(host);
     let overflow_receipt = receipts(&doors)
