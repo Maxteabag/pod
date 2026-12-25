@@ -170,42 +170,6 @@ msgstr "Abre un chat en la barra lateral o inicia uno abajo."
 msgid "New chat"
 msgstr "Nuevo chat"
 
-#. Chat starter, draft a meeting agenda
-msgid "Plan a meeting"
-msgstr "Planificar una reunión"
-
-#. Chat starter, editable request inserted into the message box
-msgid "Draft a 15-minute agenda for a weekly team check-in."
-msgstr "Prepara una agenda para una reunión semanal de equipo de 15 minutos."
-
-#. Chat starter, plan a project
-msgid "Plan a project"
-msgstr "Planificar un proyecto"
-
-#. Chat starter, editable request inserted into the message box
-msgid "Ask me three questions to help me plan a project."
-msgstr "Hazme tres preguntas para ayudarme a planificar un proyecto."
-
-#. Chat starter, review changes to a project
-msgid "Review changes"
-msgstr "Revisar cambios"
-
-#. Chat starter, editable request inserted into the message box
-msgid "Review my latest code changes and explain any risks in plain language."
-msgstr "Revisa mis últimos cambios de código y explica los riesgos con palabras sencillas."
-
-#. Chat starter, draft an email
-msgid "Draft an email"
-msgstr "Redactar un correo"
-
-#. Chat starter, editable request inserted into the message box
-msgid "Draft a friendly reminder to send feedback by Friday."
-msgstr "Redacta un recordatorio amable para que nos envíen sus comentarios antes del viernes."
-
-#. Instant New Chat Canvas subtitle below the greeting
-msgid "Edit your message below, then send it."
-msgstr "Edita tu mensaje abajo y envíalo."
-
 #. Instant New Chat Canvas status line while creating the agent session
 msgid "Starting a chat with {}…"
 msgstr "Iniciando un chat con {}…"
@@ -321,10 +285,6 @@ msgstr "Volver al chat · Esc"
 #. Instant New Chat Canvas button that opens the full advanced New Session dialog
 msgid "More options…"
 msgstr "Más opciones…"
-
-#. Instant New Chat Canvas greeting heading
-msgid "What would you like to work on?"
-msgstr "¿En qué te gustaría trabajar?"
 
 #. Organization navigation, tab for agents shared with the member's groups
 msgid "Agents"

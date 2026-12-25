@@ -3,86 +3,18 @@ import { ScrollView } from "std-widgets.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
-import { Palette, Look } from "../theme.slint";
+import { Palette } from "../theme.slint";
 import { ComposerReadout } from "../composer/readout.slint";
 import { TipButton } from "../composer.slint";
 import { LaunchHub } from "../launch.slint";
 import { BackendIcons } from "../brand.slint";
 import { FollowSelect } from "../agent_controls.slint";
-import { PodMark } from "../kit/pod_mark.slint";
 
-struct Suggestion {
-    id: string,
-    title: string,
-    prompt: string,
-}
-
-component Starter inherits Rectangle {
-    in property <Suggestion> item;
-    in property <bool> compact;
-    horizontal-stretch: 1;
-    min-width: 0px;
-    preferred-width: 0px;
-    min-height: root.compact ? Grid.u22 : Math.max(Grid.u31, copy.preferred-height);
-    vertical-stretch: 0;
-    border-radius: Design.card;
-    background: touch.has-hover ? Palette.hover : Glass.card;
-    border-width: Grid.pixel;
-    border-color: touch.has-hover ? Palette.accent.with-alpha(0.45) : Palette.rule;
-    accessible-role: button;
-    accessible-id: root.item.id;
-    accessible-label: root.item.title;
-    accessible-description: root.item.prompt;
-    accessible-action-default => { LaunchHub.instant-starter(root.item.prompt); }
-    copy := VerticalLayout {
-        padding-top: Space.medium;
-        padding-bottom: Space.medium;
-        padding-left: Space.gutter;
-        padding-right: Space.gutter;
-        alignment: center;
-        spacing: Space.tight;
-        Text { text: root.item.title; color: Palette.text; font-size: ChromeText.label; font-weight: 600; overflow: elide; }
-        if !root.compact: Text { text: root.item.prompt; color: Palette.muted; font-size: ChromeText.small; wrap: word-wrap; }
-    }
-    touch := TouchArea { mouse-cursor: pointer; clicked => { LaunchHub.instant-starter(root.item.prompt); } }
-}
-
-// Instant New Chat Canvas: compact top pill bar, greeting header, and 4 starter chips.
+// Instant New Chat Canvas: a compact top pill bar over clean space.
 export component InstantCanvas inherits GlassPage {
     in property <string> pane-id;
     callback open-picker(length);
     in property <bool> has-session;
-    in property <bool> has-draft;
-    private property <[Suggestion]> starters: [
-        {
-            id: "instant-starter-1",
-            // i18n: Chat starter, draft a meeting agenda
-            title: @tr("Plan a meeting"),
-            // i18n: Chat starter, editable request inserted into the message box
-            prompt: @tr("Draft a 15-minute agenda for a weekly team check-in."),
-        },
-        {
-            id: "instant-starter-2",
-            // i18n: Chat starter, plan a project
-            title: @tr("Plan a project"),
-            // i18n: Chat starter, editable request inserted into the message box
-            prompt: @tr("Ask me three questions to help me plan a project."),
-        },
-        {
-            id: "instant-starter-3",
-            // i18n: Chat starter, review changes to a project
-            title: @tr("Review changes"),
-            // i18n: Chat starter, editable request inserted into the message box
-            prompt: @tr("Review my latest code changes and explain any risks in plain language."),
-        },
-        {
-            id: "instant-starter-4",
-            // i18n: Chat starter, draft an email
-            title: @tr("Draft an email"),
-            // i18n: Chat starter, editable request inserted into the message box
-            prompt: @tr("Draft a friendly reminder to send feedback by Friday."),
-        },
-    ];
     callback open-persona-popup(length, length);
     accessible-role: groupbox;
     accessible-id: "instant-new-chat-canvas";
@@ -248,67 +180,23 @@ export component InstantCanvas inherits GlassPage {
         }
     }
 
-    // Centered Greeting Header + 4 Contextual Starter Chips
-    stage := ScrollView {
+    // Only a launch in progress or a failed one writes on the canvas.
+    if LaunchHub.instant-launching || LaunchHub.instant-error != "": stage := ScrollView {
         x: header.x;
         y: header.y + header.height + Space.medium;
-        // Leave the starter outlines on the header grid and scroll in the margin.
+        // Keep the text on the header grid and scroll in the margin.
         width: root.stage-w + Space.large;
         height: Math.max(0px, root.height - self.y - Space.normal);
         horizontal-scrollbar-policy: always-off;
         content-width: self.visible-width;
-        content-height: Math.max(self.visible-height, greeting.preferred-height);
-        greeting := VerticalLayout {
+        content-height: Math.max(self.visible-height, notice.preferred-height);
+        notice := VerticalLayout {
             x: 0px;
             width: root.stage-w;
             height: self.preferred-height;
             y: Math.max(0px, (root.height - self.height) / 2 - stage.y);
             spacing: Space.inset;
             alignment: center;
-            VerticalLayout {
-                spacing: Space.normal;
-                alignment: center;
-                HorizontalLayout {
-                    alignment: center;
-                    cross-axis-alignment: center;
-                    PodMark { size: Grid.u22; }
-                }
-                Text {
-                    font-family: Palette.chrome-family;
-                    // i18n: Instant New Chat Canvas greeting heading
-                    text: @tr("What would you like to work on?");
-                    color: Palette.text;
-                    font-size: 22 * Look.unit;
-                    font-weight: 600;
-                    horizontal-alignment: center;
-                    wrap: word-wrap;
-                }
-                if root.has-draft: Text {
-                    // i18n: Instant New Chat Canvas subtitle below the greeting
-                    text: @tr("Edit your message below, then send it.");
-                    color: Palette.muted;
-                    font-size: ChromeText.label;
-                    horizontal-alignment: center;
-                    wrap: word-wrap;
-                }
-            }
-            if !root.has-draft && !LaunchHub.instant-launching && !root.narrow-stage: VerticalLayout {
-                spacing: Space.room;
-                HorizontalLayout {
-                    spacing: Space.room;
-                    Starter { item: root.starters[0]; }
-                    Starter { item: root.starters[1]; }
-                }
-                HorizontalLayout {
-                    spacing: Space.room;
-                    Starter { item: root.starters[2]; }
-                    Starter { item: root.starters[3]; }
-                }
-            }
-            if !root.has-draft && !LaunchHub.instant-launching && root.narrow-stage: VerticalLayout {
-                spacing: Space.normal;
-                for suggestion in root.starters: Starter { item: suggestion; compact: true; }
-            }
             if LaunchHub.instant-launching: Text {
                 // i18n: Instant New Chat Canvas status line while creating the agent session
                 text: @tr("Starting a chat with {}…", LaunchHub.instant-backend-label);

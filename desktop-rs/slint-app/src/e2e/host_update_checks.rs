@@ -193,7 +193,7 @@ pub(super) fn run(out: String) {
                     size.width == 1280 && size.height == 800,
                     "the capture is 1280×800",
                 );
-                super::layout_proofs::update_tint(window);
+                super::layout_proofs::update_plain(window, "host-update-check");
                 shot(&out, "host-update-obsidian-frost");
                 app.engine.borrow_mut().set_reading_theme("studio-light");
                 crate::pump();
@@ -235,7 +235,7 @@ pub(super) fn run(out: String) {
                         && patches[0]["authorization"] == "Bearer probe-token",
                     "Auto-update Host sends one authenticated PATCH",
                 );
-                super::layout_proofs::update_tint(window);
+                super::layout_proofs::update_plain(window, AUTO_UPDATE);
                 shot(&light, "settings-software-update");
                 headless::press("/");
                 headless::type_text("software update");

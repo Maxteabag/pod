@@ -87,8 +87,7 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
     let sidebar_name =
         component == "Row" && matches!(text.as_str(), "root.chat.name" | "name.text");
     let page_label = matches!(component, "Uploads" | "Recordings") && size == "ChromeText.body"
-        || component == "Switcher" && get("font-weight").is_some_and(|w| w.contains("root.tab"))
-        || component == "InstantCanvas" && size == "22*Look.unit";
+        || component == "Switcher" && get("font-weight").is_some_and(|w| w.contains("root.tab"));
     if badge(&text, &size) {
         return;
     }

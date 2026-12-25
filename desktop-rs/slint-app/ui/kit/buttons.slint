@@ -137,6 +137,8 @@ export component TextButton inherits LiquidControl {
     in property <bool> enabled: true;
     in property <bool> primary;
     in property <bool> danger;
+    // The arrow keys of the page around it are on this button.
+    in property <bool> keyboard-selected;
     callback clicked();
 
     // In a narrow action row a translated caption can need a line of
@@ -148,7 +150,7 @@ export component TextButton inherits LiquidControl {
     horizontal-stretch: 0;
     border-radius: Look.r-control;
     border-width: Grid.pixel;
-    border-color: !root.enabled ? Palette.rule
+    border-color: root.keyboard-selected ? Palette.chrome-text : !root.enabled ? Palette.rule
         : root.primary ? Palette.accent
         : root.danger ? Palette.danger.with-alpha(0.35)
         : touch.has-hover && root.enabled ? Palette.accent.with-alpha(0.45)

@@ -261,41 +261,6 @@ pub(in crate::e2e::gallery) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     &format!("{id} {target:?} in {panel:?}"),
                 );
             }
-            if let Some((x, y, width, height)) = panel {
-                headless::wheel(x + width / 2., y + height * 0.75, -1800.);
-            }
-        },
-    ));
-    stages.push(settled("hover beside final starter", |w| {
-        if let Some((_, clips)) = region(w, |it| {
-            row_overlap_checks::id_of(it).as_deref() == Some("instant-starter-4")
-        }) {
-            let area = clips[0];
-            headless::pointer_move(area.0 + area.2 - 7., area.1 + area.3 / 2.);
-        }
-    }));
-    stages.push(capture(
-        out,
-        "last-starter",
-        |_| true,
-        |w| {
-            let bounds = region(w, |it| {
-                row_overlap_checks::id_of(it).as_deref() == Some("instant-starter-4")
-            });
-            let bar = bounds.as_ref().and_then(|(_, clips)| track(w, clips[0]));
-            check(
-                bounds.as_ref().is_some_and(|(starter, clips)| {
-                    let stage = clips[0];
-                    let edge = bar.map_or(stage.0 + stage.2 - 14., |b| b.0);
-                    within(starter, &stage)
-                        && edge >= starter.0 + starter.2 + 1.
-                        && native_ui_checks::element("instant-new-chat-canvas").is_some_and(|p| {
-                            let panel = rect(&p);
-                            starter.1 + starter.3 + 6. <= panel.1 + panel.3
-                        })
-                }),
-                &format!("last starter {bounds:?} clears the hovered track {bar:?}"),
-            );
             check(
                 native_ui_checks::click("instant-more-options"),
                 "open the full sheet",

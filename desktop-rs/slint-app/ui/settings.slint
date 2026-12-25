@@ -448,7 +448,7 @@ export component Settings inherits GlassPage {
                         }
                     }
                     border-radius: Look.r-control;
-                    // The update card paints its own inset, rounded selection.
+                    // The update card marks the control the keyboard is on.
                     background: self.is-update ? transparent
                         : touch.pressed && root.actionable(index) ? Palette.control
                         : self.is-current && keys.has-focus && root.actionable(index) ? Focus.cursor
@@ -484,8 +484,7 @@ export component Settings inherits GlassPage {
                         desktop: row.kind == "desktop-software-update";
                         title: row.label;
                         keyboard-current: parent.is-current && keys.has-focus;
-                        background: self.keyboard-current ? Focus.cursor : transparent;
-                        auto-selected: root.update-action == 2;
+                        selected-action: root.update-action;
                         action(id) => {
                             root.moved(index);
                             keys.focus();

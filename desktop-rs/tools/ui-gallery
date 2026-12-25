@@ -138,7 +138,7 @@ WALKS = {
                   "dashboard-action", "dashboard-action-end", "filters", "last"],
     "library": ["library-" + name for name in ("side", "native", "artifacts", "dashboard")],
     "launch-choices": ["choices-before", "choices-replaced", "choices-confirm"],
-    "launch-fit": ["new-chat", "last-starter", "contacts", "launch-error", "error-end", "search-return", "search-priority"],
+    "launch-fit": ["new-chat", "contacts", "launch-error", "error-end", "search-return", "search-priority"],
     "launch": ["launch-01-new-chat", "launch-personas", "launch-02-hub", "launch-effort", "launch-03-start-agent", "launch-04-profile", "launch-05-backends"],
     "overlays": ["overlays-00-empty", "overlays-00-pending", "overlays-00-required",
                  "overlays-01-summon", "overlays-01-warning", "overlays-01-window",
