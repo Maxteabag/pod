@@ -378,7 +378,7 @@ impl Engine {
         if let Some(view) = self.chat_view_log_query(session) {
             query.push(("view", view));
         }
-        let tag = self.log_request_sent(session, "older");
+        let tag = self.log_request_sent(session, LoadKind::Older);
         self.api.get(&tag, "/log", &query);
     }
 
@@ -427,7 +427,7 @@ impl Engine {
             query.push(("view", view));
         }
         self.chat_view.last_log_view.insert(session.clone(), log_view);
-        let tag = self.log_request_sent(&session, if replace { "replace" } else { "tail" });
+        let tag = self.log_request_sent(&session, if replace { LoadKind::Replace } else { LoadKind::Tail });
         self.api.get(&tag, "/log", &query);
     }
 
@@ -457,7 +457,7 @@ impl Engine {
         if let Some(view) = self.chat_view_log_query(&session) {
             query.push(("view", view));
         }
-        let tag = self.log_request_sent(&session, "delta");
+        let tag = self.log_request_sent(&session, LoadKind::Delta);
         self.api.get(&tag, "/log", &query);
     }
 
@@ -510,7 +510,8 @@ impl Engine {
         // it requires) can release a read. Live updates can keep arriving.
         if kind != LoadKind::Older
             && !self.log_in_flight.contains(session)
-            && let Some((number, false)) = answered
+            && let Some((number, asked)) = answered
+            && asked != LoadKind::Older
             && self
                 .catching_up
                 .get(session)
@@ -694,3 +695,7 @@ impl Engine {
     }
 
 }
+
+#[cfg(test)]
+#[path = "contract_fixture_tests.rs"]
+mod contract_fixture_tests;
