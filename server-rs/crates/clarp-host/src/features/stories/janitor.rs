@@ -33,6 +33,7 @@ const IDENTITY: JanitorIdentity = JanitorIdentity {
     session: "clarp-storyteller-janitor",
     persona: "Storyteller",
     trigger_prefix: "storyteller",
+    session_tokens: agent_runner::EACH_BY_ITSELF,
 };
 
 #[derive(Debug, PartialEq, Eq)]

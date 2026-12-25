@@ -407,6 +407,7 @@ pub(in crate::edge) async fn send_as_with(
         voice_call,
         intention: None,
         lockdown_gate,
+        afresh_above: None,
     };
     let guard = if binding.is_some() {
         Some(app.mouth.binding_admission.write().await)

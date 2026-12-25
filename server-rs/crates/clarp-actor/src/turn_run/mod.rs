@@ -173,10 +173,11 @@ impl Actor {
         // a later attempt (after a wait, a busy provider, a restart) goes on in it. Never a
         // compaction, whose word means nothing in an empty session.
         let compacting = matches!(&message.origin, Origin::Trigger { name } if name == COMPACTION);
-        let rejected = takeover.is_none()
+        let first_attempt = takeover.is_none()
             && attempt <= 1
             && before.is_none()
-            && !matches!(self.recorder.agent().live(), Some(Turn::Starting(starting)) if starting.ran_before)
+            && !matches!(self.recorder.agent().live(), Some(Turn::Starting(starting)) if starting.ran_before);
+        let rejected = first_attempt
             && !compacting
             && backend_session.is_some()
             && self.recorder.agent().last().is_some_and(|last| {
@@ -185,7 +186,30 @@ impl Actor {
                         || (kind == failures::PROMPT_TOO_LONG && self.backend.shortens_with().is_none()))
             });
         let lost = lost || rejected;
-        let backend_session = backend_session.filter(|_| !lost);
+        // A message that says all there is to know begins a session too where the one there is
+        // has outgrown it, by the same rule for its attempts. Nothing is carried into it.
+        let afresh = first_attempt
+            && backend_session.is_some()
+            && message.afresh_above.is_some_and(|most| {
+                most == 0
+                    || self
+                        .remembered
+                        .context_tokens
+                        .is_some_and(|held| held > most)
+            });
+        // A tool whose sessions the Host names refuses a name it already has.
+        let new_session = if afresh {
+            clarp_kernel::takeover::attempt_prompt_uuid(
+                &self.profile.agent_id,
+                turn.0,
+                None,
+                attempt,
+            )
+        } else {
+            new_session
+        };
+        let lost = lost && !afresh;
+        let backend_session = backend_session.filter(|_| !lost && !afresh);
         // An agent that changed its tool, whose new tool has no session of its conversation:
         // the turn begins one, which opens with the Host's record of it.
         let carried_from = self
@@ -323,7 +347,7 @@ impl Actor {
         };
         let fork_note = self.fork_note(turn, bare || opening.is_some(), out, now_ms)?;
         let told = self.profile.told.as_ref().filter(|_| !bare);
-        let fresh_context = takeover.is_some() || lost || carried_from.is_some();
+        let fresh_context = takeover.is_some() || lost || afresh || carried_from.is_some();
         let chat_view = self
             .turn_settings
             .as_ref()
@@ -444,10 +468,12 @@ impl Actor {
         // the turn's first attempt.
         let base = match &before {
             Some(before) => before.base,
+            None if afresh => Some((0, 0)),
             None => self.total_before(turn)?,
         };
         let cost_before = match &before {
             Some(before) => before.cost_before,
+            None if afresh => Some(0),
             None => self.cost_before(turn)?,
         };
         // What the tool said of its account in an attempt before this one stands until it

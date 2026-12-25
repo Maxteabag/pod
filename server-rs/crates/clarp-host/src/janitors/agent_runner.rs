@@ -26,7 +26,20 @@ pub(crate) struct JanitorIdentity {
     pub session: &'static str,
     pub persona: &'static str,
     pub trigger_prefix: &'static str,
+    /// How many tokens its tool's session may hold before the next trigger begins a new one
+    /// (`0`: each trigger has its own; `None`: one session is kept for all of them). Every
+    /// trigger states its instructions and its evidence whole, and a session kept for all of
+    /// them is read again by every call of every run.
+    pub session_tokens: Option<u64>,
 }
+
+/// For a janitor that looks things up with its tools: what it found out is worth keeping for
+/// the next triggers, up to here. Over the 2,211 runs of 21-25 Dec 2026, about 100,000 was
+/// where the least was read in all: below it a new session looks the same things up again,
+/// above it each call costs more than that.
+pub(crate) const KEEPS_WHAT_IT_FOUND: Option<u64> = Some(100_000);
+/// For a janitor that judges what its trigger holds and calls no tools.
+pub(crate) const EACH_BY_ITSELF: Option<u64> = Some(0);
 
 /// Receipt returned after a janitor trigger turn completes or fails.
 pub(crate) struct RunReceipt {
@@ -179,6 +192,7 @@ pub(crate) async fn run_trigger(
             name: format!("{}-{trigger_kind}", identity.trigger_prefix),
         },
         trace_id: Some(run_id.clone()),
+        afresh_above: identity.session_tokens,
         ..Message::default()
     };
 
