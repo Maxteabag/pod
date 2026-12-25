@@ -426,6 +426,110 @@ fn a_message_runs_as_a_turn_and_the_reply_grows_and_settles_in_the_conversation(
     );
 }
 
+/// The session a launch goes on in, the name it gives a new one, and its prompt.
+type Launched = (Option<String>, Option<String>, String);
+
+/// Keeps how each launch names its tool's session, and lets a script say how full it is.
+struct Sessions {
+    tool: Scripted,
+    launches: Arc<std::sync::Mutex<Vec<Launched>>>,
+}
+
+struct SaysHowFull(Box<dyn clarp_backend::Interpreter>);
+
+impl clarp_backend::Interpreter for SaysHowFull {
+    fn on_record(&mut self, record: &Record, out: &mut Vec<clarp_backend::Signal>) {
+        if let Line::Out(line) = &record.entry
+            && let Ok(said) = serde_json::from_str::<serde_json::Value>(line)
+            && let Some(tokens) = said["holds"].as_u64()
+        {
+            out.push(clarp_backend::Signal::Context { tokens });
+            return;
+        }
+        self.0.on_record(record, out);
+    }
+}
+
+impl Backend for Sessions {
+    fn id(&self) -> &'static str {
+        self.tool.id()
+    }
+
+    fn launch(&self, spec: &clarp_backend::TurnSpec) -> clarp_backend::Launch {
+        self.launches.lock().unwrap().push((
+            spec.backend_session.clone(),
+            spec.new_session.clone(),
+            spec.prompt.clone(),
+        ));
+        self.tool.launch(spec)
+    }
+
+    fn interpreter(&self, turn: u64, name: &str) -> Box<dyn clarp_backend::Interpreter> {
+        Box::new(SaysHowFull(self.tool.interpreter(turn, name)))
+    }
+}
+
+#[test]
+fn a_message_that_says_it_all_begins_a_session_where_the_one_there_is_has_outgrown_it() {
+    let mut world = World::new("afresh");
+    let launches = Arc::new(std::sync::Mutex::new(Vec::new()));
+    world.backend = Arc::new(Sessions {
+        tool: Scripted::echo(),
+        launches: launches.clone(),
+    });
+    let mut actor = world.open();
+    let mut turn = 0;
+    // One trigger: what its session holds when it is over, and how it was launched.
+    let mut trigger = |world: &mut World, actor: &mut Actor, above: Option<u64>, holds: u64| {
+        turn += 1;
+        let now = world.tick();
+        let asked = Message {
+            afresh_above: above,
+            ..message(&format!("u-{turn}"), &format!("trigger {turn}"))
+        };
+        let (_, out) = actor.send(&asked, Admission::Background, now).unwrap();
+        world.carry_out(actor, out);
+        let launched = launches.lock().unwrap().last().cloned().unwrap();
+        let session = launched.0.clone().unwrap_or_else(|| format!("s-{turn}"));
+        world.says(turn, &json!({"session": session}).to_string());
+        world.says(turn, &json!({"holds": holds}).to_string());
+        world.says(turn, &json!({"reply": format!("done {turn}")}).to_string());
+        world.exits(turn, Some(0), None);
+        world.hint(actor);
+        launched
+    };
+
+    let first = trigger(&mut world, &mut actor, Some(100), 60);
+    assert_eq!(first, (None, Some("conv-1".into()), "trigger 1".into()));
+    // It still fits: the session goes on.
+    let second = trigger(&mut world, &mut actor, Some(100), 101);
+    assert_eq!(second.0.as_deref(), Some("s-1"));
+    // It has outgrown the limit: a session of another name, and nothing of the old one told.
+    let third = trigger(&mut world, &mut actor, Some(100), 60);
+    assert_eq!((third.0, third.2.as_str()), (None, "trigger 3"));
+    let named = third.1.unwrap();
+    assert!(!named.is_empty() && named != "conv-1", "{named}");
+    // The turn after goes on in the new one.
+    let fourth = trigger(&mut world, &mut actor, Some(100), 500);
+    assert_eq!(fourth.0.as_deref(), Some("s-3"));
+    // A message that says nothing of it always goes on, also across a restart.
+    drop(actor);
+    let mut actor = world.open();
+    let fifth = trigger(&mut world, &mut actor, None, 1);
+    assert_eq!(fifth.0.as_deref(), Some("s-3"));
+    // `0`: each trigger has its own.
+    let sixth = trigger(&mut world, &mut actor, Some(0), 1);
+    let seventh = trigger(&mut world, &mut actor, Some(0), 1);
+    assert_eq!((sixth.0, seventh.0), (None, None));
+    assert_ne!(sixth.1, seventh.1);
+
+    // The conversation, as it is read, has all of them.
+    let read: Vec<String> = shown(&actor).into_iter().map(|(_, says)| says).collect();
+    for n in 1..=7 {
+        assert!(read.iter().any(|says| says.contains(&format!("done {n}"))));
+    }
+}
+
 #[test]
 fn a_message_sent_twice_is_one_turn() {
     let mut world = World::new("twice");

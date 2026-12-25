@@ -25,6 +25,7 @@ const IDENTITY: JanitorIdentity = JanitorIdentity {
     session: "clarp-decision-catcher-janitor",
     persona: "Decision Catcher",
     trigger_prefix: "decision-catcher",
+    session_tokens: agent_runner::EACH_BY_ITSELF,
 };
 
 #[derive(Debug, PartialEq, Eq)]

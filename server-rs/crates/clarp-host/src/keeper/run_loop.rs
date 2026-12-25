@@ -203,6 +203,7 @@ async fn keep(
         session: "clarp-goal-keeper",
         persona: "Goal keeper",
         trigger_prefix: "goal-keeper",
+        session_tokens: crate::janitors::agent_runner::KEEPS_WHAT_IT_FOUND,
     };
     let defaults = crate::features::package_control::read_janitor_defaults(app);
     let override_backend = if run.model.is_empty() && !defaults.backend.is_empty() {

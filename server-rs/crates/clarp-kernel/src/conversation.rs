@@ -92,6 +92,11 @@ pub struct Message {
     /// agents while Lockdown Mode is active; never written into `text`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lockdown_gate: Option<String>,
+    /// The message says all its turn needs to know: where the session of the agent's tool
+    /// holds more than this many tokens, the turn begins a new one instead of having the tool
+    /// read that one again (`0`: always). The agent's conversation, as it is read, goes on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub afresh_above: Option<u64>,
 }
 
 /// The key the log keeps a waiting message's send time under in its row ([`Message::sent_at_ms`]).
