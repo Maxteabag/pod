@@ -8,6 +8,7 @@
 //! restore a previous session losslessly (archiving the current live session first), or delete an
 //! archived entry.
 
+mod active;
 pub(crate) mod branches;
 mod routes;
 

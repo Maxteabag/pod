@@ -63,3 +63,30 @@ fn deterministic_digest_captures_initial_topic_and_recent_turns() {
     assert!(digest.contains("Verified half-even rounding"));
     assert!(digest.chars().count() <= SUMMARY_DIGEST_MAX_CHARS);
 }
+
+/// A chat's line made of its stretches is the line of the whole, wherever it is cut.
+#[test]
+fn a_line_is_the_same_wherever_the_chat_is_cut() {
+    let mut helper = msg("m5", "user", "Private instructions", 500);
+    helper.audience = Some(clarp_kernel::coordination::AGENTS.into());
+    let msgs = vec![
+        msg("m1", "system", "System init", 100),
+        msg("m2", "user", "First question", 200),
+        msg("m3", "assistant", "An  answer\nin two lines", 300),
+        helper,
+        msg("m6", "assistant", "Done", 600),
+    ];
+    let whole = active::Line::of(&msgs);
+    assert_eq!(whole.message_count, 5);
+    assert_eq!(whole.started_at_ms, Some(100));
+    assert_eq!(whole.updated_at_ms, Some(600));
+    assert_eq!(whole.clone().preview(), derive_preview(&msgs));
+    for cut in 0..=msgs.len() {
+        let (older, newer) = msgs.split_at(cut);
+        assert_eq!(
+            active::Line::of(older).then(active::Line::of(newer)),
+            whole,
+            "cut at {cut}"
+        );
+    }
+}

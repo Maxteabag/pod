@@ -194,23 +194,20 @@ async fn list_sessions(State(app): State<App>, AxumPath(session): AxumPath<Strin
     };
     let record = &member.record;
     let view = member.agent.view();
-    let messages = match extract_messages(&member.agent).await {
-        Ok(messages) => messages,
+    let line = match active::line(member.clone()).await {
+        Ok(line) => line,
         Err(err) => return err.into_response(),
     };
-    let started_at_ms = messages
-        .first()
-        .map_or(record.created_at_ms, |m| m.timestamp_ms);
-    let updated_at_ms = messages.last().map_or(started_at_ms, |m| m.timestamp_ms);
+    let started_at_ms = line.started_at_ms.unwrap_or(record.created_at_ms);
     let active = ActiveSessionSummary {
         conversation_id: record.conversation_id.clone(),
         backend: record.backend.clone(),
         model: record.model.clone(),
         backend_session: view.status.backend_session.clone(),
-        message_count: messages.len(),
+        message_count: line.message_count,
         started_at_ms,
-        updated_at_ms,
-        preview: derive_preview(&messages),
+        updated_at_ms: line.updated_at_ms.unwrap_or(started_at_ms),
+        preview: line.preview(),
     };
     let dir = history_dir(&app, &record.agent_id);
     let sessions = match load_index(&dir) {
