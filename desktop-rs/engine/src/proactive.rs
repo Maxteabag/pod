@@ -245,6 +245,38 @@ mod tests {
         engine.proactive.pending_read.clone().unwrap()
     }
 
+    fn with_agents(engine: &mut Engine) {
+        engine.roster.apply_snapshot(&obj(json!({"agents": [
+            {"session": "rachel", "agent_id": "a1", "second_thought": "default", "lingering": "off", "proactive_eligible": true},
+            {"session": "helper", "agent_id": "h1", "second_thought": "default", "lingering": "default", "proactive_eligible": false},
+        ]})));
+    }
+
+    #[test]
+    fn an_agents_choice_shows_at_once_and_the_hosts_answer_settles_it() {
+        let mut engine = engine();
+        with_agents(&mut engine);
+        assert_eq!(engine.agent_proactive("rachel"), None, "no controls before the Host offers the feature");
+        let read = offered(&mut engine);
+        engine.handle_json(&read, &obj(json!({"second_thought_enabled": true, "lingering_enabled": true})));
+        let rachel = engine.agent_proactive("rachel").unwrap();
+        assert_eq!((rachel.second_thought, rachel.lingering, rachel.eligible), (Choice::Default, Choice::Off, true));
+        assert!(engine.proactive_effective("rachel", Kind::SecondThought), "default follows the global switch");
+        assert!(!engine.proactive_effective("rachel", Kind::Lingering), "off wins over the global switch");
+        assert!(!engine.proactive_effective("helper", Kind::SecondThought), "an ineligible agent never runs it");
+
+        engine.set_agent_proactive("rachel", Kind::SecondThought, Choice::Off);
+        assert_eq!(engine.agent_proactive("rachel").unwrap().second_thought, Choice::Off, "shown at once");
+        engine.handle_json(&format!("{AGENT_TAG}rachel"), &obj(json!({"ok": true, "session": "rachel",
+            "second_thought": "on", "lingering": "off", "proactive_eligible": true})));
+        assert_eq!(engine.agent_proactive("rachel").unwrap().second_thought, Choice::On, "the Host's answer is the truth");
+
+        engine.set_agent_proactive("helper", Kind::Lingering, Choice::On);
+        assert_eq!(engine.agent_proactive("helper").unwrap().lingering, Choice::Default, "an ineligible agent is not written");
+        assert!(engine.proactive_failure(&format!("{AGENT_TAG}rachel"), "not_eligible", 409));
+        assert!(engine.error().contains("can’t use proactive thinking"), "{}", engine.error());
+    }
+
     #[test]
     fn nothing_is_read_or_written_without_the_feature() {
         let mut engine = engine();

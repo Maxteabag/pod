@@ -424,12 +424,14 @@ ProfileBridge set_agent_messages void int
 ProfileBridge set_chat_view void int
 ProfileBridge set_effort void int
 ProfileBridge set_heartbeat void bool
+ProfileBridge set_lingering void int
 ProfileBridge set_mcp void string,bool
 ProfileBridge set_model void int
 ProfileBridge set_notify_event void string,int
 ProfileBridge set_notify_preset void int
 ProfileBridge set_push_alerts void bool
 ProfileBridge set_schedule void string,bool
+ProfileBridge set_second_thought void int
 ProfileBridge set_tool_activity void int
 ProfileBridge transit_back void -
 ProfileBridge voice void -
