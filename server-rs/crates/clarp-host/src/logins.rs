@@ -123,13 +123,11 @@ pub(crate) fn codex_membership() -> Option<[u8; 32]> {
     Some(Sha256::digest(json!([workspace, member]).to_string()).into())
 }
 
-/// Whether a program can be started: a path that is a file, or a name found on the path.
+/// Whether a program can be started: a path that is a file, or a name found on the path the
+/// Host's children get, as it is now (`clarp_child::child_path`: a CLI installed after the
+/// Host started counts at once).
 pub(crate) fn installed(program: &str) -> bool {
-    if program.contains('/') {
-        return Path::new(program).is_file();
-    }
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path).any(|dir| dir.join(program).is_file())
+    clarp_child::which(program).is_some()
 }
 
 /// The tools this Host runs that a person signs in to, as an app's screen of accounts names

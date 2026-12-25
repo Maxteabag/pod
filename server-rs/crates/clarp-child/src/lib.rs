@@ -65,6 +65,116 @@ pub fn merge_prepend_paths(extra: &[PathBuf], existing: Option<&OsStr>) -> Optio
     std::env::join_paths(dirs).ok()
 }
 
+/// Where a person's own installers put the agent CLIs, below their home: the official
+/// installers of Claude Code (`~/.local/bin`) and OpenCode (`~/.opencode/bin`), Bun, an npm
+/// prefix of the user's own, Volta, Cargo and Deno. Looked at on every launch, so a CLI
+/// installed after the Host started is found at once, without installing the Host again.
+const HOME_TOOL_DIRS: &[&str] = &[
+    ".local/bin",
+    ".opencode/bin",
+    ".bun/bin",
+    ".npm-global/bin",
+    ".npm-packages/bin",
+    ".volta/bin",
+    ".cargo/bin",
+    ".deno/bin",
+    "bin",
+];
+
+/// The machine-wide places a package manager puts the CLIs: `/usr/local/bin` (npm run with
+/// sudo, many installers), Homebrew on Apple silicon, and Homebrew on Linux.
+const SYSTEM_TOOL_DIRS: &[&str] = &[
+    "/usr/local/bin",
+    "/opt/homebrew/bin",
+    "/home/linuxbrew/.linuxbrew/bin",
+];
+
+/// The folders that hold the agent CLIs a person installed, as they are now: those of
+/// [`HOME_TOOL_DIRS`] and [`SYSTEM_TOOL_DIRS`] that exist, and the `bin` of every Node that
+/// nvm or fnm installed (newest first, so `npm install -g` under the newest Node wins).
+pub fn tool_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(home) = std::env::var_os("HOME").filter(|home| !home.is_empty()) {
+        let home = PathBuf::from(home);
+        dirs.extend(HOME_TOOL_DIRS.iter().map(|dir| home.join(dir)));
+        dirs.extend(node_bins(&home.join(".nvm/versions/node")));
+        dirs.extend(
+            node_bins(&home.join(".local/share/fnm/node-versions"))
+                .into_iter()
+                .map(|bin| match bin.parent() {
+                    // fnm keeps a Node as `<version>/installation/bin`.
+                    Some(version) => version.join("installation/bin"),
+                    None => bin,
+                }),
+        );
+    }
+    dirs.extend(SYSTEM_TOOL_DIRS.iter().map(PathBuf::from));
+    dirs.retain(|dir| dir.is_dir());
+    dirs
+}
+
+/// The `bin` folder of every Node version below `root`, newest version first.
+fn node_bins(root: &std::path::Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return Vec::new();
+    };
+    let mut versions: Vec<(Vec<u64>, PathBuf)> = entries
+        .filter_map(Result::ok)
+        .map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let numbers = name
+                .trim_start_matches('v')
+                .split('.')
+                .map(|part| part.parse::<u64>().unwrap_or(0))
+                .collect();
+            (numbers, entry.path().join("bin"))
+        })
+        .collect();
+    versions.sort_by(|a, b| b.0.cmp(&a.0));
+    versions.into_iter().map(|(_, bin)| bin).collect()
+}
+
+/// Computes `PATH` with `extra` directories appended after `existing`, deduplicating entries:
+/// what the Host was started with keeps its order and wins.
+pub fn merge_append_paths(existing: Option<&OsStr>, extra: &[PathBuf]) -> Option<OsString> {
+    let mut dirs: Vec<PathBuf> = existing
+        .map(|existing| std::env::split_paths(existing).collect())
+        .unwrap_or_default();
+    dirs.retain(|dir| !dir.as_os_str().is_empty());
+    for dir in extra {
+        if !dir.as_os_str().is_empty() && !dirs.contains(dir) {
+            dirs.push(dir.clone());
+        }
+    }
+    std::env::join_paths(dirs).ok()
+}
+
+/// The `PATH` a child of the Host is given and a tool is looked for on, as it is now: the
+/// directories registered to come first, the Host's own `PATH`, then [`tool_dirs`].
+pub fn child_path() -> Option<OsString> {
+    let current = std::env::var_os("PATH");
+    let found = merge_append_paths(current.as_deref(), &tool_dirs());
+    match PREPEND_PATHS.read() {
+        Ok(extra) if !extra.is_empty() => merge_prepend_paths(&extra, found.as_deref()),
+        _ => found,
+    }
+}
+
+/// Where a program is: a path that is a file as it is, or a name found on [`child_path`].
+/// `None` while it is on neither. Asked again on every call, never kept.
+pub fn which(program: &str) -> Option<PathBuf> {
+    if program.trim().is_empty() {
+        return None;
+    }
+    if program.contains('/') {
+        let path = PathBuf::from(program);
+        return path.is_file().then_some(path);
+    }
+    std::env::split_paths(&child_path()?)
+        .map(|dir| dir.join(program))
+        .find(|candidate| candidate.is_file())
+}
+
 /// The common part of the launch order, captured when the Host starts. A
 /// missing value explicitly removes the name. A turn then adds its own identity.
 pub fn child_environment() -> &'static [(&'static str, Option<std::ffi::OsString>)] {
@@ -139,15 +249,11 @@ pub fn prepared(program: impl AsRef<OsStr>, keeps: Option<&[&str]>) -> Command {
             None => command.env_remove(name),
         };
     }
+    // Every child is given the tool folders as they are now: a CLI installed after the Host
+    // started runs without installing the Host again.
     let allow_path = keeps.is_none_or(|permitted| permitted.contains(&"PATH"));
-    if allow_path
-        && let Ok(extra) = PREPEND_PATHS.read()
-        && !extra.is_empty()
-    {
-        let current = std::env::var_os("PATH");
-        if let Some(merged) = merge_prepend_paths(&extra, current.as_deref()) {
-            command.env("PATH", merged);
-        }
+    if allow_path && let Some(path) = child_path() {
+        command.env("PATH", path);
     }
     command
 }
@@ -184,6 +290,50 @@ mod tests {
         assert!(child.get_envs().any(|(key, value)| {
             key == "CLARP_TOOL_TOKEN" && value == Some(OsStr::new("fixture-only"))
         }));
+    }
+
+    #[test]
+    fn appended_tool_folders_come_after_the_hosts_own_path_once() {
+        let existing = std::env::join_paths([
+            PathBuf::from("/usr/bin"),
+            PathBuf::from("/home/user/.local/bin"),
+        ])
+        .unwrap_or_default();
+        let merged = merge_append_paths(
+            Some(&existing),
+            &[
+                PathBuf::from("/home/user/.local/bin"),
+                PathBuf::from("/home/user/.opencode/bin"),
+            ],
+        )
+        .unwrap_or_default();
+        let parts: Vec<PathBuf> = std::env::split_paths(&merged).collect();
+        assert_eq!(
+            parts,
+            vec![
+                PathBuf::from("/usr/bin"),
+                PathBuf::from("/home/user/.local/bin"),
+                PathBuf::from("/home/user/.opencode/bin"),
+            ]
+        );
+    }
+
+    #[test]
+    fn node_versions_are_listed_newest_first() {
+        let root = std::env::temp_dir().join(format!("clarp-child-nvm-{}", std::process::id()));
+        for version in ["v18.20.1", "v22.3.0", "v20.11.0"] {
+            std::fs::create_dir_all(root.join(version).join("bin")).unwrap_or_default();
+        }
+        let bins = node_bins(&root);
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(
+            bins,
+            vec![
+                root.join("v22.3.0/bin"),
+                root.join("v20.11.0/bin"),
+                root.join("v18.20.1/bin"),
+            ]
+        );
     }
 
     #[test]

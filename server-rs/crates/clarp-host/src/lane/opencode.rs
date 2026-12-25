@@ -38,17 +38,16 @@ pub(crate) fn locks(run: &Path) -> PathBuf {
     run.join("opencode-sessions")
 }
 
-/// The program a lane runs: the Host's own resolved OpenCode (`CLARP_OPENCODE_PROGRAM`, the
-/// owner's pin), made absolute against the Host's PATH, never looked up again by the lane. On
-/// the owner's laptop `/usr/bin/opencode` is 2.x, which cannot read Clarp's 1.x sessions.
+/// The program a lane runs: the Host's own resolved OpenCode (`CLARP_OPENCODE_PROGRAM`, a
+/// pinned 1.x), made absolute against the path the Host's children get, never looked up again
+/// by the lane. A machine's `/usr/bin/opencode` may be 2.x, which cannot read Pod's 1.x
+/// sessions.
 pub(crate) fn program(named: &str) -> Option<PathBuf> {
     let path = Path::new(named);
     if path.components().count() > 1 {
         return Some(path.to_owned());
     }
-    std::env::split_paths(&std::env::var_os("PATH")?)
-        .map(|dir| dir.join(named))
-        .find(|candidate| candidate.is_file())
+    clarp_child::which(named)
 }
 
 /// What a turn of an agent gives its lane: the words, the session, model and effort, as the

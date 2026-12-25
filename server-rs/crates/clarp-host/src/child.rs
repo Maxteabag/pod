@@ -25,6 +25,9 @@ pub(crate) fn terminal(program: impl AsRef<OsStr>) -> pty_process::Command {
             None => command.env_remove(name),
         };
     }
+    if let Some(path) = clarp_child::child_path() {
+        command = command.env("PATH", path);
+    }
     command
 }
 
