@@ -12,6 +12,8 @@
 //! named later from the same build.
 
 #[cfg(unix)]
+use std::collections::HashMap;
+#[cfg(unix)]
 use std::ffi::c_void;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -23,6 +25,18 @@ use clarp_core::diagnostics::{MemoryWatch, StallDetector, StallEvent};
 
 
 const ROTATE_BYTES: u64 = 4 * 1024 * 1024;
+/// More frames than any run was seen to meet (about fifty); past it the names start anew.
+#[cfg(unix)]
+const NAMES_KEPT: usize = 4096;
+
+/// What each frame's address was named, kept for the watchdog's life. Naming one reads the
+/// whole symbol table of the program, and captures repeat themselves: a hidden window blocks
+/// in the same place about once a second.
+#[derive(Default)]
+struct Names {
+    #[cfg(unix)]
+    of: HashMap<usize, String>,
+}
 
 #[cfg(unix)]
 #[path = "stall_stack.rs"]
@@ -137,6 +151,7 @@ fn watch(shared: Arc<Shared>, threshold_ms: i64, memory_mb: i64, log: PathBuf, g
     let poll = clarp_core::diagnostics::poll_interval_ms(threshold_ms);
     let memory_ticks = (500 / poll).max(1);
     let mut memory = MemoryWatch::new(memory_mb);
+    let mut names = Names::default();
     let mut tick = 0;
     shared.beat();
     while shared.running() {
@@ -154,7 +169,7 @@ fn watch(shared: Arc<Shared>, threshold_ms: i64, memory_mb: i64, log: PathBuf, g
                 .unwrap_or(0);
             if memory.crossed(resident) {
                 let frames = stack::capture_gui_stack(&gui_thread);
-                write_capture(&log, "memory", &format!("rss={resident}MB"), &frames);
+                write_capture(&log, "memory", &format!("rss={resident}MB"), &frames, &mut names);
             }
         }
         let event = match shared.detector.lock() {
@@ -167,7 +182,7 @@ fn watch(shared: Arc<Shared>, threshold_ms: i64, memory_mb: i64, log: PathBuf, g
         match event {
             Some(StallEvent::Began { gap_ms }) => {
                 let frames = stack::capture_gui_stack(&gui_thread);
-                write_capture(&log, "stall", &format!("blocked>={gap_ms}ms"), &frames);
+                write_capture(&log, "stall", &format!("blocked>={gap_ms}ms"), &frames, &mut names);
             }
             Some(StallEvent::Ended { total_ms }) => append(&log, &format!("-- stall ended after {total_ms} ms\n")),
             None => {}
@@ -176,29 +191,43 @@ fn watch(shared: Arc<Shared>, threshold_ms: i64, memory_mb: i64, log: PathBuf, g
 }
 
 #[cfg(unix)]
-fn symbolize(frames: &[usize]) -> String {
-    let mut text = String::new();
-    for (index, address) in frames.iter().enumerate() {
-        let mut named = false;
-        backtrace::resolve(*address as *mut c_void, |symbol| {
-            if named {
-                return;
-            }
-            named = true;
-            let name = symbol.name().map_or_else(|| "??".to_owned(), |name| format!("{name:#}"));
-            let place = match (symbol.filename(), symbol.lineno()) {
-                (Some(file), Some(line)) => format!(" ({}:{line})", file.display()),
-                _ => String::new(),
-            };
-            text += &format!("#{index:<2} {address:#x} {name}{place}{}\n", module_offset(*address));
-        });
-        if !named {
-            text += &format!("#{index:<2} {address:#x}{}\n", module_offset(*address));
-        }
+fn symbolize(frames: &[usize], names: &mut Names) -> String {
+    if names.of.len() > NAMES_KEPT {
+        names.of.clear();
     }
-    // Parsed debug info is large; a stall is rare, so do not keep it.
-    backtrace::clear_symbol_cache();
+    let mut parsed = false;
+    let mut text = String::new();
+    for (index, &address) in frames.iter().enumerate() {
+        let name = names.of.entry(address).or_insert_with(|| {
+            parsed = true;
+            name_of(address)
+        });
+        text += &format!("#{index:<2} {address:#x}{name}\n");
+    }
+    // Parsed debug info is large and what was read of it is kept above.
+    if parsed {
+        backtrace::clear_symbol_cache();
+    }
     text
+}
+
+/// What follows a frame's address in the log: its name and place where they are known, and
+/// its offset in its file.
+#[cfg(unix)]
+fn name_of(address: usize) -> String {
+    let mut named = None;
+    backtrace::resolve(address as *mut c_void, |symbol| {
+        if named.is_some() {
+            return;
+        }
+        let name = symbol.name().map_or_else(|| "??".to_owned(), |name| format!("{name:#}"));
+        let place = match (symbol.filename(), symbol.lineno()) {
+            (Some(file), Some(line)) => format!(" ({}:{line})", file.display()),
+            _ => String::new(),
+        };
+        named = Some(format!(" {name}{place}"));
+    });
+    named.unwrap_or_default() + &module_offset(address)
 }
 
 /// " [clarp-slint+0x1234]": the frame's file and its offset in it, which
@@ -217,7 +246,7 @@ fn module_offset(address: usize) -> String {
     format!(" [{name}+{:#x}]", address.wrapping_sub(info.dli_fbase as usize))
 }
 
-fn write_capture(log: &Path, reason: &str, measure: &str, frames: &[usize]) {
+fn write_capture(log: &Path, reason: &str, measure: &str, frames: &[usize], names: &mut Names) {
     rotate(log);
     let header = format!(
         // ui-text: allow (the stall log's header line, read by developers, never drawn)
@@ -228,9 +257,11 @@ fn write_capture(log: &Path, reason: &str, measure: &str, frames: &[usize]) {
         std::env::current_exe().map_or_else(|e| format!("({e})"), |p| p.display().to_string())
     );
     #[cfg(windows)]
+    let _ = names;
+    #[cfg(windows)]
     let stack = format!("(no signal stack on Windows, {} frames)\n", frames.len());
     #[cfg(unix)]
-    let stack = if frames.is_empty() { "(stack not captured)\n".to_owned() } else { symbolize(frames) };
+    let stack = if frames.is_empty() { "(stack not captured)\n".to_owned() } else { symbolize(frames, names) };
     append(log, &(header + &stack));
     eprintln!("clarp {reason}: {measure}, GUI stack in {}", log.display());
 }
@@ -257,17 +288,21 @@ fn append(log: &Path, text: &str) {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::{module_offset, symbolize};
+    use super::{Names, module_offset, symbolize};
 
     #[test]
     fn a_frame_is_named_and_placed_in_its_file() {
         // Inside the function: a frame's address is where it returns to, so
         // resolving looks a byte back.
         let address = symbolize as *const () as usize + 4;
-        let text = symbolize(&[address]);
+        let mut names = Names::default();
+        let text = symbolize(&[address], &mut names);
         assert!(text.contains("symbolize"), "{text}");
         let offset = module_offset(address);
         assert!(offset.starts_with(" [") && offset.contains("+0x") && offset.ends_with(']'), "{offset}");
         assert!(text.contains(&offset), "{text}");
+        // The next capture says the same of the frame, from what was kept.
+        assert_eq!(symbolize(&[address, address], &mut names).lines().next(), text.lines().next());
+        assert_eq!(names.of.len(), 1);
     }
 }
