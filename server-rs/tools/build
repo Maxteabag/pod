@@ -104,9 +104,8 @@ if [ -z "$HOST" ]; then
 fi
 if command -v buildbox-cargo >/dev/null 2>&1; then
     JOBS="${CLARP_BUILD_JOBS:-12}"
-    # If buildbox-cargo manages the remote build volume and SSH master, ensure both are ready.
+    # If buildbox-cargo manages the remote build volume and SSH master, this readies both.
     buildbox-cargo unlock >/dev/null 2>&1 || true
-    buildbox-cargo status >/dev/null 2>&1 || true
 else
     JOBS="${CLARP_BUILD_JOBS:-6}"
 fi
@@ -316,31 +315,27 @@ if [[ "$stage" != "$root/.stage/$name@$machine".???????? ]]; then
 fi
 src="$stage/src"
 printf -v src_q '%q' "$src"
-ssh "${ssh_opts[@]}" "$HOST" "mkdir -p $src_q/server-rs"
 # What goes up is what differs in content, and it arrives with the time of its arrival, not with
 # the time it has here. cargo decides what to compile by comparing a source's time with the time
 # of its last build: a file copied with an older time than that build (another checkout of the
 # same name, a file put back as it was) would be passed over, and the build would be of code that
 # is no longer there. Seen on 15 Nov 2026: a release was refused for a module the build did not
 # know, after the landing checkout and the working tree had taken turns in one copy.
-up=(rsync -rlpD --checksum)
-"${up[@]}" --delete --exclude target/ --exclude conformance/out/ --exclude dist/ -e "ssh ${ssh_opts[*]}" "$here/" "$HOST:$src/server-rs/"
-# Stage the connector workspace and all member manifests Cargo resolves.
-ssh "${ssh_opts[@]}" "$HOST" "mkdir -p $src_q/org-rs/crates $src_q/tests"
-"${up[@]}" -e "ssh ${ssh_opts[*]}" "$here/../org-rs/Cargo.toml" "$here/../org-rs/Cargo.lock" "$HOST:$src/org-rs/"
-"${up[@]}" --delete --exclude target/ -e "ssh ${ssh_opts[*]}" "$here/../org-rs/crates/" "$HOST:$src/org-rs/crates/"
-"${up[@]}" -e "ssh ${ssh_opts[*]}" "$here/../tests/"oauth_{loopback,provider,backend_probe}.py "$HOST:$src/tests/"
-# The contract includes the shared layout crate and the schemas and fixtures used in tests.
-"${up[@]}" --delete --exclude target/ -e "ssh ${ssh_opts[*]}" "$here/../contract/" "$HOST:$src/contract/"
-# So does the program an agent starts helpers with; a test runs it against the Rust Host.
-ssh "${ssh_opts[@]}" "$HOST" "mkdir -p $src_q/skills/pod-sub-agents $src_q/scripts"
-"${up[@]}" -e "ssh ${ssh_opts[*]}" "$here/../skills/manifest.json" "$HOST:$src/skills/"
-"${up[@]}" --delete --exclude __pycache__ -e "ssh ${ssh_opts[*]}" "$here/../skills/pod-sub-agents/" "$HOST:$src/skills/pod-sub-agents/"
-# And the program an agent publishes a file with; a test publishes with it.
-"${up[@]}" -e "ssh ${ssh_opts[*]}" "$here/../scripts/clarp-media-publish.py" "$here/../scripts/pod-ctl" "$HOST:$src/scripts/"
-# The background-task test runs the repository's goal launcher.
-ssh "${ssh_opts[@]}" "$HOST" "mkdir -p $src_q/skills/pod-background-jobs/scripts"
-"${up[@]}" -e "ssh ${ssh_opts[*]}" "$here/../skills/pod-background-jobs/scripts/run_detached_job.sh" "$HOST:$src/skills/pod-background-jobs/scripts/"
+#
+# One transfer carries everything, since each connection costs round trips to the build machine: the
+# workspace; the connector workspace and all member manifests Cargo resolves; the contract, with the shared
+# layout crate and the schemas and fixtures used in tests; and the programs that tests run against the Rust
+# Host (an agent's helper launcher, its file publisher and the goal launcher of a background task). --relative
+# keeps their places, and --delete reaches only into the directories named here.
+uploads=(server-rs/ org-rs/Cargo.toml org-rs/Cargo.lock org-rs/crates/
+    tests/oauth_loopback.py tests/oauth_provider.py tests/oauth_backend_probe.py contract/
+    skills/manifest.json skills/pod-sub-agents/ scripts/clarp-media-publish.py scripts/pod-ctl
+    skills/pod-background-jobs/scripts/run_detached_job.sh)
+(cd "$here/.." && rsync -rlpDR --checksum --delete \
+    --exclude=/{server-rs,org-rs/crates,contract}/{,**/}target/ \
+    --exclude=/server-rs/{,**/}dist/ --exclude=/server-rs/{,**/}conformance/out/ \
+    --exclude=/skills/pod-sub-agents/{,**/}__pycache__ \
+    -e "ssh ${ssh_opts[*]}" "${uploads[@]}" "$HOST:$src/")
 who="${CLAUDE_PWA_SESSION:-$(whoami)}@$(hostname) $name $cmd"
 # The job gives up its copy before rsync fetches what it set aside in its stage's out/, which only it writes. A
 # release's binaries are copies of their own (reflinks where the disk has them), so a later build in the copy, from
