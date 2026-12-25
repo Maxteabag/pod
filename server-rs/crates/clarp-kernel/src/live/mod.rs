@@ -225,8 +225,6 @@ pub enum Glimpse {
 /// How many of the rows read into a turn it carries, the newest ([`Hub::read_rows`]).
 pub const READ_ROWS_KEPT: usize = 20;
 
-/// A message read with the turn's own at its start, in its prompt (`read_rows_at`).
-pub const READ_AT_START: &str = "start";
 /// A message steered into the turn's process as it ran (`read_rows_at`).
 pub const STEER: &str = "steer";
 

@@ -6,8 +6,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::types::{
-    Held, LOOKED_EVERY, LoginProof, Looked, POOL_NOT_KNOWN, POOL_TAKES_IT, READ_ASKED_EVERY_MS,
-    SeatFailover, VerdictPair, Verification,
+    Held, LOOKED_EVERY, LoginProof, Looked, READ_ASKED_EVERY_MS, SeatFailover, Verification,
 };
 
 /// Rounds an epoch-millisecond timestamp to the nearest minute bucket (half-up).
@@ -115,30 +114,6 @@ pub fn shown_reset_for_pool(
         }
         _ => resets_at_ms,
     }
-}
-
-/// Decides whether a quota keeper receipt is suppressed by pool failover verdicts.
-/// Returns `None` when the receipt should be delivered, or `Some(reason)` when suppressed.
-pub fn pool_cancels(
-    verdicts: &BTreeMap<String, Vec<VerdictPair>>,
-    provider: &str,
-    spent: bool,
-) -> Option<&'static str> {
-    let all = verdicts.get(provider).filter(|all| !all.is_empty())?;
-    if all.iter().any(|verdict| verdict.tells(spent)) {
-        return None;
-    }
-    let judged = |verdict: &VerdictPair| if spent { verdict.used_up } else { verdict.near };
-    Some(
-        if all
-            .iter()
-            .all(|verdict| judged(verdict) == SeatFailover::Spare)
-        {
-            POOL_TAKES_IT
-        } else {
-            POOL_NOT_KNOWN
-        },
-    )
 }
 
 /// Exponential backoff cooldown tracker for stale seat-reading refreshes.

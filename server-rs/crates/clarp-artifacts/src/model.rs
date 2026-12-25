@@ -5,9 +5,6 @@ use serde_json::{Value, json};
 
 use crate::origins::connect_origins;
 
-/// Maximum HTML page size in bytes (4 MiB).
-pub const HTML_MAX_BYTES: usize = 4 * 1024 * 1024;
-
 /// Artifact types retired from public library listings.
 pub const RETIRED_ARTIFACT_TYPES: [&str; 4] = ["image", "image_gallery", "live_task", "event"];
 

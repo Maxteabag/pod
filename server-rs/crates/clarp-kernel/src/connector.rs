@@ -40,8 +40,6 @@ pub const CHUNK: usize = 256 * 1024;
 pub const MAX_BODY: usize = 64 * 1024 * 1024;
 /// How many streams a Host carries at once.
 pub const MAX_STREAMS: usize = 64;
-/// How many things a phone said on one WebSocket may wait to be taken.
-pub const HEARD_MOST: usize = 16;
 /// The largest message the connector takes from the relay.
 pub const MESSAGE_MOST: usize = 1024 * 1024;
 /// How long a request may take to arrive whole, and how long the relay is given to answer

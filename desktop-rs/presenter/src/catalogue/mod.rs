@@ -7,7 +7,7 @@ pub mod settings_entries;
 
 pub use commands::ENTRIES;
 
-use crate::settings::{CompiledQuery, local, score_compiled};
+use crate::settings::{CompiledQuery, local};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Entry {
@@ -93,29 +93,6 @@ pub const FIRST: &[&str] = &[
     "minimal-ui",
     "timestamps",
 ];
-
-/// How well a precompiled `query` matches an entry in the app's language or in
-/// English: the better of the two, so a setting is found by its English words too.
-pub fn entry_score_compiled(query: &CompiledQuery, entry: &Entry) -> Option<u32> {
-    let english = score_compiled(query, entry.label, entry.aliases, entry.description);
-    if clarp_core::i18n::current() == "en" {
-        return english;
-    }
-    let shown = score_compiled(
-        query,
-        &entry.label_text(),
-        entry.aliases,
-        &entry.description_text(),
-    );
-    shown.max(english)
-}
-
-/// How well `query` matches an entry in the app's language or in English:
-/// the better of the two, so a setting is found by its English words too.
-pub fn entry_score(query: &str, entry: &Entry) -> Option<u32> {
-    let compiled = CompiledQuery::new(query);
-    entry_score_compiled(&compiled, entry)
-}
 
 /// Finds a static command entry by id.
 pub fn find_command(id: &str) -> Option<Entry> {

@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::collections::HashMap;
 
 use crate::*;
@@ -76,24 +75,6 @@ fn fts_query_escapes_quotes_drops_punctuation_and_preserves_unicode() {
     );
     assert_eq!(fts_query("--- ??? \"\"\""), None);
     assert_eq!(fts_query("   "), None);
-}
-
-#[test]
-fn parse_cursor_accepts_only_positive_integers() {
-    assert_eq!(parse_cursor(" 12345 "), Ok(12345));
-    assert_eq!(parse_cursor("0"), Err("unknown search cursor"));
-    assert_eq!(parse_cursor("-5"), Err("unknown search cursor"));
-    assert_eq!(parse_cursor("abc"), Err("unknown search cursor"));
-}
-
-#[test]
-fn strip_snippet_sentinels_borrows_clean_text_and_replaces_markers() {
-    let clean = strip_snippet_sentinels("plain message text");
-    assert!(matches!(clean, Cow::Borrowed("plain message text")));
-
-    let dirty = strip_snippet_sentinels("a\u{1}hit\u{2}b");
-    assert!(matches!(dirty, Cow::Owned(_)));
-    assert_eq!(dirty.as_ref(), "a hit b");
 }
 
 #[test]

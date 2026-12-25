@@ -287,14 +287,6 @@ impl Pusher {
         let _ = self.tx.send(Dispatch::First(Job::Turn(told, None)));
     }
 
-    /// The same, for one who is told what became of the push (`alert`): when every phone
-    /// was tried. A pusher that is gone answers nothing.
-    pub fn turn_done_and_told(&self, done: TurnDone) -> tokio::sync::oneshot::Receiver<Rang> {
-        let (told, answer) = tokio::sync::oneshot::channel();
-        let _ = self.tx.send(Dispatch::First(Job::Turn(done, Some(told))));
-        answer
-    }
-
     pub fn requested(&self, asked: Requested) {
         let _ = self.tx.send(Dispatch::First(Job::Request(asked)));
     }

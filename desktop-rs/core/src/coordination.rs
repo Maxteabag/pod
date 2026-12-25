@@ -147,12 +147,6 @@ pub fn setting() -> String {
     tr!("Show agent-to-agent messages")
 }
 
-/// `LINE_SETTING` in the app's language.
-pub fn line_setting() -> String {
-    // i18n: Settings > Chats, switch title: put a quiet divider in the chat where hidden agent messages were
-    tr!("Show hidden agent-message divider")
-}
-
 /// `HINT` in the app's language.
 pub fn hint() -> String {
     // i18n: chat, tooltip of the quiet line about messages between agents: clicking shows them

@@ -8,9 +8,6 @@ pub const HERALD_FILE_PREFIX: &str = "herald-internal-";
 /// Cache-Control header for completed immutable clips under `/audio/<name>`.
 pub const AUDIO_IMMUTABLE_CACHE: &str = "private, max-age=86400, immutable";
 
-/// Cache-Control header for content-addressed router phrase blobs under `/audio/phrase-*.mp3`.
-pub const PHRASE_IMMUTABLE_CACHE: &str = "private, max-age=604800, immutable";
-
 /// Exact hub event types owned by the Voice feature.
 pub const VOICE_EVENT_EXACT: &[&str] = &["audio", "tts-error"];
 

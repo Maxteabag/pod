@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use clarp_core::conversation::Conversation;
 use clarp_core::features::{DesktopFeatureRegistry, FeatureDataRequirement};
 use clarp_core::json::{self, Object};
-use clarp_core::protocol::{Agent, display_name};
+use clarp_core::protocol::display_name;
 use clarp_core::roster::Roster;
 use clarp_core::settings::{FontEdit, Settings};
 use serde_json::Value;
@@ -140,11 +140,6 @@ impl Engine {
         self.features
             .has_data_requirement(FeatureDataRequirement::TranscriptionCapabilities)
     }
-    /// Whether this Host needs voice playback & TTS capabilities (`/tts/providers`, `/clips/recoverable`).
-    pub fn needs_voice_playback(&self) -> bool {
-        self.features
-            .has_data_requirement(FeatureDataRequirement::VoicePlayback)
-    }
     /// Whether the roster is current, being fetched, or stale since a
     /// failed snapshot (kept while the engine retries).
     pub fn roster_freshness(&self) -> roster_freshness::State {
@@ -275,9 +270,6 @@ impl Engine {
     }
     pub fn selected_session(&self) -> &str {
         &self.selected
-    }
-    pub fn selected_agent(&self) -> Option<&Agent> {
-        self.roster().find(&self.selected)
     }
     pub fn conversation(&self, session: &str) -> Option<&Conversation> {
         on_peer!(self.peer_ref(session), |engine, local| engine.conversation(local));

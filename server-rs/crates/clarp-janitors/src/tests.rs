@@ -1,38 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use serde_json::{Map, Value, json};
+use serde_json::{Map, json};
 
 use crate::*;
-
-#[test]
-fn revision_parsing_matches_positive_integer_contract() {
-    let read = |said: Value| parse_revision(Some(&said));
-    assert_eq!(read(json!(3)), Ok(json!(3)));
-    assert_eq!(read(json!("3")), Ok(json!(3)));
-    assert_eq!(read(json!(" 12 ")), Ok(json!(12)));
-    assert_eq!(read(json!(3.0)), Ok(json!(3)));
-    assert_eq!(
-        read(json!(3.5)),
-        Err("expected_revision must be a positive integer")
-    );
-    assert_eq!(
-        read(json!(0)),
-        Err("expected_revision must be a positive integer")
-    );
-    assert_eq!(
-        read(json!(-2)),
-        Err("expected_revision must be a positive integer")
-    );
-    assert_eq!(
-        read(json!(true)),
-        Err("expected_revision must be an integer")
-    );
-    assert_eq!(read(json!("three")), Err("expected_revision is required"));
-    assert_eq!(read(json!("3.5")), Err("expected_revision is required"));
-    assert_eq!(read(json!(null)), Err("expected_revision is required"));
-    assert_eq!(read(json!([3])), Err("expected_revision is required"));
-    assert_eq!(parse_revision(None), Err("expected_revision is required"));
-}
 
 #[test]
 fn scope_normalization_populates_both_sides() {

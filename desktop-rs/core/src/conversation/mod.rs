@@ -665,10 +665,6 @@ impl Conversation {
         true
     }
 
-    pub fn clear_activity(&mut self) {
-        self.remove_where(|m| m.activity);
-    }
-
     pub fn show_transient_thinking(&mut self, _persona: &str) {
         let event = json!({
             "activity_status": "running",

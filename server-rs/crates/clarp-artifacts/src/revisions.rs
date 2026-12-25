@@ -2,8 +2,6 @@
 
 use serde_json::{Map, Value};
 
-use crate::model::HTML_MAX_BYTES;
-
 /// Error returned when revising an existing HTML report fails ownership or immutability checks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReportRevisionError {
@@ -28,22 +26,6 @@ pub fn validate_report_revision_update(
         return Err(ReportRevisionError::SameVersionConflict);
     }
     Ok(())
-}
-
-/// Validates that an HTML report/form page is non-empty and within the byte ceiling.
-pub fn validate_html_content(content: &str, max_bytes: usize) -> Result<(), String> {
-    if content.trim().is_empty() {
-        return Err("report HTML is empty".to_string());
-    }
-    if content.len() > max_bytes {
-        return Err(format!("HTML content exceeds {max_bytes} bytes"));
-    }
-    Ok(())
-}
-
-/// Validates HTML content against the default [`HTML_MAX_BYTES`] ceiling.
-pub fn validate_default_html_content(content: &str) -> Result<(), String> {
-    validate_html_content(content, HTML_MAX_BYTES)
 }
 
 /// Builds the normalized ASCII slug portion of an auto-generated report artifact ID (max 48 chars).

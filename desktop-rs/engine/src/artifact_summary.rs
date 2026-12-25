@@ -250,14 +250,6 @@ impl Engine {
         }
     }
 
-    pub fn release_selected_artifact(&mut self, session: &str, id: &str) {
-        match self.peer_mut(session) {
-            Some(Some((peer, _))) => peer.release_local_artifact(id),
-            Some(None) => {},
-            None => self.release_local_artifact(id),
-        }
-    }
-
     fn release_local_artifact(&mut self, artifact_id: &str) {
         self.artifact_summary.wanted.remove(artifact_id);
         if self.artifact_summary.unpinned.remove(artifact_id).is_some() {

@@ -45,16 +45,8 @@ pub const CLEAN_KEY: &str = "conversation/cleanChat";
 pub const DEFAULT_KEY: &str = "conversation/defaultChatView";
 
 pub const TITLE: &str = "Chat view";
-pub const CLEAN_TITLE: &str = TITLE;
-pub const SESSION_DETAIL: &str = "Session shows tools and agent messages in this chat. Automatic forks are off.";
-pub const CONVERSATION_DETAIL: &str = "Conversation shows replies and progress. When enabled, a busy agent can answer through a temporary fork.";
 pub const CASUAL_DETAIL: &str = "Casual keeps replies concise and lets a busy agent answer questions, steer, or pivot right away.";
 pub const SETTING_DETAIL: &str = "Choose how much of the same chat to show. Switching views keeps the agent and history.";
-pub const CLEAN_DETAIL: &str = SETTING_DETAIL;
-pub const SHOW_WORK: &str = "Show work";
-pub const HIDE_WORK: &str = "Hide work";
-/// The Tool activity menu's place in Conversation view.
-pub const TOOL_ACTIVITY_IN_CONVERSATION: &str = "Applies in Session view";
 /// The prefix of a finished turn's Show work key: `live:work:<trace>`.
 /// Under `live:`, so a click or O toggles it as it does a live row.
 pub const WORK_PREFIX: &str = "live:work:";
@@ -239,11 +231,6 @@ pub fn detail(view: &str) -> String {
         Some(ChatView::Casual) => casual_detail(),
         _ => session_detail(),
     }
-}
-
-pub fn clean_detail() -> String {
-    // i18n: Settings > Chats > Chat view, 1-line summary in Ctrl+K search
-    tr!("Choose how much of the same chat to show. Switching views keeps the agent and history.")
 }
 
 /// The quiet line after a write the Host refused.

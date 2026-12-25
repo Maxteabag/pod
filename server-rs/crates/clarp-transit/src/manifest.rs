@@ -100,15 +100,6 @@ pub enum Refused {
     Failed { stage: &'static str, why: String },
 }
 
-/// Roster-row projection of an active transit (`transit` field on agent rows).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RunningTransitView {
-    pub transit_id: String,
-    pub phase: String,
-    pub backend: String,
-    pub model: String,
-}
-
 /// Initial manifest record created when a transit begins.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TransitRecord {

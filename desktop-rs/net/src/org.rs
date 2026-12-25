@@ -12,7 +12,7 @@ use clarp_core::org_client::{
     OrgDeviceStart, OrgGroupCreated, OrgGroupPolicyInput, OrgHealth, OrgInviteCreated,
     OrgMcpServer, OrgOidcConfig, OrgOidcStart, OrgPeerCard, OrgPolicyInput, OrgPublishArtifact,
     OrgRefreshResult, OrgRegisterMcpServer, OrgRoomMessage, OrgRoomStreamEvent, OrgRoomSummary,
-    OrgRunnerCreated, OrgRunnerEnrolled, OrgScimGroup, OrgScimToken, OrgScimUser,
+    OrgRunnerCreated, OrgRunnerEnrolled, OrgScimToken, OrgScimUser,
     OrgSendRoomMessage, OrgSharedAgent, OrgSkill, OrgTransferAgent, OrgUserProfile, PolicyDraft,
     StoredPolicy,
 };
@@ -355,13 +355,6 @@ impl OrgHttpClient {
         Ok(org_client::parse_scim_user(&obj))
     }
 
-    pub async fn scim_list_groups(&self, scim_token: &str) -> Result<Vec<OrgScimGroup>, String> {
-        let (_, _, obj) = self
-            .send_object(self.api.scim_list_groups(scim_token))
-            .await?;
-        Ok(org_client::parse_scim_groups_list(&obj))
-    }
-
     // ---- Directory, Groups, Policies & Skills
     pub async fn me(&self) -> Result<OrgUserProfile, String> {
         let (_, _, obj) = self.send_object(self.api.me()).await?;
@@ -518,10 +511,6 @@ impl OrgHttpClient {
     }
 
     // ---- MCP Registry & Approvals
-    pub async fn list_mcp_servers(&self) -> Result<Vec<OrgMcpServer>, String> {
-        let (_, _, obj) = self.send_object(self.api.list_mcp_servers()).await?;
-        Ok(org_client::parse_mcp_servers_list(&obj))
-    }
 
     pub async fn register_mcp_server(
         &self,

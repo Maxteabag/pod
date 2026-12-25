@@ -5,7 +5,7 @@ use crate::settings::Settings;
 use crate::tr;
 
 use super::{
-    COLOR_OVERRIDES_KEY, FONT_OVERRIDES_KEY, Kind, SECTIONS, Scope, Spec, THEME_KEY, default_value, display,
+    COLOR_OVERRIDES_KEY, FONT_OVERRIDES_KEY, Kind, SECTIONS, Scope, THEME_KEY, default_value, display,
     display_local, section, set, specs, theme_of, validate,
 };
 use super::io::{decode, encode, options_of, plain};
@@ -568,10 +568,4 @@ fn leak_role(role: &str) -> &'static str {
             _ => None,
         })
         .unwrap_or("")
-}
-
-/// The words a search can match a setting by: label, name, aliases,
-/// section and description.
-pub fn search_words(spec: &Spec) -> String {
-    format!("{} {} {} {} {}", spec.label, spec.name, spec.aliases.join(" "), spec.section, spec.description).to_lowercase()
 }

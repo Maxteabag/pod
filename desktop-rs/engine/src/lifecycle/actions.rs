@@ -4,7 +4,7 @@ use clarp_core::tr;
 use serde_json::{Value, json};
 
 use crate::{Change, Engine};
-use super::{TerminalCommand, TerminalLauncher, terminal_bridge};
+use super::{TerminalCommand, terminal_bridge};
 
 // i18n-screen: errors
 
@@ -146,11 +146,6 @@ impl Engine {
     }
 
     // ---- the agent terminal ----------------------------------------------------------
-
-    /// Replaces how terminal commands run (tests, other desktops).
-    pub fn set_terminal_launcher(&mut self, launcher: TerminalLauncher) {
-        self.launch.terminal = launcher;
-    }
 
     /// The agent's working directory on this desktop, when it exists here.
     pub fn local_agent_directory(&self, session: &str) -> Option<std::path::PathBuf> {

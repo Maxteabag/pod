@@ -1,12 +1,10 @@
 //! The compressors the Host ships with, behind [`clarp_ports::codec::Compressor`].
 //!
 //! Tags are permanent: once a log holds a body written under a tag, that tag must keep meaning
-//! the same codec. Tags below [`FIRST_DICTIONARY_TAG`] are fixed here; each dictionary gets its
-//! own tag from the fleet's registry, because a dictionary is part of the data format.
+//! the same codec. Tags below 16 are fixed here; each dictionary gets its own
+//! tag from the fleet's registry, because a dictionary is part of the data format.
 
 use std::cell::RefCell;
-use std::fmt;
-use std::io::Read;
 use std::sync::Arc;
 
 use clarp_ports::codec::{CodecError, CodecSet, CodecTag, Compressor};
@@ -14,7 +12,6 @@ use zstd::stream::raw::Operation;
 
 pub const TAG_NONE: CodecTag = CodecTag(0);
 pub const TAG_ZSTD: CodecTag = CodecTag(1);
-pub const FIRST_DICTIONARY_TAG: CodecTag = CodecTag(16);
 
 /// The level the report's storage experiment measured: fast, and 0.53 of the size without a dictionary.
 pub const DEFAULT_ZSTD_LEVEL: i32 = 3;
@@ -162,71 +159,6 @@ impl Compressor for Zstd {
             }
         }
         decode_zstd_stream(stored)
-    }
-}
-
-/// Zstandard with a shared dictionary: what makes small bodies compress well
-/// (0.29 of today's size in the report's experiment, against 0.53 without one).
-#[derive(Clone)]
-pub struct ZstdDict {
-    level: i32,
-    encoder: Arc<zstd::dict::EncoderDictionary<'static>>,
-    decoder: Arc<zstd::dict::DecoderDictionary<'static>>,
-}
-
-impl fmt::Debug for ZstdDict {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ZstdDict")
-            .field("level", &self.level)
-            .finish_non_exhaustive()
-    }
-}
-
-impl ZstdDict {
-    pub fn new(level: i32, dictionary: Vec<u8>) -> Self {
-        let encoder = Arc::new(zstd::dict::EncoderDictionary::copy(&dictionary, level));
-        let decoder = Arc::new(zstd::dict::DecoderDictionary::copy(&dictionary));
-        Self {
-            level,
-            encoder,
-            decoder,
-        }
-    }
-}
-
-impl Compressor for ZstdDict {
-    fn name(&self) -> &str {
-        "zstd-dict"
-    }
-
-    fn compress(&self, plain: &[u8]) -> Result<Vec<u8>, CodecError> {
-        let encode = |e: std::io::Error| CodecError::Encode(e.to_string());
-        let mut compressor =
-            zstd::bulk::Compressor::with_prepared_dictionary(&self.encoder).map_err(encode)?;
-        compressor.compress(plain).map_err(encode)
-    }
-
-    fn decompress(&self, stored: &[u8]) -> Result<Vec<u8>, CodecError> {
-        let corrupt = |e: std::io::Error| CodecError::Corrupt(e.to_string());
-        if let Some(bound) = zstd::bulk::Decompressor::upper_bound(stored)
-            && bound <= BULK_MAX_BOUND
-            && let Ok(mut decompressor) =
-                zstd::bulk::Decompressor::with_prepared_dictionary(&self.decoder)
-        {
-            let mut plain = Vec::with_capacity(bound);
-            if decompressor
-                .decompress_to_buffer(stored, &mut plain)
-                .is_ok()
-            {
-                return Ok(plain);
-            }
-        }
-        let mut decoder =
-            zstd::stream::read::Decoder::with_prepared_dictionary(stored, &self.decoder)
-                .map_err(corrupt)?;
-        let mut plain = Vec::new();
-        decoder.read_to_end(&mut plain).map_err(corrupt)?;
-        Ok(plain)
     }
 }
 

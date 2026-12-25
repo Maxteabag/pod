@@ -85,10 +85,6 @@ pub enum StoryRingState {
 }
 
 impl StoryRingState {
-    pub fn has_story(self) -> bool {
-        !matches!(self, StoryRingState::None)
-    }
-
     pub fn has_unseen(self) -> bool {
         matches!(self, StoryRingState::Unseen { .. })
     }
@@ -152,10 +148,6 @@ pub struct StorySlide {
 }
 
 impl StorySlide {
-    pub fn has_visual_media(&self) -> bool {
-        self.media_kind != StoryMediaKind::None
-    }
-
     pub fn is_animated_gif(&self) -> bool {
         self.media_kind == StoryMediaKind::AnimatedGif
     }
@@ -248,10 +240,6 @@ impl StorySeenStore {
 
     pub fn is_seen(&self, slide_id: &str) -> bool {
         self.seen_at.contains_key(slide_id)
-    }
-
-    pub fn seen_timestamp(&self, slide_id: &str) -> Option<i64> {
-        self.seen_at.get(slide_id).copied()
     }
 
     /// Marks `slide_id` seen at `now_ms`, prunes entries older than retention,

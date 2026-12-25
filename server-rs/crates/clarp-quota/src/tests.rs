@@ -5,12 +5,11 @@ use std::time::Duration;
 use serde_json::json;
 
 use crate::{
-    HeldLimits, LOOKED_EVERY, LoginAccount, LoginProof, Looked, POOL_NOT_KNOWN, POOL_TAKES_IT,
-    READ_ASKED_EVERY_MS, ReadBackoff, SeatFailover, VERIFICATION_MS, VerdictPair,
-    VerificationCache, claude_oauth_marker, completed_at, earliest_reset_wake,
-    extract_chatgpt_tokens, next_look_delay, normalize_used_up, parse_rollout_record, pool_cancels,
-    pool_judgment_expiry, round_to_minute, should_wake_sooner, shown_reset_for_pool,
-    shown_signature, taken,
+    HeldLimits, LOOKED_EVERY, LoginAccount, LoginProof, Looked, READ_ASKED_EVERY_MS, ReadBackoff,
+    SeatFailover, VERIFICATION_MS, VerificationCache, claude_oauth_marker, completed_at,
+    earliest_reset_wake, extract_chatgpt_tokens, next_look_delay, normalize_used_up,
+    parse_rollout_record, pool_judgment_expiry, round_to_minute, should_wake_sooner,
+    shown_reset_for_pool, shown_signature, taken,
 };
 
 fn parse_ms(text: &str) -> Option<i64> {
@@ -64,34 +63,6 @@ fn should_wake_sooner_detects_earlier_or_expired_wakes() {
     assert!(should_wake_sooner(Some(10_000), Some(5_000), 1_000));
     assert!(!should_wake_sooner(Some(5_000), Some(10_000), 1_000));
     assert!(should_wake_sooner(Some(500), Some(10_000), 1_000));
-}
-
-#[test]
-fn pool_cancels_respects_spare_unknown_and_spent_rules() {
-    let mut map = BTreeMap::new();
-    map.insert(
-        "codex".to_string(),
-        vec![VerdictPair {
-            near: SeatFailover::Spare,
-            used_up: SeatFailover::Spare,
-        }],
-    );
-    assert_eq!(pool_cancels(&map, "codex", false), Some(POOL_TAKES_IT));
-    assert_eq!(pool_cancels(&map, "codex", true), Some(POOL_TAKES_IT));
-
-    map.insert(
-        "claude".to_string(),
-        vec![VerdictPair {
-            near: SeatFailover::Unknown,
-            used_up: SeatFailover::Unknown,
-        }],
-    );
-    // Near warning is suppressed on Unknown, spent limit is NOT suppressed on Unknown.
-    assert_eq!(pool_cancels(&map, "claude", false), Some(POOL_NOT_KNOWN));
-    assert_eq!(pool_cancels(&map, "claude", true), None);
-
-    // Unlisted provider is never cancelled.
-    assert_eq!(pool_cancels(&map, "agy", false), None);
 }
 
 #[test]

@@ -98,11 +98,6 @@ impl IntentionStatus {
         matches!(self, Self::Blocked | Self::Verify)
     }
 
-    /// Triaged and active work currently in flight.
-    pub const fn is_in_flight(self) -> bool {
-        matches!(self, Self::Triaged | Self::Active)
-    }
-
     /// Visual tone token for UI badges (`"danger"`, `"warning"`, `"accent"`, `"success"`, `"muted"`).
     pub const fn tone(self) -> &'static str {
         match self {
@@ -288,25 +283,11 @@ impl IntentionItem {
         self.source.is_empty() || self.source.eq_ignore_ascii_case("tracked")
     }
 
-    pub fn is_projected(&self) -> bool {
-        !self.is_tracked()
-    }
-
     pub fn is_live_working(&self) -> bool {
         !self.status.is_finished() && matches!(
             self.live_state.trim().to_ascii_lowercase().as_str(),
             "working" | "running" | "helper_working" | "job_running"
         )
-    }
-
-    pub fn effective_owner_label(&self) -> &str {
-        if !self.owner_name.is_empty() {
-            &self.owner_name
-        } else if !self.owner_session.is_empty() {
-            &self.owner_session
-        } else {
-            "Unassigned"
-        }
     }
 
     /// Real progress clamped to `0.0..=1.0`, or `None` when no step counts, explicit progress,

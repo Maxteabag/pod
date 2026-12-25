@@ -198,7 +198,6 @@ pub const NAME_NEEDED: &str = "A personality name is required (maximum 60 charac
 pub const NAME_NEEDED_TO_CHANGE: &str = "A Contact name is required (maximum 60 characters).";
 pub const AVATAR_TOO_LARGE: &str = "Avatar is too large.";
 pub const NOT_CHANGEABLE: &str = "Only saved custom Contacts can be edited.";
-pub const NO_SUCH: &str = "No such Contact.";
 /// What removing a persona that is built in, or that is not there, is refused with.
 pub const NOT_REMOVABLE: &str = "personality not removable";
 /// Where a persona's own picture is fetched from.
@@ -263,62 +262,6 @@ pub fn told(made: &Made) -> Value {
         "tier": tier(&made.name),
         "builtin": false,
     })
-}
-
-/// The voice a persona is given when its maker names none: the first voice of Cartesia's
-/// that no agent and no persona has; when every one is taken, the first that no agent has;
-/// and when agents have them all, one by turns. `candidates` are the voices this Host knows
-/// of, in order. With none to choose from, no voice (`{}`).
-pub fn picked_voice(
-    candidates: &[String],
-    of_agents: &HashSet<String>,
-    of_personas: &HashSet<String>,
-) -> String {
-    let free = |taken: &dyn Fn(&String) -> bool| candidates.iter().find(|voice| !taken(voice));
-    let voice = free(&|voice| of_agents.contains(voice) || of_personas.contains(voice))
-        .or_else(|| free(&|voice| of_agents.contains(voice)))
-        .or_else(|| {
-            let taken: HashSet<&String> = of_agents.union(of_personas).collect();
-            candidates.get(taken.len() % candidates.len().max(1))
-        });
-    match voice {
-        Some(voice) => python::compact_ascii(&json!({ "cartesia": voice })),
-        None => "{}".to_string(),
-    }
-}
-
-/// The voices of Cartesia's this Host knows of without asking anybody, in the order a voice
-/// is picked from: Cartesia's own list as it was last fetched, then the Host's voices for
-/// its names with the owner's in their places and the owner's own after them.
-pub fn candidate_voices(fetched: &[String], owner: &Owner<'_>) -> Vec<String> {
-    let mut named: Vec<(&str, &str)> = lists()["cartesia"]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter_map(|(name, voice)| Some((name.as_str(), voice.as_str()?)))
-        .collect();
-    let own: Vec<&str> = named.iter().map(|(_, voice)| *voice).collect();
-    for (name, voice) in owner.cartesia {
-        match named.iter_mut().find(|(known, _)| *known == name.as_str()) {
-            Some(held) => held.1 = voice,
-            None => named.push((name, voice)),
-        }
-    }
-    let of_names = named.iter().map(|(_, voice)| *voice);
-    let mut seen = HashSet::new();
-    let mut ordered = Vec::new();
-    for voice in fetched
-        .iter()
-        .map(String::as_str)
-        .chain(of_names)
-        .chain(own)
-    {
-        let voice = clarp_speech::listen::strip(voice);
-        if !voice.is_empty() && seen.insert(voice) {
-            ordered.push(voice.to_string());
-        }
-    }
-    ordered
 }
 
 /// The voice of Cartesia's a stored voice names, when it names one.
@@ -535,7 +478,7 @@ impl Book {
     }
 
     /// The owner makes a persona. `new` is the id it gets and the voice it is given when
-    /// its maker names none ([`picked_voice`]). Refused in the Python Host's words.
+    /// its maker names none. Refused in the Python Host's words.
     pub fn create(
         &mut self,
         owner: &Owner<'_>,

@@ -191,10 +191,6 @@ impl PreviewVersions {
         Finished::Relaunch
     }
 
-    pub fn settings_unsaved(&mut self) {
-        self.error = "Version selected, but settings could not be saved. Window kept open.".into();
-    }
-
     pub fn relaunch_failed(&mut self) {
         self.error = "Version selected. Close and reopen the preview manually.".into();
     }

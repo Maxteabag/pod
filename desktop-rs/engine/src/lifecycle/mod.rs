@@ -39,7 +39,7 @@ pub struct TerminalCommand {
     pub directory: String,
 }
 
-/// Runs a [`TerminalCommand`]; replaceable with [`Engine::set_terminal_launcher`].
+/// Runs a [`TerminalCommand`].
 pub type TerminalLauncher = Arc<dyn Fn(&TerminalCommand) -> std::io::Result<()> + Send + Sync>;
 
 /// Starts the command detached, without the preview-restore variables.
@@ -558,21 +558,6 @@ impl Engine {
         // A resumed native session only reopens; a new agent speaks unless muted.
         body["synthesize_audio"] = json!(starting != "resume" && !self.muted);
         self.api.post_json("contact-create", "/agents", body, None);
-    }
-
-    /// Reopens a backend's native session as an agent, anonymous or as an
-    /// available contact.
-    pub fn resume_launch_session(&mut self, backend: &str, session_id: &str, anonymous: bool) -> bool {
-        if self.retry_created_agent() {
-            return true;
-        }
-        if !self.connected || session_id.is_empty() || !self.launch.starting_contact.is_empty() {
-            return false;
-        }
-        let mut body = json!({"backend": backend, "resume_session_id": session_id, "open_existing": true});
-        body[if anonymous { "anonymous" } else { "auto_contact" }] = json!(true);
-        self.post_contact_create("resume", backend, body);
-        true
     }
 
     pub fn start_anonymous_agent(&mut self, backend: &str, model: &str, effort: &str) -> bool {

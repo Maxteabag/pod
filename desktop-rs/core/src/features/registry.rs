@@ -203,11 +203,6 @@ impl DesktopFeatureRegistry {
             .sort_by(|a, b| a.order.cmp(&b.order).then_with(|| a.id.cmp(b.id)));
     }
 
-    /// Active canonical modules after the latest reconciliation.
-    pub fn active_modules(&self) -> &HashSet<ClarpModule> {
-        &self.active_set
-    }
-
     /// Number of currently active features.
     pub fn active_count(&self) -> usize {
         self.active_entries.len()
@@ -255,16 +250,6 @@ impl DesktopFeatureRegistry {
         items
     }
 
-    /// Every active command registered by currently active features.
-    pub fn active_commands(&self) -> &[CommandSpec] {
-        &self.commands
-    }
-
-    /// Active commands flagged for display in the command palette.
-    pub fn active_palette_commands(&self) -> Vec<&CommandSpec> {
-        self.commands.iter().filter(|cmd| cmd.in_palette).collect()
-    }
-
     /// Command IDs owned by currently inactive optional features.
     pub fn inactive_command_ids(&self) -> HashSet<&'static str> {
         self.command_owners
@@ -281,11 +266,6 @@ impl DesktopFeatureRegistry {
             Some(owner) => self.active_set.contains(owner),
             None => true,
         }
-    }
-
-    /// Active Settings sections sorted by `(order, id)`.
-    pub fn active_settings_sections(&self) -> &[SettingsSectionSpec] {
-        &self.settings_sections
     }
 
     /// True if Settings section `section_key` is allowed to render (either not

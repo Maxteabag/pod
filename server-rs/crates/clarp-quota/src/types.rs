@@ -24,12 +24,6 @@ pub const CLAUDE: &str = "claude";
 /// Source tag for rate-limit observations emitted by Claude Code.
 pub const SAID_BY_CLAUDE: &str = "claude-code/rate_limit_event";
 
-/// Reason a quota notice is withheld because another seat in the pool would take the turn.
-pub const POOL_TAKES_IT: &str =
-    "Another seat of the pool would take the turn; the Host moves to it";
-/// Reason a near-limit warning is withheld when pool failover status cannot be determined.
-pub const POOL_NOT_KNOWN: &str = "Whether another seat of the pool would take the turn could not be told; no warning is given on that";
-
 /// How a turn ended, insofar as it says something about its tool's account quota.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Ending {
@@ -75,26 +69,6 @@ impl SeatFailover {
             Self::Spare => "spare",
             Self::None => "none",
             Self::Unknown => "unknown",
-        }
-    }
-}
-
-/// Pair of pool failover verdicts for one model: near-limit and used-up.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct VerdictPair {
-    pub near: SeatFailover,
-    pub used_up: SeatFailover,
-}
-
-impl VerdictPair {
-    /// Whether a notice of the account in use should be delivered:
-    /// - near-limit warnings require confirmed `None` (no spare seat);
-    /// - spent/used-up limits are delivered unless confirmed `Spare`.
-    pub fn tells(self, spent: bool) -> bool {
-        if spent {
-            self.used_up != SeatFailover::Spare
-        } else {
-            self.near == SeatFailover::None
         }
     }
 }

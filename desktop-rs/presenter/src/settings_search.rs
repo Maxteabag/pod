@@ -398,7 +398,6 @@ fn any_word_near(term: &CompiledTerm, text: &str) -> bool {
 pub struct CompiledQuery {
     terms: Vec<CompiledTerm>,
     phrase: Option<String>,
-    as_typed: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -442,20 +441,11 @@ impl CompiledQuery {
                 .collect::<Vec<_>>()
                 .join(" ")
         });
-        let as_typed = 200 * terms.len() as u32;
-        Self {
-            terms,
-            phrase,
-            as_typed,
-        }
+        Self { terms, phrase }
     }
 
     pub fn is_empty(&self) -> bool {
         self.terms.is_empty()
-    }
-
-    pub fn as_typed_threshold(&self) -> u32 {
-        self.as_typed
     }
 }
 

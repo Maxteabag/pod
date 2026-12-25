@@ -118,14 +118,6 @@ pub struct OrgScimUser {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct OrgScimGroup {
-    pub id: String,
-    pub slug: String,
-    pub display_name: String,
-    pub members: Vec<String>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OrgGroupCreated {
     pub id: String,
     pub slug: String,
