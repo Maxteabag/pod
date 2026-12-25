@@ -721,3 +721,88 @@ fn lockdown_device_only_scope_locks_only_calling_device_and_keeps_other_devices_
         "expected unlocked Desktop send to succeed, got {status}: {desktop_sent}"
     );
 }
+
+#[test]
+fn lockdown_allowed_chat_loads_sends_and_takes_attachments_while_blocked_chat_stays_closed() {
+    let place = Place::new("lockdown-allowed-chat");
+    let host = place.start_with_token(OWNER);
+    let writer = host.new_agent("Writer");
+    let blocked_agent = host.new_agent("NeonFixer");
+
+    let (status, activated) = host.ask(
+        "POST",
+        "/lockdown/start",
+        Some(&json!({ "duration_minutes": 30, "allowed_sessions": [writer] })),
+    );
+    assert_eq!(status, 200, "{activated}");
+    assert_eq!(activated["allowed_sessions"], json!([writer]));
+
+    // What an app reads to open the allowed chat stays readable while locked.
+    let snapshot = host.get("/agents/snapshot");
+    assert_eq!(snapshot["lockdown"]["active"], true);
+    assert_eq!(snapshot["lockdown"]["allowed_sessions"], json!([writer]));
+    assert!(
+        snapshot["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["session"] == writer.as_str()),
+        "{snapshot}"
+    );
+    let (status, log) = host.ask("GET", &format!("/log?session={writer}"), None);
+    assert_eq!(status, 200, "{log}");
+
+    // An attachment uploaded into the allowed chat, then sent with the message.
+    let png_bytes = b"\x89PNG\r\n\x1a\nallowed-chat-image";
+    let up = fetch(
+        &host,
+        OWNER,
+        "POST",
+        "/upload",
+        &[
+            ("Content-Type", "image/png"),
+            ("X-Session", writer.as_str()),
+            ("X-File-Name", "page.png"),
+        ],
+        png_bytes,
+    );
+    assert_eq!(up.status, 200, "{}", up.text());
+    let up_json: Value = serde_json::from_str(&up.text()).unwrap();
+    let upload_url = up_json["upload"]["url"].as_str().unwrap().to_string();
+    let text = format!("look at this page {upload_url}");
+    let (status, sent) = host.ask(
+        "POST",
+        "/send",
+        Some(&json!({ "session": writer, "text": text, "client_msg_id": "lockdown-attach-1" })),
+    );
+    assert!(
+        status == 200 || status == 202,
+        "allowed send {status}: {sent}"
+    );
+    wait_for("allowed chat reply with attachment", || {
+        let log = host.get(&format!("/log?session={writer}"));
+        let turns = log["turns"].as_array().cloned().unwrap_or_default();
+        turns.iter().any(|t| {
+            t["role"] == "user" && t["text"].as_str().is_some_and(|s| s.contains(&upload_url))
+        }) && turns.iter().any(|t| t["role"] == "assistant")
+    });
+
+    // The same attachment cannot reach an agent the lock does not allow.
+    let (status, denied) = host.ask(
+        "POST",
+        "/send",
+        Some(&json!({ "session": blocked_agent, "text": text })),
+    );
+    assert_eq!(status, 423, "{denied}");
+    assert_eq!(denied["error"], "lockdown_active");
+    let blocked_log = host.get(&format!("/log?session={blocked_agent}"));
+    assert!(
+        !blocked_log["turns"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .iter()
+            .any(|t| t["text"].as_str().is_some_and(|s| s.contains(&upload_url))),
+        "{blocked_log}"
+    );
+}
