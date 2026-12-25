@@ -140,6 +140,7 @@ export component AppWindow inherits Window {
     in property <[ChatRow]> rooms;
     in property <[ChatRow]> archived;
     in property <int> archived-count;
+    in property <bool> archived-more;
     in property <int> unread-rooms;
     in property <int> triage-working;
     in property <int> triage-needs;
@@ -237,6 +238,7 @@ export component AppWindow inherits Window {
     callback chat-chosen(string);
     callback story-opened(string);
     callback archive-toggled(bool);
+    callback archive-more();
     pure callback sidebar-row-index(string, string) -> int;
     callback done-helpers-toggled(string);
     callback fold-toggled(string);
@@ -517,6 +519,7 @@ export component AppWindow inherits Window {
                     rooms: root.rooms;
                     archived: root.archived;
                     archived-count: root.archived-count;
+                    archived-more: root.archived-more;
                     unread-rooms: root.unread-rooms;
                     triage-working: root.triage-working;
                     triage-needs: root.triage-needs;
@@ -543,6 +546,7 @@ export component AppWindow inherits Window {
                     processes(session, x, y) => { ProcessesBridge.show(session, x, y); }
                     filter-changed => { root.filter-changed(); }
                     archive-toggled(on) => { root.archive-toggled(on); }
+                    archive-more => { root.archive-more(); }
                     done-toggled(parent) => { root.done-helpers-toggled(parent); }
                     fold-toggled(session) => { root.fold-toggled(session); }
                     restore(session) => { root.restore-agent(session); }

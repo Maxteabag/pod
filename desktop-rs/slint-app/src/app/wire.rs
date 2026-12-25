@@ -86,6 +86,12 @@ fn wire_sidebar(window: &AppWindow) {
             pump_now(app);
         })
     });
+    window.bind_archive_more(|| {
+        with_window(|app, _| {
+            app.engine.borrow_mut().load_more_archived_agents();
+            pump_now(app);
+        })
+    });
     window.bind_restore_agent(|session| {
         with_window(|app, _| {
             app.engine.borrow_mut().set_agent_archived(&session, false);

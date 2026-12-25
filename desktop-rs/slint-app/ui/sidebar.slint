@@ -6,6 +6,7 @@ import { Surface, Button, Row as MenuRow, SectionHeader, ChromeLabel } from "pri
 import { ListView } from "std-widgets.slint";
 import { TooltipArea } from "tooltip.slint";
 import { Field } from "fields.slint";
+import { TextButton } from "kit/buttons.slint";
 import { Palette, Look, ChromeText, ChatLook } from "theme.slint";
 import { ProfileBridge } from "profile.slint";
 import { HostDownBridge, HostDownListRow } from "host_down.slint";
@@ -22,6 +23,8 @@ export component Sidebar inherits Surface {
     in property <[ChatRow]> rooms;
     in property <[ChatRow]> archived;
     in property <int> archived-count;
+    // The Host has more archived agents than `archived` holds.
+    in property <bool> archived-more;
     in property <int> unread-rooms;
     // The triage chips' counts: working, needing you, snoozed.
     in property <int> triage-working;
@@ -66,6 +69,7 @@ export component Sidebar inherits Surface {
     callback processes(string, length, length);
     callback filter-changed();
     callback archive-toggled(bool);
+    callback archive-more();
     callback restore(string);
     callback done-toggled(string);
     callback fold-toggled(string);
@@ -514,6 +518,17 @@ export component Sidebar inherits Surface {
               font-size: ChromeText.detail;
               horizontal-alignment: center;
           }
+        }
+        // The archive comes a page at a time.
+        if root.showing-archive && root.archived-more: HorizontalLayout {
+            vertical-stretch: 0;
+            alignment: center;
+            TextButton {
+                accessible-id: "archive-more";
+                // i18n: button under a long list, adds the next rows
+                text: @tr("Show more");
+                clicked => { root.archive-more(); }
+            }
         }
         // Each label is its own row, not one row's text swapped: the swap
         // could leave the longer label's tail drawn behind the shorter one.
