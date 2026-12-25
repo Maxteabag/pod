@@ -384,8 +384,13 @@ component QueueRow inherits Rectangle {
 // The turns waiting behind the running one: edit, send now or delete each.
 export component QueueDialog inherits Modal {
     card-width: Grid.u330;
+    // A row is its editor, the action line and their padding (QueueRow); rows after the first
+    // add a rule's inset and the gap. Summed exactly, the bottom padding matches the sides.
+    // (The list's own content height would loop through the card's layout.)
+    property <length> row-height: Grid.u27 + Grid.u16 + 2 * Space.normal + Math.max(0px, ChromeText.detail - Grid.u8);
     card-height: Math.min(Grid.u310, 2 * Space.gutter + Space.room + heading.preferred-height
-        + Math.max(1, AgentDialogs.queue-items.length) * (Grid.u60 + Math.max(0px, ChromeText.detail - Grid.u8))
+        + (AgentDialogs.queue-items.length == 0 ? Grid.u12
+            : AgentDialogs.queue-items.length * self.row-height + (AgentDialogs.queue-items.length - 1) * (Space.medium + Space.tight))
         + (AgentDialogs.queue-error == "" ? 0px : Grid.u24)
         + (AgentDialogs.queue-removed ? Grid.u16 + Space.room : 0px));
     dismissed => { AgentDialogs.cancel(); }
@@ -449,7 +454,7 @@ export component QueueDialog inherits Modal {
             ListView {
                 for item[idx] in AgentDialogs.queue-items: VerticalLayout {
                     padding-right: AgentDialogs.queue-items.length > 4 ? Space.medium : 0px;
-                    padding-bottom: Space.tight;
+                    padding-bottom: idx + 1 < AgentDialogs.queue-items.length ? Space.tight : 0px;
                     QueueRow { item: item; first: idx == 0; loading: AgentDialogs.queue-loading; }
                 }
             }
