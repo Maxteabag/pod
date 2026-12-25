@@ -137,11 +137,27 @@ fn serve(client: Client, request: &Value, stop: &Mutex<Stop>) -> Result<()> {
     client.post(&format!("{session}/prompt_async"), Some(&body), 30)?;
     let mut turn = follow::Follow::new(&sid);
     loop {
-        let ev = stream
-            .recv_timeout(Duration::from_secs(90))
-            .map_err(|_| "OpenCode server stopped before the turn finished")?;
+        let ev = stream.recv_timeout(SILENCE).map_err(unheard)?;
         if turn.see(&client, &ev, &mut emit)? {
             return Ok(());
+        }
+    }
+}
+
+/// How long a turn waits for its server's next event. OpenCode sends `server.heartbeat` every
+/// 10 s whatever its session does (a long tool call included), so this much silence means its
+/// event loop is stuck: OpenCode 1.18.33 can spin at full CPU with its memory growing by
+/// gigabytes and send nothing more (seen on a fresh Host, Dec 2026).
+const SILENCE: Duration = Duration::from_secs(90);
+
+/// What the turn ends with when its server's events stop: a stream that ended is a server that
+/// went away; silence is a server that still runs but stopped answering.
+fn unheard(why: mpsc::RecvTimeoutError) -> &'static str {
+    match why {
+        mpsc::RecvTimeoutError::Disconnected => "OpenCode server stopped before the turn finished",
+        mpsc::RecvTimeoutError::Timeout => {
+            "OpenCode stopped answering: it sent nothing for 90 seconds, not even its heartbeat, \
+             so the turn was ended. Send the message again."
         }
     }
 }
@@ -225,5 +241,19 @@ pub fn run(binary: &str) -> Result<u8> {
             .stdin(Stdio::null())
             .exec()
             .into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_silent_server_is_told_apart_from_one_that_ended() {
+        assert_eq!(
+            unheard(mpsc::RecvTimeoutError::Disconnected),
+            "OpenCode server stopped before the turn finished"
+        );
+        assert!(unheard(mpsc::RecvTimeoutError::Timeout).starts_with("OpenCode stopped answering"));
     }
 }
