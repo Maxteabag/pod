@@ -13,6 +13,8 @@ use clarp_protocol::module_policy::{Hook, JanitorConfig, Management, ModulePolic
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
+pub(super) use super::module_store::record;
+use super::module_store::{db, settled};
 use super::{CATALOG_DESCRIPTORS, goals::module_janitor};
 use crate::config::{Config, HostMode};
 use crate::edge::{ApiError, App, Principal};
@@ -69,21 +71,6 @@ pub(super) fn internal(_: impl std::fmt::Display) -> ApiError {
 
 fn conflict(message: &str) -> ApiError {
     ApiError::new(StatusCode::FORBIDDEN, message)
-}
-
-pub(super) fn db(data: &Path) -> rusqlite::Result<Connection> {
-    let db = Connection::open(data.join("modules.db"))?;
-    db.busy_timeout(std::time::Duration::from_secs(3))?;
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS module_choices (id TEXT PRIMARY KEY, enabled INTEGER NOT NULL);
-         CREATE TABLE IF NOT EXISTS module_factory (id TEXT PRIMARY KEY, enabled INTEGER NOT NULL);
-         CREATE TABLE IF NOT EXISTS janitor_overrides (module TEXT, id TEXT, config TEXT NOT NULL, PRIMARY KEY (module,id));
-         CREATE TABLE IF NOT EXISTS janitor_defaults (id INTEGER PRIMARY KEY CHECK (id = 1), backend TEXT NOT NULL, model TEXT NOT NULL, effort TEXT NOT NULL);
-         CREATE TABLE IF NOT EXISTS janitor_runs (module TEXT, id TEXT, at_ms INTEGER, outcome TEXT,
-           tokens INTEGER, latency_ms INTEGER, reason TEXT);
-         CREATE INDEX IF NOT EXISTS janitor_runs_recent ON janitor_runs(module,id,at_ms);",
-    )?;
-    Ok(db)
 }
 
 /// Host-level default backend, model, and effort inherited by all janitors unless an
@@ -367,36 +354,6 @@ pub(super) fn runtime_config(
     (current.enabled && valid(spec, &current)).then_some((current, policy))
 }
 
-pub(super) fn record(
-    app: &App,
-    module: &str,
-    id: &str,
-    outcome: &str,
-    tokens: Option<u64>,
-    latency_ms: u64,
-    reason: Option<&str>,
-) {
-    let write = || -> rusqlite::Result<()> {
-        let db = db(&app.config.data_dir)?;
-        db.execute(
-            "INSERT INTO janitor_runs VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
-                module,
-                id,
-                app.clock.now_ms(),
-                outcome,
-                tokens,
-                latency_ms,
-                reason
-            ],
-        )?;
-        Ok(())
-    };
-    if let Err(e) = write() {
-        eprintln!("pod-host: could not record module janitor usage: {e}");
-    }
-}
-
 pub(super) fn token_count(content: &str) -> Result<usize, ApiError> {
     static TOKENIZER_INSTANCE: OnceLock<Result<tiktoken_rs::CoreBPE, String>> = OnceLock::new();
     let bpe =
@@ -537,6 +494,7 @@ async fn list(
 ) -> Result<Json<Value>, ApiError> {
     owner(&app, by, &headers)?;
     let keeper = module_janitor::manifest(&app).await?;
+    settled(&app).await;
     let db = db(&app.config.data_dir).map_err(internal)?;
     let rows = CATALOG_DESCRIPTORS
         .iter()
@@ -558,6 +516,7 @@ async fn one(
     } else {
         None
     };
+    settled(&app).await;
     let db = db(&app.config.data_dir).map_err(internal)?;
     manifest(&app, &db, d, keeper.as_ref()).map(Json)
 }
@@ -589,6 +548,7 @@ async fn toggle(app: &App, id: &str, enabled: bool) -> Result<Json<Value>, ApiEr
     } else {
         None
     };
+    settled(app).await;
     let mut db = db(&app.config.data_dir).map_err(internal)?;
     let tx = db
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -646,6 +606,7 @@ async fn edit(
     if module == "goals" {
         return update_goal(&app, &id, Some(body)).await;
     }
+    settled(&app).await;
     update(&app, &module, &id, Some(body))
 }
 
@@ -690,6 +651,7 @@ async fn reset(
     if module == "goals" {
         return update_goal(&app, &id, None).await;
     }
+    settled(&app).await;
     update(&app, &module, &id, None)
 }
 
