@@ -113,7 +113,7 @@ fn tool_as(host: &Host, dir: &std::path::Path, turn: &str, args: &[&str]) -> (i3
 }
 
 /// What the Host streams to a connection with these headers for a while.
-fn heard_as(host: &Host, headers: &[(&str, &str)], during: impl FnOnce()) -> String {
+pub(crate) fn heard_as(host: &Host, headers: &[(&str, &str)], during: impl FnOnce()) -> String {
     let mut stream = TcpStream::connect(&host.address).unwrap();
     stream
         .set_read_timeout(Some(Duration::from_millis(500)))

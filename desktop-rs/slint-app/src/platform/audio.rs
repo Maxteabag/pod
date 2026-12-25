@@ -62,6 +62,8 @@ pub struct Audio {
     /// An artifact's audio the user plays (a card's Play), beside the
     /// voice queue, which waits while it plays.
     media: Option<Media>,
+    /// The artifact whose audio last played to its end, until audio is played again.
+    ended: Option<String>,
 }
 
 /// How an artifact's audio is going.
@@ -166,6 +168,7 @@ pub fn start(muted: bool) {
         live: LiveDictation::default(),
         notices: Vec::new(),
         media: None,
+        ended: None,
     };
     audio.set_muted(muted);
     AUDIO.with(|slot| *slot.borrow_mut() = Some(audio));
@@ -262,6 +265,11 @@ impl Audio {
         self.media.as_ref()
     }
 
+    /// Whether this artifact's audio played to its end, and was not stopped before it.
+    pub fn media_ended(&self, artifact: &str) -> bool {
+        self.ended.as_deref() == Some(artifact)
+    }
+
     /// A card's Play/Pause: pauses or resumes its audio, or (again after
     /// a failure) fetches it from the Host and plays it, stopping speech.
     pub fn toggle_media(&mut self, artifact: &str, path: &str) {
@@ -290,6 +298,7 @@ impl Audio {
         self.apply(effects);
         self.output_generation += 1;
         self.output.stop();
+        self.ended = None;
         let tag = self.tag("media-download");
         self.api.get_bytes(&tag, path);
         self.media = Some(Media {
@@ -359,7 +368,7 @@ impl Audio {
                 }
             }
             OutputEvent::Ended { result: Ok(()), .. } => {
-                self.media = None;
+                self.ended = self.media.take().map(|media| media.artifact);
                 self.output_generation += 1;
             }
             OutputEvent::Ended { result: Err(error), .. } => {

@@ -3,6 +3,7 @@
 //! or a checkpoint key from a command.
 use super::{Kind, NOW, PlaybackBridge, card, controls, platform};
 use crate::{App, AppWindow};
+use clarp_core::playback_progress::Place;
 use clarp_engine::publications::host_media_path;
 use serde_json::{Value, json};
 use slint::ComponentHandle;
@@ -41,6 +42,51 @@ fn chapter_at(row: &Value, path: &str, at: f64) -> Option<usize> {
         })
         .max()
         .map(|(_, i)| i)
+}
+
+/// Where the user is, `position` seconds into this file of the artifact. At the end of a file
+/// that is the start of the next chapter's, or the end of the whole.
+pub(super) fn place_at(row: &Value, path: &str, position: f64, duration: Option<f64>, ended: bool) -> Place {
+    let chapter = chapter_at(row, path, position);
+    let next = chapter.filter(|_| ended).and_then(|at| {
+        let chapters = chapters(row);
+        (at + 1..chapters.len()).find(|i| source(row, &chapters[*i]).as_deref() != Some(path))
+    });
+    if let Some(next) = next
+        && let Some(start) = chapters(row)[next]["start_ms"].as_u64()
+    {
+        return Place {
+            position: start as f64 / 1000.0,
+            duration: None,
+            chapter: next.try_into().ok(),
+            finished: false,
+        };
+    }
+    Place { position, duration, chapter: chapter.and_then(|i| i.try_into().ok()), finished: ended }
+}
+
+/// The file and position a place names, where the artifact still has them.
+pub(super) fn kept_media(row: &Value, place: &Place) -> Option<(String, f64)> {
+    let path = match place.chapter {
+        Some(i) if !chapters(row).is_empty() => source(row, chapters(row).get(i as usize)?)?,
+        _ => source(row, &Value::Null)?,
+    };
+    Some((path, place.position))
+}
+
+/// Where the user left this artifact, with the request turned to the file it is in. `None`
+/// starts it from the beginning.
+pub(super) fn kept_start(app: &App, id: &str, request: &mut super::Request) -> Option<f64> {
+    let e = app.engine.borrow();
+    let place = e.playback_place(id)?.place;
+    let row = e.artifact_row(id)?;
+    let (path, at) = kept_media(&row, &place).filter(|_| !place.finished)?;
+    if path != request.path {
+        request.duration_ms = place.chapter.and_then(|i| chapters(&row).get(i as usize))
+            .and_then(|c| c["duration_ms"].as_i64()).unwrap_or_default();
+        request.path = path;
+    }
+    Some(at)
 }
 
 pub(crate) fn snapshot(app: &App, w: &AppWindow) -> Value {
@@ -128,11 +174,14 @@ pub(crate) fn play(app: &App, id: &str, params: &Value) -> Result<(), String> {
         })
         .transpose()?
         .unwrap_or(1.0);
-    let (request, start) = {
+    // Without a place of its own the command goes on from where the user left off.
+    let kept = position.is_none() && chapter.is_none();
+    let (request, card, start) = {
         let e = app.engine.borrow();
         let mut request = crate::artifacts_view::current_media(&e, id)
             .filter(|r| r.kind == Kind::Audio)
             .ok_or("audio artifact unavailable")?;
+        let card = request.path.clone();
         let mut start = 0.0;
         if let Some(i) = chapter {
             let row = e.artifact_row(id).ok_or("artifact unavailable")?;
@@ -144,9 +193,14 @@ pub(crate) fn play(app: &App, id: &str, params: &Value) -> Result<(), String> {
                 request.duration_ms = c["duration_ms"].as_i64().unwrap_or_default();
             }
         }
-        (request, position.unwrap_or(start))
+        (request, card, position.unwrap_or(start))
     };
-    if !card::mount(app, id, request, card::Surface::Quick) {
+    let mounted = if kept {
+        card::mount(app, id, request, card::Surface::Quick)
+    } else {
+        card::mount_at(app, id, request, card::Surface::Quick, card, None)
+    };
+    if !mounted {
         return Err("audio changed".into());
     }
     if !controls::set_rate(Some(speed)) {
@@ -267,6 +321,27 @@ mod tests {
         assert!(chapter_target(&json!({"delta":2}), &json!(0)).is_err());
         assert!(chapter_target(&json!({"index":1,"delta":1}), &json!(0)).is_err());
         assert_eq!(chapter_target(&json!({"delta":1}), &json!(2)).unwrap(), 3);
+    }
+
+    #[test]
+    fn a_place_names_its_file_and_the_end_of_a_track_is_the_start_of_the_next() {
+        let row = json!({"url":"/media/main","chapters":[{"start_ms":0},{"start_ms":2500},
+            {"start_ms":0,"url":"/media/two"},{"start_ms":500,"url":"/media/three"}]});
+        let at = |path, position, ended| place_at(&row, path, position, Some(9.0), ended);
+        let mid = at("/media/main", 3.0, false);
+        assert_eq!(mid, Place { position: 3.0, duration: Some(9.0), chapter: Some(1), finished: false });
+        assert_eq!(kept_media(&row, &mid), Some(("/media/main".into(), 3.0)));
+        let next = at("/media/main", 9.0, true);
+        assert_eq!((next.chapter, next.position, next.finished), (Some(2), 0.0, false));
+        let next = at("/media/two", 9.0, true);
+        assert_eq!(kept_media(&row, &next), Some(("/media/three".into(), 0.5)));
+        assert!(at("/media/three", 9.0, true).finished);
+        assert_eq!(kept_media(&row, &Place { chapter: Some(9), ..mid }), None);
+
+        let plain = json!({"url":"/media/main"});
+        let end = place_at(&plain, "/media/main", 9.0, None, true);
+        assert_eq!((end.chapter, end.finished), (None, true));
+        assert_eq!(kept_media(&plain, &end), Some(("/media/main".into(), 9.0)));
     }
 
     #[test]

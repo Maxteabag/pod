@@ -13,6 +13,7 @@ pub(super) const LIBRARY_TTL_ACTIVE_MS: i64 = 5_000;
 pub(super) use clarp_artifacts::model::{
     LIST_INLINE_CONTENT_LIMIT, LIST_MAX_INLINE_TEXT_BYTES, PUBLIC_FIELDS, shown_as_it_is,
 };
+pub(super) use clarp_artifacts::playback::PlaybackProgress;
 pub(super) use clarp_artifacts::projection::{
     ContentOmitted, PayloadWithContent, SlimPayload, plan_is_bulky, slim_plan_extras,
     truncate_list_text,
@@ -47,6 +48,7 @@ pub(super) struct WireArtifactRow<'a> {
     pub(super) page_content: Option<&'a str>,
     pub(super) attention_bucket: Option<&'static str>,
     pub(super) hydrated_plan: Option<&'a Value>,
+    pub(super) playback: Option<&'a PlaybackProgress>,
 }
 
 impl Serialize for WireArtifactRow<'_> {
@@ -184,6 +186,9 @@ impl Serialize for WireArtifactRow<'_> {
                 map.serialize_entry(key, value)?;
             }
         }
+        if let Some(progress) = self.playback {
+            map.serialize_entry("playback_progress", progress)?;
+        }
         if self.artifact.kind == "widget" {
             for (key, value) in clarp_artifacts::model::widget_fields(&payload) {
                 map.serialize_entry(key, value)?;
@@ -261,6 +266,7 @@ pub(super) struct PreparedArtifact {
     pub(super) library_name: Option<String>,
     pub(super) attention_bucket: Option<&'static str>,
     pub(super) hydrated_plan: Option<Value>,
+    pub(super) playback: Option<PlaybackProgress>,
 }
 
 impl PreparedArtifact {
@@ -301,6 +307,7 @@ impl Serialize for WireArtifactSlice<'_> {
                     page_content: item.page_content.as_deref().map(String::as_str),
                     attention_bucket: item.attention_bucket,
                     hydrated_plan: item.hydrated_plan.as_ref(),
+                    playback: item.playback.as_ref(),
                 })?;
             }
         }

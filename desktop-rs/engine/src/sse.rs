@@ -36,6 +36,10 @@ impl Engine {
                 self.control_revision = self.control_revision.wrapping_add(1);
                 return;
             }
+            // The core library plays audio with the Updates feed off too.
+            if self.playback_place_changed(event) {
+                return;
+            }
             if kind == clarp_core::artifact_libraries::CHANGED {
                 self.artifact_libraries_changed();
                 return;

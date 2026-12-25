@@ -107,6 +107,7 @@ impl Engine {
     }
 
     pub(crate) fn note_upload_image_offer(&mut self, info: &Object) {
+        self.note_playback_progress_offer(info);
         // Uploading a file predates the endpoint that can preview it.
         // A contract number alone says nothing about optional routes.
         self.uploads_library = info.get("capabilities")

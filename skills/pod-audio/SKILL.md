@@ -44,3 +44,13 @@ the artifact's Host.
   chapter to let the Host compute the total duration when omitted.
 - The Host accepts up to 500 chapters in playback order and assigns the
   zero-based `index`. Titles are limited to 240 characters.
+
+## Where the user is
+
+On a Host advertising `audio_playback_progress` (contract 300) the Host keeps the user's
+place in every `audio` artifact, podcasts included, and Desktop goes on from it. The place
+belongs to the artifact's id: correct a published audiobook by updating that artifact,
+not by publishing a new one, and keep the order of its `chapters`. To see how far the user
+has come, read `playback_progress` on the artifact (`position_sec` into the file that was playing,
+`chapter_index` from zero, `finished`); it is absent when they have not started.
+Only the user's own devices write it.

@@ -47,6 +47,8 @@ mod artifact_libraries;
 mod attention_arbiter;
 #[path = "host/audio_artifacts.rs"]
 mod audio_artifacts;
+#[path = "host/audio_playback_progress.rs"]
+mod audio_playback_progress;
 #[path = "host/auto_model_discovery.rs"]
 mod auto_model_discovery;
 #[path = "host/backend_auth.rs"]

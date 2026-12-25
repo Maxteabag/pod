@@ -183,6 +183,15 @@ async fn edit(
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Result<Json<Value>, ApiError> {
+    // The library's PUTs share this route: a place in an audio artifact is one of them.
+    if method == axum::http::Method::PUT
+        && let Some(audio) = artifact_routes::artifact_rest_param(&id)
+            .and_then(|path| path.strip_suffix(playback::PATH))
+    {
+        return playback::write(&app, audio, &body, &principal, &headers)
+            .await
+            .map(Json);
+    }
     let member = holder(&app, &id)?;
     check_maker(
         &app,

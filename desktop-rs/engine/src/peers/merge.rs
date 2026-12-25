@@ -82,7 +82,7 @@ impl Engine {
                     }
                     Change::RosterFreshness => out.push(Change::RosterFreshness),
                     Change::Updates => updates_changed = true,
-                    Change::Processes | Change::Avatars | Change::Media | Change::Publications | Change::Search | Change::Narrator | Change::LoadedSkills => out.push(change),
+                    Change::Processes | Change::PlaybackProgress | Change::Avatars | Change::Media | Change::Publications | Change::Search | Change::Narrator | Change::LoadedSkills => out.push(change),
                     // The primary's alone: its selection, panes, saved Hosts,
                     // audio endpoint, voice, launch, settings.
                     _ => {}

@@ -310,6 +310,7 @@ fn an_early_final_releases_only_its_own_lease_before_a_roster_refresh() {
         live: Default::default(),
         notices: vec![],
         media: None,
+        ended: None,
     };
     let commit = |text: &str| LiveOutcome::Committed {
         target_session: "x".into(),

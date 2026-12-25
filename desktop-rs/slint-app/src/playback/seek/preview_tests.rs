@@ -21,6 +21,8 @@ fn sample(position: f64, seek_reply: u64) -> mpv::State {
 fn player(generation: u64) -> Playing {
     Playing {
         card: None,
+        start: None,
+        watch: None,
         artifact: "clip".into(),
         session: String::new(),
         kind: Kind::Video,

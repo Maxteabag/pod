@@ -478,6 +478,12 @@ pub(crate) fn open_native(app: &App, window: &AppWindow, id: &str, session: &str
     crate::native_ui::show(app, window);
 }
 
+/// Another device may have gone on in the audio shown here.
+#[cfg(feature = "embedded-webview")]
+pub(crate) fn follow_audio(app: &App) {
+    media::follow(app);
+}
+
 pub(crate) fn refresh_attachment(app: &App, window: &AppWindow) {
     #[cfg(feature = "embedded-webview")]
     if media::active() {

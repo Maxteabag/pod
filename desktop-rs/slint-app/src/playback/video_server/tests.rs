@@ -162,8 +162,9 @@ fn audiobook_page_and_tracks_are_scoped_to_the_canvas_visit() {
                 Chapter { title: "Intro".into(), start_ms: 0, end_ms: Some(25_000), duration_ms: Some(25_000), source: None },
                 Chapter { title: "Separate track".into(), start_ms: 0, end_ms: None, duration_ms: None, source: Some(separate) },
             ],
-            resume: Some(Resume { chapter_index: 1, position: 30.5 }),
+            resume: Some(Resume { chapter_index: 1, position: 30.5, saved_at_ms: 7 }),
         }),
+        start: None,
     }).unwrap();
     let (authority, player) = server.page.strip_prefix("http://").unwrap().split_once('/').unwrap();
     let media = player.replacen("player/", "media/", 1);

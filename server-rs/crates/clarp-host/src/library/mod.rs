@@ -58,6 +58,7 @@ mod detail;
 pub(crate) mod libraries;
 pub(crate) mod native_ui;
 mod pages;
+pub(crate) mod playback;
 mod port;
 mod type_routes;
 mod type_store;

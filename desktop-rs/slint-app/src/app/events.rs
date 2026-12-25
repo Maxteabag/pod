@@ -99,6 +99,10 @@ impl App {
                 _ => {}
             }
         }
+        #[cfg(feature = "embedded-webview")]
+        if changes.contains(&Change::PlaybackProgress) {
+            crate::artifact_panel::follow_audio(self);
+        }
         // Check mounted output even with the Updates surface disabled.
         if changes.iter().any(|c| matches!(c,
             Change::Roster | Change::Connection | Change::HostStatus | Change::ServerInfo

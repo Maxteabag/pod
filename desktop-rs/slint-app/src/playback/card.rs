@@ -9,6 +9,14 @@ pub(super) struct Card {
     pub(super) id: String,
     watch: std::sync::Arc<clarp_engine::MediaCard>,
     pub surface: Surface,
+    /// The media the card itself names; a chapter may play from a file of its own.
+    pub(super) path: String,
+    pub(super) start: Option<f64>,
+}
+
+/// Whether the player has this media, or a chapter of the card that names it.
+pub(super) fn plays(p: &Playing, path: &str) -> bool {
+    p.card.as_ref().map_or(p.path.as_str(), |card| card.path.as_str()) == path
 }
 
 #[derive(PartialEq)]
@@ -33,13 +41,20 @@ pub(super) fn may_retry(app: &App, playing: &Playing) -> bool {
     playing.card.as_ref().is_none_or(|card| app.engine.borrow().media_card_may_retry(&card.watch))
 }
 
-pub(super) fn mount(app: &App, id: &str, request: Request, surface: Surface) -> bool {
+/// Mounts audio where the user left it on any device, and anything else as it is.
+pub(super) fn mount(app: &App, id: &str, mut request: Request, surface: Surface) -> bool {
+    let path = request.path.clone();
+    let start = (request.kind == Kind::Audio).then(|| super::audio::kept_start(app, id, &mut request)).flatten();
+    mount_at(app, id, request, surface, path, start)
+}
+
+pub(super) fn mount_at(app: &App, id: &str, request: Request, surface: Surface, path: String, start: Option<f64>) -> bool {
     let watch = app.engine.borrow_mut().watch_media_card(&request.session, id, &request.key);
     let Some(watch) = watch else {
         artifacts_view::unavailable(app);
         return false;
     };
-    open_item(app, request, Some(Card { id: id.to_owned(), watch, surface }));
+    open_item(app, request, Some(Card { id: id.to_owned(), watch, surface, path, start }));
     true
 }
 
@@ -64,7 +79,7 @@ pub(super) fn reconcile_card(app: &App) -> bool {
 pub(crate) fn controls_card(app: &App, request: &Request, stop: bool) -> bool {
     NOW.with_borrow(|now| {
         now.as_ref().is_some_and(|p| {
-            p.session == request.session && p.path == request.path && p.kind == request.kind
+            p.session == request.session && plays(p, &request.path) && p.kind == request.kind
                 && p.artifact == request.key && p.card.is_some()
                 && if stop { valid(app, p) } else { reusable(app, p) }
         })

@@ -5,6 +5,7 @@ use std::{
     sync::Arc,
 };
 
+use clarp_core::playback_progress::Place;
 use clarp_presenter::artifact_panel::{MediaKind, artifact_file_url, artifact_summary, audio_author, audio_chapters};
 use serde_json::Value;
 use slint::ComponentHandle;
@@ -14,7 +15,8 @@ use crate::{
     artifacts_view::{artifact_host_url, can_use_id, panel_row, row_owner},
     panel_webview::{self, MountOutcome, PreviewBounds, VideoChild, to_physical_bounds},
     playback::{
-        video_server::{Audiobook, CanvasPage, Chapter, Resume, Server},
+        progress::Reporter,
+        video_server::{Audiobook, CanvasPage, Chapter, Heard, Resume, Server},
         video_source::VideoSource,
     },
 };
@@ -33,20 +35,23 @@ struct Visit {
     source: Option<Arc<VideoSource>>,
     poster: Option<Arc<VideoSource>>,
     audiobook: Option<Audiobook>,
+    reporter: Option<Reporter>,
+    /// The newest place known from the Host.
+    known_ms: i64,
     server: Option<Server>,
     child: Option<VideoChild>,
     failed: bool,
 }
 
 #[derive(serde::Deserialize)]
-struct ResumeMessage {
-    resume: Resume,
+struct HeardMessage {
+    heard: Heard,
 }
 
 enum MediaEvent {
     Playing,
     Escape,
-    Resume(Resume),
+    Heard(Heard),
 }
 
 thread_local! {
@@ -171,11 +176,67 @@ pub(super) fn open(app: &App, window: &AppWindow, row: &Value, kind: MediaKind) 
         source,
         poster,
         audiobook,
+        reporter: None,
+        known_ms: 0,
         server: None,
         child: None,
         failed: false,
     }));
     super::sync_webview(app, window);
+}
+
+/// Where audio shown without its chapters starts. A place in a chapter's own file is not one
+/// in the file played here.
+fn plain_start(row: Option<&Value>, place: &Place) -> f64 {
+    let own_file = place.chapter.zip(row).is_some_and(|(index, row)| {
+        row["chapters"][index as usize]["url"].as_str().is_some_and(|url| !url.is_empty())
+    });
+    if place.finished || own_file { 0.0 } else { place.position }
+}
+
+/// The page says where its user is: saved here, and reported to the artifact's Host.
+fn heard(heard: Heard) {
+    let id = CURRENT_ID.with_borrow(Clone::clone);
+    VISIT.with_borrow_mut(|slot| {
+        let Some(visit) = slot else { return };
+        let Some(place) = heard.place(visit.audiobook.as_ref().map(|book| book.chapters.len())) else { return };
+        if let Some(book) = &visit.audiobook {
+            let resume = Resume { saved_at_ms: chrono::Utc::now().timestamp_millis(), ..book.at(&place) };
+            if let Err(error) = resume.save(&visit.key.scope) {
+                eprintln!("clarp-slint: could not save audiobook position: {error}");
+            }
+        }
+        if visit.reporter.is_none() && let Some(app) = crate::app() {
+            visit.reporter = Reporter::for_artifact(&app.engine.borrow(), &id);
+        }
+        if let Some(reporter) = &visit.reporter {
+            reporter.report(place, heard.settled);
+        }
+    });
+}
+
+/// The user went on in some audio: a page open on it here follows, unless it plays.
+pub(crate) fn follow(app: &App) {
+    let id = CURRENT_ID.with_borrow(Clone::clone);
+    let engine = app.engine.borrow();
+    let Some(kept) = engine.playback_place(&id) else { return };
+    VISIT.with_borrow_mut(|slot| {
+        let Some(visit) = slot else { return };
+        if visit.kind != MediaKind::Audio || kept.updated_at_ms <= visit.known_ms {
+            return;
+        }
+        visit.known_ms = kept.updated_at_ms;
+        if visit.reporter.as_ref().is_some_and(|reporter| reporter.is_own(&kept.place)) {
+            return;
+        }
+        let to = visit.audiobook.as_ref().map_or_else(
+            || serde_json::json!({ "position": plain_start(panel_row(&engine, &id).as_deref(), &kept.place) }),
+            |book| book.at(&kept.place).page(),
+        );
+        if let Some(child) = &visit.child {
+            child.script(&format!("window.follow?.({to})"));
+        }
+    });
 }
 
 fn failed() -> String {
@@ -240,10 +301,17 @@ pub(super) fn sync(
     } else {
         let result = (|| -> Result<(), String> {
             if visit.server.is_none() {
+                let engine = app.engine.borrow();
+                let kept = engine.playback_place(&id);
+                visit.known_ms = kept.map_or(0, |kept| kept.updated_at_ms);
                 let audiobook = visit.audiobook.clone().map(|mut book| {
-                    book.resume = Resume::load(&visit.key.scope);
+                    book.resume = book.resume_from(kept, Resume::load(&visit.key.scope));
                     book
                 });
+                let start = engine.playback_place_endpoint(&id).map(|_| {
+                    kept.map_or(0.0, |kept| plain_start(panel_row(&engine, &id).as_deref(), &kept.place))
+                });
+                drop(engine);
                 visit.server = Some(Server::start_canvas(
                     &crate::platform::runtime::handle(),
                     visit.source.as_ref().ok_or_else(failed)?.clone(),
@@ -252,6 +320,7 @@ pub(super) fn sync(
                         caption: visit.caption.clone(),
                         poster: visit.poster.clone(),
                         audiobook,
+                        start,
                         error: failed(),
                     },
                 ).map_err(|e| e.to_string())?);
@@ -272,27 +341,20 @@ pub(super) fn sync(
                         "\"playing\"" => MediaEvent::Playing,
                         "\"escape\"" => MediaEvent::Escape,
                         _ if body.len() <= 256 => {
-                            let Ok(message) = serde_json::from_str::<ResumeMessage>(body) else { return };
-                            MediaEvent::Resume(message.resume)
+                            let Ok(message) = serde_json::from_str::<HeardMessage>(body) else { return };
+                            MediaEvent::Heard(message.heard)
                         }
                         _ => return,
                     };
                     let issuing_page = issuing_page.clone();
                     let _ = slint::invoke_from_event_loop(move || {
-                        let scope = VISIT.with_borrow(|slot| {
-                            let visit = slot.as_ref()?;
-                            let server = visit.server.as_ref()?;
-                            if GENERATION.get() != generation || server.page != issuing_page {
-                                return None;
-                            }
-                            if let MediaEvent::Resume(resume) = &event
-                                && !visit.audiobook.as_ref().is_some_and(|book| resume.valid(book.chapters.len()))
-                            {
-                                return None;
-                            }
-                            Some(visit.key.scope.clone())
+                        let current = VISIT.with_borrow(|slot| {
+                            slot.as_ref().and_then(|visit| visit.server.as_ref())
+                                .is_some_and(|server| GENERATION.get() == generation && server.page == issuing_page)
                         });
-                        let Some(scope) = scope else { return };
+                        if !current {
+                            return;
+                        }
                         match event {
                             MediaEvent::Playing => crate::playback::quiet_other_sound(),
                             MediaEvent::Escape => {
@@ -300,11 +362,7 @@ pub(super) fn sync(
                                     super::close(&app, &window);
                                 }
                             }
-                            MediaEvent::Resume(resume) => {
-                                if let Err(error) = resume.save(&scope) {
-                                    eprintln!("clarp-slint: could not save audiobook position: {error}");
-                                }
-                            }
+                            MediaEvent::Heard(place) => heard(place),
                         }
                     });
                 })?);

@@ -104,6 +104,7 @@ pub(super) fn select_artifacts(
             library_name: None,
             attention_bucket: None,
             hydrated_plan: None,
+            playback: None,
         })
         .collect()
 }
@@ -146,6 +147,7 @@ pub(super) fn select_pinned(
             library_name: None,
             attention_bucket: None,
             hydrated_plan: None,
+            playback: None,
         })
         .collect()
 }
@@ -347,6 +349,7 @@ pub(super) fn select_inbox_page(
             library_name: None,
             attention_bucket: Some(bucket),
             hydrated_plan: None,
+            playback: None,
         })
         .collect();
     let end = offset.saturating_add(items.len());
@@ -365,6 +368,7 @@ pub(super) fn select_inbox_page(
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct ArtifactsCacheKey {
+    pub(super) playback: u64,
     pub(super) limited: bool,
     pub(super) capable: render_spec::Access,
     pub(super) representation: String,
@@ -441,6 +445,7 @@ pub(super) struct ScopedArtifactsEntry {
 
 #[derive(PartialEq, Eq)]
 pub(super) struct InboxCacheKey {
+    pub(super) playback: u64,
     pub(super) limited: bool,
     pub(super) capable: render_spec::Access,
     pub(super) representation: String,
@@ -462,6 +467,7 @@ pub(super) struct CachedInboxEntry {
 
 #[derive(PartialEq, Eq)]
 pub(super) struct PinnedCacheKey {
+    pub(super) playback: u64,
     pub(super) capable: render_spec::Access,
     pub(super) representation: String,
 }
@@ -495,6 +501,7 @@ pub(super) fn books_match(kept: &[Weak<Books>], directory: &Directory) -> bool {
 #[derive(Default)]
 pub struct LibraryCache {
     pub(super) details: Mutex<detail::DetailCache>,
+    pub(super) playback: playback::Places,
     pub(super) library_writes: Arc<tokio::sync::Mutex<()>>,
     pub(super) pending_ids: Mutex<HashMap<String, (String, usize)>>,
     pub(super) artifacts: Mutex<Vec<CachedArtifactsEntry>>,
@@ -633,6 +640,7 @@ pub(crate) fn parse_artifacts_cache_key(
     let limit = number("limit", Some(100))?.unwrap_or(100);
     let offset = number("offset", Some(0))?.unwrap_or(0);
     Some(ArtifactsCacheKey {
+        playback: app.library_cache.playback.revision(),
         limited,
         capable: render_spec::capable(app, headers),
         representation: repr,

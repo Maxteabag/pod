@@ -29,6 +29,38 @@ function showError() {
     if (error) error.hidden = false;
 }
 document.addEventListener('playing', () => window.ipc?.postMessage(JSON.stringify('playing')), true);
+document.addEventListener('DOMContentLoaded', () => {
+    const audio = document.querySelector('audio[data-start]');
+    if (!audio) return;
+    // Opening the audio is not listening to it: only playing moves the user's place.
+    let touched = false, saved = '', savedAt = 0;
+    const save = settled => {
+        const now = Date.now();
+        if (!touched || !settled && (audio.seeking || now - savedAt < 2000)) return;
+        const heard = {
+            chapterIndex: null, position: audio.currentTime, finished: audio.ended,
+            duration: Number.isFinite(audio.duration) ? audio.duration : null,
+        };
+        const json = JSON.stringify(heard);
+        if (json === saved) return;
+        saved = json;
+        savedAt = now;
+        window.ipc?.postMessage(JSON.stringify({heard: {...heard, settled}}));
+    };
+    let start = 0;
+    const place = position => {
+        touched = false;
+        start = position;
+        if (audio.readyState >= 1) audio.currentTime = position;
+    };
+    window.follow = state => { if (audio.paused) place(state.position); };
+    audio.addEventListener('loadedmetadata', () => { if (start > 0) audio.currentTime = start; }, {once: true});
+    audio.addEventListener('playing', () => { touched = true; });
+    audio.addEventListener('timeupdate', () => save(false));
+    for (const event of ['pause', 'seeked', 'ended']) audio.addEventListener(event, () => save(true));
+    window.addEventListener('pagehide', () => save(true));
+    place(Number(audio.dataset.start));
+});
 document.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
         window.ipc?.postMessage(JSON.stringify('escape'));

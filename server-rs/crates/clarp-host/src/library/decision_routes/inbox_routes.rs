@@ -41,6 +41,7 @@ pub(in crate::library) async fn updates_page(
     let cache_state = if owner_reader {
         let directory = app.fleet.directory();
         let key = InboxCacheKey {
+            playback: app.library_cache.playback.revision(),
             limited,
             capable,
             representation: representation.to_owned(),

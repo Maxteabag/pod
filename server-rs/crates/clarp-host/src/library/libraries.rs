@@ -328,7 +328,7 @@ async fn list(
 
 // Once a request can write, retain its lock until the fleet and agent actors reply,
 // including when the HTTP client disconnects.
-async fn committed<T: Send + 'static>(
+pub(super) async fn committed<T: Send + 'static>(
     op: impl Future<Output = Result<T, ApiError>> + Send + 'static,
 ) -> Result<T, ApiError> {
     tokio::spawn(op).await.map_err(|_| {

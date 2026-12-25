@@ -1501,6 +1501,7 @@ Event types and payloads:
 | `remote-action` | `action` ∈ record, record-toggle, stop-agent, controller-event; `ts`; a controller event adds `controller_event_id`, `button`, `controller_event`, `duration_ms`, `age_ms`, `queued` and optionally `controller_id` | A live shortcut/controller asked the client to act. These input events are never replayed after reconnect. |
 | `provider-limit` | `schema_version`, `provider_limit_event_id`, `episode_id`, `provider_instance_id`, `provider_id`, `window_id`, `kind`, `threshold_id`, `used_percentage`, `resets_at`, `observed_at`, `freshness`, `source`, `dedupe_key` | A provider usage window crossed a threshold, hit its limit, or recovered. `schema_version` precedes `type` on the wire. Extension surface; ignore if not implemented. From Rust Host contract 176 (feature `quota_pool`) a `hard_limit` is not sent while another seat of the tool's pool would take the turn (the Host moves to it), and when sent it carries `failover` (`none` or `unknown`) and `pool_regains_at` (ISO, UTC to the second: when the first seat of the pool regains room, where none has; else null). `resets_at` stays the window's own. A `hard_limit` not sent for that reason is held and sent, with those fields, if the pool then has no seat for the turn while the limit lasts and the tool is still on the seat it is of; a switch away from that seat lets it go. A `warning` follows the rule of the agents' `near` rows (no new number): it is sent, with `failover: "none"`, only where no other seat of the pool would take the turn from an account near its limit; while one would, or where that cannot be known (a seats reading that is old, failed or missing, `--accounts follow`), it is held, and sent once it is known that none would while the tool is still on that seat and the window has not reset; a switch away from that seat lets it go, and it is never sent on not knowing. `recovered` and `unknown` are sent as before. |
 | `artifact-updated` | `session`, `agent_id`, `artifact_id` | An artifact was published or resolved; refetch `/artifacts/<id>`. Extension surface. |
+| `artifact-playback-progress` | `session`, `agent_id`, `artifact_id`, `playback_progress` | The user's place in an audio artifact changed (feature `audio_playback_progress`, Host contract 300). `playback_progress` is the whole new object: put it on the row you hold, do not refetch. Sent without an `id:` and never replayed; after a reconnect read the artifact again. See [below](#where-the-user-is-in-an-audio-artifact-playback-progress). |
 | `media-changed` | `session`, `agent_id`, `asset_id`, `change` ∈ created, deleted, favorite; `favorite` (only with change favorite); `at` (ms) | A chat's gallery changed (feature `media_manage`): re-read or patch `GET /media`; on `deleted` drop cached bytes of the image. Extension surface. |
 | `attention-updated` | `attention_count` | The number of items awaiting the user changed. Extension surface. |
 | `background-job-updated` | `change_revision`, `observed_at`, `job_id`, `session`, `agent_id`, `status`, `job` | A durable background job changed; `job` is the full row. Extension surface. |
@@ -3621,6 +3622,76 @@ writes with `403 full device access required`; it still reads `GET /media`, new 
 included. A request carrying a turn token (`X-Clarp-Turn`, an agent's) or coming from a
 paired peer Host (`X-Clarp-Peer`) is refused `403 {"error": "agents_may_not"}`. Publishing
 is unchanged.
+
+### Where the user is in an audio artifact: `playback-progress`
+
+Feature `audio_playback_progress` (Host contract 300; gate on the feature). The Host keeps one
+place per artifact of type `audio` (audiobooks and podcasts are of that type too), so that an audiobook goes on from the same place
+on every device and after a restart. The artifact's `updated_at` does not move with it.
+
+**The object.** `playback_progress` always has these five keys:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `position_sec` | number, ≥ 0 | Seconds into the media file that was playing. |
+| `duration_sec` | number ≥ 0, or `null` | The length of that same file, where the device knew it. |
+| `chapter_index` | integer 0 to 4294967295, or `null` | Zero-based index into the artifact's `chapters`; `null` where it has none. The Host does not check it against the list: a client that finds no such chapter starts from the beginning. |
+| `updated_at_ms` | integer | When the user was there, in epoch milliseconds. |
+| `finished` | boolean | The user heard it to the end. Playing it again starts from the beginning. |
+
+`position_sec` is in the file being played: the chapter's own file where that chapter has a `url`,
+otherwise the artifact's main file. In a one-file audiobook it is therefore the time in the whole
+recording, not the time since the chapter's `start_ms`.
+
+**Reading.** The row carries `playback_progress` in `GET /artifacts/<id>`, `GET /artifacts`,
+`GET /pinned-artifacts` and `GET /attention/inbox`, in the default, `flat-v1` and `summary-v1`
+representations alike. The key is **absent** while nothing is kept, and on every other artifact
+type. `GET /artifacts/<id>/playback-progress` answers it alone:
+
+```json
+{"playback_progress": {"position_sec": 312.5, "duration_sec": 600.0, "chapter_index": 1,
+                       "updated_at_ms": 1798194000000, "finished": false}}
+```
+
+or `{"playback_progress": null}` while nothing is kept.
+
+**Reporting.** `PUT /artifacts/<id>/playback-progress` with a JSON object:
+
+- `position_sec` (required), `duration_sec`, `chapter_index` and `finished` as above. A key left
+  out or `null` means `null`, and `false` for `finished`: a report replaces the place whole.
+- `updated_at_ms` (optional). Leave it out for a report of now: the Host stamps it, and it always
+  stands. Send it only for a report made earlier, such as one queued while offline. A time ahead of
+  the Host's clock counts as now, so a device with a wrong clock cannot shut the others out.
+
+The answer is `200` with the place that stands:
+
+```json
+{"playback_progress": {"position_sec": 312.5, "duration_sec": 600.0, "chapter_index": 1,
+                       "updated_at_ms": 1798194000000, "finished": false}, "changed": true}
+```
+
+A report older than the kept place changes nothing and is not an error: `changed` is `false` and
+`playback_progress` is the newer, kept one. Go on from that. `changed` is `false` also for a report
+equal to what is kept.
+
+Errors are `{"error": "<text>"}`:
+
+- `400`: `position_sec must be a non-negative number`, `duration_sec must be a non-negative number`,
+  `chapter_index must be a non-negative integer`, `updated_at_ms must be a non-negative integer`,
+  `finished must be a boolean`, `json object required` (`NaN` is not JSON), or
+  `only audio artifacts have playback progress`.
+- `403`: `full device access required` for a limited device, which may still read; the refusal of
+  `GET /artifacts/<id>` for a reader the agent's words are withheld from; and
+  `playback progress comes from the user's own devices` for the agents' tools token.
+- `404`: `artifact not found`.
+
+**Live.** Every change sends [`artifact-playback-progress`](#3-stay-in-sync-get-events-sse), also to the device that reported
+it. Compare the object with your own last report to know it. A client that is playing keeps its own
+place; one that is paused or closed takes the new one.
+
+**When to report.** On pause, seek, change of chapter, the end and close, and every 10 to 15 seconds
+while playing. Do not report merely because the artifact was opened: that would move the place of the
+device the user is really listening on.
 
 ### Artifact list summaries: `representation=summary-v1`
 

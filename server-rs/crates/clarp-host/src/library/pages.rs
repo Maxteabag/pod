@@ -157,6 +157,7 @@ pub(crate) async fn shown(
     capable: render_spec::Access,
 ) -> Value {
     libraries::name_row(&app.fleet.directory(), &mut row);
+    playback::add_to_rows(app, std::slice::from_mut(&mut row)).await;
     mark_specs(app, std::slice::from_mut(&mut row), capable);
     with_page(app, row, representation).await
 }
@@ -207,6 +208,7 @@ pub(super) async fn all_shown(
     for row in &mut rows {
         libraries::name_row(&directory, row);
     }
+    playback::add_to_rows(app, &mut rows).await;
     mark_specs(app, &mut rows, capable);
     fill_pages(app, rows, representation).await
 }
@@ -440,6 +442,7 @@ pub(super) async fn load_pages_for_selected(
                 .cloned();
         }
     }
+    playback::add_to_selected(app, &mut items).await;
     if representation == "summary-v1" {
         return items;
     }
