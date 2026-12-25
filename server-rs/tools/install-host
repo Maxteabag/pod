@@ -1972,16 +1972,16 @@ else
     echo "when an account runs out of usage, the turn ends and says when to try again"
 fi
 if [ "$whisper" != off ]; then
-    echo "speech in: its own engine, the model $whisper_model ($whisper_compute), run by $whisper${whisper_source:+ from the files in $whisper_source}"
+    echo "speech-to-text on this computer: $whisper_model ($whisper_compute), run by $whisper${whisper_source:+ from the files in $whisper_source}"
 else
-    echo "speech in: no engine of its own (no Python with faster-whisper was found or named)"
+    echo "speech-to-text on this computer: none (optional; a Python with faster-whisper adds it)"
 fi
 if [ -n "$speech_keys" ]; then
-    echo "keys of engines over the network are looked up in $speech_keys when they are needed, and copied nowhere"
+    echo "API keys for online speech services: read from $speech_keys when needed, copied nowhere"
 else
-    echo "keys of engines over the network are looked up in this Host's own environment only"
+    echo "API keys for online speech services: read from the Host's own environment only"
 fi
-echo "a clip no app names an engine for is heard by: $transcription_engine"
+echo "default speech-to-text: $transcription_engine"
 if [ -n "$relay_as" ]; then
     echo "phones reach it through the connection relay as \"$relay_as\" (by $relay_config)"
 elif [ -n "$relay_config" ]; then
