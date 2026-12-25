@@ -101,6 +101,8 @@ mod coordination;
 mod cross_origin_read;
 #[path = "host/curated_vocabulary.rs"]
 mod curated_vocabulary;
+#[path = "host/custom_type_instances.rs"]
+mod custom_type_instances;
 #[path = "host/decision_undo.rs"]
 mod decision_undo;
 #[path = "host/delivery.rs"]
