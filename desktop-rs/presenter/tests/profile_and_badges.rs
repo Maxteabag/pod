@@ -36,6 +36,7 @@ struct FakeProfilePort {
     casual_view_offered: bool,
     chat_view_menu_value: Option<&'static str>,
     chat_view_conversation: Option<bool>,
+    proactive: Option<clarp_core::proactive::AgentProactive>,
 }
 
 impl ProfileDataPort for FakeProfilePort {
@@ -95,6 +96,9 @@ impl ProfileDataPort for FakeProfilePort {
     }
     fn chat_view_offered(&self, _session: &str) -> bool {
         true
+    }
+    fn agent_proactive(&self, _session: &str) -> Option<clarp_core::proactive::AgentProactive> {
+        self.proactive
     }
     fn casual_view_offered(&self, _session: &str) -> bool {
         self.casual_view_offered
@@ -195,6 +199,40 @@ fn profile_keyboard_reaches_every_section_and_wraps_cards() {
     assert_eq!(section(&plain, 6), None);
     assert_eq!(section(&plain, 9), None);
     assert_eq!(section(&plain, 1).as_deref(), Some("publications"));
+}
+
+#[test]
+fn profile_proactive_rows_follow_check_in_only_for_an_eligible_agent() {
+    use clarp_core::proactive::{AgentProactive, Choice};
+
+    let plain = stops(&Shown::default());
+    assert!(!ids(&plain).contains(&"second-thought") && !ids(&plain).contains(&"lingering"));
+    let with = stops(&Shown { proactive: true, ..Shown::default() });
+    let at = |id: &str| with.iter().position(|s| s.id == id);
+    assert_eq!(at("second-thought"), at("heartbeat").map(|i| i + 1));
+    assert_eq!(at("lingering"), at("heartbeat").map(|i| i + 2));
+    assert!(with.iter().filter(|s| s.id == "lingering").all(|s| s.card == "autonomy"));
+
+    let project = |proactive| {
+        let port = FakeProfilePort { proactive, ..FakeProfilePort::default() };
+        ProfilePresenter.project((&port, "rachel", &Object::new())).info
+    };
+    let older_host = project(None);
+    assert!(!older_host.proactive_shown, "a Host without the feature shows no rows");
+    let helper = project(Some(AgentProactive { eligible: false, ..AgentProactive::default() }));
+    assert!(!helper.proactive_shown, "an ineligible agent shows no rows");
+    let own = project(Some(AgentProactive { second_thought: Choice::Off, lingering: Choice::On, eligible: true }));
+    assert!(own.proactive_shown);
+    assert_eq!((own.second_thought_index, own.lingering_index), (2, 1), "0 Follow global setting, 1 On, 2 Off");
+    let hints = profile_hints(
+        &ProfileHintInput { cursor: "lingering".into(), ..ProfileHintInput::default() },
+        |key| key.to_owned(),
+    );
+    let plain_hints = profile_hints(
+        &ProfileHintInput { cursor: "voice".into(), ..ProfileHintInput::default() },
+        |key| key.to_owned(),
+    );
+    assert!(hints.len() > plain_hints.len(), "a drop-down row offers its choice keys: {hints:?}");
 }
 
 #[test]

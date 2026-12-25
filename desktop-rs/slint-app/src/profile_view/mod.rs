@@ -128,6 +128,7 @@ fn shown_now(window: &AppWindow) -> Shown {
         saved_chats: info.saved_chats_shown,
         queue: !info.queue_text.is_empty(),
         agent_messages: info.agent_messages_shown,
+        proactive: info.proactive_shown,
         tool_activity: info.tool_activity_applies,
         backend: info.backend_shown,
         plan: info.plan_shown,
@@ -217,6 +218,8 @@ fn step_choice(window: &AppWindow, id: &str, step: i32, round: bool) {
             info.agent_messages_index,
             bridge.get_agent_message_choices().row_count(),
         ),
+        "second-thought" => (info.second_thought_index, bridge.get_proactive_choices().row_count()),
+        "lingering" => (info.lingering_index, bridge.get_proactive_choices().row_count()),
         "tool-activity" => (
             info.tool_activity_index,
             bridge.get_tool_activity_choices().row_count(),
@@ -232,6 +235,8 @@ fn step_choice(window: &AppWindow, id: &str, step: i32, round: bool) {
         "notify-preset" => info.notify_preset = next,
         "chat-view" => info.chat_view_index = next,
         "agent-messages" => info.agent_messages_index = next,
+        "second-thought" => info.second_thought_index = next,
+        "lingering" => info.lingering_index = next,
         "tool-activity" => info.tool_activity_index = next,
         "model" => info.model_index = next,
         _ => info.effort_index = next,
@@ -241,6 +246,8 @@ fn step_choice(window: &AppWindow, id: &str, step: i32, round: bool) {
         "notify-preset" => bridge.invoke_set_notify_preset(next),
         "chat-view" => bridge.invoke_set_chat_view(next),
         "agent-messages" => bridge.invoke_set_agent_messages(next),
+        "second-thought" => bridge.invoke_set_second_thought(next),
+        "lingering" => bridge.invoke_set_lingering(next),
         "tool-activity" => bridge.invoke_set_tool_activity(next),
         "model" => bridge.invoke_set_model(next),
         _ => bridge.invoke_set_effort(next),
@@ -254,7 +261,7 @@ fn enter(window: &AppWindow, id: &str) {
         "files" => bridge.invoke_open_files(),
         "terminal" => bridge.invoke_open_terminal(),
         "voice" => bridge.invoke_voice(),
-        "chat-view" | "agent-messages" | "tool-activity" | "model" | "effort" => {
+        "chat-view" | "agent-messages" | "second-thought" | "lingering" | "tool-activity" | "model" | "effort" => {
             step_choice(window, id, 1, true)
         }
         id if id.starts_with("notify:") || id == "notify-preset" => {
@@ -680,6 +687,9 @@ pub(super) fn fill(app: &App, window: &AppWindow, session: &str) {
         mcp_shown: i.mcp_shown,
         agent_messages_shown: i.agent_messages_shown,
         agent_messages_index: i.agent_messages_index,
+        proactive_shown: i.proactive_shown,
+        second_thought_index: i.second_thought_index,
+        lingering_index: i.lingering_index,
         tool_activity_index: i.tool_activity_index,
         backend_shown: i.backend_shown,
         backend_value: i.backend_value.into(),

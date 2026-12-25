@@ -192,7 +192,7 @@ impl Engine {
                 detail.to_owned()
             };
             // i18n: error banner: an agent's Second Thought or Lingering choice was not saved; {} is the reason
-            self.set_error(&tr!("Could not change proactive thinking: {}", reason));
+            self.set_error(&tr!("Could not save this agent’s choice: {}", reason));
             return true;
         }
         if tag.starts_with(READ_PREFIX) {

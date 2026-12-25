@@ -95,6 +95,10 @@ impl ProfileDataPort for Engine {
         Engine::chat_coordination_choice(self, session)
     }
 
+    fn agent_proactive(&self, session: &str) -> Option<clarp_core::proactive::AgentProactive> {
+        Engine::agent_proactive(self, session)
+    }
+
     fn chat_activity_choice(&self, session: &str) -> Option<i32> {
         Engine::chat_activity_choice(self, session)
     }

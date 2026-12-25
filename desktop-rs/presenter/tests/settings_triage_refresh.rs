@@ -321,6 +321,10 @@ fn settings_client_vs_host_scope_classification_and_categories() {
         ("send-while-working", "CHATS"),
         ("agent-messages", "CHATS"),
         ("tool-explanations", "CHATS"),
+        ("second-thought", "PROACTIVE THINKING"),
+        ("lingering", "PROACTIVE THINKING"),
+        ("proactive-model", "PROACTIVE THINKING"),
+        ("proactive-daily-limit", "PROACTIVE THINKING"),
         ("voice-provider", "VOICE & AUDIO"),
         ("voice-fallback", "VOICE & AUDIO"),
         ("transcription-engine", "VOICE & AUDIO"),
@@ -344,6 +348,8 @@ fn settings_client_vs_host_scope_classification_and_categories() {
     assert_eq!(sections_for_scope(SettingScope::Host)[0], "HOST");
     assert!(sections_for_scope(SettingScope::Host).contains(&"HOST STATUS"));
     assert!(sections_for_scope(SettingScope::Host).contains(&"KEPT PROCESSES"));
+    assert!(sections_for_scope(SettingScope::Host).contains(&"PROACTIVE THINKING"));
+    assert!(!sections_for_scope(SettingScope::Client).contains(&"PROACTIVE THINKING"));
     assert!(!sections_for_scope(SettingScope::Host).contains(&"APPEARANCE"));
     assert!(!sections_for_scope(SettingScope::Host).contains(&"ABOUT"));
 
@@ -371,6 +377,7 @@ fn settings_client_vs_host_scope_classification_and_categories() {
     assert!(!section_in_scope_category(SettingScope::Host, "HOST STATUS", "processes"));
     assert!(section_in_scope_category(SettingScope::Host, "CHATS", "chats"));
     assert!(section_in_scope_category(SettingScope::Host, "NOTIFICATIONS", "chats"));
+    assert!(section_in_scope_category(SettingScope::Host, "PROACTIVE THINKING", "chats"));
     assert!(section_in_scope_category(SettingScope::Host, "VOICE & AUDIO", "speech"));
     assert!(section_in_scope_category(SettingScope::Host, "HOST STATUS", "status"));
     assert!(!section_in_scope_category(SettingScope::Host, "HOST", "status"));

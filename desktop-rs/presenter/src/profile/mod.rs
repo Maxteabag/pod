@@ -55,6 +55,8 @@ pub struct Shown {
     pub saved_chats: bool,
     pub chat_view: bool,
     pub agent_messages: bool,
+    /// Second Thought and Lingering (an eligible agent on a Host with the feature).
+    pub proactive: bool,
     pub tool_activity: bool,
     pub backend: bool,
     pub plan: bool,
@@ -168,6 +170,10 @@ pub struct ProfileInfoVm {
     pub mcp_shown: bool,
     pub agent_messages_shown: bool,
     pub agent_messages_index: i32,
+    /// Second Thought and Lingering: 0 Follow global setting, 1 On, 2 Off.
+    pub proactive_shown: bool,
+    pub second_thought_index: i32,
+    pub lingering_index: i32,
     pub tool_activity_index: i32,
     pub backend_shown: bool,
     pub backend_value: String,
@@ -470,6 +476,7 @@ pub fn project_profile(
         .position(|(v, _)| *v == own_view)
         .unwrap_or(0) as i32;
 
+    let proactive = port.agent_proactive(session);
     let (tokens, window_size) = (
         details.get("context_tokens").and_then(Value::as_i64),
         count("context_window"),
@@ -538,6 +545,9 @@ pub fn project_profile(
             .iter()
             .position(|v| *v == port.chat_coordination_choice(session))
             .unwrap_or(0) as i32,
+        proactive_shown: proactive.is_some_and(|p| p.eligible),
+        second_thought_index: proactive.map_or(0, |p| p.second_thought.index() as i32),
+        lingering_index: proactive.map_or(0, |p| p.lingering.index() as i32),
         tool_activity_index: port.chat_activity_choice(session).map_or(0, |mode| mode + 1),
         backend_shown: transit.shown,
         backend_value: transit.value.clone(),
@@ -635,7 +645,7 @@ pub fn profile_hints(
         };
         let choice = matches!(
             input.cursor.as_str(),
-            "chat-view" | "agent-messages" | "tool-activity" | "model" | "effort"
+            "chat-view" | "agent-messages" | "second-thought" | "lingering" | "tool-activity" | "model" | "effort"
         ) || input.cursor.starts_with("notify:")
             || input.cursor == "notify-preset";
         // i18n: agent profile, shortcut bar label: digits 1-9 jump to the profile's sections (plural noun)

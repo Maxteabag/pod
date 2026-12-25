@@ -1,0 +1,71 @@
+#. Settings, section heading: Second Thought and Lingering
+msgid "Proactive thinking"
+msgstr "主动思考"
+
+#. Settings and agent profile, name of the feature (nb Ettertanke)
+msgid "Second Thought"
+msgstr "再想一想"
+
+#. Settings and agent profile, name of the feature (nb Bakgrunnstanker)
+msgid "Lingering"
+msgstr "后台思考"
+
+#. Settings > Proactive thinking, under the Second Thought switch
+msgid "After you talk with an agent, a frontier model double-checks the answer and speaks up only when it finds something that changes what you’d do. Silent by default; respects quiet hours."
+msgstr "你与智能体对话后，前沿模型会复核回答，只有发现会改变你做法的内容时才会发言。默认保持安静；遵守安静时段。"
+
+#. Settings > Proactive thinking, under the Lingering switch
+msgid "One background mind follows your chats and rarely taps you on the shoulder with something worth knowing. Silent by default; respects quiet hours."
+msgstr "一个后台思维会关注你的聊天，偶尔在发现值得知道的事情时轻轻提醒你。默认保持安静；遵守安静时段。"
+
+#. Settings > Proactive thinking, row label: when quiet hours begin
+msgid "Quiet hours start"
+msgstr "安静时段开始"
+
+#. Settings > Proactive thinking, under Quiet hours start
+msgid "No taps from this hour, in the computer’s local time."
+msgstr "从此时起不再提醒，按电脑的本地时间。"
+
+#. Settings > Proactive thinking, row label: when quiet hours end
+msgid "Quiet hours end"
+msgstr "安静时段结束"
+
+#. Settings > Proactive thinking, under Quiet hours end
+msgid "Taps may come again from this hour. The same hour as the start means no quiet hours."
+msgstr "从此时起可以再次提醒。开始和结束为同一小时表示没有安静时段。"
+
+#. Settings > Proactive thinking, under Provider
+msgid "The service that runs Second Thought and Lingering."
+msgstr "运行“再想一想”和“后台思考”的服务。"
+
+#. Settings > Proactive thinking, under Model
+msgid "Use a frontier model. Small models gave wrong or harmful nudges in testing."
+msgstr "请使用前沿模型。测试中小模型给出了错误或有害的提醒。"
+
+#. Settings > Proactive thinking, row label: most taps per day
+msgid "Taps per day"
+msgstr "每日提醒次数"
+
+#. Settings > Proactive thinking, under Taps per day
+msgid "The most taps per day, across all agents."
+msgstr "所有智能体合计每天最多的提醒次数。"
+
+#. Settings > Proactive thinking, under Taps per day; {} is how many taps came today
+msgid "The most taps per day, across all agents. Used today: {}"
+msgstr "所有智能体合计每天最多的提醒次数。今天已用：{}"
+
+#. error banner: the agent cannot use Second Thought or Lingering
+msgid "This agent can’t use proactive thinking"
+msgstr "此智能体无法使用主动思考"
+
+#. error banner: an agent's Second Thought or Lingering choice was not saved; {} is the reason
+msgid "Could not save this agent’s choice: {}"
+msgstr "无法保存此智能体的选择：{}"
+
+#. Agent profile, Second Thought and Lingering drop-downs, option
+msgid "Follow global setting"
+msgstr "跟随全局设置"
+
+#. Agent profile, the line under the Second Thought and Lingering drop-downs
+msgid "Follows the global setting unless you choose On or Off for this agent."
+msgstr "除非你为此智能体选择开或关，否则跟随全局设置。"

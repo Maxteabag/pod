@@ -39,6 +39,11 @@ export struct ProfileInfo {
     // four modes).
     agent-messages-shown: bool,
     agent-messages-index: int,
+    // Second Thought and Lingering for an eligible agent on a Host with
+    // `proactive_thinking`: 0 Follow global setting, 1 On, 2 Off.
+    proactive-shown: bool,
+    second-thought-index: int,
+    lingering-index: int,
     tool-activity-index: int,
     // The Backend row (feature agent_backend_transit): shown on a Host that
     // can move the agent; its value "Claude · Opus 5.5"; the line under it
@@ -148,6 +153,15 @@ export global ProfileBridge {
     callback set-notify-event(string, int);
     callback set-notify-preset(int);
     callback set-agent-messages(int);
+    callback set-second-thought(int);
+    callback set-lingering(int);
+    in property <[string]> proactive-choices: [
+        // i18n: Agent profile, Second Thought and Lingering drop-downs, option: this agent does what the global setting says
+        @tr("Follow global setting"),
+        // i18n: Settings and Ctrl+K, the value of a switch that is on (adjective, not a verb; the same word as the quick switcher's "On" pill)
+        @tr("On"),
+        // i18n: Settings and Ctrl+K, the value of a switch that is off (adjective, not a verb)
+        @tr("Off")];
     // Bumped to bring the profile's Publications card into view (the chat's
     // ⋯ menu's Artifacts).
     in-out property <int> artifacts-request;

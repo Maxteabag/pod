@@ -120,6 +120,7 @@ pub fn shown_number(value: f64, step: f64, unit: &str) -> String {
 /// The settings page's sections, in order.
 pub const SECTIONS: &[&str] = &[
     "CHATS",
+    "PROACTIVE THINKING",
     "BEHAVIOUR",
     "EXPERIMENTS",
     "APPEARANCE",
@@ -143,6 +144,7 @@ pub fn section_title(section: &str) -> String {
     match section {
         // i18n: Settings page, section heading: chat settings (noun)
         "CHATS" => tr!("Chats"),
+        "PROACTIVE THINKING" => clarp_core::proactive::section_title(),
         // i18n: Settings page, section heading: features still being tried (noun)
         "EXPERIMENTS" => tr!("Experiments"),
         // i18n: Settings page, section heading: what happens when the app opens (noun)

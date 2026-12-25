@@ -21,6 +21,7 @@ use crate::{App, AppWindow};
 pub mod lanes;
 mod language;
 mod prefs;
+mod proactive;
 mod settings;
 pub(crate) mod themes;
 pub use settings::COORDINATION_LINE;
