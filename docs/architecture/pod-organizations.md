@@ -20,6 +20,7 @@ Pod does **not** re-implement an LLM MCP tool-execution loop. Native harnesses k
 
 1. **Org MCP Catalog & Policy (`pod-org-server`):** Admins register vetted MCP servers with department targeting and policy mode (`required`, `approved`, `denied`).
 2. **Harness Materializer (`pod-host`):** Compiles the effective policy (`Org > Group > User`) into each harness's native configuration before every org-scoped turn (Claude Code `--strict-mcp-config`, Codex `config.toml`, AGY-ACP, OpenCode).
+   - *As built:* under an org every Claude turn is strict (`mcp::effective_mode`), and a server the org marks `denied` is taken from the ones chosen for the agent before each turn (`mcp::allowed`). The org's own servers are not written into a harness's configuration: that file would hold the org's Host token where the agent can read it, and the token is kept out of an agent's environment on purpose (`clarp-child`). An agent reaches them through the gateway lane.
 3. **Self-Hosted `pod-mcp-gateway` (Streamable HTTP):** For sensitive corporate integrations (CRM, ERP, Jira, internal DBs), `pod-org-server` exposes an authenticated MCP endpoint per group. Secrets never touch employee laptops; every tool call is identity-stamped (`org_user_id`, `agent_id`), RBAC-checked, approval-gated, and logged — and colleagues using plain Claude Code, Cursor, or Codex CLI can connect directly without installing Pod.
 
 ### B. Identity, Groups & RBAC (Zero-SaaS Default + Enterprise OIDC/SCIM)

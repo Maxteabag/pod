@@ -239,46 +239,6 @@ fn confidential_local_forces_local_stt_and_enforces_rules_and_denials()
 }
 
 #[test]
-fn strict_mcp_config_materializer_routes_via_gateway_and_hides_denied_servers()
--> Result<(), Box<dyn std::error::Error>> {
-    let bundle = sample_bundle("internal", 1);
-    let config = materialize_strict_mcp_config(&bundle, "https://org.acme.test/", "host-tok-abc");
-    let Some(servers) = config.get("mcpServers").and_then(Value::as_object) else {
-        return Err("mcpServers object missing".into());
-    };
-    assert!(servers.contains_key("hubspot"));
-    assert!(servers.contains_key("local-calc"));
-    assert!(!servers.contains_key("banned-tool"));
-
-    assert_eq!(
-        servers["hubspot"]["url"],
-        json!("https://org.acme.test/v1/mcp/gateway/hubspot")
-    );
-    assert_eq!(
-        servers["hubspot"]["headers"]["Authorization"],
-        json!("Bearer host-tok-abc")
-    );
-    assert_eq!(servers["local-calc"]["command"], json!("pod-calc-mcp"));
-    assert_eq!(servers["local-calc"]["args"], json!(["--safe"]));
-
-    let serialized = serde_json::to_string(&config)?;
-    assert!(!serialized.contains("mcp.hubspot.internal"));
-    assert!(!serialized.contains("upstream_headers"));
-
-    let tmp = std::env::temp_dir().join(format!("clarp-org-unit-{}.json", std::process::id()));
-    let args =
-        write_strict_mcp_config_file(&tmp, &bundle, "https://org.acme.test/", "host-tok-abc")?;
-    assert_eq!(args.len(), 3);
-    assert_eq!(args[0], "--strict-mcp-config");
-    assert_eq!(args[1], "--mcp-config");
-    assert_eq!(args[2], tmp.to_string_lossy());
-    let written = std::fs::read_to_string(&tmp)?;
-    assert!(written.contains("https://org.acme.test/v1/mcp/gateway/hubspot"));
-    let _ = std::fs::remove_file(&tmp);
-    Ok(())
-}
-
-#[test]
 fn prompt_shield_and_egress_dlp_protect_external_peers_and_secrets() {
     let external = InboundRoomMessage {
         id: "msg-1".to_string(),

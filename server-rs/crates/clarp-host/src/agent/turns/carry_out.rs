@@ -219,7 +219,7 @@ impl Worker {
                 let claude_mcp = (self.setup.record.backend == "claude").then(|| {
                     (
                         self.setup.effective_mcp_mode().is_strict(),
-                        self.setup.record.mcp_servers.clone(),
+                        self.setup.turn_mcp_servers(),
                     )
                 });
                 // While the owner runs Claude turns on kept processes, this turn's process takes

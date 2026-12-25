@@ -17,9 +17,7 @@ pub use model::{
     BundleFetchOutcome, ModelProfile, OrgConfig, OrgError, OrgMcpServer, OrgRule, OrgSkill,
     PolicyBundle, RoutingPolicy,
 };
-pub use policy::{
-    EffectivePolicy, ToolDecision, materialize_strict_mcp_config, write_strict_mcp_config_file,
-};
+pub use policy::{EffectivePolicy, ToolDecision};
 pub use shield::{
     CapabilityProfile, EgressDlpResult, InboundRoomMessage, PromptShieldResult, TrustTier,
     apply_prompt_shield, format_attributed_turn, scrub_egress,
