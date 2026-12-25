@@ -143,13 +143,14 @@ fn the_control_next_to_a_track_cannot_take_its_pointer_events() {
         "Grid.u7",
         "Jump to latest",
     );
+    // The stop confirmation: its full-width line sits above Keep and Stop.
+    // Found by structure, so re-indenting the popover cannot hide the guard.
     let prompt = include_str!("../../slint-app/ui/processes.slint");
-    rejects(
-        prompt,
-        "VerticalLayout {\n                        padding: Space.medium;\n                        spacing: Space.normal;\n                        Text {\n                            text: root.confirm;",
-        "HorizontalLayout { Text { text: root.confirm;",
-        "full line above",
-    );
+    let text = prompt.find("text: root.confirm;").expect("confirmation text") + "text: root.confirm;".len();
+    let column = prompt[..text].rfind("VerticalLayout {").expect("confirmation column");
+    let site = &prompt[column..text];
+    assert!(site.contains("padding: Space.medium;") && site.matches('{').count() == 2, "{site}");
+    rejects(prompt, site, "HorizontalLayout { Text { text: root.confirm;", "full line above");
     let bar = include_str!("../../slint-app/ui/kit/list_scrollbar.slint");
     rejects(
         bar,
