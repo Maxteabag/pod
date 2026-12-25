@@ -287,6 +287,22 @@ pub(crate) fn effective_mode(
     }
 }
 
+/// The servers a turn is given of those its agent chose: all but the ones the org's policy
+/// denies by name. A server the org says nothing of is the user's own, and stays.
+pub(crate) fn allowed(
+    chosen: Option<&[String]>,
+    bundle: Option<&clarp_org::PolicyBundle>,
+) -> Option<Vec<String>> {
+    let denied = |name: &String| {
+        bundle.is_some_and(|bundle| {
+            bundle.mcp_servers.iter().any(|server| {
+                server.policy.eq_ignore_ascii_case("denied") && server.id.eq_ignore_ascii_case(name)
+            })
+        })
+    };
+    chosen.map(|names| names.iter().filter(|name| !denied(name)).cloned().collect())
+}
+
 pub(crate) fn configure(
     order: &mut ShimOrder,
     strict: bool,

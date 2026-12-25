@@ -247,3 +247,17 @@ fn denied_bundle_cannot_reenable_a_stale_cached_grant() -> Result<(), Box<dyn st
     server.join().map_err(|_| "mock failed")??;
     Ok(())
 }
+
+#[test]
+fn a_server_the_org_denies_is_taken_from_the_ones_an_agent_chose() {
+    let bundle = sample_bundle("internal", 1);
+    let chosen = ["Banned-Tool", "hubspot", "my-notes"].map(String::from);
+    let given = crate::mcp::allowed(Some(&chosen), Some(&bundle));
+    // What the org does not name is the user's own, and stays.
+    assert_eq!(given, Some(chosen[1..].to_vec()));
+    assert_eq!(
+        crate::mcp::allowed(Some(&chosen), None),
+        Some(chosen.to_vec())
+    );
+    assert_eq!(crate::mcp::allowed(None, Some(&bundle)), None);
+}

@@ -1,14 +1,8 @@
-//! Effective policy enforcement and strict MCP configuration materialization.
+//! Effective policy enforcement.
 
 use std::collections::BTreeSet;
-use std::fs::OpenOptions;
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt as _;
-use std::path::Path;
 
-use serde_json::{Map, Value, json};
-
-use crate::model::{OrgError, OrgRule, PolicyBundle};
+use crate::model::{OrgRule, PolicyBundle};
 
 /// Decision produced when evaluating a tool call against effective org/group policy.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -171,82 +165,4 @@ impl EffectivePolicy {
         }
         lines.join("\n")
     }
-}
-
-/// Materializes an org-approved MCP configuration JSON object (`{"mcpServers": {...}}`)
-/// suitable for `--strict-mcp-config --mcp-config <file>`.
-///
-/// - Servers with `policy == "denied"` are omitted.
-/// - `streamable_http` servers are routed through `pod-org-host`'s self-hosted
-///   `pod-mcp-gateway` (`/v1/mcp/gateway/<id>`) using only the host bearer token;
-///   upstream secrets never leave `pod-org-host`.
-/// - `stdio` servers are included with their approved `command` and `args`.
-pub fn materialize_strict_mcp_config(
-    bundle: &PolicyBundle,
-    org_url: &str,
-    host_token: &str,
-) -> Value {
-    let base = org_url.trim_end_matches('/');
-    let mut servers = Map::new();
-    for server in &bundle.mcp_servers {
-        if !server.enabled || server.policy.eq_ignore_ascii_case("denied") {
-            continue;
-        }
-        if !server.policy.eq_ignore_ascii_case("required")
-            && !server.policy.eq_ignore_ascii_case("approved")
-        {
-            continue;
-        }
-        match server.transport.as_str() {
-            "streamable_http" => {
-                let gateway_url = format!("{base}/v1/mcp/gateway/{}", server.id);
-                let mut entry = Map::new();
-                entry.insert("type".to_string(), json!("http"));
-                entry.insert("url".to_string(), json!(gateway_url));
-                if !host_token.is_empty() {
-                    entry.insert(
-                        "headers".to_string(),
-                        json!({ "Authorization": format!("Bearer {host_token}") }),
-                    );
-                }
-                servers.insert(server.id.clone(), Value::Object(entry));
-            }
-            "stdio" => {
-                if let Some(cmd) = server.command.as_deref().filter(|c| !c.trim().is_empty()) {
-                    let entry = json!({
-                        "type": "stdio",
-                        "command": cmd,
-                        "args": server.args,
-                    });
-                    servers.insert(server.id.clone(), entry);
-                }
-            }
-            _ => {}
-        }
-    }
-    json!({ "mcpServers": servers })
-}
-
-/// Writes a mode-`0600` `--strict-mcp-config` file to `path` and returns the CLI flags
-/// `["--strict-mcp-config", "--mcp-config", "<path>"]` for harness launch.
-pub fn write_strict_mcp_config_file(
-    path: &Path,
-    bundle: &PolicyBundle,
-    org_url: &str,
-    host_token: &str,
-) -> Result<Vec<String>, OrgError> {
-    let payload = materialize_strict_mcp_config(bundle, org_url, host_token);
-    let mut options = OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    options.mode(0o600);
-    let file = options
-        .open(path)
-        .map_err(|err| OrgError::Io(err.to_string()))?;
-    serde_json::to_writer_pretty(file, &payload).map_err(|err| OrgError::Io(err.to_string()))?;
-    Ok(vec![
-        "--strict-mcp-config".to_string(),
-        "--mcp-config".to_string(),
-        path.to_string_lossy().into_owned(),
-    ])
 }

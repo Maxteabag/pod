@@ -375,6 +375,15 @@ impl Setup {
             self.record.is_janitor,
         )
     }
+
+    /// The MCP servers a Claude turn of this agent is given: the ones chosen for it, without
+    /// those the org's policy in force denies.
+    pub(crate) fn turn_mcp_servers(&self) -> Option<Vec<String>> {
+        crate::mcp::allowed(
+            self.record.mcp_servers.as_deref(),
+            self.org.bundle().as_ref(),
+        )
+    }
 }
 
 /// What an agent's tool is started with in a terminal, of what its turns are started with.

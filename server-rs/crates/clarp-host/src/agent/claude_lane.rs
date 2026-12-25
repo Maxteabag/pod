@@ -171,7 +171,7 @@ impl Worker {
         let token = self.setup.turns.token(&agent_id, order.turn.0);
         let mcp: Mcp = (
             self.setup.effective_mcp_mode().is_strict(),
-            self.setup.record.mcp_servers.clone(),
+            self.setup.turn_mcp_servers(),
         );
         let lane = self.claude_lane();
         // Where no lane is there for it, the turn starts its Claude Code as the lane.

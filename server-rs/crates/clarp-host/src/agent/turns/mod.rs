@@ -412,7 +412,7 @@ impl Worker {
         let pool = self.setup.pool().cloned();
         let (strict, servers) = (
             self.setup.effective_mcp_mode().is_strict(),
-            self.setup.record.mcp_servers.clone(),
+            self.setup.turn_mcp_servers(),
         );
         let (turn, attempt) = (order.turn, order.attempt);
         let starting = self.launches.begin(turn, &order.socket);
