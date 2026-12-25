@@ -82,6 +82,10 @@ fn done_and_failure_rows_preserve_exact_copy() {
         "Now on Codex · GPT-5.5. The conversation came along, except its oldest turn."
     );
     assert_eq!(
+        done_row("Codex", "GPT-5.5", 3, false),
+        "Now on Codex · GPT-5.5. The conversation came along, except its oldest 3 turns."
+    );
+    assert_eq!(
         done_row("Codex", "GPT-5.5", 3, true),
         "Now on Codex · GPT-5.5. The conversation came along, its oldest 3 turns as a summary."
     );
@@ -97,6 +101,10 @@ fn done_and_failure_rows_preserve_exact_copy() {
     assert_eq!(
         plain_reason("register", "codex", "Codex"),
         "the conversation couldn't be written for Codex"
+    );
+    assert_eq!(
+        plain_reason("turn_running", "codex", "Codex"),
+        "a turn started"
     );
     assert_eq!(
         fail_row("Codex", "a turn started", "Claude", "Sonnet"),

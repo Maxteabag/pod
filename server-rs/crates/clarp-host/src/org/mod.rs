@@ -15,12 +15,10 @@ use std::time::Duration;
 use serde_json::Value;
 
 pub use clarp_org::{
-    BundleFetchOutcome, CapabilityProfile, EffectivePolicy, EgressDlpResult, InboundRoomMessage,
-    ModelProfile, OrgConfig, OrgError, OrgMcpServer, OrgRule, OrgSkill, PolicyBundle,
-    PromptShieldResult, RoutingPolicy, ToolDecision, TrustTier, apply_prompt_shield,
-    canonical_bundle_payload, decode_base64_flexible, encode_base64, format_attributed_turn,
-    materialize_strict_mcp_config, scrub_egress, sha256_hex, verify_bundle_signature,
-    verify_bundle_skills, write_strict_mcp_config_file,
+    BundleFetchOutcome, EffectivePolicy, InboundRoomMessage, ModelProfile, OrgConfig, OrgError,
+    OrgMcpServer, OrgRule, OrgSkill, PolicyBundle, RoutingPolicy, ToolDecision, TrustTier,
+    apply_prompt_shield, canonical_bundle_payload, encode_base64, scrub_egress, sha256_hex,
+    verify_bundle_signature, verify_bundle_skills,
 };
 
 /// Thread-safe holder for the Host's active verified [`PolicyBundle`].

@@ -39,8 +39,3 @@ pub fn replay<T: Clone, R, S>(mirror: &mut Vec<T>, ops: &[ListOp<T, R, S>]) {
         }
     }
 }
-
-/// Qt's beginMoveRows destination for a QList::move(from, to).
-pub fn qt_move_destination(from: usize, to: usize) -> usize {
-    if from < to { to + 1 } else { to }
-}

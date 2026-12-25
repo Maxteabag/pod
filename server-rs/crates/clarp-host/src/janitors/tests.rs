@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use super::routes::{as_sent, revision};
+use super::routes::revision;
 use super::runner::tick;
 use super::*;
 
@@ -86,20 +86,6 @@ fn a_change_of_the_book_is_shown_only_once_it_is_kept() {
     assert_eq!(run(Ok(())), (Ok(()), vec!["written", "shown"]));
     // A write that fails shows nothing, and says why.
     assert_eq!(run(Err("full")), (Err("full"), vec!["written"]));
-}
-
-#[test]
-fn a_janitor_goes_out_with_both_sides_of_its_scope() {
-    let own = as_sent(json!({ "session": "clarp-goal-keeper", "scope": {} }));
-    assert_eq!(
-        own["scope"],
-        json!({ "agent_ids": [], "exclude_agent_ids": [] })
-    );
-    let set = as_sent(json!({ "scope": { "agent_ids": ["a"], "exclude_agent_ids": ["b"] } }));
-    assert_eq!(
-        set["scope"],
-        json!({ "agent_ids": ["a"], "exclude_agent_ids": ["b"] })
-    );
 }
 
 #[tokio::test]

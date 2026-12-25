@@ -63,11 +63,6 @@ impl CallAction {
             Self::End => "end",
         }
     }
-
-    /// Whether this action requires an explicit target agent name.
-    pub const fn requires_agent(self) -> bool {
-        !matches!(self, Self::End)
-    }
 }
 
 /// Transport-independent principal representation for call authorization.

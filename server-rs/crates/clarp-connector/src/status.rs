@@ -3,8 +3,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::config::RELAY_NETWORK_ROUTE;
-
 /// Lifecycle state reported under `state` in `GET /network/relay`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -26,26 +24,6 @@ impl ConnectorState {
             Self::Connecting => "connecting",
             Self::Connected => "connected",
             Self::Reconnecting => "reconnecting",
-        }
-    }
-}
-
-/// Static capability/route schema descriptor for the relay connector surface.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ConnectorCapabilities {
-    pub status_route: &'static str,
-    pub supports_http_multiplexing: bool,
-    pub supports_ws_multiplexing: bool,
-    pub supports_multi_identity_takeover: bool,
-}
-
-impl Default for ConnectorCapabilities {
-    fn default() -> Self {
-        Self {
-            status_route: RELAY_NETWORK_ROUTE,
-            supports_http_multiplexing: true,
-            supports_ws_multiplexing: true,
-            supports_multi_identity_takeover: true,
         }
     }
 }

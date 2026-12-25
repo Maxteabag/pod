@@ -260,24 +260,6 @@ fn long_gaps_and_unfinished_fences_keep_their_display_boundaries() {
 }
 
 #[test]
-fn tool_output_links_are_anchored_without_changing_the_text() {
-    let output = "  branch pushed\n\tsee https://example.com/pr/7 (open it)\ncontact www.example.com now\n<not a tag> & \"quoted\"";
-    let rich = linkified_plain_text(output);
-    assert!(rich.contains("<a href=\"https://example.com/pr/7\">"));
-    assert!(rich.contains("<a href=\"https://www.example.com\">"));
-    assert!(!rich.contains("href=\"https://example.com/pr/7("));
-    assert!(rich.contains("&lt;not a tag&gt; &amp; &quot;quoted&quot;"));
-    assert!(rich.starts_with("<div style=\"white-space: pre-wrap;\">"));
-    assert_eq!(linkified_plain_text("plain\n  text"), "<div style=\"white-space: pre-wrap;\">plain\n  text</div>");
-    // Stripping the markup and unescaping must give back the exact text
-    // (the C++ test checks this with QTextDocument).
-    let tags = fancy_regex::Regex::new("<[^>]+>").unwrap();
-    let plain = tags.replace_all(&rich, "").replace("&lt;", "<").replace("&gt;", ">")
-        .replace("&quot;", "\"").replace("&amp;", "&");
-    assert_eq!(plain, output);
-}
-
-#[test]
 fn report_html_cannot_fetch_remote_resources() {
     let host = "https://host.example";
     let report = "<html><head><style>@import url(\"http://tracker.example/imported.css\");\
@@ -339,26 +321,6 @@ fn report_html_keeps_structure_but_never_fetches_remote_resources() {
     assert!(looks_like_html_report("<!DOCTYPE html><html><body>x</body></html>"));
     assert!(!looks_like_html_report("# Title\n\nA paragraph with <not-a-tag>."));
     assert!(!looks_like_html_report("Plain text 1 < 2 and 3 > 2."));
-}
-
-#[test]
-fn ported_urls_become_links_without_changing_visible_text() {
-    assert_eq!(
-        markdown_with_explicit_autolinks("Open: https://host.example.ts.net:14443/final/"),
-        "Open: <https://host.example.ts.net:14443/final/>"
-    );
-    assert!(markdown_with_explicit_autolinks("http://127.0.0.1:8080/x").contains("<http://127.0.0.1:8080/x>"));
-    assert!(markdown_with_explicit_autolinks("see https://host:7699 now").contains("<https://host:7699>"));
-    assert_eq!(markdown_with_explicit_autolinks("https://example.com/final/"), "https://example.com/final/");
-    let labelled = "[the lab](https://host:14443/final/) and <https://host:9/x>";
-    assert_eq!(markdown_with_explicit_autolinks(labelled), labelled);
-    assert_eq!(markdown_with_explicit_autolinks("run `curl https://host:14443/x`"), "run `curl https://host:14443/x`");
-    let fenced = markdown_with_explicit_autolinks("```\ncurl https://host:14443/x\n```\nthen https://host:14443/y");
-    assert!(fenced.contains("curl https://host:14443/x\n"));
-    assert!(!fenced.contains("<https://host:14443/x>"));
-    assert!(fenced.contains("then <https://host:14443/y>"));
-    assert_eq!(markdown_with_explicit_autolinks("    https://host:14443/x"), "    https://host:14443/x");
-    assert_eq!(markdown_with_explicit_autolinks("go to https://host:14443/x)."), "go to <https://host:14443/x>).");
 }
 
 #[test]

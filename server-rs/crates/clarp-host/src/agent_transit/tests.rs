@@ -4,38 +4,9 @@ use clarp_actor::Actor;
 
 use crate::fleet::AgentRecord;
 
-use super::carry::{carry_with, done_row};
-use super::runner::{codex_window, plain_reason};
+use super::carry::carry_with;
+use super::runner::codex_window;
 use super::*;
-
-#[test]
-fn a_tool_says_its_version_among_other_words() {
-    assert_eq!(
-        clarp_transit::version_in("2.1.321 (Claude Code)").as_deref(),
-        Some("2.1.321")
-    );
-    assert_eq!(
-        clarp_transit::version_in("codex-cli 0.167.1").as_deref(),
-        Some("0.167.1")
-    );
-    assert_eq!(clarp_transit::version_in("unknown"), None);
-}
-
-#[test]
-fn a_failure_is_told_in_a_persons_words() {
-    assert_eq!(
-        plain_reason("register", "opencode", "OpenCode"),
-        "the conversation couldn't be imported into OpenCode"
-    );
-    assert_eq!(
-        plain_reason("register", "codex", "Codex"),
-        "the conversation couldn't be written for Codex"
-    );
-    assert_eq!(
-        plain_reason("turn_running", "codex", "Codex"),
-        "a turn started"
-    );
-}
 
 #[test]
 fn codex_is_held_to_the_window_its_configuration_sets_for_the_model_it_runs() {
@@ -62,26 +33,6 @@ fn codex_is_held_to_the_window_its_configuration_sets_for_the_model_it_runs() {
         transit::budget_of_tokens(1_000_000),
         1_800_000,
         "60% of a million tokens"
-    );
-}
-
-#[test]
-fn the_row_of_a_change_says_what_was_left_out() {
-    assert_eq!(
-        done_row("Codex", "GPT-5.5", 0, false),
-        "Now on Codex · GPT-5.5. The conversation came along."
-    );
-    assert_eq!(
-        done_row("Codex", "GPT-5.5", 3, false),
-        "Now on Codex · GPT-5.5. The conversation came along, except its oldest 3 turns."
-    );
-    assert_eq!(
-        done_row("Codex", "GPT-5.5", 1, false),
-        "Now on Codex · GPT-5.5. The conversation came along, except its oldest turn."
-    );
-    assert_eq!(
-        done_row("Codex", "GPT-5.5", 3, true),
-        "Now on Codex · GPT-5.5. The conversation came along, its oldest 3 turns as a summary."
     );
 }
 

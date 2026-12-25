@@ -804,7 +804,7 @@ impl JanitorsPort for MockJanitorsPort {
 }
 
 #[tokio::test]
-async fn janitors_router_mock_port_routes_validation_and_module_off_404() {
+async fn janitors_router_mock_port_routes_and_validation() {
     let port = MockJanitorsPort::default();
     let app = janitor_routes_for::<MockJanitorsPort>().with_state(port);
 
@@ -879,23 +879,4 @@ async fn janitors_router_mock_port_routes_validation_and_module_off_404() {
     .await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(body["ok"], true);
-
-    // Module-off isolation: when optional Janitors router is not mounted, all endpoints 404.
-    let disabled_router = Router::new();
-    for (method, path) in [
-        (Method::GET, "/janitors"),
-        (Method::GET, "/janitor-policy"),
-        (Method::GET, "/janitor-triggers"),
-        (Method::GET, "/agent-schedules"),
-        (Method::GET, "/managed-skills"),
-        (Method::GET, "/agent-goal?session=a"),
-        (Method::GET, "/task-plan?session=a"),
-    ] {
-        let (st, _) = send(&disabled_router, method, path, None).await;
-        assert_eq!(
-            st,
-            StatusCode::NOT_FOUND,
-            "unmounted {path} must return 404"
-        );
-    }
 }

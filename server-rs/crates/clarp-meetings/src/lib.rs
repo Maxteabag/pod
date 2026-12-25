@@ -18,10 +18,3 @@ pub const CAPABILITIES: &[&str] = &[];
 
 /// Hub event prefixes owned by the Meetings feature.
 pub const EVENT_PREFIXES: &[&str] = &["meeting-", "meetings-", "meeting_"];
-
-/// Returns whether a hub event type string belongs to the Meetings domain.
-pub fn is_meeting_event_type(event_type: &str) -> bool {
-    EVENT_PREFIXES
-        .iter()
-        .any(|prefix| event_type.starts_with(prefix))
-}

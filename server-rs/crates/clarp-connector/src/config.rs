@@ -2,8 +2,6 @@
 
 use std::collections::HashSet;
 
-/// HTTP status route exposing the relay connector's status.
-pub const RELAY_NETWORK_ROUTE: &str = "/network/relay";
 /// OS-level TCP keepalive idle threshold (seconds).
 pub const TCP_KEEPALIVE_IDLE_S: u64 = 20;
 /// OS-level TCP keepalive probe interval (seconds).

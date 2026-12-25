@@ -426,7 +426,7 @@ impl OracleControlPort for MockOracleControlPort {
 }
 
 #[tokio::test]
-async fn oracle_control_port_router_crud_validation_and_disabled_404() {
+async fn oracle_control_port_router_crud_and_validation() {
     let mock = MockOracleControlPort::default();
     let router = oracle_control_routes_for::<MockOracleControlPort>().with_state(mock);
 
@@ -511,11 +511,6 @@ async fn oracle_control_port_router_crud_validation_and_disabled_404() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(chosen["selected"], "gemini");
-
-    // Disabled module isolation: empty router answers 404 on oracle paths
-    let disabled = Router::new();
-    let (status, _) = send(&disabled, Method::GET, "/oracle/status", None).await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 // ---- 3. CallsPort mock & tests --------------------------------------------------------------

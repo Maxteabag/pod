@@ -2,9 +2,6 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-#[cfg(test)]
-use serde_json::Value;
-
 use crate::model::*;
 use crate::ops::*;
 use crate::text::*;
@@ -23,60 +20,6 @@ pub fn clip_chars(text: &str, max_chars: usize) -> String {
     let mut clipped: String = text.chars().take(max_chars).collect();
     clipped.push('…');
     clipped
-}
-#[cfg(test)]
-pub fn extract_goal_checkpoint(plan: &Value) -> (usize, usize, String) {
-    let mut completed = 0usize;
-    let mut total = 0usize;
-    let mut active_title: Option<String> = None;
-    let mut pending_title: Option<String> = None;
-    let mut last_done_title: Option<String> = None;
-
-    if let Some(items) = plan.get("items").and_then(Value::as_array) {
-        for item in items {
-            let status = item.get("status").and_then(Value::as_str).unwrap_or("");
-            let title = item
-                .get("title")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim();
-            total += 1;
-            match status {
-                "completed" | "done" => {
-                    completed += 1;
-                    if !title.is_empty() {
-                        last_done_title = Some(title.to_string());
-                    }
-                }
-                "in_progress" | "active" => {
-                    if active_title.is_none() && !title.is_empty() {
-                        active_title = Some(title.to_string());
-                    }
-                }
-                _ => {
-                    if pending_title.is_none() && !title.is_empty() {
-                        pending_title = Some(title.to_string());
-                    }
-                }
-            }
-            if let Some(subs) = item.get("subtasks").and_then(Value::as_array) {
-                for sub in subs {
-                    let sub_status = sub.get("status").and_then(Value::as_str).unwrap_or("");
-                    total += 1;
-                    if matches!(sub_status, "completed" | "done") {
-                        completed += 1;
-                    }
-                }
-            }
-        }
-    }
-
-    let checkpoint = active_title
-        .map(|t| format!("In progress: {t}"))
-        .or_else(|| pending_title.map(|t| format!("Next: {t}")))
-        .or_else(|| last_done_title.map(|t| format!("Completed: {t}")))
-        .unwrap_or_default();
-    (completed, total, checkpoint)
 }
 
 #[derive(Debug, Clone)]

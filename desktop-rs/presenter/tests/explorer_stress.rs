@@ -1,15 +1,14 @@
 //! Deterministic Desktop Explorer navigation and live-preview stress tests.
 //!
-//! Exercises 200-chat rosters under 30 Hz and 60 Hz held-down key-repeat
-//! bursts, verifying:
-//! - Live-preview coalescing (<= 2 triggers across 120 rapid steps instead of 120)
-//! - Sub-millisecond throughput (< 50 ms total CPU for 1,000 cursor steps) and
-//!   O(1) cached cursor probes (no O(N) full-roster scan per repeat tick)
+//! Exercises 200-chat rosters under 30 Hz held-down key-repeat bursts,
+//! verifying (the 60 Hz burst, the time budget and the cached cursor probes
+//! are held by `desktop_ux_stress.rs`):
+//! - Live-preview coalescing across a burst down and a burst back up
 //! - Zero stale selections after Enter/cancel, turning preview off, or late
 //!   generation callbacks
 //! - Boundary safety at index 0, len - 1, single-item, and empty lists
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use clarp_presenter::explorer_nav::{
     ExplorerCursor, LIVE_PREVIEW_DEBOUNCE, LivePreviewCoalescer,
@@ -17,59 +16,6 @@ use clarp_presenter::explorer_nav::{
 
 fn fleet(n: usize) -> Vec<String> {
     (0..n).map(|i| format!("agent-{i:03}")).collect()
-}
-
-#[test]
-fn rapid_60hz_held_down_burst_coalesces_live_preview_over_200_chats() {
-    let sessions = fleet(200);
-    let mut cursor = ExplorerCursor::new();
-    let mut coalescer = LivePreviewCoalescer::default();
-
-    let mut current = sessions[0].clone();
-    let mut selected = sessions[0].clone();
-    let mut preview_fires: Vec<String> = Vec::new();
-    let mut now = Duration::ZERO;
-    let tick = Duration::from_micros(16_667); // ~60 Hz held-down key repeat
-
-    // 120 rapid Down steps in ~2.0 seconds.
-    for _ in 0..120 {
-        now += tick;
-        let idx = cursor
-            .step(sessions.len(), &current, 1, |i, s| sessions[i] == s)
-            .expect("non-empty fleet");
-        current = sessions[idx].clone();
-        coalescer.schedule(&current, now, true, &selected);
-        if let Some(target) = coalescer.poll_due(now) {
-            selected = target.clone();
-            preview_fires.push(target);
-        }
-    }
-
-    assert_eq!(cursor.index(), Some(120));
-    assert_eq!(current, "agent-120");
-    assert!(
-        preview_fires.is_empty(),
-        "no preview should fire mid-burst during 60Hz hold: {preview_fires:?}"
-    );
-
-    // User pauses for >= 90ms debounce window: fires exactly once for final row.
-    now += LIVE_PREVIEW_DEBOUNCE;
-    if let Some(target) = coalescer.poll_due(now) {
-        selected = target.clone();
-        preview_fires.push(target);
-    }
-
-    assert!(
-        preview_fires.len() <= 2,
-        "expected <= 2 coalesced previews across 120 steps, got {}",
-        preview_fires.len()
-    );
-    assert_eq!(preview_fires, vec!["agent-120"]);
-    assert_eq!(selected, "agent-120");
-
-    // Polling again later never double-fires.
-    now += Duration::from_millis(500);
-    assert_eq!(coalescer.poll_due(now), None);
 }
 
 #[test]
@@ -128,48 +74,6 @@ fn rapid_30hz_held_down_and_up_bursts_coalesce_cleanly() {
     assert_eq!(current, "agent-025");
     assert_eq!(selected, "agent-025");
     assert_eq!(preview_fires, vec!["agent-060", "agent-025"]);
-}
-
-#[test]
-fn thousand_cursor_steps_stay_within_tight_cpu_budget_and_o1_probes() {
-    let sessions = fleet(200);
-    let mut cursor = ExplorerCursor::new();
-    let mut coalescer = LivePreviewCoalescer::default();
-    let mut current = sessions[0].clone();
-    let mut probes = 0usize;
-    let mut now = Duration::ZERO;
-
-    let started = Instant::now();
-    for step_idx in 0..1_000 {
-        let delta = if (step_idx / 199) % 2 == 0 { 1 } else { -1 };
-        let idx = cursor
-            .step(sessions.len(), &current, delta, |i, s| {
-                probes += 1;
-                sessions[i] == s
-            })
-            .expect("valid index");
-        current = sessions[idx].clone();
-        now += Duration::from_millis(16);
-        coalescer.schedule(&current, now, true, "agent-000");
-    }
-    let elapsed = started.elapsed();
-
-    // 1,000 steps must stay far below 50ms total (< 0.05ms/step).
-    assert!(
-        elapsed < Duration::from_millis(50),
-        "1,000 cursor steps took {:?}, exceeding 50ms budget",
-        elapsed
-    );
-    // O(1) cache hits mean ~1 probe per step instead of ~100,000 linear probes.
-    assert!(
-        probes <= 1_005,
-        "expected O(1) probes (~1,000) for 1,000 consecutive steps, did {probes}"
-    );
-    // 5 full sweeps of 199 steps -> ends at index 199 - 4 = 195? Let's verify exact math:
-    // 0..199 (+1 -> 199), 199..398 (-1 -> 0), 398..597 (+1 -> 199), 597..796 (-1 -> 0),
-    // 796..995 (+1 -> 199), 995..1000 (-1 x5 -> 194).
-    assert_eq!(cursor.index(), Some(194));
-    assert_eq!(current, "agent-194");
 }
 
 #[test]

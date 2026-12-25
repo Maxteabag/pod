@@ -302,24 +302,3 @@ pub fn code_can_go(told: Option<&Value>, tool_runs: bool) -> Result<(), CodeConf
     }
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_patterns_compile() {
-        for pattern in [
-            &*OSC,
-            &*OSC_OPEN,
-            &*CSI,
-            &*SINGLE,
-            &*SECRET,
-            &*URL,
-            &*PROMPT_AT_END,
-            &*PROMPT_AT_START,
-        ] {
-            assert!(!pattern.as_str().is_empty());
-        }
-    }
-}

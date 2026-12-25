@@ -195,13 +195,7 @@ fn framing_and_header_codec_helpers() {
 }
 
 #[test]
-fn capability_and_opened_telemetry_schemas() {
-    let caps = ConnectorCapabilities::default();
-    assert_eq!(caps.status_route, "/network/relay");
-    assert!(caps.supports_http_multiplexing);
-    assert!(caps.supports_ws_multiplexing);
-    assert!(caps.supports_multi_identity_takeover);
-
+fn opened_telemetry_schema() {
     let opened = build_opened_telemetry(7, 450);
     assert_eq!(opened, json!({"session": 7, "downtime_ms": 450}));
 }

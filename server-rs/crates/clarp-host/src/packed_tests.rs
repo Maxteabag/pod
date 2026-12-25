@@ -420,6 +420,10 @@ async fn a_stream_asked_with_gzip_is_gzipped_on_every_path() {
 
 #[test]
 fn plain_is_taken_unless_it_is_weighed_at_nothing() {
+    let taken = |accept: &'static str| {
+        let accept = header::HeaderValue::from_static(accept);
+        plain_taken(&HeaderMap::from_iter([(header::ACCEPT_ENCODING, accept)]))
+    };
     for accept in [
         "gzip",
         "gzip, deflate, br",
@@ -428,7 +432,7 @@ fn plain_is_taken_unless_it_is_weighed_at_nothing() {
         "gzip, *;q=0, identity;q=0.5",
         "",
     ] {
-        assert!(takes_plain(accept), "{accept:?}");
+        assert!(taken(accept), "{accept:?}");
     }
     for accept in [
         "gzip, identity;q=0",
@@ -438,7 +442,7 @@ fn plain_is_taken_unless_it_is_weighed_at_nothing() {
         "gzip, identity, identity;q=0",
         "gzip, identity;q=-1",
     ] {
-        assert!(!takes_plain(accept), "{accept:?}");
+        assert!(!taken(accept), "{accept:?}");
     }
 }
 

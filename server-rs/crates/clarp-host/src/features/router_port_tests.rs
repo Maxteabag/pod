@@ -702,26 +702,3 @@ async fn oracle_handoffs_router_zero_disk_mock_port_contract() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["handoff_id"], "hof_123");
 }
-
-#[tokio::test]
-async fn disabled_optional_features_mount_zero_routes_and_return_404() {
-    // When optional features are disabled, HostFeatureRegistry::routes() merges none of
-    // their routers; every feature path must fall through cleanly to 404 Not Found.
-    let disabled_router = Router::new();
-    for (method, path) in [
-        (Method::GET, "/dashboards"),
-        (Method::PUT, "/dashboards/ops"),
-        (Method::GET, "/intentions"),
-        (Method::PUT, "/intentions/ship-w5"),
-        (Method::GET, "/oracle/handoff"),
-        (Method::POST, "/oracle/connect"),
-        (Method::POST, "/oracle/handoffs/ack"),
-    ] {
-        let (status, _) = send_json(&disabled_router, method, path, None).await;
-        assert_eq!(
-            status,
-            StatusCode::NOT_FOUND,
-            "disabled path {path} must 404"
-        );
-    }
-}

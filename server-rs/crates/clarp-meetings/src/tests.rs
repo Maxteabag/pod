@@ -2,7 +2,6 @@ use serde_json::json;
 
 use crate::floor::{FloorAction, FloorError, Meeting, MeetingEndReason, MeetingState};
 use crate::history::{KEPT_ENDED, MeetingBook, PrincipalHistory, STALE_MS};
-use crate::is_meeting_event_type;
 use crate::roster::{
     MAX_PARTICIPANTS, MeetingContact, ParticipantState, RosterError, normalize_letters,
     resolve_contact, session_stem,
@@ -19,15 +18,6 @@ fn contact(session: &str, persona: &str, helper: bool) -> MeetingContact {
         persona: persona.to_string(),
         helper,
     }
-}
-
-#[test]
-fn event_type_classification_matches_meeting_prefixes() {
-    assert!(is_meeting_event_type("meeting-started"));
-    assert!(is_meeting_event_type("meetings-changed"));
-    assert!(is_meeting_event_type("meeting_ended"));
-    assert!(!is_meeting_event_type("call-started"));
-    assert!(!is_meeting_event_type("meeting"));
 }
 
 #[test]

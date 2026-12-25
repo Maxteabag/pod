@@ -221,35 +221,11 @@ pub(crate) fn from_this_machine(request: &Request) -> bool {
     )
 }
 
-/// Whether a client takes an answer plain: unless it weighs `identity` at nothing, or weighs
-/// `*` at nothing and names no `identity` it takes. A weight that is no number counts as
-/// nothing here, so a doubtful header keeps the answer packed as before.
-#[cfg(test)]
-pub(crate) fn takes_plain(accept: &str) -> bool {
-    let (mut identity, mut star) = (None::<bool>, None::<bool>);
-    for part in accept.split(',') {
-        let mut fields = part.split(';');
-        let name = fields.next().unwrap_or_default().trim();
-        let weight = fields.find_map(|field| {
-            let (key, value) = field.split_once('=')?;
-            key.trim().eq_ignore_ascii_case("q").then_some(value.trim())
-        });
-        let taken = weight.is_none_or(|weight| weight.parse::<f32>().is_ok_and(|q| q > 0.0));
-        let held = if name.eq_ignore_ascii_case("identity") {
-            &mut identity
-        } else if name == "*" {
-            &mut star
-        } else {
-            continue;
-        };
-        *held = Some(held.unwrap_or(true) && taken);
-    }
-    identity.or(star).unwrap_or(true)
-}
-
 /// Whether a request takes plain by all its `Accept-Encoding` fields together: a list may be
 /// split over several (RFC 9110, 5.2), and `gzip` in one with `identity;q=0` in the next
-/// refuses plain. A field that is no text keeps the answer packed.
+/// refuses plain. A client takes plain unless it weighs `identity` at nothing, or weighs `*`
+/// at nothing and names no `identity` it takes. A weight that is no number counts as nothing
+/// here, so a doubtful header keeps the answer packed, as does a field that is no text.
 pub(crate) fn plain_taken(headers: &HeaderMap) -> bool {
     let mut saw_any = false;
     let (mut identity, mut star) = (None::<bool>, None::<bool>);

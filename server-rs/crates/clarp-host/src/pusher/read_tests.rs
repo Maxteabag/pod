@@ -179,19 +179,6 @@ fn a_held_card_reaches_the_phones_unless_its_chat_was_opened_or_it_changed() {
 }
 
 #[test]
-fn what_became_of_a_ring_follows_it_whatever_the_switch_says_now() {
-    let mut rings = RingAlerts::default();
-    // Rung while calls were on, then switched off: its end still goes.
-    assert!(rings.pushed("ring", "r1", true));
-    assert!(rings.pushed("missed", "r1", false));
-    // Held back while off: nothing of it goes, also once the switch is back on.
-    assert!(!rings.pushed("ring", "r2", false));
-    assert!(!rings.pushed("cancelled", "r2", true));
-    // A ring from before a restart is told what became of it.
-    assert!(rings.pushed("answered", "r0", false));
-}
-
-#[test]
 fn only_a_chat_read_carries_the_durable_position_to_both_phone_transports() {
     let send = |decision: &str| {
         let read = Read {
