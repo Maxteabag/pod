@@ -184,16 +184,34 @@ fn admin_doctor_backup_skills_and_release_guidance_work_end_to_end() {
     let run = |args: &[&str]| tool(&host, &place.root, None, args);
 
     // 1. `clarp-admin doctor` (human and JSON)
+    // Whether it is OK depends on the agent CLIs of the machine it runs on: it is not while
+    // none is ready, and it says so with a line for each.
     let (exit, stdout, stderr) = run(&["clarp-admin", "doctor"]);
-    assert_eq!(exit, 0, "{stderr}");
+    assert!(exit == 0 || exit == 1, "{exit} {stderr}");
     assert!(stdout.contains("OK    Host:"), "{stdout}");
     assert!(stdout.contains("OK    Data:"), "{stdout}");
     assert!(stdout.contains("OK    Agents:"), "{stdout}");
+    for cli in ["Claude Code:", "Codex:", "OpenCode:"] {
+        assert!(stdout.contains(cli), "{cli} {stdout}");
+    }
+    let verdict = if exit == 0 { "Ready:" } else { "Not ready:" };
+    assert!(
+        stdout.lines().last().unwrap_or("").starts_with(verdict),
+        "{stdout}"
+    );
 
     let (exit, stdout, stderr) = run(&["clarp-admin", "doctor", "--json"]);
-    assert_eq!(exit, 0, "{stderr}");
+    assert!(exit == 0 || exit == 1, "{exit} {stderr}");
     let report: Value = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(report["ok"], true, "{report}");
+    assert_eq!(report["ok"], json!(exit == 0), "{report}");
+    assert_eq!(
+        report["backends"].as_array().map(Vec::len),
+        Some(5),
+        "{report}"
+    );
+    if report["backends_ready"] == 0 {
+        assert_eq!(report["ok"], false, "{report}");
+    }
     assert_eq!(report["contract"], clarp_host::edge::HOST_CONTRACT);
     assert!(report["agents"]["total"].as_u64().unwrap_or(0) >= 1);
     assert_eq!(report["agents"]["broken"], json!([]));

@@ -2,6 +2,7 @@
 //! `doctor`, `backup create|verify|restore`, `skills repair-links`, `update`, and `rollback`.
 
 mod backup;
+mod readiness;
 mod restore;
 mod unchanged;
 
@@ -38,7 +39,10 @@ pub fn pre_upgrade_backup_cli(args: &[String]) -> Result<(), String> {
 }
 
 /// `pod-admin doctor [--json]`: health read covering version, data folder and free disk,
-/// open file descriptors, push configuration, connection relays, live lanes, and broken agents.
+/// open file descriptors, push configuration, connection relays, live lanes, broken agents,
+/// and whether agents can work: each agent CLI (installed, supported, signed in) and, on a
+/// Linux systemd Host, whether it keeps running after its user logs out. It is not OK while
+/// no CLI is ready, an agent's CLI is not, or lingering is off.
 pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
     let parsed = match parse(args, &[], &["--json"], &[]) {
         Ok(parsed) => parsed,
@@ -75,18 +79,50 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
     let busy_lanes: usize = holding.tools.iter().map(|tool| tool.busy).sum();
     let lane_bytes: u64 = holding.tools.iter().map(|tool| tool.bytes).sum();
 
+    let backends = readiness::backends(&crate::config::home()).await;
+    let ready_backends = backends.iter().filter(|backend| backend.usable()).count();
+    let launcher = app.config.launcher.clone();
+    let lingers = tokio::task::spawn_blocking(move || readiness::lingers(&launcher))
+        .await
+        .unwrap_or(None);
+
     let directory = app.fleet.directory();
+    let janitors = directory.janitors.len();
+    // The agents whose CLI is not ready: their next turn would fail.
+    let mut stranded = Vec::new();
+    for member in &directory.members {
+        if member.record.archived_at_ms.is_some() {
+            continue;
+        }
+        let id = clarp_backend::canonical_id(&member.record.backend);
+        if let Some(backend) = backends.iter().find(|backend| backend.id == id)
+            && !backend.usable()
+            && backend.state != "unverified"
+        {
+            stranded.push(json!({
+                "session": member.record.session,
+                "backend": backend.id,
+                "name": backend.name,
+                "state": backend.state,
+            }));
+        }
+    }
     let mut total_agents = 0usize;
     let mut active_agents = 0usize;
     let mut archived_agents = 0usize;
     let mut opening_agents = 0usize;
     let mut broken_agents = Vec::new();
-    for member in directory.members.iter().chain(directory.janitors.iter()) {
-        total_agents += 1;
-        if member.record.archived_at_ms.is_some() {
-            archived_agents += 1;
-        } else {
-            active_agents += 1;
+    // The built-in janitors are counted apart: a new Host has them and no agent of its own.
+    let own = directory.members.iter().map(|member| (member, true));
+    let built_in = directory.janitors.iter().map(|member| (member, false));
+    for (member, counted) in own.chain(built_in) {
+        if counted {
+            total_agents += 1;
+            if member.record.archived_at_ms.is_some() {
+                archived_agents += 1;
+            } else {
+                active_agents += 1;
+            }
         }
         let view = member.agent.view();
         if let Some(error) = view.broken.as_deref() {
@@ -106,7 +142,13 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
     let android_ok = android_push["ok"].as_bool().unwrap_or(true);
     let relay_state = relay["state"].as_str().unwrap_or("disabled");
     let relay_ok = relay_state != "invalid";
-    let ok = push_ok && android_ok && relay_ok && broken_agents.is_empty();
+    let ok = push_ok
+        && android_ok
+        && relay_ok
+        && broken_agents.is_empty()
+        && ready_backends > 0
+        && stranded.is_empty()
+        && lingers != Some(false);
 
     let report = json!({
         "ok": ok,
@@ -137,6 +179,14 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
             "archived": archived_agents,
             "opening": opening_agents,
             "broken": broken_agents,
+            "janitors": janitors,
+            "backend_not_ready": stranded,
+        },
+        "backends": backends.iter().map(readiness::Backend::json).collect::<Vec<_>>(),
+        "backends_ready": ready_backends,
+        "linger": match lingers {
+            Some(on) => json!({ "on": on, "fix": if on { "" } else { readiness::LINGER_FIX } }),
+            None => Value::Null,
         },
     });
 
@@ -152,7 +202,7 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
         format!(" ({})", app.config.deployed_version)
     };
     lines.push(format!(
-        "OK    Host: clarp-host {VERSION}{deployed}, contract {HOST_CONTRACT}, server {}",
+        "OK    Host: Pod {VERSION}{deployed}, contract {HOST_CONTRACT}, server {}",
         app.server_id
     ));
     if let (Some(avail), Some(total)) = (
@@ -194,14 +244,52 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
         lane_bytes / (1024 * 1024),
         holding.unanswered
     ));
+    match lingers {
+        Some(true) => lines.push("OK    Linger: on (agents keep working after you log out)".into()),
+        Some(false) => lines.push(format!(
+            "FAIL  Linger: off. Agents stop when you log out. Fix: {} (if that is refused, ask an \
+             administrator to run: sudo loginctl enable-linger {})",
+            readiness::LINGER_FIX,
+            std::env::var("USER").unwrap_or_else(|_| "<your user>".to_string())
+        )),
+        None => {}
+    }
+    for backend in &backends {
+        lines.push(backend.line());
+    }
+    if ready_backends == 0 {
+        lines.push(
+            "FAIL  Agent CLIs: none is ready. Install and sign in to one of the CLIs above; Pod \
+             finds it without a restart."
+                .to_string(),
+        );
+    }
+    for agent in &stranded {
+        lines.push(format!(
+            "FAIL  Agent {} uses {}, which is {}",
+            agent["session"].as_str().unwrap_or("?"),
+            agent["name"].as_str().unwrap_or("?"),
+            match agent["state"].as_str() {
+                Some("not_installed") => "not installed",
+                Some("signed_out") => "not signed in",
+                Some("unsupported") => "a version Pod cannot run",
+                _ => "not ready",
+            }
+        ));
+    }
+    let janitors_said = if janitors > 0 {
+        format!(", plus {janitors} built-in janitors")
+    } else {
+        String::new()
+    };
     if let Some(broken) = report["agents"]["broken"].as_array() {
         if broken.is_empty() {
             lines.push(format!(
-                "OK    Agents: {total_agents} total ({active_agents} active, {archived_agents} archived, 0 broken)"
+                "OK    Agents: {total_agents} ({active_agents} active, {archived_agents} archived, 0 broken{janitors_said})"
             ));
         } else {
             lines.push(format!(
-                "FAIL  Agents: {} broken of {total_agents} total ({active_agents} active, {archived_agents} archived)",
+                "FAIL  Agents: {} broken of {total_agents} ({active_agents} active, {archived_agents} archived{janitors_said})",
                 broken.len()
             ));
             for entry in broken {
@@ -211,6 +299,11 @@ pub(crate) async fn doctor(app: &App, args: &[String]) -> ToolAnswer {
             }
         }
     }
+    lines.push(if ok {
+        "Ready: open Pod and talk to an agent.".to_string()
+    } else {
+        "Not ready: fix the lines marked FAIL above.".to_string()
+    });
     ToolAnswer::printed(if ok { 0 } else { 1 }, lines.join("\n"))
 }
 
@@ -243,6 +336,16 @@ fn apns_doctor(app: &App) -> Value {
     let relay_https = relay_url.starts_with("https://");
     let has_cred = !app.config.push_credential.trim().is_empty();
     apns_doctor_summary(&mode, has_key, relay_url, relay_https, has_cred)
+}
+
+/// The push relay as `doctor` names it: Pod's own by that name, any other by its address.
+fn relay_named(relay_url: &str) -> String {
+    if relay_url.trim_end_matches('/') == "https://clarp-audio-central.peter-w-adams96.workers.dev"
+    {
+        "Pod's push relay".to_string()
+    } else {
+        relay_url.to_string()
+    }
 }
 
 fn apns_doctor_summary(
@@ -284,13 +387,13 @@ fn apns_doctor_summary(
                 json!({
                     "ok": true,
                     "mode": "relay",
-                    "line": format!("OK    push: relay via Audio Central ({relay_url})"),
+                    "line": format!("OK    push: through {}", relay_named(relay_url)),
                 })
             } else {
                 json!({
                     "ok": true,
                     "mode": "relay",
-                    "line": format!("OK    push: phone grants via Audio Central ({relay_url})"),
+                    "line": format!("OK    push: through {} for phones that allowed it", relay_named(relay_url)),
                 })
             }
         }
@@ -304,7 +407,7 @@ fn apns_doctor_summary(
                 json!({
                     "ok": true,
                     "mode": mode,
-                    "line": format!("OK    push: relay via Audio Central ({relay_url}){fallback}"),
+                    "line": format!("OK    push: through {}{fallback}", relay_named(relay_url)),
                 })
             } else if has_key {
                 json!({
@@ -316,7 +419,7 @@ fn apns_doctor_summary(
                 json!({
                     "ok": true,
                     "mode": mode,
-                    "line": format!("OK    push: phone grants via Audio Central ({relay_url})"),
+                    "line": format!("OK    push: through {} for phones that allowed it", relay_named(relay_url)),
                 })
             } else {
                 json!({

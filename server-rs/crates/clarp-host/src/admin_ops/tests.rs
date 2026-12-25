@@ -546,7 +546,7 @@ fn apns_doctor_summary_matches_documented_modes() {
         relay_ok["line"]
             .as_str()
             .unwrap()
-            .contains("relay via Audio Central")
+            .contains("push: through https://push.example.com")
     );
     assert!(relay_ok["line"].as_str().unwrap().contains("fallback"));
 }
