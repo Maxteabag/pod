@@ -134,6 +134,9 @@ export component CopyIcon inherits Rectangle {
 export component FittedTableRow inherits HorizontalLayout {
     in property <TableRow> data-row;
     in property <int> row-index;
+    // Without a frame around it, the last column and row close the grid themselves.
+    in property <bool> close-edges: true;
+    in property <bool> last-row;
     in property <[float]> sizes;
     in property <bool> wide;
     in property <bool> measuring;
@@ -156,15 +159,9 @@ export component FittedTableRow inherits HorizontalLayout {
         min-width: self.size;
         max-width: self.size;
         preferred-width: self.size;
-        // A conditional child contributes no intrinsic
-        // height to this rectangle. Measure the visible
-        // text at its fitted width so the row and the
-        // enclosing ListView see every wrapped line.
-        min-height: self.size > 0px
-            ? Math.max(root.body-size, cell-text.preferred-height) + Grid.u6
-            : 0px;
-        border-width: self.size > 0px ? Grid.pixel : 0px;
-        border-color: Palette.rule;
+        // A conditional child contributes no intrinsic height to this rectangle. Measure the
+        // visible text at its fitted width so the row and the ListView see every wrapped line.
+        min-height: self.size > 0px ? Math.max(root.body-size, cell-text.preferred-height) + Grid.u6 : 0px;
         accessible-role: text;
         accessible-id: !root.measuring && root.data-row.header ? "table-head:" + column : "";
         background: root.data-row.header ? Palette.raised : column == 0 && root.wide ? Palette.window : transparent;
@@ -177,6 +174,11 @@ export component FittedTableRow inherits HorizontalLayout {
             mounted => { root.reader-mounted(root.row-index); }
             placed(top, h) => { root.reader-placed(root.row-index, top, h); }
         }
+        // Each cell rules only its left and top, so no two lines ever double up.
+        if cell-box.size > 0px: Rectangle { x: 0px; width: Grid.pixel; background: Palette.rule; }
+        if cell-box.size > 0px: Rectangle { y: 0px; height: Grid.pixel; background: Palette.rule; }
+        if cell-box.size > 0px && root.close-edges && column + 1 == root.data-row.cells.length: Rectangle { x: parent.width - Grid.pixel; width: Grid.pixel; background: Palette.rule; }
+        if cell-box.size > 0px && root.close-edges && root.last-row: Rectangle { y: parent.height - Grid.pixel; height: Grid.pixel; background: Palette.rule; }
         cell-text := StyledText {
             visible: cell-box.size > 0px;
             x: Grid.u3;
@@ -590,7 +592,7 @@ export component Block inherits VerticalLayout {
         property <length> pad: Space.medium;
         property <int> count: root.block.columns.length;
         property <length> natural: root.block.table-chars * self.char + self.count * self.pad + Grid.u1;
-        property <float> room: Math.max(0px, self.width - Grid.u1) / Grid.pixel;
+        property <float> room: self.width / Grid.pixel;
         // The furthest the scrolled part can start: 1 when it all fits.
         property <int> end: TableFit.end(root.block.columns, self.room, self.char / Grid.pixel, self.pad / Grid.pixel);
         property <bool> wide: self.end > 1;
@@ -634,16 +636,12 @@ export component Block inherits VerticalLayout {
                 min-width: 0px;
                 preferred-width: table-box.natural;
                 clip: true;
-                border-width: Grid.pixel;
-                border-color: Palette.border;
                 // Flickable isolates table-grid's horizontal layout info from
                 // table-box.width so column widths computed from room never
                 // form a Slint binding loop.
                 Flickable {
-                    x: 0px;
-                    y: 0px;
-                    width: parent.width;
-                    height: parent.height;
+                    x: 0px; y: 0px;
+                    width: parent.width; height: parent.height;
                     interactive: false;
                     content-width: self.width;
                     content-height: self.height;
@@ -651,8 +649,7 @@ export component Block inherits VerticalLayout {
                     // plain wheel. Under the cells, so their links still click.
                     TouchArea {
                         enabled: table-box.wide;
-                        width: parent.width;
-                        height: parent.height;
+                        width: parent.width; height: parent.height;
                         scroll-event(event) => {
                             let along = event.delta-x != 0px ? event.delta-x : event.modifiers.shift ? event.delta-y : 0px;
                             if (along == 0px) { return reject; }
@@ -668,12 +665,12 @@ export component Block inherits VerticalLayout {
                         }
                     }
                     table-grid := VerticalLayout {
-                        x: 0px;
-                        y: 0px;
+                        x: 0px; y: 0px;
                         width: table-view.width;
                         for table-row[row-index] in root.block.rows: FittedTableRow {
                             data-row: table-row;
                             row-index: row-index;
+                            close-edges: false;
                             sizes: table-box.sizes;
                             wide: table-box.wide;
                             measuring: root.measuring;
@@ -692,8 +689,8 @@ export component Block inherits VerticalLayout {
                 // The fixed first column's edge, and a fade where columns
                 // are out of view (after it, or at the right).
                 if table-box.wide && table-box.sizes.length > 0: Rectangle {
-                    x: table-box.sizes[0] * Grid.pixel - Grid.pixel;
-                    width: Grid.u1;
+                    x: table-box.sizes[0] * Grid.pixel;
+                    width: Grid.pixel;
                     background: table-box.from > 1 ? Palette.border : Palette.rule;
                 }
                 if table-box.wide && table-box.from > 1 && table-box.sizes.length > 0: Rectangle {
@@ -706,6 +703,8 @@ export component Block inherits VerticalLayout {
                     width: Grid.u9;
                     background: @linear-gradient(90deg, Palette.window.with-alpha(0) 0%, Palette.window.with-alpha(0.7) 100%);
                 }
+                // The frame lies over the cells, so their fills never hide its edges.
+                Rectangle { border-width: Grid.pixel; border-color: Palette.border; }
             }
             Rectangle {
                 visible: table-box.wide;
