@@ -5,6 +5,7 @@
 //! `pair:<lower>:<higher>`. Only agent-to-agent exchanges (`Origin::Agent`) are projected;
 //! private user chats are never included.
 
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -42,14 +43,6 @@ pub(crate) fn parse_pair_session(session: &str) -> Option<(String, String)> {
         Some((a.to_string(), b.to_string()))
     } else {
         Some((b.to_string(), a.to_string()))
-    }
-}
-
-pub(crate) fn canonical_pair_id(a: &str, b: &str) -> (String, String, String) {
-    if a <= b {
-        (format!("pair:{a}:{b}"), a.to_string(), b.to_string())
-    } else {
-        (format!("pair:{b}:{a}"), b.to_string(), a.to_string())
     }
 }
 
@@ -280,32 +273,37 @@ fn extract_pair_rows(
     out
 }
 
+/// The order of a pair's rows.
+fn in_order(a: &ProjectedRow, b: &ProjectedRow) -> Ordering {
+    a.version
+        .ts_ms
+        .cmp(&b.version.ts_ms)
+        .then_with(|| a.owner_agent_id.cmp(&b.owner_agent_id))
+        .then_with(|| a.version.revision.cmp(&b.version.revision))
+        .then_with(|| a.id().cmp(b.id()))
+}
+
+/// The number of a row in its pair, behind the row that has `prev` (`0` for the first).
+fn number_after(prev: u64, row: &ProjectedRow) -> u64 {
+    let base = u64::try_from(row.version.ts_ms.max(0))
+        .unwrap_or(0)
+        .saturating_mul(64);
+    base.max(prev.saturating_add(1))
+}
+
 fn sort_and_number(rows: &mut [ProjectedRow]) {
-    rows.sort_by(|a, b| {
-        a.version
-            .ts_ms
-            .cmp(&b.version.ts_ms)
-            .then_with(|| a.owner_agent_id.cmp(&b.owner_agent_id))
-            .then_with(|| a.version.revision.cmp(&b.version.revision))
-            .then_with(|| a.id().cmp(b.id()))
-    });
+    rows.sort_by(in_order);
     let mut prev = 0_u64;
     for row in rows.iter_mut() {
-        let base = u64::try_from(row.version.ts_ms.max(0))
-            .unwrap_or(0)
-            .saturating_mul(64);
-        let rev = base.max(prev.saturating_add(1));
-        row.pair_revision = rev;
-        prev = rev;
+        prev = number_after(prev, row);
+        row.pair_revision = prev;
     }
 }
 
-fn find_member<'a>(directory: &'a Directory, agent_id: &str) -> Option<&'a Arc<Member>> {
+fn find_member<'a>(directory: &'a Directory, agent_id: &str) -> Option<&'a Member> {
     directory
-        .members
-        .iter()
-        .chain(directory.janitors.iter())
-        .find(|m| m.record.agent_id == agent_id && !m.record.is_oracle_internal)
+        .by_id(agent_id)
+        .filter(|member| !member.record.is_oracle_internal)
 }
 
 fn agent_identity(directory: &Directory, agent_id: &str) -> (String, String) {
@@ -416,33 +414,30 @@ pub async fn list(
 
     let cached_batches = app.pair_cache.collect_rows(&eligible).await;
 
-    let mut grouped: BTreeMap<(String, String), Vec<ProjectedRow>> = BTreeMap::new();
-    for batch in cached_batches {
-        for row in batch.iter() {
-            if find_member(&directory, &row.other_agent_id).is_none() {
-                continue;
-            }
-            let (_, low, high) = canonical_pair_id(&row.owner_agent_id, &row.other_agent_id);
-            grouped.entry((low, high)).or_default().push(row.clone());
+    // The rows stay where the cache has them: the list needs how many there are and the last.
+    let mut grouped: BTreeMap<(&str, &str), Vec<&ProjectedRow>> = BTreeMap::new();
+    for row in cached_batches.iter().flat_map(|batch| batch.iter()) {
+        let (owner, other) = (row.owner_agent_id.as_str(), row.other_agent_id.as_str());
+        if find_member(&directory, other).is_none() {
+            continue;
         }
+        let pair = (owner.min(other), owner.max(other));
+        grouped.entry(pair).or_default().push(row);
     }
 
     let mut conversations: Vec<(i64, String, Value)> = Vec::with_capacity(grouped.len());
     for ((low, high), mut rows) in grouped {
-        if rows.is_empty() {
-            continue;
-        }
-        sort_and_number(&mut rows);
+        rows.sort_by(|a, b| in_order(a, b));
+        let latest_revision = rows.iter().fold(0, |prev, row| number_after(prev, row));
         let pair_id = format!("pair:{low}:{high}");
-        let (name_low, part_low) = participant_row(&app, &directory, &low);
-        let (name_high, part_high) = participant_row(&app, &directory, &high);
+        let (name_low, part_low) = participant_row(&app, &directory, low);
+        let (name_high, part_high) = participant_row(&app, &directory, high);
         let title = format!("{name_low} & {name_high}");
         let message_count = rows.len();
 
         let Some(last) = rows.last() else {
             continue;
         };
-        let latest_revision = last.pair_revision;
         let latest_activity = last.version.ts_ms;
         let author_id = last.author_agent_id();
         let author_withheld = find_member(&directory, author_id)
@@ -496,8 +491,8 @@ pub(crate) async fn log(
 ) -> Result<Value, ApiError> {
     let pair_id = format!("pair:{low}:{high}");
     let directory = app.fleet.directory();
-    let member_low = find_member(&directory, low).cloned();
-    let member_high = find_member(&directory, high).cloned();
+    let member_low = find_member(&directory, low);
+    let member_high = find_member(&directory, high);
     if member_low.is_none() && member_high.is_none() {
         return Ok(json!({
             "conversation_id": pair_id,
