@@ -15,8 +15,7 @@ pub(super) const IDENTITY: JanitorIdentity = JanitorIdentity {
     session: "clarp-intentions-janitor",
     persona: "Intentions Janitor",
     trigger_prefix: "intentions",
-    // Kept until an evaluation of its own shows that it judges as well in a new session.
-    session_tokens: None,
+    session_tokens: agent_runner::KEEPS_WHAT_IT_FOUND,
 };
 
 /// Dispatches a trigger turn to the real Pod-Agent Intentions Janitor and waits for it
