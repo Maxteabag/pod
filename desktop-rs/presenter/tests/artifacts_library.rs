@@ -96,15 +96,6 @@ fn classifies_all_artifact_kinds_into_filter_buckets() {
     );
 
     assert_eq!(
-        classify_artifact(&obj(json!({"type": "decision", "title": "Approve deploy"}))),
-        ArtifactFilter::Decisions
-    );
-    assert_eq!(
-        classify_artifact(&obj(json!({"type": "question", "title": "Which region?"}))),
-        ArtifactFilter::Decisions
-    );
-
-    assert_eq!(
         classify_artifact(&obj(json!({"type": "video", "title": "Demo"}))),
         ArtifactFilter::Media
     );
@@ -230,6 +221,15 @@ fn filters_by_search_query_across_title_summary_and_agent_name() {
             "session": "rachel",
             "updated_at": 1_700_000_130_000i64
         }),
+        json!({
+            "artifact_id": "q1",
+            "type": "question",
+            "title": "Cloud region",
+            "question": "Which cloud region?",
+            "decision": {"status": "answered"},
+            "session": "rachel",
+            "updated_at": 1_700_000_120_000i64
+        }),
     ];
 
     // Search by agent name.
@@ -241,16 +241,15 @@ fn filters_by_search_query_across_title_summary_and_agent_name() {
     // Multi-token search spanning agent name + summary.
     let multi = project_artifacts_library(&port, ArtifactFilter::All, "rachel cloud", None, now);
     let ids: Vec<&str> = multi.items.iter().map(|i| i.id.as_str()).collect();
-    assert_eq!(ids, vec!["r1", "d1"]);
+    assert_eq!(ids, vec!["r1"], "questions and decisions, open or answered, stay in Updates");
     assert_eq!(multi.count_reports, 1);
-    assert_eq!(multi.count_decisions, 1);
+    assert_eq!(multi.count_all, 1);
+    assert_eq!(multi.total_count, 2);
 
     // Combine search with filter chip.
-    let decisions_only =
-        project_artifacts_library(&port, ArtifactFilter::Decisions, "rachel cloud", None, now);
-    assert_eq!(decisions_only.items.len(), 1);
-    assert_eq!(decisions_only.items[0].id, "d1");
-    assert!(!decisions_only.items[0].can_delete);
+    let reports_only = project_artifacts_library(&port, ArtifactFilter::Reports, "rachel cloud", None, now);
+    assert_eq!(reports_only.items.len(), 1);
+    assert_eq!(reports_only.items[0].id, "r1");
 }
 
 #[test]

@@ -28,6 +28,17 @@ use super::book::*;
     }
 
     #[test]
+    fn questions_and_decisions_stay_out_of_the_gallery() {
+        let artifacts = [
+            artifact("q", "question", 3, json!({"decision": {"status": "answered"}})),
+            artifact("d", "decision", 4, json!({"decision": {"status": "pending"}})),
+            artifact("r", "document", 5, json!({})),
+        ];
+        let items = merge(&[], &artifacts, None);
+        assert_eq!(items.iter().map(|p| p.artifact_id.as_str()).collect::<Vec<_>>(), ["r"]);
+    }
+
+    #[test]
     fn two_artifacts_naming_one_recording_keep_the_newer() {
         let artifacts = [
             artifact("old", "audio", 5, json!({"url": "/media/r", "mime_type": "audio/mpeg"})),
@@ -81,7 +92,6 @@ use super::book::*;
         assert_eq!(kind_of("file", "application/pdf"), Kind::Document);
         assert_eq!(kind_of("file", "video/mp4"), Kind::Video);
         assert_eq!(kind_of("research", ""), Kind::Document);
-        assert_eq!(kind_of("question", ""), Kind::Decision);
         assert_eq!(kind_of("plan", ""), Kind::Other);
         assert_eq!(kind_of("", "image/jpeg"), Kind::Image);
     }

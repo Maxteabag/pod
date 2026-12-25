@@ -24,7 +24,6 @@ pub enum ArtifactFilter {
     All,
     Reports,
     Plans,
-    Decisions,
     Media,
     Files,
 }
@@ -34,7 +33,6 @@ impl ArtifactFilter {
         match raw.trim().to_ascii_lowercase().as_str() {
             "reports" => Self::Reports,
             "plans" | "plans_forms" | "forms" => Self::Plans,
-            "decisions" => Self::Decisions,
             "media" => Self::Media,
             "files" => Self::Files,
             _ => Self::All,
@@ -46,7 +44,6 @@ impl ArtifactFilter {
             Self::All => "all",
             Self::Reports => "reports",
             Self::Plans => "plans",
-            Self::Decisions => "decisions",
             Self::Media => "media",
             Self::Files => "files",
         }
@@ -86,7 +83,6 @@ pub struct ArtifactLibrarySurfaceVm {
     pub count_all: i32,
     pub count_reports: i32,
     pub count_plans: i32,
-    pub count_decisions: i32,
     pub count_media: i32,
     pub count_files: i32,
     pub loading: bool,
@@ -113,6 +109,12 @@ impl<'a, P: ArtifactsLibraryDataPort + ?Sized>
     ) -> ArtifactLibrarySurfaceVm {
         project_artifacts_library(port, filter, query, armed_delete, now)
     }
+}
+
+/// The rows an Artifacts list shows: the Updates feed without the questions,
+/// decisions and approvals put to the user, open or answered.
+pub fn library_listed(values: &[Value]) -> impl Iterator<Item = &Object> {
+    updates_listed(values).filter(|row| !clarp_core::artifact_summary::asks_the_user(row.get("type").and_then(Value::as_str).unwrap_or_default()))
 }
 
 fn text(object: &Object, key: &str) -> String {
@@ -148,12 +150,11 @@ fn is_media_file(artifact: &Object) -> bool {
     is_image_file_artifact(&val)
 }
 
-/// Classifies an artifact into one of the five specific filter buckets
-/// (`Reports`, `Plans`, `Decisions`, `Media`, `Files`).
+/// Classifies an artifact into one of the four specific filter buckets
+/// (`Reports`, `Plans`, `Media`, `Files`).
 pub fn classify_artifact(artifact: &Object) -> ArtifactFilter {
     let raw_kind = text(artifact, "type");
     match raw_kind.as_str() {
-        "decision" | "question" => ArtifactFilter::Decisions,
         "video" | "audio" | "story" | "podcast" | "image" => ArtifactFilter::Media,
         "file" => {
             if is_media_file(artifact) {
@@ -322,10 +323,10 @@ fn project_item(
         // i18n: Artifacts Library, fallback card title when an artifact has none
         first(artifact, &["title", "file_name"], &tr!("Artifact"))
     };
-    let summary = first(artifact, &["summary", "question"], "");
+    let summary = text(artifact, "summary");
     let ts = artifact_timestamp_ms(artifact);
     let updated_label = format_relative_stamp(ts, now);
-    let can_delete = !id.is_empty() && !matches!(raw_kind.as_str(), "decision" | "question");
+    let can_delete = !id.is_empty();
     let confirm_delete = armed_delete == Some(id.as_str());
     let deleting = port.update_action_pending("artifact-discard", &id);
     let can_open = !id.is_empty()
@@ -348,8 +349,6 @@ fn project_item(
                     | "report"
                     | "native_ui"
                     | "render_spec"
-                    | "decision"
-                    | "question"
             ));
 
     ArtifactLibraryItemVm {
@@ -403,17 +402,16 @@ pub fn project_library_selection(
 
     let feed = library.and_then(|(host, id)| port.selected_library_artifacts(host, id))
         .unwrap_or_else(|| port.update_artifacts());
-    let mut ordered: Vec<(i64, usize, &Object)> = updates_listed(feed)
+    let mut ordered: Vec<(i64, usize, &Object)> = library_listed(feed)
         .enumerate()
         .map(|(idx, artifact)| (artifact_timestamp_ms(artifact), idx, artifact))
         .collect();
     ordered.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
 
-    let total_count = updates_listed(port.update_artifacts()).count() as i32;
+    let total_count = library_listed(port.update_artifacts()).count() as i32;
     let mut count_all = 0;
     let mut count_reports = 0;
     let mut count_plans = 0;
-    let mut count_decisions = 0;
     let mut count_media = 0;
     let mut count_files = 0;
     let mut items = Vec::new();
@@ -441,7 +439,6 @@ pub fn project_library_selection(
         match category {
             ArtifactFilter::Reports => count_reports += 1,
             ArtifactFilter::Plans => count_plans += 1,
-            ArtifactFilter::Decisions => count_decisions += 1,
             ArtifactFilter::Media => count_media += 1,
             ArtifactFilter::Files => count_files += 1,
             ArtifactFilter::All => {}
@@ -459,7 +456,6 @@ pub fn project_library_selection(
         count_all,
         count_reports,
         count_plans,
-        count_decisions,
         count_media,
         count_files,
         loading: port.updates_loading(),
@@ -485,7 +481,7 @@ pub fn library_choices<'a>(
         row.clone(),
     )).collect();
     let mut fallback = BTreeMap::<_, Library>::new();
-    for artifact in updates_listed(port.update_artifacts()) {
+    for artifact in library_listed(port.update_artifacts()) {
         if artifact.get("archived_at").is_some_and(|at| !at.is_null())
             || !text(artifact, "library_id").is_empty()
         {

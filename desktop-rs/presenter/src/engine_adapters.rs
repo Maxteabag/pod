@@ -334,7 +334,7 @@ impl BadgeSummaryPort for Engine {
 
     fn artifact_library_count(&self) -> usize {
         // Same cross-Host rows as the library, before its search and kind filters.
-        crate::updates::updates_listed(self.update_artifacts()).count()
+        crate::artifacts_library::library_listed(self.update_artifacts()).count()
     }
 
     fn attention_count(&self) -> usize {

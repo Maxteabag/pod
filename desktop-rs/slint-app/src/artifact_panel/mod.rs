@@ -709,8 +709,8 @@ pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
     let (fp, pairing, projected) = {
         let engine = app.engine.borrow();
         let pairing = engine.media_pairing_for(&session);
-        // Filter the merged list once, even on a miss in a sparse session.
-        let artifacts: Vec<_> = session_artifacts(engine.update_artifacts(), &session).collect();
+        // Filter the merged list once, even on a miss in a sparse session. Questions and decisions stay in Updates.
+        let artifacts: Vec<_> = session_artifacts(engine.update_artifacts(), &session).filter(|a| !clarp_core::artifact_summary::asks_the_user(a["type"].as_str().unwrap_or_default())).collect();
         let fp = list_fingerprint(&session, &current, artifacts.iter().copied());
         if LIST_FINGERPRINT.with(|last| *last.borrow() == fp)
             && LIST_PAIRING.with_borrow(|listed| *listed == pairing)
