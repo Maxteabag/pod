@@ -24,39 +24,34 @@ both are available. It waits for the relay to connect before enabling Generate Q
 
 ## Configure the connector
 
-The relay operator supplies an HTTPS relay origin, Host ID and connector key.
-Configure them once:
+The relay operator supplies an HTTPS relay origin, a Host ID and a connector key.
+[Deploy and point a Host at a relay](../../relay/README.md) gives every step. In
+short: write the three values to `~/.config/clarp-host/relay.json` with mode 0600
+(the Host refuses a file others can read), then turn the relay on with the
+installer:
 
 ```
-pod-admin network relay configure --url https://relay.example --host-id HOST_ID
-pod-admin network relay enable --pair
+curl -fsSL https://raw.githubusercontent.com/Maxteabag/pod/main/server-rs/tools/install-from-release | bash -s -- --relay on
 ```
 
-The first command prompts for the connector key without echoing it. Automation
-can use `--key-stdin`. Never put the key in command arguments. Clarp validates the
-origin and keeps the credential in a mode-0600 `relay.json` beside `config.toml`.
-The relay operator's master secret is never needed by the Host or the phone.
-Provisioning accounts/Host keys at a hosted relay remains the operator's job;
-these commands do not create an anonymous public relay registration service.
+This writes `[network] relay_enabled = true` into the Host's config and restarts
+it. Never put the key in command arguments. The relay operator's master secret is
+never needed by the Host or the phone. Provisioning Host IDs and keys at a hosted
+relay remains the operator's job. Pod does not run a public relay registration
+service.
 
-Inspect the connection with `pod-admin network relay status`, or use
-`pod-admin network status` to see both network modes. Lost sessions are
-recorded with their close code; see [relay connection diagnostics](../relay-connection-diagnostics.md). Disable the connector
-with `pod-admin network relay disable`. These operations preserve the primary
-network configuration and Tailscale Serve routes. `network use off` disables the
-managed relay too.
-
-For the former standalone Linux connector, run:
+Inspect the connection with the Host's own command, which takes the
+administrator token from the installer's env file:
 
 ```
-pod-admin network relay migrate --pair
+CLARP_HOST_TOKEN="$(sed -n 's/^CLARP_HOST_TOKEN=//p' ~/.config/clarp-host/env)" \
+  ~/.local/share/clarp-host/bin/clarp-host network relay status
 ```
 
-This imports the private `relay.env` as data, retains the Host ID/key, stops the
-old `clarp-relay-connector.service`, restarts Clarp and disables the old unit.
-The old configuration is retained for recovery. A failed restart restores the
-previous settings and restarts the old connector. Migration does not reconfigure
-Tailscale or revoke paired phones.
+Lost sessions are recorded with their close code; see
+[relay connection diagnostics](../relay-connection-diagnostics.md). Turn the
+relay off again with `--relay off`. Neither switch changes the Host's listen
+address or your Tailscale Serve routes. `pod-admin` has no `network` commands.
 
 ## Authentication boundaries
 

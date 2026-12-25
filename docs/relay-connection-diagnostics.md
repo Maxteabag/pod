@@ -66,7 +66,7 @@ SELECT ts_iso, json_extract(detail,'$.code') code, json_extract(detail,'$.reason
 A session that was established and then lost is redialed after 0.3 s. Repeated
 dial failures without a successful connection back off 1, 2, 4, ... 30 s. A
 `1012 replaced` close waits 5 s so two connectors with the same host id do not
-flap at full speed. `clarp-admin network relay status` shows the state.
+flap at full speed. `clarp-host network relay status` shows the state (see [relay setup](security/relay-authentication.md#configure-the-connector)).
 
 ## Stream cleanup on the phone side
 
