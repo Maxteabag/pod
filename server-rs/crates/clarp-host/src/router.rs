@@ -20,6 +20,7 @@ use clarp_backend::Reading;
 use clarp_kernel::conversation::Entry;
 use clarp_kernel::janitors::Refused;
 use clarp_kernel::janitors::book::Asked;
+use clarp_kernel::janitors::routing_input::public_error;
 use clarp_kernel::python;
 use clarp_kernel::router::{self as rules, JOB, POLICY};
 use clarp_protocol::requests::SendRequest;
@@ -112,10 +113,18 @@ impl Book {
                 Some(kind) => {
                     row.get("decision_kind").and_then(Value::as_str) == Some(kind)
                         || row.get("action").and_then(Value::as_str) == Some(kind)
+                        || row.get("final_action").and_then(Value::as_str) == Some(kind)
                 }
             })
             .take(max)
             .cloned()
+            .map(|mut row| {
+                // Some rows kept long ago hold a tool's whole command, its question with it.
+                if let Some(error) = row.get("error").and_then(Value::as_str).map(public_error) {
+                    row["error"] = json!(error);
+                }
+                row
+            })
             .collect()
     }
 }
@@ -191,6 +200,13 @@ pub(crate) struct FrontierRuntime {
     pub backend: String,
     pub model: Option<String>,
     pub effort: Option<String>,
+}
+
+impl FrontierRuntime {
+    /// How a decision names what answered it.
+    fn label(&self) -> String {
+        self.model.clone().unwrap_or_else(|| self.backend.clone())
+    }
 }
 
 /// Rejects weak/fast-tier models (`flash`, `flash-lite`, `mini`, `nano`, `haiku`, `lite`).
@@ -280,68 +296,6 @@ pub(crate) fn resolve_frontier_runtime(
     }
 
     Err(not_a_tool(&configured_provider))
-}
-
-/// Three-way stateless frontier routing verdict.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Verdict {
-    Route {
-        target_session: String,
-        reason: String,
-    },
-    Clarify {
-        clarify_question: String,
-        reason: String,
-    },
-    Ignore {
-        reason: String,
-    },
-}
-
-/// Parses the frontier model's JSON response (supporting strict `{action, target_session, reason,
-/// clarify_question}` as well as legacy `{kind, target_session, reason, spoken_text}` test mocks).
-pub(crate) fn parse_verdict(raw: &str) -> Result<Verdict, String> {
-    let obj = rules::extract_json(raw)?;
-    let str_field = |key: &str| {
-        obj.get(key)
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
-    };
-    let action = str_field("action")
-        .or_else(|| str_field("kind"))
-        .or_else(|| str_field("decision_kind"))
-        .ok_or_else(|| "missing action field".to_string())?
-        .to_ascii_lowercase();
-    let reason = str_field("reason").unwrap_or_default();
-    let target = str_field("target_session");
-    let question = str_field("clarify_question").or_else(|| str_field("spoken_text"));
-
-    match action.as_str() {
-        "route" | "agent_message" => match target {
-            Some(target_session) => Ok(Verdict::Route {
-                target_session,
-                reason,
-            }),
-            None => Ok(Verdict::Clarify {
-                clarify_question: question
-                    .unwrap_or_else(|| "Which agent should handle this?".to_string()),
-                reason: if reason.is_empty() {
-                    "No target_session returned.".to_string()
-                } else {
-                    reason
-                },
-            }),
-        },
-        "clarify" | "ambiguous" => Ok(Verdict::Clarify {
-            clarify_question: question
-                .unwrap_or_else(|| "Which agent should handle this?".to_string()),
-            reason,
-        }),
-        "ignore" | "ignored" => Ok(Verdict::Ignore { reason }),
-        other => Err(format!("unsupported delegator action: {other}")),
-    }
 }
 
 fn compact_preview(text: &str) -> String {
@@ -476,6 +430,10 @@ fn not_a_tool(provider: &str) -> String {
     }
 }
 
+fn patience(settings: &rules::Settings) -> Duration {
+    Duration::from_millis(u64::try_from(settings.timeout_ms.max(1_000)).unwrap_or(30_000))
+}
+
 /// Outcome of showing a spoken message to the delegator.
 pub(crate) enum Routed {
     NotMine,
@@ -528,47 +486,40 @@ pub(crate) async fn route(
     let roster = build_roster(app, requested, only).await;
     let defaults = resolve_janitor_runtime(app, "", "", "");
 
-    let (verdict, used_backend, used_model) = match resolve_frontier_runtime(&settings, &defaults) {
-        Ok(runtime) => {
-            let reading = build_reading(text, requested, &roster, &runtime);
-            let within = Duration::from_millis(
-                u64::try_from(settings.timeout_ms.max(1_000)).unwrap_or(30_000),
-            );
-            let label = runtime
-                .model
-                .clone()
-                .unwrap_or_else(|| runtime.backend.clone());
-            match once::read_on(app, &runtime.backend, &reading, within).await {
-                Ok(raw) => match parse_verdict(&raw) {
-                    Ok(v) => (v, runtime.backend, label),
-                    Err(why) => (
-                        Verdict::Clarify {
-                            clarify_question: "Which agent should handle this?".to_string(),
-                            reason: format!("invalid delegator response: {why}"),
-                        },
-                        runtime.backend,
-                        label,
-                    ),
-                },
-                Err(why) => (
-                    Verdict::Clarify {
-                        clarify_question: "Which agent should handle this?".to_string(),
-                        reason: format!("delegator unavailable: {}", why.words()),
-                    },
-                    runtime.backend,
-                    label,
-                ),
-            }
+    let told = match chain::of(app, request, trace_id).await? {
+        Some(chain) => {
+            let asking = chain::Asking {
+                app: app.clone(),
+                within: patience(&settings),
+                defaults,
+                utterance: text.to_string(),
+                requested: requested.to_string(),
+                roster: roster.clone(),
+            };
+            asking.chain(chain).await?
         }
-        Err(why) => (
-            Verdict::Clarify {
-                clarify_question: "Which agent should handle this?".to_string(),
-                reason: why,
-            },
-            settings.provider.clone(),
-            settings.model.clone(),
-        ),
+        None => match resolve_frontier_runtime(&settings, &defaults) {
+            Ok(runtime) => {
+                let reading = build_reading(text, requested, &roster, &runtime);
+                let within = patience(&settings);
+                let answer = once::read_on(app, &runtime.backend, &reading, within).await;
+                let verdict = answer
+                    .map_err(|why| why.words())
+                    .and_then(|raw| parse_verdict(&raw).map_err(|why| invalid(&why)));
+                match verdict {
+                    Ok(verdict) => Told::placed(verdict, runtime),
+                    Err(why) => Told::unplaced(why, &runtime.backend, &runtime.label()),
+                }
+            }
+            Err(why) => Told::unplaced(why, &settings.provider, &settings.model),
+        },
     };
+    let Told {
+        verdict,
+        backend: used_backend,
+        model: used_model,
+        error,
+    } = told;
 
     let latency_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
     let eligible_sessions: Vec<&str> = roster.iter().map(|r| r.session.as_str()).collect();
@@ -678,6 +629,7 @@ pub(crate) async fn route(
                 "model": used_model,
                 "latency_ms": latency_ms,
                 "decision_kind": "clarify",
+                "error": error,
                 "action": "clarify",
                 "target_session": "",
                 "reason": reason,
@@ -732,8 +684,11 @@ pub(crate) async fn route(
     }
 }
 
+mod chain;
 mod routes;
+mod verdict;
 pub use routes::routes;
+use verdict::{Told, Verdict, invalid, parse_verdict};
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]

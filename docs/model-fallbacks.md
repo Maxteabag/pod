@@ -6,31 +6,37 @@ persona, native session, voice and model until the quota resets. Clarp does not
 start a different model behind the agent's back: a switch would carry none of
 the native conversation and the agent would answer without its history.
 
-What still retries is *background* work that carries no conversation: Janitor
-decisions, tool explanations and orchestrator phases. These are one-shot
-structured calls (`lib/model_fallbacks.json_call` / `execute`). When such a
-call fails because the **provider** failed, it is retried once on each next
-model of the chain, then gives up.
+What still retries is a *background* question that carries no conversation: the
+message delegator's, which places a message you spoke without naming an agent.
+It is one read-only call (`server-rs/crates/clarp-host/src/router.rs`, through
+`model_fallbacks::execute`). When it fails because the **provider** failed, it is
+asked once of each next model of the chain, then the app asks you which agent
+was meant.
 
 ## What counts as a provider failure
 
-Classified by `lib/error_classify.py`: `usage_limit`, `connection`,
-`transient`, `runner_exit`, `timeout`. A tool error (a failing test, a
-non-zero command) or a refusal (permission denied, ownership lost,
-configuration changed) is never retried on another model.
+A usage limit, a connection that failed, a timeout, a program that could not be
+started or ended badly, and an answer that is not one. A refusal (permission
+denied, approval required, configuration changed) is never retried on another
+model. A tool that cannot be asked read-only is passed over without being
+started.
 
 ## Where the chain comes from
 
-Only from the global Janitor model policy (`lib/janitor_design_policy.py`,
-settings in the Janitor models screen). A Janitor that does not inherit the
-policy, and every non-Janitor agent, has an empty chain and stays on its own
-model.
+Only from the global Janitor model policy (`/janitor-policy`, the Janitor models
+screen). A delegator that does not inherit the policy, and every conversation
+agent, stays on its own model. Where every tool in the chain is one that cannot
+be asked read-only, another of the Host's tools is asked, as for a delegator that
+is set to such a tool itself.
+
+A policy that changes while a model is being asked ends that request: its answer
+is thrown away and the app asks you instead.
 
 ## Once-only receipts
 
-Each retry claims a row in `model_fallback_attempts` before it runs, so a
-restart or a duplicated request cannot invoke the same fallback twice. Read
-them with `model_fallbacks.attempts(agent_id, request_id)`.
+Each retry keeps a `model-fallback-attempt` receipt before it runs, so a restart
+or a duplicated request cannot make the same retry twice. A message that arrives
+while the delegator is at another one is asked of the first model only.
 
 ## History
 
@@ -43,6 +49,5 @@ still hidden from the chat by the transcript importer.
 
 ## Verifying background retry
 
-```bash
-scripts/probe_provider_fallbacks.py   # real json_call against each installed provider
-```
+The Host test `inherited_models_retry_only_the_isolated_question_and_record_the_actual_model`
+goes through all of the above with stand-in tools.

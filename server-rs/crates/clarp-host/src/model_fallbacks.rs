@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Retry a pure, session-free question. Publication and conversation dispatch stay
 //! with the caller, after it has an accepted answer.
 use crate::edge::App;
@@ -27,7 +26,6 @@ pub struct Desk {
 
 #[derive(Debug)]
 pub(crate) struct Failure {
-    #[allow(dead_code)]
     pub code: &'static str,
     /// What a person is told. A failed tool's own words only where they hold none of its
     /// question.
