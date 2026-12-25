@@ -109,14 +109,21 @@ capture prompts can use these actions or reset to the factory default.
 
 ## Message Delegator
 
-On a Host advertising `delegator_history` (contract 267), Message Delegator
-uses the Host's transcript index to find relevant existing agents, including
-idle agents. If the Host can run `recall-fast` or `recall`, it also considers
-matches from earlier conversations across the owner's machines. Call routing
-uses transcript evidence from call participants, and bound-provider chats are
-excluded. Set `timeout_ms` from the Message Delegator's Janitor options. It
-defaults to 30,000 ms and accepts up to 180,000 ms per model attempt. Transcript
-search has a separate budget of up to 25 seconds.
+Message Delegator places a hands-free message that names no agent. It asks one
+model once, with the live roster (session, persona, working directory and the
+last few messages of each agent that is not bound), and the model routes the
+message, asks the user whom it was for, or lets filler be. Bound-provider chats
+are excluded. Set `timeout_ms` from the Message Delegator's Janitor options. It
+defaults to 30,000 ms and accepts up to 180,000 ms per model attempt.
+
+On a Host advertising `multi_intent_routing` (contract 301), one message can
+reach several agents: when the model finds distinct intents for different
+agents (an idea for one, a bug for another), each agent is sent its own part.
+A message for one agent is still sent to it whole. The decision in
+`GET /orchestrator/decisions` lists every part under `dispatches` (with `ok`
+per agent) and the parts whose agent is not there under `unplaced`; nothing
+in `unplaced` was delivered to anyone. On older Hosts a message goes to one
+agent only.
 
 ## Visual identity
 

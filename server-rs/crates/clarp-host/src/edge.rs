@@ -44,7 +44,7 @@ pub(crate) use types::body_text;
 pub use types::{ApiError, Asker, Door};
 
 /// The contract this Host speaks. Apps discover available features in `FEATURES`.
-pub const HOST_CONTRACT: u64 = 300;
+pub const HOST_CONTRACT: u64 = 301;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// Advertise optional capabilities only when this Host can serve them.
@@ -52,6 +52,8 @@ const CHIP: &str = "live_activity_push";
 const SEATS: &str = "hotseat_desk";
 
 pub const FEATURES: &[(&str, u64)] = &[
+    // A routed send's `orchestrator.decision` carries `dispatches` and `unplaced`.
+    ("multi_intent_routing", 301),
     // `playback_progress` on audio rows, and `GET`/`PUT /artifacts/{id}/playback-progress`.
     ("audio_playback_progress", 300),
     // `PUT /artifacts/{id}/playback-history`, and `GET /artifacts/playback-history`.
