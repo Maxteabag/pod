@@ -34,13 +34,13 @@ fn refused(mark: &Value) -> (u16, Value) {
 }
 
 #[test]
-fn the_model_router_returns_the_moved_recipients_mark() {
+fn the_model_router_is_not_shown_an_agent_that_moved_and_gives_it_nothing() {
     let place = Place::new("orchestrator-moved");
     let (codex, _, asked) = routing_model(
         &place,
         &json!([["verify", {
-            "kind": "agent_message", "target_session": "mover",
-            "confidence": 0.95, "addressing": true,
+            "action": "route", "target_session": "mover", "reason": "named",
+            "clarify_question": null,
         }]]),
     );
     let host = place.start_in(
@@ -52,7 +52,6 @@ fn the_model_router_returns_the_moved_recipients_mark() {
     let mover = host.new_agent("Mover");
     let (status, mark) = change(&host, &mover, target());
     assert_eq!(status, 200);
-    let expected = refused(&mark["moved"]);
     assert_eq!(
         host.ask(
             "POST",
@@ -68,26 +67,31 @@ fn the_model_router_returns_the_moved_recipients_mark() {
         "session": speaker, "text": "Ask Mover to verify the build",
         "hands_free": true, "client_msg_id": "routed-moved",
     });
-    let answer = host.ask("POST", "/send", Some(&request));
-    let first_ask = std::fs::read_to_string(&asked).unwrap();
-    assert!(!first_ask.is_empty());
-    assert_eq!(answer, expected);
-    assert!(host.conversation(&mover).is_empty());
-    let settings = host.get("/orchestrator/settings");
-    let decision = &settings["recent_decisions"][0];
-    assert_eq!(decision["final_action"], "error");
-    assert_eq!(decision["target_session"], mover);
-
-    // The completed 4xx receipt does not dispatch again. As in Python, the
-    // receipt's generic failure still uses the replay envelope.
-    let (status, replay) = host.ask("POST", "/send", Some(&request));
-    assert_eq!(status, 409);
-    assert_eq!(replay["error"], "Message routing failed");
+    let (status, answer) = host.ask("POST", "/send", Some(&request));
+    let decided = &answer["orchestrator"];
     assert_eq!(
-        replay["orchestrator"]["decision_id"],
-        decision["decision_id"]
+        (status, &answer["session"], &decided["action"]),
+        (200, &json!(""), &json!("clarify")),
+        "{answer}"
     );
-    assert_eq!(std::fs::read_to_string(asked).unwrap(), first_ask);
+    assert_eq!(
+        decided["decision"]["reason"],
+        "model selected unavailable session 'mover': named"
+    );
+    let asked: Value = serde_json::from_str(&std::fs::read_to_string(&asked).unwrap()).unwrap();
+    assert_eq!(asked["agents"], json!([speaker]));
+    assert!(host.conversation(&mover).is_empty());
+    assert!(host.conversation(&speaker).is_empty());
+
+    // Its user names it: told where it went.
+    let named = json!({
+        "session": mover, "text": "Verify the build", "force_session": true,
+        "client_msg_id": "named-moved",
+    });
+    assert_eq!(
+        host.ask("POST", "/send", Some(&named)),
+        refused(&mark["moved"])
+    );
 }
 
 #[test]
