@@ -37,7 +37,7 @@ pub struct Failure<'a> {
 }
 
 /// The codes, stable: an app may choose an icon by one, and never reads the sentence.
-pub const CODES: [&str; 22] = [
+pub const CODES: [&str; 23] = [
     "usage_limit",
     "billing",
     "auth",
@@ -56,6 +56,7 @@ pub const CODES: [&str; 22] = [
     "interrupted",
     "not_started",
     "folder_missing",
+    "tool_missing",
     "provider_mismatch",
     "session_locked",
     "moved",
@@ -77,6 +78,11 @@ static FOLDER_SAID_RE: LazyLock<Regex> = LazyLock::new(|| {
     #[allow(clippy::expect_used)]
     Regex::new(r"folder (\S+) (?:no longer exists|is not a folder)")
         .expect("a fixed pattern compiles")
+});
+// The version the Host's sentence of an OpenCode it cannot run names: "has OpenCode 2.6.7".
+static OPENCODE_FOUND_RE: LazyLock<Regex> = LazyLock::new(|| {
+    #[allow(clippy::expect_used)]
+    Regex::new(r"this computer has OpenCode (\S+?)\.?(?:\s|$)").expect("a fixed pattern compiles")
 });
 // A reset as the Host's own row says it: "· resets 18:27", "· resets Wed 19:00".
 static HOST_RESET_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -126,6 +132,10 @@ pub fn code_of(kind: &str, said: &str) -> &'static str {
     if said.contains("No network for 15 minutes") {
         return "network_gone";
     }
+    // The Host's own sentence of a CLI that is not installed, or not a version it runs.
+    if failures::missing_tool(said).is_some() || said.contains(crate::tool_setup::FOUND_LIVE) {
+        return "tool_missing";
+    }
     // The Host's own sentences of a message that never ran.
     if said.contains("was never run") || said.starts_with("The turn could not be started") {
         return if said.contains("folder") && said.contains("no longer exists") {
@@ -163,6 +173,7 @@ pub fn code_of(kind: &str, said: &str) -> &'static str {
         failures::INTERRUPTED => "interrupted",
         failures::NOT_STARTED => "not_started",
         failures::FOLDER_MISSING => "folder_missing",
+        failures::TOOL_MISSING => "tool_missing",
         failures::PROVIDER_MISMATCH => "provider_mismatch",
         failures::SESSION_LOCKED | failures::MUSE_SESSION_LOCKED => "session_locked",
         crate::agent_moves::MOVED => "moved",
@@ -259,6 +270,8 @@ pub fn explained_in(failure: &Failure<'_>, zone: &jiff::tz::TimeZone) -> Value {
         resets_at_ms.unwrap_or_default()
     };
     let reset = resets_at_ms.and_then(|at| reset_words(at, said_at, zone));
+    // A tool that was never signed in is not told that its sign-in expired.
+    let signed_out = code == "auth" && failures::never_signed_in(said);
 
     // "Codex-kontoen din" / "Your Codex account"; "Kontoen din" / "Your account" with no name.
     let (account_en, account_nb) = if named.is_empty() {
@@ -301,10 +314,18 @@ pub fn explained_in(failure: &Failure<'_>, zone: &jiff::tz::TimeZone) -> Value {
             format!("{account_en} is out of credits. Top it up, or switch model."),
             format!("{account_nb} er tom for kreditt. Fyll på, eller bytt modell."),
         ),
+        "auth" if signed_out => crate::tool_setup::not_signed_in_said(failure.backend),
         "auth" => Said::new(
             format!("Your {at_en} sign-in has expired. Sign in again, then try again."),
             format!("Innloggingen hos {at_nb} har gått ut. Logg inn på nytt, og prøv igjen."),
         ),
+        "tool_missing" => {
+            let version = OPENCODE_FOUND_RE
+                .captures(said)
+                .and_then(|found| found.get(1))
+                .map(|version| version.as_str());
+            crate::tool_setup::missing_said(failure.backend, version)
+        }
         "account_plan" => Said::new(
             format!("Your {at_en} plan does not include {model_en}. Switch model or account."),
             format!("Abonnementet ditt hos {at_nb} har ikke {model_nb}. Bytt modell eller konto."),
@@ -479,7 +500,12 @@ pub fn explained_in(failure: &Failure<'_>, zone: &jiff::tz::TimeZone) -> Value {
         }
         "free_model_restricted" => push(&mut actions, "switch_model", &switch, false),
         "auth" => {
-            let mut sign_in = action("sign_in", &Said::new("Sign in again", "Logg inn på nytt"));
+            let label = if signed_out {
+                Said::new("Sign in", "Logg inn")
+            } else {
+                Said::new("Sign in again", "Logg inn på nytt")
+            };
+            let mut sign_in = action("sign_in", &label);
             sign_in["backend"] = json!(failure.backend);
             actions.push(sign_in);
             push(&mut actions, "retry", &retry, true);
@@ -526,6 +552,10 @@ pub fn explained_in(failure: &Failure<'_>, zone: &jiff::tz::TimeZone) -> Value {
             push(&mut actions, "switch_model", &switch, false);
         }
         "folder_missing" | "provider_mismatch" => push(&mut actions, "copy_details", &copy, false),
+        "tool_missing" => {
+            push(&mut actions, "switch_model", &switch, false);
+            push(&mut actions, "copy_details", &copy, false);
+        }
         _ => {}
     }
 
@@ -548,11 +578,21 @@ pub fn explained_in(failure: &Failure<'_>, zone: &jiff::tz::TimeZone) -> Value {
     let key = match code {
         "usage_limit" if reset.is_some() => "error.usage_limit_until".to_string(),
         "folder_missing" if folder.is_empty() => "error.folder_missing_no_path".to_string(),
+        // A key an older app does not know, so that it shows `text` and not "expired".
+        "auth" if signed_out => "error.auth_not_signed_in".to_string(),
         _ => format!("error.{code}"),
     };
     let mut params = json!({"backend": named, "model": model});
     if code == "folder_missing" && !folder.is_empty() {
         params["folder"] = json!(folder);
+    }
+    if code == "tool_missing"
+        && let Some(setup) = crate::tool_setup::setup(failure.backend)
+    {
+        params["install"] = json!(setup.install);
+        if let Some(sign_in) = setup.sign_in {
+            params["sign_in"] = json!(sign_in);
+        }
     }
     if let (Some(at), "usage_limit") = (resets_at_ms, code) {
         params["time_ms"] = json!(at);

@@ -356,13 +356,14 @@ impl Outcome {
         }
     }
 
-    /// A turn whose tool could not be started. One the Host refused for its provider, or
-    /// whose agent's folder is gone, keeps that kind: it is not tried again as a launch that
+    /// A turn whose tool could not be started. One the Host refused for its provider, whose
+    /// agent's folder is gone, or whose CLI is not installed, keeps that kind: it is not tried again as a launch that
     /// failed would be.
     pub fn not_started(reason: String) -> Self {
         let kind = match crate::failures::classify_error(&reason) {
             crate::failures::PROVIDER_MISMATCH => crate::failures::PROVIDER_MISMATCH,
             crate::failures::FOLDER_MISSING => crate::failures::FOLDER_MISSING,
+            crate::failures::TOOL_MISSING => crate::failures::TOOL_MISSING,
             _ => crate::failures::NOT_STARTED,
         };
         Self::Failed {

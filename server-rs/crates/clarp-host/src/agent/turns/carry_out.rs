@@ -251,6 +251,7 @@ impl Worker {
                     });
                 let claude_agent_id = self.setup.record.agent_id.clone();
                 let binding = self.setup.record.binding();
+                let backend = self.setup.record.backend.clone();
                 std::thread::Builder::new()
                     .name(format!("turn-{}", turn.0))
                     .spawn(move || {
@@ -269,6 +270,14 @@ impl Worker {
                         if order.opening.is_none()
                             && let Some(why) = clarp_spool::folder_gone(&order.cwd)
                         {
+                            tell(&tx, turn, attempt, Told::Failed(why));
+                            return;
+                        }
+                        // Nor one whose CLI is not on this computer, or is a version the Host
+                        // cannot run: told at once with what to install, never tried again for
+                        // minutes. Looked for again at every turn, so a CLI installed after the
+                        // Host started runs without a restart.
+                        if let Some(why) = crate::tool_check::missing(&backend) {
                             tell(&tx, turn, attempt, Told::Failed(why));
                             return;
                         }

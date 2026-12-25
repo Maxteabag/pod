@@ -99,6 +99,7 @@ pub mod standing;
 pub mod steering;
 pub mod takeover;
 pub mod told;
+pub mod tool_setup;
 pub mod tools;
 pub mod trust;
 pub mod turn;

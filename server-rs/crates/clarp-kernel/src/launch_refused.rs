@@ -97,6 +97,13 @@ pub fn folder_missing_notice(missing: &str) -> String {
     )
 }
 
+/// What the sender is told when the turn could not start because its agent's CLI is not on
+/// this computer: at once, with no try again, since no try installs it. `sentence`: what
+/// [`crate::failures::missing_tool`] found, which says what to install and how to sign in.
+pub fn tool_missing_notice(sentence: &str) -> String {
+    format!("{NEVER_RUN}\n\n{}", sentence.trim())
+}
+
 /// How often the opening of a call is tried when its agent's tool cannot be started, and the
 /// pause before each try after the first: one second, then twice the one before. A caller
 /// waits on it, so it gives up within seconds and says why, rather than trying every second

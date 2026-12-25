@@ -49,7 +49,7 @@ An app that does not know the feature keeps showing `text` as today.
   "trace_id": "a247fdb8045c08b8",
   "resets_at_ms": 1795850820000,
   "fingerprint": "usage_limit:codex:5f1a09c2",
-  "copy_text": "A Clarp agent turn failed. Diagnose it …"
+  "copy_text": "A Pod agent turn failed. Diagnose it …"
 }
 ```
 
@@ -88,6 +88,7 @@ weekday within a week, else with the date. Backend and model names are never tra
 | `error.usage_limit_until` | Your {backend} account is out of usage until {time}. Try again then, or switch model. | backend, time |
 | `error.billing` | Your {backend} account is out of credits. Top it up, or switch model. | backend |
 | `error.auth` | Your {backend} sign-in has expired. Sign in again, then try again. | backend |
+| `error.auth_not_signed_in` | You're not signed in to {backend} on this computer yet. Tap Sign in, or run `{sign-in command}` on the computer, then try again. | backend |
 | `error.account_plan` | Your {backend} plan does not include {model}. Switch model or account. | backend, model |
 | `error.free_model_restricted` | This free OpenCode model only runs in OpenCode's own apps. Choose another model. | |
 | `error.connection` | Lost the connection to {backend}, and retrying did not help. Try again. | backend |
@@ -104,6 +105,7 @@ weekday within a week, else with the date. Backend and model names are never tra
 | `error.not_started` | The computer could not start the turn. Try again. | |
 | `error.folder_missing` | This agent's folder {folder} no longer exists. Recreate it, or make a new agent in another folder. | folder |
 | `error.folder_missing_no_path` | This agent's folder no longer exists. Recreate it, or make a new agent in another folder. | |
+| `error.tool_missing` | {backend} isn't installed on this computer. Install it with `{install}`, sign in with `{sign_in}`, then send the message again. Pod finds it without a restart. (For OpenCode 2.x: Pod runs OpenCode 1.x, and this computer has OpenCode {version}. Install 1.x with `{install}`…) | backend, install, sign_in |
 | `error.provider_mismatch` | This agent ran on another model provider than the one it is bound to. Check its Codex home and provider. | |
 | `error.session_locked` | The {backend} session is busy in another process. Try again in a moment. | backend |
 | `error.moved` | This agent moved to another computer. Continue the conversation there. | |
@@ -113,7 +115,7 @@ weekday within a week, else with the date. Backend and model names are never tra
 | `error.action.fresh_retry` | New session, try again | |
 | `error.action.compact_retry` | Compact and continue | |
 | `error.action.switch_model` | Switch backend or model | |
-| `error.action.sign_in` | Sign in again | |
+| `error.action.sign_in` | Sign in again ("Sign in" for a tool never signed in) | |
 | `error.action.copy_details` | Copy diagnostics | |
 | `error.details` | Details | |
 | `error.repeat_count` | {count}× (plural) | count |
@@ -130,7 +132,7 @@ weekday within a week, else with the date. Backend and model names are never tra
 |---|---|---|---|
 | `usage_limit` | the account's usage window is spent | warning | retry_at (when the reset is known), switch_model, copy_details |
 | `billing` | credits, payment, a hard or monthly limit: no reset clears it | error | switch_model, copy_details |
-| `auth` | the sign-in ran out | error | sign_in, retry, copy_details |
+| `auth` | the sign-in ran out, or the tool was never signed in (key `error.auth_not_signed_in`) | error | sign_in, retry, copy_details |
 | `account_plan` | the plan lacks the model | warning | switch_model, copy_details |
 | `free_model_restricted` | an OpenCode free model refused outside OpenCode | warning | switch_model |
 | `connection` | the link to the provider broke, retries used up | error | retry, copy_details |
@@ -146,6 +148,7 @@ weekday within a week, else with the date. Backend and model names are never tra
 | `interrupted` | the turn was cut off before it finished (a restart, a process that went without a word) | info | retry |
 | `not_started` | the Host could not start the turn | error | retry, copy_details |
 | `folder_missing` | the agent's folder is gone | error | copy_details |
+| `tool_missing` | the agent's CLI is not installed, or is a version the Host cannot run (OpenCode 2.x); never tried again, and found at the next message once installed | error | switch_model, copy_details |
 | `provider_mismatch` | the agent ran on another provider than it is bound to | error | copy_details |
 | `session_locked` | the backend's session is held by another process (a Codex thread with another active writer, a locked Grok session) | warning | retry |
 | `moved` | the agent moved to another Host | info | (none) |

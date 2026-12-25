@@ -417,6 +417,7 @@ impl Worker {
         let (turn, attempt) = (order.turn, order.attempt);
         let starting = self.launches.begin(turn, &order.socket);
         let binding = self.setup.record.binding();
+        let backend = self.setup.record.backend.clone();
         std::thread::Builder::new()
             .name(format!("fork-{}", turn.0))
             .spawn(move || {
@@ -427,6 +428,11 @@ impl Worker {
                 }
                 // Nor in a folder that is gone.
                 if let Some(why) = clarp_spool::folder_gone(&order.cwd) {
+                    tell(&tx, turn, attempt, Told::Failed(why));
+                    return;
+                }
+                // Nor with a CLI that is not on this computer.
+                if let Some(why) = crate::tool_check::missing(&backend) {
                     tell(&tx, turn, attempt, Told::Failed(why));
                     return;
                 }
