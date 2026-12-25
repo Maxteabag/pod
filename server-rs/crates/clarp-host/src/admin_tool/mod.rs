@@ -72,8 +72,11 @@ fn not_here(what: &str) -> ToolAnswer {
             "pod-admin {what}: not supported. Run `pod-admin pair create` to connect a device, \
              `pod-admin url` to check the computer's address, or `pod-admin doctor` to verify setup."
         ),
-        "network" => "pod-admin network: run `clarp-host network` for network commands, \
-             or `tailscale serve --bg <port>` to expose this computer on your tailnet."
+        "network" => "pod-admin network: not a pod-admin command. The relay's state: \
+             `CLARP_HOST_TOKEN=\"$(sed -n 's/^CLARP_HOST_TOKEN=//p' ~/.config/clarp-host/env)\" \
+             ~/.local/share/clarp-host/bin/clarp-host network relay status`. Turn the relay on or \
+             off by installing again with `--relay on` or `--relay off`, or run \
+             `tailscale serve --bg <port>` to reach this computer on your tailnet."
             .to_owned(),
         "tts" => "pod-admin tts: configure text-to-speech providers and API keys in Pod Settings, \
              Speech and voice, or ~/.config/clarp-host/config.toml."
