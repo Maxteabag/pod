@@ -342,7 +342,7 @@ fn pod_app<'a>(place: &'a Place, host: &'a Host) -> impl Fn(&[&str]) -> Value + 
 }
 
 /// `pod-app` as an agent runs it, with the device left to the caller.
-fn pod_app_raw<'a>(place: &'a Place, host: &'a Host) -> impl Fn(&[&str]) -> Value + 'a {
+pub(crate) fn pod_app_raw<'a>(place: &'a Place, host: &'a Host) -> impl Fn(&[&str]) -> Value + 'a {
     let agent = clarp_host::tool_token(&host.token);
     let bin = place.root.join("bin");
     let tools = place.root.join("tools");

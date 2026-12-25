@@ -54,3 +54,6 @@ not by publishing a new one, and keep the order of its `chapters`. To see how fa
 has come, read `playback_progress` on the artifact (`position_sec` into the file that was playing,
 `chapter_index` from zero, `finished`); it is absent when they have not started.
 Only the user's own devices write it.
+
+For how much of it they have heard, chapter by chapter, and when they played it, run
+`pod-app audio history` (feature `audio_playback_history`; see the `pod-app` skill).

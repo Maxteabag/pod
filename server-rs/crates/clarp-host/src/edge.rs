@@ -54,6 +54,8 @@ const SEATS: &str = "hotseat_desk";
 pub const FEATURES: &[(&str, u64)] = &[
     // `playback_progress` on audio rows, and `GET`/`PUT /artifacts/{id}/playback-progress`.
     ("audio_playback_progress", 300),
+    // `PUT /artifacts/{id}/playback-history`, and `GET /artifacts/playback-history`.
+    ("audio_playback_history", 300),
     ("agent_conversations_etag", 299),
     ("server_release_date", 298),
     ("client_control_android", 297),

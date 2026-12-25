@@ -116,6 +116,7 @@ fn backup_and_restore_full_round_trip_preserves_all_stores_and_files() {
         ("fleet.db", "fleet-v1"),
         ("gallery.db", "gallery-v1"),
         ("client-events.sqlite", "events-v1"),
+        ("listening.sqlite", "listening-v1"),
         ("playback-receipts.sqlite", "receipts-v1"),
         ("accepted.db", "accepted-v1"),
         ("agents/a1/log.db", "agent-a1-v1"),
@@ -139,16 +140,16 @@ fn backup_and_restore_full_round_trip_preserves_all_stores_and_files() {
     let snap = root.join("snap");
     let created = create_backup(&data, &snap, "srv-roundtrip", 1_700_000_000_000).unwrap();
     assert_eq!(created["ok"], true, "{created}");
-    assert_eq!(created["databases"], 6, "{created}");
+    assert_eq!(created["databases"], 7, "{created}");
     assert_eq!(created["files"], 2, "{created}");
     assert!(!snap.join("uploads/u1/escape.txt").exists());
     assert!(!snap.join("media/escape_dir").exists());
 
     let verified = verify_backup(&snap).unwrap();
     assert_eq!(verified["ok"], true, "{verified}");
-    assert_eq!(verified["databases_verified"], 6);
+    assert_eq!(verified["databases_verified"], 7);
     assert_eq!(verified["files_verified"], 2);
-    assert_eq!(verified["verified"], 8);
+    assert_eq!(verified["verified"], 9);
 
     // Mutate and corrupt live data_dir (including WAL sidecars and extra files/agents).
     for (rel, _) in all_dbs {
@@ -167,9 +168,9 @@ fn backup_and_restore_full_round_trip_preserves_all_stores_and_files() {
     // Perform verified offline restore.
     let restored = restore_backup(&snap, &data, 1_700_000_010_000).unwrap();
     assert_eq!(restored["ok"], true, "{restored}");
-    assert_eq!(restored["restored_databases"], 6);
+    assert_eq!(restored["restored_databases"], 7);
     assert_eq!(restored["restored_files"], 2);
-    assert_eq!(restored["restored_total"], 8);
+    assert_eq!(restored["restored_total"], 9);
 
     let rollback_path = PathBuf::from(restored["rollback_path"].as_str().unwrap());
     assert!(rollback_path.is_dir());

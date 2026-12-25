@@ -17,6 +17,7 @@ pub mod client_events;
 pub mod commit_health;
 mod compaction;
 mod kv;
+pub mod listening;
 mod perms;
 pub mod search;
 #[cfg(test)]

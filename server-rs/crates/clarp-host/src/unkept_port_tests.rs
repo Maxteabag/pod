@@ -121,6 +121,7 @@ impl Place {
             managed: Arc::new(crate::managed::ManagedRuntime::disabled(&self.dir)),
             local_bridge: Arc::default(),
             client_events: crate::client_events::Desk::new(self.dir.join("client-events.sqlite")),
+            listening: crate::library::ListeningDesk::new(self.dir.join("listening.sqlite")),
             lockdown: crate::lockdown::Desk::open(self.dir.join("lockdown.sqlite")).unwrap(),
             capture: crate::diagnostics::Capture::start(
                 Box::new(clarp_store_files::diagnostics::HourFiles::new(

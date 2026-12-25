@@ -210,7 +210,7 @@ fn heard(heard: Heard) {
             visit.reporter = Reporter::for_artifact(&app.engine.borrow(), &id);
         }
         if let Some(reporter) = &visit.reporter {
-            reporter.report(place, heard.settled);
+            reporter.report(place, heard.settled, heard.playing, heard.rate);
         }
     });
 }

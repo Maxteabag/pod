@@ -47,6 +47,9 @@ pub(crate) struct Heard {
     pub finished: bool,
     /// The user paused, moved or chose the place; otherwise it is just playing.
     pub settled: bool,
+    /// It plays on from there, at this speed.
+    pub playing: bool,
+    pub rate: f64,
 }
 
 impl Heard {
@@ -254,6 +257,7 @@ mod tests {
     fn a_page_reports_only_places_its_artifact_has() {
         let heard = |chapter_index, position| Heard {
             chapter_index, position, duration: Some(f64::NAN), finished: false, settled: true,
+            playing: true, rate: 1.0,
         };
         assert_eq!(heard(Some(1), 2.0).place(Some(2)).unwrap().chapter, Some(1));
         assert_eq!(heard(None, 2.0).place(None).unwrap().duration, None);
