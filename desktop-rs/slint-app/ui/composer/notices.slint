@@ -1,6 +1,7 @@
 import { Keys } from "../tooltip.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
-import { ChromeText } from "../theme.slint";
+import { ChromeText, ChatLook } from "../theme.slint";
+import { TextButton, IconTextButton } from "../kit/buttons.slint";
 import { Design } from "../design.slint";
 import { Palette, Look, RevealText } from "../theme.slint";
 import { MentionBridge } from "models.slint";
@@ -24,6 +25,8 @@ export component ComposerNotices inherits VerticalLayout {
     in property <length> max-pill-width: Grid.u300;
 
     callback cancel-transcription();
+    callback cancel-recording();
+    callback send-recording();
     callback queue-requested();
 
     spacing: Space.small;
@@ -38,25 +41,38 @@ export component ComposerNotices inherits VerticalLayout {
             font-size: ChromeText.detail;
         }
     }
-    if root.recording: HorizontalLayout {
+    // Recording is unmistakable: a beating dot, the time so far, and both ways out.
+    // The row is made anew for each recording, so its clock starts at 0:00.
+    if root.recording: rec := HorizontalLayout {
         padding-left: Space.room;
         padding-right: Space.room;
         spacing: Space.normal;
-        Image { source: @image-url("../icons/circle-filled.svg"); width: ChromeText.detail; height: ChromeText.detail; colorize: Palette.danger; accessible-role: none; }
+        property <int> seconds;
+        property <bool> beat;
+        Timer { interval: 1s; running: true; triggered => { rec.seconds += 1; } }
+        Timer { interval: 700ms; running: !ChatLook.reduced-motion; triggered => { rec.beat = !rec.beat; } }
+        Rectangle {
+            width: ChromeText.detail;
+            height: self.width;
+            y: (parent.height - self.height) / 2;
+            border-radius: self.width / 2;
+            background: Palette.danger;
+            opacity: rec.beat ? 0.35 : 1;
+            animate opacity { duration: ChatLook.reduced-motion ? 0ms : Look.t-panel; easing: ease-in-out; }
+        }
         Text {
             accessible-role: text;
             accessible-id: "composer-recording-notice";
             accessible-label: self.text;
-            text: root.live-transcript == ""
-                // i18n: composer, notice above the editor while voice is recorded; the dot stays; "sends" means pressing it sends the recording
-                ? @tr("Recording. Click the mic to send")
-                // i18n: composer, short label at the left of the live transcript preview while voice is recorded; the dot stays
-                : @tr("Mic to send");
+            // i18n: composer, notice above the editor while voice is recorded; {} is the time recorded so far, such as 0:07
+            text: @tr("composer" => "Recording {}", Math.floor(rec.seconds / 60) + ":" + (Math.mod(rec.seconds, 60) < 10 ? "0" : "") + Math.mod(rec.seconds, 60));
             color: Palette.danger;
             font-size: ChromeText.detail;
+            font-weight: 600;
             horizontal-stretch: 0;
             vertical-alignment: center;
         }
+        if root.live-transcript == "": Rectangle { horizontal-stretch: 1; }
         if root.live-transcript != "": Text {
             text: root.live-transcript;
             color: Palette.text;
@@ -68,13 +84,19 @@ export component ComposerNotices inherits VerticalLayout {
             accessible-id: "live-transcript-preview";
             accessible-label: root.live-transcript;
         }
-        if root.live-transcript != "": Text {
-            // i18n: composer, short send shortcut hint beside the live dictation; {} is the current voice shortcut
-            text: Keys.label("talk") == "" ? "" : @tr("{} sends", Keys.label("talk"));
-            color: Palette.muted;
-            font-size: ChromeText.note;
-            horizontal-stretch: 0;
-            vertical-alignment: center;
+        TextButton {
+            accessible-id: "composer-recording-cancel";
+            // i18n: composer, button beside the recording notice that throws the recording away (verb)
+            text: @tr("Cancel");
+            clicked => { root.cancel-recording(); }
+        }
+        IconTextButton {
+            accessible-id: "composer-recording-send";
+            icon: @image-url("../icons/stop.svg");
+            // i18n: composer, accessibility label and tooltip of the voice dictation button
+            text: @tr("Stop and send");
+            tip: Keys.label("talk") == "" ? self.text : self.text + " (" + Keys.label("talk") + ")";
+            clicked => { root.send-recording(); }
         }
     }
     if root.transcribing > 0: HorizontalLayout {

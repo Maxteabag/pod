@@ -17,6 +17,7 @@ AppWindow archive_more void -
 AppWindow archive_toggled void bool
 AppWindow attach void string
 AppWindow balance void -
+AppWindow cancel_recording void string
 AppWindow cancel_transcription void string
 AppWindow chat_chosen void string
 AppWindow chat_hover void string,bool

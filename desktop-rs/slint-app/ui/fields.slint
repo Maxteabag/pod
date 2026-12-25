@@ -196,6 +196,8 @@ export component PlainEditor inherits Rectangle {
     // Center a single typed line in the composer. Multiline sources start at the top.
     in property <bool> center-single-line: false;
     in property <length> vertical-pad: 0px;
+    // While the mic records, the composer shows no caret: typing is not what happens next.
+    in property <bool> hide-caret;
     // A font's ascent includes headroom above ordinary capital letters.
     // Share the optical center between a hint and the first typed line.
     property <length> cap: input.font-metrics.cap-height > 0px
@@ -211,7 +213,7 @@ export component PlainEditor inherits Rectangle {
         && root.measured-layout.font-size == input.font-size
         && root.measured-layout.font-family == input.font-family
         && root.measured-layout.wrap == input.wrap);
-    property <bool> show-caret: input.has-focus && input.enabled && !input.has-selection
+    property <bool> show-caret: !root.hide-caret && input.has-focus && input.enabled && !input.has-selection
         && ChatLook.window-shown && input.preedit-text == "" && root.caret-position-current;
     property <bool> playful-caret: !Design.log && Design.playful;
     property <bool> blink-caret: Design.log || root.playful-caret;
@@ -256,7 +258,7 @@ export component PlainEditor inherits Rectangle {
             color: Palette.text;
             // Keep the native caret for IME or until the renderer reports
             // the new insertion point after a reflow or programmatic edit.
-            text-cursor-width: input.preedit-text == "" && root.caret-position-current ? 0px : Grid.optical1_5;
+            text-cursor-width: root.hide-caret || (input.preedit-text == "" && root.caret-position-current) ? 0px : Grid.optical1_5;
             selection-background-color: Palette.selection;
             selection-foreground-color: Palette.selected-text;
             page-height: scroll.height;

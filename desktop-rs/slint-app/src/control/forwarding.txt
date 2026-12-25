@@ -36,6 +36,7 @@ Chip.clicked - void window.pointer
 ChipAction.clicked - void window.pointer
 CompactWork.clicked - void window.pointer
 Composer.attach - void ui.appwindow.attach
+Composer.cancel_recording - void ui.appwindow.cancel_recording
 Composer.cancel_transcription - void ui.appwindow.cancel_transcription
 Composer.edited string void ui.appwindow.draft_edited
 Composer.escape - void nav.back
@@ -47,8 +48,10 @@ Composer.silence - void ui.appwindow.silence
 Composer.stop - void ui.appwindow.stop
 Composer.talk - void desktop.run
 ComposerModelMenuBody.close_requested - void window.pointer
+ComposerNotices.cancel_recording - void ui.appwindow.cancel_recording
 ComposerNotices.cancel_transcription - void ui.appwindow.cancel_transcription
 ComposerNotices.queue_requested - void ui.agentdialogs.queue_open
+ComposerNotices.send_recording - void desktop.run
 ComposerPlusMenuBody.attach_file - void ui.appwindow.attach
 ComposerPlusMenuBody.attach_folder - void window.pointer
 ComposerPlusMenuBody.capture_or_paste - void window.pointer
@@ -133,6 +136,7 @@ PageHeader.close - void sheet.dismiss
 PageHeader.refresh - void window.pointer
 Pane.activate - void ui.appwindow.pane_activated
 Pane.attach - void ui.appwindow.attach
+Pane.cancel_recording - void ui.appwindow.cancel_recording
 Pane.cancel_transcription - void ui.appwindow.cancel_transcription
 Pane.copy_message string void ui.appwindow.copy_message
 Pane.draft_edited string void ui.appwindow.draft_edited
@@ -280,6 +284,7 @@ ViewerCell.link_clicked string void ui.appwindow.link_clicked
 Workspace.activate string void ui.appwindow.pane_activated
 Workspace.attach string void ui.appwindow.attach
 Workspace.balance - void ui.appwindow.balance
+Workspace.cancel_recording string void ui.appwindow.cancel_recording
 Workspace.cancel_transcription string void ui.appwindow.cancel_transcription
 Workspace.copy_message string,string void ui.appwindow.copy_message
 Workspace.create_workspace - void ui.appwindow.create_workspace

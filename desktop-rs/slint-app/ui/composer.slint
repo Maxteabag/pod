@@ -105,6 +105,7 @@ export component Composer inherits FocusScope {
     callback talk();
     callback remove-attachment(string);
     callback cancel-transcription();
+    callback cancel-recording();
     callback escape();
     callback jump-to-latest();
     callback queue-requested();
@@ -265,6 +266,8 @@ export component Composer inherits FocusScope {
             route: root.route;
             max-pill-width: root.width;
             cancel-transcription => { root.cancel-transcription(); }
+            cancel-recording => { root.cancel-recording(); }
+            send-recording => { root.talk(); }
             queue-requested => { root.queue-requested(); }
         }
         if root.mentions.length > 0: Panel {
@@ -404,7 +407,8 @@ export component Composer inherits FocusScope {
                                 center-single-line: true;
                                 vertical-pad: Grid.u3;
                                 text <=> root.draft;
-                                placeholder-text: root.lifting-text ? "" : (root.agent-name != ""
+                                hide-caret: root.recording;
+                                placeholder-text: root.lifting-text || root.recording ? "" : (root.agent-name != ""
 
                                     ? @tr("Message {}…", root.agent-name)
 
