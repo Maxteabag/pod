@@ -105,6 +105,7 @@ def test_optional_features_keep_their_introduction_contract():
         295: {"casual_view"},
         298: {"server_release_date"},
         300: {"audio_playback_progress", "audio_playback_history"},
+        301: {"multi_intent_routing"},
         299: {"agent_conversations_etag"},
         297: {"client_control_android"},
     }

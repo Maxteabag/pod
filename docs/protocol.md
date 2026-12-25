@@ -2023,6 +2023,34 @@ answered: the same `orchestrator.action`, `session`, `dispatch`, `decision_id` a
 first answered before this answers `decision_id` and `decision` null and its own
 `trace_id`, as before. Same fields, so no contract change.
 
+A dictated message may hold intents for different agents (Rust Host contract 301, feature
+`multi_intent_routing`). The delegator's model decides that: most messages go to one agent,
+whole and word for word, as before; where it finds distinct intents for several agents it
+sends each its own part. The answer then names the first agent that took its part in `session`
+and `dispatch`, and `orchestrator.decision` lists every part:
+
+```json
+{ "kind": "agent_message", "target_session": "shakespeare", "reason": "three intents",
+  "dispatches": [
+    { "target_session": "shakespeare", "text": "A novel about a lighthouse keeper.",
+      "reason": "novel idea", "dispatch": "claude", "ok": true },
+    { "target_session": "neon-fixer", "text": "The send button is broken.",
+      "reason": "bug", "dispatch": "codex", "ok": true },
+    { "target_session": "dan", "text": "Book the ECIT review.", "reason": "ECIT task",
+      "ok": false, "error": "…" } ],
+  "unplaced": [ { "target_session": "ghost", "text": "Write me a poem.", "reason": "poem" } ] }
+```
+
+Parts for the same agent are sent to it as one message. A part whose agent is not there is
+kept in `unplaced` and sent to nobody; the others are sent. Only when every named agent is
+missing is the user asked, as before. The answer is refused only when every send was. The
+first part is sent under the message's own `client_msg_id` and `trace_id`; each other part
+under `<client_msg_id>-<session>` and `<trace_id>-<session>` of its agent, so each agent's
+`/log` row has an id of its own. The first-listed agent is sent its part last, so it is
+normally left the open one. Each part is a message like any other for its agent: it carries
+the send's other fields (`synthesize_audio`, `call_id`, …), so with voice on every agent that
+was sent a part answers aloud.
+
 `200` means accepted, not delivered. Delivery is proven when a `/log` response
 contains a turn with id `u-<client_msg_id>`. A client that wants a delivery
 indicator should treat a send as failed if that id has not appeared within

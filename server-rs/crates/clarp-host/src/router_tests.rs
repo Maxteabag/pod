@@ -1,3 +1,4 @@
+use super::verdict::Dispatch;
 use super::*;
 
 #[test]
@@ -18,6 +19,140 @@ fn schema_meets_openai_strict_mode_requirements() {
     assert_eq!(
         props["action"]["enum"],
         json!(["route", "clarify", "ignore"])
+    );
+    let item = &props["dispatches"]["items"];
+    assert_eq!(item["additionalProperties"], false);
+    assert_eq!(item["required"], json!(["session", "text", "reason"]));
+    for key in item["properties"].as_object().unwrap().keys() {
+        assert!(item["required"].as_array().unwrap().contains(&json!(key)));
+    }
+}
+
+#[test]
+fn the_delegator_is_told_to_split_only_distinct_intents_for_different_agents() {
+    for said in [
+        "one dispatch",
+        "Do not over-split",
+        "never send the same agent two",
+    ] {
+        assert!(DELEGATOR_INSTRUCTIONS.contains(said), "{said}");
+    }
+}
+
+fn part(target: &str, text: &str, reason: &str) -> Dispatch {
+    Dispatch {
+        target_session: target.to_string(),
+        text: text.to_string(),
+        reason: reason.to_string(),
+    }
+}
+
+#[test]
+fn parse_verdict_reads_every_dispatch_the_model_gave() {
+    let raw = r#"{"action":"route","reason":"three intents","clarify_question":null,"dispatches":[
+        {"session":"shakespeare","text":"Novel idea: a lighthouse keeper.","reason":"writing"},
+        {"session":"neon-fixer","text":"The send button is broken.","reason":"bug"},
+        {"session":"","text":"lost","reason":"no session"},
+        {"target_session":"dan","message":"Book the ECIT review.","reason":"work"}]}"#;
+    assert_eq!(
+        parse_verdict(raw).unwrap(),
+        Verdict::Route {
+            dispatches: vec![
+                part("shakespeare", "Novel idea: a lighthouse keeper.", "writing"),
+                part("neon-fixer", "The send button is broken.", "bug"),
+                part("dan", "Book the ECIT review.", "work"),
+            ],
+            reason: "three intents".to_string(),
+        }
+    );
+    // A route that names no agent at all is a question to the user.
+    let none = r#"{"action":"route","dispatches":[],"reason":"","clarify_question":null}"#;
+    assert!(matches!(
+        parse_verdict(none).unwrap(),
+        Verdict::Clarify { .. }
+    ));
+}
+
+#[test]
+fn a_message_for_one_agent_is_sent_whole_and_word_for_word() {
+    let whole = "Fix the login bug, then add a test, then tell me when it's merged.";
+    let roster = ["neon-fixer", "shakespeare"];
+    // The model's own words are not what is sent where one agent gets the message.
+    let one = vec![part("neon-fixer", "Fix the login bug.", "bug")];
+    let placed = decided::place(one, &roster, whole);
+    assert_eq!(placed.sends, vec![part("neon-fixer", whole, "bug")]);
+    assert!(placed.unplaced.is_empty());
+    // Nor where the model split one agent's request into steps: they are one message.
+    let steps = vec![
+        part("neon-fixer", "Fix the login bug", "bug"),
+        part("neon-fixer", "add a test", "test"),
+    ];
+    let placed = decided::place(steps, &roster, whole);
+    assert_eq!(placed.sends, vec![part("neon-fixer", whole, "bug; test")]);
+}
+
+#[test]
+fn distinct_intents_go_each_to_its_agent_with_its_own_part() {
+    let whole = "Shakespeare, a lighthouse keeper novel. Neon, the send button is broken. \
+                 Also Shakespeare, make her blind.";
+    let roster = ["shakespeare", "neon-fixer", "dan"];
+    let parts = vec![
+        part("shakespeare", "A novel about a lighthouse keeper.", "idea"),
+        part("neon-fixer", "The send button is broken.", "bug"),
+        part("shakespeare", "Make the keeper blind.", "idea"),
+        part("shakespeare", "A novel about a lighthouse keeper.", "idea"),
+    ];
+    let placed = decided::place(parts, &roster, whole);
+    assert_eq!(
+        placed.sends,
+        vec![
+            part(
+                "shakespeare",
+                "A novel about a lighthouse keeper.\n\nMake the keeper blind.",
+                "idea"
+            ),
+            part("neon-fixer", "The send button is broken.", "bug"),
+        ]
+    );
+    // A part without words of its own is the whole message.
+    let bare = vec![
+        part("shakespeare", "", "idea"),
+        part("dan", "Book it.", "work"),
+    ];
+    let placed = decided::place(bare, &roster, whole);
+    assert_eq!(placed.sends[0].text, whole);
+    assert_eq!(placed.sends[1].text, "Book it.");
+}
+
+#[test]
+fn an_agent_that_is_not_there_costs_the_others_nothing() {
+    let whole = "Neon, fix the bug. Ghost, write a poem.";
+    let roster = ["neon-fixer", "shakespeare"];
+    let parts = vec![
+        part("neon-fixer", "Fix the bug.", "bug"),
+        part("ghost", "Write a poem.", "poem"),
+    ];
+    let placed = decided::place(parts, &roster, whole);
+    // The agent that is there is sent its own part only, not the one meant for nobody here.
+    assert_eq!(
+        placed.sends,
+        vec![part("neon-fixer", "Fix the bug.", "bug")]
+    );
+    assert_eq!(
+        placed.unplaced,
+        vec![part("ghost", "Write a poem.", "poem")]
+    );
+
+    let nobody = vec![part("ghost", "", "named"), part("spook", "", "named")];
+    let placed = decided::place(nobody, &roster, whole);
+    assert!(placed.sends.is_empty());
+    assert_eq!(
+        decided::unavailable(&placed.unplaced, "named"),
+        "model selected unavailable sessions 'ghost', 'spook': named"
+    );
+    assert_eq!(
+        decided::unavailable(&placed.unplaced[..1], "named"),
+        "model selected unavailable session 'ghost': named"
     );
 }
 
@@ -67,7 +202,7 @@ fn parse_verdict_handles_canonical_and_legacy_shapes() {
         )
         .unwrap(),
         Verdict::Route {
-            target_session: "agy-fae0".to_string(),
+            dispatches: vec![part("agy-fae0", "", "Shakespeare voice")],
             reason: "Shakespeare voice".to_string(),
         }
     );
