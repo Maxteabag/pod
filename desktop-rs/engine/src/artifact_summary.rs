@@ -687,6 +687,7 @@ impl Engine {
         s.sent.clear();
         s.in_view = None;
         self.reset_native_host();
+        self.forget_playback_places();
         self.changes.push(Change::Processes);
     }
 

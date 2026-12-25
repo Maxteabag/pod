@@ -173,6 +173,7 @@ fn wire_artifact_row_matches_reference_public_and_represented_across_representat
             page_content: (repr != "summary-v1").then_some(page_html),
             attention_bucket: Some("review"),
             hydrated_plan: None,
+            playback: None,
         };
         let actual: Value = serde_json::from_slice(&serde_json::to_vec(&wire).unwrap()).unwrap();
         assert_eq!(actual, expected, "representation={repr}");
@@ -228,6 +229,7 @@ fn library_cache_eviction_enforces_total_byte_budget() {
 fn scoped_artifacts_entries_never_share_across_privacy_scopes() {
     let dir = Arc::new(Directory::default());
     let key = ArtifactsCacheKey {
+        playback: 0,
         library_id: String::new(),
         limited: false,
         capable: render_spec::Access::default(),
@@ -318,6 +320,7 @@ fn legacy_audio_chapters_need_publication_validation_before_projection() {
         page_content: None,
         attention_bucket: None,
         hydrated_plan: None,
+        playback: None,
     })
     .unwrap();
     assert_eq!(wire, public);

@@ -70,6 +70,11 @@ impl Intent {
         self.serial
     }
 
+    /// The position shown is one asked for, not yet the decoder's.
+    pub(super) fn moving(&self) -> bool {
+        self.pending.is_some()
+    }
+
     pub(super) fn resume(&self) -> Option<bool> {
         match self.pending?.phase {
             Phase::AfterPreview { resume } | Phase::Restoring { resume } => resume,

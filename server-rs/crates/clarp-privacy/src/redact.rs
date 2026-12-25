@@ -210,7 +210,9 @@ impl Withheld {
             {
                 continue;
             }
-            if key == "branch_from" || CARRIED.contains(&key.as_str()) {
+            // Where the user is in it is about the withheld artifact too.
+            if key == "branch_from" || key == "playback_progress" || CARRIED.contains(&key.as_str())
+            {
                 continue;
             }
             kept.insert(key.clone(), self.blank(key, value));

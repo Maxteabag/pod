@@ -12,7 +12,7 @@ use tokio::task::{JoinHandle, JoinSet};
 use super::video_source::{CHUNK, VideoSource};
 
 mod audiobook;
-pub(crate) use audiobook::{Audiobook, Chapter, Resume};
+pub(crate) use audiobook::{Audiobook, Chapter, Heard, Resume};
 
 pub(crate) struct Server {
     pub page: String,
@@ -41,6 +41,8 @@ pub(crate) struct CanvasPage {
     pub error: String,
     pub poster: Option<Arc<VideoSource>>,
     pub audiobook: Option<Audiobook>,
+    /// Where audio without chapters starts, on a Host that keeps the user's place in it.
+    pub start: Option<f64>,
 }
 
 impl CanvasPage {
@@ -58,7 +60,10 @@ impl CanvasPage {
                 });
                 format!(r#"<video controls playsinline preload="metadata"{poster} src="{path}"></video>"#)
             }
-            MediaKind::Audio => format!(r#"<audio controls preload="metadata" src="{path}"></audio>"#),
+            MediaKind::Audio => {
+                let start = self.start.map_or_else(String::new, |at| format!(r#" data-start="{at}""#));
+                format!(r#"<audio controls preload="metadata"{start} src="{path}"></audio>"#)
+            }
             MediaKind::Image => format!(r#"<img alt="" src="{path}">"#),
             MediaKind::Html => match read_text(source).await {
                 Ok(text) => return text,

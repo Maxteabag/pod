@@ -22,6 +22,7 @@ mod card;
 pub(crate) use card::{audio_state, controls_card, open_publication, quick_ended, refresh_audio, show_card};
 mod checkpoints;
 mod controls;
+pub(crate) mod progress;
 mod seek;
 pub use seek::{seek_by, seek_to};
 #[cfg(feature = "e2e")]
@@ -94,6 +95,10 @@ struct Playing {
     seek: seek::Intent,
     waveform: waveform::Request,
     rate: f64,
+    /// Where an audio item starts once its sound does.
+    start: Option<f64>,
+    /// Reports where the user is in an audio artifact.
+    watch: Option<progress::Watch>,
     /// Last position flushed to disk for this video (seconds).
     last_persisted_pos: f64,
     /// Tells this item's late updates from a newer one's.
@@ -199,6 +204,7 @@ pub fn endpoint_changed() {
 pub fn shutdown() {
     release_idle();
     close();
+    progress::drain();
     checkpoints::drain();
 }
 
@@ -225,7 +231,8 @@ fn open_item(app: &crate::App, request: Request, card: Option<card::Card>) {
     bridge.set_frame(slint::Image::default());
     bridge.set_has_frame(false);
     bridge.set_playing(false);
-    let resume_at = if request.kind == Kind::Video { saved_position(&request.key) } else { None };
+    let start = card.as_ref().and_then(|card| card.start).filter(|at| *at > 0.0);
+    let resume_at = if request.kind == Kind::Video { saved_position(&request.key) } else { start };
     bridge.set_position(resume_at.unwrap_or(0.0) as f32);
     let length = request.duration_ms.max(0) as f64 / 1000.0;
     bridge.set_duration(length as f32);
@@ -241,8 +248,14 @@ fn open_item(app: &crate::App, request: Request, card: Option<card::Card>) {
     let path = request.path.trim().to_owned();
     let on_host = path.starts_with('/') && !path.starts_with("//");
     let quick = card.as_ref().is_some_and(|c| c.surface == card::Surface::Quick);
+    let watch = card.as_ref().filter(|_| request.kind == Kind::Audio).map(|card| {
+        let known = app.engine.borrow().playback_place(&card.id).map_or(0, |kept| kept.updated_at_ms);
+        progress::Watch::new(&card.id, known)
+    });
     let mut playing = Playing {
         card,
+        start,
+        watch,
         artifact: request.key.clone(),
         session: request.session.clone(),
         kind: request.kind,
@@ -424,12 +437,21 @@ fn finish_system_open(generation: u64, result: Result<tempfile::TempPath, String
 
 fn start_audio_fallback(playing: &mut Playing, autoplay: bool) {
     if autoplay {
-        platform::audio::with(|audio| audio.toggle_media(&playing.artifact, &playing.path));
+        platform::audio::with(|audio| {
+            audio.toggle_media(&playing.artifact, &playing.path);
+            start_at(audio, &playing.artifact, playing.start);
+        });
     }
     if playing.card.as_ref().is_some_and(|c| c.surface == card::Surface::Quick) {
         playing.ticker = Some(slint::Timer::default());
     } else {
         start_ticker(playing);
+    }
+}
+
+fn start_at(audio: &mut platform::audio::Audio, artifact: &str, start: Option<f64>) {
+    if let Some(at) = start.and_then(|at| Duration::try_from_secs_f64(at).ok()) {
+        audio.seek_media_to(artifact, at);
     }
 }
 
@@ -443,6 +465,9 @@ fn start_ticker(playing: &mut Playing) {
 /// and a fullscreen it made is left.
 pub fn close() {
     crate::artifacts_view::cancel_video_open();
+    if let Some(app) = crate::app() {
+        progress::look(&app);
+    }
     let Some(playing) = NOW.with(|now| now.borrow_mut().take()) else { return };
     seek::save(&playing);
     #[cfg(feature = "embedded-webview")]
@@ -565,9 +590,12 @@ pub fn toggle() {
                 crate::artifacts_view::unavailable(&app);
                 return;
             }
-            let rate = NOW.with(|now| now.borrow().as_ref().map_or(1.0, |p| p.rate));
+            let (rate, start) = NOW.with(|now| now.borrow().as_ref().map_or((1.0, None), |p| (p.rate, p.start)));
             platform::audio::with(|audio| {
                 audio.toggle_media(&artifact, &path);
+                if retry {
+                    start_at(audio, &artifact, start);
+                }
                 audio.set_media_rate(&artifact, rate);
             });
             follow_audio();

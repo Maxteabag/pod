@@ -23,6 +23,7 @@ const MAX_STATUS_ENTRIES: usize = 256;
 
 mod artifact_media;
 mod libraries;
+pub(crate) mod playback_progress;
 mod refresh;
 
 // i18n-screen: updates

@@ -218,7 +218,7 @@ pub fn restore_if_same(session: &str, key: &str, path: &str, kind: super::Kind) 
     let Some(app) = crate::app() else { return false };
     let same = NOW.with_borrow(|now| {
         now.as_ref().is_some_and(|p| {
-            p.session == session && p.path == path && p.artifact == key && p.kind == kind
+            p.session == session && card::plays(p, path) && p.artifact == key && p.kind == kind
                 && p.drag.is_none() && card::reusable(&app, p)
         })
     });

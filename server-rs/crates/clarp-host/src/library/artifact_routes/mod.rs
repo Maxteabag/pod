@@ -52,6 +52,7 @@ pub(super) async fn list_artifacts(
     let now_ms = app.clock.now_ms();
     if owner_reader {
         let key = ArtifactsCacheKey {
+            playback: app.library_cache.playback.revision(),
             limited,
             capable,
             representation: representation.to_owned(),
@@ -212,6 +213,7 @@ pub(super) async fn pinned_artifacts(
     let now_ms = app.clock.now_ms();
     let directory = app.fleet.directory();
     let key = PinnedCacheKey {
+        playback: app.library_cache.playback.revision(),
         capable,
         representation: representation.to_owned(),
     };
@@ -361,6 +363,10 @@ pub(super) async fn get_artifact(
             &headers,
         )
         .await;
+    }
+    if let Some(artifact_id) = rest.strip_suffix(playback::PATH) {
+        let answer = playback::read(&app, artifact_id, &principal, &headers).await?;
+        return Ok(Json(answer).into_response());
     }
     if let Some(artifact_id) = rest.strip_suffix("/revisions") {
         return revisions(&app, artifact_id.trim_matches('/'), &query).await;

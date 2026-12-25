@@ -15,6 +15,8 @@ let wantsPlayback = false;
 let playRequest = 0;
 let lastSavedAt = 0;
 let lastSaved = "";
+// Opening the book is not listening to it: only the user moves their place.
+let touched = false;
 
 function send(event) {
     window.ipc?.postMessage(JSON.stringify(event));
@@ -54,17 +56,31 @@ function updateTransport() {
 }
 
 function save(force = false) {
-    if (selected < 0 || byId("error").hidden === false) return;
+    if (!touched || selected < 0 || byId("error").hidden === false) return;
     const now = Date.now();
     if (!force && (pending !== null || now - lastSavedAt < 2000)) return;
     const state = {chapterIndex: selected, position: pending ?? audio.currentTime};
-    const json = JSON.stringify(state);
+    const finished = audio.ended && selected === chapters.length - 1;
+    const json = JSON.stringify([state, finished]);
     if (json === lastSaved) return;
     lastSaved = json;
     lastSavedAt = now;
-    try { localStorage.setItem(storageKey, json); } catch {}
-    send({resume: state});
+    keep(finished ? {chapterIndex: 0, position: chapters[0].start} : state);
+    const duration = pending === null && Number.isFinite(audio.duration) ? audio.duration : null;
+    send({heard: {...state, duration, finished, settled: force}});
 }
+
+function keep(state) {
+    try { localStorage.setItem(storageKey, JSON.stringify(state)); } catch {}
+}
+
+// The user went on from here on another device. A page that plays keeps its own place.
+window.follow = state => {
+    if (wantsPlayback || !audio.paused || !chapters[state.chapterIndex]) return;
+    touched = false;
+    keep(state);
+    openChapter(state.chapterIndex, state.position, false);
+};
 
 function seek(position) {
     const duration = audio.duration;
@@ -73,6 +89,7 @@ function seek(position) {
 
 function play() {
     wantsPlayback = true;
+    touched = true;
     const request = ++playRequest;
     // Calling play even if metadata is pending keeps the user gesture on the new source.
     audio.play().catch(() => {
@@ -100,7 +117,10 @@ function openChapter(index, position = chapters[index].start, remember = true) {
         pending = position;
     }
     updateTransport();
-    if (remember) save(true);
+    if (remember) {
+        touched = true;
+        save(true);
+    }
 }
 
 function changeChapter(offset) {
@@ -109,7 +129,9 @@ function changeChapter(offset) {
 }
 
 function seekBy(seconds) {
-    if (pending === null) seek(audio.currentTime + seconds);
+    if (pending !== null) return;
+    touched = true;
+    seek(audio.currentTime + seconds);
 }
 
 function selectTimestamp() {
@@ -184,7 +206,10 @@ byId("play").addEventListener("click", () => {
         play();
     }
 });
-slider.addEventListener("input", () => seek(Number(slider.value)));
+slider.addEventListener("input", () => {
+    touched = true;
+    seek(Number(slider.value));
+});
 speed.addEventListener("change", () => { audio.playbackRate = Number(speed.value); });
 audio.addEventListener("loadedmetadata", () => {
     const position = pending;

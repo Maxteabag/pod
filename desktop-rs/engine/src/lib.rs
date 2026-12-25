@@ -194,6 +194,8 @@ pub enum Change {
     /// Attention items, background jobs, artifacts, their loading, error or
     /// pending actions changed.
     Updates,
+    /// The user is somewhere else in an audio artifact (`playback_place`).
+    PlaybackProgress,
     /// The background job tracker changed (`agent_processes`).
     Processes,
     /// Tracked intentions, projected activity, filters, or mutation status changed.
@@ -433,6 +435,7 @@ pub struct Engine {
     decision_snooze_offered: bool,
     chunked_uploads: bool,
     uploads_library: bool,
+    playback_places: updates::playback_progress::Places,
     upload_image_offered: bool,
     server_info_loaded: bool,
     control_offered: bool,
@@ -711,6 +714,7 @@ impl Engine {
             decision_snooze_offered: false,
             chunked_uploads: false,
             uploads_library: false,
+            playback_places: Default::default(),
             upload_image_offered: false,
             server_info_loaded: false,
             control_offered: false,
