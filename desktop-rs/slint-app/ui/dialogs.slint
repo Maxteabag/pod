@@ -507,8 +507,9 @@ export component ConnectionPage inherits Modal {
                             // i18n: Connection page, accessibility label of a saved computer this app is not connected to now; {} is its name
                             : @tr("Saved computer {}", host.name);
                     }
-                    // i18n: Connection page, second line of the computer this app is connected to now; {} is its address
-                    Text { text: host.current ? @tr("Connected, {}", host.url) : host.url; color: Palette.muted; font-size: ChromeText.micro; overflow: elide; }
+                    // The connected computer's address is already in the field below; say it once.
+                    // i18n: Connection page, second line of the computer this app is connected to now
+                    Text { text: host.current ? @tr("Connected") : host.url; color: Palette.muted; font-size: ChromeText.micro; overflow: elide; }
                 }
             }
             server := Field {
