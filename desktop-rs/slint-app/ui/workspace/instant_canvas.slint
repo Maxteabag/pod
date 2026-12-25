@@ -3,7 +3,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { ChromeText } from "../theme.slint";
 import { Design } from "../design.slint";
-import { Palette } from "../theme.slint";
+import { Palette, Look } from "../theme.slint";
 import { ComposerReadout } from "../composer/readout.slint";
 import { TipButton } from "../composer.slint";
 import { LaunchHub } from "../launch.slint";
@@ -20,7 +20,8 @@ export component InstantCanvas inherits GlassPage {
     accessible-id: "instant-new-chat-canvas";
     // i18n: Instant New Chat Canvas accessibility label
     accessible-label: @tr("New chat");
-    property <length> stage-w: Math.clamp(self.width - Grid.u16, 0px, Grid.u410);
+    // The pill bar shares the composer's lane, so both start on one edge.
+    property <length> stage-w: Math.max(0px, Look.reading-lane(self.width));
     property <bool> narrow-stage: self.stage-w < Grid.u240;
 
     // Compact top pill bar: Default Harness/Model, Directory, Optional Persona, More options…
@@ -30,14 +31,16 @@ export component InstantCanvas inherits GlassPage {
         width: root.stage-w;
         height: root.narrow-stage ? 2 * Grid.u18 + Space.tight : Grid.u18;
         property <length> model-space: LaunchHub.instant-model-label == "" ? 0px : Math.min(Grid.u90, setup.width * 0.35);
-        property <length> setup-limit: Math.max(0px, (setup.width - 2 * Space.normal - self.model-space) / 2);
+        property <length> setup-room: Math.max(0px, setup.width - 2 * Space.normal - self.model-space);
         property <length> action-space: 3 * Space.normal + (root.has-session ? Grid.u16 : 0px);
-        property <length> action-limit: Math.max(0px, (actions.width - self.action-space) / (root.narrow-stage ? 1 : 2));
+        // A cap for very narrow panes only; it never depends on where the actions start.
+        property <length> action-limit: Math.max(0px, ((root.narrow-stage ? self.width : self.width * 0.45) - self.action-space) / (root.narrow-stage ? 1 : 2));
         setup := HorizontalLayout {
             x: 0px;
             y: 0px;
             height: Grid.u18;
-            width: root.narrow-stage ? parent.width : parent.width * 0.55;
+            // The setup pills take all the room the actions leave, so none elides beside empty space.
+            width: root.narrow-stage ? parent.width : Math.max(parent.width * 0.55, parent.width - actions.preferred-width - Space.normal);
             spacing: Space.normal;
             alignment: start;
             // The provider, a menu like the model beside it. A single tier
@@ -45,7 +48,7 @@ export component InstantCanvas inherits GlassPage {
             if !(LaunchHub.instant-tiered && LaunchHub.instant-providers.length <= 1): FollowSelect {
                 height: Grid.u15;
                 y: Grid.optical3;
-                width: Math.min(self.preferred-width, header.setup-limit);
+                width: Math.min(self.preferred-width, header.setup-room - dir.width);
                 horizontal-stretch: 0;
                 border-radius: Design.card;
                 accessible-id: "instant-harness-pill";
@@ -58,6 +61,7 @@ export component InstantCanvas inherits GlassPage {
                 selected => { LaunchHub.instant-choose-provider(self.current-index); }
             }
             if LaunchHub.instant-model-label != "": ComposerReadout {
+                pill: true;
                 y: (parent.height - self.height) / 2;
                 available: header.model-space;
                 width: self.compact-width;
@@ -68,10 +72,10 @@ export component InstantCanvas inherits GlassPage {
                 open-picker => { root.open-picker(self.absolute-position.x - root.absolute-position.x + self.width); }
             }
             // Working Directory pill
-            Rectangle {
+            dir := Rectangle {
                 height: Grid.u15;
                 y: Grid.optical3;
-                width: Math.min(inst-dir-row.preferred-width, header.setup-limit);
+                width: Math.min(inst-dir-row.preferred-width, header.setup-room / 2);
                 border-radius: Design.card;
                 background: inst-dir-touch.has-hover ? Palette.hover : Glass.card;
                 border-width: Grid.pixel;
