@@ -1,3 +1,8 @@
 #. archived chats list, empty state: no chat has been archived
 msgid "No archived chats"
 msgstr "没有已归档的聊天"
+
+#. composer, notice above the editor while voice is recorded; {} is the time recorded so far, such as 0:07
+msgctxt "composer"
+msgid "Recording {}"
+msgstr "正在录音 {}"

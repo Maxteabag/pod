@@ -311,6 +311,18 @@ fn wire_workspace_and_composer(window: &AppWindow) {
             platform::audio::with(|audio| audio.cancel_transcriptions_for_session(&session));
         })
     });
+    // Cancel beside the recording notice: throw the recording away, but only
+    // when it still records for this pane's chat.
+    window.bind_cancel_recording(|pane| {
+        with_window(|app, _| {
+            let session = app.session_of(&pane);
+            platform::audio::with(|audio| {
+                if audio.recording() && audio.recording_target() == session {
+                    audio.cancel_recording();
+                }
+            });
+        })
+    });
     window.bind_switch_workspace(|id| {
         if let Some(app) = crate::app() {
             app.engine
