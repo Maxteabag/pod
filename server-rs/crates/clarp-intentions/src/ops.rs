@@ -62,7 +62,8 @@ pub fn apply_upsert_record(
     if override_needed && (status == "verified_done" || !force_without_evidence) {
         return Err(evidence_required_error());
     }
-    let history_note = if note.is_empty() && override_needed {
+    let noted = !note.is_empty();
+    let history_note = if !noted && override_needed {
         "Marked done without evidence (explicit override)".to_string()
     } else {
         note
@@ -139,6 +140,9 @@ pub fn apply_upsert_record(
         }
         if status != old_status {
             existing.status = status.into();
+        }
+        // A note is kept also where the status stays as it was.
+        if status != old_status || noted {
             existing.status_history.push(StatusHistoryEntry {
                 status: status.into(),
                 at_ms: now_ms,
