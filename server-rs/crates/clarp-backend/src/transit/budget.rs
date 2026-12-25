@@ -18,7 +18,7 @@ const SIGNS_PER_TOKEN: usize = 3;
 /// Claude Code's `best` is `opus` by another name, and `opusplan` runs on `opus` and
 /// `sonnet` in turn, so it holds what the smaller of them holds.
 pub fn context_tokens(backend: &str, model: &str) -> usize {
-    let declared = crate::catalogue::declared(backend);
+    let declared = crate::catalogue::card(backend);
     let listed = |id: &str| {
         declared["models"].as_array().and_then(|models| {
             models
