@@ -144,7 +144,8 @@ fn chrome_requires_bounded_weights_and_an_explicit_family() {
         "Sidebar",
         "NavRail",
         "TabBar",
-        "TonePill",
+        // A real shared pill: a made-up one is refused as a new kind of chip.
+        "CheckPill",
         "Toolbar",
     ] {
         let source = format!(

@@ -116,7 +116,8 @@ pub(super) fn check(node: &Node, component: &str, ty: &str, report: &mut impl Fn
             elements(node).any(|parent| super::visible_when(&parent).as_deref() == Some(condition))
         };
         let correct_branch = match ty {
-            "Field" => match get("input-id").as_deref() {
+            // Janitor times are DurationFields; the model name is a plain Field.
+            "Field" | "DurationField" => match get("input-id").as_deref() {
                 Some(r#""module-editor-interval""#) => {
                     inside("!root.editor.uses-model")
                         || (inside("root.editor.uses-model")
