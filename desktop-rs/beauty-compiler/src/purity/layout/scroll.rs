@@ -232,11 +232,11 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
             if !binding(element, "height")
                 .is_some_and(|h| h.contains("root.height-self.y-Space.normal"))
             {
-                report("keep a gap between the final starter and the composer");
+                report("keep a gap between the launch status and the composer");
             }
             let separate = element.descendants().any(|n| {
                 n.kind() == K::Element
-                    && named(&n, "greeting")
+                    && named(&n, "notice")
                     && matches(&n, &[("x", "0px"), ("width", "root.stage-w")])
             });
             if !separate
@@ -247,7 +247,7 @@ pub(super) fn check(element: &Node, component: &str, ty: &str, report: &mut impl
                         .is_some_and(|space| space >= 16.)
                 })
             {
-                report("reserve a scrollbar gutter beside the chat starters");
+                report("reserve a scrollbar gutter beside the launch status");
             }
         }
         ("StartAgentDialog", "CheckPill") => {

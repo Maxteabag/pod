@@ -559,15 +559,13 @@ export component Pane inherits Rectangle {
             pane: root.pane;
             new-agent => { root.new-agent(); }
           }
-          // Zero-friction Instant New Chat Canvas (Blueprint #2): centered
-          // 820px stage with compact top pill bar, greeting header, and 4
-          // contextual starter chips. Cursor focuses straight into the floating
+          // Instant New Chat Canvas: a compact top pill bar over clean
+          // space. Cursor focuses straight into the floating
           // pill composer below; pressing Enter lazily starts the session.
           if root.showing-canvas: InstantCanvas {
             background: root.welcome-prism ? transparent : Palette.window;
             pane-id: root.pane.id;
             open-picker(right) => { root.open-picker(right); }
-            has-draft: composer.draft != "";
             width: parent.width;
             height: parent.height;
             has-session: root.pane.session != "";

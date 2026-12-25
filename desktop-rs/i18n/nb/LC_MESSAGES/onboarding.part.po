@@ -14,10 +14,6 @@ msgstr "Agenter"
 msgid "Ask a teammate to add you to a room."
 msgstr "Be noen på teamet om å legge deg til i et rom."
 
-#. Chat starter, editable request inserted into the message box
-msgid "Ask me three questions to help me plan a project."
-msgstr "Still meg tre spørsmål som hjelper meg å planlegge et prosjekt."
-
 #. Organization, invitation contains an unusable destination
 msgid "Ask your team for a link with a valid address."
 msgstr "Be teamet om en lenke med gyldig adresse."
@@ -143,22 +139,6 @@ msgstr "Enhetsnøkkel (valgfritt på denne datamaskinen)"
 #. Organization rooms, room type option for a direct conversation
 msgid "Direct"
 msgstr "Direkte"
-
-#. Chat starter, editable request inserted into the message box
-msgid "Draft a 15-minute agenda for a weekly team check-in."
-msgstr "Lag en agenda til et ukentlig teammøte på 15 minutter."
-
-#. Chat starter, editable request inserted into the message box
-msgid "Draft a friendly reminder to send feedback by Friday."
-msgstr "Skriv en vennlig påminnelse om å gi tilbakemelding innen fredag."
-
-#. Chat starter, draft an email
-msgid "Draft an email"
-msgstr "Skriv et e-postutkast"
-
-#. Instant New Chat Canvas subtitle below the greeting
-msgid "Edit your message below, then send it."
-msgstr "Rediger meldingen nedenfor og send den."
 
 #. Organization, required fields for a new owner
 msgid "Enter the setup key, name and email."
@@ -308,14 +288,6 @@ msgstr ""
 msgid "Plan"
 msgstr "Plan"
 
-#. Chat starter, draft a meeting agenda
-msgid "Plan a meeting"
-msgstr "Planlegg et møte"
-
-#. Chat starter, plan a project
-msgid "Plan a project"
-msgstr "Planlegg et prosjekt"
-
 #. Organization navigation, tab for administration of organization and group rules
 msgid "Policies"
 msgstr "Regler"
@@ -343,15 +315,6 @@ msgstr "Forny tilgang"
 #. composer, placeholder of the message editor in Standard mode when no agent name is set
 msgid "Reply…"
 msgstr "Svar…"
-
-#. Chat starter, review changes to a project
-msgid "Review changes"
-msgstr "Se over endringer"
-
-#. Chat starter, editable request inserted into the message box
-msgid "Review my latest code changes and explain any risks in plain language."
-msgstr ""
-"Se over de siste kodeendringene mine og forklar eventuelle risikoer på en enkel måte."
 
 #. Organization rooms, message field hint for the paused or writable state
 msgid "Room is paused"
@@ -450,10 +413,6 @@ msgstr "Kunne ikke laste inn meldingene. Sjekk tilkoblingen og prøv igjen."
 #. First-run onboarding page title when no local Pod Host is running yet
 msgid "Welcome to Pod"
 msgstr "Velkommen til Pod"
-
-#. Instant New Chat Canvas greeting heading
-msgid "What would you like to work on?"
-msgstr "Hva vil du jobbe med?"
 
 #. Organization, success after redeeming an invitation
 msgid "You’ve joined your team."

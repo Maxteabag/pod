@@ -1,5 +1,5 @@
 import { Space, Grid } from "@beauty/tokens.slint";
-import { Palette, Look, ChromeText } from "../theme.slint";
+import { Palette, ChromeText } from "../theme.slint";
 import { ToggleRow } from "../agent_controls.slint";
 import { TextButton } from "../kit/buttons.slint";
 
@@ -24,6 +24,8 @@ component UpdateButtons inherits HorizontalLayout {
     in property <bool> desktop;
     in property <string> update-id;
     in property <string> install-id;
+    // The button the arrow keys are on: 0 checks, 1 installs or copies.
+    in property <int> selected: -1;
     callback action(string);
     spacing: Space.normal;
     alignment: end;
@@ -32,6 +34,7 @@ component UpdateButtons inherits HorizontalLayout {
         text: root.update.checking ? @tr("Checking…") : @tr("Check for updates");
         accessible-id: root.desktop ? "desktop-update-check" : "host-update-check";
         enabled: root.update.can-check;
+        keyboard-selected: root.selected == 0;
         clicked => { root.action(root.update-id); }
     }
     if root.update.show-update: TextButton {
@@ -41,6 +44,7 @@ component UpdateButtons inherits HorizontalLayout {
             : @tr("Download update")) : root.update.updating ? @tr("Updating…") : @tr("Update Pod");
         accessible-id: root.install-id;
         primary: true;
+        keyboard-selected: root.selected == 1 && (root.update.can-update || root.update.command == "");
         enabled: root.update.can-update;
         clicked => { root.action(root.install-id); }
     }
@@ -48,17 +52,21 @@ component UpdateButtons inherits HorizontalLayout {
         // i18n: Settings, Software update, action to copy the command that installs the update.
         text: @tr("Copy command");
         accessible-id: "host-update-copy";
+        keyboard-selected: root.selected == 1 && !root.update.can-update;
         clicked => { root.action("host-update-copy"); }
     }
 }
 
 // How up to date Pod is, drawn as two ordinary settings rows: the state with
-// its buttons, and the switch that lets it update by itself.
+// its buttons, and the switch that lets it update by itself. The keyboard marks
+// the control it is on, never the whole card.
 export component SoftwareUpdateCard inherits Rectangle {
     in property <SoftwareUpdateCardData> update;
     in property <string> title;
     in property <bool> keyboard-current;
-    in property <bool> auto-selected;
+    // Which of its controls the keyboard is on: 0 and 1 the buttons, 2 the switch.
+    in property <int> selected-action;
+    property <int> selected: root.keyboard-current ? root.selected-action : -1;
     in property <bool> desktop;
     out property <string> update-id: root.desktop ? "desktop-software-update" : "host-software-update";
     property <string> install-id: root.desktop
@@ -68,7 +76,6 @@ export component SoftwareUpdateCard inherits Rectangle {
     property <bool> stacked: root.width < 40 * ChromeText.key;
     callback action(string);
     preferred-height: body.preferred-height;
-    border-radius: Look.r-control;
 
     body := VerticalLayout {
         padding: Space.medium;
@@ -107,6 +114,7 @@ export component SoftwareUpdateCard inherits Rectangle {
                 desktop: root.desktop;
                 update-id: root.update-id;
                 install-id: root.install-id;
+                selected: root.selected;
                 action(id) => { root.action(id); }
             }
         }
@@ -115,6 +123,7 @@ export component SoftwareUpdateCard inherits Rectangle {
             desktop: root.desktop;
             update-id: root.update-id;
             install-id: root.install-id;
+            selected: root.selected;
             action(id) => { root.action(id); }
         }
         if root.update.command != "": Text {
@@ -140,7 +149,7 @@ export component SoftwareUpdateCard inherits Rectangle {
             control-id: root.auto-id;
             checked: root.update.auto-update;
             enabled: root.update.can-auto-update;
-            keyboard-selected: root.keyboard-current && root.auto-selected;
+            keyboard-selected: root.selected == 2;
             toggled => { root.action(root.auto-id); }
         }
     }

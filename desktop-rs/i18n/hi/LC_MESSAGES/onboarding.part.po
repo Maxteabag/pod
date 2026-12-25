@@ -170,42 +170,6 @@ msgstr "साइडबार से चैट खोलें या नीच�
 msgid "New chat"
 msgstr "नई चैट"
 
-#. Chat starter, draft a meeting agenda
-msgid "Plan a meeting"
-msgstr "बैठक की योजना बनाएँ"
-
-#. Chat starter, editable request inserted into the message box
-msgid "Draft a 15-minute agenda for a weekly team check-in."
-msgstr "टीम की 15 मिनट की साप्ताहिक बैठक का एजेंडा बनाओ।"
-
-#. Chat starter, plan a project
-msgid "Plan a project"
-msgstr "प्रोजेक्ट की योजना बनाएँ"
-
-#. Chat starter, editable request inserted into the message box
-msgid "Ask me three questions to help me plan a project."
-msgstr "प्रोजेक्ट की योजना बनाने में मेरी मदद के लिए मुझसे तीन सवाल पूछो।"
-
-#. Chat starter, review changes to a project
-msgid "Review changes"
-msgstr "बदलावों की समीक्षा करें"
-
-#. Chat starter, editable request inserted into the message box
-msgid "Review my latest code changes and explain any risks in plain language."
-msgstr "कोड में मेरे हाल के बदलावों की समीक्षा करके आसान भाषा में जोखिम समझाओ।"
-
-#. Chat starter, draft an email
-msgid "Draft an email"
-msgstr "ईमेल का मसौदा बनाएँ"
-
-#. Chat starter, editable request inserted into the message box
-msgid "Draft a friendly reminder to send feedback by Friday."
-msgstr "शुक्रवार तक फ़ीडबैक भेजने की याद दिलाने के लिए एक विनम्र संदेश लिखो।"
-
-#. Instant New Chat Canvas subtitle below the greeting
-msgid "Edit your message below, then send it."
-msgstr "नीचे अपना मैसेज संपादित करें, फिर भेजें।"
-
 #. Instant New Chat Canvas status line while creating the agent session
 msgid "Starting a chat with {}…"
 msgstr "{} के साथ चैट शुरू हो रही है…"
@@ -321,10 +285,6 @@ msgstr "चैट पर वापस जाएँ · Esc"
 #. Instant New Chat Canvas button that opens the full advanced New Session dialog
 msgid "More options…"
 msgstr "और विकल्प…"
-
-#. Instant New Chat Canvas greeting heading
-msgid "What would you like to work on?"
-msgstr "आप किस पर काम करना चाहेंगे?"
 
 #. Organization navigation, tab for agents shared with the member's groups
 msgid "Agents"

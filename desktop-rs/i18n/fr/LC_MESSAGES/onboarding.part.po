@@ -170,42 +170,6 @@ msgstr "Ouvrez une discussion dans la barre latérale ou démarrez-en une ci-des
 msgid "New chat"
 msgstr "Nouvelle discussion"
 
-#. Chat starter, draft a meeting agenda
-msgid "Plan a meeting"
-msgstr "Préparer une réunion"
-
-#. Chat starter, editable request inserted into the message box
-msgid "Draft a 15-minute agenda for a weekly team check-in."
-msgstr "Prépare un ordre du jour pour notre point d’équipe hebdomadaire de 15 minutes."
-
-#. Chat starter, plan a project
-msgid "Plan a project"
-msgstr "Planifier un projet"
-
-#. Chat starter, editable request inserted into the message box
-msgid "Ask me three questions to help me plan a project."
-msgstr "Pose-moi trois questions pour m’aider à planifier un projet."
-
-#. Chat starter, review changes to a project
-msgid "Review changes"
-msgstr "Examiner les changements"
-
-#. Chat starter, editable request inserted into the message box
-msgid "Review my latest code changes and explain any risks in plain language."
-msgstr "Examine mes dernières modifications de code et explique les risques en termes simples."
-
-#. Chat starter, draft an email
-msgid "Draft an email"
-msgstr "Rédiger un e-mail"
-
-#. Chat starter, editable request inserted into the message box
-msgid "Draft a friendly reminder to send feedback by Friday."
-msgstr "Rédige un rappel cordial pour demander des retours d’ici vendredi."
-
-#. Instant New Chat Canvas subtitle below the greeting
-msgid "Edit your message below, then send it."
-msgstr "Modifiez votre message ci-dessous, puis envoyez-le."
-
 #. Instant New Chat Canvas status line while creating the agent session
 msgid "Starting a chat with {}…"
 msgstr "Ouverture d’une discussion avec {}…"
@@ -321,10 +285,6 @@ msgstr "Retour à la discussion · Esc"
 #. Instant New Chat Canvas button that opens the full advanced New Session dialog
 msgid "More options…"
 msgstr "Plus d’options…"
-
-#. Instant New Chat Canvas greeting heading
-msgid "What would you like to work on?"
-msgstr "Sur quoi souhaitez-vous travailler ?"
 
 #. Organization navigation, tab for agents shared with the member's groups
 msgid "Agents"

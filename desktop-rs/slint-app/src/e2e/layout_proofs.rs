@@ -50,31 +50,36 @@ pub(super) fn setting_tint(w: &AppWindow, frame: Box2) -> bool {
     })
 }
 
-// A selected parent row can show through the gutter to the right
-// of the update card, leaving a second outline with different corners.
-pub(super) fn update_tint(w: &AppWindow) {
-    let frame = descendant(&root(w), "host-update-start").and_then(|button| {
-        ancestors(button)
-            .filter_map(|item| surface(&item))
-            .map(|s| s.bounds)
-            .find(|b| b.3 > 64.)
-    });
-    let Some(card) = frame else {
-        return check(false, "the Update action belongs to a visible card");
+// The update card is drawn as plain rows: the page shows through it, and the
+// keyboard outlines the one control it is on.
+pub(super) fn update_plain(w: &AppWindow, selected: &str) {
+    let find = |id| descendant(&root(w), id).map(|item| bounds(&item));
+    let (Some(title), Some(button)) = (find("host-software-update"), find("host-update-check"))
+    else {
+        return check(false, "the update card shows its title and its buttons");
     };
     let image = headless::frame_rgb();
     let scale = w.window().scale_factor();
-    let px = |n: f32| (n * scale).round() as u32;
-    let clear = [0.25, 0.5, 0.75].into_iter().all(|fraction| {
-        let y = px(card.1 + card.3 * fraction);
+    let at = |x: f32, y: f32| {
         image
-            .get_pixel_checked(px(card.0 - 5.), y)
-            .zip(image.get_pixel_checked(px(card.right() + 3.), y))
-            .is_some_and(|(a, b)| a.0.into_iter().zip(b.0).all(|(l, r)| l.abs_diff(r) <= 2))
-    });
+            .get_pixel_checked((x * scale).round() as u32, (y * scale).round() as u32)
+            .map(|p| p.0)
+    };
+    let near = |a: [u8; 3], b: [u8; 3]| a.into_iter().zip(b).all(|(l, r)| l.abs_diff(r) <= 2);
+    let y = title.1 + title.3 / 2.;
+    let page = at(title.0 - 24., y);
+    let plain = [title.0 - 4., button.0 - 6.]
+        .into_iter()
+        .all(|x| page.zip(at(x, y)).is_some_and(|(a, b)| near(a, b)));
     check(
-        clear && setting_tint(w, card),
-        &format!("only the update card is tinted, leaving its gutter clear at {card:?}"),
+        plain,
+        &format!("the update card has no fill of its own at {title:?}"),
+    );
+    let ink = w.global::<Palette>().get_chrome_text();
+    let edge = find(selected).and_then(|c| at(c.0, c.1 + c.3 / 2.));
+    check(
+        edge.is_some_and(|p| near(p, [ink.red(), ink.green(), ink.blue()])),
+        &format!("the keyboard outlines {selected}: {edge:?}"),
     );
 }
 

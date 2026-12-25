@@ -208,31 +208,31 @@ fn short_launch_sheets_preserve_the_contact_and_both_actions() {
 }
 
 #[test]
-fn starter_actions_leave_the_scrollbar_clear() {
+fn launch_status_leaves_the_scrollbar_clear() {
     let canvas = include_str!("../../slint-app/ui/workspace/instant_canvas.slint");
     rejects(
         canvas,
         "root.height - self.y - Space.normal",
         "root.height - self.y",
-        "final starter",
+        "launch status and the composer",
     );
     rejects(
         canvas,
         "width: root.stage-w + Space.large;",
         "width: root.stage-w + Space.medium;",
-        "chat starters",
+        "beside the launch status",
     );
     rejects(
         canvas,
-        "greeting := VerticalLayout {\n            x: 0px;",
-        "greeting := VerticalLayout {",
-        "chat starters",
+        "notice := VerticalLayout {\n            x: 0px;",
+        "notice := VerticalLayout {",
+        "beside the launch status",
     );
     rejects(
         canvas,
         "width: root.stage-w;",
         "width: stage.visible-width;",
-        "chat starters",
+        "beside the launch status",
     );
 }
 

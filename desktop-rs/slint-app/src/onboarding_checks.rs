@@ -6,6 +6,8 @@ use crate::org_view::check::{center, click, item};
 use crate::{AppWindow, HostDownBridge, LaunchHub, OrgBridge, headless};
 use slint::{ComponentHandle, Model};
 
+const PROMPT: &str = "draft an agenda for the weekly check-in";
+
 struct Walk {
     start: Instant,
     stage: usize,
@@ -148,16 +150,17 @@ impl Walk {
                 headless::press_with(&[slint::platform::Key::Control], "n");
             }
             1 => {
-                self.shot("starters");
-                click(w, "instant-starter-1");
+                if !app.active_report().composer_focused {
+                    return false;
+                }
+                self.shot("new-chat");
+                headless::type_text(PROMPT);
             }
             2 => {
                 self.prompt = app.active_draft();
-                assert!(!self.prompt.is_empty());
+                assert_eq!(self.prompt, PROMPT);
                 assert!(!hub.get_instant_launching());
                 assert_eq!(app.engine.borrow().draft(&self.original), "keep");
-                hub.invoke_instant_starter("must not overwrite".into());
-                assert_eq!(app.active_draft(), self.prompt);
                 self.shot("editable");
                 crate::launch_view::close_instant(&app, w);
             }
@@ -166,7 +169,12 @@ impl Walk {
                 assert!(item(w, "rail-new-chat").is_none());
                 click(w, "sidebar-new-chat");
             }
-            4 => click(w, "instant-starter-1"),
+            4 => {
+                if !app.active_report().composer_focused {
+                    return false;
+                }
+                headless::type_text(PROMPT);
+            }
             5 => {
                 assert_eq!(app.active_draft(), self.prompt);
                 assert!(hub.get_instant_open() && !hub.get_instant_launching());
@@ -225,7 +233,10 @@ impl Walk {
             }
             8 => {
                 assert!(composer_visible(w));
-                click(w, "instant-starter-1");
+                if !app.active_report().composer_focused {
+                    return false;
+                }
+                headless::type_text(PROMPT);
             }
             9 => {
                 assert!(!app.active_draft().is_empty());

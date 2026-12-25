@@ -237,7 +237,6 @@ LaunchHub effort_chosen void int
 LaunchHub instant_choose_persona void int
 LaunchHub instant_choose_provider void int
 LaunchHub instant_pick_directory void -
-LaunchHub instant_starter void string
 LaunchHub instant_submit void string
 LaunchHub model_chosen void int
 LaunchHub move void int

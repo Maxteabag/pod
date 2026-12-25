@@ -170,42 +170,6 @@ msgstr "从侧边栏打开对话，或在下方开始新对话。"
 msgid "New chat"
 msgstr "新建对话"
 
-#. Chat starter, draft a meeting agenda
-msgid "Plan a meeting"
-msgstr "安排会议"
-
-#. Chat starter, editable request inserted into the message box
-msgid "Draft a 15-minute agenda for a weekly team check-in."
-msgstr "为每周 15 分钟的团队例会拟一份议程。"
-
-#. Chat starter, plan a project
-msgid "Plan a project"
-msgstr "规划项目"
-
-#. Chat starter, editable request inserted into the message box
-msgid "Ask me three questions to help me plan a project."
-msgstr "问我三个问题，帮我规划项目。"
-
-#. Chat starter, review changes to a project
-msgid "Review changes"
-msgstr "检查改动"
-
-#. Chat starter, editable request inserted into the message box
-msgid "Review my latest code changes and explain any risks in plain language."
-msgstr "检查我最近的代码改动，用通俗的话说明可能存在的风险。"
-
-#. Chat starter, draft an email
-msgid "Draft an email"
-msgstr "起草邮件"
-
-#. Chat starter, editable request inserted into the message box
-msgid "Draft a friendly reminder to send feedback by Friday."
-msgstr "帮我写一条友好提醒，请大家在周五之前反馈。"
-
-#. Instant New Chat Canvas subtitle below the greeting
-msgid "Edit your message below, then send it."
-msgstr "在下方编辑消息，然后发送。"
-
 #. Instant New Chat Canvas status line while creating the agent session
 msgid "Starting a chat with {}…"
 msgstr "正在与 {} 开始对话…"
@@ -321,10 +285,6 @@ msgstr "返回对话 · Esc"
 #. Instant New Chat Canvas button that opens the full advanced New Session dialog
 msgid "More options…"
 msgstr "更多选项…"
-
-#. Instant New Chat Canvas greeting heading
-msgid "What would you like to work on?"
-msgstr "你想做什么？"
 
 #. Organization navigation, tab for agents shared with the member's groups
 msgid "Agents"
