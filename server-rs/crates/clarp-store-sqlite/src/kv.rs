@@ -5,7 +5,7 @@ use std::path::Path;
 use clarp_ports::kv::{KeyValue, KeyValueEngine, StoreError, Write};
 use rusqlite::{Connection, OpenFlags, params};
 
-use crate::{ensure_wal_mode, vacuum, writer_flags};
+use crate::{beside, ensure_wal_mode, vacuum, writer_flags};
 
 pub(crate) const KV_SCHEMA_VERSION: i64 = 1;
 
@@ -79,6 +79,7 @@ fn existing_tables(path: &Path, mode: OpenFlags) -> Result<SqliteTables, StoreEr
     }
     Ok(SqliteTables {
         conn,
+        wal: None,
         read_only: !mode.contains(OpenFlags::SQLITE_OPEN_READ_WRITE),
     })
 }
@@ -120,8 +121,10 @@ impl KeyValueEngine for SqliteKeyValue {
                 )));
             }
         }
+        let wal = beside::Wal::of(&conn, path).map_err(failed)?;
         Ok(Box::new(SqliteTables {
             conn,
+            wal: Some(wal),
             read_only: false,
         }))
     }
@@ -129,11 +132,24 @@ impl KeyValueEngine for SqliteKeyValue {
 
 struct SqliteTables {
     conn: Connection,
+    /// The WAL of a store that is kept open to write, written back beside it.
+    wal: Option<beside::Wal>,
     read_only: bool,
+}
+
+impl SqliteTables {
+    fn committed(&self) {
+        if let Some(wal) = &self.wal {
+            wal.committed();
+        }
+    }
 }
 
 impl Drop for SqliteTables {
     fn drop(&mut self) {
+        if let Some(wal) = &self.wal {
+            wal.closing();
+        }
         if !self.read_only {
             let _ = vacuum::checkpoint_wal_truncate(&self.conn);
         }
@@ -159,6 +175,7 @@ impl KeyValue for SqliteTables {
             .map_err(failed)?
             .execute(params![table, key, value])
             .map_err(failed)?;
+        self.committed();
         Ok(())
     }
 
@@ -168,7 +185,9 @@ impl KeyValue for SqliteTables {
         }
         let tx = self.conn.transaction().map_err(failed)?;
         apply_writes(&tx, writes)?;
-        tx.commit().map_err(failed)
+        tx.commit().map_err(failed)?;
+        self.committed();
+        Ok(())
     }
 
     fn delete(&mut self, table: &str, key: &str) -> Result<bool, StoreError> {
@@ -178,6 +197,7 @@ impl KeyValue for SqliteTables {
             .map_err(failed)?
             .execute(params![table, key])
             .map_err(failed)?;
+        self.committed();
         Ok(removed > 0)
     }
 
