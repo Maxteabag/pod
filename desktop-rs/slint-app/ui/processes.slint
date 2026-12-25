@@ -5,7 +5,7 @@ import { ChromeText } from "theme.slint";
 import { Design } from "design.slint";
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Palette, Look, ChatLook, Motion } from "theme.slint";
-import { IconButton } from "kit/buttons.slint";
+import { IconButton, TextButton } from "kit/buttons.slint";
 import { FlowAction } from "kit/flow_action.slint";
 import { AvatarArt } from "avatar.slint";
 
@@ -273,17 +273,13 @@ export component ProcessPopover inherits Rectangle {
                                     if job.silence != "": Text { text: job.silence; color: Palette.warning; font-size: ChromeText.micro; overflow: elide; }
                                     if job.outcome != "": Text { text: job.outcome; color: Palette.chrome-text; font-size: ChromeText.micro; overflow: elide; }
                                 }
-                                if job.can-stop: Rectangle {
-                                    width: Grid.u11;
-                                    height: Grid.u11;
-                                    border-radius: Design.fine;
-                                    background: stop-touch.has-hover ? Palette.hover : transparent;
-                                    accessible-role: button;
+                                // A labelled, full-size button: a bare glyph read as a checkbox.
+                                if job.can-stop: TextButton {
+                                    // i18n: process list popover, button on a job's row that asks to stop it (verb)
+                                    text: @tr("Stop");
                                     // i18n: process list popover, accessibility label of a job's stop button (an action: asks to stop it); {} is the job's title
                                     accessible-label: @tr("Stop {}", job.title);
-                                    accessible-action-default => { root.request-stop("job", job.id); }
-                                    Image { width: Grid.u6; height: Grid.u6; source: @image-url("icons/stop.svg"); colorize: Palette.muted; }
-                                    stop-touch := TouchArea { mouse-cursor: pointer; clicked => { root.request-stop("job", job.id); } }
+                                    clicked => { root.request-stop("job", job.id); }
                                 }
                             }
                         }
@@ -316,17 +312,12 @@ export component ProcessPopover inherits Rectangle {
                                     Text { text: helper.name; color: Palette.text; font-size: ChromeText.detail; overflow: elide; }
                                     Text { text: helper.detail; color: Palette.muted; font-size: ChromeText.micro; overflow: elide; }
                                 }
-                                Rectangle {
-                                    width: Grid.u11;
-                                    height: Grid.u11;
-                                    border-radius: Design.fine;
-                                    background: helper-stop.has-hover ? Palette.hover : transparent;
-                                    accessible-role: button;
+                                TextButton {
+                                    // i18n: process list popover, button on a sub-agent's row that asks to stop it (verb)
+                                    text: @tr("Stop");
                                     // i18n: process list popover, accessibility label of a sub-agent's stop button (an action: asks to stop it); {} is the sub-agent's name
                                     accessible-label: @tr("Stop {}", helper.name);
-                                    accessible-action-default => { root.request-stop("helper", helper.session); }
-                                    Image { width: Grid.u6; height: Grid.u6; source: @image-url("icons/stop.svg"); colorize: Palette.muted; }
-                                    helper-stop := TouchArea { mouse-cursor: pointer; clicked => { root.request-stop("helper", helper.session); } }
+                                    clicked => { root.request-stop("helper", helper.session); }
                                 }
                                 Image { source: @image-url("icons/chevron-right.svg"); width: ChromeText.control; height: self.width; colorize: Palette.chrome-text; accessible-role: none; }
                             }
