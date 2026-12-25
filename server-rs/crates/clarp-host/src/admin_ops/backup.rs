@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use super::unchanged::{PreviousBackup, SourceState};
 use crate::VERSION;
 
 pub(crate) const BACKUP_FORMAT: u32 = 2;
@@ -35,6 +36,10 @@ pub(crate) struct BackupDbEntry {
     pub bytes: u64,
     pub sha256: String,
     pub integrity: String,
+    /// The live database as this snapshot read it, when it held still meanwhile: the next
+    /// pre-upgrade backup copies this snapshot if the database is still exactly that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<SourceState>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -250,13 +255,18 @@ pub(crate) fn sqlite_integrity_check(path: &Path) -> Result<String, String> {
     Ok(result)
 }
 
-fn vacuum_into(src: &Path, dst: &Path) -> Result<(), String> {
+fn vacuum_into(src: &Path, dst: &Path, durability: Durability) -> Result<(), String> {
     let conn = Connection::open_with_flags(
         src,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
     .map_err(|why| format!("cannot open {}: {why}", src.display()))?;
     let _ = conn.busy_timeout(std::time::Duration::from_secs(5));
+    if durability == Durability::SyncedTogether {
+        // VACUUM INTO writes its copy with the durability of the connection it reads with.
+        conn.execute_batch("PRAGMA synchronous=OFF")
+            .map_err(|why| format!("cannot prepare {}: {why}", src.display()))?;
+    }
     let dst_str = dst
         .to_str()
         .ok_or_else(|| format!("non-UTF-8 backup destination path: {}", dst.display()))?;
@@ -313,7 +323,30 @@ pub(crate) fn create_backup(
     create_backup_with_options(data_dir, dest, server_id, now_ms, true)
 }
 
-fn snapshot_database(data_dir: &Path, dest: &Path, rel: &Path) -> Result<BackupDbEntry, String> {
+/// When a snapshot's bytes reach the disk.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Durability {
+    /// Each database is synced as it is written.
+    Each,
+    /// The caller syncs the backup's file system once, before it writes the manifest.
+    SyncedTogether,
+}
+
+/// Syncs the file system `dir` is on, where the system can do that in one call.
+#[cfg(target_os = "linux")]
+fn sync_together(dir: &Path) -> Result<(), String> {
+    let handle =
+        std::fs::File::open(dir).map_err(|why| format!("cannot open {}: {why}", dir.display()))?;
+    rustix::fs::syncfs(&handle).map_err(|why| format!("cannot sync {}: {why}", dir.display()))
+}
+
+fn snapshot_database(
+    data_dir: &Path,
+    dest: &Path,
+    rel: &Path,
+    durability: Durability,
+    previous: Option<&PreviousBackup>,
+) -> Result<BackupDbEntry, String> {
     let relpath = rel.to_string_lossy().into_owned();
     if !is_safe_relpath(&relpath) {
         return Err(format!("refusing unsafe backup database path: {relpath}"));
@@ -321,8 +354,16 @@ fn snapshot_database(data_dir: &Path, dest: &Path, rel: &Path) -> Result<BackupD
     if let Some(parent) = rel.parent() {
         ensure_private_subdir(dest, parent)?;
     }
+    let src = data_dir.join(rel);
     let dst = dest.join(rel);
-    vacuum_into(&data_dir.join(rel), &dst)?;
+    let before = SourceState::of(&src);
+    if let (Some(previous), Some(live)) = (previous, &before)
+        && let Some(entry) = previous.copy_unchanged(rel, live, &dst)
+    {
+        return Ok(entry);
+    }
+    vacuum_into(&src, &dst, durability)?;
+    let source = before.filter(|before| SourceState::of(&src).as_ref() == Some(before));
     let integrity = sqlite_integrity_check(&dst)?;
     if integrity != "ok" {
         return Err(format!(
@@ -335,9 +376,13 @@ fn snapshot_database(data_dir: &Path, dest: &Path, rel: &Path) -> Result<BackupD
         bytes,
         sha256,
         integrity,
+        source,
     })
 }
 
+/// The snapshot an install takes before it replaces the Host. Most databases belong to agents
+/// that have not run since the last install: theirs are copied from that install's snapshot
+/// (shared blocks where the file system has them) rather than vacuumed and checked again.
 pub(super) fn pre_upgrade_backup(
     data_dir: &Path,
     dest: &Path,
@@ -355,6 +400,13 @@ pub(super) fn pre_upgrade_backup(
             ensure_private_subdir(dest, parent)?;
         }
     }
+    let earlier = PreviousBackup::beside(dest);
+    let earlier = earlier.as_ref();
+    let durability = if cfg!(target_os = "linux") {
+        Durability::SyncedTogether
+    } else {
+        Durability::Each
+    };
     // Separate databases can be copied together. Publish the manifest only
     // after every worker has verified and hashed its snapshots.
     let workers = std::thread::available_parallelism()
@@ -367,7 +419,7 @@ pub(super) fn pre_upgrade_backup(
                 scope.spawn(move || {
                     chunk
                         .iter()
-                        .map(|rel| snapshot_database(data_dir, dest, rel))
+                        .map(|rel| snapshot_database(data_dir, dest, rel, durability, earlier))
                         .collect::<Result<Vec<_>, _>>()
                 })
             })
@@ -378,6 +430,8 @@ pub(super) fn pre_upgrade_backup(
         }
         Ok::<_, String>(databases)
     })?;
+    #[cfg(target_os = "linux")]
+    sync_together(dest)?;
     let manifest = BackupManifest {
         format: BACKUP_FORMAT,
         created_at_ms: now_ms,
@@ -415,7 +469,7 @@ pub(crate) fn create_backup_with_options(
 
     let db_entries = collect_databases(data_dir)
         .iter()
-        .map(|rel| snapshot_database(data_dir, dest, rel))
+        .map(|rel| snapshot_database(data_dir, dest, rel, Durability::Each, None))
         .collect::<Result<Vec<_>, _>>()?;
 
     let mut file_entries = Vec::new();

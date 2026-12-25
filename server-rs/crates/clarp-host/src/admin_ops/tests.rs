@@ -4,8 +4,8 @@ use rusqlite::Connection;
 
 use super::apns_doctor_summary;
 use super::backup::{
-    BackupManifest, MANIFEST_FILE, create_backup, create_backup_with_options, sha256_file,
-    sqlite_integrity_check, verify_backup,
+    BackupManifest, MANIFEST_FILE, create_backup, create_backup_with_options, load_manifest,
+    pre_upgrade_backup, sha256_file, sqlite_integrity_check, verify_backup,
 };
 use super::restore::{acquire_host_lock, offline_restore_cli, restore_backup};
 
@@ -382,6 +382,148 @@ fn db_only_pre_upgrade_restore_preserves_backups_and_media_dirs() {
         b"keep-me-too"
     );
 
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Makes a database look as if it was last written a minute ago.
+#[cfg(unix)]
+fn settle(path: &std::path::Path) {
+    let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+    file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(60))
+        .unwrap();
+}
+
+/// Puts other, equally valid words in a finished snapshot and its manifest, so that a later
+/// backup shows whether it copied the snapshot or read the live database.
+#[cfg(unix)]
+fn mark_snapshot(snap: &std::path::Path, rel: &str, value: &str) {
+    seed_kv_db(&snap.join(rel), "hello", value);
+    let mut manifest = load_manifest(snap).unwrap();
+    let entry = manifest
+        .databases
+        .iter_mut()
+        .find(|entry| entry.relpath == rel)
+        .unwrap();
+    (entry.bytes, entry.sha256) = sha256_file(&snap.join(rel)).unwrap();
+    std::fs::write(
+        snap.join(MANIFEST_FILE),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn pre_upgrade_backup_copies_unchanged_databases_and_reads_changed_ones() {
+    let root = temp_dir("incremental");
+    let (data, backups) = (root.join("data"), root.join("backups"));
+    std::fs::create_dir_all(&backups).unwrap();
+    let rels = ["fleet.db", "agents/a1/log.db", "agents/a2/log.db"];
+    for rel in rels {
+        seed_kv_db(&data.join(rel), "hello", "live");
+        settle(&data.join(rel));
+    }
+    let first = backups.join("pre-upgrade-1");
+    pre_upgrade_backup(&data, &first, 1, "old").unwrap();
+    for rel in rels {
+        mark_snapshot(&first, rel, "earlier");
+    }
+
+    // Opening a database sets its mode, which changes no content.
+    std::fs::set_permissions(
+        data.join(rels[1]),
+        std::os::unix::fs::PermissionsExt::from_mode(0o600),
+    )
+    .unwrap();
+    seed_kv_db(&data.join(rels[2]), "hello", "written since");
+    settle(&data.join(rels[2]));
+    // An unfinished backup is not one to copy from.
+    std::fs::create_dir_all(backups.join("pre-upgrade-2")).unwrap();
+
+    let second = backups.join(".pre-upgrade-3.tmp");
+    pre_upgrade_backup(&data, &second, 2, "old").unwrap();
+    assert_eq!(read_kv_db(&second.join(rels[0]), "hello"), "earlier");
+    assert_eq!(read_kv_db(&second.join(rels[1]), "hello"), "earlier");
+    assert_eq!(read_kv_db(&second.join(rels[2]), "hello"), "written since");
+    assert_eq!(mode_of(&second.join(rels[1])), 0o600);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn pre_upgrade_backup_reads_anew_what_it_cannot_vouch_for() {
+    let root = temp_dir("incremental-doubt");
+    let (data, backups) = (root.join("data"), root.join("backups"));
+    std::fs::create_dir_all(&backups).unwrap();
+    let (damaged, recent) = ("agents/a1/log.db", "agents/a2/log.db");
+    for rel in [damaged, recent] {
+        seed_kv_db(&data.join(rel), "hello", "live");
+    }
+    settle(&data.join(damaged));
+    let first = backups.join("pre-upgrade-1");
+    pre_upgrade_backup(&data, &first, 1, "old").unwrap();
+    // Written within the clock's tick of the snapshot: it says nothing of a later write.
+    let manifest = load_manifest(&first).unwrap();
+    let source = |rel: &str| {
+        let entry = manifest.databases.iter().find(|entry| entry.relpath == rel);
+        entry.unwrap().source.clone()
+    };
+    assert!(source(damaged).is_some());
+    assert!(source(recent).is_none());
+
+    let snapshot = first.join(damaged);
+    let mut bytes = std::fs::read(&snapshot).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 0xff;
+    std::fs::write(&snapshot, bytes).unwrap();
+
+    let second = backups.join("pre-upgrade-2");
+    pre_upgrade_backup(&data, &second, 2, "old").unwrap();
+    for rel in [damaged, recent] {
+        assert_eq!(read_kv_db(&second.join(rel), "hello"), "live");
+    }
+    assert_eq!(verify_backup(&second).unwrap()["ok"], true);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A running Host keeps its databases open, so what it writes stays in the write-ahead log and
+/// the database file itself does not change.
+#[cfg(unix)]
+#[test]
+fn pre_upgrade_backup_reads_anew_what_only_the_write_ahead_log_tells() {
+    let root = temp_dir("incremental-wal");
+    let (data, backups) = (root.join("data"), root.join("backups"));
+    std::fs::create_dir_all(&backups).unwrap();
+    let rel = "agents/a1/log.db";
+    let (database, log) = (data.join(rel), data.join(format!("{rel}-wal")));
+    seed_kv_db(&database, "hello", "before");
+    let open = Connection::open(&database).unwrap();
+    open.execute_batch("PRAGMA wal_autocheckpoint=0; UPDATE t SET v = 'logged';")
+        .unwrap();
+    settle(&database);
+    settle(&log);
+    let file = std::fs::read(&database).unwrap();
+
+    let first = backups.join("pre-upgrade-1");
+    pre_upgrade_backup(&data, &first, 1, "old").unwrap();
+    assert_eq!(read_kv_db(&first.join(rel), "hello"), "logged");
+    mark_snapshot(&first, rel, "earlier");
+
+    // The same log says nothing new; one written to does.
+    let second = backups.join("pre-upgrade-2");
+    pre_upgrade_backup(&data, &second, 2, "old").unwrap();
+    assert_eq!(read_kv_db(&second.join(rel), "hello"), "earlier");
+    open.execute_batch("UPDATE t SET v = 'logged since';")
+        .unwrap();
+    std::fs::File::open(&log)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(30))
+        .unwrap();
+    assert_eq!(std::fs::read(&database).unwrap(), file);
+    let third = backups.join("pre-upgrade-3");
+    pre_upgrade_backup(&data, &third, 3, "old").unwrap();
+    assert_eq!(read_kv_db(&third.join(rel), "hello"), "logged since");
+    drop(open);
     let _ = std::fs::remove_dir_all(&root);
 }
 
