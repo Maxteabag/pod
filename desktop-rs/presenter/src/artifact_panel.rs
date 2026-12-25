@@ -457,6 +457,34 @@ pub fn parse_file_url(target: &str) -> Option<(PathBuf, Option<(usize, usize)>)>
     Some((path, range))
 }
 
+/// The most of a cited file that is shown.
+const CITED_FILE_MAX: u64 = 256 * 1024;
+
+/// The start of a file a message cites, as text. The path comes from a
+/// model's words, so only a regular file is read (a pipe or a device would
+/// never end), and no more of it than is shown.
+pub fn read_cited_file(path: &std::path::Path) -> Option<String> {
+    use std::io::Read as _;
+    if !std::fs::metadata(path).ok()?.is_file() {
+        return None;
+    }
+    let mut start = Vec::new();
+    std::fs::File::open(path).ok()?.take(CITED_FILE_MAX).read_to_end(&mut start).ok()?;
+    match String::from_utf8(start) {
+        Ok(text) => Some(text),
+        Err(error) => {
+            // The end may cut a character in two; anything else is no text.
+            let utf8 = error.utf8_error();
+            let mut start = error.into_bytes();
+            if start.len() as u64 != CITED_FILE_MAX || utf8.error_len().is_some() {
+                return None;
+            }
+            start.truncate(utf8.valid_up_to());
+            String::from_utf8(start).ok()
+        }
+    }
+}
+
 // ---- Living Canvas diff, steering, and HTML export --------------------------
 
 /// Extracts the non-empty paragraph or bounded line slice around `byte_offset`

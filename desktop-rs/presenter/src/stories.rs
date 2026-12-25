@@ -123,17 +123,6 @@ pub fn is_external_http_url(raw: &str) -> bool {
     raw.starts_with("https://") || raw.starts_with("http://")
 }
 
-/// Sanitizes an artifact ID and filename into safe cache subdirectory and file names.
-/// Rejects path traversal (`..`, `.`, separators, control chars) by hashing unsafe IDs.
-pub fn safe_video_components(artifact_id: &str, name: &str) -> (String, String) {
-    let folder = match clarp_core::links::safe_cache_subdir(artifact_id) {
-        Ok(hashed) => hashed,
-        Err(_) => clarp_core::org_client::sha256_hex(artifact_id.as_bytes()),
-    };
-    let file = clarp_core::links::safe_cache_filename(name, "story.mp4");
-    (folder, file)
-}
-
 /// Resolves the default video filename for a slide when `slide.file_name` is empty.
 pub fn video_filename(slide: &StorySlide) -> String {
     if !slide.file_name.is_empty() {
@@ -289,23 +278,6 @@ mod tests {
         assert!(is_external_http_url("https://example.com/clip.mp4"));
         assert!(is_external_http_url("http://localhost/clip.mp4"));
         assert!(!is_external_http_url("/api/media/1"));
-    }
-
-    #[test]
-    fn safe_video_components_sanitizes_traversal_and_special_chars() {
-        let (dir1, file1) = safe_video_components("art/1:2", "../../clip?v=1.mp4");
-        assert!(!dir1.contains('/') && !dir1.contains("..") && dir1.len() == 64);
-        assert_eq!(file1, "clip_v_1.mp4");
-
-        let (dir2, file2) = safe_video_components("..", "..");
-        assert_ne!(dir2, "..");
-        assert_ne!(dir2, ".");
-        assert_eq!(dir2.len(), 64);
-        assert_eq!(file2, "story.mp4");
-
-        let (dir3, file3) = safe_video_components("ok-id", "-flag.mp4");
-        assert_eq!(dir3.len(), 64);
-        assert_eq!(file3, "flag.mp4");
     }
 
     #[test]
