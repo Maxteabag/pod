@@ -804,7 +804,7 @@ export component ArtifactSidePanel inherits Rectangle {
                             if index == 0 && ArtifactPanelBridge.plan-outcome != "": PlanOutcome { }
                             FittedTableRow {
                                 data-row: data-row;
-                                row-index: index;
+                                row-index: index; last-row: index + 1 == fitted-table.rows.length;
                                 sizes: fitted-table.sizes;
                                 reader-line: ArtifactPanelBridge.reader-target == 0 ? ArtifactPanelBridge.reader-line : -1;
                                 body-size: viewport.text-size;
