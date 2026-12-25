@@ -589,6 +589,9 @@ mod tests {
         assert_eq!(changed.get("running_children"), Some(&json!(0)));
         let muted = event(json!({"kind": "mute-changed", "session": "a", "fields": {"muted": true}}));
         assert!(matches!(step(&muted, true, false), Step::Patch { parent: None, .. }));
+        let proactive = event(json!({"type": "agent-roster", "kind": "proactive", "session": "a", "agent_id": "a1",
+            "fields": {"second_thought": "on", "lingering": "default", "proactive_eligible": true}}));
+        assert!(matches!(step(&proactive, true, false), Step::Patch { parent: None, .. }), "an agent's proactive choice patches its row");
     }
 
     #[test]

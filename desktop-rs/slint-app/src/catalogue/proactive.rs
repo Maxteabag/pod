@@ -103,7 +103,8 @@ fn hour(end: bool) -> Setting {
         |_| (0..=pro::HOUR_MAX).map(|h| Choice::new(h.to_string(), pro::hour_text(h))).collect(),
         move |app| {
             let now = settings(app);
-            if end { now.quiet_hours_end } else { now.quiet_hours_start }.to_string()
+            let hour = if end { now.quiet_hours_end } else { now.quiet_hours_start };
+            hour.to_string()
         },
         move |app, _, value| {
             if let Ok(hour) = value.parse::<i64>() {
