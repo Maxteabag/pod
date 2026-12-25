@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Runs one machine's share of a test binary, so several machines run `cargo test` between them.
+# Cargo starts it in place of each test binary, with the binary and its arguments:
+#
+#   TEST_SHARD=2/4 CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER=$PWD/tools/test-shard cargo test --workspace
+#
+# TEST_SHARD=N/M takes every M-th test of the binary's own list, starting at the N-th, so each test
+# is in exactly one share, a new one included, and no list has to be kept. A program that lists no
+# tests runs whole in the first share. Without TEST_SHARD everything runs here.
+set -euo pipefail
+binary=$1
+shift
+shard=${TEST_SHARD:-1/1}
+index=${shard%/*}
+count=${shard#*/}
+if ! [[ $index =~ ^[1-9][0-9]*$ && $count =~ ^[1-9][0-9]*$ ]] || [ "$index" -gt "$count" ]; then
+    echo "test-shard: TEST_SHARD is N/M with N from 1 to M, not '$shard'" >&2
+    exit 2
+fi
+[ "$count" = 1 ] && exec "$binary" "$@"
+
+# A documentation test's program lists nothing and still succeeds, so an empty list is no proof that
+# there is nothing to run: whatever names no test runs whole, once.
+listed=$("$binary" "$@" --list --format terse 2>/dev/null | sed -n 's/: test$//p') || listed=
+if [ -z "$listed" ]; then
+    [ "$index" = 1 ] && exec "$binary" "$@"
+    exit 0
+fi
+mapfile -t names < <(awk -v n="$index" -v m="$count" 'NR % m == n % m' <<<"$listed")
+if [ "${#names[@]}" = 0 ]; then
+    echo "test-shard $shard: no test of ${binary##*/} is in this share"
+    exit 0
+fi
+exec "$binary" "$@" --exact "${names[@]}"
