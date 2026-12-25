@@ -31,6 +31,8 @@ use clarp_kernel::python;
 use clarp_kernel::turn::Outcome;
 use clarp_ports::kv::{KeyValue, StoreError, Write};
 use clarp_protocol::requests::SendRequest;
+use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -108,6 +110,17 @@ pub struct Desk {
     carried: std::sync::Mutex<crate::kept::Carried>,
     /// Wakes the runner when heartbeat settings or an agent's switch change.
     wake: tokio::sync::Notify,
+}
+
+/// Whether nobody is given a heartbeat (`CLARP_HEARTBEATS_DISABLED`).
+pub(crate) fn disabled_set() -> bool {
+    let said = std::env::var("CLARP_HEARTBEATS_DISABLED").unwrap_or_default();
+    matches!(said.to_lowercase().as_str(), "1" | "true" | "yes")
+}
+
+/// The hours agents are given heartbeats in, on this machine's clock: `HH:MM-HH:MM`, empty for all.
+pub(crate) fn active_hours_set() -> String {
+    std::env::var("CLAUDE_PWA_HEARTBEAT_ACTIVE_HOURS").unwrap_or_default()
 }
 
 /// The fields of the heartbeat's book read entry by entry.
@@ -391,10 +404,42 @@ fn due(book: &mut Book, agent_id: &str, seen: &Seen, now_ms: i64) -> Option<Stri
     Some(rules::prompt_text(interrupted, plan))
 }
 
+const MINUTES_OF_A_DAY: u32 = 24 * 60;
+
+/// Whether a moment is in the owner's quiet hours, on this clock.
+fn quiet_at(span: &str, at_ms: i64, zone: &TimeZone) -> bool {
+    let Ok(at) = Timestamp::from_millisecond(at_ms) else {
+        return false;
+    };
+    let clock = at.to_zoned(zone.clone()).time();
+    let minute = i32::from(clock.hour()) * 60 + i32::from(clock.minute());
+    rules::outside_active_hours(span, minute.unsigned_abs())
+}
+
+/// The first moment from this one on in which a heartbeat may be sent. `None`: there is none in
+/// any day.
+fn out_of_quiet(span: &str, from_ms: i64, zone: &TimeZone) -> Option<i64> {
+    if !quiet_at(span, from_ms, zone) {
+        return Some(from_ms);
+    }
+    let minute = from_ms.div_euclid(60_000);
+    // A day in which the clock is set back is an hour longer.
+    (1..=i64::from(MINUTES_OF_A_DAY) + 60)
+        .map(|later| (minute + later) * 60_000)
+        .find(|at| !quiet_at(span, *at, zone))
+}
+
 /// The runner's turn: every agent that has the heartbeat on is looked at, and the ones
-/// that are due are sent the prompt.
+/// that are due are sent the prompt. In the owner's quiet hours nobody is looked at, so that
+/// what falls due then is sent once they are over.
 async fn tick(app: &App) {
-    if app.config.heartbeats_disabled {
+    if app.config.heartbeats_disabled
+        || quiet_at(
+            &app.config.heartbeat_active_hours,
+            app.clock.now_ms(),
+            &TimeZone::system(),
+        )
+    {
         return;
     }
     let directory = app.fleet.directory();
@@ -461,6 +506,15 @@ fn any_enabled(app: &App) -> bool {
 pub fn run(app: &App) {
     if app.config.heartbeats_disabled {
         return;
+    }
+    let span = &app.config.heartbeat_active_hours;
+    if !python::strip(span).is_empty()
+        && !(0..MINUTES_OF_A_DAY).any(|minute| rules::outside_active_hours(span, minute))
+    {
+        eprintln!(
+            "clarp-host: CLAUDE_PWA_HEARTBEAT_ACTIVE_HOURS={span:?} leaves no quiet hours \
+             (expected HH:MM-HH:MM)"
+        );
     }
     let app = app.clone();
     let every = Duration::from_millis(app.config.heartbeats_checked_every_ms.max(50));
@@ -611,7 +665,12 @@ async fn status(State(app): State<App>, Query(asked): Query<HashMap<String, Stri
         )
     });
     match schedule.await {
-        Ok(schedule) => {
+        Ok(mut schedule) => {
+            if let Some(next) = schedule["next_heartbeat_at"].as_i64() {
+                let span = &app.config.heartbeat_active_hours;
+                schedule["next_heartbeat_at"] =
+                    json!(out_of_quiet(span, next, &TimeZone::system()));
+            }
             let answer = json!({
                 "ok": true,
                 "session": session,
@@ -635,6 +694,35 @@ pub fn routes() -> Router<App> {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod due_work_tests {
     use super::*;
+
+    #[test]
+    fn a_heartbeat_due_in_the_quiet_hours_waits_until_they_are_over() {
+        let zone = TimeZone::get("Europe/Oslo").unwrap();
+        let at = |said: &str| {
+            let said: jiff::civil::DateTime = said.parse().unwrap();
+            said.to_zoned(zone.clone())
+                .unwrap()
+                .timestamp()
+                .as_millisecond()
+        };
+        let span = "08:00-22:00";
+        for (due, sent) in [
+            ("2026-06-01T07:59:30", "2026-06-01T08:00:00"),
+            ("2026-06-01T08:00:00", "2026-06-01T08:00:00"),
+            ("2026-06-01T21:59:59", "2026-06-01T21:59:59"),
+            ("2026-06-01T22:00:00", "2026-06-02T08:00:00"),
+            // The night the clock is set back an hour.
+            ("2026-10-24T23:10:00", "2026-10-25T08:00:00"),
+        ] {
+            assert_eq!(out_of_quiet(span, at(due), &zone), Some(at(sent)), "{due}");
+        }
+        assert_eq!(
+            out_of_quiet("09:00-09:00", at("2026-06-01T09:00:00"), &zone),
+            None
+        );
+        assert_eq!(out_of_quiet("", 5, &zone), Some(5));
+        assert_eq!(out_of_quiet("in the day", 5, &zone), Some(5));
+    }
 
     #[tokio::test]
     async fn the_cached_book_matches_what_the_store_accepted() {

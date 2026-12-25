@@ -148,7 +148,7 @@ is not reported again while it stays the same.
 
 It is report only: no label, state, job or helper is changed. The
 `autocorrect` option (default false) is reserved for that and is not acted on.
-Heartbeat quiet hours (`CLAUDE_PWA_HEARTBEAT_ACTIVE_HOURS`) apply. A run
+The heartbeat's quiet hours do not apply to it. A run
 where Jev does not answer fails with "Jev did not answer; nothing reported",
 so repeated failures surface through the usual Janitor attention alert.
 

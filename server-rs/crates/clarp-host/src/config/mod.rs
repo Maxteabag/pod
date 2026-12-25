@@ -220,6 +220,8 @@ pub struct Config {
     /// heartbeat sent from outside is refused (`CLARP_HEARTBEATS_DISABLED`, as on the
     /// Python Host).
     pub heartbeats_disabled: bool,
+    /// The hours of the day agents are given heartbeats in (`heartbeat::active_hours_set`).
+    pub heartbeat_active_hours: String,
     /// Whether the out-of-band intentions observer automatically captures committed human prompts
     /// into `intentions/items.json` (`--intentions-auto-capture`, `CLARP_INTENTIONS_AUTO_CAPTURE`,
     /// or `[intentions] auto_capture = true` in `config.toml`). Defaults to `false`.
@@ -721,10 +723,8 @@ impl Config {
             relay_config,
             relay_also,
             relay_stand_in,
-            heartbeats_disabled: {
-                let said = std::env::var("CLARP_HEARTBEATS_DISABLED").unwrap_or_default();
-                matches!(said.to_lowercase().as_str(), "1" | "true" | "yes")
-            },
+            heartbeats_disabled: crate::heartbeat::disabled_set(),
+            heartbeat_active_hours: crate::heartbeat::active_hours_set(),
             intentions_auto_capture,
             modules,
             gateway,

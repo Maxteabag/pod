@@ -2813,9 +2813,8 @@ agent's heartbeat on and off (`POST /agent-heartbeat`) and read its cadence and 
 (`GET /agent-heartbeat/status`), with the Python Host's statuses, fields and words; the scenario
 `the-heartbeat` compares them. A Host started with `CLARP_HEARTBEATS_DISABLED` wakes nobody and takes no
 heartbeat from outside, as the Python Host; the Hosts of the conformance run are started so. Not built with
-it: the hours of the day in which nobody is woken and the settings an environment gives
-(`CLAUDE_PWA_HEARTBEAT_*`: the rule for the hours is in the kernel, the Host reads none of the variables,
-and the owner's Host on workstation sets none of them, looked on 16 Nov); a keeper that serves an agent
+it: the settings an environment gives (`CLAUDE_PWA_HEARTBEAT_*`, but for the hours of the day in which
+nobody is woken: `CLAUDE_PWA_HEARTBEAT_ACTIVE_HOURS` is read since contract 299); a keeper that serves an agent
 instead (janitors); and the two other signs that wake an agent that has backed off, its team moving and a
 promotion in a leader's memory (teams and leaders). At its first run against the reference (43961721912) the
 scenario's 41 steps were answered the same by both Hosts: every refusal of a setting in its words, the

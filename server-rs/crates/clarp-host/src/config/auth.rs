@@ -25,6 +25,7 @@ are read from and written to the file --peers names; a Host started without it h
 The owner's settings are read from config.toml in the folder --config names; a Host started
 without it takes every such setting's default and runs no account reset command.
 CLARP_HEARTBEATS_DISABLED=1 turns the heartbeat of every agent off.
+CLAUDE_PWA_HEARTBEAT_ACTIVE_HOURS=HH:MM-HH:MM gives heartbeats only in those hours of the day, on this machine's clock.
 CLARP_INTENTIONS_AUTO_CAPTURE=1 (or [intentions] auto_capture = true in config.toml) enables the out-of-band intentions observer.
 CLARP_MODULES_PRESET=standard|minimal|full (or [modules] preset/enable/disable/search in config.toml) configures enabled Host modules.";
 
