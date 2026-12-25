@@ -2,6 +2,7 @@ import { Grid, Space } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
 import { ChromeText, Palette } from "../theme.slint";
 import { TooltipArea } from "../tooltip.slint";
+import { Glass } from "../glass.slint";
 
 // Measure the context and model labels before sharing the available header space.
 export component ComposerReadout inherits Rectangle {
@@ -14,6 +15,10 @@ export component ComposerReadout inherits Rectangle {
     in property <string> model-description;
     in property <length> action-size;
     in property <length> available;
+    // Beside the New chat pills, the model is a pill like them. In the chat
+    // header it is bare, like the header actions beside it.
+    in property <bool> pill;
+    in property <bool> bare;
     callback open-picker();
 
     // A negative value denotes missing usage or an unknown capacity.
@@ -25,8 +30,9 @@ export component ComposerReadout inherits Rectangle {
     property <length> readout-gap: root.model-label == "" || root.meter == "" ? 0px
         : Design.tactile ? Space.section : Space.small;
     property <length> label-room: Math.max(0px, root.available - root.indicator - root.readout-gap
-        - (Design.tactile ? 2 * Space.medium : 0px));
-    property <length> model-pad: Design.sheet ? Space.tight : Design.tactile ? Space.small : Space.normal;
+        - (root.boxed ? 2 * Space.medium : 0px));
+    property <bool> boxed: Design.tactile && !root.pill;
+    property <length> model-pad: root.pill ? Space.room : Design.sheet ? Space.tight : Design.tactile ? Space.small : Space.normal;
     property <length> model-trim: 2 * root.model-pad + Space.tight + Grid.u6;
     property <length> model-want: root.model-label == "" ? 0px : model-text.preferred-width + root.model-trim;
     // Share a shortage, leaving at least one legible model name fragment and
@@ -38,19 +44,19 @@ export component ComposerReadout inherits Rectangle {
     out property <length> compact-width: root.indicator + root.meter-span + root.readout-gap + root.model-span;
     property <length> readout-start: Math.max(0px, (root.width - root.compact-width) / 2);
 
-    height: root.action-size + (Design.tactile ? 2 * Design.clearance : 0px);
-    background: Design.tactile ? Palette.bubble : transparent;
-    border-width: Design.tactile && !Design.borderless ? Grid.pixel : 0px;
+    height: root.action-size + (root.boxed ? 2 * Design.clearance : 0px);
+    background: root.boxed ? Palette.bubble : transparent;
+    border-width: root.boxed && !Design.borderless ? Grid.pixel : 0px;
     border-color: Palette.shadow;
-    border-radius: Design.tactile ? Design.inner : 0px;
-    if Design.tactile && !Design.borderless: Rectangle {
+    border-radius: root.boxed ? Design.inner : 0px;
+    if root.boxed && !Design.borderless: Rectangle {
         x: Design.inner;
         y: Grid.pixel;
         width: Math.max(0px, root.width - 2 * self.x);
         height: Grid.u1;
         background: Palette.shadow.with-alpha(0.55);
     }
-    if Design.tactile && !Design.borderless: Rectangle {
+    if root.boxed && !Design.borderless: Rectangle {
         x: Design.inner;
         y: root.height - self.height;
         width: Math.max(0px, root.width - 2 * self.x);
@@ -134,17 +140,18 @@ export component ComposerReadout inherits Rectangle {
         accessible-id: root.model-label != "" ? "composer-model:" + root.pane-id : "";
         accessible-label: root.model-description;
         accessible-action-default => { model-touch.dismiss(); root.open-picker(); }
-        property <bool> model-glass: Design.floating && Design.glass && !Design.tactile;
+        property <bool> model-glass: !root.bare && !root.pill && Design.floating && Design.glass && !Design.tactile;
         property <bool> model-lit: model-touch.has-hover || model-keys.has-focus;
         Rectangle {
             y: (parent.height - self.height) / 2;
             width: parent.width;
-            height: Math.min(parent.height, Math.max(ChromeText.note * 1.5 + Space.normal, parent.height - Space.medium));
-            border-radius: Math.min(Design.inner, Grid.u4);
+            height: root.pill ? parent.height : Math.min(parent.height, Math.max(ChromeText.note * 1.5 + Space.normal, parent.height - Space.medium));
+            border-radius: root.pill ? Design.card : Math.min(Design.inner, Grid.u4);
             background: model-touch.pressed ? Palette.control : model-box.model-lit ? Palette.hover
+                : root.pill ? Glass.card
                 : model-box.model-glass ? Palette.control.transparentize(1 - Design.surface-opacity) : transparent;
-            border-width: model-keys.has-focus || (model-box.model-glass && !Design.borderless) ? Grid.pixel : 0px;
-            border-color: model-keys.has-focus ? Palette.focus : Palette.chrome-text.with-alpha(0.18);
+            border-width: model-keys.has-focus || root.pill || (model-box.model-glass && !Design.borderless) ? Grid.pixel : 0px;
+            border-color: model-keys.has-focus ? Palette.focus : root.pill ? Palette.rule : Palette.chrome-text.with-alpha(0.18);
             animate background { duration: Design.feedback; easing: ease-out; }
         }
         model-text := Text {
@@ -152,10 +159,10 @@ export component ComposerReadout inherits Rectangle {
             width: Math.max(0px, parent.width - root.model-trim);
             height: parent.height;
             text: root.model-label;
-            color: Design.tactile ? Palette.accent : model-box.model-lit ? Palette.chrome-text : Palette.muted;
-            font-family: Design.tactile ? Palette.code-family : Palette.chrome-family;
-            font-size: Design.tactile ? ChromeText.detail : ChromeText.note;
-            font-weight: 500;
+            color: root.pill ? Palette.chrome-text : Design.tactile ? Palette.accent : model-box.model-lit ? Palette.chrome-text : Palette.muted;
+            font-family: root.boxed ? Palette.code-family : Palette.chrome-family;
+            font-size: root.pill ? ChromeText.small : Design.tactile ? ChromeText.detail : ChromeText.note;
+            font-weight: root.pill ? 400 : 500;
             vertical-alignment: center;
             overflow: elide;
             animate color { duration: Design.feedback; easing: ease-out; }
@@ -166,7 +173,7 @@ export component ComposerReadout inherits Rectangle {
             width: Grid.u6;
             height: Grid.u6;
             source: @image-url("../icons/chevron-down.svg");
-            colorize: Design.tactile ? Palette.accent : Palette.muted;
+            colorize: root.boxed ? Palette.accent : Palette.muted;
         }
         model-keys := FocusScope {
             focus-on-click: false;

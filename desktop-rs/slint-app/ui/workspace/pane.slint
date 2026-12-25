@@ -564,7 +564,8 @@ export component Pane inherits Rectangle {
           // space. Cursor focuses straight into the floating
           // pill composer below; pressing Enter lazily starts the session.
           if root.showing-canvas: InstantCanvas {
-            background: root.welcome-prism ? transparent : Palette.window;
+            // The pane's own backdrop shows through, so no band ends at the composer.
+            background: transparent;
             pane-id: root.pane.id;
             open-picker(right) => { root.open-picker(right); }
             width: parent.width;

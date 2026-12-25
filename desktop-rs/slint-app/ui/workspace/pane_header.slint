@@ -134,6 +134,7 @@ export component PaneHeader inherits Rectangle {
     readout := ComposerReadout {
       visible: root.has-readout;
       available: root.readout-room;
+      bare: true;
       width: self.compact-width + (Design.tactile ? 2 * Space.medium : 0px);
       x: root.readout-end - self.width - Space.tight;
       y: (parent.height - self.height) / 2;
