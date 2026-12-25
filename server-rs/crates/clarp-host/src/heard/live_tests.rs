@@ -51,6 +51,18 @@ where
     (format!("ws://{addr}/bidi"), headers_seen)
 }
 
+fn listening_to(terms: &[&str]) -> VocabularyLookup {
+    let terms: Vec<String> = terms.iter().map(|t| (*t).to_string()).collect();
+    Box::new(move |_, _, _| {
+        let terms = terms.clone();
+        Box::pin(async move { Listening { terms, run: 0 } })
+    })
+}
+
+fn no_run() -> RunFinish {
+    Box::new(|_, _, _| Box::pin(async {}))
+}
+
 async fn next_json(told: &mut tokio::sync::mpsc::Receiver<Told>) -> Value {
     match tokio::time::timeout(Duration::from_secs(5), told.recv())
         .await
@@ -191,7 +203,8 @@ async fn live_stream_handles_interim_multi_turn_accumulation_and_audio_stream_en
         upstream_url,
         api_key: Box::new(|| Some("secret-live-key".into())),
         is_local_only: Box::new(|_| false),
-        vocabulary: Box::new(|_| vec!["Maximus".into(), "Clarp".into()]),
+        vocabulary: listening_to(&["Maximus", "Clarp"]),
+        finish_run: no_run(),
         start_timeout: Duration::from_secs(5),
         handshake_timeout: Duration::from_secs(5),
         post_eof_wait: Duration::from_secs(2),
@@ -328,7 +341,8 @@ async fn live_stream_refuses_hears_locally_only_without_contacting_upstream() {
         upstream_url: format!("ws://{addr}/bidi"),
         api_key: Box::new(|| Some("secret-key".into())),
         is_local_only: Box::new(|session| session == "private-agent"),
-        vocabulary: Box::new(|_| Vec::new()),
+        vocabulary: listening_to(&[]),
+        finish_run: no_run(),
         start_timeout: Duration::from_secs(5),
         handshake_timeout: Duration::from_secs(5),
         post_eof_wait: Duration::from_secs(1),
@@ -381,7 +395,8 @@ async fn live_stream_silence_emits_empty_final_text_cleanly() {
         upstream_url,
         api_key: Box::new(|| Some("secret-key".into())),
         is_local_only: Box::new(|_| false),
-        vocabulary: Box::new(|_| Vec::new()),
+        vocabulary: listening_to(&[]),
+        finish_run: no_run(),
         start_timeout: Duration::from_secs(5),
         handshake_timeout: Duration::from_secs(5),
         post_eof_wait: Duration::from_secs(1),
@@ -408,4 +423,235 @@ async fn live_stream_silence_emits_empty_final_text_cleanly() {
     assert_eq!(final_msg["text"], "");
     assert_eq!(final_msg["transcription_id"], "silent-1");
     task.await.unwrap();
+}
+
+/// A client that streams at once, before `ready`, loses none of it: audio and `end` sent while
+/// Gemini is still taking the setup reach Gemini, in their order, once it has.
+#[tokio::test]
+async fn live_stream_keeps_audio_and_end_sent_before_ready() {
+    let seen = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let seen_by_mock = seen.clone();
+    let (upstream_url, _) = spawn_mock_gemini(move |mut ws, _| {
+        let seen = seen_by_mock.clone();
+        async move {
+            let _setup = ws.next().await.unwrap().unwrap();
+            // Long enough for everything the client said to be waiting at the Host.
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            ws.send(WsMessage::Text(r#"{"setupComplete":{}}"#.into()))
+                .await
+                .unwrap();
+            for _ in 0..3 {
+                let said = ws.next().await.unwrap().unwrap();
+                seen.lock()
+                    .await
+                    .push(serde_json::from_str(said.to_text().unwrap()).unwrap());
+            }
+            ws.send(WsMessage::Text(
+                json!({"serverContent": {
+                    "inputTranscription": {"text": "Before ready."},
+                    "turnComplete": true
+                }})
+                .to_string()
+                .into(),
+            ))
+            .await
+            .unwrap();
+        }
+    })
+    .await;
+
+    let hooks = LiveHooks {
+        upstream_url,
+        api_key: Box::new(|| Some("secret-key".into())),
+        is_local_only: Box::new(|_| false),
+        vocabulary: listening_to(&[]),
+        finish_run: no_run(),
+        start_timeout: Duration::from_secs(5),
+        handshake_timeout: Duration::from_secs(5),
+        post_eof_wait: Duration::from_secs(2),
+    };
+    let (line, mut carrier) = Line::new();
+    let task = tokio::spawn(serve_live(line, hooks));
+    let start = json!({"type": "start", "sample_rate": 16000}).to_string();
+    carrier.heard.said(Heard::Text(start)).unwrap();
+    carrier.heard.said(Heard::Bytes(vec![1, 2, 3, 4])).unwrap();
+    carrier.heard.said(Heard::Bytes(vec![5, 6])).unwrap();
+    let end = json!({"type": "end"}).to_string();
+    carrier.heard.said(Heard::Text(end)).unwrap();
+
+    assert_eq!(next_json(&mut carrier.told).await["type"], "ready");
+    assert_eq!(next_json(&mut carrier.told).await["type"], "segment");
+    let final_msg = next_json(&mut carrier.told).await;
+    assert_eq!(final_msg["type"], "final");
+    assert_eq!(final_msg["text"], "Before ready.");
+    task.await.unwrap();
+
+    let seen = seen.lock().await.clone();
+    assert_eq!(seen[0]["realtimeInput"]["audio"]["data"], "AQIDBA==");
+    assert_eq!(seen[1]["realtimeInput"]["audio"]["data"], "BQY=");
+    assert_eq!(seen[2], json!({"realtimeInput": {"audioStreamEnd": true}}));
+}
+
+/// The chat the start frame names is the one whose words Gemini listens for, compiled under
+/// the stream's own trace id, and the run that recorded them keeps the final transcript.
+#[tokio::test]
+async fn live_stream_listens_for_the_named_chat_and_its_run_keeps_what_was_heard() {
+    let seen_setup = Arc::new(Mutex::new(None::<Value>));
+    let setup_capture = seen_setup.clone();
+    let (upstream_url, _) = spawn_mock_gemini(move |mut ws, _| {
+        let setup_capture = setup_capture.clone();
+        async move {
+            let first = ws.next().await.unwrap().unwrap();
+            *setup_capture.lock().await =
+                Some(serde_json::from_str(first.to_text().unwrap()).unwrap());
+            ws.send(WsMessage::Text(r#"{"setupComplete":{}}"#.into()))
+                .await
+                .unwrap();
+            let _end = ws.next().await;
+            ws.send(WsMessage::Text(
+                json!({"serverContent": {
+                    "inputTranscription": {"text": "The Ringerikskraft demo."},
+                    "turnComplete": true
+                }})
+                .to_string()
+                .into(),
+            ))
+            .await
+            .unwrap();
+        }
+    })
+    .await;
+
+    let asked = Arc::new(std::sync::Mutex::new(Vec::<(String, String, bool)>::new()));
+    let finished = Arc::new(std::sync::Mutex::new(Vec::<(i64, String)>::new()));
+    let (asked_by_hook, finished_by_hook) = (asked.clone(), finished.clone());
+    let hooks = LiveHooks {
+        upstream_url,
+        api_key: Box::new(|| Some("secret-key".into())),
+        is_local_only: Box::new(|_| false),
+        vocabulary: Box::new(move |session, trace, hands_free| {
+            asked_by_hook
+                .lock()
+                .unwrap()
+                .push((session, trace, hands_free));
+            Box::pin(async {
+                Listening {
+                    terms: vec!["Koko".into(), "Ringerikskraft".into()],
+                    run: 7,
+                }
+            })
+        }),
+        finish_run: Box::new(move |run, transcript, _| {
+            finished_by_hook.lock().unwrap().push((run, transcript));
+            Box::pin(async {})
+        }),
+        start_timeout: Duration::from_secs(5),
+        handshake_timeout: Duration::from_secs(5),
+        post_eof_wait: Duration::from_secs(2),
+    };
+    let (line, mut carrier) = Line::new();
+    let task = tokio::spawn(serve_live(line, hooks));
+    let start = json!({"type": "start", "session": " koko ", "hands_free": true});
+    carrier.heard.said(Heard::Text(start.to_string())).unwrap();
+    let ready = next_json(&mut carrier.told).await;
+    assert_eq!(ready["type"], "ready");
+    let end = json!({"type": "end"}).to_string();
+    carrier.heard.said(Heard::Text(end)).unwrap();
+    assert_eq!(next_json(&mut carrier.told).await["type"], "segment");
+    assert_eq!(next_json(&mut carrier.told).await["type"], "final");
+    task.await.unwrap();
+
+    let setup = seen_setup.lock().await.clone().unwrap();
+    assert_eq!(
+        setup["setup"]["inputAudioTranscription"]["customVocabulary"],
+        json!(["Koko", "Ringerikskraft"])
+    );
+    let trace = ready["trace_id"].as_str().unwrap().to_string();
+    assert_eq!(
+        *asked.lock().unwrap(),
+        vec![("koko".to_string(), trace, true)]
+    );
+    assert_eq!(
+        *finished.lock().unwrap(),
+        vec![(7, "The Ringerikskraft demo.".to_string())]
+    );
+}
+
+/// Compiling the chat's words does not wait for the socket to Google to open, nor the other
+/// way round: each is under way while the other is.
+#[tokio::test]
+async fn live_stream_compiles_the_vocabulary_while_the_upstream_socket_opens() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let upstream_url = format!("ws://{}/bidi", listener.local_addr().unwrap());
+    let (reached, upstream_reached) = tokio::sync::oneshot::channel::<()>();
+    let (compiling, compile_started) = tokio::sync::oneshot::channel::<()>();
+    let met = Arc::new(AtomicBool::new(false));
+    let met_upstream = met.clone();
+    tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let _ = reached.send(());
+        // The handshake is answered only once the vocabulary is being compiled.
+        let waited = tokio::time::timeout(Duration::from_secs(2), compile_started).await;
+        met_upstream.store(matches!(waited, Ok(Ok(()))), Ordering::SeqCst);
+        let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+        let _setup = ws.next().await;
+        ws.send(WsMessage::Text(r#"{"setupComplete":{}}"#.into()))
+            .await
+            .unwrap();
+        let _end = ws.next().await;
+        ws.send(WsMessage::Text(
+            json!({"serverContent": {"turnComplete": true}})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+    });
+
+    let compiling = std::sync::Mutex::new(Some(compiling));
+    let upstream_reached = Arc::new(Mutex::new(Some(upstream_reached)));
+    let saw_upstream = Arc::new(AtomicBool::new(false));
+    let saw = saw_upstream.clone();
+    let hooks = LiveHooks {
+        upstream_url,
+        api_key: Box::new(|| Some("secret-key".into())),
+        is_local_only: Box::new(|_| false),
+        vocabulary: Box::new(move |_, _, _| {
+            let started = compiling.lock().unwrap().take();
+            let (upstream_reached, saw) = (upstream_reached.clone(), saw.clone());
+            Box::pin(async move {
+                // Said once the compile is polled, not when it is asked for.
+                if let Some(started) = started {
+                    let _ = started.send(());
+                }
+                // The compile finishes only once the socket to Google is being opened.
+                if let Some(reached) = upstream_reached.lock().await.take() {
+                    let waited = tokio::time::timeout(Duration::from_secs(2), reached).await;
+                    saw.store(matches!(waited, Ok(Ok(()))), Ordering::SeqCst);
+                }
+                Listening::default()
+            })
+        }),
+        finish_run: no_run(),
+        start_timeout: Duration::from_secs(5),
+        handshake_timeout: Duration::from_secs(5),
+        post_eof_wait: Duration::from_secs(2),
+    };
+    let (line, mut carrier) = Line::new();
+    let task = tokio::spawn(serve_live(line, hooks));
+    let start = json!({"type": "start", "session": "koko"}).to_string();
+    carrier.heard.said(Heard::Text(start)).unwrap();
+    assert_eq!(next_json(&mut carrier.told).await["type"], "ready");
+    let end = json!({"type": "end"}).to_string();
+    carrier.heard.said(Heard::Text(end)).unwrap();
+    assert_eq!(next_json(&mut carrier.told).await["type"], "final");
+    task.await.unwrap();
+    assert!(
+        met.load(Ordering::SeqCst),
+        "the dial waited for the compile"
+    );
+    assert!(
+        saw_upstream.load(Ordering::SeqCst),
+        "the compile waited for the dial"
+    );
 }
