@@ -18,6 +18,7 @@ import { SoftwareUpdateCard, SoftwareUpdateCardData } from "settings/update.slin
 import { ActivityEditor } from "settings/activity.slint";
 import { ScopeMenu } from "settings/scope.slint";
 import { ConnectionBridge } from "features/connection_bridge.slint";
+import { QuickSummonBridge } from "quick_summon.slint";
 export { SoftwareUpdateCardData }
 
 // One line of the settings surface: a section title, a switch, a choice
@@ -104,6 +105,9 @@ export component Settings inherits GlassPage {
     // Estimate offscreen positions until the delegate reports its actual header.
     property <int> requested: -1;
     property <int> placed: -1;
+    // Rows, their highlight and rules stop this far short of the list's
+    // right edge: the overlay scrollbar's 12 px plus an 8 px gap.
+    property <length> list-gutter: Space.section;
     property <length> row-top;
     property <length> title-height;
     property <int> attempts;
@@ -255,8 +259,13 @@ export component Settings inherits GlassPage {
                 background: Glass.enabled ? Glass.layer : transparent;
                 backdrop-blur: Glass.blur;
                 vertical-stretch: 0;
+                // One page-title inset (16) across the app's pages.
+                property <length> aligned-x: Math.max(Grid.u110 + Space.panel, title.x + title.width + Space.gutter);
+                property <length> tight-x: title.x + title.width + Space.gutter;
+                // A narrow window starts the search beside the title rather than shrinking it first.
+                property <bool> search-tight: close-button.x - 2 * Space.normal - Grid.u100 - self.aligned-x < Grid.u120;
                 title := Text {
-                    x: Space.panel;
+                    x: Space.large;
                     y: (Look.header-height - self.height) / 2;
                     font-family: Palette.chrome-family;
                     // i18n: Settings, page title (noun)
@@ -267,7 +276,7 @@ export component Settings inherits GlassPage {
                     vertical-alignment: center;
                 }
                 search := Field {
-                    x: root.wide ? Math.max(Grid.u110 + Space.panel, title.x + title.width + Space.gutter) : Space.panel;
+                    x: !root.wide ? Space.large : parent.search-tight ? parent.tight-x : parent.aligned-x;
                     y: root.wide ? (Look.header-height - self.height) / 2 : Look.header-height;
                     width: Math.max(0px, (root.wide ? scope-menu.x : category-menu.x) - Space.normal - self.x);
                     height: Grid.u18;
@@ -282,7 +291,8 @@ export component Settings inherits GlassPage {
                 scope-menu := ScopeMenu {
                     x: close-button.x - self.width - Space.normal;
                     y: (Look.header-height - self.height) / 2;
-                    width: Math.min(Grid.u100, Math.max(0px, close-button.x - title.x - title.width - 2 * Space.normal));
+                    // The scope menu gives way before the search field drops under 240 px.
+                    width: Math.min(Grid.u100, Math.max(0px, close-button.x - 2 * Space.normal - parent.tight-x - Grid.u120));
                     scope: root.scope;
                     host-state: root.host-state;
                     computer-name: ConnectionBridge.computer-name;
@@ -291,9 +301,9 @@ export component Settings inherits GlassPage {
                 }
                 category-menu := SelectBox {
                     visible: !root.wide;
-                    x: parent.width - Space.panel - self.width;
+                    x: parent.width - Space.large - self.width;
                     y: Look.header-height + (search.height - self.height) / 2;
-                    width: root.wide ? 0px : Math.min(Grid.u90, (parent.width - 2 * Space.panel) / 2);
+                    width: root.wide ? 0px : Math.min(Grid.u90, (parent.width - 2 * Space.large) / 2);
                     accessible-id: "settings-category";
                     // i18n: Settings page, accessibility label of the menu that picks a group of settings (noun)
                     accessible-label: @tr("Category");
@@ -340,9 +350,10 @@ export component Settings inherits GlassPage {
                     padding-left: root.wide ? Space.panel : Space.medium;
                     padding-right: self.padding-left;
                     padding-top: Space.normal;
-                    // Room for a short confirmation, so it never covers a card or a row.
+                    // Room for a short confirmation only while one shows, so it never covers
+                    // a card or a row and no empty band stays under the list otherwise.
                     // A very short window needs the room for its rows.
-                    padding-bottom: root.height < Grid.u200 ? Space.large : Grid.u16 + Grid.u12 + Space.small;
+                    padding-bottom: root.height < Grid.u200 || QuickSummonBridge.toast == "" ? Space.large : Grid.u16 + Grid.u12 + Space.small;
                     spacing: Space.room;
             if root.query != "" && root.rows.length == 0: Text {
                 // i18n: Settings page, empty state when no setting matches the search
@@ -390,7 +401,7 @@ export component Settings inherits GlassPage {
                     property <bool> is-update: row.kind == "host-software-update" || row.kind == "desktop-software-update";
                     // Reserve the full title, scope and shortcut before placing a value beside them.
                     property <bool> has-value: (row.kind == "action" || row.kind == "info") && row.detail != "";
-                    property <length> value-room: self.width - 2 * Space.medium - Space.gutter
+                    property <length> value-room: self.width - 2 * Space.medium - root.list-gutter - Space.gutter
                         - (row.kind == "action" ? ChromeText.heading + Space.small : 0px)
                         - (row.changed ? Grid.u3 + Space.gutter : 0px);
                     property <bool> below: self.has-value
@@ -409,11 +420,23 @@ export component Settings inherits GlassPage {
                     changed reading-notes => {
                         if (self.reading-notes && self.is-current) { root.place(-self.y); }
                     }
+                    // The highlight stops short of the scrollbar gutter. The update card
+                    // marks the control the keyboard is on itself.
+                    Rectangle {
+                        x: 0px;
+                        width: Math.max(0px, parent.width - root.list-gutter);
+                        border-radius: Look.r-control;
+                        background: setting.is-update ? transparent
+                            : touch.pressed && root.actionable(index) ? Palette.control
+                            : setting.is-current && keys.has-focus && root.actionable(index) ? Focus.cursor
+                            : touch.has-hover && root.actionable(index) ? Palette.hover : transparent;
+                        animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
+                    }
                     notes := Text {
                         visible: parent.reading-notes;
                         x: Space.medium;
                         y: parent.header-height;
-                        width: parent.width - 2 * Space.medium;
+                        width: parent.width - 2 * Space.medium - root.list-gutter;
                         text: self.visible ? row.description : "";
                         wrap: word-wrap;
                         font-size: ChromeText.key;
@@ -447,18 +470,11 @@ export component Settings inherits GlassPage {
                                 list.visible-height - self.y - Math.min(self.height, list.visible-height)));
                         }
                     }
-                    border-radius: Look.r-control;
-                    // The update card marks the control the keyboard is on.
-                    background: self.is-update ? transparent
-                        : touch.pressed && root.actionable(index) ? Palette.control
-                        : self.is-current && keys.has-focus && root.actionable(index) ? Focus.cursor
-                        : touch.has-hover && root.actionable(index) ? Palette.hover : transparent;
-                    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
                     if index + 1 < root.rows.length && row.kind != "section" && !setting.is-update
                         && root.rows[index + 1].kind != "section": Rectangle {
                         x: Space.medium;
                         y: parent.height - self.height;
-                        width: Math.max(0px, parent.width - 2 * self.x);
+                        width: Math.max(0px, parent.width - 2 * self.x - root.list-gutter);
                         height: Grid.pixel;
                         background: Palette.rule;
                     }
@@ -477,7 +493,7 @@ export component Settings inherits GlassPage {
                     }
                     update-card := SoftwareUpdateCard {
                         x: 0px;
-                        width: Math.max(0px, parent.width - Space.medium);
+                        width: Math.max(0px, parent.width - root.list-gutter);
                         visible: parent.is-update;
                         height: self.preferred-height;
                         update: row.software-update;
@@ -492,10 +508,11 @@ export component Settings inherits GlassPage {
                             root.activated(id);
                         }
                     }
+                    // Section label and rule share the rows' text edge.
                     if row.kind == "section": VerticalLayout {
                         padding-top: Space.gutter;
-                        padding-left: Space.tight;
-                        padding-right: Space.tight;
+                        padding-left: Space.medium;
+                        padding-right: Space.medium + root.list-gutter;
                         padding-bottom: Space.tight;
                         spacing: Space.small;
                         alignment: end;
@@ -515,7 +532,7 @@ export component Settings inherits GlassPage {
                         y: 0;
                         height: parent.main-height;
                         padding-left: Space.medium;
-                        padding-right: Space.medium;
+                        padding-right: Space.medium + root.list-gutter;
                         spacing: Space.gutter;
                         if row.sample.present: ThemeSwatch {
                             y: (parent.height - self.height) / 2;
