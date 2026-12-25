@@ -232,7 +232,8 @@ fn profile_proactive_rows_follow_check_in_only_for_an_eligible_agent() {
         &ProfileHintInput { cursor: "voice".into(), ..ProfileHintInput::default() },
         |key| key.to_owned(),
     );
-    assert!(hints.len() > plain_hints.len(), "a drop-down row offers its choice keys: {hints:?}");
+    let changes = |hints: &[(String, String)]| hints.iter().any(|(keys, _)| keys == "profile-left/profile-right");
+    assert!(changes(&hints) && !changes(&plain_hints), "a drop-down row offers Left/Right to change it: {hints:?}");
 }
 
 #[test]
