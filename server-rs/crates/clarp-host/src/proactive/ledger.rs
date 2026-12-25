@@ -70,11 +70,11 @@ fn read_file(path: &Path) -> Ledger {
 pub(crate) fn with<T>(app: &App, change: impl FnOnce(&mut Ledger) -> (T, bool)) -> T {
     let path = app.config.data_dir.join(LEDGER_FILE);
     let mut all = ledgers().lock().unwrap_or_else(PoisonError::into_inner);
-    let ledger = all
-        .entry(path.clone())
-        .or_insert_with(|| read_file(&path));
+    let ledger = all.entry(path.clone()).or_insert_with(|| read_file(&path));
     let (answer, changed) = change(ledger);
-    if changed && let Err(why) = write_atomically(&path, &serde_json::to_vec(ledger).unwrap_or_default()) {
+    if changed
+        && let Err(why) = write_atomically(&path, &serde_json::to_vec(ledger).unwrap_or_default())
+    {
         eprintln!("clarp-host: the proactive ledger was not written: {why}");
     }
     answer

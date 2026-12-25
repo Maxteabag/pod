@@ -94,7 +94,11 @@ async fn sweep(app: &App) -> Option<String> {
     let day = super::day_of(&local);
     let (cursors, last_sweep, taps) = ledger::with(app, |ledger| {
         (
-            (ledger.cursors.clone(), ledger.last_sweep_ms, ledger.taps_on(&day)),
+            (
+                ledger.cursors.clone(),
+                ledger.last_sweep_ms,
+                ledger.taps_on(&day),
+            ),
             false,
         )
     });
@@ -108,14 +112,21 @@ async fn sweep(app: &App) -> Option<String> {
     let zone = jiff::tz::TimeZone::system();
     let when = |ms: i64| {
         jiff::Timestamp::from_millisecond(ms)
-            .map(|at| at.to_zoned(zone.clone()).strftime("%Y-%m-%d %H:%M").to_string())
+            .map(|at| {
+                at.to_zoned(zone.clone())
+                    .strftime("%Y-%m-%d %H:%M")
+                    .to_string()
+            })
             .unwrap_or_default()
     };
     let mut lines: Vec<(i64, String)> = chats
         .iter()
         .flat_map(|chat| {
             chat.new.iter().map(|exchange| {
-                (exchange.ts_ms, exchanges::excerpt(&chat.member.record.session, exchange, &when))
+                (
+                    exchange.ts_ms,
+                    exchanges::excerpt(&chat.member.record.session, exchange, when),
+                )
             })
         })
         .collect();

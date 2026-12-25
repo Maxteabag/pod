@@ -293,6 +293,19 @@ pub(crate) fn agent_row_typed(
             !archived && forks.allows(&record.backend, &record.agent_id, &record.session),
         ),
         chat_view: crate::chat_view::preference(directory, &record.agent_id),
+        second_thought: crate::proactive::choice(
+            directory,
+            crate::proactive::Track::SecondThought,
+            &record.agent_id,
+        )
+        .word(),
+        lingering: crate::proactive::choice(
+            directory,
+            crate::proactive::Track::Lingering,
+            &record.agent_id,
+        )
+        .word(),
+        proactive_eligible: crate::proactive::eligible(record),
         working_audience,
         working_with,
         availability: (!archived).then(|| crate::availability::of_member_typed(member, &view, at)),

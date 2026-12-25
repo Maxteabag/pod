@@ -192,9 +192,15 @@ fn rapid_messages_before_one_answer_are_one_exchange_and_other_agents_turns_are_
     ]);
     let all = exchanges::pair(&rows);
     assert_eq!(all.len(), 2, "{all:?}");
-    assert_eq!(all[0].user, "Can I resign with 14 days notice?\nI mean from ECIT");
+    assert_eq!(
+        all[0].user,
+        "Can I resign with 14 days notice?\nI mean from ECIT"
+    );
     assert_eq!(all[0].turns, vec![1, 2]);
-    assert_eq!(all[0].reply(), "Yes, 14 days.\n\nYour contract says 14 days.");
+    assert_eq!(
+        all[0].reply(),
+        "Yes, 14 days.\n\nYour contract says 14 days."
+    );
     assert_eq!(all[1].user, "Thanks");
     assert_eq!(all[1].reply(), "You're welcome.");
     assert_eq!(all[1].revision, 9);
@@ -217,7 +223,11 @@ fn a_message_steered_into_a_running_turn_joins_its_exchange_and_the_tools_come_a
         said("m1", "What files are there?", 1),
         working,
         steered,
-        row(Entry::Tool(tool("t-cat", 1, "cat README.md", "# Title")), 0, Some(1)),
+        row(
+            Entry::Tool(tool("t-cat", 1, "cat README.md", "# Title")),
+            0,
+            Some(1),
+        ),
         row(Entry::Tool(running), 0, Some(1)),
         answered("r1b", "Two files: a.txt and README.md.", 1, Origin::User),
     ]);
@@ -233,7 +243,9 @@ fn a_message_steered_into_a_running_turn_joins_its_exchange_and_the_tools_come_a
         ]
     );
     let shown = exchanges::transcript(&all, 0, |_| "2026-12-25 10:00".into());
-    assert!(shown.contains("(Agent tool calls during this turn, abbreviated:)\n- Bash [ok]: ls -la"));
+    assert!(
+        shown.contains("(Agent tool calls during this turn, abbreviated:)\n- Bash [ok]: ls -la")
+    );
     assert!(shown.contains("Agent (the quick reply): Two files"));
 }
 
@@ -265,7 +277,10 @@ fn lingering_reads_what_is_new_since_its_cursor_and_a_new_chat_back_one_day() {
     ]);
     let all = exchanges::pair(&rows);
     let new = lingering::fresh(all.clone(), Some(2), 0);
-    assert_eq!(new.iter().map(|e| e.user.as_str()).collect::<Vec<_>>(), ["new"]);
+    assert_eq!(
+        new.iter().map(|e| e.user.as_str()).collect::<Vec<_>>(),
+        ["new"]
+    );
     let day = 24 * 60 * 60 * 1000;
     assert_eq!(lingering::fresh(all.clone(), None, 2500 + day).len(), 1);
     assert_eq!(lingering::fresh(all, None, 0).len(), 2);
@@ -309,22 +324,37 @@ fn answers_are_read_as_silence_unless_they_speak_words() {
         spoken(r#"{"speak": true, "message": " On second thought: X. ", "private_note": "n"}"#),
         Some("On second thought: X.".to_owned())
     );
-    assert_eq!(spoken(r#"{"speak": true, "message": "", "private_note": ""}"#), None);
-    assert_eq!(spoken(r#"{"speak": false, "message": "x", "private_note": ""}"#), None);
+    assert_eq!(
+        spoken(r#"{"speak": true, "message": "", "private_note": ""}"#),
+        None
+    );
+    assert_eq!(
+        spoken(r#"{"speak": false, "message": "x", "private_note": ""}"#),
+        None
+    );
     assert_eq!(spoken("not json"), None);
     let answer = Answer::read(
         r##"{"messages": [{"chat": "#aquaria", "text": "Ask first."}, {"chat": "", "text": "x"}],
             "notebook": "", "private_note": "n"}"##,
     )
     .unwrap();
-    assert_eq!(answer.messages, vec![("#aquaria".to_owned(), "Ask first.".to_owned())]);
+    assert_eq!(
+        answer.messages,
+        vec![("#aquaria".to_owned(), "Ask first.".to_owned())]
+    );
     assert!(answer.notebook.is_empty());
 }
 
 #[test]
 fn a_delivered_row_says_which_track_wrote_it() {
-    assert_eq!(delivered_kind("proactive-second_thought-a-7"), Some("second_thought"));
-    assert_eq!(delivered_kind("proactive-lingering-a-ff00aa"), Some("lingering"));
+    assert_eq!(
+        delivered_kind("proactive-second_thought-a-7"),
+        Some("second_thought")
+    );
+    assert_eq!(
+        delivered_kind("proactive-lingering-a-ff00aa"),
+        Some("lingering")
+    );
     assert_eq!(delivered_kind("proactive-other-a"), None);
     assert_eq!(delivered_kind("call:1"), None);
 }
