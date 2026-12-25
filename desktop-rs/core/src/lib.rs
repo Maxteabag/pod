@@ -58,6 +58,7 @@ pub mod presentation;
 pub mod presence;
 pub mod preview;
 pub mod provider;
+pub mod proactive;
 pub mod protocol;
 pub mod queue_line;
 pub mod reading_theme;

@@ -341,7 +341,8 @@ impl Roster {
                     .filter(|(name, _)| matches!(name.as_str(),
                         "muted" | "chat_view" | "helper_state" | "archived_at" | "child_count"
                         | "running_children" | "background_jobs" | "latest_state"
-                        | "stalled_since" | "stalled_action"))
+                        | "stalled_since" | "stalled_action"
+                        | "second_thought" | "lingering" | "proactive_eligible"))
                     .map(|(k, v)| (k.clone(), v.clone())).collect();
                 agent.patch(&safe);
                 if updates.contains_key(crate::availability::FIELD) {

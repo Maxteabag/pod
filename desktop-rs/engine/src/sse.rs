@@ -142,6 +142,7 @@ impl Engine {
         }
         self.lifecycle_event(kind, session);
         self.send_while_working_event(kind, session, event);
+        self.proactive_event(kind, event);
         match kind {
             "audio" => {
                 // A clip for the chat means its voice works again: a later

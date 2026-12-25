@@ -21,7 +21,6 @@ macro_rules! on_peer {
 }
 
 mod avatars;
-pub use avatars::PortraitFiles;
 mod branches;
 mod peers;
 pub mod blocks;
@@ -36,9 +35,7 @@ mod coordination;
 mod dashboards;
 pub mod lanes;
 mod form_events;
-pub use form_events::{FormEventStore, FormEvents};
 mod voice;
-pub use voice::{DictationAgent, MediaPairing};
 mod narrator;
 mod outage;
 mod host_status;
@@ -48,26 +45,26 @@ mod intentions;
 mod recent;
 mod recordings;
 pub mod module_catalogue;
-pub use clarp_net::modules;
+pub use clarp_net::{modules, pulse_lab as pulse_lab_api};
 pub mod pulse_lab;
 pub mod provider;
-pub use clarp_net::pulse_lab as pulse_lab_api;
 pub mod lifecycle;
 pub mod live;
 mod loaded_skills;
 mod queue;
 mod send_while_working;
+mod proactive;
 mod stop;
 mod stories;
 mod backend_sign_in;
 mod turn_retry;
 mod notifications;
 pub use {backend_sign_in::SignInState, host_update::HostUpdateState, notifications::{ClickState, Popup}, recordings::Recordings, turn_retry::RetryState};
+pub use {artifact_summary::Hydration, avatars::PortraitFiles, form_events::{FormEventStore, FormEvents}, native_ui::{NativeCanvas, NativeCommand}, pump::agent_name, render_spec::{FormState, FormView}, voice::{DictationAgent, MediaPairing}};
 pub mod search;
 mod panels;
 pub mod profile;
 mod pump;
-pub use pump::agent_name;
 pub mod publications;
 pub mod roster_freshness;
 mod roster_rows;
@@ -77,10 +74,7 @@ pub use updates::{MediaCard, StatusTone, TranscriptImageReply, TranscriptImageRe
 mod viewport;
 mod artifact_summary;
 mod native_ui;
-pub use native_ui::{NativeCanvas, NativeCommand};
 mod render_spec;
-pub use render_spec::{FormState, FormView};
-pub use artifact_summary::Hydration;
 pub mod workspace;
 mod conversations;
 mod transcript_scope;
@@ -574,6 +568,7 @@ pub struct Engine {
     launch: lifecycle::Launch,
     queue: queue::TurnQueue,
     send_while_working: send_while_working::SendWhileWorking,
+    proactive: proactive::Proactive,
 
     // panels
     updates: updates::Updates,
@@ -813,6 +808,7 @@ impl Engine {
             launch,
             queue: queue::TurnQueue::default(),
             send_while_working: send_while_working::SendWhileWorking::default(),
+            proactive: proactive::Proactive::default(),
             updates: Default::default(),
             transcript_images: Default::default(),
             media_identity: 0,

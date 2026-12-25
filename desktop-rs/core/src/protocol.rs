@@ -124,6 +124,8 @@ pub struct Agent {
     /// phase, backend, model}, feature `agent_backend_transit`); None
     /// otherwise.
     pub transit: Option<Object>,
+    /// Second Thought and Lingering for this agent (`proactive_thinking`).
+    pub proactive: crate::proactive::AgentProactive,
 }
 
 /// Reads the two counter positions shared by agent rows and read events.
@@ -199,6 +201,7 @@ impl Default for Agent {
             moved_to_host: String::new(),
             host: String::new(),
             transit: None,
+            proactive: Default::default(),
         }
     }
 }
@@ -301,6 +304,7 @@ impl Agent {
                 .to_owned(),
             host: String::new(),
             transit: object.get("transit").and_then(Value::as_object).cloned(),
+            proactive: crate::proactive::AgentProactive::read(object),
         }
     }
 
@@ -439,7 +443,9 @@ impl Agent {
                         .to_owned();
                 }
                 "transit" => self.transit = value.as_object().cloned(),
-                _ => {}
+                other => {
+                    self.proactive.patch_field(other, value);
+                }
             }
         }
         if fields.contains_key("is_janitor") || fields.contains_key("role") {
