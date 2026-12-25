@@ -488,7 +488,7 @@ impl App {
                 engine.conversation(&pane.session).is_some_and(|c| c.has_more()),
             )
         };
-        pane.view.artifact_count = session_artifacts.len() as i32;
+        pane.view.artifact_count = session_artifacts.iter().filter(|a| !clarp_core::artifact_summary::asks_the_user(a["type"].as_str().unwrap_or_default())).count() as i32;
         let artifacts = crate::cells_view::artifacts_by_row(&presented, &session_artifacts, has_more);
         // A native form's card reads its spec when it is drawn.
         crate::form_view::want(self, &session_artifacts);

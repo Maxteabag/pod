@@ -30,6 +30,12 @@ pub const REPRESENTATION: &str = "summary-v1";
 /// The old Host's answer (HTTP 400) to a representation it does not know.
 pub const UNSUPPORTED: &str = "unsupported artifact representation";
 
+/// A question, decision or approval put to the user. It lives in Updates and
+/// in the chat, open or answered, never in an Artifacts list.
+pub fn asks_the_user(artifact_type: &str) -> bool {
+    matches!(artifact_type, "decision" | "question")
+}
+
 /// The Host offers summary rows: the feature is listed and
 /// `contract.features` gives it a positive introduction contract. That value
 /// is whatever contract the feature landed in, not a version of the feature,

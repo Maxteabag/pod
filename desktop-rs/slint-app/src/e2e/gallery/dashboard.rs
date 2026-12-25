@@ -428,11 +428,11 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
         }),
     ));
     for (index, name, next) in [
-        (0, "filters", "7"),
-        (7, "last", "0"),
-        (0, "back", "6"),
-        (6, "replaced", "7"),
-        (7, "again", ""),
+        (0, "filters", "6"),
+        (6, "last", "0"),
+        (0, "back", "5"),
+        (5, "replaced", "6"),
+        (6, "again", ""),
     ] {
         let dest = out.to_owned();
         stages.push((

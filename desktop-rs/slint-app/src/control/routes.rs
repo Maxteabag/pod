@@ -12,9 +12,7 @@ pub(super) fn current(e: &clarp_engine::Engine, w: &AppWindow) -> String {
         "dashboards" if !e.selected_dashboard_id().is_empty() => {
             format!("dashboards/{}", e.selected_dashboard_id())
         }
-        "artifacts" if w.global::<ArtifactsLibraryBridge>().get_filter() == "decisions" => {
-            "decisions".into()
-        }
+        "updates" if w.global::<crate::NavBridge>().get_update_filter() == "decisions" => "decisions".into(),
         _ => surface.to_string(),
     }
 }
@@ -52,7 +50,9 @@ pub(super) fn known(route: &str) -> bool {
 
 fn surface(route: &str) -> &str {
     match route.split('/').next().unwrap_or_default() {
-        "libraries" | "decisions" => "artifacts",
+        "libraries" => "artifacts",
+        // Questions and decisions live in Updates, never in Artifacts.
+        "decisions" => "updates",
         other => other,
     }
 }
@@ -77,6 +77,10 @@ pub(super) fn validate(app: &App, route: &str) -> Result<(), String> {
 pub(crate) fn open(app: &Rc<App>, w: &AppWindow, route: &str) -> Result<(), String> {
     validate(app, route)?;
     dismiss(app, w);
+    if route == "decisions" {
+        crate::updates_view::open_filtered(app, w, route);
+        return Ok(());
+    }
     if let Some(session) = route.strip_prefix("chats/") {
         crate::updates_view::open_chat(app, w, session);
         return Ok(());
@@ -94,9 +98,6 @@ pub(crate) fn open(app: &Rc<App>, w: &AppWindow, route: &str) -> Result<(), Stri
     if surface(route) == "artifacts" {
         let b = w.global::<ArtifactsLibraryBridge>();
         // A plain "artifacts" link keeps the kind chosen last.
-        if route == "decisions" {
-            b.invoke_set_filter("decisions".into());
-        }
         b.invoke_set_query("".into());
     }
     Ok(())

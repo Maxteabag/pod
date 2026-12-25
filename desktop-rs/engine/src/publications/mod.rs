@@ -35,15 +35,13 @@ pub enum Kind {
     /// Documents, research, reports, forms and files.
     Document,
     Data,
-    /// Decisions and questions.
-    Decision,
     #[default]
     Other,
 }
 
 impl Kind {
     /// The filter's order (after All).
-    pub const ALL: [Kind; 7] = [Kind::Image, Kind::Video, Kind::Audio, Kind::Document, Kind::Data, Kind::Decision, Kind::Other];
+    pub const ALL: [Kind; 6] = [Kind::Image, Kind::Video, Kind::Audio, Kind::Document, Kind::Data, Kind::Other];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -52,7 +50,6 @@ impl Kind {
             Kind::Audio => "audio",
             Kind::Document => "document",
             Kind::Data => "data",
-            Kind::Decision => "decision",
             Kind::Other => "other",
         }
     }
@@ -74,8 +71,6 @@ impl Kind {
             Kind::Document => tr!("Documents"),
             // i18n: artifacts gallery, filter chip: tables and charts (noun)
             Kind::Data => tr!("Data"),
-            // i18n: artifacts gallery, filter chip: decision cards (plural noun)
-            Kind::Decision => tr!("Decisions"),
             // i18n: artifacts gallery, filter chip: everything else (noun)
             Kind::Other => tr!("filter" => "Other"),
         }
@@ -284,7 +279,6 @@ pub fn kind_of(artifact_type: &str, mime_type: &str) -> Kind {
         "file" if starts_with_ascii_ci(mime_type, b"audio/") => Kind::Audio,
         "document" | "research" | "html_form" | "file" => Kind::Document,
         "data" => Kind::Data,
-        "decision" | "question" => Kind::Decision,
         "" if starts_with_ascii_ci(mime_type, b"image/") => Kind::Image,
         "" if starts_with_ascii_ci(mime_type, b"video/") => Kind::Video,
         "" if starts_with_ascii_ci(mime_type, b"audio/") => Kind::Audio,
@@ -327,6 +321,10 @@ fn from_artifact(row: &Value) -> Option<Publication> {
         return None;
     }
     let kind_name = text(row, "type");
+    // Questions and decisions belong to Updates and the chat, not the gallery.
+    if clarp_core::artifact_summary::asks_the_user(kind_name) {
+        return None;
+    }
     let mime = text(row, "mime_type");
     let asset = media_link(row).unwrap_or_default();
     let file_name = text(row, "file_name");

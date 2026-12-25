@@ -56,8 +56,6 @@ pub fn badge(kind: Kind) -> String {
         Kind::Document => tr!("Document"),
         // i18n: artifacts gallery, tiny badge on a table or chart tile (max 4 letters)
         Kind::Data => tr!("badge" => "Data"),
-        // i18n: artifacts gallery, tiny badge on a decision or question tile (a question to the user, max 4 letters)
-        Kind::Decision => tr!("Ask"),
         Kind::Other => "•••".to_owned(),
     }
 }
@@ -75,8 +73,6 @@ pub fn empty_of(kind: Kind) -> String {
         Kind::Document => tr!("No documents from this agent"),
         // i18n: artifacts gallery, empty state under the Data filter (tables and charts)
         Kind::Data => tr!("No data from this agent"),
-        // i18n: artifacts gallery, empty state under the Decisions filter
-        Kind::Decision => tr!("No decisions from this agent"),
         // i18n: artifacts gallery, empty state under the Other filter
         Kind::Other => tr!("No other artifacts from this agent"),
     }
@@ -92,10 +88,6 @@ pub fn kind_word(item: &Publication) -> String {
         Kind::Audio => tr!("Audio"),
         // i18n: artifacts gallery, filter chip: tables and charts (noun)
         Kind::Data => tr!("Data"),
-        // i18n: artifacts gallery, a tile's kind: a question to the user (noun)
-        Kind::Decision if item.artifact_type == "question" => tr!("Question"),
-        // i18n: artifacts gallery, a tile's kind: a decision to make (noun)
-        Kind::Decision => tr!("Decision"),
         _ if !item.artifact_type.is_empty() => crate::artifacts::card_label(&item.artifact_type),
         // i18n: file card, the file's kind when neither its name nor its type says one (noun)
         _ => tr!("File"),
@@ -120,7 +112,7 @@ pub fn when(ms: i64) -> String {
     }
 }
 
-/// The filters: everything (0), then each kind (1-7).
+/// The filters: everything (0), then each kind (1-6).
 pub fn filters(chosen: Option<Kind>) -> Vec<PublicationFilterVm> {
     // i18n: artifacts gallery, filter chip: every kind (adjective used as a noun)
     let mut all = vec![PublicationFilterVm {
@@ -214,7 +206,6 @@ pub fn project_publications(
                 .collect::<Vec<_>>()
                 .join(clarp_core::text::list_comma());
             let deletable = !item.artifact_id.is_empty()
-                && item.kind != Kind::Decision
                 && !port.library_discard_pending(session, &item.artifact_id);
             let confirm_delete = deletable && armed_delete == Some((item.artifact_id.as_str(), session));
             PublicationRowMetaVm {
@@ -280,7 +271,7 @@ pub fn shortcut_hints(playing: bool, viewing_image: bool) -> Vec<(&'static str, 
             // i18n: artifacts gallery, shortcut bar label: Enter opens the selected item (imperative verb)
             ("Enter", tr!("verb" => "Open")),
             // i18n: artifacts gallery, shortcut bar label: 0-7 pick the kind filter (noun)
-            ("0-7", tr!("filter" => "Kind")),
+            ("0-6", tr!("filter" => "Kind")),
             // i18n: artifacts gallery, shortcut bar label: End loads older items (adjective as a short hint)
             ("End", tr!("Older")),
             // i18n: artifacts gallery, shortcut bar label: R reads the list again (imperative verb)
@@ -369,12 +360,6 @@ mod tests {
             ..Publication::default()
         };
         assert_eq!(kind_word(&link), "Link");
-        let q = Publication {
-            kind: Kind::Decision,
-            artifact_type: "question".into(),
-            ..Publication::default()
-        };
-        assert_eq!(kind_word(&q), "Question");
     }
 
     #[test]
@@ -403,25 +388,17 @@ mod tests {
                     summary: "Summary".into(),
                     ..Publication::default()
                 },
-                Publication {
-                    key: "dec:1".into(),
-                    kind: Kind::Decision,
-                    artifact_id: "dec-1".into(),
-                    title: "Approve?".into(),
-                    ..Publication::default()
-                },
             ],
         };
         let proj = project_publications(&port, "s1", Some(("art-1", "s1")));
         assert_eq!(proj.agent, "Nova");
-        assert_eq!(proj.rows.len(), 3);
+        assert_eq!(proj.rows.len(), 2);
         assert_eq!(proj.rows[0].image_source, "file:///tmp/shot.png");
         assert!(!proj.rows[0].deletable);
         assert!(proj.rows[1].deletable);
         assert!(proj.rows[1].confirm_delete);
         assert_eq!(proj.rows[1].status, "Published");
-        assert!(!proj.rows[2].deletable, "decisions cannot be deleted from gallery");
-        assert!(proj.footer.contains("3 shown"));
+        assert!(proj.footer.contains("2 shown"));
         let other = project_publications(&port, "s1", Some(("art-1", "@remote/s1")));
         assert!(!other.rows[1].confirm_delete);
         let pending = project_publications(&port, "@remote/s1", Some(("art-1", "@remote/s1")));

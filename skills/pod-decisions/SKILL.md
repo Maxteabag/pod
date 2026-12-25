@@ -26,6 +26,11 @@ ordinary text. CLI popup tools such as `AskUserQuestion` and `request_user_input
 remain unavailable in the phone app. This documented native artifact workflow
 is the supported way to offer choices.
 
+Pod Desktop shows questions, decisions and approvals in Updates and as cards in
+the chat. Its Artifacts Library, an agent's Artifacts gallery and the chat's
+artifact panel leave them out, open or answered, so point the user to Updates
+or the chat, never to Artifacts.
+
 ## Inspect the user's existing attention
 
 ```bash

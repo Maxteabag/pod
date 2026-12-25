@@ -359,7 +359,7 @@ fn select(window: &AppWindow, index: i32) {
 fn delete_row(app: &Rc<App>, window: &AppWindow, index: i32) {
     let item = PANEL.with(|p| p.borrow().shown.get(index as usize).cloned());
     let Some(item) = item else { return };
-    if item.artifact_id.is_empty() || item.kind == Kind::Decision {
+    if item.artifact_id.is_empty() {
         return;
     }
     select(window, index);
@@ -586,16 +586,6 @@ fn activate(app: &App, window: &AppWindow, index: i32) {
             let session = session();
             let row = app.engine.borrow().publication_artifact(&item.artifact_id, &session);
             let Some(row) = row else { return };
-            if item.kind == Kind::Decision {
-                PANEL.with_borrow_mut(|panel| {
-                    panel.from_profile = false;
-                    panel.returning = false;
-                });
-                commands::close_overlay(app, window);
-                if app.engine.borrow().selected_session() != session {
-                    app.engine.borrow_mut().select(&session);
-                }
-            }
             crate::artifacts_view::open_row(app, window, &item.artifact_id, row);
             let over = app.overlay.borrow().clone();
             PANEL.with(|p| p.borrow_mut().returning = !over.is_empty() && over != OVERLAY);

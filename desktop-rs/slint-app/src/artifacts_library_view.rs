@@ -9,7 +9,7 @@ use std::time::Duration;
 use chrono::Utc;
 use clarp_core::artifact_libraries::Kind as LibraryKind;
 use clarp_core::tr;
-use clarp_engine::{Change, Engine, publications::Kind};
+use clarp_engine::{Change, Engine};
 use clarp_presenter::artifacts_library::{self as presenter, ArtifactFilter};
 use serde_json::Value;
 use slint::{ComponentHandle, Model};
@@ -50,12 +50,12 @@ impl DeleteTarget {
                 engine
                     .publications(session)
                     .iter()
-                    .find(|item| item.artifact_id == id && item.kind != Kind::Decision)?;
+                    .find(|item| item.artifact_id == id)?;
                 engine.publication_row(session, id)?
             }
         };
         let kind = row["type"].as_str()?;
-        if matches!(kind, "" | "decision" | "question") {
+        if kind.is_empty() || clarp_core::artifact_summary::asks_the_user(kind) {
             return None;
         }
         let updated_at = row["updated_at"].as_i64()?;
@@ -412,8 +412,6 @@ fn kind_choices(
         ArtifactFilter::Reports => tr!("Reports"),
         // i18n: Artifacts Library, menu of kinds: plans and interactive forms
         ArtifactFilter::Plans => tr!("Plans and forms"),
-        // i18n: Artifacts Library, menu of kinds: decisions and questions
-        ArtifactFilter::Decisions => tr!("Decisions"),
         // i18n: Artifacts Library, menu of kinds: images, videos, audio, and stories
         ArtifactFilter::Media => tr!("Media"),
         // i18n: Artifacts Library, menu of kinds: PDFs, downloadable files, and folders
@@ -495,7 +493,6 @@ pub fn show(app: &App, window: &AppWindow) {
     let vm_counts = [
         (ArtifactFilter::Reports, vm.count_reports),
         (ArtifactFilter::Plans, vm.count_plans),
-        (ArtifactFilter::Decisions, vm.count_decisions),
         (ArtifactFilter::Media, vm.count_media),
         (ArtifactFilter::Files, vm.count_files),
     ];
@@ -681,7 +678,7 @@ mod tests {
     fn the_kind_menu_lists_only_kinds_that_exist() {
         let counts = [
             (ArtifactFilter::Reports, 7),
-            (ArtifactFilter::Decisions, 0),
+            (ArtifactFilter::Plans, 0),
             (ArtifactFilter::Media, 0),
         ];
         let kinds = |chosen| {

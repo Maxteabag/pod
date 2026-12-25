@@ -419,6 +419,8 @@ pub fn project_profile(
     let artifacts: Vec<ProfileArtifactVm> = port
         .artifacts_for_session(session)
         .iter()
+        // Questions and decisions belong to Updates and the chat.
+        .filter(|a| !clarp_core::artifact_summary::asks_the_user(a["type"].as_str().unwrap_or_default()))
         .map(|a| ProfileArtifactVm {
             // i18n: artifact card title when it has none (noun: something an agent published)
             title: first_non_empty(&[text_value(a, "title")], &tr!("Artifact")),
