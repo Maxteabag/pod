@@ -3,6 +3,7 @@
 
 mod backup;
 mod restore;
+mod unchanged;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
