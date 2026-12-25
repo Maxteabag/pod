@@ -746,3 +746,30 @@ async fn bound_privacy_an_agent_given_a_new_name_is_known_by_it_at_once() {
     assert_eq!(**now.names(), anew);
     assert_ne!(*now.names(), old);
 }
+
+#[test]
+fn two_agents_have_the_same_readers_only_where_each_is_read_as_the_other() {
+    let ada = record("ada", "/homes/ada", "theirs");
+    let twin = record("cid", "/homes/ada", "theirs");
+    let mut let_in = record("eve", "/homes/ada", "theirs");
+    let_in.readers.push("id-ben".to_string());
+    let other_home = record("dot", "/homes/dot", "theirs");
+    let (ben, fay) = (record("ben", "", ""), record("fay", "", ""));
+    let same = |one: &AgentRecord, other: &AgentRecord| {
+        let answers = [alike(one, other), alike(other, one)];
+        assert_eq!(answers[0], answers[1], "whichever is asked first");
+        answers[0]
+    };
+    assert!(same(&ben, &fay), "neither is bound");
+    assert!(same(&ada, &twin), "bound alike");
+    assert!(!same(&ada, &ben), "one is bound");
+    assert!(!same(&ada, &other_home), "bound otherwise");
+    assert!(
+        !same(&ada, &let_in),
+        "the owner let another agent read one of them"
+    );
+    assert!(
+        !same_readers(&crate::fleet::Directory::default(), "id-ben", "id-fay"),
+        "agents this Host does not know"
+    );
+}

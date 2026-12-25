@@ -120,9 +120,9 @@ pub(crate) use queries::explain_into;
 pub use types::{
     Action, ActorError, ByHand, Changed, CutShort, GoesFirst, ImportedRow, JobEvent, JoinedRead,
     Kept, LaunchDefaults, LaunchPreferences, LiveStatus, LiveTool, MADE_WAY, Marks, Noted,
-    OpeningOrder, Outputs, Pooled, Profile, QueueItemStatus, QueueState, Sent, ShimOrder, Status,
-    Steered, Steering, Stepped, TRACE_TAKEN, TRANSIT_ROW, TakenOver, TraceTaken, TurnFate,
-    TurnPreferences, TurnSettings, Waiting,
+    OpeningOrder, Outputs, Pooled, Profile, QueueItemStatus, QueueState, SameReaders, Sent,
+    ShimOrder, Status, Steered, Steering, Stepped, TRACE_TAKEN, TRANSIT_ROW, TakenOver, TraceTaken,
+    TurnFate, TurnPreferences, TurnSettings, Waiting,
 };
 
 use open::{after_stop, io_error, record_item, records, write_whole};

@@ -41,12 +41,12 @@ fn coordination_choices_and_policy_follow_the_reference() {
     }
     assert_eq!(choices.len(), 27);
     assert_eq!(inputs.len(), 6);
-    assert_eq!(rules::reminder("ivy", Some("Boss")), vectors["reminder"]);
+    assert_eq!(rules::reminder("ivy", &["Boss"]), vectors["reminder"]);
 }
 
 #[test]
 fn coordination_and_conversation_reminders_keep_the_reference_envelope() {
-    let coordination = rules::reminder("ivy", Some("Boss"));
+    let coordination = rules::reminder("ivy", &["Boss"]);
     let conversation = View::Conversation.reminder("ivy");
     for reminder in [coordination, conversation] {
         let prompt = prompt_with_reminder("hello", &reminder);
@@ -59,4 +59,18 @@ fn coordination_and_conversation_reminders_keep_the_reference_envelope() {
         assert_eq!(strip_prompt_context(&prompt).as_deref(), Some("hello"));
     }
     assert_eq!(prompt_with_reminder("hello", ""), "hello");
+}
+
+#[test]
+fn a_turn_that_answers_several_agents_is_told_of_each_once() {
+    let one = rules::reminder("ivy", &["Boss"]);
+    let two = rules::reminder("ivy", &["Boss", "Oak", "Boss"]);
+    assert_eq!(
+        two,
+        one.replace(
+            "a message from another agent (Boss)",
+            "messages from other agents (Boss, Oak)"
+        )
+    );
+    assert!(rules::reminder("ivy", &[""]).contains("a message from another agent. The user"));
 }

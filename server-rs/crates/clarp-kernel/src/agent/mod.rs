@@ -85,6 +85,9 @@ pub struct Agent {
     /// The live turn carries the user's word: a front desk's relay of it, or the user's own
     /// message given back. Such a turn is the user's, whoever sent it.
     live_user_word: bool,
+    /// The live turn began for another agent's plain message, so that the others that wait
+    /// directly behind it can go to the tool with it ([`Agent::waiting_together`]).
+    live_shares: bool,
     selected_takeover: Option<crate::takeover::Selection>,
     /// The owner's waiting message that took over the live turn (issue 867), and who asked:
     /// sent by hand while that turn ran. When the turn is over it is sent by hand once more,
@@ -172,6 +175,7 @@ impl Default for Agent {
             live_resumed_session: false,
             live_worked: false,
             live_user_word: false,
+            live_shares: false,
             selected_takeover: None,
             taking_over: None,
             unheld: BTreeSet::new(),

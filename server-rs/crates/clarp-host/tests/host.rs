@@ -33,6 +33,8 @@ mod agent_portraits;
 mod agent_read_parity;
 #[path = "host/agent_transit.rs"]
 mod agent_transit;
+#[path = "host/agents_together.rs"]
+mod agents_together;
 #[path = "host/agy_acp.rs"]
 mod agy_acp;
 #[path = "host/agy_acp_steer.rs"]

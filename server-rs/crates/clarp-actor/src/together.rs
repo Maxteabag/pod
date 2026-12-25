@@ -9,11 +9,18 @@
 //! conversation in order before the answer, the queue tells each one started, and they settle
 //! with the turn. The prompt holds all of them, numbered in the order they were sent. Every
 //! attempt of the turn is given the same prompt, rebuilt from what the log holds.
+//!
+//! Other agents' messages that waited behind another agent's go together the same way, each
+//! under its sender's name, so that an agent whose helpers all reported while it worked is
+//! started once and not once for each. They never share a prompt with the user's messages, nor
+//! with one that is more than plain words between agents ([`plain_from_agent`]) or whose
+//! sender's words have other readers ([`super::types::TurnPreferences::same_readers`]).
 
 use clarp_kernel::agent::Command;
 use clarp_kernel::conversation::Message;
 use clarp_kernel::steering::Join;
-use clarp_kernel::turn::TurnId;
+use clarp_kernel::told;
+use clarp_kernel::turn::{Origin, TurnId};
 
 use super::{Actor, ActorError, Outputs, steering};
 
@@ -31,8 +38,86 @@ pub(super) fn reply_trace(carrier: &Message, latest: Option<&Message>) -> Option
     carrier.trace_id.clone()
 }
 
+/// The agent that sent a message which may share a prompt with other agents' messages: one with
+/// words and nothing that belongs to a turn of its own. Every field is named, so that one a
+/// message gains is judged here before it can be read in another message's turn. `mark`: the
+/// coordination mark of the message's turn, which says that the Host knows who sent it.
+pub(super) fn plain_from_agent<'a>(message: &'a Message, mark: Option<&str>) -> Option<&'a str> {
+    let Message {
+        id: _,
+        text,
+        managed_model,
+        origin,
+        trace_id: _,
+        sender,
+        client: _,
+        speak,
+        text_chat,
+        unheard,
+        call,
+        voice_call,
+        marked: _,
+        unminted,
+        sent_at_ms: _,
+        intention,
+        lockdown_gate,
+        afresh_above,
+    } = message;
+    let Origin::Agent { agent_id } = origin else {
+        return None;
+    };
+    let known = !agent_id.is_empty()
+        && mark == Some(agent_id.as_str())
+        && sender.as_ref().is_some_and(|by| by.agent_id == *agent_id);
+    let plain = managed_model.is_none()
+        && !speak
+        && !text_chat
+        && !unheard
+        && call.is_none()
+        && voice_call.is_none()
+        && !unminted
+        && intention.is_none()
+        && lockdown_gate.is_none()
+        && afresh_above.is_none();
+    // A tool reads a prompt that begins so as a command of its own (`/compact`), which it is
+    // only as the whole prompt.
+    let command = text.trim_start().starts_with('/');
+    (known && plain && !command).then_some(agent_id)
+}
+
+/// Who sent a message, as the agent that reads it knows them: the name, and the session it can
+/// answer to.
+pub(super) fn sender_label(message: &Message) -> String {
+    if message.origin.is_user_send() {
+        return "the user".to_owned();
+    }
+    let Some(sender) = &message.sender else {
+        return "another agent".to_owned();
+    };
+    match (sender.name.trim(), sender.session.trim()) {
+        ("", "") => sender.agent_id.clone(),
+        ("", only) | (only, "") => only.to_owned(),
+        (name, session) if name == session => name.to_owned(),
+        (name, session) => format!("{name} ({session})"),
+    }
+}
+
+/// The words of the messages a turn begins with, as its tool is given them: one alone as it is.
+pub(super) fn prompt_of(messages: &[&Message]) -> String {
+    let theirs = |message: &&&Message| matches!(message.origin, Origin::Agent { .. });
+    if messages.iter().filter(theirs).count() > 1 {
+        let from: Vec<(String, &str)> = messages
+            .iter()
+            .map(|message| (sender_label(message), message.text.as_str()))
+            .collect();
+        return told::together_from_agents(&from);
+    }
+    let texts: Vec<&str> = messages.iter().map(|one| one.text.as_str()).collect();
+    told::together(&texts)
+}
+
 impl Actor {
-    /// The user's messages a turn's prompt holds after its own, in the order they were sent.
+    /// The messages a turn's prompt holds after its own, in the order they were sent.
     /// At the start of the turn's first attempt (`gather`) those that wait directly behind its
     /// message are taken into it first; a later attempt is given what the first took.
     pub(super) fn together(
@@ -61,6 +146,17 @@ impl Actor {
         now_ms: i64,
     ) -> Result<(), ActorError> {
         let agent = self.recorder.agent();
+        let from_agent = matches!(carrier.origin, Origin::Agent { .. });
+        let same_readers = self
+            .turn_settings
+            .as_ref()
+            .filter(|_| from_agent)
+            .and_then(|settings| settings().same_readers);
+        // The agents whose messages the prompt holds so far.
+        let mut senders: Vec<String> = match &carrier.origin {
+            Origin::Agent { agent_id } => vec![agent_id.clone()],
+            _ => Vec::new(),
+        };
         let mut taken = Vec::new();
         for next in agent.waiting_together() {
             let Some(queued) = agent.waiting().find(|queued| queued.id == next) else {
@@ -71,12 +167,28 @@ impl Actor {
             let Ok(message) = self.message_at(queued.message_seq) else {
                 break;
             };
-            // A different call, legacy call header or carried message keeps its
-            // own turn. Stop at that boundary to preserve the order of the words.
-            if !message.can_be_read_together()
-                || message.voice_call != carrier.voice_call
-                || !matches!(self.mark(next.0), Ok(None))
-            {
+            let Ok(mark) = self.mark(next.0) else {
+                break;
+            };
+            // What cannot share the prompt keeps its own turn. Stop at that boundary to
+            // preserve the order of the words.
+            let goes = if from_agent {
+                plain_from_agent(&message, mark.as_deref()).is_some_and(|by| {
+                    let shares = senders.iter().all(|other| {
+                        other == by || same_readers.as_ref().is_some_and(|same| same(other, by))
+                    });
+                    if shares {
+                        senders.push(by.to_owned());
+                    }
+                    shares
+                })
+            } else {
+                // A different call, legacy call header or carried message.
+                message.can_be_read_together()
+                    && message.voice_call == carrier.voice_call
+                    && mark.is_none()
+            };
+            if !goes {
                 break;
             }
             taken.push((next, message));

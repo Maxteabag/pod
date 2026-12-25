@@ -19,7 +19,7 @@ pub struct Join {
     /// message the turn began for, rather than into a process that already runs. Such a
     /// join is made only while the turn's first attempt is being started, and its read is
     /// written in the same append: the user's messages that waited behind the turn's own
-    /// are one turn, read at once.
+    /// are one turn, read at once, and so are other agents' messages behind another's.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub together: bool,
 }
@@ -48,8 +48,8 @@ pub struct FollowUp {
     pub stage: Stage,
 }
 
-/// A message of the user's that went to the tool in the prompt of another turn, with the
-/// message that turn began for ([`Join::together`]).
+/// A message that went to the tool in the prompt of another turn, with the message that turn
+/// began for ([`Join::together`]): the user's with the user's, or other agents' with theirs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Gathered {
     pub turn: TurnId,
@@ -59,6 +59,10 @@ pub struct Gathered {
     pub accepted_at_ms: i64,
     /// How often it was given back before this turn took it ([`crate::turn::Queued::given_back`]).
     pub given_back: u32,
+    /// Another agent's message, not the user's.
+    pub from_agent: bool,
+    /// A Stop that came before it did not hold it, and none has come since.
+    pub unheld: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

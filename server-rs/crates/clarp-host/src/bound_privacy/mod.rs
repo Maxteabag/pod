@@ -41,6 +41,19 @@ pub fn read_with(helper: &AgentRecord, maker: &AgentRecord) -> bool {
     clarp_privacy::read_with(&helper.as_agent_privacy(), &maker.as_agent_privacy())
 }
 
+/// Whether what these two agents say has the same readers: only then may their messages be read,
+/// and answered, in one turn. An agent this Host does not know has readers it cannot tell.
+pub(crate) fn same_readers(directory: &crate::fleet::Directory, one: &str, other: &str) -> bool {
+    let (Some(one), Some(other)) = (directory.by_id(one), directory.by_id(other)) else {
+        return false;
+    };
+    alike(&one.record, &other.record)
+}
+
+fn alike(one: &AgentRecord, other: &AgentRecord) -> bool {
+    read_with(one, other) && read_with(other, one)
+}
+
 /// What this reader may not read on this Host now; `None` where it may read everything.
 pub fn withheld_of(app: &App, reader: &Reader) -> Option<Withheld> {
     withheld_in(&app.fleet.directory(), reader)

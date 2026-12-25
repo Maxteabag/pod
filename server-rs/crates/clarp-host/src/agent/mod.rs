@@ -684,6 +684,11 @@ impl Setup {
                 text_ack: directory
                     .as_deref()
                     .is_none_or(crate::text_turn_ack::enabled),
+                same_readers: directory.map(|directory| -> clarp_actor::SameReaders {
+                    Box::new(move |one, other| {
+                        crate::bound_privacy::same_readers(&directory, one, other)
+                    })
+                }),
             }
         })
     }

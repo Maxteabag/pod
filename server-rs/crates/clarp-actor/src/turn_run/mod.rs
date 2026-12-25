@@ -239,14 +239,16 @@ impl Actor {
             Some(Turn::Starting(starting)) if starting.resuming && backend_session.is_some()
         );
         // The user's messages that waited directly behind this one go to the tool with it, as
-        // one turn. A later attempt is given the same ones again: the kernel keeps them.
-        let gather = attempt <= 1
-            && origin_is_user
-            && takeover.is_none()
-            && message.can_be_read_together()
-            && !self.fork_runs()
-            && !self.lingers()
-            && self.mark(turn.0)?.is_none();
+        // one turn, and so do other agents' behind another agent's. A later attempt is given
+        // the same ones again: the kernel keeps them.
+        let gather = attempt <= 1 && takeover.is_none() && !self.lingers() && {
+            let mark = self.mark(turn.0)?;
+            if origin_is_user {
+                message.can_be_read_together() && !self.fork_runs() && mark.is_none()
+            } else {
+                together::plain_from_agent(&message, mark.as_deref()).is_some()
+            }
+        };
         let together = if bare || opening.is_some() {
             Vec::new()
         } else {
@@ -264,7 +266,13 @@ impl Actor {
         let carried_join_messages: Vec<Message> =
             if !bare && (recovering.is_some() || resuming || resumed_by_transit) {
                 let mut loaded = Vec::new();
-                for &seq in self.recorder.agent().carried_joins() {
+                // What the turn took into its prompt at its start is in it already.
+                let agent = self.recorder.agent();
+                let gathered = agent.gathered(turn);
+                for &seq in agent.carried_joins() {
+                    if gathered.iter().any(|one| one.message_seq == seq) {
+                        continue;
+                    }
                     if let Ok(joined) = self.message_at(seq)
                         && !joined.text.trim().is_empty()
                     {
@@ -278,11 +286,11 @@ impl Actor {
         let text = if together.is_empty() && carried_join_messages.is_empty() {
             message.text.clone()
         } else {
-            let texts: Vec<&str> = std::iter::once(message.text.as_str())
-                .chain(together.iter().map(|one| one.text.as_str()))
-                .chain(carried_join_messages.iter().map(|one| one.text.as_str()))
+            let all: Vec<&Message> = std::iter::once(&message)
+                .chain(&together)
+                .chain(&carried_join_messages)
                 .collect();
-            told::together(&texts)
+            together::prompt_of(&all)
         };
         let prompt = match recovering.filter(|_| !bare) {
             _ if resumed_by_transit && !bare => recovery::transit_prompt(&text),
@@ -359,18 +367,27 @@ impl Actor {
             && told.is_some_and(|told| told.coordination_hidden)
             && let Ok(Some(agent_id)) = self.mark(turn.0)
         {
-            let sender = message
-                .sender
-                .as_ref()
-                .filter(|sender| sender.agent_id == agent_id)
-                .map(|sender| {
+            let named = |one: &'_ Message| {
+                one.sender.as_ref().map_or_else(String::new, |sender| {
                     if sender.name.is_empty() {
-                        sender.session.as_str()
+                        sender.session.clone()
                     } else {
-                        sender.name.as_str()
+                        sender.name.clone()
                     }
-                });
-            clarp_kernel::hidden_coordination::reminder(&self.profile.session, sender)
+                })
+            };
+            let own = Some(&message)
+                .filter(|one| {
+                    one.sender
+                        .as_ref()
+                        .is_some_and(|sender| sender.agent_id == agent_id)
+                })
+                .map_or_else(String::new, named);
+            let senders: Vec<String> = std::iter::once(own)
+                .chain(together.iter().map(named))
+                .collect();
+            let senders: Vec<&str> = senders.iter().map(String::as_str).collect();
+            clarp_kernel::hidden_coordination::reminder(&self.profile.session, &senders)
         } else if bare
             || (chat_view == clarp_kernel::chat_view::View::Casual
                 && self.casual_view_primed(backend_session.as_deref(), fresh_context))

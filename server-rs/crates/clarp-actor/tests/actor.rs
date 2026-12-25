@@ -10,13 +10,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use clarp_actor::conversation::{ReadAt, Versioned, Which};
 use clarp_actor::{
     Action, Actor, ImportedRow, Marks, Noted, Outputs, Profile, ShimOrder, Stepped, TRACE_TAKEN,
-    TraceTaken, TurnFate,
+    TraceTaken, TurnFate, TurnPreferences, TurnSettings,
 };
 use clarp_backend::Backend;
 use clarp_backend::claude::Claude;
 use clarp_backend::scripted::Scripted;
 use clarp_codec::standard_set;
-use clarp_kernel::conversation::{Entry, Message, ToolStatus};
+use clarp_kernel::conversation::{Entry, Message, Sender, ToolStatus};
 use clarp_kernel::journal::kind;
 use clarp_kernel::spoken::{CUT_OFF, KEPT_FOR_MS, Line as SpokenLine, LineState, Said};
 use clarp_kernel::turn::{Admission, Origin, Outcome, TurnId};
@@ -49,6 +49,8 @@ struct World {
     network_up: bool,
     /// How often the network was checked.
     network_checks: u32,
+    /// The agent whose words have readers of its own, where the Host says so.
+    kept_apart: &'static str,
 }
 
 impl World {
@@ -88,6 +90,7 @@ impl World {
             prompts: Vec::new(),
             network_up: true,
             network_checks: 0,
+            kept_apart: "a-bound",
         }
     }
 
@@ -103,8 +106,23 @@ impl World {
             .open(&self.profile.dir, standard_set("zstd").unwrap())
             .unwrap();
         let now = self.tick();
-        let (mut actor, out) =
-            Actor::open(self.profile.clone(), self.backend.clone(), log, now).unwrap();
+        let apart = self.kept_apart;
+        let settings: TurnSettings = Box::new(move || TurnPreferences {
+            same_readers: Some(Box::new(move |one, other| {
+                (one == apart) == (other == apart)
+            })),
+            ..TurnPreferences::default()
+        });
+        let (mut actor, out) = Actor::open_with_settings(
+            self.profile.clone(),
+            self.backend.clone(),
+            log,
+            now,
+            Some(settings),
+            None,
+            false,
+        )
+        .unwrap();
         self.carry_out(&mut actor, out);
         actor
     }
@@ -7460,6 +7478,215 @@ fn the_run_stops_at_another_agents_words_and_they_keep_their_own_turn() {
     );
     assert!(world.prompts[3].contains("third words"));
     assert!(!world.prompts[3].contains("<clarp-queued-messages>"));
+}
+
+/// A plain message of another agent, as the Host files it.
+fn from_agent(id: &str, by: &str, text: &str) -> Message {
+    Message {
+        origin: Origin::Agent {
+            agent_id: by.to_string(),
+        },
+        sender: Some(Sender {
+            agent_id: by.to_string(),
+            name: by.trim_start_matches("a-").to_uppercase(),
+            session: format!("{by}-chat"),
+        }),
+        ..message(id, text)
+    }
+}
+
+/// It reaches the agent, marked as the Host marks what another agent says.
+fn agent_says(world: &mut World, actor: &mut Actor, said: &Message) {
+    let marks = Marks {
+        coordination: said.sender.as_ref().map(|by| by.agent_id.clone()),
+        ..Marks::default()
+    };
+    let now = world.tick();
+    let (_, out) = actor
+        .send_marked(said, Admission::Later, None, &marks, now)
+        .unwrap()
+        .unwrap();
+    world.carry_out(actor, out);
+}
+
+/// Every turn that runs ends with an answer, until none is left.
+fn answer_all(world: &mut World, actor: &mut Actor) {
+    while let Some(live) = actor.live_turn() {
+        world.says(live.0, "Done.");
+        world.exits(live.0, Some(0), None);
+        world.hint(actor);
+    }
+}
+
+fn waiting_ids(actor: &Actor) -> Vec<String> {
+    let queue = actor.queue().unwrap().into_iter();
+    queue.map(|waiting| waiting.message_id).collect()
+}
+
+/// Three helpers report while the agent works: it is started once for the three, told who said
+/// what, each report is a row of its own, and no restart gives the agent any of them again.
+#[test]
+fn the_waiting_messages_of_several_agents_are_one_turn_that_settles_every_one() {
+    let mut world = World::new("agents-together");
+    let mut actor = world.open();
+    world.send(&mut actor, "u-1", "go", Admission::Queue);
+    for (id, by, text) in [
+        ("u-2", "a-ivy", "ivy is done"),
+        ("u-3", "a-oak", "oak is blocked"),
+        ("u-4", "a-moss", "moss is done"),
+    ] {
+        agent_says(&mut world, &mut actor, &from_agent(id, by, text));
+    }
+    world.says(1, "One.");
+    world.exits(1, Some(0), None);
+    let out = world.hint(&mut actor);
+    assert_eq!(world.took, [1, 2], "one turn for the three");
+    let told = clarp_kernel::told::together_from_agents(&[
+        ("IVY (a-ivy-chat)".to_string(), "ivy is done"),
+        ("OAK (a-oak-chat)".to_string(), "oak is blocked"),
+        ("MOSS (a-moss-chat)".to_string(), "moss is done"),
+    ]);
+    assert!(world.prompts[1].contains(&told), "{:?}", world.prompts);
+    let started: Vec<_> = out
+        .joined_reads
+        .iter()
+        .map(|read| (read.turn.0, read.sender_agent_id.clone().unwrap()))
+        .collect();
+    assert_eq!(
+        started,
+        [(3, "a-oak".to_string()), (4, "a-moss".to_string())]
+    );
+    assert!(actor.queue().unwrap().is_empty());
+
+    // The Host goes away and comes back while the turn waits for its next attempt.
+    world.write(2, Line::Err("API Error: socket hang up".to_string()));
+    world.exits(2, Some(1), None);
+    world.hint(&mut actor);
+    drop(actor);
+    let mut actor = world.open();
+    let out = world.due(&mut actor).expect("the turn is tried again");
+    world.carry_out(&mut actor, out);
+    assert_eq!(world.took, [1, 2, 2]);
+    assert_eq!(world.prompts[2].matches("oak is blocked").count(), 1);
+    assert!(world.prompts[2].contains(&told), "{:?}", world.prompts);
+
+    world.says(2, "All three.");
+    world.exits(2, Some(0), None);
+    world.hint(&mut actor);
+    drop(actor);
+    let actor = world.open();
+    assert_eq!(world.took, [1, 2, 2], "nothing is delivered again");
+    assert!(actor.queue().unwrap().is_empty());
+    assert_eq!(actor.live_turn(), None);
+    let rows = actor.tail(1_000).unwrap().entries;
+    let of = |id: &str| rows.iter().find(|row| row.entry.id() == id).unwrap();
+    for (id, by) in [("u-2", "a-ivy"), ("u-3", "a-oak"), ("u-4", "a-moss")] {
+        assert_eq!(of(id).coordination.as_deref(), Some(by), "{id}");
+    }
+    for id in ["u-3", "u-4"] {
+        let into = of(id)
+            .read_into
+            .clone()
+            .expect("it names its answer's turn");
+        assert_eq!((into.turn, into.at), (2, ReadAt::Start));
+    }
+}
+
+/// What may not be read in one answer is not read in one prompt, and one message alone is given
+/// as it always was.
+#[test]
+fn agents_messages_that_do_not_belong_together_keep_their_own_turns() {
+    type Change = fn(&mut Message);
+    let apart: [(&str, &str, Change); 5] = [
+        ("other readers", "a-bound", |_| {}),
+        ("a call", "a-oak", |said| {
+            said.call = Some("In a call with the owner".into());
+        }),
+        ("spoken", "a-oak", |said| said.speak = true),
+        ("a command", "a-oak", |said| said.text = "/compact".into()),
+        ("a sender nobody knows", "a-oak", |said| said.sender = None),
+    ];
+    for (why, by, change) in apart {
+        let mut world = World::new("agents-apart");
+        let mut actor = world.open();
+        world.send(&mut actor, "u-1", "go", Admission::Queue);
+        agent_says(&mut world, &mut actor, &from_agent("u-2", "a-ivy", "first"));
+        let mut odd = from_agent("u-3", by, "second");
+        change(&mut odd);
+        agent_says(&mut world, &mut actor, &odd);
+        agent_says(
+            &mut world,
+            &mut actor,
+            &from_agent("u-4", "a-moss", "third"),
+        );
+        answer_all(&mut world, &mut actor);
+        assert_eq!(world.took, [1, 2, 3, 4], "{why}");
+        assert!(
+            world
+                .prompts
+                .iter()
+                .all(|one| !one.contains("clarp-queued")),
+            "{why}: {:?}",
+            world.prompts
+        );
+    }
+
+    // The user's words go first and alone.
+    let mut world = World::new("agents-and-user");
+    let mut actor = world.open();
+    world.send(&mut actor, "u-1", "go", Admission::Queue);
+    agent_says(&mut world, &mut actor, &from_agent("u-2", "a-ivy", "first"));
+    world.send(&mut actor, "u-3", "the user's own", Admission::Queue);
+    agent_says(
+        &mut world,
+        &mut actor,
+        &from_agent("u-4", "a-oak", "second"),
+    );
+    answer_all(&mut world, &mut actor);
+    assert_eq!(world.took, [1, 3, 2]);
+    assert!(!world.prompts[1].contains("clarp-queued"));
+    assert!(!world.prompts[2].contains("the user's own"));
+    assert!(world.prompts[2].contains("[2] From OAK (a-oak-chat):\nsecond"));
+}
+
+/// The owner writes while a turn that read several agents' messages runs: the note that asks
+/// the agent to take the cut turn up again names every one it owes.
+#[test]
+fn a_cut_turn_that_read_several_agents_messages_owes_each_of_them() {
+    let mut world = World::new("agents-cut");
+    let mut actor = world.open();
+    world.send(&mut actor, "u-1", "go", Admission::Queue);
+    agent_says(&mut world, &mut actor, &from_agent("u-2", "a-ivy", "first"));
+    agent_says(
+        &mut world,
+        &mut actor,
+        &from_agent("u-3", "a-oak", "second"),
+    );
+    world.says(1, "One.");
+    world.exits(1, Some(0), None);
+    world.hint(&mut actor);
+    assert_eq!(actor.live_turn(), Some(TurnId(2)));
+    let goes = actor.owner_goes_first(&Origin::User).unwrap().unwrap();
+    let note = goes.note.unwrap().text;
+    assert!(note.contains("the message from IVY"), "{note}");
+    assert!(
+        note.contains("- From OAK (a-oak-chat): \u{ab}second\u{bb}"),
+        "{note}"
+    );
+
+    // Nothing was done for them when the owner's message took the turn's place.
+    let now = world.tick();
+    let (_, out) = actor
+        .send(&message("u-9", "the owner's"), Admission::Direct, now)
+        .unwrap();
+    world.carry_out(&mut actor, out);
+    world.exits(2, None, Some(15));
+    world.hint(&mut actor);
+    assert_eq!(waiting_ids(&actor), ["u-3"], "it waits behind the owner's");
+    answer_all(&mut world, &mut actor);
+    assert_eq!(world.took, [1, 2, 4, 3]);
+    let rows = shown(&actor);
+    assert_eq!(rows.iter().filter(|(id, _)| id == "u-3").count(), 1);
 }
 
 /// A turn of an agent whose tool failed to reach its provider (the words Claude Code says when

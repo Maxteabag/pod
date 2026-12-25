@@ -47,6 +47,28 @@ pub(super) fn gives_back(outcome: &Outcome) -> bool {
     }
 }
 
+/// The same for the messages of other agents a turn took into its prompt. Each of them would
+/// have had a turn of its own, so none is over because of how the turn of another ended: they
+/// wait again also after the user's own Stop, which then holds them as it holds all that waits,
+/// and after a failure, which gives each its own turn ([`Queued::alone`]).
+pub(super) fn gives_back_to_agents(outcome: &Outcome) -> bool {
+    matches!(
+        outcome,
+        Outcome::Interrupted { .. } | Outcome::Stopped { .. } | Outcome::Failed { .. }
+    )
+}
+
+/// Whether a waiting message is another agent's plain message, one that may share a prompt with
+/// others of its kind: never a relay of the user's word, one left to wait for a resume, or one
+/// that was given to a tool before.
+pub(super) fn plain_from_agent(waiting: &Queued) -> bool {
+    waiting.admission == Admission::Later
+        && !waiting.user_word
+        && !waiting.alone
+        && waiting.attempt <= 1
+        && matches!(&waiting.origin, Origin::Agent { agent_id } if !agent_id.is_empty())
+}
+
 /// Whether a waiting message may be read into the live turn: the user's own words, said to
 /// the agent, or a front desk's relay of them.
 pub(super) fn joins_live(waiting: &Queued) -> bool {

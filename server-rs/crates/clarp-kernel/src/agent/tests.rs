@@ -3067,3 +3067,204 @@ fn a_message_given_back_fewer_times_goes_back_again_ahead_of_newer_work() {
     assert_eq!(a.live(), Some(4));
     assert_eq!(given_back(&a), vec![(5, 2), (6, 1), (7, 0)]);
 }
+
+fn says_agent(a: &mut Driven, seq: u64, from: &str, admission: Admission, user_word: bool) {
+    a.send(Command::Accept {
+        message_seq: seq,
+        origin: Origin::Agent {
+            agent_id: from.into(),
+        },
+        admission,
+        coordination: Some(from.into()),
+        user_word,
+    })
+    .unwrap();
+}
+
+/// Turn 1 is the user's and runs; the messages of three agents (turns 2 to 4) wait behind it.
+/// It ends, and turn 2 is being started.
+fn three_agents_waiting() -> Driven {
+    let mut a = Driven::new();
+    a.user(10);
+    a.send(Command::TurnStarted { turn: TurnId(1) }).unwrap();
+    for (seq, from) in [(11, "ivy"), (12, "oak"), (13, "moss")] {
+        says_agent(&mut a, seq, from, Admission::Later, false);
+    }
+    a.finish(1);
+    assert_eq!(a.live(), Some(2));
+    a
+}
+
+fn ends(a: &mut Driven, turn: u64, taken: &[u64], outcome: RunOutcome) {
+    for one in taken {
+        a.send(Command::JoinSettled { turn: TurnId(*one) }).unwrap();
+    }
+    a.send(Command::TurnEnded {
+        turn: TurnId(turn),
+        outcome,
+    })
+    .unwrap();
+}
+
+#[test]
+fn other_agents_waiting_messages_are_one_turn_that_settles_each() {
+    let mut a = three_agents_waiting();
+    assert_eq!(take_together(&mut a, 2), vec![3, 4]);
+    assert!(a.waiting().is_empty());
+    a.send(Command::TurnStarted { turn: TurnId(2) }).unwrap();
+    // One that comes while it runs has a turn of its own.
+    says_agent(&mut a, 14, "ivy", Admission::Later, false);
+    assert!(a.agent.waiting_together().is_empty());
+    ends(&mut a, 2, &[3, 4], RunOutcome::Completed);
+    assert_eq!(a.live(), Some(5));
+    assert!(take_together(&mut a, 5).is_empty());
+    a.finish(5);
+    assert_eq!(a.started, [1, 2, 5].map(TurnId));
+    assert_eq!(a.agent.settled(), 5, "none is left open");
+}
+
+#[test]
+fn an_agents_turn_takes_only_other_agents_plain_messages() {
+    // One that asks to wait and an automation's each end the run where they stand.
+    type Says = fn(&mut Driven);
+    let others: [Says; 2] = [
+        |a| says_agent(a, 20, "oak", Admission::Background, false),
+        |a| {
+            a.background(20);
+        },
+    ];
+    for says in others {
+        let mut a = Driven::new();
+        a.user(10);
+        says_agent(&mut a, 11, "ivy", Admission::Later, false);
+        says(&mut a);
+        says_agent(&mut a, 12, "moss", Admission::Later, false);
+        a.finish(1);
+        for turn in [2, 3, 4] {
+            assert_eq!(a.live(), Some(turn));
+            assert!(take_together(&mut a, turn).is_empty(), "turn {turn}");
+            a.finish(turn);
+        }
+        assert_eq!(a.live(), None);
+    }
+    // A relay of the user's word goes before them, by itself; they are then side by side.
+    let mut a = Driven::new();
+    a.user(10);
+    says_agent(&mut a, 11, "ivy", Admission::Later, false);
+    says_agent(&mut a, 20, "desk", Admission::Later, true);
+    says_agent(&mut a, 12, "moss", Admission::Later, false);
+    a.finish(1);
+    assert_eq!(a.live(), Some(3));
+    assert!(take_together(&mut a, 3).is_empty());
+    a.finish(3);
+    assert_eq!(a.live(), Some(2));
+    assert_eq!(take_together(&mut a, 2), vec![4]);
+    // The user's messages go first, together, and no agent's goes with them.
+    let mut a = Driven::new();
+    a.user(10);
+    says_agent(&mut a, 11, "ivy", Admission::Later, false);
+    a.user(12);
+    says_agent(&mut a, 13, "oak", Admission::Later, false);
+    a.user(14);
+    a.finish(1);
+    assert_eq!(a.live(), Some(3));
+    assert_eq!(take_together(&mut a, 3), vec![5]);
+    a.finish(3);
+    assert_eq!(a.live(), Some(2));
+    assert_eq!(take_together(&mut a, 2), vec![4]);
+}
+
+#[test]
+fn agents_messages_a_turn_did_nothing_for_wait_again_as_they_did() {
+    let lost = || RunOutcome::Interrupted {
+        reason: "the tool was ended by signal 15".into(),
+    };
+    // A message of the owner's took the turn's place: they come after it, still the agents'.
+    let mut a = three_agents_waiting();
+    take_together(&mut a, 2);
+    a.send(Command::TurnStarted { turn: TurnId(2) }).unwrap();
+    a.user(14);
+    a.direct(15);
+    ends(&mut a, 2, &[3, 4], lost());
+    assert_eq!(a.live(), Some(6));
+    assert_eq!(a.waiting(), vec![5, 3, 4]);
+    let back: Vec<_> = a.agent.waiting().skip(1).cloned().collect();
+    assert!(
+        back.iter()
+            .all(|one| one.admission == Admission::Later && !one.user_word)
+    );
+    a.finish(6);
+    assert!(take_together(&mut a, 5).is_empty());
+    a.finish(5);
+    assert_eq!(a.live(), Some(3));
+    assert_eq!(take_together(&mut a, 3), vec![4], "one turn again");
+
+    // The user's own Stop holds them, as it held them before turns read them together.
+    let mut a = three_agents_waiting();
+    take_together(&mut a, 2);
+    a.send(Command::TurnStarted { turn: TurnId(2) }).unwrap();
+    a.send(Command::Stop {
+        by: Control::by("user"),
+    })
+    .unwrap();
+    ends(&mut a, 2, &[3, 4], lost());
+    assert_eq!((a.live(), a.waiting()), (None, vec![3, 4]));
+    a.send(Command::Resume { by: "user".into() }).unwrap();
+    assert_eq!(a.live(), Some(3));
+
+    // A turn that had begun its work ends them with it.
+    let mut a = three_agents_waiting();
+    take_together(&mut a, 2);
+    a.send(Command::TurnMoved {
+        turn: TurnId(2),
+        activity: Activity::Responding,
+    })
+    .unwrap();
+    ends(&mut a, 2, &[3, 4], lost());
+    assert_eq!((a.live(), a.waiting()), (None, vec![]));
+}
+
+#[test]
+fn agents_messages_that_failed_together_each_have_their_own_turn() {
+    let mut a = three_agents_waiting();
+    take_together(&mut a, 2);
+    a.send(Command::TurnStarted { turn: TurnId(2) }).unwrap();
+    let failed = || RunOutcome::Failed {
+        reason: "prompt is too long".into(),
+    };
+    ends(&mut a, 2, &[3, 4], failed());
+    for turn in [3, 4] {
+        assert_eq!(a.live(), Some(turn));
+        assert!(take_together(&mut a, turn).is_empty());
+        a.finish(turn);
+    }
+    assert_eq!(a.live(), None);
+}
+
+#[test]
+fn an_agents_message_that_a_stop_did_not_hold_is_not_held_when_it_is_given_back() {
+    let given_back_after = |stopped_again: bool| {
+        let mut a = Driven::new();
+        a.user(10);
+        let stop = Command::Stop {
+            by: Control::by("user"),
+        };
+        a.send(stop.clone()).unwrap();
+        says_agent(&mut a, 11, "ivy", Admission::Later, false);
+        says_agent(&mut a, 12, "oak", Admission::Later, false);
+        a.finish(1);
+        assert_eq!(a.live(), Some(2), "said after the Stop");
+        assert!(a.agent.is_paused());
+        assert_eq!(take_together(&mut a, 2), vec![3]);
+        if stopped_again {
+            a.send(stop).unwrap();
+        }
+        let lost = RunOutcome::Interrupted {
+            reason: "the turn's process is gone".into(),
+        };
+        ends(&mut a, 2, &[3], lost);
+        (a.live(), a.waiting())
+    };
+    assert_eq!(given_back_after(false), (Some(3), vec![]));
+    assert_eq!(given_back_after(true), (None, vec![3]));
+}

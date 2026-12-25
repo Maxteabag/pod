@@ -114,12 +114,18 @@ pub struct LaunchPreferences {
 
 pub type LaunchDefaults = Box<dyn Fn(&str) -> LaunchPreferences + Send + Sync>;
 
+pub type SameReaders = Box<dyn Fn(&str, &str) -> bool + Send + Sync>;
+
 pub type TurnSettings = Box<dyn Fn() -> TurnPreferences + Send + Sync>;
 
 #[derive(Default)]
 pub struct TurnPreferences {
     pub chat_view: clarp_kernel::chat_view::View,
     pub text_ack: bool,
+    /// Whether what two agents say has the same readers, by their ids: only then may their
+    /// messages share a prompt, whose one answer both are shown. `None`: nobody can say, and
+    /// the messages of two agents share none.
+    pub same_readers: Option<SameReaders>,
 }
 
 /// Everything a shim needs to take a turn.
