@@ -125,6 +125,28 @@ fn pair_conversations_list_log_pagination_and_bound_privacy() {
     assert_eq!(turns1[1]["reply_to_agent_id"], alice_id);
     assert!(!log1.to_string().contains("private-user-chat"));
 
+    // The list carries its caller's own tag: held, it is answered 304 with no body.
+    let list_as = |headers: &[(&str, &str)]| {
+        fetch(
+            &host,
+            &host.token,
+            "GET",
+            "/agent-conversations",
+            headers,
+            b"",
+        )
+    };
+    let whole = list_as(&[]);
+    let tag = whole.header("etag").to_string();
+    assert!(tag.starts_with("W/\""), "{tag:?}");
+    assert_eq!(whole.header("cache-control"), "private, no-cache");
+    let held = list_as(&[("If-None-Match", &tag)]);
+    assert_eq!((held.status, held.body.len()), (304, 0), "{}", held.text());
+    assert_eq!(held.header("etag"), tag);
+    let theirs = list_as(&[("If-None-Match", &tag), ("X-Clarp-Turn", &alice_turn)]);
+    assert_eq!(theirs.status, 200, "{}", theirs.text());
+    assert_ne!(theirs.header("etag"), tag);
+
     // Bob prompts Alice back; test after_revision and before pagination.
     let alice_before = host.get(&format!("/log?session={alice}&limit=100"))["latest_revision"]
         .as_u64()
@@ -147,6 +169,11 @@ fn pair_conversations_list_log_pagination_and_bound_privacy() {
     assert_eq!(delta_turns[0]["recipient_agent_id"], alice_id);
     assert_eq!(delta_turns[1]["sender_agent_id"], alice_id);
     assert_eq!(delta_turns[1]["reply_to_agent_id"], bob_id);
+
+    // The tag held from before the new messages gets the new list.
+    let newer = list_as(&[("If-None-Match", &tag)]);
+    assert_eq!(newer.status, 200, "{}", newer.text());
+    assert_ne!(newer.header("etag"), tag);
 
     // Pair cache invalidates immediately when either participant's head_revision advances.
     let list_after_reply = host.get("/agent-conversations");
