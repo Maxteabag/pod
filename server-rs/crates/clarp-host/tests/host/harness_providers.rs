@@ -123,7 +123,7 @@ const NOT_KEPT: &str = clarp_kernel::harness_providers::NOT_KEPT;
 
 #[test]
 fn a_harness_is_signed_in_to_its_providers_only_by_the_host_that_keeps_the_tools() {
-    // Beside a Host that keeps the tools, and with no mode at all: the readings answer from
+    // Beside a Host that keeps the tools (`--accounts follow`): the readings answer from
     // OpenCode's files alone, OpenCode is never started (not even to ask its sign-in methods,
     // with none remembered or with what was remembered long ago), every change is refused in
     // words before anything is read, and nothing is written.
@@ -151,8 +151,6 @@ fn a_harness_is_signed_in_to_its_providers_only_by_the_host_that_keeps_the_tools
     for (args, old) in [
         (&["--accounts", "follow"][..], false),
         (&["--accounts", "follow"][..], true),
-        (&[][..], false),
-        (&[][..], true),
     ] {
         if old {
             remember(Some(long_ago));

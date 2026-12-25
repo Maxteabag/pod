@@ -1,11 +1,11 @@
 //! Signing a tool in and out from an app (`backend_auth`), with stand-ins for the tools in a
-//! home of the test's own. One Host keeps a machine's tools: the one started with
-//! `--accounts select` signs them in and out as the Python Host does; one beside it
-//! (`follow`), or with no mode, refuses every change and starts nothing.
+//! home of the test's own. One Host keeps a machine's tools: one alone on its machine (no
+//! account mode, or `--accounts select`) signs them in and out; one beside it (`follow`)
+//! refuses every change and starts nothing.
 use super::*;
 
-const NOT_KEPT: &str =
-    "This computer does not keep its own tools; sign the tool in or out where they are kept.";
+const NOT_KEPT: &str = "Another Pod Host on this computer manages its sign-ins. Sign in there, \
+     or run the tool's own sign-in on the computer.";
 
 /// Stand-ins for Claude Code, Codex and Grok that do what each does to sign in and out, in the
 /// home `home`, and write down every command they were given in `<home>/asked`.
@@ -392,9 +392,38 @@ fn the_host_that_keeps_the_tools_signs_one_in_and_out_from_an_app() {
     assert_eq!((none.status, none.text()), (404, "not found".to_string()));
 }
 
+/// A single-user Host, installed with no account mode, signs its tools in from the apps from
+/// the first day: it says so, every tool with a sign-in of its own can be signed in, and a
+/// sign-in starts the tool's own.
+#[test]
+fn a_single_user_host_signs_its_tools_in_from_an_app() {
+    let place = Place::new("backend-auth-single");
+    let (home, mut world) = stand_in_tools(&place);
+    world.push(("CLARP_SIGN_IN_MOST_MS", "6000".to_string()));
+    let world: Vec<(&str, &str)> = world.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let host = place.start_without("", &[], &world, &NOT_THE_MACHINES);
+    let features = host.get("/server-info")["contract"]["features"].clone();
+    assert_eq!(features["backend_auth"], 1, "{features}");
+    let told = host.get("/backend-auth?harnesses=all");
+    for tool in ["claude", "codex", "grok"] {
+        assert_eq!(row(&told, tool)["can_login"], true, "{tool}: {told}");
+    }
+    let options = host.get("/agent-model-options");
+    assert_eq!(options["providers"]["claude"]["supports_auth"], true);
+    let (status, started) = host.ask(
+        "POST",
+        "/backend-auth/login",
+        Some(&json!({ "backend": "codex" })),
+    );
+    assert_eq!(status, 202, "{started}");
+    wait_for("the tool's own sign-in to start", || {
+        asked(&home).contains("login")
+    });
+}
+
 #[test]
 fn a_host_that_does_not_keep_the_tools_refuses_every_change_and_starts_nothing() {
-    for mode in [Some("follow"), None] {
+    for mode in [Some("follow")] {
         let place = Place::new("backend-auth-follow");
         let (home, world) = stand_in_tools(&place);
         let world: Vec<(&str, &str)> = world.iter().map(|(k, v)| (*k, v.as_str())).collect();
