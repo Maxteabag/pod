@@ -184,6 +184,11 @@ impl Serialize for WireArtifactRow<'_> {
                 map.serialize_entry(key, value)?;
             }
         }
+        if self.artifact.kind == "widget" {
+            for (key, value) in clarp_artifacts::model::widget_fields(&payload) {
+                map.serialize_entry(key, value)?;
+            }
+        }
         match self.artifact.kind.as_str() {
             "decision" | "question" => {
                 let decision = self

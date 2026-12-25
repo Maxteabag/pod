@@ -31,6 +31,21 @@ pub fn audio_fields(
     })
 }
 
+/// Widget identity and rendered snapshot promoted onto a `widget` artifact's row, whole and in
+/// every representation: the flat ones carry no `payload` to read them from.
+pub fn widget_fields(
+    payload: &serde_json::Map<String, Value>,
+) -> impl Iterator<Item = (&'static str, &Value)> {
+    ["widget_id", "widget"].into_iter().filter_map(|key| {
+        let value = payload.get(key)?;
+        let typed = match key {
+            "widget_id" => value.is_string(),
+            _ => value.is_object(),
+        };
+        typed.then_some((key, value))
+    })
+}
+
 /// Payload keys promoted to top-level wire rows when they hold a JSON integer.
 pub const INTEGER_FIELDS: [&str; 9] = [
     "duration_ms",
