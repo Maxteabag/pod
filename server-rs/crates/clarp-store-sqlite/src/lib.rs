@@ -12,6 +12,7 @@ use clarp_ports::codec::{CodecSet, CodecTag};
 use clarp_ports::log::{AgentLog, Item, Kinds, LogEngine, LogError, NewItem, Seq};
 use rusqlite::{Connection, OpenFlags, Params, params};
 
+mod beside;
 pub mod client_events;
 pub mod commit_health;
 mod compaction;
@@ -167,8 +168,10 @@ impl LogEngine for SqliteEngine {
                 )));
             }
         };
+        let wal = beside::Wal::of(&conn, &log_path).map_err(storage)?;
         Ok(Box::new(SqliteLog {
             conn: Some(conn),
+            wal: Some(wal),
             codecs,
             file: agent_dir.join(LOG_FILE),
             has_v2_indexes,
@@ -226,6 +229,7 @@ impl LogEngine for SqliteEngine {
         }
         Ok(Box::new(SqliteLog {
             conn: Some(conn),
+            wal: None,
             codecs,
             file,
             has_v2_indexes: version >= SCHEMA_VERSION,
@@ -237,6 +241,8 @@ impl LogEngine for SqliteEngine {
 
 struct SqliteLog {
     conn: Option<Connection>,
+    /// The writer's WAL, written back beside it; none for a reader.
+    wal: Option<beside::Wal>,
     codecs: CodecSet,
     /// The log file, for what the journal says of a commit that took long.
     file: PathBuf,
@@ -409,6 +415,9 @@ impl AgentLog for SqliteLog {
         transaction.commit().map_err(storage)?;
         if !self.read_only && cached.is_some() {
             self.cached_last_seq = Some(seq as Seq);
+        }
+        if let Some(wal) = &self.wal {
+            wal.committed();
         }
         let commit_elapsed = committing.elapsed();
         commit_health::record(commit_elapsed);
@@ -644,6 +653,9 @@ impl AgentLog for SqliteLog {
         if self.read_only {
             return Ok(());
         }
+        if let Some(wal) = &self.wal {
+            wal.closing();
+        }
         if let Some(conn) = self.conn.as_ref() {
             let _ = vacuum::checkpoint_wal_truncate(conn);
         }
@@ -653,6 +665,7 @@ impl AgentLog for SqliteLog {
         let conn = Connection::open_with_flags(&self.file, writer_flags()).map_err(storage)?;
         vacuum::apply_wal_writer_pragmas(&conn, vacuum::LOG_CACHE_SIZE_KIB).map_err(storage)?;
         ensure_wal_mode(&conn).map_err(storage)?;
+        self.wal = Some(beside::Wal::of(&conn, &self.file).map_err(storage)?);
         self.conn = Some(conn);
         Ok(())
     }
@@ -660,6 +673,9 @@ impl AgentLog for SqliteLog {
 
 impl Drop for SqliteLog {
     fn drop(&mut self) {
+        if let Some(wal) = &self.wal {
+            wal.closing();
+        }
         if !self.read_only
             && let Some(conn) = self.conn.as_ref()
         {
