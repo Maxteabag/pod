@@ -135,7 +135,7 @@ export component QueueStrip inherits Rectangle {
         padding-bottom: Space.tight;
         spacing: Space.pin;
         if root.count > 0: lane := Rectangle {
-            property <length> inner-width: self.width - Space.normal - Space.tight;
+            property <length> inner-width: self.width - 2 * Space.normal;
             property <length> text-width: summary.preferred-width
                 + (root.reason != "" ? Space.small + Math.min(Grid.u130, measure-reason.preferred-width) : 0px);
             // The actions take a line of their own where the words need the width.
@@ -155,9 +155,13 @@ export component QueueStrip inherits Rectangle {
                 text: root.reason;
                 font-size: ChromeText.note;
             }
+            // The same 8 px on both sides, and room above and below the buttons
+            // so they sit inside the strip's corner rather than against it.
             lines := VerticalLayout {
-                padding: Space.tight;
                 padding-left: Space.normal;
+                padding-right: Space.normal;
+                padding-top: Space.small;
+                padding-bottom: Space.small;
                 spacing: Space.tight;
                 Rectangle {
                     height: lane.stacked ? Math.max(Grid.u12, summary.preferred-height) : Math.max(Grid.u12, side-actions.height);
