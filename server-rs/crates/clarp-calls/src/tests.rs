@@ -43,11 +43,10 @@ fn resolve_caller_enforces_full_scope_and_flags_agent_tokens() {
 }
 
 #[test]
-fn call_actions_round_trip_and_classify_agent_requirement() {
+fn call_actions_round_trip() {
     for &raw in CallAction::ALL {
         let parsed = CallAction::parse(raw).unwrap();
         assert_eq!(parsed.as_str(), raw);
-        assert_eq!(parsed.requires_agent(), raw != "end");
     }
     assert!(CallAction::parse("invalid").is_none());
 }

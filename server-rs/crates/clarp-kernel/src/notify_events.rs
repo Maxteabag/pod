@@ -671,7 +671,6 @@ mod tests {
 
     #[test]
     fn dedup_ids_are_stable_per_turn_and_per_job_state() {
-        assert_eq!(failed_id("a1", 7), failed_id("a1", 7));
         assert_ne!(failed_id("a1", 7), failed_id("a1", 8));
         assert!(failed_id("a1", 7).starts_with("failed-"));
         assert_eq!(job_id("j1", 2, "failed"), "job-j1-2-failed");

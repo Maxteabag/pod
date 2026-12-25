@@ -133,6 +133,8 @@ fn stress_01_explorer_200_chat_60hz_key_repeat_and_live_preview() {
         }
     }
 
+    assert_eq!(cursor.index(), Some(120));
+    assert_eq!(current, "agent-120");
     assert!(
         preview_fires.is_empty(),
         "live preview must not fire mid-burst during 60Hz repeat: {preview_fires:?}"
@@ -151,6 +153,9 @@ fn stress_01_explorer_200_chat_60hz_key_repeat_and_live_preview() {
     );
     assert_eq!(preview_fires, vec!["agent-120"]);
     assert_eq!(selected, "agent-120");
+    // Polling again later never double-fires.
+    now += Duration::from_millis(500);
+    assert_eq!(coalescer.poll_due(now), None);
 
     // 1,000-step cursor sweep budget (< 50ms total, O(1) cached probes).
     let mut probes = 0usize;
@@ -178,8 +183,11 @@ fn stress_01_explorer_200_chat_60hz_key_repeat_and_live_preview() {
         "1,000 explorer steps took {:?}, exceeding 50ms budget",
         total
     );
+    // The sweeps stop at both ends: 120 -> 199 -> 0 -> 199 -> 0 -> 199, then five back.
+    assert_eq!(cursor.index(), Some(194));
+    assert_eq!(current, "agent-194");
     assert!(
-        probes <= 1_010,
+        probes <= 1_005,
         "expected O(1) cached cursor probes (~1,000), saw {probes}"
     );
 }

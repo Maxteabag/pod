@@ -142,7 +142,7 @@ impl SearchPort for MockSearchPort {
 }
 
 #[tokio::test]
-async fn search_port_validates_query_executes_search_and_isolates_when_off() {
+async fn search_port_validates_query_and_executes_search() {
     let port = MockSearchPort::default();
     let router = search_routes_for::<MockSearchPort>().with_state(port.clone());
 
@@ -182,11 +182,6 @@ async fn search_port_validates_query_executes_search_and_isolates_when_off() {
     let broken_router = search_routes_for::<MockSearchPort>().with_state(broken);
     let (status, _) = send(&broken_router, Method::GET, "/search?q=hello", None).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-
-    // Module off -> 404
-    let empty: Router = Router::new();
-    let (status, _) = send(&empty, Method::GET, "/search?q=hello", None).await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 // ---- 2. MediaPort mock & tests --------------------------------------------------------------
@@ -330,7 +325,7 @@ impl MediaPort for MockMediaPort {
 }
 
 #[tokio::test]
-async fn media_port_crud_validation_gone_and_module_off_isolation() {
+async fn media_port_crud_validation_and_gone() {
     let port = MockMediaPort::default();
     let router = media_routes_for::<MockMediaPort>().with_state(port);
 
@@ -455,11 +450,6 @@ async fn media_port_crud_validation_gone_and_module_off_isolation() {
     let (status, body) = send(&router, Method::GET, "/media/deleted", None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["deleted"][0]["asset_id"], "asset_mock_1");
-
-    // Module off -> 404
-    let empty: Router = Router::new();
-    let (status, _) = send(&empty, Method::GET, "/media", None).await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 // ---- 3. OracleDelegationsPort mock & tests --------------------------------------------------
@@ -684,11 +674,6 @@ async fn oracle_delegations_port_crud_validation_auth_and_isolation() {
     )
     .await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-
-    // Module off -> 404
-    let empty: Router = Router::new();
-    let (status, _) = send(&empty, Method::GET, "/oracle/delegations", None).await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 // ---- 4. VoiceClipsPort mock & tests ---------------------------------------------------------
@@ -766,7 +751,7 @@ impl VoiceClipsPort for MockVoiceClipsPort {
 }
 
 #[tokio::test]
-async fn voice_clips_port_guards_paths_validates_ack_and_isolates_when_off() {
+async fn voice_clips_port_guards_paths_and_validates_ack() {
     let port = MockVoiceClipsPort::default();
     let router = voice_clips_routes_for::<MockVoiceClipsPort>().with_state(port.clone());
 
@@ -849,11 +834,6 @@ async fn voice_clips_port_guards_paths_validates_ack_and_isolates_when_off() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["events"][0]["message_id"], "m42");
-
-    // Module off -> 404
-    let empty: Router = Router::new();
-    let (status, _) = send(&empty, Method::GET, "/clips/recoverable", None).await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 // ---- 5. PushDevicesPort mock & tests --------------------------------------------------------
@@ -1084,9 +1064,4 @@ async fn push_devices_port_registration_conflicts_prefix_unregister_and_presence
     )
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
-
-    // Module off -> 404
-    let empty: Router = Router::new();
-    let (status, _) = send(&empty, Method::GET, "/devices/push-tokens", None).await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
 }

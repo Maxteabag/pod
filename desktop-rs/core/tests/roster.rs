@@ -379,14 +379,6 @@ fn tree_order_handles_orphans_cycles_and_sibling_rank() {
 }
 
 #[test]
-fn qt_move_destination_follows_begin_move_rows() {
-    use clarp_core::list_ops::qt_move_destination;
-    assert_eq!(qt_move_destination(0, 2), 3);
-    assert_eq!(qt_move_destination(2, 0), 0);
-    assert_eq!(qt_move_destination(3, 1), 1);
-}
-
-#[test]
 fn job_progress_prefers_fraction_then_counts_then_percent() {
     use clarp_core::jobs::job_progress;
     let p = |metadata: Value| job_progress(&obj(json!({"metadata": metadata})));

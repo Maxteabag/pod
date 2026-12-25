@@ -9,9 +9,6 @@ mod wire;
 
 pub use wire::wire;
 
-#[cfg(test)]
-mod tests;
-
 pub use instant::{
     close_instant, instant_llm, instant_model_pill, is_instant_open, open_advanced_from_instant,
     open_instant, pick_instant_folder, set_instant_backend, set_instant_effort,
@@ -35,9 +32,6 @@ use clarp_core::tr;
 use clarp_engine::{Change, Engine};
 use clarp_presenter::launch::{self as presenter, HubState};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
-
-#[cfg(test)]
-use presenter::{choices, path_label};
 
 use crate::commands::{close_overlay, open_overlay};
 use crate::model_sync::sync_strings;

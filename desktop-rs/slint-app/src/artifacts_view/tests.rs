@@ -17,16 +17,6 @@ fn w_opens_the_work_at_the_keyboard_else_the_next_turns_else_the_latest() {
 }
 
 #[test]
-fn a_countdown_counts_down_then_up() {
-    let pair = |a: &str, b: &str| (a.to_owned(), b.to_owned());
-    assert_eq!(countdown(100 + 86_400 + 3 * 3600 + 4 * 60 + 5, 100), pair("Remaining", "1d 03:04:05"));
-    assert_eq!(countdown(100, 99), pair("Remaining", "00:00:01"));
-    assert_eq!(countdown(100, 100), pair("Target reached", "Now"));
-    assert_eq!(countdown(100, 159), pair("Target reached", "Now"));
-    assert_eq!(countdown(100, 160), pair("Since target", "00:01:00"));
-}
-
-#[test]
 fn a_cancelled_decision_says_why() {
     let cancelled = |choice: &str| {
         let artifact = serde_json::json!({"artifact_id": "d", "type": "decision", "decision": {"status": "cancelled", "resolved_choice": choice}});

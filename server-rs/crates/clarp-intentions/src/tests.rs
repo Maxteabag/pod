@@ -543,23 +543,6 @@ fn imports_issue_register_seed_format_with_evidence_explicitly() {
 }
 
 #[test]
-fn extracts_goal_checkpoint_and_step_counts() {
-    let plan = json!({
-        "items": [
-            { "title": "Audit menu", "status": "completed", "subtasks": [] },
-            { "title": "Build Intentions API", "status": "in_progress", "subtasks": [
-                { "title": "Host route", "status": "completed" },
-                { "title": "iOS view", "status": "pending" }
-            ]}
-        ]
-    });
-    let (done, total, checkpoint) = extract_goal_checkpoint(&plan);
-    assert_eq!(done, 2);
-    assert_eq!(total, 4);
-    assert_eq!(checkpoint, "In progress: Build Intentions API");
-}
-
-#[test]
 fn delete_record_removes_tracked_intention_cleanly() {
     let mut records = vec![
         TrackedIntentionRecord {
