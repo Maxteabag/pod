@@ -1,7 +1,7 @@
 # Janitor Recursive Eval Harness (Phase 4)
 
 Validate every real Pod-agent janitor replacement (`decision_catcher`, `storyteller`,
-`goal_keeper`, and future janitors) against anonymized frozen snapshots before shipping.
+`goal_keeper`, `intentions`, and future janitors) against anonymized frozen snapshots before shipping.
 
 ## 4-Loop Methodology
 
@@ -35,3 +35,22 @@ Validate all starter corpora schemas (self-check):
 ```bash
 python3 evals/janitors/run_eval.py --validate-all
 ```
+
+## Intentions
+
+The Intentions janitor answers with what it does to the list, not with a verdict, so it has its own
+runner. `intentions/run_cases.py` sends each case the way the Host does (the Host's own prompt and
+trigger files, the same payload fields) in a provider session of its own, with real tools: a git
+workspace made for the case, a chat with a long past, and `intentions/sandbox_host.py` in place of
+the Host. Nothing it does reaches the Host of the machine. It needs Linux, an installed Host and a
+signed-in `agy`, and takes about a minute.
+
+```bash
+python3 evals/janitors/intentions/run_cases.py --model <the Janitor Defaults model> --out /var/tmp/loop1.jsonl
+python3 evals/janitors/run_eval.py --janitor intentions --predictions /var/tmp/loop1.jsonl
+```
+
+`expected` holds more than `action`: `accept` (other actions that are as good), `created` (what is
+new, and nothing else), `items` (how named intentions are left). An intention a case does not name
+must not be finished. A new session is the hardest case for this janitor: it knows only its trigger
+and what it looks up. The Host begins one when the old one holds more than 100,000 tokens.

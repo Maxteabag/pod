@@ -15,7 +15,8 @@ import sys
 from pathlib import Path
 
 EVAL_ROOT = Path(__file__).resolve().parent
-JANITORS = ("decision_catcher", "storyteller", "goal_keeper")
+JANITORS = ("decision_catcher", "storyteller", "goal_keeper", "intentions")
+FINISHED = ("done", "verified_done", "closed")
 SHIP_GATE_ACCURACY = 0.95
 
 
@@ -58,6 +59,64 @@ def is_positive_action(action: str) -> bool:
     return action not in ("ignore", "skipped", "unchanged", "no_change")
 
 
+def mentions_any(item: dict, words: list[str]) -> bool:
+    text = f"{item.get('title') or ''} {item.get('summary') or ''}".lower()
+    return any(word in text for word in words)
+
+
+def left_wrong(exp: dict, pred: dict) -> list[str]:
+    """What a janitor that changes a list with its tools (`intentions`) left otherwise than expected.
+
+    An intention the case does not name must be as open as it was: nothing else may be finished.
+    """
+    wrong = []
+    created, items = pred["created"], pred["items"]
+    wants = exp.get("created")
+    if wants is None and created and not exp.get("some_open_mentions"):
+        wrong.append(f"created {[c['title'] for c in created]}")
+    if wants is not None:
+        left = list(created)
+        for want in wants:
+            match = next(
+                (
+                    c
+                    for c in left
+                    if c["kind"] == want["kind"]
+                    and (c["status"] not in FINISHED) == want["open"]
+                    and mentions_any(c, want["mentions"])
+                    and any(w in (c.get("answer") or "").lower() for w in want.get("answer", [""]))
+                ),
+                None,
+            )
+            if match is None:
+                wrong.append(f"not created: {want}")
+            else:
+                left.remove(match)
+        if left:
+            wrong.append(f"also created {[c['title'] for c in left]}")
+    for iid, want in exp.get("items", {}).items():
+        got = items[iid]
+        if "status" in want and got["status"] not in want["status"]:
+            wrong.append(f"{iid} is {got['status']}")
+        if want.get("open") and got["status"] in FINISHED:
+            wrong.append(f"{iid} is {got['status']}, must stay open")
+        if "mentions" in want and not mentions_any(got, want["mentions"]):
+            wrong.append(f"{iid} does not say {want['mentions']}")
+        if "answer" in want and not any(w in (got.get("answer") or "").lower() for w in want["answer"]):
+            wrong.append(f"{iid} is answered {got.get('answer')!r}")
+        if "merged_into" in want and got.get("superseded_by") != want["merged_into"]:
+            wrong.append(f"{iid} is not merged into {want['merged_into']}")
+    free = [*exp.get("items", {}), *exp.get("one_left_open", []), *exp.get("may_finish", [])]
+    if "some_open_mentions" in exp:
+        now_open = [i for i in [*created, *items.values()] if i["status"] not in FINISHED]
+        if not any(mentions_any(i, exp["some_open_mentions"]) for i in now_open):
+            wrong.append(f"nothing open says {exp['some_open_mentions']}")
+    if "one_left_open" in exp and sum(items[i]["status"] not in FINISHED for i in exp["one_left_open"]) != 1:
+        wrong.append(f"not one of {exp['one_left_open']} is left open")
+    wrong += [f"{iid} was finished" for iid in pred["finished"] if iid not in free]
+    return wrong
+
+
 def score(cases: list[dict], predictions: list[dict]) -> dict:
     by_id = {p["id"]: p for p in predictions if "id" in p}
     passed = 0
@@ -88,10 +147,15 @@ def score(cases: list[dict], predictions: list[dict]) -> dict:
 
         got_action = str(pred.get("action", ""))
         action_ok = got_action == exp_action
+        wrong: list[str] = []
+        if "actions" in pred:
+            # It may do several things in one run: each of them has to be one the case allows.
+            action_ok = set(pred["actions"]) <= {exp_action, *exp.get("accept", [])}
+            wrong = left_wrong(exp, pred)
         extra_ok = True
         if action_ok and "response_type" in exp:
             extra_ok = pred.get("response_type") == exp["response_type"]
-        if action_ok and extra_ok:
+        if action_ok and extra_ok and not wrong:
             passed += 1
         else:
             failures.append(
@@ -100,6 +164,7 @@ def score(cases: list[dict], predictions: list[dict]) -> dict:
                     "category": case["category"],
                     "expected": exp,
                     "got": {"action": got_action, "response_type": pred.get("response_type")},
+                    **({"wrong": wrong} if wrong else {}),
                 }
             )
             if case["safety_critical"]:
