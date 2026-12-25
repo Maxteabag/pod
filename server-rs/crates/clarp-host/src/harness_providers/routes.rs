@@ -95,7 +95,7 @@ async fn listed(
         return unavailable();
     };
     // Only the Host that keeps the tools asks OpenCode anything.
-    if app.config.accounts == Accounts::Select {
+    if crate::logins::sign_in::keeps(&app) {
         refresh(&app, &desk);
     }
     answer((200, listing))
@@ -127,7 +127,7 @@ async fn change(
     if !matches!(action.as_str(), "login" | "login-code" | "logout") {
         return ApiError::plain(StatusCode::NOT_FOUND, "not found").into_response();
     }
-    if app.config.accounts != Accounts::Select {
+    if !crate::logins::sign_in::keeps(&app) {
         return answer((409, json!({ "error": rules::NOT_KEPT })));
     }
     let asked = if body.is_empty() {

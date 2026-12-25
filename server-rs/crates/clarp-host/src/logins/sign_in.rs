@@ -6,9 +6,10 @@
 //! sign-in is said by `clarp_kernel::sign_in`, the Python Host's rules.
 //!
 //! One Host keeps a machine's tools (the lead's ruling of 20 Nov 2026: two Hosts may share a
-//! machine, and its tools' logins are one). That is the Host started with `--accounts
-//! select`. Every other Host (`follow`, beside the one that keeps them, or no mode) refuses a
-//! change here before it reads the request, and starts nothing; what it reads is as before.
+//! machine, and its tools' logins are one). That is every Host alone on its machine: one with
+//! no account mode (a single-user Host, the default install) and one started with `--accounts
+//! select`. A Host started with `--accounts follow`, beside the one that keeps them, refuses
+//! a change here before it reads the request, and starts nothing; what it reads is as before.
 //!
 //! The sign-ins that run are owned by one task, [`Desk`]'s, and reached by messages: what a
 //! tool prints, a code pasted back, the end of the tool. A sign-in lives as long as this Host;
@@ -33,12 +34,14 @@ use tokio::sync::{mpsc, oneshot};
 use crate::edge::{ApiError, App};
 
 /// What a Host that does not keep this machine's tools answers a change with.
-pub const NOT_KEPT: &str =
-    "This computer does not keep its own tools; sign the tool in or out where they are kept.";
+pub const NOT_KEPT: &str = "Another Pod Host on this computer manages its sign-ins. Sign in \
+     there, or run the tool's own sign-in on the computer.";
 
-/// Whether this Host keeps the tools of its machine: it changes their logins.
+/// Whether this Host keeps the tools of its machine: it changes their logins. Every Host but
+/// one that follows another on its machine (`--accounts follow`), so that the apps can sign a
+/// single-user Host's tools in from the first day.
 pub fn keeps(app: &App) -> bool {
-    app.config.accounts == Accounts::Select
+    app.config.accounts != Accounts::Follow
 }
 
 /// How long a sign-in may run here, in milliseconds: the reference's ten minutes, or what

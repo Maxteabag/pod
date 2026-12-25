@@ -24361,7 +24361,8 @@ fn a_change_the_python_host_has_a_route_for_is_not_built_here_and_any_other_is_n
         .iter()
         .map(|(name, path)| (*name, path.to_str().unwrap()))
         .collect();
-    let host = place.start_in(ADMIN, &[], &world);
+    // Beside a Host that keeps the machine's tools: a single-user Host signs them in itself.
+    let host = place.start_in(ADMIN, &["--accounts", "follow"], &world);
     let echo = host.new_agent("Echo");
     let change = |path: &str| {
         let body = json!({ "session": echo, "backend": "claude", "harness": "opencode" });

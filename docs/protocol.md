@@ -708,6 +708,15 @@ Rules:
 - **A turn on another model provider than its agent's is a failure of its own (Rust Host
   contract 170, feature `codex_own_provider`).** The kind `provider_mismatch`: see
   [Agent lifecycle](#8-agent-lifecycle). It is never tried again.
+- **A turn whose CLI is missing fails at once (Rust Host contract 303, feature
+  `tool_missing`).** The kind `tool_missing` (turn error code `tool_missing`, key
+  `error.tool_missing`, params `backend`, `install`, `sign_in`): the agent's CLI is not on the
+  computer, or is a version the Host cannot run (OpenCode 2.x). The turn is never tried again;
+  its sentence names the install and sign-in commands. The Host looks for each CLI on every
+  launch, so one installed after it started runs at the next message. A single-user Host
+  (no account mode) answers `can_login: true` on `/backend-auth` for Claude, Codex and Grok,
+  and an `auth` failure from a tool never signed in has the key `error.auth_not_signed_in`.
+  See [turn errors](turn-errors.md).
 - **A turn ended from outside the Host is a failure of its own (Rust Host contract 190,
   feature `ended_from_outside`).** The Host stops a turn through its shim, never by a signal.
   When a signal from outside the Host (an operator's `kill`, a service manager) ends a turn's
