@@ -19,6 +19,8 @@ const TURN_TIMEOUT: Duration =
     Duration::from_millis(clarp_kernel::janitors::demand::TURN_WITHIN_MS as u64);
 /// Why a run failed whose turn waits for an account, or for its tool to be reached again.
 const PARKED: &str = "turn_parked";
+/// Why a run failed whose turn neither waits nor runs, and left no end to be found.
+const MISSING: &str = "turn_missing_or_failed";
 /// Poll interval while waiting for the janitor turn to finish.
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -189,6 +191,11 @@ pub(crate) async fn run_trigger(
     let deadline = Instant::now() + TURN_TIMEOUT;
     loop {
         if let Some((turn_id, mut receipt)) = check_finished(&member, &run_id, start) {
+            if receipt.reason.as_deref() == Some(MISSING)
+                && let Some(ended) = ended_before(&member, &run_id, start).await
+            {
+                return ended;
+            }
             if receipt.outcome == "completed" {
                 receipt.reply_text = fetch_turn_reply(&member, turn_id).await;
             }
@@ -209,6 +216,28 @@ pub(crate) async fn run_trigger(
         }
         tokio::time::sleep(POLL_INTERVAL).await;
     }
+}
+
+/// The receipt of a run whose end is no longer the janitor's newest: another of its turns ended
+/// between two looks. Its conversation still says how it ended, and not what it used.
+async fn ended_before(member: &Member, run_id: &str, start: Instant) -> Option<RunReceipt> {
+    let fate = member.agent.fate(Message::filed(run_id).0).await.ok()?;
+    let clarp_actor::TurnFate::Ended { status, text, .. } = fate else {
+        return None;
+    };
+    let (outcome, reason, reply_text) = match status.as_str() {
+        "completed" => ("completed", None, Some(text)),
+        "replaced" => ("skipped", Some("superseded".to_string()), None),
+        _ if text.is_empty() => ("error", Some(status), None),
+        _ => ("error", Some(text), None),
+    };
+    Some(RunReceipt {
+        outcome,
+        tokens: None,
+        latency_ms: elapsed_ms(start),
+        reason,
+        reply_text,
+    })
 }
 
 async fn fetch_turn_reply(member: &Member, turn_id: u64) -> Option<String> {
@@ -268,7 +297,7 @@ fn check_finished(member: &Member, run_id: &str, start: Instant) -> Option<(u64,
                     outcome: "error",
                     tokens: Some(0),
                     latency_ms: elapsed_ms(start),
-                    reason: Some("turn_missing_or_failed".to_string()),
+                    reason: Some(MISSING.to_string()),
                     reply_text: None,
                 },
             ));

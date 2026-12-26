@@ -235,3 +235,21 @@ async fn a_janitors_turn_that_is_parked_is_taken_back() {
         .expect("nothing of the run is left with the agent");
     assert!(agent.queue().await.unwrap().0.is_empty());
 }
+
+#[tokio::test]
+async fn a_change_of_the_book_that_could_not_be_kept_did_not_happen() {
+    let place = crate::unkept::at_the_port::place("janitor-undone");
+    let app = place.app().await;
+    let book = || app.janitors.read(&app, |book, _, _| book.clone());
+    let before = book().await.unwrap();
+    let (id, asked) = (json!("ask-1"), json!({"name": "Night watch"}));
+    place.refuse_writes(Some("janitor-creation"));
+    let begun = app.janitors.begin(&app, &id, &asked).await;
+    assert!(begun.is_err(), "the store refused it");
+    assert!(book().await.unwrap() == before, "nothing of it is left");
+
+    place.refuse_writes(None);
+    let begun = app.janitors.begin(&app, &id, &asked).await;
+    assert!(begun.unwrap().is_ok());
+    assert!(book().await.unwrap() != before);
+}

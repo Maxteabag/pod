@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use clarp_actor::TurnFate;
+use clarp_janitors::TurnOutcomeSummary;
 use clarp_kernel::conversation::Message;
 use clarp_kernel::janitors::runs::{Delivery, Ended, Handed, Run};
 use clarp_kernel::turn::{Admission, Origin, Outcome};
@@ -34,25 +36,41 @@ fn turn_of(app: &App, run: &Run) -> (Option<i64>, Option<Ended>) {
         .filter(|last| last.id.0 == end.turn)
         .map(|last| &last.outcome)
     {
-        Some(Outcome::Completed) => clarp_janitors::TurnOutcomeSummary::Completed,
-        Some(Outcome::Failed { reason, .. }) => {
-            clarp_janitors::TurnOutcomeSummary::Failed(reason.clone())
-        }
-        Some(Outcome::Interrupted { reason }) => {
-            clarp_janitors::TurnOutcomeSummary::Interrupted(reason.clone())
-        }
-        Some(Outcome::Stopped { by, .. }) => {
-            clarp_janitors::TurnOutcomeSummary::StoppedBy(by.clone())
-        }
-        Some(Outcome::Replaced { .. }) => clarp_janitors::TurnOutcomeSummary::Replaced,
-        Some(Outcome::Withdrawn { .. }) => clarp_janitors::TurnOutcomeSummary::Withdrawn,
-        None => clarp_janitors::TurnOutcomeSummary::FallbackStatus(end.status.clone()),
+        Some(Outcome::Completed) => TurnOutcomeSummary::Completed,
+        Some(Outcome::Failed { reason, .. }) => TurnOutcomeSummary::Failed(reason.clone()),
+        Some(Outcome::Interrupted { reason }) => TurnOutcomeSummary::Interrupted(reason.clone()),
+        Some(Outcome::Stopped { by, .. }) => TurnOutcomeSummary::StoppedBy(by.clone()),
+        Some(Outcome::Replaced { .. }) => TurnOutcomeSummary::Replaced,
+        Some(Outcome::Withdrawn { .. }) => TurnOutcomeSummary::Withdrawn,
+        None => TurnOutcomeSummary::FallbackStatus(end.status.clone()),
     };
-    let ended = match clarp_janitors::classify_turn_end(outcome) {
-        clarp_janitors::RunEndDecision::Ignore => return (None, None),
-        clarp_janitors::RunEndDecision::Ended { failed, why } => Ended { failed, why },
+    ended_as(outcome).map_or((None, None), |ended| (end.started_at_ms, Some(ended)))
+}
+
+/// How the turn of a run ended whose end is no longer the janitor's newest: another of its turns
+/// ended between two looks. Its conversation still says. `None`: it has not ended, or the
+/// janitor cannot say now.
+async fn ended_before(app: &App, run: &Run) -> Option<Ended> {
+    let member = app.fleet.directory().janitor(&run.agent_id).cloned()?;
+    let fate = member.agent.fate(Message::filed(&run.run_id).0).await;
+    let outcome = match fate.ok()? {
+        TurnFate::Ended { status, text, .. } => match status.as_str() {
+            "completed" => TurnOutcomeSummary::Completed,
+            "replaced" => TurnOutcomeSummary::Replaced,
+            _ => TurnOutcomeSummary::Failed(text),
+        },
+        TurnFate::Gone => TurnOutcomeSummary::Withdrawn,
+        TurnFate::Unknown | TurnFate::Waits | TurnFate::Runs => return None,
     };
-    (end.started_at_ms, Some(ended))
+    ended_as(outcome)
+}
+
+/// What the end of its turn means for a run; `None` where it does not end the run.
+fn ended_as(outcome: TurnOutcomeSummary) -> Option<Ended> {
+    match clarp_janitors::classify_turn_end(outcome) {
+        clarp_janitors::RunEndDecision::Ignore => None,
+        clarp_janitors::RunEndDecision::Ended { failed, why } => Some(Ended { failed, why }),
+    }
 }
 
 /// Hands the turn of a run to its janitor's own mailbox: a message the Host sends by
@@ -92,9 +110,6 @@ async fn deliver(app: &App, hand: &Handed) -> Delivery {
     }
 }
 
-/// Takes back the turn of a run that was cut off: a message that waits is withdrawn, a
-/// turn that runs is stopped. The janitor's mailbox is not left held: its next run is not
-/// this one's.
 /// A change the janitors' book made that the fleet refused (the agent gone, its name
 /// another's): the book has it and the agent has not. Nothing waits on it: it is said.
 pub(super) fn not_amended<T>(app: &App, amended: Result<T, crate::fleet::NotAmended>) {
@@ -107,6 +122,9 @@ pub(super) fn not_amended<T>(app: &App, amended: Result<T, crate::fleet::NotAmen
     app.fleet.unkept("agent", why);
 }
 
+/// Takes back the turn of a run that was cut off: a message that waits is withdrawn, a
+/// turn that runs is stopped. The janitor's mailbox is not left held: its next run is not
+/// this one's.
 pub(super) async fn take_back(app: &App, agent: &str, run_id: &str) {
     let directory = app.fleet.directory();
     let Some(member) = directory.janitor(agent).or_else(|| directory.anyone(agent)) else {
@@ -141,7 +159,11 @@ async fn look(app: &App) -> Result<(), RecordFailure> {
             .read(app, |book, _, _| book.out_for(&id).cloned())
             .await
             .map_err(RecordFailure::Read)?;
-        let (started, ended) = out.as_ref().map_or((None, None), |run| turn_of(app, run));
+        let (started, mut ended) = out.as_ref().map_or((None, None), |run| turn_of(app, run));
+        let unseen = started.is_none() && ended.is_none();
+        if let Some(run) = out.as_ref().filter(|_| unseen) {
+            ended = ended_before(app, run).await;
+        }
         let (hand, _) = desk
             .update(app, |book, world, now_ms| {
                 // Its turn has started: said once, with the time it did.
