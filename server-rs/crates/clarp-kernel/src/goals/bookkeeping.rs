@@ -44,6 +44,17 @@ pub enum Source<'a> {
     Unverified,
 }
 
+/// The first `most` characters of a text, and how long it is where that is not all of it: the
+/// delegate never takes a part for the whole.
+pub fn shown(text: &str, most: usize) -> String {
+    let kept = python::first(text, most);
+    if kept.len() == text.len() {
+        return text.to_owned();
+    }
+    let signs = text.chars().count();
+    format!("{kept} [cut: {signs} characters in all]")
+}
+
 pub fn snapshot(reference: &str, source: Source<'_>) -> Value {
     let status = |status: &str| json!({"ref":reference,"status":status});
     let Source::Message { revision, text } = source else {
@@ -60,7 +71,7 @@ pub fn snapshot(reference: &str, source: Source<'_>) -> Value {
     }
     match python::int(cited) {
         Some(n) if n == i128::from(revision) => {
-            json!({"ref":reference,"status":"exact","revision":revision,"sha256":digest(),"excerpt":python::first(text,300)})
+            json!({"ref":reference,"status":"exact","revision":revision,"sha256":digest(),"excerpt":shown(text,300)})
         }
         Some(n) if n < i128::from(revision) => {
             json!({"ref":reference,"status":"changed","current_revision":revision,"current_sha256":digest()})

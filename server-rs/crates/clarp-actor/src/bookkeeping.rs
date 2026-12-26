@@ -263,7 +263,7 @@ impl Actor {
             let sender=shown["sender_agent_id"].as_str().filter(|id|!id.is_empty());
             messages.push(json!({"message_id":row.entry.id(),"revision":row.revision,"role":shown["role"],
                 "kind":shown["kind"],"origin":shown["origin"],"sender_agent_id":sender,"timestamp":shown["timestamp"],
-                "text":python::first(text,4000),"tool_name":shown["tool_name"],"backend_session_id":session}));
+                "text":rules::shown(text,4000),"tool_name":shown["tool_name"],"backend_session_id":session}));
             messages.len()<limit
         })?;
         let mut events = BTreeMap::new();

@@ -219,13 +219,13 @@ fn question(plan: &Plan, status: &str, elapsed: i64, reason: &str) -> Ask {
     if !reason.trim().is_empty() {
         summary.push_str(&format!(
             " Reason: {}.",
-            clip(reason.trim(), 200).trim_end_matches('.')
+            cut(reason.trim(), 200).trim_end_matches('.')
         ));
     }
     summary.push_str(" What would you like to do with it?");
     Ask {
         reference_id: reference(plan),
-        title: format!("{label} goal: {}", clip(&plan.title, 100)),
+        title: format!("{label} goal: {}", cut(&plan.title, 100)),
         question: json!(summary),
         response_type: json!("single_choice"),
         response_effort: json!("quick"),

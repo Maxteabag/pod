@@ -100,3 +100,17 @@ fn accounting_returns_at_most_fifty_pairs_from_only_the_newest_five_hundred_entr
     assert_eq!(page.len(), 50);
     assert_eq!(page.last().unwrap()["event_id"], 451);
 }
+
+#[test]
+fn a_text_that_is_cut_says_so_and_one_that_fits_is_left_alone() {
+    assert_eq!(bookkeeping::shown("évidence", 8), "évidence");
+    assert_eq!(
+        bookkeeping::shown("évidence", 4),
+        "évid [cut: 8 characters in all]"
+    );
+    let cut = clarp_kernel::goals::cut;
+    assert_eq!(cut("évidence", 8), "évidence");
+    assert_eq!(cut("évidence", 4), "évi…");
+    // What was cut is not cut again: the same text is the same text the next time.
+    assert_eq!(cut(&cut("évidence", 4), 4), "évi…");
+}

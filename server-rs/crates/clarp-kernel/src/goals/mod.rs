@@ -50,7 +50,7 @@ mod views;
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests;
 
-pub use helpers::{excerpted, item_key};
+pub use helpers::{cut, excerpted, item_key};
 pub use replay::GoalReplay;
 
 use helpers::{

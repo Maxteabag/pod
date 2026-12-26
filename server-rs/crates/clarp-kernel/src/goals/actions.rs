@@ -482,7 +482,7 @@ impl GoalBook {
                     if existing.status == "removed" {
                         // A retired step that is proposed again is back in the plan.
                         existing.status = "pending".to_string();
-                        existing.detail = clip(&plain(raw.get("detail")), 2_000);
+                        existing.detail = cut(&plain(raw.get("detail")), 2_000);
                         existing.started_at = None;
                         existing.completed_at = None;
                     }
@@ -545,7 +545,7 @@ impl GoalBook {
                     }
                     criterion.insert(
                         "waived".to_string(),
-                        json!({ "at": now, "reason": clip(&reason, 2000), "by": "user" }),
+                        json!({ "at": now, "reason": cut(&reason, 2000), "by": "user" }),
                     );
                 } else {
                     if !truthy(criterion.get("waived")) {

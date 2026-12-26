@@ -42,6 +42,16 @@ pub(super) fn clip(value: &str, max: usize) -> String {
     value.chars().take(max).collect()
 }
 
+/// A text in at most `max` characters, the last of them `…` where it was cut.
+pub fn cut(text: &str, max: usize) -> String {
+    if text.chars().nth(max).is_none() {
+        return text.to_string();
+    }
+    let mut kept = clip(text, max.saturating_sub(1));
+    kept.push('…');
+    kept
+}
+
 pub(super) fn sha256_hex(text: &str) -> String {
     Sha256::digest(text.as_bytes())
         .iter()
@@ -116,7 +126,7 @@ pub(super) fn new_item(
         parent_id,
         position: position as i64,
         title: clip(&title, 500),
-        detail: clip(&plain(raw.get("detail")), 2_000),
+        detail: cut(&plain(raw.get("detail")), 2_000),
         status: status.to_string(),
         created_at: now,
         started_at: (status == "in_progress").then_some(now),

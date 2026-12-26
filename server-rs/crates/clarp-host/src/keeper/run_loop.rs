@@ -86,8 +86,8 @@ async fn write(
     (held, given, previous): (&[String], Option<(&str, &str)>, &str),
     receipt: &mut Value,
 ) -> Ended {
-    let progress = clip(python::strip(&written.progress), 2_000);
-    let next_work = clip(python::strip(&written.next_work), 1_000);
+    let progress = cut(python::strip(&written.progress), 2_000);
+    let next_work = cut(python::strip(&written.next_work), 1_000);
     let ask = Ask::Keeper {
         plan_id: plan_id.to_string(),
         written: Box::new(written),
@@ -110,7 +110,7 @@ async fn write(
     let mut steps: Vec<Value> = changed
         .iter()
         .map(|step| {
-            let note = clip(step["note"].as_str().unwrap_or_default(), 300);
+            let note = cut(step["note"].as_str().unwrap_or_default(), 300);
             json!({ "item_id": step["item_id"], "from": step["from"], "to": step["status"], "note": note })
         })
         .collect();
@@ -131,11 +131,11 @@ async fn write(
         None => "unchanged",
     };
     receipt["steps"] = json!(steps);
-    receipt["progress"] = json!(clip(&progress, 500));
-    receipt["next_work"] = json!(clip(&next_work, 300));
+    receipt["progress"] = json!(cut(&progress, 500));
+    receipt["next_work"] = json!(cut(&next_work, 300));
     receipt["outcome"] = json!(outcome);
     if let Some((_, reason)) = given {
-        receipt["reason"] = json!(clip(reason, 200));
+        receipt["reason"] = json!(cut(reason, 200));
     }
     Ended::Updated(changed.len())
 }
@@ -163,7 +163,7 @@ async fn keep(
     let Some(read) = gather(app, &directory, owner, plan_id, now, (full, true)).await else {
         return Ended::Skipped("closed");
     };
-    receipt["title"] = json!(clip(&read.title, 200));
+    receipt["title"] = json!(cut(&read.title, 200));
     let world = read.world();
     let (mut sheet, job_refs) = rules::fact_sheet(&world, now);
     let seen = read.activity();
