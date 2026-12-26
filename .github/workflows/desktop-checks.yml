@@ -431,7 +431,7 @@ jobs:
           git fetch --no-tags origin "$COMPARE_REF"
           git worktree add /tmp/compare FETCH_HEAD
           cd /tmp/compare/desktop-rs
-          cargo build --release --locked -p clarp-slint
+          cargo build --release --locked -p clarp-slint --features e2e
           { echo; echo "### Compared: $COMPARE_REF ($(git rev-parse --short HEAD)), same runner"; } >> "$GITHUB_STEP_SUMMARY"
           status=0
           for hz in 60 120; do
