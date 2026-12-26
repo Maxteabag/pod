@@ -51,6 +51,8 @@ struct Attempt {
     session: String,
     state: SignInState,
     reads: u32,
+    /// The start or a read is on its way: its answer asks for the next read.
+    asked: bool,
 }
 
 #[derive(Default)]
@@ -92,7 +94,7 @@ impl Engine {
         if backend.is_empty() || self.sign_ins.attempts.get(backend).is_some_and(|a| a.state.running()) {
             return;
         }
-        let attempt = Attempt { session: session.to_owned(), state: SignInState::Starting, reads: 0 };
+        let attempt = Attempt { session: session.to_owned(), state: SignInState::Starting, reads: 0, asked: true };
         self.sign_ins.attempts.insert(backend.to_owned(), attempt);
         self.api.post_json(&format!("{START}{backend}"), "/backend-auth/login", json!({"backend": backend}), None);
         self.changes.push(Change::Conversation(session.to_owned()));
@@ -127,12 +129,41 @@ impl Engine {
 
     pub(crate) fn sign_in_read_due(&mut self, backend: &str) {
         let Some(attempt) = self.sign_ins.attempts.get_mut(backend).filter(|a| a.state.running()) else { return };
+        if attempt.asked {
+            return;
+        }
         attempt.reads += 1;
+        attempt.asked = true;
         if attempt.reads > MOST_READS {
             self.set_sign_in(backend, SignInState::Failed(failed()));
             return;
         }
         self.api.get(&format!("{READ}{backend}"), "/backend-auth", &[("harnesses", "all")]);
+    }
+
+    /// An answer (or a failure) of the chain of reads.
+    fn sign_in_answered(&mut self, backend: &str) {
+        if let Some(attempt) = self.sign_ins.attempts.get_mut(backend) {
+            attempt.asked = false;
+        }
+    }
+
+    /// The connection was replaced: the computer still runs the sign-in, so
+    /// a read that was lost is asked again, and it says what became of a code.
+    pub(crate) fn settle_sign_ins(&mut self) {
+        let mut lost = Vec::new();
+        for (backend, attempt) in &mut self.sign_ins.attempts {
+            if attempt.state == SignInState::Checking {
+                attempt.state = SignInState::Starting;
+                self.changes.push(Change::Conversation(attempt.session.clone()));
+            }
+            if std::mem::take(&mut attempt.asked) && attempt.state.running() {
+                lost.push(backend.clone());
+            }
+        }
+        for backend in lost {
+            self.after(EVERY, Message::SignInReadDue(backend));
+        }
     }
 
     pub(crate) fn sign_in_json(&mut self, tag: &str, object: &Object) -> bool {
@@ -154,6 +185,7 @@ impl Engine {
         }
         // A code's answer starts no second round of reads.
         if !tag.starts_with(CODE) {
+            self.sign_in_answered(backend);
             self.after(EVERY, Message::SignInReadDue(backend.to_owned()));
         }
         true
@@ -162,6 +194,7 @@ impl Engine {
     pub(crate) fn sign_in_failure(&mut self, tag: &str, message: &str, status: u16) -> bool {
         if let Some(backend) = tag.strip_prefix(READ) {
             // A missed read is not a failed sign-in.
+            self.sign_in_answered(backend);
             self.after(EVERY, Message::SignInReadDue(backend.to_owned()));
             return true;
         }

@@ -39,6 +39,8 @@ pub(crate) struct Profile {
     voices: Vec<Voice>,
     voice_bio: String,
     voices_loading: bool,
+    /// The agent whose voices were asked for last.
+    voices_for: String,
 
     orchestrator_settings: Object,
     orchestrator_loading: bool,
@@ -61,45 +63,57 @@ pub(crate) struct Profile {
 impl Engine {
     // ---- profile ---------------------------------------------------------
 
+    /// The profile the window shows: an agent's on another Host is kept by
+    /// that Host's engine. One that is gone leaves the empty one here.
+    fn shown_profile(&self) -> &Profile {
+        match self.peer_ref(&self.profile.session) {
+            Some(Some((engine, _))) => &engine.profile,
+            _ => &self.profile,
+        }
+    }
+    fn shown_voices(&self) -> &Profile {
+        match self.peer_ref(&self.profile.voices_for) {
+            Some(Some((engine, _))) => &engine.profile,
+            _ => &self.profile,
+        }
+    }
+
     pub fn profile_session(&self) -> &str {
         &self.profile.session
     }
     pub fn profile_task_plan(&self) -> &Object {
-        &self.profile.task_plan
+        &self.shown_profile().task_plan
     }
     pub fn profile_heartbeat(&self) -> &Object {
-        &self.profile.heartbeat
+        &self.shown_profile().heartbeat
     }
     pub fn profile_prompts(&self) -> &[Value] {
-        &self.profile.prompts
+        &self.shown_profile().prompts
     }
     pub fn profile_prompts_have_more(&self) -> bool {
-        self.profile.prompts_have_more
+        self.shown_profile().prompts_have_more
     }
     pub fn profile_prompts_loading(&self) -> bool {
-        self.profile.prompts_loading
+        self.shown_profile().prompts_loading
     }
     /// Whether the Host offers prompt history (an older or other Host may
     /// answer 404); the profile shows the section only then.
     pub fn profile_prompts_offered(&self) -> bool {
-        !self.profile.prompts_missing
+        !self.shown_profile().prompts_missing
     }
     pub fn profile_loading(&self) -> bool {
-        self.profile.loading
+        self.shown_profile().loading
     }
     pub fn profile_error(&self) -> &str {
-        &self.profile.error
+        &self.shown_profile().error
     }
 
     /// Opens an agent's profile: its plan, heartbeat and prompts load, and
     /// with them the updates (artifacts) it shows.
     pub fn load_agent_profile(&mut self, session: &str) {
-        on_peer!(self.peer_mut(session), |engine, local| engine.load_agent_profile(local));
         if session.is_empty() {
             return;
         }
-        let goals_enabled = self.module_enabled(ClarpModule::Goals);
-        let janitors_enabled = self.module_enabled(ClarpModule::Janitors);
         let profile = &mut self.profile;
         profile.session = session.to_owned();
         profile.task_plan.clear();
@@ -108,10 +122,16 @@ impl Engine {
         profile.error.clear();
         profile.prompt_cursor.clear();
         profile.prompts_have_more = false;
-        profile.loading = goals_enabled;
+        profile.prompts_loading = false;
+        profile.prompt_history_generation += 1;
+        profile.loading = false;
         profile.generation += 1;
         let generation = profile.generation;
         self.changes.push(Change::Profile);
+        on_peer!(self.peer_mut(session), |engine, local| engine.load_agent_profile(local));
+        let goals_enabled = self.module_enabled(ClarpModule::Goals);
+        let janitors_enabled = self.module_enabled(ClarpModule::Janitors);
+        self.profile.loading = goals_enabled;
         if goals_enabled {
             self.api.get(&format!("profile:{generation}:{session}"), "/task-plan", &[("session", session)]);
         }
@@ -196,18 +216,28 @@ impl Engine {
     /// The voices offered to the agent loading in `voices()`, its own
     /// marked `current`.
     pub fn voices(&self) -> &[Voice] {
-        &self.profile.voices
+        &self.shown_voices().voices
     }
     pub fn voice_bio(&self) -> &str {
-        &self.profile.voice_bio
+        &self.shown_voices().voice_bio
     }
     pub fn voices_loading(&self) -> bool {
-        self.profile.voices_loading
+        self.shown_voices().voices_loading
     }
 
     pub fn load_voices(&mut self, session: &str) {
+        if session.is_empty() {
+            return;
+        }
+        if self.profile.voices_for != session {
+            // Another agent's voices must not be chosen from meanwhile.
+            self.profile.voices_for = session.to_owned();
+            self.profile.voices.clear();
+            self.profile.voice_bio.clear();
+            self.profile.voices_loading = false;
+        }
         on_peer!(self.peer_mut(session), |engine, local| engine.load_voices(local));
-        if session.is_empty() || !self.module_enabled(ClarpModule::Voice) {
+        if !self.module_enabled(ClarpModule::Voice) {
             return;
         }
         self.profile.voice_bio.clear();
@@ -383,6 +413,37 @@ impl Engine {
         true
     }
 
+    // ---- the connection --------------------------------------------------------
+
+    /// What the profile still waited for on the old connection failed.
+    pub(crate) fn settle_profile(&mut self) {
+        let mut lost: Vec<String> = self.profile.prompt_history_requests.keys().cloned().collect();
+        if self.profile.loading {
+            lost.push(format!("profile:{}:", self.profile.generation));
+        }
+        for tag in lost {
+            self.profile_failure(&tag, "", 0, "");
+        }
+        if std::mem::take(&mut self.profile.voices_loading) {
+            self.changes.push(Change::Voices);
+        }
+        if std::mem::take(&mut self.profile.orchestrator_loading) {
+            self.changes.push(Change::Orchestrator);
+        }
+        self.profile.media_list_requests.clear();
+        self.profile.media_content_requests.clear();
+    }
+
+    /// Another Host: its agents' plans, voices, settings and pictures go.
+    pub(crate) fn forget_profile(&mut self) {
+        let old = std::mem::take(&mut self.profile);
+        self.profile.media_directory = old.media_directory;
+        self.profile.media_revision = old.media_revision + 1;
+        self.profile.generation = old.generation + 1;
+        self.profile.prompt_history_generation = old.prompt_history_generation + 1;
+        self.changes.extend([Change::Profile, Change::Voices, Change::Orchestrator, Change::Media]);
+    }
+
     // ---- replies -------------------------------------------------------------
 
     pub(crate) fn profile_bytes(&mut self, tag: &str, bytes: &[u8], content_type: &str) -> bool {
@@ -442,6 +503,9 @@ impl Engine {
             profile.prompts_loading = false;
             self.changes.push(Change::Profile);
         } else if let Some(session) = tag.strip_prefix("voices:") {
+            if session != self.profile.voices_for {
+                return true;
+            }
             let voice_id = self.roster.find(session).map(|a| a.voice_id.clone()).unwrap_or_default();
             self.profile.voices = clarp_core::directory::voices_from_response(object, &voice_id);
             self.profile.voice_bio = json::string(object, "bio");
@@ -450,7 +514,9 @@ impl Engine {
         } else if let Some(session) = tag.strip_prefix("voice-select:") {
             let session = session.to_owned();
             self.request_snapshot();
-            self.load_voices(&session);
+            if self.profile.voices_for == session {
+                self.load_voices(&session);
+            }
             self.changes.push(Change::AgentMutated(session));
         } else if tag == "orchestrator-load" || tag == "orchestrator-save" {
             self.profile.orchestrator_settings = json::object(object, "settings");
@@ -498,7 +564,10 @@ impl Engine {
                 }
                 self.changes.push(Change::Profile);
             }
-        } else if tag.starts_with("voices:") {
+        } else if let Some(session) = tag.strip_prefix("voices:") {
+            if session != self.profile.voices_for {
+                return true;
+            }
             self.profile.voices_loading = false;
             self.changes.push(Change::Voices);
             self.set_error(detail);

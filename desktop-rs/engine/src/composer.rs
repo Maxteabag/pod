@@ -119,7 +119,23 @@ impl Engine {
         if session.is_empty() {
             return Vec::new();
         }
-        self.settings.get(&self.attachments_key(session)).and_then(Value::as_array).cloned().unwrap_or_default()
+        let mut attachments = self.settings.get(&self.attachments_key(session)).and_then(Value::as_array).cloned().unwrap_or_default();
+        for row in &mut attachments {
+            // Only a running upload finishes. One the app closed on, or whose
+            // connection was replaced, never will.
+            let id = row.get("id").and_then(Value::as_str).unwrap_or_default();
+            if row["status"] == "uploading" && !self.pending_uploads.contains_key(&format!("composer-upload:{id}")) {
+                row["status"] = json!("failed");
+            }
+        }
+        attachments
+    }
+
+    /// The connection carrying them was replaced: they show as failed.
+    pub(crate) fn fail_pending_uploads(&mut self) {
+        for tag in self.pending_uploads.keys().cloned().collect::<Vec<_>>() {
+            self.finish_upload(&tag, None);
+        }
     }
 
     fn store_attachments(&mut self, session: &str, attachments: Vec<Value>) {

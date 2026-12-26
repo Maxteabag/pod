@@ -320,6 +320,24 @@ impl Engine {
         }
     }
 
+    /// A search the old connection was answering failed; the next page can
+    /// be asked for again.
+    pub(crate) fn settle_searches(&mut self) {
+        if self.search.host.pending {
+            self.host_search_failure(&format!("msearch:{}", self.search.host.generation), "", 0);
+        }
+        if self.search.find.pending {
+            self.chat_find_failure(&format!("mfind:{}", self.search.find.generation), "", 0);
+        }
+    }
+
+    /// Another Host: what the last one found is not in it.
+    pub(crate) fn forget_searches(&mut self) {
+        self.search.host = HostSearch { generation: self.search.host.generation + 1, ..HostSearch::default() };
+        self.search.find = ChatFind { generation: self.search.find.generation + 1, ..ChatFind::default() };
+        self.changes.push(Change::Search);
+    }
+
     // ---- the find bar: one chat's matching rows ----------------------------
 
     /// Asks the Host holding `session` which rows of it hold `query`'s

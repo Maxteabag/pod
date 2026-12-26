@@ -116,6 +116,18 @@ impl Engine {
         }
     }
 
+    /// No Stop sent on the old connection answers any more: what the Host
+    /// says of one is heard again.
+    pub(crate) fn settle_stops(&mut self) {
+        self.stops.pending.clear();
+    }
+
+    /// Another Host's Stops go with it.
+    pub(crate) fn forget_stops(&mut self) {
+        let old = std::mem::take(&mut self.stops);
+        self.changes.extend(old.receipts.into_keys().map(Change::Stopped));
+    }
+
     /// An `agent-state` event: a Stop's detail sets the line, work clears it.
     pub(crate) fn stop_state_event(&mut self, session: &str, event: &Object) {
         if session.is_empty() {

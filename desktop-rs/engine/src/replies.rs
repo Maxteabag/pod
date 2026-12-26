@@ -328,6 +328,7 @@ impl Engine {
             self.changes.push(Change::Archive);
         } else if let Some(generation) = tag.strip_prefix("snapshot:") {
             if generation.parse::<u64>().ok() != Some(self.snapshot_generation) {
+                self.forget_snapshot_validators();
                 return;
             }
             let requested = self.snapshot_generation;
@@ -454,17 +455,18 @@ impl Engine {
             }
             // A Host without this route simply has no pair rooms to show; it
             // is said once and not asked again until the next connection.
-            if status == 404 {
-                if !self.rooms_unsupported {
+            if matches!(status, 403 | 404) {
+                if !self.rooms_unsupported && status == 404 {
                     eprintln!("clarp-engine: this Host has no pair conversations (GET /agent-conversations: HTTP 404)");
                 }
-                self.rooms_unsupported = true;
+                self.rooms_unsupported |= status == 404;
+                if !self.rooms.is_empty() {
+                    self.rooms.clear();
+                    self.changes.push(Change::Rooms);
+                }
             } else {
+                // A read that failed says nothing about the rooms: they stay.
                 eprintln!("clarp-engine: agent conversations failed: {message} (HTTP {status})");
-            }
-            if !self.rooms.is_empty() {
-                self.rooms.clear();
-                self.changes.push(Change::Rooms);
             }
             return;
         }
