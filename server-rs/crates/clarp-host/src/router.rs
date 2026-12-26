@@ -44,7 +44,9 @@ const KIND: &str = "router";
 const ALL: &str = "all";
 const ENTRIES: &[&str] = &["decisions"];
 const MAX_DECISIONS: usize = 100;
-const MAX_ROSTER_AGENTS: usize = 25;
+/// How many agents are shown with their last messages: each is read from its own log while the
+/// user waits. Every other agent is on the roster all the same, by its name and its folder.
+const AGENTS_WITH_MESSAGES: usize = 25;
 const RECENT_MESSAGES_PER_AGENT: usize = 3;
 const TAIL_SCAN_LIMIT: usize = 16;
 const MAX_PREVIEW_CHARS: usize = 240;
@@ -361,13 +363,12 @@ async fn build_roster(app: &App, requested: &str, only: Option<&[String]>) -> Ve
         .collect();
 
     candidates.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
-    candidates.truncate(MAX_ROSTER_AGENTS);
 
     let mut roster = Vec::with_capacity(candidates.len());
-    for (_, _, fellow) in candidates {
+    for (at, (_, _, fellow)) in candidates.into_iter().enumerate() {
         let r = &fellow.record;
         // Bound agents keep their transcripts private from the Host's shared delegator.
-        let recent = if r.bound() {
+        let recent = if at >= AGENTS_WITH_MESSAGES || r.bound() {
             Vec::new()
         } else {
             recent_messages(fellow).await
@@ -389,11 +390,17 @@ fn build_reading(
     roster: &[RosterEntry],
     runtime: &FrontierRuntime,
 ) -> Reading {
-    let payload = json!({
+    let mut payload = json!({
         "utterance": utterance,
         "requested_session": requested,
         "agents": roster,
     });
+    if roster.len() > AGENTS_WITH_MESSAGES {
+        payload["about_agents"] = json!(format!(
+            "The agents are listed by their latest activity, newest first. Recent messages are \
+             given for the first {AGENTS_WITH_MESSAGES} only; of the others they were not read."
+        ));
+    }
     let asked = format!(
         "INPUT:\n{}",
         serde_json::to_string_pretty(&payload).unwrap_or_else(|_| payload.to_string())
