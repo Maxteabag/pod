@@ -505,7 +505,7 @@ mod tests {
             ]
         );
         // And as the words a child is given.
-        let seed = fork::seed(&said);
+        let seed = fork::seed("theo", &said, false);
         assert!(seed.starts_with(
             "User: earlier\n\nAssistant: before the move\n  → Edit: a file\n  → Bash\n\n"
         ));

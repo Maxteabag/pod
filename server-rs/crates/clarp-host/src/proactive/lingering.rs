@@ -226,8 +226,8 @@ async fn sweep(app: &App) -> Option<String> {
         let entry = Entry::of(app, &settings, Track::Lingering, about, began, verdict);
         audit::record(app, &entry);
     };
-    // What was read is read, answered or not: the next sweep begins after it, and the next
-    // attempt waits its time.
+    // What was read counts as read once the model answered; without an answer it is read again.
+    // The next attempt waits its time either way.
     let heads: BTreeMap<String, u64> = chats
         .iter()
         .map(|chat| (chat.member.record.agent_id.clone(), chat.head))

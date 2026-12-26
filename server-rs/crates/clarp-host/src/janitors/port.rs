@@ -550,8 +550,12 @@ pub async fn install(app: &App, roles: &[String]) -> Result<(), Unavailable> {
             model: word("recommended_model", &copy(&defaults.model)),
             effort: word("recommended_effort", &copy(&defaults.effort)),
         };
-        let Ok(made) = app.fleet.make_janitor(seed).await? else {
-            continue;
+        let made = match app.fleet.make_janitor(seed).await? {
+            Ok(made) => made,
+            Err(why) => {
+                eprintln!("clarp-host: the janitor {role} was not installed: {why:?}");
+                continue;
+            }
         };
         let asked = clarp_janitors::builtin_attachment_seeds(role, job);
         let mut world = Around::new(app);

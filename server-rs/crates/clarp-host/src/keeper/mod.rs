@@ -390,9 +390,10 @@ pub(crate) async fn with_receipts(app: &App, runs: &mut [Value]) {
 mod asked;
 mod run_loop;
 pub(crate) mod stale;
+mod waking;
 mod world;
 
-pub use run_loop::run;
+pub use waking::run;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]

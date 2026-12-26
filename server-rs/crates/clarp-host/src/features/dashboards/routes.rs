@@ -1,6 +1,7 @@
 //! The `/dashboards*` routes, and the running of a dashboard's commands.
 
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::time::Duration;
 
 use axum::body::Bytes;
@@ -60,18 +61,55 @@ fn dashboards_root(app: &App) -> PathBuf {
     app.config.data_dir.join("dashboards")
 }
 
-/// Runs a dashboard's command under `sh -lc`, at most [`clarp_dashboards::COMMAND_TIMEOUT_SECS`].
-async fn run_shell(command: &str, cwd: &Path, envs: &[(&str, String)]) -> Result<Ran, String> {
+/// What becomes of a command that takes longer than it may.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Late {
+    /// It is ended with all it started: it only draws, and is run again at the next look.
+    Ended,
+    /// It goes on by itself: it does what the user asked for, and may be half-way.
+    LeftRunning,
+}
+
+/// How long a dashboard's command may take.
+const WITHIN: Duration = Duration::from_secs(clarp_dashboards::COMMAND_TIMEOUT_SECS);
+
+/// Runs a dashboard's command under `sh -lc` and waits for it, `within` at most.
+async fn run_shell(
+    command: &str,
+    cwd: &Path,
+    envs: &[(&str, String)],
+    (within, late): (Duration, Late),
+) -> Result<Ran, String> {
     let mut cmd = crate::child::asynchronous("sh");
-    cmd.arg("-lc").arg(command).current_dir(cwd);
+    cmd.arg("-lc")
+        .arg(command)
+        .current_dir(cwd)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if late == Late::Ended {
+        cmd.process_group(0);
+    }
     for (k, v) in envs {
         cmd.env(k, v);
     }
-    let within = Duration::from_secs(clarp_dashboards::COMMAND_TIMEOUT_SECS);
-    let output = tokio::time::timeout(within, cmd.output())
-        .await
-        .map_err(|_| "dashboard command timed out after 15s".to_string())?
-        .map_err(|e| format!("failed to run dashboard command: {e}"))?;
+    let not_run = |e: std::io::Error| format!("failed to run dashboard command: {e}");
+    let child = cmd.spawn().map_err(not_run)?;
+    let group = child.id().and_then(|id| i32::try_from(id).ok());
+    let Ok(output) = tokio::time::timeout(within, child.wait_with_output()).await else {
+        if late == Late::Ended
+            && let Some(group) = group
+        {
+            let _ = nix::sys::signal::killpg(
+                nix::unistd::Pid::from_raw(group),
+                nix::sys::signal::Signal::SIGKILL,
+            );
+        }
+        return Err(format!(
+            "dashboard command timed out after {}s",
+            within.as_secs()
+        ));
+    };
+    let output = output.map_err(not_run)?;
     let mut stdout = output.stdout;
     stdout.truncate(clarp_dashboards::MAX_OUTPUT_BYTES);
     let mut stderr = output.stderr;
@@ -97,7 +135,7 @@ async fn load_dashboard_host(app: &App, id: String) -> Result<Value, ApiError> {
                     app.config.data_dir.to_string_lossy().to_string(),
                 ),
             ];
-            Some(run_shell(cmd, &found.working_dir(&root), &envs).await)
+            Some(run_shell(cmd, &found.working_dir(&root), &envs, (WITHIN, Late::Ended)).await)
         }
         None => None,
     };
@@ -154,7 +192,14 @@ impl DashboardsPort for App {
                     self.config.data_dir.to_string_lossy().to_string(),
                 ),
             ];
-            match run_shell(cmd, &found.working_dir(&root), &envs).await {
+            match run_shell(
+                cmd,
+                &found.working_dir(&root),
+                &envs,
+                (WITHIN, Late::LeftRunning),
+            )
+            .await
+            {
                 Ok(ran) => Ok(payload::action(&req, ran)),
                 Err(why) => Err(ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, why)),
             }
@@ -287,4 +332,33 @@ async fn get_asset<P: DashboardsPort>(
         HeaderValue::from_static("sandbox; default-src 'none'"),
     );
     Ok(response)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_command_that_draws_is_ended_when_it_is_late_and_one_that_acts_goes_on() {
+        let dir = std::env::temp_dir().join(format!("clarp-late-command-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let within = Duration::from_millis(300);
+        for (late, name) in [(Late::Ended, "drawn"), (Late::LeftRunning, "acted")] {
+            // The work is a child of the shell's, as a script's is.
+            let command = format!("(sleep 1; echo x > {name}) & wait");
+            let ran = run_shell(&command, &dir, &[], (within, late)).await;
+            assert!(ran.unwrap_err().contains("timed out"));
+        }
+        let acted = dir.join("acted");
+        for _ in 0..100 {
+            if acted.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(acted.exists());
+        assert!(!dir.join("drawn").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

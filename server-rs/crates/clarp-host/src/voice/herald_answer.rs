@@ -86,7 +86,7 @@ pub(crate) async fn taken(app: &App, words: &str, to: Option<&Member>) -> bool {
 fn open_member(app: &App) -> Option<std::sync::Arc<Member>> {
     let directory = app.fleet.directory();
     let open = directory.focus.as_deref()?;
-    directory.by_id(open).cloned()
+    directory.named(open).cloned()
 }
 
 async fn read(
