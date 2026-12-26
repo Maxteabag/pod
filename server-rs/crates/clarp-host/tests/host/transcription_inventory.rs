@@ -602,7 +602,7 @@ files = {
 class HfApi:
     def __init__(self, endpoint, token):
         assert endpoint == "https://huggingface.co" and token is False
-    def model_info(self, repo, revision, files_metadata):
+    def model_info(self, repo, revision, files_metadata, timeout):
         assert repo == "whisperian/cohere-transcribe-2.0-nano-onnx"
         assert revision == "c7f339cf16b1cfe5f48b406012d8a66b02046836"
         assert files_metadata
@@ -631,7 +631,7 @@ class Response:
         yield self.data
 class Session:
     @contextmanager
-    def stream(self, method, url, headers, follow_redirects):
+    def stream(self, method, url, headers, follow_redirects, timeout):
         r = Response()
         r.data = files[url]
         yield r

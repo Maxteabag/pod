@@ -591,7 +591,8 @@ mod tests {
         };
         drop(gone);
         let tools = Tools::found(&[first, second], None, &AtomicBool::new(false)).unwrap();
-        assert!(asked.join().unwrap()[1].contains(r#""cursor":"two""#));
+        let second_page: Value = serde_json::from_str(&asked.join().unwrap()[1]).unwrap();
+        assert_eq!(second_page["params"]["cursor"], "two");
         let names: Vec<_> = tools
             .offered()
             .iter()
