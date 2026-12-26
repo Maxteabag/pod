@@ -357,8 +357,7 @@ fn information(app: &App, section: &str, scope: SettingScope) -> Vec<SettingRow>
         ("ABOUT", SettingScope::Client) => {
             let version = env!("CARGO_PKG_VERSION");
             let build = crate::app_update::short_sha(crate::app_update::BUILD_SHA);
-            // i18n: Settings > About, the desktop app's version; {} is the version number.
-            let mut detail = tr!("Pod Desktop {}", version);
+            let mut detail = version.to_owned();
             if !build.is_empty() {
                 detail.push_str(&format!(", {build}"));
             }

@@ -86,7 +86,7 @@ fn end_of_help(w: &AppWindow) {
         .items
         .row_data(last.items.row_count() - 1)
         .expect("last action");
-    let footer = errorbar::label_bounds(&panel, &clarp_core::tr!("Edit shortcuts"));
+    let footer = errorbar::label_bounds(&panel, &clarp_core::tr!("Customize key bindings"));
     let action = errorbar::label_bounds(&panel, &item.label);
     let keys = errorbar::label_bounds(&panel, &item.keys);
     check(

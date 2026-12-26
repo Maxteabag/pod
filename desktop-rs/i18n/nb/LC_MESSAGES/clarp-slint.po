@@ -2441,10 +2441,6 @@ msgstr "Rediger vaktmester"
 msgid "Edit plan steps"
 msgstr "Rediger trinnene i planen"
 
-#. Keys help (?), button that opens the page where keys can be changed (verb phrase)
-msgid "Edit shortcuts"
-msgstr "Rediger hurtigtaster"
-
 #. pre-flight plan card toggle button to edit steps inline
 #. Chat plan card, switch between editing plan steps and finishing the edits
 msgid "Edit steps"
@@ -5322,17 +5318,6 @@ msgstr "Stemme i Oracle-samtaler"
 msgid "Orbital Rings"
 msgstr "Orbital Rings"
 
-#. Orchestrator dialog, title (noun, translated as a descriptive word, not kept as a name: a model that routes requests to agents)
-#. All agents overview, tooltip of the button that opens the Orchestrator dialog (noun, translated: the model that routes messages to agents)
-#. Settings > Host, the orchestrator row's label (noun): the orchestrator that routes messages to agents
-msgid "Orchestrator"
-msgstr "Automatisk ruting"
-
-#. Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: The orchestrator that routes your messages to agents.
-#. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It the orchestrator that routes your messages to agents.
-msgid "Orchestrator settings"
-msgstr "Innstillinger for automatisk ruting"
-
 #. Organization MCP tab filter chip for org-wide servers (noun)
 #. Organization Skills tab filter chip for organization-wide skills (noun)
 msgid "Org"
@@ -5581,10 +5566,6 @@ msgstr "Pod Desktop"
 #. Settings > Host & About, subtitle noting the desktop client uses Slint under its Royalty-Free 2.0 license
 msgid "Pod Desktop uses Slint under the Royalty-Free 2.0 license."
 msgstr "Pod Desktop bruker Slint under Royalty-Free 2.0-lisensen."
-
-#. Settings > About, the desktop app's version; {} is the version number
-msgid "Pod Desktop {}"
-msgstr "Pod Desktop {}"
 
 #. an opened form page, bottom bar: the app refused the answers
 msgid "Pod did not take the answers. Reopen this form."
