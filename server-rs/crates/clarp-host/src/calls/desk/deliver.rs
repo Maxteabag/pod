@@ -358,8 +358,8 @@ pub(in crate::calls) async fn look_at_rings<F: std::future::Future<Output = ()>>
 }
 
 /// How many of the newest things of each agent's conversation are looked at for what was
-/// said in a call: more than the header quotes of all of them together.
-const LOOKED_AT: usize = 40;
+/// said in a call. Where a call has more, the agent is told so.
+const LOOKED_AT: usize = 200;
 
 impl Desk {
     /// What the agent of this session is told of its call with a turn that starts now: who
@@ -411,10 +411,17 @@ impl Desk {
         )
         .await;
         let mut said: Vec<(i64, usize, String, bool, String)> = Vec::new();
+        let mut older_unread = false;
         for ((agent_id, _), page) in targets.into_iter().zip(pages) {
             let Ok(page) = page else {
+                older_unread = true;
                 continue;
             };
+            older_unread |= page.has_more
+                && page
+                    .entries
+                    .first()
+                    .is_some_and(|oldest| oldest.ts_ms >= call.started_at);
             for (at, by_user, text) in said_in_the_call(&page.entries, call.started_at) {
                 let text = markup::clean_for_display(text, true);
                 if !text.is_empty() {
@@ -431,7 +438,7 @@ impl Desk {
                 text,
             })
             .collect();
-        call.header_with_opening(session, &said, opening.as_deref())
+        call.header_with_opening(session, (&said, older_unread), opening.as_deref())
     }
 }
 
