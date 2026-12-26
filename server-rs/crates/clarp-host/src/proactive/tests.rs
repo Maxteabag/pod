@@ -5,9 +5,10 @@ use serde_json::json;
 
 use super::audit;
 use super::exchanges::{self, Exchange};
-use super::ledger::{self, Ledger};
+use super::held::{self, Held};
+use super::ledger::{self, Ledger, Said};
 use super::lingering::{self, Answer};
-use super::second_thought::Thought;
+use super::second_thought::{Thought, limits_told, released};
 use super::*;
 
 #[test]
@@ -114,6 +115,145 @@ fn the_fleet_gets_no_more_taps_a_day_than_the_budget_and_a_new_day_starts_at_non
     assert!(ledger.take("2026-12-26", 4));
     assert_eq!(ledger.taps, 1);
     assert!(!Ledger::default().take("2026-12-26", 0));
+}
+
+#[test]
+fn a_tap_that_reached_nobody_is_given_back_on_its_own_day_only_and_the_day_keeps_what_was_said() {
+    let mut ledger = Ledger::default();
+    assert!(ledger.take("2026-12-25", 1));
+    ledger.give_back("2026-12-24");
+    assert!(!ledger.take("2026-12-25", 1));
+    ledger.give_back("2026-12-25");
+    assert!(ledger.take("2026-12-25", 1));
+    ledger.said.push(Said {
+        text: "Ask first.".into(),
+        ..Said::default()
+    });
+    assert_eq!(ledger.said_on("2026-12-25").len(), 1);
+    assert!(ledger.said_on("2026-12-26").is_empty());
+    assert!(ledger.take("2026-12-26", 1));
+    assert!(ledger.said.is_empty());
+}
+
+#[test]
+fn a_tap_is_limited_in_quiet_hours_and_once_the_budget_is_spent_and_at_no_other_time() {
+    let settings = Settings::default();
+    for hour in 0..24 {
+        for taps in 0..6 {
+            let expected = if settings.quiet_at(hour) {
+                Some(Limit::QuietHours)
+            } else if taps >= 4 {
+                Some(Limit::BudgetSpent)
+            } else {
+                None
+            };
+            assert_eq!(Limit::now(&settings, hour, taps), expected, "{hour} {taps}");
+        }
+    }
+}
+
+fn finding(turn: u64, message: &str) -> Held {
+    Held {
+        agent_id: "a".into(),
+        conversation_id: "c".into(),
+        turn,
+        ended_at_ms: 4_000,
+        found_at_ms: 5_000,
+        because: "quiet hours".into(),
+        message: message.into(),
+        note: "a new fact".into(),
+        not_before_ms: 0,
+    }
+}
+
+#[test]
+fn held_findings_lie_in_a_private_file_one_a_turn_until_they_are_let_go() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = scratch("held");
+    assert!(held::all(&dir).is_empty());
+    held::keep(&dir, finding(1, "one"));
+    held::keep(&dir, finding(2, "two"));
+    held::keep(&dir, finding(1, "one, later"));
+    // The turns of another conversation have the same numbers.
+    let elsewhere = Held {
+        conversation_id: "d".into(),
+        ..finding(1, "elsewhere")
+    };
+    held::keep(&dir, elsewhere.clone());
+    let waits = [
+        finding(1, "one, later"),
+        finding(2, "two"),
+        elsewhere.clone(),
+    ];
+    assert_eq!(held::all(&dir), waits);
+    let path = dir.join(held::HELD_FILE);
+    assert_eq!(held::read_file(&path), waits);
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    held::let_go(&dir, &finding(1, ""));
+    assert_eq!(held::read_file(&path), [finding(2, "two"), elsewhere]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn the_model_is_told_the_limits_as_they_stand() {
+    let settings = Settings::default();
+    let said = [Said {
+        at_ms: 1_000,
+        session: "aquaria".into(),
+        text: "Ask first.".into(),
+    }];
+    let open = limits_told(&settings, 12, 1, &said);
+    assert!(open.contains("at most 4 messages"), "{open}");
+    assert!(open.contains("Today they got 1; 3 left."), "{open}");
+    assert!(open.contains("#aquaria: Ask first."), "{open}");
+    assert!(!open.contains("quiet hours"), "{open}");
+    assert!(!open.contains("is kept"), "{open}");
+    let quiet = limits_told(&settings, 23, 0, &[]);
+    assert!(quiet.contains("quiet hours, until 08:00."), "{quiet}");
+    assert!(quiet.contains("What you find now is kept"), "{quiet}");
+    let spent = limits_told(&settings, 12, 4, &[]);
+    assert!(spent.contains("0 left."), "{spent}");
+    assert!(spent.contains("What you find now is kept"), "{spent}");
+}
+
+#[test]
+fn a_held_finding_is_judged_by_what_it_checked_what_else_waits_and_what_was_said_since() {
+    let rows = numbered(vec![
+        said("m1", "Can I resign now?", 1),
+        answered("r1", "Yes.", 1, Origin::User),
+        said("m2", "I sent the letter.", 2),
+        answered("r2", "Good.", 2, Origin::User),
+    ]);
+    let mut found = finding(1, "Your contract says three months.");
+    found.ended_at_ms = 2_000;
+    let others = [finding(7, "The invoice is due.")];
+    let read = released(&found, &others, &rows, true, "Saturday 08:00", "LIMITS");
+    let part = |name: &str| {
+        let after = read.split(&format!("<{name}")).nth(1).unwrap();
+        after.split(&format!("</{name}>")).next().unwrap()
+    };
+    assert!(read.starts_with("It is now Saturday 08:00, local time. LIMITS"));
+    assert!(
+        part("also_waiting").contains("The invoice is due."),
+        "{read}"
+    );
+    assert!(part("checked").contains("Can I resign now?"), "{read}");
+    assert!(!part("checked").contains("I sent the letter."), "{read}");
+    assert!(
+        part("found").contains("held_because=\"quiet hours\""),
+        "{read}"
+    );
+    assert!(part("found").contains("three months."), "{read}");
+    assert!(part("since").contains("I sent the letter."), "{read}");
+    assert!(!part("since").contains("Can I resign now?"), "{read}");
+
+    // In a conversation begun since, its turn is none of the turns with the same number.
+    let read = released(&found, &[], &rows, false, "Saturday 08:00", "LIMITS");
+    assert!(read.contains("(nothing)"), "{read}");
+    assert!(read.contains("(No longer among the newest messages of the chat.)"));
+    assert!(read.contains("(The user began a new conversation with this agent.)"));
+    assert!(read.contains("Can I resign now?"), "{read}");
 }
 
 fn row(entry: Entry, revision: u64, turn: Option<u64>) -> Versioned {
@@ -456,6 +596,9 @@ fn answers_are_read_as_silence_unless_they_speak_words_and_keep_the_models_note(
         Some((None, "nothing new".to_owned()))
     );
     assert_eq!(read("not json"), None);
+    let later = |answer: &str| Thought::read(answer).unwrap().later;
+    assert!(later(r#"{"speak": false, "later": true, "message": ""}"#));
+    assert!(!later(r#"{"speak": false, "message": ""}"#));
     let answer = Answer::read(
         r##"{"messages": [{"chat": "#aquaria", "text": "Ask first."}, {"chat": "", "text": "x"}],
             "notebook": "", "private_note": "worth one tap"}"##,

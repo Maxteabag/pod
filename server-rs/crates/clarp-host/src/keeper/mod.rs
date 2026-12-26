@@ -13,12 +13,15 @@
 //! are updated in one run of the janitor, side by side: each is read, asked of the
 //! janitor's model once, and written through the thread of the agent that owns it, as the
 //! owner's own tool writes. One run at a time. The owner is never prompted, told or
-//! interrupted, and what a goal's world held is shown to a model that has nothing to act
-//! with ([`crate::once::read`]).
+//! interrupted; the janitor is an agent of its own that reads and looks things up.
 //!
-//! **A goal's world.** Conversation revisions show when a turn ended or a helper reported.
-//! The model reads the goal record and structured activity, with no conversation or tool text.
-//! Only active goals are updated.
+//! **A goal's world.** Conversation revisions show when a turn ended or a helper reported: that
+//! is all a look at a goal reads. For an update the model is shown what happened: what the owner
+//! and its helpers said since the last one, what each helper reported last, and the jobs by their
+//! titles. Two boundaries are kept in code before it: what is plainly a secret is taken out
+//! ([`crate::redaction`]), and the words of an agent bound to a model provider of its own are
+//! replaced ([`crate::bound_privacy`]), also where they stand in another agent's conversation.
+//! What is cut or left out for its length is said to be. Only active goals are updated.
 //!
 //! **What is kept**, with the fleet: each keeper's own state of its goals (when a fold
 //! began, when a failed update is tried again, which goals were read from their start),
@@ -123,6 +126,8 @@ struct Seen {
 struct Read {
     revision: u64,
     rows: Vec<rules::Row>,
+    /// How many older rows were let go of.
+    left_out: usize,
 }
 
 fn clip(text: &str, most: usize) -> String {

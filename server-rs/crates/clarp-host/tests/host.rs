@@ -135,6 +135,8 @@ mod files;
 mod fluid_call;
 #[path = "host/folder_missing.rs"]
 mod folder_missing;
+#[path = "host/goal_keeper_prompt.rs"]
+mod goal_keeper_prompt;
 #[path = "host/goal_ledger.rs"]
 mod goal_ledger;
 #[path = "host/goal_stdin.rs"]
@@ -269,6 +271,8 @@ mod plan_closed;
 mod polling_and_payloads;
 #[path = "host/privacy_e2e/mod.rs"]
 mod privacy_e2e;
+#[path = "host/proactive_held.rs"]
+mod proactive_held;
 #[path = "host/proactive_thinking.rs"]
 mod proactive_thinking;
 #[path = "host/prompt_diet.rs"]
@@ -28254,20 +28258,24 @@ fn the_goal_keeper_keeps_a_goal_current_beside_its_owner() {
     assert_eq!(plan["revision"], made["revision"]);
     let sources = kept["source_refs"].as_array().unwrap();
     assert!(
-        !sources
+        sources
             .iter()
             .any(|source| source.as_str().is_some_and(|s| s.starts_with("message:"))),
         "{sources:?}"
     );
 
-    // The prompt carries the goal record and activity metadata.
+    // The prompt carries the goal record, what woke the keeper and what was said.
     let first = questions().remove(0);
     let read = first["read"].as_str().unwrap();
     assert!(read.starts_with("You keep a goal's books"), "{read}");
     assert!(read.contains("\n\nGOAL AS RECORDED:"), "{read}");
     assert!(read.contains("owner turn end"), "{read}");
     assert!(read.contains("Trigger: goal_keeper"), "{read}");
-    assert!(!read.contains("The probe is done: it behaves."), "{read}");
+    assert!(
+        read.contains("(from user) The probe is done: it behaves."),
+        "{read}"
+    );
+    assert!(!read.contains("(nothing new)"), "{read}");
 
     // A receipt says what was done with the goal: on the goal, on the keeper's run, and to
     // whoever asks the tool.
@@ -28344,7 +28352,7 @@ fn the_goal_keeper_keeps_a_goal_current_beside_its_owner() {
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(questions().len(), 1);
 
-    // The owner works on. The model sees the new turn-end signal. It says
+    // The owner works on. The model reads what was said since, and nothing twice. It says
     // what it said before: no step moves, and the receipt says that the build was called
     // done once more with nothing shown.
     host.send(&session, "Still building.", "u-2");
@@ -28352,7 +28360,7 @@ fn the_goal_keeper_keeps_a_goal_current_beside_its_owner() {
     let second = questions().remove(1);
     let read = second["read"].as_str().unwrap();
     assert!(read.contains("owner turn end"), "{read}");
-    assert!(!read.contains("Still building."), "{read}");
+    assert!(read.contains("(from user) Still building."), "{read}");
     assert!(!read.contains("it behaves"), "{read}");
     assert!(read.contains("\"progress\": \"Probe done; the build is said to be done.\""));
     wait_for("the second receipt", || {

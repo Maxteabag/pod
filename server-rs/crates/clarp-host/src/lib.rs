@@ -131,6 +131,7 @@ pub mod pulse_lab;
 pub mod push;
 pub mod pusher;
 pub mod quota;
+mod redaction;
 pub mod relay;
 pub mod render_spec;
 pub mod request_tool;
