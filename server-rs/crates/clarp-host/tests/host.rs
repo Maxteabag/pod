@@ -197,6 +197,8 @@ mod launch_directories;
 mod launch_refused;
 #[path = "host/list_etags.rs"]
 mod list_etags;
+#[path = "host/live_deaf_phone.rs"]
+mod live_deaf_phone;
 #[path = "host/live_model.rs"]
 mod live_model;
 #[path = "host/live_transcription.rs"]
@@ -36172,6 +36174,17 @@ fn stand_in_live_voice() -> LiveVoice {
                             } else {
                                 let bytes = clarp_kernel::python::b64decode(audio).unwrap();
                                 heard.fetch_add(bytes.len() as u64, Ordering::SeqCst);
+                                // Asked with this sound it speaks on, more than any
+                                // socket holds, until the Host is gone.
+                                if bytes.iter().all(|byte| *byte == 9) {
+                                    let said = speaks(48_000).to_string();
+                                    loop {
+                                        let said = tungstenite::Message::Text(said.as_str().into());
+                                        if socket.send(said).is_err() {
+                                            return;
+                                        }
+                                    }
+                                }
                             }
                         }
                         "session.start" => {
