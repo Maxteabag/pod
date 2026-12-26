@@ -198,3 +198,40 @@ async fn delegator_enables_and_configures_via_janitor_and_orchestrator_routes_wi
     assert_eq!(body["settings"]["model"], "gemini-4-neon-medium");
     assert_eq!(body["settings"]["effort"], "medium");
 }
+
+/// A janitor's turn that waits for an account or its tool is not waited for. It was left where it
+/// was: it ran when the wait was over, for nobody, and the next triggers' turns after it.
+#[tokio::test]
+async fn a_janitors_turn_that_is_parked_is_taken_back() {
+    use super::agent_runner::{EACH_BY_ITSELF, JanitorIdentity, run_trigger};
+    let nowhere = std::env::temp_dir().join("clarp-no-shim-is-here");
+    let place = crate::unkept::at_the_port::place_with_shim("janitor-parked", nowhere);
+    let app = place.app().await;
+    let identity = JanitorIdentity {
+        agent_id: "3f0c6a5e-7f0e-4c0f-9a53-0d7b3c1f5a11",
+        session: "clarp-parked-janitor",
+        persona: "Parked janitor",
+        trigger_prefix: "parked",
+        tier: crate::features::janitor_defaults::Tier::Fast,
+        session_tokens: EACH_BY_ITSELF,
+    };
+    // Its tool cannot be started: the turn waits to be tried again.
+    let asked = run_trigger(&app, identity, "test", "Look.".into(), "scripted", "", "");
+    let receipt = tokio::time::timeout(std::time::Duration::from_secs(60), asked)
+        .await
+        .unwrap();
+    assert_eq!(receipt.reason.as_deref(), Some("turn_parked"));
+    assert_eq!((receipt.outcome, receipt.tokens), ("error", None));
+
+    let directory = app.fleet.directory();
+    let agent = &directory.janitor(identity.agent_id).unwrap().agent;
+    let free = async {
+        while agent.view().status.live.is_some() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(10), free)
+        .await
+        .expect("nothing of the run is left with the agent");
+    assert!(agent.queue().await.unwrap().0.is_empty());
+}
