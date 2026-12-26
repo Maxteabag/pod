@@ -586,6 +586,9 @@ async fn deliver(app: &App, member: &Member, track: Track, name: &str, text: &st
                 "clarp-host: proactive tap for {} was not written: {}",
                 member.record.session, why.0
             );
+            // It reached nobody. A held finding comes back every ten minutes, and each time would
+            // have cost the user one of the day's taps.
+            ledger::give_back(app, &day);
             Delivery::Failed
         }
     }

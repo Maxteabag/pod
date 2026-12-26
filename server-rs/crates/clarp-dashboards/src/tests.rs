@@ -125,6 +125,12 @@ fn a_command_s_output_becomes_the_spec_or_the_error() {
     );
     let body = payload::dashboard(&root, found(), Some(Err("timed out".into())));
     assert_eq!(body["error"], "timed out");
+    // A page its command draws, and no file: what went wrong is the command.
+    let req = store::parse_upsert(br#"{"kind": "html", "command": "gen"}"#).unwrap();
+    store::upsert(&root, "page", req).unwrap();
+    let page = find_one(&root, "page").unwrap();
+    let body = payload::dashboard(&root, page, Some(Err("timed out".into())));
+    assert_eq!(body["error"], "timed out");
     std::fs::remove_dir_all(&root).unwrap();
 }
 

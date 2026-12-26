@@ -91,7 +91,10 @@ pub fn dashboard(root: &Path, found: Dashboard, ran: Option<Result<Ran, String>>
         } else {
             match std::fs::read_to_string(found.html_path(root)) {
                 Ok(content) => html_out = Some(content),
-                Err(e) => error_out = Some(format!("could not read HTML file: {e}")),
+                // Why its command gave no page says more than that there is no file either.
+                Err(e) => {
+                    error_out.get_or_insert_with(|| format!("could not read HTML file: {e}"));
+                }
             }
         }
     }

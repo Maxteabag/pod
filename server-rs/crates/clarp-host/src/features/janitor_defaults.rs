@@ -57,7 +57,8 @@ fn bad(why: impl Into<String>) -> Refusal {
     (StatusCode::BAD_REQUEST, why.into())
 }
 
-fn unavailable() -> Refusal {
+fn unavailable(why: impl std::fmt::Display) -> Refusal {
+    eprintln!("clarp-host: the Janitor Defaults could not be kept: {why}");
     (
         StatusCode::INTERNAL_SERVER_ERROR,
         "Module settings are unavailable".to_owned(),
@@ -187,17 +188,20 @@ pub(crate) async fn write(app: &App, asked: &Map<String, Value>) -> Result<bool,
         }
     };
     if fast != was_fast {
-        let db = db(&app.config.data_dir).map_err(|_| unavailable())?;
+        let db = db(&app.config.data_dir).map_err(unavailable)?;
         db.execute(
             "INSERT INTO janitor_defaults (id, backend, model, effort) VALUES (1, ?1, ?2, ?3)
              ON CONFLICT(id) DO UPDATE SET backend=excluded.backend, model=excluded.model, effort=excluded.effort",
             params![fast.backend, fast.model, fast.effort],
         )
-        .map_err(|_| unavailable())?;
+        .map_err(unavailable)?;
     }
     let Some(deep) = deep else { return Ok(false) };
     let writes = proactive::Settings::runtime_writes(&deep);
-    app.fleet.set(writes).await.map_err(|_| unavailable())?;
+    app.fleet
+        .set(writes)
+        .await
+        .map_err(|why| unavailable(why.0))?;
     Ok(true)
 }
 
