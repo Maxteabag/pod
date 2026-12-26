@@ -170,34 +170,40 @@ pub(super) fn split_marks(
     split: Seq,
 ) -> Result<Vec<(Seq, bool)>, ActorError> {
     let end = recorded_end(log, turn)?.map_or(Seq::MAX, |(_, seq)| seq);
-    // The echo writes the joined message immediately before the split marker.
-    let mut after = split.saturating_sub(2);
     let mut marks = Vec::new();
-    loop {
-        let rows = log.read_after(after, Kinds::range(kind::MESSAGE, kind::AGENT_NOTE), CHUNK)?;
-        let Some(last) = rows.last() else {
-            break;
-        };
-        after = last.seq;
-        for row in rows.iter().take_while(|row| row.seq < end) {
-            match row.kind {
-                kind::AGENT_NOTE if row.turn == Some(turn) => marks.push((row.seq, true)),
-                kind::MESSAGE if row.turn != Some(turn) => {
-                    let entry = Entry::from_item(row).map_err(|error| corrupt(row, error))?;
-                    if let Some(Entry::Message(message)) = entry
-                        && message.origin.is_user_send()
-                        && joined_read(log, row)?
-                    {
-                        marks.push((row.seq, false));
+    // Each kind by itself: the rows between them are the turn's tool calls, many and long.
+    for kind in [kind::MESSAGE, kind::AGENT_NOTE] {
+        // The echo writes the joined message immediately before the split marker.
+        let mut after = split.saturating_sub(2);
+        let mut chunk = 8usize;
+        loop {
+            let rows = log.read_after(after, Kinds::only(kind), chunk)?;
+            let Some(last) = rows.last() else {
+                break;
+            };
+            after = last.seq;
+            for row in rows.iter().take_while(|row| row.seq < end) {
+                match row.kind {
+                    kind::AGENT_NOTE if row.turn == Some(turn) => marks.push((row.seq, true)),
+                    kind::MESSAGE if row.turn != Some(turn) => {
+                        let entry = Entry::from_item(row).map_err(|error| corrupt(row, error))?;
+                        if let Some(Entry::Message(message)) = entry
+                            && message.origin.is_user_send()
+                            && joined_read(log, row)?
+                        {
+                            marks.push((row.seq, false));
+                        }
                     }
+                    _ => {}
                 }
-                _ => {}
             }
-        }
-        if rows.len() < CHUNK || last.seq >= end {
-            break;
+            if rows.len() < chunk || last.seq >= end {
+                break;
+            }
+            chunk = (chunk * 4).min(CHUNK);
         }
     }
+    marks.sort_unstable_by_key(|(seq, _)| *seq);
     Ok(marks)
 }
 
