@@ -89,6 +89,9 @@ const SYSTEM_TOOL_DIRS: &[&str] = &[
     "/home/linuxbrew/.linuxbrew/bin",
 ];
 
+/// Where a program is looked for when `PATH` is not set, as the system itself does.
+const SYSTEM_PATH: &str = "/usr/bin:/bin";
+
 /// The folders that hold the agent CLIs a person installed, as they are now: those of
 /// [`HOME_TOOL_DIRS`] and [`SYSTEM_TOOL_DIRS`] that exist, and the `bin` of every Node that
 /// nvm or fnm installed (newest first, so `npm install -g` under the newest Node wins).
@@ -150,10 +153,13 @@ pub fn merge_append_paths(existing: Option<&OsStr>, extra: &[PathBuf]) -> Option
 }
 
 /// The `PATH` a child of the Host is given and a tool is looked for on, as it is now: the
-/// directories registered to come first, the Host's own `PATH`, then [`tool_dirs`].
+/// directories registered to come first, the Host's own `PATH`, then [`tool_dirs`]. A Host
+/// started without a `PATH` stands on [`SYSTEM_PATH`]: the tool folders alone would hide the
+/// system's own programs from every child.
 pub fn child_path() -> Option<OsString> {
-    let current = std::env::var_os("PATH");
-    let found = merge_append_paths(current.as_deref(), &tool_dirs());
+    let current = std::env::var_os("PATH").filter(|path| !path.is_empty());
+    let current = current.unwrap_or_else(|| SYSTEM_PATH.into());
+    let found = merge_append_paths(Some(&current), &tool_dirs());
     match PREPEND_PATHS.read() {
         Ok(extra) if !extra.is_empty() => merge_prepend_paths(&extra, found.as_deref()),
         _ => found,
