@@ -608,8 +608,10 @@ mod tests {
         assert!(words.contains("  → Bash: 899 "), "the newest call is named");
         assert!(!words.contains("  → Bash: 000 "));
         assert!(words.starts_with(
-            "[Left out here: the older messages; the older calls of an answer that made very many; \
-             what the tools gave back."
+            "[Left out here: the older calls of an answer that made very many; what the tools gave \
+             back."
         ));
+        // What was asked is short and still fits beside it.
+        assert!(words.contains("User: Fix it."));
     }
 }
