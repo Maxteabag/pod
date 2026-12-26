@@ -9,3 +9,9 @@ opacity after rendering children so glass samples the unfaded background.
 Keep the existing layer, opacity and rounded clip handling. Animated backgrounds need full
 damage, including the first frame after removal. The application owns the
 shaders. Recheck these hooks and the lockfile whenever upgrading Slint.
+
+late_frame.rs and its use in wgpu_30_surface.rs: on Linux a frame that times
+out (the display is off, the window is not composited) is awaited on a thread
+of its own. Acquiring blocks for a second, and drawing again after every
+timeout kept the UI thread blocked for as long as the display was off. The
+surface is configured only after `LateFrame::stop`.

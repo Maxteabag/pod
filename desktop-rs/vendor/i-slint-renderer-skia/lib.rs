@@ -38,6 +38,8 @@ type PhysicalBorderRadius = BorderRadius<f32, PhysicalPx>;
 mod cached_image;
 mod font_cache;
 mod itemrenderer;
+#[cfg(feature = "wgpu-30")]
+mod late_frame;
 pub mod effects;
 
 #[cfg(skia_backend_software)]
