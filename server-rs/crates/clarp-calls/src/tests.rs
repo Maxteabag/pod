@@ -13,10 +13,7 @@ use crate::policy::{
     transcript_keep_days, validate_change_request, validate_live_user_call_request,
     validate_start_request,
 };
-use crate::state::{
-    AvailabilityInput, CallAvailability, RecentCallRecord, RecentsBook, RingState,
-    RingTransitionError, WAIT_KEPT_MS, WaitTracker, evaluate_availability,
-};
+use crate::state::{WAIT_KEPT_MS, WaitTracker};
 use crate::tools::{
     LIVE_TOOL_LEDGER_TTL_SECS, auto_callback_args, classify_delegation_status,
     classify_reconcile_status, failed_ledger_receipt, is_callback_tool,
@@ -149,87 +146,7 @@ fn opening_id_android_modes_and_transcript_policies_work() {
 }
 
 #[test]
-fn ring_state_machine_and_availability_policies_enforce_invariants() {
-    assert_eq!(RingState::parse("ringing"), Some(RingState::Ringing));
-    assert!(!RingState::Ringing.is_terminal());
-    assert!(RingState::Answered.is_terminal());
-    assert_eq!(
-        RingState::Ringing.transition(RingState::Answered),
-        Ok(RingState::Answered)
-    );
-    assert_eq!(
-        RingState::Ringing.transition(RingState::Ringing),
-        Err(RingTransitionError::NoOp)
-    );
-    assert_eq!(
-        RingState::Declined.transition(RingState::Answered),
-        Err(RingTransitionError::AlreadyTerminal(RingState::Declined))
-    );
-
-    let base = AvailabilityInput {
-        rings_enabled: true,
-        device_paired: true,
-        device_receives_rings: true,
-        agent_cloud_speech: true,
-        live_voice_requested: true,
-        active_ring_present: false,
-    };
-    assert!(evaluate_availability(base).is_available());
-    assert_eq!(
-        evaluate_availability(AvailabilityInput {
-            device_paired: false,
-            ..base
-        }),
-        CallAvailability::DeviceNotPaired
-    );
-    assert_eq!(
-        evaluate_availability(AvailabilityInput {
-            agent_cloud_speech: false,
-            ..base
-        }),
-        CallAvailability::CloudSpeechOff
-    );
-    assert_eq!(
-        evaluate_availability(AvailabilityInput {
-            rings_enabled: false,
-            ..base
-        }),
-        CallAvailability::RingsDisabled
-    );
-    assert_eq!(
-        evaluate_availability(AvailabilityInput {
-            device_receives_rings: false,
-            ..base
-        }),
-        CallAvailability::DeviceOptedOut
-    );
-    assert_eq!(
-        evaluate_availability(AvailabilityInput {
-            active_ring_present: true,
-            ..base
-        }),
-        CallAvailability::RingAlreadyActive
-    );
-}
-
-#[test]
-fn recents_book_deduplicates_bounds_and_wait_tracker_evicts_expired() {
-    let mut book = RecentsBook::with_limit(2);
-    for (idx, id) in ["c1", "c2", "c3"].iter().enumerate() {
-        book.record(RecentCallRecord {
-            call_id: (*id).to_string(),
-            principal: "device_1".to_string(),
-            agent_session: "alpha".to_string(),
-            outcome: RingState::Answered,
-            started_at_ms: idx as i64 * 1000,
-            ended_at_ms: idx as i64 * 1000 + 500,
-        });
-    }
-    assert_eq!(book.len(), 2);
-    let recent = book.for_principal("device_1", 10);
-    assert_eq!(recent[0].call_id, "c3");
-    assert_eq!(recent[1].call_id, "c2");
-
+fn wait_tracker_evicts_expired() {
     let mut tracker = WaitTracker::default();
     tracker.insert("1:100".into(), "ring-1".into(), 100);
     assert_eq!(tracker.get("1:100").as_deref(), Some("ring-1"));

@@ -4,10 +4,6 @@ use serde::{Deserialize, Serialize};
 
 pub const ITEMS_FILE: &str = "items.json";
 
-/// Quick follow-up prompts to the same agent within this window attach to the
-/// agent's latest still-`captured` intention rather than exploding the list.
-pub const FRAGMENT_GROUP_WINDOW_MS: i64 = 180_000;
-
 pub const EVIDENCE_REQUIRED_MSG: &str = "Cannot mark intention done without attached evidence \
     (commit, PR, build, screenshot, or verification note). Attach evidence or pass \
     force_without_evidence: true for explicit user override.";
@@ -227,28 +223,6 @@ pub struct IntentionsPayload {
     pub uncaptured_activity: Vec<IntentionView>,
     pub summary: IntentionsSummary,
     pub updated_at: i64,
-}
-
-/// Input captured at Host prompt ingress for potential intention creation/grouping.
-#[derive(Debug, Clone, Default)]
-pub struct IngressCapture {
-    pub text: String,
-    pub session: String,
-    pub owner_name: String,
-    pub message_id: String,
-    pub timestamp_ms: i64,
-    pub is_human_user: bool,
-    pub last_agent_message_was_question: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CaptureOutcome {
-    SkippedNonHuman,
-    SkippedTrivial,
-    SkippedNonActionable,
-    Duplicate(String),
-    Appended(String),
-    Created(String),
 }
 
 #[derive(Debug, Deserialize)]

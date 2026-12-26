@@ -1,5 +1,4 @@
-//! Decision-model provider resolution, circuit breaker, chat request/response framing,
-//! and `/judgments/settings` validation & status projection.
+//! Decision-model provider resolution, circuit breaker, and `/judgments/settings` validation & status projection.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -7,10 +6,6 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value, json};
 
 pub const SITES: [&str; 0] = [];
-pub const TYPESAFE_URL: &str = "https://api.typesafe.ai/v1/systemone";
-pub const OPENAI_CHAT_URL: &str = "https://api.openai.com/v1/chat/completions";
-pub const ANTHROPIC_MESSAGES_URL: &str = "https://api.anthropic.com/v1/messages";
-pub const GEMINI_BASE_URL: &str = "https://generativelanguage.googleapis.com/v1beta/models";
 pub const MAX_MODEL_LEN: usize = 120;
 pub const DEFAULT_TIMEOUT_MS: u64 = 900;
 pub const MIN_TIMEOUT_MS: u64 = 100;
@@ -131,10 +126,6 @@ impl Judge {
     }
 }
 
-pub fn clamp_timeout_ms(ms: u64) -> u64 {
-    ms.clamp(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS)
-}
-
 pub fn parse_timeout_setting(raw: Option<&str>) -> u64 {
     raw.and_then(|s| s.parse::<u64>().ok())
         .unwrap_or(DEFAULT_TIMEOUT_MS)
@@ -177,148 +168,6 @@ pub fn resolve_provider(
     } else {
         Provider::from_canonical(configured_provider).and_then(pick)
     }
-}
-
-pub fn provider_endpoint(endpoint_override: &str, provider: Provider, model: &str) -> String {
-    if !endpoint_override.is_empty() {
-        return endpoint_override.to_string();
-    }
-    match provider {
-        Provider::TypeSafe => TYPESAFE_URL.to_string(),
-        Provider::OpenAi => OPENAI_CHAT_URL.to_string(),
-        Provider::Anthropic => ANTHROPIC_MESSAGES_URL.to_string(),
-        Provider::Google => format!("{GEMINI_BASE_URL}/{model}:generateContent"),
-    }
-}
-
-pub fn strip_code_fences(raw: &str) -> &str {
-    let trimmed = raw.trim();
-    if let Some(rest) = trimmed.strip_prefix("```") {
-        let after_lang = rest.split_once('\n').map(|(_, body)| body).unwrap_or(rest);
-        if let Some(inner) = after_lang.strip_suffix("```") {
-            return inner.trim();
-        }
-    }
-    trimmed
-}
-
-pub fn parse_json_text(raw: &str) -> Option<Value> {
-    serde_json::from_str::<Value>(strip_code_fences(raw)).ok()
-}
-
-/// HTTP headers and JSON request body for an LLM chat-JSON decision request.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ChatRequestSpec {
-    pub headers: Vec<(String, String)>,
-    pub body: Value,
-}
-
-/// Builds the provider-specific headers and JSON request payload for an LLM decision call.
-/// Returns `None` for `Provider::TypeSafe`, which uses its own direct typed payload.
-pub fn build_chat_request(
-    provider: Provider,
-    key: &str,
-    model: &str,
-    system_prompt: &str,
-    user_payload: &Value,
-) -> Option<ChatRequestSpec> {
-    let user_text = user_payload.to_string();
-    match provider {
-        Provider::OpenAi => Some(ChatRequestSpec {
-            headers: vec![("Authorization".into(), format!("Bearer {key}"))],
-            body: json!({
-                "model": model,
-                "temperature": 0,
-                "response_format": { "type": "json_object" },
-                "messages": [
-                    { "role": "system", "content": system_prompt },
-                    { "role": "user", "content": user_text }
-                ]
-            }),
-        }),
-        Provider::Anthropic => Some(ChatRequestSpec {
-            headers: vec![
-                ("x-api-key".into(), key.to_string()),
-                ("anthropic-version".into(), "2023-06-01".into()),
-            ],
-            body: json!({
-                "model": model,
-                "max_tokens": 512,
-                "temperature": 0,
-                "system": system_prompt,
-                "messages": [
-                    { "role": "user", "content": user_text }
-                ]
-            }),
-        }),
-        Provider::Google => Some(ChatRequestSpec {
-            headers: vec![("x-goog-api-key".into(), key.to_string())],
-            body: json!({
-                "systemInstruction": { "parts": [{ "text": system_prompt }] },
-                "contents": [{ "role": "user", "parts": [{ "text": user_text }] }],
-                "generationConfig": {
-                    "temperature": 0,
-                    "responseMimeType": "application/json"
-                }
-            }),
-        }),
-        Provider::TypeSafe => None,
-    }
-}
-
-/// Extracts `(parsed_json, input_tokens, output_tokens)` from an LLM provider response body.
-pub fn parse_chat_response(provider: Provider, raw: &Value) -> Option<(Value, i64, i64)> {
-    match provider {
-        Provider::OpenAi => {
-            let content = raw["choices"]
-                .get(0)
-                .and_then(|c| c["message"]["content"].as_str())?;
-            let parsed = parse_json_text(content)?;
-            let input_tokens = raw["usage"]["prompt_tokens"].as_i64().unwrap_or(0);
-            let output_tokens = raw["usage"]["completion_tokens"].as_i64().unwrap_or(0);
-            Some((parsed, input_tokens, output_tokens))
-        }
-        Provider::Anthropic => {
-            let content = raw["content"]
-                .as_array()
-                .and_then(|parts| parts.iter().find_map(|p| p["text"].as_str()))?;
-            let parsed = parse_json_text(content)?;
-            let input_tokens = raw["usage"]["input_tokens"].as_i64().unwrap_or(0);
-            let output_tokens = raw["usage"]["output_tokens"].as_i64().unwrap_or(0);
-            Some((parsed, input_tokens, output_tokens))
-        }
-        Provider::Google => {
-            let content = raw["candidates"]
-                .get(0)
-                .and_then(|c| c["content"]["parts"].get(0))
-                .and_then(|p| p["text"].as_str())?;
-            let parsed = parse_json_text(content)?;
-            let input_tokens = raw["usageMetadata"]["promptTokenCount"]
-                .as_i64()
-                .unwrap_or(0);
-            let output_tokens = raw["usageMetadata"]["candidatesTokenCount"]
-                .as_i64()
-                .unwrap_or(0);
-            Some((parsed, input_tokens, output_tokens))
-        }
-        Provider::TypeSafe => None,
-    }
-}
-
-/// Normalizes a parsed LLM batch answer into the canonical `{"answers": ..., "usage": ...}` wire shape.
-pub fn normalize_batch_response(parsed: Value, input_tokens: i64, output_tokens: i64) -> Value {
-    let answers = parsed
-        .get("answers")
-        .filter(|v| v.is_object())
-        .cloned()
-        .unwrap_or(parsed);
-    json!({
-        "answers": answers,
-        "usage": {
-            "input_tokens": input_tokens,
-            "output_tokens": output_tokens
-        }
-    })
 }
 
 /// Which provider keys are configured on the Host.

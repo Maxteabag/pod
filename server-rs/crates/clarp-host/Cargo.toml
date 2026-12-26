@@ -28,7 +28,6 @@ clarp-hygiene.workspace = true
 clarp-intentions.workspace = true
 clarp-janitors.workspace = true
 clarp-kernel.workspace = true
-clarp-meetings.workspace = true
 clarp-oracle.workspace = true
 clarp-org.workspace = true
 clarp-ports.workspace = true

@@ -43,15 +43,6 @@ fn provider_normalization_and_auto_resolution_preserve_order_and_aliases() {
             model: "gemini-2.5-flash".into(),
         })
     );
-
-    assert_eq!(
-        provider_endpoint("", Provider::Google, "gemini-2.5-flash-lite"),
-        format!("{GEMINI_BASE_URL}/gemini-2.5-flash-lite:generateContent")
-    );
-    assert_eq!(
-        provider_endpoint("http://127.0.0.1:9999", Provider::OpenAi, "gpt-4.1-nano"),
-        "http://127.0.0.1:9999"
-    );
 }
 
 #[test]
@@ -69,70 +60,6 @@ fn judge_breaker_opens_after_three_failures_or_billing_and_resets_on_success() {
     // Billing error opens immediately for 1 hour.
     judge.record(false, true);
     assert!(judge.remaining() > 3500.0);
-}
-
-#[test]
-fn chat_request_and_response_parsers_cover_all_llm_providers() {
-    let payload = json!({"state": {}, "questions": {}});
-    let openai_req = build_chat_request(
-        Provider::OpenAi,
-        "sk-test",
-        "gpt-5.4",
-        "Respond with JSON.",
-        &payload,
-    );
-    assert!(openai_req.is_some());
-    if let Some(spec) = openai_req {
-        assert_eq!(
-            spec.headers,
-            vec![("Authorization".into(), "Bearer sk-test".into())]
-        );
-        assert_eq!(spec.body["model"], "gpt-5.4");
-        assert_eq!(spec.body["response_format"]["type"], "json_object");
-    }
-
-    let openai_resp = parse_chat_response(
-        Provider::OpenAi,
-        &json!({
-            "choices": [{ "message": { "content": "```json\n{\"answers\":{\"l_a1\":{\"choice\":\"accurate\"}}}\n```" } }],
-            "usage": { "prompt_tokens": 42, "completion_tokens": 11 }
-        }),
-    );
-    assert!(openai_resp.is_some());
-    if let Some((parsed, inp, out)) = openai_resp {
-        assert_eq!(parsed["answers"]["l_a1"]["choice"], "accurate");
-        assert_eq!((inp, out), (42, 11));
-    }
-
-    let anthropic_resp = parse_chat_response(
-        Provider::Anthropic,
-        &json!({
-            "content": [{ "type": "text", "text": "{\"answers\":{\"l_a1\":{\"choice\":\"accurate\"}}}" }],
-            "usage": { "input_tokens": 100, "output_tokens": 25 }
-        }),
-    );
-    assert!(anthropic_resp.is_some());
-    if let Some((parsed, inp, out)) = anthropic_resp {
-        let normalized = normalize_batch_response(parsed, inp, out);
-        assert_eq!(normalized["answers"]["l_a1"]["choice"], "accurate");
-        assert_eq!(normalized["usage"]["input_tokens"], 100);
-        assert_eq!(normalized["usage"]["output_tokens"], 25);
-    }
-
-    let google_resp = parse_chat_response(
-        Provider::Google,
-        &json!({
-            "candidates": [{ "content": { "parts": [{ "text": "{\"answers\":{\"l_a1\":{\"choice\":\"accurate\"}}}" }] } }],
-            "usageMetadata": { "promptTokenCount": 7, "candidatesTokenCount": 3 }
-        }),
-    );
-    assert!(google_resp.is_some());
-    if let Some((parsed, inp, out)) = google_resp {
-        assert_eq!(parsed["answers"]["l_a1"]["choice"], "accurate");
-        assert_eq!((inp, out), (7, 3));
-    }
-
-    assert!(build_chat_request(Provider::TypeSafe, "k", "m", "s", &payload).is_none());
 }
 
 #[test]

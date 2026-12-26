@@ -19,7 +19,6 @@ STANDALONE_CRATES=(
     clarp-janitors
     clarp-oracle
     clarp-calls
-    clarp-meetings
     clarp-artifacts
     clarp-voice
     clarp-goals-domain
@@ -55,7 +54,6 @@ Standalone feature crates:
   janitors      (clarp-janitors)
   oracle        (clarp-oracle)
   calls         (clarp-calls)
-  meetings      (clarp-meetings)
   artifacts     (clarp-artifacts)
   voice         (clarp-voice)
   goals         (clarp-goals-domain)
