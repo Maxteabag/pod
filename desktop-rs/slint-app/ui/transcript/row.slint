@@ -788,7 +788,7 @@ export component TranscriptRow inherits TranscriptLane {
                 down: act-touch.pressed;
                 hovered: act-touch.has-hover;
                 chosen: root.message.expanded;
-                border-width: Design.stroke;
+                border-width: root.padded && Design.glass && !Design.borderless ? 0px : Design.stroke; // a glass reply has its own rim
                 border-color: root.message.expanded ? Palette.accent.with-alpha(0.32) : act-touch.has-hover ? Palette.border : Palette.rule;
                 HorizontalLayout {
                     padding-left: activity.compact ? Space.tight : Space.room * ChatText.scale;
