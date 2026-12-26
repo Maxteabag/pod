@@ -3,7 +3,6 @@
 //!
 //! Zero external CLI subprocesses and zero raw bash/shell execution.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,6 +19,7 @@ use serde_json::{Value, json};
 use crate::config::EffectiveGateway;
 use crate::launcher::Told;
 
+use super::gateway_answer::{self as answer, Round};
 pub use super::gateway_mcp::GatewayMcpEndpoint;
 use super::gateway_mcp::{Tools, arguments_of};
 use super::gateway_wait as wait;
@@ -56,21 +56,6 @@ pub struct GatewayTurnOutcome {
     pub tool_calls_executed: usize,
     pub tokens_in: u64,
     pub tokens_out: u64,
-}
-
-#[derive(Debug, Default)]
-struct AccumulatedToolCall {
-    id: String,
-    name: String,
-    arguments: String,
-}
-
-#[derive(Debug, Default)]
-struct StreamRound {
-    content: String,
-    tool_calls: Vec<AccumulatedToolCall>,
-    tokens_in: u64,
-    tokens_out: u64,
 }
 
 /// Tracks active routing profile and non-secret DLP reroute state across a turn's rounds.
@@ -262,6 +247,9 @@ pub fn run_gateway_turn(
         total_out = total_out.saturating_add(result.tokens_out);
 
         if result.tool_calls.is_empty() {
+            if let Some(text) = result.cut_short() {
+                emit(&json!({"type": "notice", "code": "answer_cut_short", "text": text}));
+            }
             final_reply = result.content;
             break;
         }
@@ -375,7 +363,7 @@ fn stream_completion_round(
     tools: &[Value],
     cancel: &AtomicBool,
     emit: &mut impl FnMut(&Value),
-) -> Result<StreamRound, String> {
+) -> Result<Round, String> {
     let base_url = base_url.strip_suffix("/v1").unwrap_or(base_url);
     let url = format!("{base_url}/v1/chat/completions");
     let mut payload = json!({
@@ -411,7 +399,7 @@ fn stream_completion_round(
     if !req.api_key.trim().is_empty() {
         http_req = http_req.header("Authorization", &format!("Bearer {}", req.api_key.trim()));
     }
-    let mut response = wait::unless_stopped(cancel, move || http_req.send_json(&payload))?
+    let response = wait::unless_stopped(cancel, move || http_req.send_json(&payload))?
         .map_err(|err| format!("gateway transport error: {err}"))?;
     let status = response.status().as_u16();
     let content_type = response
@@ -420,175 +408,26 @@ fn stream_completion_round(
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default()
         .to_ascii_lowercase();
+    let one_text =
+        !content_type.contains("text/event-stream") && content_type.contains("application/json");
+    let body = response.into_body().into_reader();
     if !(200..300).contains(&status) {
-        let snippet = response
-            .body_mut()
-            .with_config()
-            .limit(4096)
-            .read_to_string()
-            .unwrap_or_default();
+        let (said, _) = wait::text(body, 4096, cancel)?;
         return Err(format!(
             "gateway upstream HTTP {status}: {}",
-            scrub_egress(&snippet).scrubbed
+            scrub_egress(said.trim()).scrubbed
         ));
     }
-    if !content_type.contains("text/event-stream") && content_type.contains("application/json") {
-        let body = response
-            .body_mut()
-            .with_config()
-            .limit(4 * 1024 * 1024)
-            .read_to_vec()
-            .map_err(|err| format!("gateway JSON read error: {err}"))?;
-        let val: Value =
-            serde_json::from_slice(&body).map_err(|err| format!("gateway invalid JSON: {err}"))?;
-        return parse_non_streaming_completion(&val, emit);
+    if one_text {
+        let (said, broken) = wait::text(body, 4 * 1024 * 1024, cancel)?;
+        if let Some(why) = broken {
+            return Err(why);
+        }
+        let said: Value =
+            serde_json::from_str(&said).map_err(|err| format!("gateway invalid JSON: {err}"))?;
+        return answer::whole(&said, messages.len(), emit);
     }
-
-    let lines = wait::Lines::of(response.into_body().into_reader())?;
-    let mut round = StreamRound::default();
-    let mut pending_tools: BTreeMap<usize, AccumulatedToolCall> = BTreeMap::new();
-    let mut saw_text = false;
-
-    while let Some(line) = lines.next(cancel)? {
-        let Some(data) = line.strip_prefix("data:") else {
-            continue;
-        };
-        let payload_str = data.trim();
-        if payload_str.is_empty() {
-            continue;
-        }
-        if payload_str == "[DONE]" {
-            break;
-        }
-        let Ok(chunk) = serde_json::from_str::<Value>(payload_str) else {
-            continue;
-        };
-        if let Some(usage) = chunk.get("usage").and_then(Value::as_object) {
-            if let Some(pt) = usage.get("prompt_tokens").and_then(Value::as_u64) {
-                round.tokens_in = pt;
-            }
-            if let Some(ct) = usage.get("completion_tokens").and_then(Value::as_u64) {
-                round.tokens_out = ct;
-            }
-        }
-        let Some(delta) = chunk
-            .get("choices")
-            .and_then(Value::as_array)
-            .and_then(|arr| arr.first())
-            .and_then(|c| c.get("delta"))
-        else {
-            continue;
-        };
-        if let Some(text) = delta.get("content").and_then(Value::as_str)
-            && !text.is_empty()
-        {
-            if !saw_text {
-                saw_text = true;
-                emit(&json!({"type": "activity", "activity": "responding"}));
-            }
-            round.content.push_str(text);
-            emit(&json!({"type": "delta", "text": text}));
-        }
-        if let Some(calls) = delta.get("tool_calls").and_then(Value::as_array) {
-            for (pos, call_delta) in calls.iter().enumerate() {
-                let idx = call_delta
-                    .get("index")
-                    .and_then(Value::as_u64)
-                    .map_or(pos, |n| n as usize);
-                let entry = pending_tools.entry(idx).or_default();
-                if let Some(id) = call_delta
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                {
-                    entry.id = id.to_string();
-                }
-                if let Some(func) = call_delta.get("function") {
-                    if let Some(name) = func
-                        .get("name")
-                        .and_then(Value::as_str)
-                        .filter(|s| !s.is_empty())
-                    {
-                        entry.name.push_str(name);
-                    }
-                    if let Some(args) = func.get("arguments").and_then(Value::as_str) {
-                        entry.arguments.push_str(args);
-                    }
-                }
-            }
-        }
-    }
-
-    for (idx, mut tc) in pending_tools {
-        if tc.id.is_empty() {
-            tc.id = format!("call_{idx}");
-        }
-        if !tc.name.is_empty() {
-            round.tool_calls.push(tc);
-        }
-    }
-    Ok(round)
-}
-
-fn parse_non_streaming_completion(
-    val: &Value,
-    emit: &mut impl FnMut(&Value),
-) -> Result<StreamRound, String> {
-    let mut round = StreamRound::default();
-    if let Some(usage) = val.get("usage").and_then(Value::as_object) {
-        round.tokens_in = usage
-            .get("prompt_tokens")
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
-        round.tokens_out = usage
-            .get("completion_tokens")
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
-    }
-    let Some(msg) = val
-        .get("choices")
-        .and_then(Value::as_array)
-        .and_then(|c| c.first())
-        .and_then(|c| c.get("message"))
-    else {
-        return Ok(round);
-    };
-    if let Some(content) = msg.get("content").and_then(Value::as_str)
-        && !content.is_empty()
-    {
-        emit(&json!({"type": "activity", "activity": "responding"}));
-        round.content.push_str(content);
-        emit(&json!({"type": "delta", "text": content}));
-    }
-    if let Some(calls) = msg.get("tool_calls").and_then(Value::as_array) {
-        for (idx, call) in calls.iter().enumerate() {
-            let id = call
-                .get("id")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-                .map_or_else(|| format!("call_{idx}"), str::to_owned);
-            let name = call
-                .get("function")
-                .and_then(|f| f.get("name"))
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string();
-            let arguments = call
-                .get("function")
-                .and_then(|f| f.get("arguments"))
-                .and_then(Value::as_str)
-                .unwrap_or("{}")
-                .to_string();
-            if !name.is_empty() {
-                round.tool_calls.push(AccumulatedToolCall {
-                    id,
-                    name,
-                    arguments,
-                });
-            }
-        }
-    }
-    Ok(round)
+    answer::streamed(&wait::Lines::of(body)?, messages.len(), cancel, emit)
 }
 
 /// Executes a `ShimOrder` for an agent running on the native Rust `"gateway"` backend,

@@ -97,7 +97,8 @@ impl GatewayMcpEndpoint {
         Some(Self {
             id: server.id.clone(),
             url,
-            bearer_token: host_token.map(str::to_owned),
+            // The token is the organization's: a server that is asked directly is not told it.
+            bearer_token: org_base.and(host_token).map(str::to_owned),
             allowed_tools: server.allowed_tools.clone(),
         })
     }
@@ -528,6 +529,30 @@ fn extract_mcp_text(result: &Value) -> String {
 mod tests {
     use super::*;
     use std::io::{Read as _, Write as _};
+
+    /// A server the Host asks by itself is no part of the organization, and never gets the
+    /// token that opens it.
+    #[test]
+    fn the_organizations_token_goes_to_the_organization_only() {
+        let bundle: PolicyBundle = serde_json::from_value(json!({
+            "org_id": "org", "revision": 1, "issued_at": 1, "user_id": "ada",
+            "effective_classification": "internal", "signature": "none",
+            "mcp_servers": [{
+                "id": "crm", "name": "CRM", "transport": "streamable_http", "scope": "org",
+                "policy": "approved", "url": "https://crm.example/mcp",
+            }],
+        }))
+        .unwrap();
+        let asked = |org: Option<&str>| {
+            let found = GatewayMcpEndpoint::from_bundle(&bundle, org, Some("secret"));
+            (found[0].url.clone(), found[0].bearer_token.clone())
+        };
+        let (url, token) = asked(Some("https://org.example/"));
+        assert_eq!(url, "https://org.example/v1/mcp/gateway/crm");
+        assert_eq!(token.as_deref(), Some("secret"));
+        let direct = ("https://crm.example/mcp".to_string(), None);
+        assert_eq!(asked(None), direct);
+    }
 
     /// A server that answers one request after another with these results, and says what it
     /// was asked.

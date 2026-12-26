@@ -27,6 +27,7 @@ pub(crate) mod codex;
 mod endpoint;
 mod gate;
 pub(crate) mod gateway;
+mod gateway_answer;
 mod gateway_mcp;
 #[cfg(test)]
 mod gateway_tests;
