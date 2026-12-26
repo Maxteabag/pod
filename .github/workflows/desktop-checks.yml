@@ -180,6 +180,13 @@ jobs:
         with:
           name: cargo-test-log
           path: /tmp/cargo-test.log
+      # The vendored renderer is no workspace member; this file needs only std.
+      - name: Late frame tests
+        if: ${{ !cancelled() }}
+        working-directory: desktop-rs
+        run: |
+          rustc --edition 2024 --test -D warnings -o /tmp/late-frame vendor/i-slint-renderer-skia/late_frame.rs
+          /tmp/late-frame
 
   # Its own runner: beside the test build it runs out of room.
   clippy:

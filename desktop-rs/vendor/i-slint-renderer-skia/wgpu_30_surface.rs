@@ -8,14 +8,16 @@ use i_slint_core::graphics::RequestedGraphicsAPI;
 use i_slint_core::partial_renderer::DirtyRegion;
 use i_slint_core::platform::PlatformError;
 use i_slint_core::renderer::DrawOutcome;
+use i_slint_core::window::{WindowAdapter, WindowInner};
 
-use std::cell::RefCell;
-use std::rc::Rc;
+use std::cell::{Cell, RefCell};
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use wgpu_30 as wgpu;
 
 use crate::SkiaSharedContext;
+use crate::late_frame::{Late, LateFrame};
 
 #[cfg(target_family = "windows")]
 mod dx12;
@@ -39,13 +41,24 @@ pub(crate) fn sampled_texture_color_space(texture: &wgpu::Texture) -> skia_safe:
     ))
 }
 
+thread_local! {
+    /// The windows a frame is awaited for, by the id their wake carries: an adapter stays on
+    /// the UI thread.
+    static AWAITING: RefCell<Vec<(u64, Weak<dyn WindowAdapter>)>> = const { RefCell::new(Vec::new()) };
+    static NEXT_AWAITING: Cell<u64> = const { Cell::new(0) };
+}
+
 /// Skia rendering surface backed by WGPU. Supports both on-screen rendering (with a
 /// window surface) and offscreen rendering into caller-provided textures.
 pub struct WGPUSurface {
     pub(crate) gr_context: RefCell<skia_safe::gpu::DirectContext>,
     wgpu: Rc<SharedWgpuState>,
     surface_config: RefCell<Option<wgpu::SurfaceConfiguration>>,
-    surface: Option<wgpu::Surface<'static>>,
+    /// Dropped before the surface it acquires from.
+    late_frame: LateFrame<wgpu::CurrentSurfaceTexture>,
+    /// A frame has been presented, so the window shows one while the next is late.
+    presented: Cell<bool>,
+    surface: Option<Arc<wgpu::Surface<'static>>>,
     textures_to_transition_for_sampling: RefCell<Vec<wgpu::Texture>>,
     pub(crate) backend: Backend,
     alpha_modes: Vec<wgpu::CompositeAlphaMode>,
@@ -140,11 +153,49 @@ impl WGPUSurface {
             gr_context: gr_context.into(),
             wgpu,
             surface_config: Some(surface_config).into(),
-            surface: Some(surface),
+            late_frame: LateFrame::default(),
+            presented: Cell::new(false),
+            surface: Some(Arc::new(surface)),
             textures_to_transition_for_sampling: RefCell::new(Vec::new()),
             backend,
             alpha_modes: swapchain_capabilities.alpha_modes,
         })
+    }
+
+    /// Acquires the next frame off the UI thread and asks for a redraw once it is there.
+    fn await_frame(&self, surface: &Arc<wgpu::Surface<'static>>, window: &Window) -> bool {
+        let id = NEXT_AWAITING.with(|next| next.replace(next.get().wrapping_add(1)));
+        let adapter = Rc::downgrade(&WindowInner::from_pub(window).window_adapter());
+        AWAITING.with_borrow_mut(|awaiting| {
+            // One wait a window: a stopped one leaves its entry behind.
+            awaiting.retain(|(_, known)| known.strong_count() > 0 && !Weak::ptr_eq(known, &adapter));
+            awaiting.push((id, adapter));
+        });
+        let surface = surface.clone();
+        self.late_frame.wait(
+            move || match surface.get_current_texture() {
+                wgpu::CurrentSurfaceTexture::Timeout => None,
+                acquired => Some(acquired),
+            },
+            move || {
+                let _ = i_slint_core::api::invoke_from_event_loop(move || {
+                    let adapter = AWAITING.with_borrow_mut(|awaiting| {
+                        let at = awaiting.iter().position(|(awaited, _)| *awaited == id)?;
+                        awaiting.swap_remove(at).1.upgrade()
+                    });
+                    if let Some(adapter) = adapter {
+                        adapter.request_redraw();
+                    }
+                });
+            },
+        )
+    }
+
+    /// Any outcome but `Success` has the window drawn again at once. While a frame is awaited
+    /// its arrival does that, so the window rests on the frame it shows. What changed stays
+    /// marked as changed, as nothing was drawn.
+    fn frame_is_late(&self) -> DrawOutcome {
+        if self.presented.get() { DrawOutcome::Success } else { DrawOutcome::Timeout }
     }
 
     pub(crate) fn new_offscreen(
@@ -159,6 +210,8 @@ impl WGPUSurface {
             gr_context: RefCell::new(gr_context),
             wgpu: Rc::new(SharedWgpuState { instance, adapter, device, queue }),
             surface_config: None.into(),
+            late_frame: LateFrame::default(),
+            presented: Cell::new(false),
             surface: None,
             textures_to_transition_for_sampling: RefCell::new(Vec::new()),
             backend,
@@ -394,6 +447,7 @@ impl crate::Surface for WGPUSurface {
             return Ok(());
         }
 
+        self.late_frame.stop();
         {
             let gr_context = &mut self.gr_context.borrow_mut();
             // This is brute force, but for the lack of access to the fences this seems to work: Avoid any pending work so that
@@ -412,7 +466,7 @@ impl crate::Surface for WGPUSurface {
 
     fn render(
         &self,
-        _window: &Window,
+        window: &Window,
         _size: PhysicalWindowSize,
         callback: &dyn Fn(
             &skia_safe::Canvas,
@@ -428,10 +482,21 @@ impl crate::Surface for WGPUSurface {
 
         let gr_context = &mut self.gr_context.borrow_mut();
 
-        let frame = match surface.get_current_texture() {
+        let acquired = match self.late_frame.take() {
+            Late::No => surface.get_current_texture(),
+            Late::Awaited => return Ok(self.frame_is_late()),
+            Late::Here(acquired) => acquired,
+        };
+        let frame = match acquired {
             wgpu::CurrentSurfaceTexture::Success(t) => t,
             wgpu::CurrentSurfaceTexture::Occluded => return Ok(DrawOutcome::Occluded),
-            wgpu::CurrentSurfaceTexture::Timeout => return Ok(DrawOutcome::Timeout),
+            wgpu::CurrentSurfaceTexture::Timeout => {
+                return Ok(if cfg!(target_os = "linux") && self.await_frame(surface, window) {
+                    self.frame_is_late()
+                } else {
+                    DrawOutcome::Timeout
+                });
+            }
             wgpu::CurrentSurfaceTexture::Validation => {
                 return Err("WGPU surface validation error in get_current_texture".into());
             }
@@ -514,6 +579,7 @@ impl crate::Surface for WGPUSurface {
         }
 
         self.wgpu.queue.present(frame);
+        self.presented.set(true);
 
         Ok(DrawOutcome::Success)
     }
@@ -612,6 +678,7 @@ impl crate::Surface for WGPUSurface {
             return Ok(());
         };
         if surface_config.alpha_mode != mode {
+            self.late_frame.stop();
             surface_config.alpha_mode = mode;
             surface.configure(&self.wgpu.device, surface_config);
         }
