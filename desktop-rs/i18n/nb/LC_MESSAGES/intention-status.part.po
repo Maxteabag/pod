@@ -1,0 +1,3 @@
+#. Intentions, state of a request nothing has happened on for a while, so it may have been forgotten
+msgid "Maybe dropped"
+msgstr "Kanskje glemt"

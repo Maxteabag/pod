@@ -27,20 +27,25 @@ component Words inherits Label {
 }
 
 component StatusChoice inherits FollowSelect {
-    property <[string]> ids: ["captured", "triaged", "active", "verify", "blocked", "done", "closed"];
+    property <[string]> ids: ["captured", "triaged", "active", "verify", "waiting_on_you", "possibly_dropped", "blocked", "done", "closed"];
     height: Grid.u16;
     // i18n: Intention details, accessibility label of the menu that changes the state
     accessible-label: @tr("Status");
     enabled: !IntentionsBridge.mutating;
     model: [
         @tr("New"), @tr("Planned"), @tr("Active"), @tr("Ready to check"),
+        // i18n: Intentions, state of work that waits for an answer from the user
+        @tr("Waiting for you"),
+        // i18n: Intentions, state of a request nothing has happened on for a while, so it may have been forgotten
+        @tr("Maybe dropped"),
         @tr("Blocked"), @tr("Done"), @tr("Closed"),
     ];
     option-ids: self.ids;
     index: IntentionsBridge.sel-status == "captured" ? 0 : IntentionsBridge.sel-status == "triaged" ? 1
         : IntentionsBridge.sel-status == "active" ? 2 : IntentionsBridge.sel-status == "verify" ? 3
-        : IntentionsBridge.sel-status == "blocked" ? 4 : IntentionsBridge.sel-status == "done" ? 5
-        : IntentionsBridge.sel-status == "closed" ? 6 : -1;
+        : IntentionsBridge.sel-status == "waiting_on_you" ? 4 : IntentionsBridge.sel-status == "possibly_dropped" ? 5
+        : IntentionsBridge.sel-status == "blocked" ? 6 : IntentionsBridge.sel-status == "done" ? 7
+        : IntentionsBridge.sel-status == "closed" ? 8 : -1;
     selected => { IntentionsBridge.set-status(IntentionsBridge.sel-id, self.ids[self.current-index]); }
 }
 

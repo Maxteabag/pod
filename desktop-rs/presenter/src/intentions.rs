@@ -149,6 +149,10 @@ pub fn status_name(status: IntentionStatus) -> String {
         IntentionStatus::Active => tr!("Active"),
         // i18n: Intentions, state of finished work the user should look at
         IntentionStatus::Verify => tr!("Ready to check"),
+        // i18n: Intentions, state of work that waits for an answer from the user
+        IntentionStatus::WaitingOnYou => tr!("Waiting for you"),
+        // i18n: Intentions, state of a request nothing has happened on for a while, so it may have been forgotten
+        IntentionStatus::PossiblyDropped => tr!("Maybe dropped"),
         // i18n: Intentions, state of work that cannot go on
         IntentionStatus::Blocked => tr!("Blocked"),
         // i18n: Intentions, state of finished work

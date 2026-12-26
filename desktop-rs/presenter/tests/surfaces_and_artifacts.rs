@@ -782,6 +782,15 @@ fn intentions_and_org_presenters_format_stamps_progress_and_governance() {
     };
     let row = clarp_presenter::intentions::project_intention_row(&port, &question, "", now);
     assert!(row.unrouted && row.actionable && row.question);
+    for (status, state) in [
+        (IntentionStatus::Blocked, "Blocked"),
+        (IntentionStatus::WaitingOnYou, "Waiting for you"),
+        (IntentionStatus::PossiblyDropped, "Maybe dropped"),
+    ] {
+        question.status = status;
+        let row = clarp_presenter::intentions::project_intention_row(&port, &question, "", now);
+        assert_eq!((row.state.as_str(), row.actionable), (state, true));
+    }
     question.owner_session = "ada".into();
     question.status = IntentionStatus::Active;
     let row = clarp_presenter::intentions::project_intention_row(&port, &question, "", now);

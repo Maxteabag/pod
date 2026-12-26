@@ -17,6 +17,10 @@ pub enum IntentionStatus {
     Triaged,
     Active,
     Verify,
+    /// The agent needs an answer from the user.
+    WaitingOnYou,
+    /// Nothing has happened on it for a while: it may have been forgotten.
+    PossiblyDropped,
     Blocked,
     Done,
     Closed,
@@ -33,8 +37,11 @@ impl IntentionStatus {
                 Self::Active
             }
             "verify" | "verifying" | "review" | "in_review" | "in-review" => Self::Verify,
-            "waiting_on_you" | "possibly_dropped" | "blocked" | "paused" | "failed" | "limited"
-            | "usage_limited" | "budget_limited" => Self::Blocked,
+            "waiting_on_you" => Self::WaitingOnYou,
+            "possibly_dropped" => Self::PossiblyDropped,
+            "blocked" | "paused" | "failed" | "limited" | "usage_limited" | "budget_limited" => {
+                Self::Blocked
+            }
             "verified_done"
             | "done"
             | "completed"
@@ -55,6 +62,8 @@ impl IntentionStatus {
             Self::Triaged => "triaged",
             Self::Active => "active",
             Self::Verify => "verify",
+            Self::WaitingOnYou => "waiting_on_you",
+            Self::PossiblyDropped => "possibly_dropped",
             Self::Blocked => "blocked",
             Self::Done => "done",
             Self::Closed => "closed",
@@ -68,6 +77,8 @@ impl IntentionStatus {
             Self::Triaged => "Triaged",
             Self::Active => "Active",
             Self::Verify => "Verify",
+            Self::WaitingOnYou => "Waiting for you",
+            Self::PossiblyDropped => "Maybe dropped",
             Self::Blocked => "Blocked",
             Self::Done => "Done",
             Self::Closed => "Closed",
@@ -75,10 +86,10 @@ impl IntentionStatus {
         }
     }
 
-    /// Sort priority matching the Host (`blocked` and `verify` first, finished last).
+    /// Sort priority matching the Host: what is stuck or waits for the user first, finished last.
     pub const fn sort_rank(self) -> u8 {
         match self {
-            Self::Blocked => 0,
+            Self::Blocked | Self::WaitingOnYou | Self::PossiblyDropped => 0,
             Self::Verify => 1,
             Self::Active => 2,
             Self::Triaged => 3,
@@ -93,16 +104,19 @@ impl IntentionStatus {
         matches!(self, Self::Done | Self::Closed | Self::Dismissed)
     }
 
-    /// Only blocked or verify intentions need explicit user attention.
+    /// Open work that does not move on until the user looks at it.
     pub const fn needs_attention(self) -> bool {
-        matches!(self, Self::Blocked | Self::Verify)
+        matches!(
+            self,
+            Self::Blocked | Self::WaitingOnYou | Self::PossiblyDropped | Self::Verify
+        )
     }
 
     /// Visual tone token for UI badges (`"danger"`, `"warning"`, `"accent"`, `"success"`, `"muted"`).
     pub const fn tone(self) -> &'static str {
         match self {
             Self::Blocked => "danger",
-            Self::Verify => "warning",
+            Self::Verify | Self::WaitingOnYou | Self::PossiblyDropped => "warning",
             Self::Active | Self::Triaged => "accent",
             Self::Done => "success",
             Self::Captured | Self::Closed | Self::Dismissed => "muted",
@@ -364,6 +378,8 @@ pub struct IntentionsSummary {
     pub triaged: usize,
     pub active: usize,
     pub verify: usize,
+    pub waiting_on_you: usize,
+    pub possibly_dropped: usize,
     pub blocked: usize,
     pub done: usize,
     pub closed: usize,
@@ -393,6 +409,8 @@ impl IntentionsSummary {
                 IntentionStatus::Triaged => s.triaged += 1,
                 IntentionStatus::Active => s.active += 1,
                 IntentionStatus::Verify => s.verify += 1,
+                IntentionStatus::WaitingOnYou => s.waiting_on_you += 1,
+                IntentionStatus::PossiblyDropped => s.possibly_dropped += 1,
                 IntentionStatus::Blocked => s.blocked += 1,
                 IntentionStatus::Done => s.done += 1,
                 IntentionStatus::Closed => s.closed += 1,
@@ -400,12 +418,17 @@ impl IntentionsSummary {
             }
         }
         s.in_flight = s.triaged + s.active;
-        s.attention = s.blocked + s.verify;
+        s.attention = s.stuck() + s.verify;
         s
     }
 
     pub fn active_open_count(&self) -> usize {
-        self.captured + self.triaged + self.active + self.verify + self.blocked
+        self.captured + self.triaged + self.active + self.verify + self.stuck()
+    }
+
+    /// What the Host counts as one number, `blocked`.
+    fn stuck(&self) -> usize {
+        self.blocked + self.waiting_on_you + self.possibly_dropped
     }
 
     pub fn finished_count(&self) -> usize {
@@ -579,15 +602,22 @@ pub fn parse_item(value: &Value) -> Option<IntentionItem> {
     })
 }
 
-fn parse_summary(object: &Object) -> IntentionsSummary {
+/// The Host's `blocked` also counts what waits for the user and what may have been
+/// dropped. The items say which is which, so the "Blocked" count matches its list.
+fn parse_summary(object: &Object, items: &[IntentionItem]) -> IntentionsSummary {
     let u = |k: &str| json::integer(object, k).max(0) as usize;
+    let count = |status| items.iter().filter(|item| item.status == status).count();
+    let waiting_on_you = count(IntentionStatus::WaitingOnYou);
+    let possibly_dropped = count(IntentionStatus::PossiblyDropped);
     IntentionsSummary {
         total: u("total"),
         captured: u("captured"),
         triaged: u("triaged"),
         active: u("active"),
         verify: u("verify"),
-        blocked: u("blocked"),
+        waiting_on_you,
+        possibly_dropped,
+        blocked: u("blocked").saturating_sub(waiting_on_you + possibly_dropped),
         done: u("done"),
         closed: u("closed"),
         dismissed: u("dismissed"),
@@ -633,7 +663,7 @@ pub fn parse_payload(object: &Object) -> IntentionsPayload {
     let summary = object
         .get("summary")
         .and_then(Value::as_object)
-        .map(parse_summary)
+        .map(|summary| parse_summary(summary, &items))
         .unwrap_or_else(|| IntentionsSummary::compute(&items, uncaptured.len()));
 
     IntentionsPayload {
