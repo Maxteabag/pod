@@ -209,7 +209,11 @@ with `{ "cron": "30 8 * * 1-5", "timezone": "Europe/Oslo" }` in their config.
 Do not silently convert an existing ordinary-agent UTC schedule.
 
 On the Rust Host the Goal keeper processes active goals. Its configured model
-reads the goal record and structured activity, without chat or tool text. The
+reads the goal record, what the owner and its helpers said since the last
+update, one line for each tool call, each helper's last report, and the job
+titles. Passwords, keys and tokens are taken out first, and nothing to or from an
+agent bound to its own model provider is shown. So a step is best closed by saying
+in the chat what shows it: a commit, a passing run, a PR. The
 keeper updates at most two goals in parallel. Set `max_goals_per_run` to 1 to
 run them one at a time.
 

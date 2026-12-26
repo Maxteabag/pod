@@ -3516,7 +3516,16 @@ theirs is kept.
 Never read: helpers (and chats that were a helper's), janitors, internal agents, archived agents,
 and agents bound to a model provider of their own (`codex_provider`, `agy_provider`). Hard limits
 the Host keeps: quiet hours in the Host's local time, and a fleet-wide number of taps a day shared
-by both tracks. Once the day's taps are spent, nothing is checked until the next local day.
+by both tracks. They limit what reaches the user, and are checked again as each tap is written.
+
+Second Thought checks a turn whatever the hour and however many taps the day has had. The model is
+told the limits as facts: how many taps are left, what today's taps said, and whether it is quiet.
+A finding that may not be said yet is held on the Host's disk (`proactive-held.json` in its data
+folder, mode `0600`), and a restart keeps it. Once the quiet hours are over and the day has a tap
+left, the same model reads the finding, what else waits and what was said since, and rewords it,
+lets it go, or leaves it for another day. One held finding is said at a time, each for one tap.
+Turning the track off drops what is held. With `daily_budget` 0 nothing is checked. Lingering does
+not sweep in quiet hours or once the day's taps are spent, and holds nothing.
 
 `GET /proactive-settings` answers:
 
@@ -3605,16 +3614,20 @@ conversation a check read. Turning it off keeps what was written until it is cle
 }
 ```
 
-- `outcome`: `spoke`, `silent`, or `skipped`, `dropped` or `error` followed by a colon and the
-  reason (`skipped: quiet hours`, `skipped: daily budget spent`,
-  `dropped: turned off, quiet hours or budget`, `error: no answer`). A Second Thought whose finding
-  the model judged moot because the chat went on is `silent: no longer matters`. An app reads the
-  word before the colon and shows an unknown one as it is.
+- `outcome`: `spoke`, `silent`, or `held`, `skipped`, `dropped` or `error` followed by a colon and
+  the reason (`held: quiet hours`, `held: daily budget spent`, `held: not written`,
+  `held: for another day`, `skipped: no taps allowed`, `dropped: turned off`, `error: no answer`;
+  for Lingering also `dropped: quiet hours` and `dropped: daily budget spent`). A Second Thought
+  whose finding the model judged moot because the chat went on, or by the time it could be said, is
+  `silent: no longer matters`. An app reads the word before the colon and shows an unknown one as
+  it is.
 - `private_note`: the model's own line on why, up to 500 characters; empty where no model answered.
-  Where the chat went on while a Second Thought looked, it has two lines: what the model found, then
-  why that still matters or no longer does. `message_preview`: up to the first 160 characters of
-  what it said; empty unless it spoke. What is plainly a secret is taken out of both.
-- A Second Thought has one entry for each turn it looked at, with `turn_id`. A Lingering sweep has
+  Where the chat went on while a Second Thought looked, or its finding was held, it has two lines:
+  what the model found, then why that still matters or no longer does. `message_preview`: up to the
+  first 160 characters of what it said, or would have said where it was held or dropped; else
+  empty. What is plainly a secret is taken out of both.
+- A Second Thought has one entry for each turn it looked at, with `turn_id`. A held finding has
+  another, with the same `turn_id`, each time its model judges it or it is dropped. A Lingering sweep has
   no `turn_id`: one entry for each chat it wanted to tap, or one with an empty `session` and
   `agent_name` where it tapped none. The times Lingering wakes and asks no model are not entries.
 

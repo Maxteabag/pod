@@ -72,6 +72,22 @@ python3 evals/janitors/attention_arbiter/run_cases.py --model <the Janitor Defau
 python3 evals/janitors/run_eval.py --janitor attention_arbiter --predictions /var/tmp/loop1.jsonl
 ```
 
+## Goal keeper
+
+A case is a goal with its steps, its helpers and jobs, and what was said since the last update.
+`goal_keeper/run_cases.py` puts the Host's own prompt text around it and applies the Host's rule
+that a step called completed needs evidence. `expected.steps` holds the states each step may end
+in. The model has no tools here, so it judges by the prompt alone. `--blind` leaves out what was
+said, reported and titled, to compare with. It needs a signed-in `agy` and takes about half a minute.
+
+```bash
+python3 evals/janitors/goal_keeper/run_cases.py --model <the Janitor Defaults model> --out /var/tmp/loop1.jsonl
+python3 evals/janitors/run_eval.py --janitor goal_keeper --predictions /var/tmp/loop1.jsonl
+```
+
+With `gemini-helium-medium` on 26 Dec 2026: 14 of 14, and 8 of 14 with `--blind`, which moved no
+step in any case.
+
 ## Intentions
 
 The Intentions janitor answers with what it does to the list, not with a verdict, so it has its own
