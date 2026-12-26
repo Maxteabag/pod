@@ -338,9 +338,21 @@ def redirect_digest(uri):
     return hashlib.sha256(uri.encode()).hexdigest()
 
 
+def forget_abandoned(root):
+    # A sign-in that nobody finished leaves its receipt. Its authorization ended long before a day is over.
+    for receipt in root.iterdir():
+        try:
+            if len(receipt.name) == 64 and receipt.stat().st_mtime < time.time() - 86_400:
+                receipt.unlink()
+        except OSError:
+            # Another sign-in took it, or it is not ours to remove.
+            pass
+
+
 def remember(api, path, auth, redirect):
     pending = pending_file(api, path, auth["state"])
     pending.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    forget_abandoned(pending.parent)
     # The length lets a full callback preserve any query in the exact redirect URI.
     record = f"{len(redirect)} {redirect_digest(redirect)}"
     try:

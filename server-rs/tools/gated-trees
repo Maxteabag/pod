@@ -15,7 +15,7 @@ if [ "$#" -ne 2 ]; then
 fi
 cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)" || exit 97
 differs=0
-for path in server-rs .github/workflows/server-rs.yml; do
+for path in server-rs contract org-rs skills .github/workflows/server-rs.yml; do
   was=$(git rev-parse --verify --quiet "$1:$path")
   is=$(git rev-parse --verify --quiet "$2:$path")
   if [ -n "$was" ] && [ "$was" = "$is" ]; then

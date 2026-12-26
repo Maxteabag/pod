@@ -189,9 +189,7 @@ def compare(findings):
             shown = "<hidden>" if secretish(key) else mine[:80]
             findings.append(("setting", key, shown, "missing" if theirs is None else ("<hidden>" if secretish(key) else str(theirs)[:80])))
     # 2. janitors
-    status, listed = rust("GET", "/janitors")
-    rows = listed.get("janitors", listed) if isinstance(listed, dict) else listed
-    by_template = {j.get("template_id") or j.get("template"): j for j in rows or []}
+    by_template = {j.get("template_id") or j.get("template"): j for j in rust_janitors()}
     for agent_id, template, enabled, options in py.execute("select agent_id, template_id, enabled, options_json from janitor_configs"):
         mine = json.loads(options or "{}")
         theirs = by_template.get(template)
@@ -271,10 +269,17 @@ def reset_findings(python_cfg, rust_cfg):
     return found
 
 
-def rust_janitor_session(template):
+def rust_janitors():
     status, listed = rust("GET", "/janitors")
-    rows = listed.get("janitors", listed) if isinstance(listed, dict) else listed
-    return next((j.get("session") for j in rows or [] if (j.get("template_id") or j.get("template")) == template), f"clarp-{template}")
+    if status != 200:
+        # Not an empty list: every janitor would be reported missing, and made a second time by --restore.
+        say(f"compare-settings: the Rust Host answered {status} to GET /janitors; nothing was compared")
+        sys.exit(2)
+    return (listed.get("janitors") if isinstance(listed, dict) else listed) or []
+
+
+def rust_janitor_session(template):
+    return next((j.get("session") for j in rust_janitors() if (j.get("template_id") or j.get("template")) == template), f"clarp-{template}")
 
 
 def create_janitor(template):
@@ -314,16 +319,18 @@ def restore(findings):
             status, _ = rust("POST", "/transcription-providers", body)
             say(f"  restored {name} -> {mine} ({status})")
         elif kind == "janitor" and theirs in ("off", "enabled"):
-            session = f"clarp-{name}"
+            session = rust_janitor_session(name)
             code, j = janitor_tool("enable" if mine == "enabled" else "pause", session)
             say(f"  janitor {session} {'enabled' if mine == 'enabled' else 'paused'} (exit {code}, enabled {j.get('enabled')})")
         elif kind == "janitor option" and not name.startswith("account-hotseat."):
             template, option = name.split(".", 1)
-            session = f"clarp-{template}"
+            session = rust_janitor_session(template)
             code, j = janitor_tool("inspect", session)
             was_enabled = bool(j.get("enabled"))
             options = dict(j.get("options") or {})
-            options[option] = json.loads(mine)
+            # Read again: a finding holds what is shown, which is cut short, or hidden.
+            stored = python_db().execute("select options_json from janitor_configs where template_id=?", (template,)).fetchone()
+            options[option] = json.loads((stored and stored[0]) or "{}")[option]
             code, j = janitor_tool("configure", session, "--config", json.dumps({"options": options}))
             say(f"  janitor {session} option {option} -> {mine} (exit {code})")
             if was_enabled and not j.get("enabled"):

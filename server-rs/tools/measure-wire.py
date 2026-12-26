@@ -20,7 +20,7 @@ compared, so a stream that waited for a later event shows as lag. Then it opens 
 take gzip and reads the Host's resident memory, for what one costs.
 
 Run through `tools/build wire-read` (an isolated release Host on the build machine). With
-`--remote BASE TOKEN SESSION` it measures arrival only, against a Host already running elsewhere
+`--remote BASE SESSION` (the Host's token in CLARP_HOST_TOKEN) it measures arrival only, against a Host already running elsewhere
 (over the tailnet, or through the relay at `https://<relay>/h/<host id>`), whose agent SESSION
 answers as the stand-in does.
 """
@@ -438,9 +438,13 @@ def main(binary):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 5 and sys.argv[1] == "--remote":
-        # A Host elsewhere: arrival and size only, with the agent it names.
-        measure(Target(sys.argv[2], sys.argv[3]), sys.argv[4], modes=("apps", "gzip"))
+    if sys.argv[1:2] == ["--remote"]:
+        # A Host elsewhere: arrival and size only, with the agent it names. Its token is not taken as an
+        # argument, which every process on this machine can read.
+        token = os.environ.get("CLARP_HOST_TOKEN", "")
+        if len(sys.argv) != 4 or not token:
+            raise SystemExit("usage: CLARP_HOST_TOKEN=... measure-wire.py --remote BASE SESSION")
+        measure(Target(sys.argv[2], token), sys.argv[3], modes=("apps", "gzip"))
         sys.exit(0)
     import scratch
     # The runner creates the network namespace. Hide the manager sockets under /run
