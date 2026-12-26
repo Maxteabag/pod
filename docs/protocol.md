@@ -158,7 +158,7 @@ or artifact list of a large fleet can be), and OkHttp caches only with a `Cache`
 app gets 304s once its client keeps the response. The iOS build that carries the list cache keeps
 these two answers in a memory-only `URLCache` of 32 MB, so an answer of up to about 1.6 MB
 (decoded) is revalidated by URLSession itself; a larger one is fetched whole. Any other app
-that wants the saving keeps the body and its tag itself and sends `If-None-Match` explicitly. Except `GET /agent-conversations` ("Pair conversations"), every other route stays `no-store`. A Host without the feature sends no `ETag` and ignores `If-None-Match`.
+that wants the saving keeps the body and its tag itself and sends `If-None-Match` explicitly. `GET /agent-conversations` ("Pair conversations") and, with feature `artifact_libraries_etag` (contract 307), `GET /artifact-libraries` follow the same rules; every other route stays `no-store`. A Host without the feature sends no `ETag` and ignores `If-None-Match`.
 
 ### Changed list transfers
 
