@@ -174,6 +174,18 @@ jobs:
         run: |
           set -o pipefail
           cargo test --locked --no-fail-fast -p clarp-core -p clarp-engine -p clarp-net -p clarp-slint --features clarp-slint/e2e 2>&1 | tee /tmp/cargo-test.log
+      # The words, the design rules and the lab's own measurements: crates the
+      # step above does not name.
+      - name: Presenter, design rule and lab tests
+        if: ${{ !cancelled() }}
+        working-directory: desktop-rs
+        run: |
+          set -o pipefail
+          status=0
+          # The presenter's latency measurements must not preempt one another.
+          cargo test --locked --no-fail-fast -p clarp-presenter -- --test-threads=1 2>&1 | tee -a /tmp/cargo-test.log || status=$?
+          cargo test --locked --no-fail-fast -p clarp-input -p beauty-compiler -p clarp-component-lab --features beauty-compiler/slint-audit 2>&1 | tee -a /tmp/cargo-test.log || status=$?
+          exit $status
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
