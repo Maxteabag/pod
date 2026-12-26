@@ -496,10 +496,11 @@ impl Actor {
         // What the tool said of its account in an attempt before this one stands until it
         // says it anew.
         let limits = before.as_ref().and_then(|before| before.limits.clone());
-        let (compacted, gauge) = before.as_ref().map_or_else(
-            || (None, self.remembered.context_tokens),
-            |before| (before.compacted, before.gauge),
-        );
+        let (compacted, gauge) = before
+            .as_ref()
+            .map_or((None, self.remembered.context_tokens), |before| {
+                (before.compacted, before.gauge)
+            });
         let (last_row, model, tokens, total, context) = match before {
             Some(before) => (
                 before.last_row,
