@@ -220,16 +220,21 @@ fn an_agent_is_shown_the_plan_it_has_standing_with_its_heartbeat() {
         heartbeat::prompt_text(false, Some(("Done", &finished)))
             .ends_with("\n\nDurable plan: Done\n- No pending, in-progress, or blocked items.")
     );
-    // Twelve lines at most, and no line or title longer than it may be.
+    // Twelve lines at most, with a word of the others, and no line or title longer than it
+    // may be.
     let many: Vec<PlanLine> = (0..20)
         .map(|at| line("pending", &format!("{at} {}", "x".repeat(400))))
         .collect();
     let long = "T".repeat(300);
     let shown = heartbeat::prompt_text(false, Some((&long, &many)));
     let after: Vec<&str> = shown.split('\n').skip(2).collect();
-    assert_eq!(after.len(), 13);
+    assert_eq!(after.len(), 14);
+    assert_eq!(
+        after[13],
+        "- [8 more open items not shown: read the whole plan]"
+    );
     assert_eq!(after[0].chars().count(), "Durable plan: ".len() + 240);
-    assert!(after[1..].iter().all(|shown| {
+    assert!(after[1..13].iter().all(|shown| {
         shown.starts_with("- [pending] ") && shown.chars().count() == "- [pending] ".len() + 300
     }));
 }

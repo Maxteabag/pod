@@ -8,7 +8,7 @@ use clarp_actor::conversation::{Versioned, Which};
 use clarp_kernel::conversation::{Entry, Message};
 use serde_json::{Value, json};
 
-use super::janitor::clip;
+use super::janitor::shown;
 use crate::artifact_tool::parse;
 use crate::edge::App;
 use crate::tools::ToolAnswer;
@@ -207,7 +207,7 @@ fn extract_messages(entries: &[Versioned], limit: usize) -> Vec<Value> {
                             "role": "user",
                             "type": "message",
                             "at_ms": v.ts_ms,
-                            "text": clip(&m.text, MAX_TEXT_CHARS),
+                            "text": shown(&m.text, MAX_TEXT_CHARS),
                         })
                     });
                 }
@@ -220,7 +220,7 @@ fn extract_messages(entries: &[Versioned], limit: usize) -> Vec<Value> {
                     "role": role,
                     "type": kind,
                     "at_ms": v.ts_ms,
-                    "text": clip(text, MAX_TEXT_CHARS),
+                    "text": shown(text, MAX_TEXT_CHARS),
                 })
             })
         })

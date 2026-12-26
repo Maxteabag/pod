@@ -21,7 +21,7 @@ use clarp_protocol::module_policy::Hook;
 use serde_json::{Value, json};
 
 use super::super::root;
-use super::{agent, clip, open, trigger_prompt};
+use super::{agent, open, shown, trigger_prompt};
 use crate::edge::{ApiError, App, Principal};
 use crate::features::package_control::{owner, record, runtime_config};
 use crate::fleet::Member;
@@ -223,10 +223,10 @@ fn eligible(member: &Member) -> bool {
 
 fn summarize_open(r: &TrackedIntentionRecord, member: Option<&Arc<Member>>, now_ms: i64) -> Value {
     let age_minutes = now_ms.saturating_sub(r.updated_at).max(0) / 60_000;
-    let prompts: Vec<&str> = r
+    let prompts: Vec<_> = r
         .prompt_entries
         .iter()
-        .map(|p| clip(&p.text, 4000))
+        .map(|p| shown(&p.text, 4000))
         .collect();
     json!({
         "id": r.id,
@@ -236,8 +236,8 @@ fn summarize_open(r: &TrackedIntentionRecord, member: Option<&Arc<Member>>, now_
         "owner_name": member.map(|m| m.record.persona.as_str()).unwrap_or(&r.owner_name),
         "owner_cwd": member.map(|m| m.record.cwd.as_str()).unwrap_or(""),
         "worker_sessions": r.worker_sessions,
-        "title": clip(&r.title, 240),
-        "summary": clip(&r.summary, 4000),
+        "title": shown(&r.title, 240),
+        "summary": shown(&r.summary, 4000),
         "updated_age_minutes": age_minutes,
         "prompts": prompts,
     })
