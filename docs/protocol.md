@@ -4246,8 +4246,8 @@ Added in contract 285 (`janitor_defaults`); two tiers since contract 311
   `model` to `""` makes one follow it again. A Host that had one default had copied it to these
   two; such a copy counts as following.
 
-The router of Oracle and live calls is asked over the OpenAI API. It runs these
-defaults when `backend` is `codex`, and otherwise the owner's `[agents] codex_model`.
+The router of Oracle and live calls is asked over the OpenAI API. It runs the
+Fast tier when its `backend` is `codex`, and otherwise the owner's `[agents] codex_model`.
 
 ### Tool explanation hit rate: `GET /tool-explanations/stats`
 

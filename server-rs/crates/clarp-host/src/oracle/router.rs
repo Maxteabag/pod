@@ -13,7 +13,7 @@ use clarp_kernel::python;
 use serde_json::{Value, json};
 
 use crate::edge::App;
-use crate::features::package_control::{JanitorDefaults, read_janitor_defaults_from};
+use crate::features::janitor_defaults::{JanitorDefaults, read_fast};
 
 /// Where the router is asked.
 const ROUTER_URL: &str = "https://api.openai.com/v1/responses";
@@ -30,9 +30,9 @@ struct Runtime {
     chosen_by: &'static str,
 }
 
-/// The owner's model for a routing. The router is asked over OpenAI's API, so it is the Janitor
-/// Defaults' where they name Codex, whose models that API runs, and else the owner's model of
-/// Codex. A tool started for each question instead would hold a call up for 15 seconds or more.
+/// The owner's model for a routing. The router is asked over OpenAI's API, so it is the Fast
+/// Janitor Default's where that names Codex, whose models that API runs, and else the owner's
+/// model of Codex. A tool started for each question instead would hold a call up for 15 seconds or more.
 /// Where the owner named none, it is the first of the Host's catalogue.
 fn choose(defaults: &JanitorDefaults, codex: (Option<String>, Option<String>)) -> Runtime {
     let named = |text: &str| Some(text.trim().to_string()).filter(|text| !text.is_empty());
@@ -71,7 +71,7 @@ fn api_effort(effort: &str) -> Option<&str> {
 
 async fn runtime(app: &App) -> Runtime {
     let data = app.config.data_dir.clone();
-    let defaults = tokio::task::spawn_blocking(move || read_janitor_defaults_from(&data));
+    let defaults = tokio::task::spawn_blocking(move || read_fast(&data));
     let (defaults, model) = tokio::join!(defaults, crate::models::default_for(app, "codex"));
     let effort = crate::owner::text_at(&app.mouth.owners(), &["agents", "codex_reasoning_effort"]);
     choose(&defaults.unwrap_or_default(), (model, effort))
