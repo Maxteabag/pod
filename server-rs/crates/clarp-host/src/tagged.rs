@@ -1,6 +1,7 @@
 //! The lists the apps fetch most carry a weak `ETag`, and a client that already holds that
 //! answer is told so in a 304 with no body (issue 805, feature `list_etags`; the agents'
-//! conversations with each other, feature `agent_conversations_etag`).
+//! conversations with each other, feature `agent_conversations_etag`; the artifact libraries,
+//! feature `artifact_libraries_etag`).
 //!
 //! Weak, because one tag names the answer plain and gzipped: the packer outside this layer
 //! may send either, and both are the same list.
@@ -33,7 +34,12 @@ use sha2::{Digest, Sha256};
 use crate::bound_privacy::Reader;
 
 /// The routes whose answers are tagged: exactly these paths, any query.
-const TAGGED: [&str; 3] = ["/agents/snapshot", "/artifacts", "/agent-conversations"];
+const TAGGED: [&str; 4] = [
+    "/agents/snapshot",
+    "/artifacts",
+    "/agent-conversations",
+    "/artifact-libraries",
+];
 
 /// How a tagged answer may be kept: by the asking client only, and checked with the Host
 /// before each use. An HTTP stack's cache that keeps the answer (not every one does: size

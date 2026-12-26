@@ -269,7 +269,7 @@ async fn list(
     Extension(principal): Extension<Principal>,
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Response, ApiError> {
     let flag = |key: &str, default| match query.get(key).map(String::as_str) {
         None => Ok(default),
         Some("1" | "true") => Ok(true),
@@ -323,7 +323,20 @@ async fn list(
             row.library_id.clone(),
         )
     });
-    Ok(Json(json!({"libraries": rows})))
+    let mut answer = Json(json!({"libraries": rows})).into_response();
+    // The privacy guard judges no reader for this route: the list is made for one here, and
+    // its tag is that reader's (`tagged`).
+    let limited = matches!(
+        principal,
+        Principal::Device {
+            scope: crate::pairing::Scope::Limited,
+            ..
+        }
+    );
+    answer
+        .extensions_mut()
+        .insert(crate::tagged::Caller { reader, limited });
+    Ok(answer)
 }
 
 // Once a request can write, retain its lock until the fleet and agent actors reply,

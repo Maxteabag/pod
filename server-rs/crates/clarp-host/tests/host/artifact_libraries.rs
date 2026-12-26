@@ -257,6 +257,25 @@ fn artifact_library_dormant_archives_remain_visible_and_obey_bound_privacy() {
         assert_eq!(response.status, 200);
         serde_json::from_slice::<Value>(&response.body).unwrap()
     };
+    // Unchanged, the list is told to be so, to the reader whose tag it is and to no other.
+    let libraries =
+        |headers: &[(&str, &str)]| fetch(&host, token, "GET", "/artifact-libraries", headers, b"");
+    let first = libraries(&[]);
+    let tag = first.header("etag").to_string();
+    assert!(tag.starts_with("W/\""), "{tag:?}");
+    let held = ("If-None-Match", tag.as_str());
+    let unchanged = libraries(&[held]);
+    assert_eq!((unchanged.status, unchanged.body.len()), (304, 0));
+    assert_eq!(unchanged.header("etag"), tag);
+    let elsewhere = libraries(&[held, ("X-Clarp-Peer", "elsewhere")]);
+    assert_eq!(elsewhere.status, 200);
+    assert_ne!(elsewhere.header("etag"), tag);
+    host.post("/artifact-libraries/my-shelf", json!({"color":"ink"}));
+    let changed = libraries(&[held]);
+    assert_eq!(changed.status, 200);
+    let changed: Value = serde_json::from_slice(&changed.body).unwrap();
+    assert_eq!(changed["libraries"][0]["color"], "ink");
+
     let filtered = "/artifacts?library_id=my-shelf";
     assert_eq!(ids(&as_peer(filtered)), ["public-item"]);
     assert_eq!(
