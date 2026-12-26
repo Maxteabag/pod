@@ -17,18 +17,7 @@ use super::{
     Early, Engine, LiveHooks, Next, Open, Opening, StartFrame, Step, UPSTREAM_CLOSE_TIMEOUT,
     Unopened, key_for, wait_open,
 };
-use crate::fleet::Directory;
-use crate::heard::Ears;
 use crate::line::Line;
-
-/// The words Scribe listens for: the chat's list as the curator compiled it for this engine
-/// first, then the agent names and the glossary in what room is left, within the hundred words
-/// and thousand characters its address takes.
-pub(super) fn vocabulary(directory: &Directory, compiled: &str) -> Vec<String> {
-    let mut words = clarp_speech::gemini_transcribe::parse_custom_vocabulary(compiled);
-    words.extend(Ears::gemini_custom_vocabulary(directory, ""));
-    scribe_live::keyterms(&words)
-}
 
 /// Opens Scribe for a stream: the connection and the chat's words at once, then the socket
 /// with the words in its address, then its `session_started`.

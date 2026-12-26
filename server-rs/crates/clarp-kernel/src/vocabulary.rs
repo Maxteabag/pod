@@ -28,6 +28,9 @@ pub const DEEPGRAM_KEYTERM_TOKENS: usize = 500;
 /// Scribe v3 Live takes its keyterms in the address of its socket: 1,000 characters over all
 /// of them. No character is shorter than a byte.
 pub const SCRIBE_LIVE_KEYTERM_CHARS: usize = 1000;
+/// The most words Gemini Transcribe Live 1 is given. It takes 1,000, but reads them before it
+/// hears: with 321 the first words of a stream came 0.8 s later than with 99 or with none.
+pub const GEMINI_LIVE_TERMS: usize = 120;
 
 #[allow(clippy::expect_used)]
 pub static BUDGETS: LazyLock<Vec<Budget>> = LazyLock::new(|| {
@@ -61,7 +64,15 @@ pub fn budget_for(provider: &str, model: &str) -> Budget {
         )
     {
         base.unit = "terms".to_string();
-        base.capacity = 1000;
+        base.capacity = if base
+            .model
+            .trim()
+            .eq_ignore_ascii_case("gemini-transcribe-live-1")
+        {
+            GEMINI_LIVE_TERMS as i64
+        } else {
+            1000
+        };
         base.max_term_chars = None;
         base.supports_prose = false;
     }

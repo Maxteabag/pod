@@ -327,7 +327,8 @@ async fn no_key_and_a_rate_scribe_does_not_take_are_told() {
 fn scribe_is_given_the_chats_compiled_words_first_within_its_budget() {
     let directory = crate::fleet::Directory::default();
     let compiled: Vec<String> = (0..120).map(|n| format!("Term{n}")).collect();
-    let words = scribe::vocabulary(&directory, &compiled.join(", "));
+    let words = words::for_stream(&directory, "", &compiled.join(", "));
+    let words = clarp_speech::scribe_live::keyterms(&words);
     assert_eq!(words.len(), 100);
     assert_eq!(words[..2], ["Term0".to_string(), "Term1".to_string()]);
     assert!(words.iter().map(|w| w.chars().count()).sum::<usize>() <= 1000);

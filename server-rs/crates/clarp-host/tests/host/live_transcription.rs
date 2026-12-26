@@ -99,3 +99,59 @@ fn a_live_stream_listens_for_the_words_of_the_chat_it_names_and_no_other() {
     assert!(!words.contains(&"Ringerikskraft".to_string()), "{words:?}");
     assert!(words.contains(&"Koko".to_string()), "{words:?}");
 }
+
+#[test]
+fn a_live_stream_is_told_no_helpers_and_no_more_words_than_it_reads_at_once() {
+    let place = Place::new("live-transcription-large-fleet");
+    let claude = place.root.join("claude.sh");
+    write_program(&claude, CLAUDE);
+    let (gemini, streams) = stand_in_gemini_live(4);
+    let host = place.start_in(
+        "",
+        &[],
+        &[
+            ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
+            ("CLARP_GEMINI_LIVE_ENDPOINT", gemini.as_str()),
+            ("GEMINI_API_KEY", "fixture-gemini"),
+        ],
+    );
+    let koko = host.new_agent("Koko");
+    host.new_agent("Orchid");
+    host.new_agent("Sequoia");
+    host.post(
+        "/agents",
+        json!({"name": "Snapdragon", "backend": "scripted", "parent": koko, "role": "helper"}),
+    );
+    host.send(&koko, "ask about the Ringerikskraft demo", "m-1");
+    wait_for("the message in the chat, and its agent the latest", || {
+        let log = host.get(&format!("/log?session={koko}")).to_string();
+        let names = host.get("/transcription-guidance")["active_agent_names"].clone();
+        log.contains("Ringerikskraft") && names[0] == "Koko"
+    });
+
+    for hands_free in [false, true] {
+        let named = json!({
+            "type": "start", "sample_rate": 16000, "session": koko, "hands_free": hands_free,
+        });
+        let words = listened_for(&host, &streams, &named);
+        for said in ["Ringerikskraft", "Koko", "Orchid", "Sequoia"] {
+            assert!(words.contains(&said.to_string()), "{said}: {words:?}");
+        }
+    }
+
+    let unnamed = json!({"type": "start", "sample_rate": 16000});
+    let words = listened_for(&host, &streams, &unnamed);
+    assert_eq!(words[0], "Koko", "{words:?}");
+    assert_eq!(words.len(), 3, "{words:?}");
+
+    // A glossary that leaves room for two names: the agent spoken to last is the first of them.
+    let own: Vec<String> = (0..118).map(|n| format!("Kestrel{n}")).collect();
+    host.post(
+        "/transcription-guidance",
+        json!({"technical_glossary": own.join("\n")}),
+    );
+    let words = listened_for(&host, &streams, &unnamed);
+    assert_eq!(words.len(), 120, "{words:?}");
+    assert_eq!(words[..118], own);
+    assert_eq!(words[118], "Koko");
+}
