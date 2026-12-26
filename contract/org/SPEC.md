@@ -163,7 +163,7 @@ redaction rules. These endpoints require a signed-in internal user's device.
 
 ## 9. `pod-bridge-mcp` & Tier 2 `pod-host --org` Integration
 
-1. **`pod-bridge-mcp`:** Lightweight MCP stdio server exposing `room_list`, `room_read`, `room_send`, `artifact_search`, `artifact_publish` against `pod-org-host` so colleagues on plain Claude Code / Cursor / Codex join Rooms & Artifacts without installing Pod.
+1. **`pod-bridge-mcp`:** Lightweight MCP stdio server exposing `room_list`, `room_read`, `room_send`, `artifact_search`, `artifact_publish` against `pod-org-host` so colleagues on plain Claude Code / Cursor / Codex join Rooms & Artifacts without installing Pod. Refuses cleartext `http://` to non-loopback hosts unless `--allow-insecure-http` is passed.
 2. **Tier 2 `pod-host --org` Integration (`server-rs/`):**
    - Implement a clean, tested org-client module in `server-rs/crates/clarp-host/src/org.rs` (wired into `clarp-host` without breaking any existing tests, zero `unsafe`, zero `user_version` bumps):
      - Fetches & verifies the Ed25519-signed `GET /v1/bundle` from `pod-org-host` (with `ETag`/`304` support).
