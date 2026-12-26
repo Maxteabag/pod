@@ -66,7 +66,6 @@ pub(super) async fn open(
             GEMINI_TRANSCRIBE_LIVE,
             start.session.clone(),
             trace_id.to_string(),
-            start.hands_free
         ),
     );
     let socket = dialed.map_err(|why| Unopened::Failed("upstream_connect_failed", why))?;

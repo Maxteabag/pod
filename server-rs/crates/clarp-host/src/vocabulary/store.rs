@@ -27,6 +27,12 @@ pub(crate) const KEPT: &[crate::kept::Kind] = &[
         crate::kept::fits::<Vec<i64>>,
     )
     .when_read(),
+    crate::kept::Kind::book(
+        CURATED,
+        crate::kept::Key::Plain,
+        crate::kept::fits::<Curated>,
+    )
+    .when_read(),
 ];
 
 const BOOK: &str = "vocabulary-book";
@@ -35,6 +41,8 @@ const COUNTER: &str = "vocabulary-counter";
 const TRACES: &str = "vocabulary-traces";
 const SESSIONS: &str = "vocabulary-sessions";
 const GLOBAL: &str = "vocabulary-global";
+const CURATED: &str = "vocabulary-curated";
+use clarp_vocabulary::curator::Curated;
 use clarp_vocabulary::runs::{
     PAGE_SIZE as PAGE, RECENT_SPOKEN_LIMIT as RECENT, remember_id as remember,
 };
@@ -126,25 +134,21 @@ impl Desk {
         Ok(response)
     }
 
-    pub(super) async fn inputs(
-        &self,
-        fleet: &FleetHandle,
-        session: &str,
-    ) -> Result<(Book, Vec<String>)> {
+    pub(super) async fn book(&self, fleet: &FleetHandle) -> Result<Book> {
         let _lock = self.guard.lock().await;
-        let book = load(fleet, BOOK, "book").await?.unwrap_or_default();
-        let mut recent = Vec::new();
-        if !session.is_empty()
-            && let Some(index) = load::<Session>(fleet, SESSIONS, session).await?
-        {
-            for id in index.spoken {
-                let r = run(fleet, id).await?;
-                if !r.transcript.is_empty() {
-                    recent.push(r.transcript);
-                }
-            }
+        Ok(load(fleet, BOOK, "book").await?.unwrap_or_default())
+    }
+
+    /// The list a model curated for this agent, or for the whole Host, as it was last stored.
+    pub(super) async fn curated(&self, fleet: &FleetHandle, key: &str) -> Option<Curated> {
+        load(fleet, CURATED, key).await.ok().flatten()
+    }
+
+    pub(super) async fn keep_curated(&self, fleet: &FleetHandle, key: &str, list: &Curated) {
+        let Ok(stored) = encode(list) else { return };
+        if let Err(why) = fleet.keep(CURATED, key.into(), Some(stored)).await {
+            fleet.unkept(CURATED, &why.0);
         }
-        Ok((book, recent))
     }
 
     pub(super) async fn record(&self, fleet: &FleetHandle, record: Run) -> Result<i64> {

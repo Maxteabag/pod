@@ -314,16 +314,10 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
             .map_err(failed)?;
         (said, Some(report), 0, None)
     } else if scope.is_some() {
-        let (said, report, id) = call::hear(
-            app,
-            session,
-            &requested,
-            hands_free,
-            &trace,
-            (&audio, &content_type),
-        )
-        .await
-        .map_err(failed)?;
+        let (said, report, id) =
+            call::hear(app, session, &requested, &trace, (&audio, &content_type))
+                .await
+                .map_err(failed)?;
         (said, Some(report), id, None)
     } else {
         let (own, language) = spoken_to(&directory, recorded_for, &ears.language);
@@ -334,10 +328,9 @@ async fn heard_in(app: &App, request: Request) -> Result<Value, (Told, Option<St
         };
         let plan = ears.order(&requested, &own, &directory, long);
         let selected = &plan.order.model;
-        let (audit, id) =
-            crate::vocabulary::compile(app, session, selected, hands_free, Some(&trace))
-                .await
-                .unwrap_or_default();
+        let (audit, id) = crate::vocabulary::compile(app, session, selected, Some(&trace))
+            .await
+            .unwrap_or_default();
         let local_only = recorded_for.is_some_and(|member| !member.record.speaks_to_cloud());
         let (said, fallback) = hear_chat(
             app,
@@ -568,24 +561,9 @@ async fn chat_attempt(
         .settings()
         .allows("transcript")
         .then(std::time::Instant::now);
-    let gemini_vocab;
-    let effective_listen_for = if clarp_heard::is_gemini_transcribe_model(model) {
-        gemini_vocab =
-            Ears::gemini_custom_vocabulary(&app.fleet.directory(), listen_for).join(", ");
-        gemini_vocab.as_str()
-    } else {
-        listen_for
-    };
     let mut observed = Observation::default();
     let result = ears
-        .try_hearing(
-            model,
-            language,
-            effective_listen_for,
-            clip,
-            &mut observed,
-            more,
-        )
+        .try_hearing(model, language, listen_for, clip, &mut observed, more)
         .await;
     app.capture.transcription(
         app.clock.now_ms(),

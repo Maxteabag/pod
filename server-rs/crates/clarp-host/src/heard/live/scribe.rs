@@ -37,12 +37,7 @@ pub(super) async fn open(
     let failed = |why| Unopened::Failed("upstream_connect_failed", why);
     let (reached, listening) = tokio::join!(
         reach(&hooks.scribe_url, hooks.handshake_timeout),
-        (hooks.vocabulary)(
-            SCRIBE_V3_LIVE,
-            start.session.clone(),
-            trace_id.to_string(),
-            start.hands_free
-        ),
+        (hooks.vocabulary)(SCRIBE_V3_LIVE, start.session.clone(), trace_id.to_string(),),
     );
     let stream = reached.map_err(failed)?;
     let terms = scribe_live::keyterms(&listening.terms);

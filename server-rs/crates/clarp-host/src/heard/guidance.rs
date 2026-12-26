@@ -19,7 +19,7 @@ fn agents(directory: &Directory) -> impl Iterator<Item = Agent<'_>> {
 }
 
 /// The names of the agents that are not put away, the latest active first, helpers last.
-pub(crate) fn active_names(directory: &Directory) -> Vec<String> {
+fn active_names(directory: &Directory) -> Vec<String> {
     guidance::active_names(agents(directory))
 }
 

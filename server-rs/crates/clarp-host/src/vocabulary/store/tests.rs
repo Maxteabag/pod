@@ -171,7 +171,7 @@ async fn a_clip_and_a_restart_use_only_bounded_keyed_records() {
         .unwrap();
     place.take();
 
-    desk.inputs(&fleet, "A").await.unwrap();
+    desk.book(&fleet).await.unwrap();
     assert_eq!(
         desk.record(&fleet, clip("A", "voice", "")).await.unwrap(),
         1
@@ -181,7 +181,6 @@ async fn a_clip_and_a_restart_use_only_bounded_keyed_records() {
         place.take(),
         vec![
             read(BOOK, "book"),
-            read(SESSIONS, "A"),
             read(COUNTER, "last"),
             read(SESSIONS, "A"),
             read(GLOBAL, "all"),
@@ -249,20 +248,6 @@ async fn a_clip_and_a_restart_use_only_bounded_keyed_records() {
             read(RUNS, &(last - 2).to_string())
         ]
     );
-    assert_eq!(
-        desk.inputs(&fleet, "A").await.unwrap().1,
-        ["four", "three", "two"]
-    );
-    assert_eq!(
-        place.take(),
-        vec![
-            read(BOOK, "book"),
-            read(SESSIONS, "A"),
-            read(RUNS, "4"),
-            read(RUNS, "3"),
-            read(RUNS, "2")
-        ]
-    );
     let rows = desk
         .report(&fleet, "runs", &json!({"limit":"999"}))
         .await
@@ -320,7 +305,6 @@ async fn an_interrupted_batch_preserves_every_key_and_the_next_number() {
                 1
             );
         }
-        assert_eq!(desk.inputs(&fleet, "A").await.unwrap().1, ["first"]);
         assert_eq!(load::<i64>(&fleet, COUNTER, "last").await.unwrap(), Some(1));
         assert_eq!(
             load::<Vec<i64>>(&fleet, GLOBAL, "all")
@@ -361,7 +345,6 @@ async fn interrupted_finish_keeps_the_unanswered_clip_out_of_recent_speech() {
     drop(desk);
     let fleet = place.start();
     let desk = Desk::default();
-    assert_eq!(desk.inputs(&fleet, "A").await.unwrap().1, ["prior"]);
     let row = desk
         .report(&fleet, "run", &json!({"trace_id":"clip"}))
         .await
@@ -374,10 +357,28 @@ async fn interrupted_finish_keeps_the_unanswered_clip_out_of_recent_speech() {
     desk.finish(&fleet, id, "completed".into(), 8, None)
         .await
         .unwrap();
-    assert_eq!(
-        desk.inputs(&fleet, "A").await.unwrap().1,
-        ["completed", "prior"]
-    );
+    let index: Session = load(&fleet, SESSIONS, "A").await.unwrap().unwrap();
+    assert_eq!(index.spoken, [2, 1]);
+}
+
+#[tokio::test]
+async fn a_curated_list_is_there_after_a_restart() {
+    let place = Place::new();
+    let fleet = place.start();
+    let list = Curated {
+        terms: vec!["Ringerikskraft".into()],
+        revision: 7,
+        cwd: "/work".into(),
+        written: "glossary: Kestrelite".into(),
+        made_at_ms: 5,
+    };
+    let desk = Desk::default();
+    assert_eq!(desk.curated(&fleet, "koko").await, None);
+    desk.keep_curated(&fleet, "koko", &list).await;
+    drop(fleet);
+    let fleet = place.start();
+    assert_eq!(Desk::default().curated(&fleet, "koko").await, Some(list));
+    assert_eq!(Desk::default().curated(&fleet, "echo").await, None);
 }
 
 #[tokio::test]

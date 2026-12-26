@@ -315,15 +315,10 @@ async fn stream(
     };
     let model = listed.turn_detection_model;
     let trace = crate::ids::hex(8);
-    let (audit, _) = crate::vocabulary::compile(
-        &app,
-        session,
-        &format!("{provider}:nova-3"),
-        false,
-        Some(&trace),
-    )
-    .await
-    .unwrap_or_default();
+    let (audit, _) =
+        crate::vocabulary::compile(&app, session, &format!("{provider}:nova-3"), Some(&trace))
+            .await
+            .unwrap_or_default();
     let keyterms = clarp_speech::listen::terms(audit["payload"].as_str().unwrap_or(""));
     let Some(address) = rules::flux_url(model, &Tuning::of(of), &keyterms) else {
         let none = "eot_timeout_ms is no number of milliseconds".to_string();

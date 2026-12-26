@@ -3,10 +3,9 @@
 //! other chat's), audio sent before `ready`, and the fall to Scribe when Gemini Live is closed
 //! for quota during setup. Scribe, Gemini and Claude Code are stand-ins.
 
+use super::live_transcription::{CLAUDE, previewed};
 use super::*;
 
-/// A stand-in Claude Code that answers nothing: the chat is read for its words, never curated.
-const CLAUDE: &str = "#!/bin/sh\nexit 0\n";
 const SCRIBE: &str = "elevenlabs:scribe_v3_live";
 const GEMINI: &str = "google:gemini-transcribe-live-1";
 
@@ -118,7 +117,7 @@ fn scribe_live_is_chosen_in_the_settings_hears_the_named_chats_words_and_takes_o
     let place = Place::new("live-transcription-scribe");
     let claude = place.root.join("claude.sh");
     write_program(&claude, CLAUDE);
-    let (scribe, scribe_streams) = stand_in_scribe(3);
+    let (scribe, scribe_streams) = stand_in_scribe(4);
     let (gemini, gemini_streams) = stand_in_gemini(vec![true, false]);
     let host = place.start_in(
         "",
@@ -171,8 +170,17 @@ fn scribe_live_is_chosen_in_the_settings_hears_the_named_chats_words_and_takes_o
             .contains("Ringerikskraft")
     });
 
-    // The chat the stream names gives its words, in the address, with the key in the header.
+    // The first stream has the lists curated behind it.
     let named = json!({"type": "start", "sample_rate": 16000, "session": koko});
+    streamed(&host, &named);
+    scribe_streams
+        .recv_timeout(Duration::from_secs(20))
+        .unwrap();
+    wait_for("the curated lists", || {
+        !previewed(&host, &koko).is_empty() && !previewed(&host, "").is_empty()
+    });
+
+    // The chat the stream names gives its words, in the address, with the key in the header.
     let (ready, last) = streamed(&host, &named);
     assert_eq!(ready["engine"], SCRIBE);
     assert_eq!(last["engine"], SCRIBE);
@@ -191,10 +199,7 @@ fn scribe_live_is_chosen_in_the_settings_hears_the_named_chats_words_and_takes_o
             .uri
             .contains("&audio_format=pcm_16000&commit_strategy=vad")
     );
-    let words = keyterms(&taken.uri);
-    assert!(words.contains(&"Ringerikskraft".to_string()), "{words:?}");
-    assert!(words.contains(&"Koko".to_string()), "{words:?}");
-    assert!(words.len() <= 100 && words.concat().chars().count() <= 1000);
+    assert_eq!(keyterms(&taken.uri), ["Ringerikskraft", "Koko"]);
     // The audio sent before `ready` reached Scribe, then the commit that ends it.
     let told = taken.end.told();
     assert_eq!(told[0]["message_type"], "input_audio_chunk");
@@ -203,16 +208,14 @@ fn scribe_live_is_chosen_in_the_settings_hears_the_named_chats_words_and_takes_o
     let runs = host.get(&format!("/vocab/runs?session={koko}&limit=1"))["runs"].clone();
     assert_eq!(runs[0]["model"], "scribe_v3_live", "{runs}");
 
-    // A stream that names no chat is given no chat's words.
+    // A stream that names no chat is given the whole Host's list.
     let unnamed = json!({"type": "start", "sample_rate": 16000});
     let (ready, _) = streamed(&host, &unnamed);
     assert_eq!(ready["engine"], SCRIBE);
     let taken = scribe_streams
         .recv_timeout(Duration::from_secs(20))
         .unwrap();
-    let words = keyterms(&taken.uri);
-    assert!(!words.contains(&"Ringerikskraft".to_string()), "{words:?}");
-    assert!(words.contains(&"Koko".to_string()), "{words:?}");
+    assert_eq!(keyterms(&taken.uri), ["Kestrelite"]);
 
     // The owner switches back to Gemini, and Gemini hears the next stream.
     let chosen = host.post(

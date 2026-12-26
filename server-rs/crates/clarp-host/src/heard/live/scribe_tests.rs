@@ -129,7 +129,7 @@ fn hooks(gemini_url: String, scribe_url: String, engines: Vec<&'static str>) -> 
         engines: Box::new(move || engines.clone()),
         api_key: Box::new(|provider| Some(format!("{provider}-key"))),
         is_local_only: Box::new(|_| false),
-        vocabulary: Box::new(|engine, session, _, _| {
+        vocabulary: Box::new(|engine, session, _| {
             Box::pin(async move {
                 let terms = [engine, "Koko", session.as_str(), "Ringerikskraft"];
                 Listening {
@@ -321,15 +321,4 @@ async fn no_key_and_a_rate_scribe_does_not_take_are_told() {
     let error = next_json(&mut carrier.told).await;
     assert_eq!(error["code"], "unsupported_sample_rate");
     task.await.unwrap();
-}
-
-#[test]
-fn scribe_is_given_the_chats_compiled_words_first_within_its_budget() {
-    let directory = crate::fleet::Directory::default();
-    let compiled: Vec<String> = (0..120).map(|n| format!("Term{n}")).collect();
-    let words = words::for_stream(&directory, "", &compiled.join(", "));
-    let words = clarp_speech::scribe_live::keyterms(&words);
-    assert_eq!(words.len(), 100);
-    assert_eq!(words[..2], ["Term0".to_string(), "Term1".to_string()]);
-    assert!(words.iter().map(|w| w.chars().count()).sum::<usize>() <= 1000);
 }

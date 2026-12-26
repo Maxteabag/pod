@@ -1,4 +1,5 @@
-//! The vocabulary generated for one turn, in the order of the reference generators.
+//! The vocabulary an engine is given: a list a model curated, as it is, or the packs of what
+//! the user wrote down.
 use super::{Pack, Term, WORD, rarity};
 use crate::python;
 use serde::{Deserialize, Serialize};
@@ -6,12 +7,10 @@ use std::collections::{BTreeMap, HashSet};
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Sources {
-    pub agent_names: Vec<String>,
     pub project_name: String,
     pub identifiers: Vec<String>,
     pub branches: Vec<String>,
     pub commit_subjects: Vec<String>,
-    pub recent_transcripts: Vec<String>,
     pub corrections: Vec<(String, String)>,
 }
 
@@ -26,30 +25,23 @@ pub fn term(text: &str, pack: &str) -> Term {
     }
 }
 
-/// The terms of the agent's own chat, in the order they are given. Half of what an engine
-/// takes is theirs; the rest goes to what the user wrote down and the agents' names first, and
-/// to these where that leaves room.
-pub fn chat_pack(name: &str, terms: &[String], budget: &super::Budget) -> Pack {
-    let floor = if budget.unit == "terms" {
-        budget.capacity / 2
-    } else {
-        25
-    };
+/// A list a model curated, in its own order. Every term is the pack's floor, so none is ranked
+/// against another or left out for what it looks like: only what the engine takes limits it.
+pub fn curated_pack(name: &str, terms: &[String]) -> Pack {
     let count = terms.len() as f64;
-    let terms = terms
-        .iter()
-        .enumerate()
-        .map(|(at, text)| Term {
-            rarity: 0.9,
-            recency: 1.0 - at as f64 / count,
-            ..term(text, name)
-        })
-        .collect();
     Pack {
         name: name.into(),
-        terms,
-        priority: 0.3,
-        floor,
+        terms: terms
+            .iter()
+            .enumerate()
+            .map(|(at, text)| Term {
+                rarity: 0.9,
+                recency: 1.0 - at as f64 / count,
+                ..term(text, name)
+            })
+            .collect(),
+        priority: 1.0,
+        floor: i64::try_from(terms.len()).unwrap_or(i64::MAX),
         enabled: true,
     }
 }
@@ -100,34 +92,6 @@ impl Sources {
             })
             .collect();
         append("corrections", 3.0, 2, unique(corrections));
-        let mut recent = Vec::new();
-        for (i, s) in self.recent_transcripts.iter().enumerate() {
-            for word in salient(s) {
-                let mut t = term(word, "recent-speech");
-                t.recency = 1.0 - i as f64 / self.recent_transcripts.len() as f64;
-                recent.push(t);
-            }
-        }
-        let mut recent = unique(recent);
-        recent.sort_by(|a, b| {
-            b.recency
-                .total_cmp(&a.recency)
-                .then_with(|| b.rarity.total_cmp(&a.rarity))
-        });
-        recent.truncate(24);
-        append("recent-speech", 2.5, 0, recent);
-        let names = self
-            .agent_names
-            .iter()
-            .map(|s| python::strip(s))
-            .filter(|s| !s.is_empty())
-            .map(|s| {
-                let mut t = term(s, "agents");
-                t.rarity = 0.9;
-                t
-            })
-            .collect();
-        append("agents", 2.0, 2, unique(names));
         let mut workspace = Vec::new();
         let project = python::strip(&self.project_name);
         if !project.is_empty() {
@@ -233,27 +197,9 @@ pub fn identifiers(paths: &[String]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Sources, chat_pack, term};
-    use crate::vocabulary::{DEEPGRAM_KEYTERM_TOKENS, Pack, budget_for, compile, rank};
-    use serde_json::{Value, json};
-
-    #[test]
-    #[allow(clippy::unwrap_used)]
-    fn ranked_personas_have_the_reference_score_regardless_of_spelling() {
-        let fixture: Value = serde_json::from_str(include_str!(
-            "../../tests/fixtures/vocabulary-packs-vectors.json"
-        ))
-        .unwrap();
-        let story = &fixture["ranked_names"];
-        let sources = Sources {
-            agent_names: serde_json::from_value(story["route"].clone()).unwrap(),
-            ..Sources::default()
-        };
-        let packs = sources.packs();
-        let pack = packs.iter().find(|pack| pack.name == "agents").unwrap();
-        let scores: Vec<_> = pack.terms.iter().map(|term| rank(term, pack)).collect();
-        assert_eq!(json!(scores), story["scores"]);
-    }
+    use super::curated_pack;
+    use crate::vocabulary::{DEEPGRAM_KEYTERM_TOKENS, budget_for, compile};
+    use serde_json::Value;
 
     fn listed(audit: &Value) -> Vec<&str> {
         let included = audit["included"].as_array().into_iter().flatten();
@@ -261,25 +207,22 @@ mod tests {
     }
 
     #[test]
-    fn a_chats_terms_keep_their_order_and_leave_room_for_what_the_user_wrote_down() {
-        let terms: Vec<String> = (0..100).map(|n| format!("Term{n}")).collect();
-        let budget = budget_for("elevenlabs", "scribe_v2");
-        let alone = compile(&[chat_pack("curated", &terms, &budget)], &budget);
-        assert_eq!(listed(&alone), terms);
-        let glossary = Pack {
-            name: "glossary".into(),
-            terms: (0..40)
-                .map(|n| term(&format!("Own{n}"), "glossary"))
-                .collect(),
-            priority: 1.5,
-            floor: 3,
-            enabled: true,
-        };
-        let both = compile(&[glossary, chat_pack("curated", &terms, &budget)], &budget);
-        let both = listed(&both);
-        assert_eq!(both.len(), 100);
-        assert_eq!(both.iter().filter(|t| t.starts_with("Own")).count(), 40);
-        assert!(terms[..60].iter().all(|term| both.contains(&term.as_str())));
+    fn a_curated_list_is_given_as_the_model_wrote_it() {
+        // Words a ranking would put last or leave out are among them, and stay in their place.
+        let mut terms: Vec<String> = (0..97).map(|n| format!("Term{n}")).collect();
+        terms.insert(0, "voice".into());
+        terms.insert(50, "agent".into());
+        terms.push("the".into());
+        for (provider, model) in [
+            ("elevenlabs", "scribe_v2"),
+            ("elevenlabs", "scribe_v3_live"),
+            ("google", "gemini-transcribe-1"),
+            ("google", "gemini-transcribe-live-1"),
+        ] {
+            let budget = budget_for(provider, model);
+            let audit = compile(&[curated_pack("curated", &terms)], &budget);
+            assert_eq!(listed(&audit), terms, "{provider}:{model}");
+        }
     }
 
     #[test]
@@ -318,7 +261,7 @@ mod tests {
     fn a_list_for_scribe_live_stays_within_its_thousand_characters() {
         let budget = budget_for("elevenlabs", "scribe_v3_live");
         let long: Vec<String> = (0..100).map(|n| format!("Ringerikskraft{n:03}")).collect();
-        let chosen = listed(&compile(&[chat_pack("curated", &long, &budget)], &budget)).join("");
+        let chosen = listed(&compile(&[curated_pack("curated", &long)], &budget)).join("");
         assert!(
             chosen.len() <= 1000 && chosen.len() > 950,
             "{}",
@@ -332,11 +275,11 @@ mod tests {
         let budget = budget_for("deepgram", "nova-3");
         let short: Vec<String> = (0..80).map(|n| format!("Ab{n}")).collect();
         assert_eq!(
-            listed(&compile(&[chat_pack("chat", &short, &budget)], &budget)),
+            listed(&compile(&[curated_pack("curated", &short)], &budget)),
             short[..50]
         );
         let long: Vec<String> = (0..80).map(|n| format!("Ringerikskraft{n:02}")).collect();
-        let audit = compile(&[chat_pack("chat", &long, &budget)], &budget);
+        let audit = compile(&[curated_pack("curated", &long)], &budget);
         let kept = listed(&audit);
         assert_eq!(kept, long[..31]);
         assert!(kept.iter().map(|term| term.len()).sum::<usize>() <= DEEPGRAM_KEYTERM_TOKENS);

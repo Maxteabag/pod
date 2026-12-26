@@ -130,17 +130,11 @@ impl VocabularyPort for MockVocabularyPort {
         })
     }
 
-    fn preview(
-        &self,
-        session: String,
-        model: String,
-        delegated: bool,
-    ) -> BoxFuture<'_, Result<Value, ApiError>> {
+    fn preview(&self, session: String, model: String) -> BoxFuture<'_, Result<Value, ApiError>> {
         Box::pin(async move {
             Ok(json!({
                 "session": session,
                 "model": model,
-                "delegated": delegated,
                 "terms": []
             }))
         })
@@ -217,7 +211,7 @@ async fn vocabulary_port_router_crud_validation_ranges_and_errors() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(err["error"], "bad json");
 
-    // Preview parses delegated query flag
+    // Preview names the chat and the engine; an older app also sends `delegated`
     let (status, preview) = send(
         &router,
         Method::GET,
@@ -226,7 +220,10 @@ async fn vocabulary_port_router_crud_validation_ranges_and_errors() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(preview["delegated"], true);
+    assert_eq!(
+        (&preview["session"], &preview["model"]),
+        (&json!("ada"), &json!("gpt"))
+    );
 
     // Judgments settings validation (bad provider -> 400; valid -> 200)
     let (status, _) = send(

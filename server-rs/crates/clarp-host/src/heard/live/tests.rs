@@ -55,7 +55,7 @@ where
 
 fn listening_to(terms: &[&str]) -> VocabularyLookup {
     let terms: Vec<String> = terms.iter().map(|t| (*t).to_string()).collect();
-    Box::new(move |_, _, _, _| {
+    Box::new(move |_, _, _| {
         let terms = terms.clone();
         Box::pin(async move { Listening { terms, run: 0 } })
     })
@@ -536,7 +536,7 @@ async fn live_stream_listens_for_the_named_chat_and_its_run_keeps_what_was_heard
     })
     .await;
 
-    let asked = Arc::new(std::sync::Mutex::new(Vec::<(String, String, bool)>::new()));
+    let asked = Arc::new(std::sync::Mutex::new(Vec::<(String, String)>::new()));
     let finished = Arc::new(std::sync::Mutex::new(Vec::<(i64, String)>::new()));
     let (asked_by_hook, finished_by_hook) = (asked.clone(), finished.clone());
     let hooks = LiveHooks {
@@ -545,11 +545,8 @@ async fn live_stream_listens_for_the_named_chat_and_its_run_keeps_what_was_heard
         engines: gemini_only(),
         api_key: Box::new(|_| Some("secret-key".into())),
         is_local_only: Box::new(|_| false),
-        vocabulary: Box::new(move |_, session, trace, hands_free| {
-            asked_by_hook
-                .lock()
-                .unwrap()
-                .push((session, trace, hands_free));
+        vocabulary: Box::new(move |_, session, trace| {
+            asked_by_hook.lock().unwrap().push((session, trace));
             Box::pin(async {
                 Listening {
                     terms: vec!["Koko".into(), "Ringerikskraft".into()],
@@ -583,10 +580,7 @@ async fn live_stream_listens_for_the_named_chat_and_its_run_keeps_what_was_heard
         json!(["Koko", "Ringerikskraft"])
     );
     let trace = ready["trace_id"].as_str().unwrap().to_string();
-    assert_eq!(
-        *asked.lock().unwrap(),
-        vec![("koko".to_string(), trace, true)]
-    );
+    assert_eq!(*asked.lock().unwrap(), vec![("koko".to_string(), trace)]);
     assert_eq!(
         *finished.lock().unwrap(),
         vec![(7, "The Ringerikskraft demo.".to_string())]
@@ -634,7 +628,7 @@ async fn live_stream_compiles_the_vocabulary_while_the_upstream_socket_opens() {
         engines: gemini_only(),
         api_key: Box::new(|_| Some("secret-key".into())),
         is_local_only: Box::new(|_| false),
-        vocabulary: Box::new(move |_, _, _, _| {
+        vocabulary: Box::new(move |_, _, _| {
             let started = compiling.lock().unwrap().take();
             let (upstream_reached, saw) = (upstream_reached.clone(), saw.clone());
             Box::pin(async move {

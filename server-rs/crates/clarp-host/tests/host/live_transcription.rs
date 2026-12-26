@@ -1,11 +1,21 @@
-//! What Gemini Live is told to listen for on `WS /transcribe/live`: the compiled `listen_for`
-//! words of the chat the stream names, as a recording of that chat gets them, and no chat's
-//! words for a stream that names none. Gemini and Claude Code are stand-ins.
+//! What Gemini Live is told to listen for on `WS /transcribe/live`: the list a model curated
+//! for the chat the stream names, as a recording of that chat gets it, and the whole Host's for
+//! a stream that names none. Gemini and Claude Code are stand-ins.
 
 use super::*;
 
-/// A stand-in Claude Code that answers nothing: the chat is read for its words, never curated.
-const CLAUDE: &str = "#!/bin/sh\nexit 0\n";
+/// A stand-in Claude Code that curates one list for a chat and another for the whole Host.
+pub(crate) const CLAUDE: &str = r#"#!/bin/sh
+case "$*" in
+  *"You curate the vocabulary list"*) ;;
+  *) exit 0 ;;
+esac
+if grep -q "<agent_spoken_to>(none"; then
+  echo '["Kestrelite"]'
+else
+  echo '["Ringerikskraft", "Koko"]'
+fi
+"#;
 
 /// A stand-in Gemini Live for `legs` streams: it takes the setup and, after `audioStreamEnd`,
 /// says it heard a turn. Each stream is an end the test holds.
@@ -56,53 +66,15 @@ fn listened_for(
         .collect()
 }
 
-#[test]
-fn a_live_stream_listens_for_the_words_of_the_chat_it_names_and_no_other() {
-    let place = Place::new("live-transcription-vocabulary");
-    let claude = place.root.join("claude.sh");
-    write_program(&claude, CLAUDE);
-    let (gemini, streams) = stand_in_gemini_live(2);
-    let host = place.start_in(
-        "",
-        &[],
-        &[
-            ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
-            ("CLARP_GEMINI_LIVE_ENDPOINT", gemini.as_str()),
-            ("GEMINI_API_KEY", "fixture-gemini"),
-        ],
-    );
-    let koko = host.new_agent("Koko");
-    host.send(&koko, "ask about the Ringerikskraft demo", "m-1");
-    wait_for("the message in the chat", || {
-        host.get(&format!("/log?session={koko}"))
-            .to_string()
-            .contains("Ringerikskraft")
-    });
-
-    let named = json!({"type": "start", "sample_rate": 16000, "session": koko});
-    let words = listened_for(&host, &streams, &named);
-    assert!(words.contains(&"Ringerikskraft".to_string()), "{words:?}");
-    assert!(words.contains(&"Koko".to_string()), "{words:?}");
-    // The run that recorded the words keeps what the stream heard, as a recording's does.
-    let runs = host.get(&format!("/vocab/runs?session={koko}&limit=1"))["runs"].clone();
-    assert_eq!(runs[0]["model"], "gemini-transcribe-live-1", "{runs}");
-    assert!(
-        runs[0]["payload"]
-            .as_str()
-            .unwrap()
-            .contains("Ringerikskraft"),
-        "{runs}"
-    );
-
-    let unnamed = json!({"type": "start", "sample_rate": 16000});
-    let words = listened_for(&host, &streams, &unnamed);
-    assert!(!words.contains(&"Ringerikskraft".to_string()), "{words:?}");
-    assert!(words.contains(&"Koko".to_string()), "{words:?}");
+/// What a recording for this chat (none: for no chat) would be told to listen for.
+pub(crate) fn previewed(host: &Host, session: &str) -> String {
+    let path = format!("/vocab/preview?session={session}&model=google:gemini-transcribe-live-1");
+    host.get(&path)["payload"].as_str().unwrap().to_string()
 }
 
 #[test]
-fn a_live_stream_is_told_no_helpers_and_no_more_words_than_it_reads_at_once() {
-    let place = Place::new("live-transcription-large-fleet");
+fn a_live_stream_listens_for_the_curated_list_alone() {
+    let place = Place::new("live-transcription-vocabulary");
     let claude = place.root.join("claude.sh");
     write_program(&claude, CLAUDE);
     let (gemini, streams) = stand_in_gemini_live(4);
@@ -116,42 +88,40 @@ fn a_live_stream_is_told_no_helpers_and_no_more_words_than_it_reads_at_once() {
         ],
     );
     let koko = host.new_agent("Koko");
+    // Agents nobody curated into a list: no engine is told of them.
     host.new_agent("Orchid");
     host.new_agent("Sequoia");
-    host.post(
-        "/agents",
-        json!({"name": "Snapdragon", "backend": "scripted", "parent": koko, "role": "helper"}),
-    );
     host.send(&koko, "ask about the Ringerikskraft demo", "m-1");
-    wait_for("the message in the chat, and its agent the latest", || {
-        let log = host.get(&format!("/log?session={koko}")).to_string();
-        let names = host.get("/transcription-guidance")["active_agent_names"].clone();
-        log.contains("Ringerikskraft") && names[0] == "Koko"
+    wait_for("the message in the chat", || {
+        host.get(&format!("/log?session={koko}"))
+            .to_string()
+            .contains("Ringerikskraft")
     });
 
-    for hands_free in [false, true] {
-        let named = json!({
-            "type": "start", "sample_rate": 16000, "session": koko, "hands_free": hands_free,
-        });
-        let words = listened_for(&host, &streams, &named);
-        for said in ["Ringerikskraft", "Koko", "Orchid", "Sequoia"] {
-            assert!(words.contains(&said.to_string()), "{said}: {words:?}");
-        }
+    // No list is there yet: the stream does not wait for one, and is given no roster instead.
+    let named = json!({"type": "start", "sample_rate": 16000, "session": koko});
+    assert_eq!(listened_for(&host, &streams, &named), Vec::<String>::new());
+    wait_for("the curated lists", || {
+        !previewed(&host, &koko).is_empty() && !previewed(&host, "").is_empty()
+    });
+
+    // The chat's list as the model wrote it, hands-free or not.
+    let hands_free = json!({
+        "type": "start", "sample_rate": 16000, "session": koko, "hands_free": true,
+    });
+    for start in [&named, &hands_free] {
+        assert_eq!(
+            listened_for(&host, &streams, start),
+            ["Ringerikskraft", "Koko"]
+        );
     }
+    // The run that recorded the words keeps what the stream heard, as a recording's does.
+    let runs = host.get(&format!("/vocab/runs?session={koko}&limit=1"))["runs"].clone();
+    assert_eq!(runs[0]["model"], "gemini-transcribe-live-1", "{runs}");
+    assert_eq!(runs[0]["payload"], "Ringerikskraft, Koko", "{runs}");
+    assert_eq!(runs[0]["included"][0]["pack"], "curated", "{runs}");
 
+    // A stream that names no chat has the whole Host's.
     let unnamed = json!({"type": "start", "sample_rate": 16000});
-    let words = listened_for(&host, &streams, &unnamed);
-    assert_eq!(words[0], "Koko", "{words:?}");
-    assert_eq!(words.len(), 3, "{words:?}");
-
-    // A glossary that leaves room for two names: the agent spoken to last is the first of them.
-    let own: Vec<String> = (0..118).map(|n| format!("Kestrel{n}")).collect();
-    host.post(
-        "/transcription-guidance",
-        json!({"technical_glossary": own.join("\n")}),
-    );
-    let words = listened_for(&host, &streams, &unnamed);
-    assert_eq!(words.len(), 120, "{words:?}");
-    assert_eq!(words[..118], own);
-    assert_eq!(words[118], "Koko");
+    assert_eq!(listened_for(&host, &streams, &unnamed), ["Kestrelite"]);
 }

@@ -9,15 +9,13 @@
 //! heard it from `ready` and `final`. Client binary PCM16 frames go upstream; `interim`,
 //! `segment` and one `final` come back in the same shape whichever engine hears.
 //!
-//! Each engine listens for the `listen_for` list of the chat the start frame names, compiled for
-//! that engine within its budget and under the curator's rules, then for the glossary and the
-//! names of the agents that are no helpers ([`words`]). The list is compiled while the socket to
-//! the engine is being opened, and audio a client sends before `ready` is kept and handed on
+//! Each engine listens for the `listen_for` list a model curated for the chat the start frame
+//! names, as the model wrote it (`crate::vocabulary`), and for nothing beside it. The list is
+//! read while the socket to the engine is being opened, and audio a client sends before `ready` is kept and handed on
 //! once the engine has opened, not dropped, across a fallback too.
 
 mod gemini;
 mod scribe;
-mod words;
 
 use std::future::pending;
 use std::time::Duration;
@@ -39,8 +37,6 @@ use crate::line::{ENDED_WELL, Heard, Line, Socket, Told, WAITING_MOST};
 
 mod dial;
 
-pub(crate) use words::names;
-
 const START_TIMEOUT: Duration = Duration::from_secs(15);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 const POST_EOF_WAIT: Duration = Duration::from_millis(4_500);
@@ -54,10 +50,9 @@ type KeyLookup = Box<dyn Fn(&str) -> Option<String> + Send + Sync>;
 /// The live engines a stream is tried with, in order (`clarp_heard::live_engine_order`).
 type EngineOrder = Box<dyn Fn() -> Vec<&'static str> + Send + Sync>;
 type LocalOnlyCheck = Box<dyn Fn(&str) -> bool + Send + Sync>;
-/// Asked with the engine, the chat the start frame names, the stream's trace id and whether
-/// it is hands-free.
+/// Asked with the engine, the chat the start frame names and the stream's trace id.
 type VocabularyLookup =
-    Box<dyn Fn(&'static str, String, String, bool) -> BoxFuture<'static, Listening> + Send + Sync>;
+    Box<dyn Fn(&'static str, String, String) -> BoxFuture<'static, Listening> + Send + Sync>;
 /// Told the vocabulary run, the final transcript and the milliseconds from `end` to `final`.
 type RunFinish = Box<dyn Fn(i64, String, i64) -> BoxFuture<'static, ()> + Send + Sync>;
 
@@ -114,9 +109,9 @@ impl LiveHooks {
                 };
                 !target.is_empty() && hears_locally_only(&dir, target)
             }),
-            vocabulary: Box::new(move |engine, named, trace, hands_free| {
+            vocabulary: Box::new(move |engine, named, trace| {
                 let app = app_vocab.clone();
-                Box::pin(async move { listening(&app, engine, &named, &trace, hands_free).await })
+                Box::pin(async move { listening(&app, engine, &named, &trace).await })
             }),
             finish_run: Box::new(move |run, transcript, latency| {
                 let app = app_runs.clone();
@@ -138,37 +133,24 @@ impl LiveHooks {
     }
 }
 
-/// The words `engine` listens for: the `listen_for` list of the chat the client names compiled
-/// for this engine, when the Host knows that chat, then the glossary and the agent names. A
-/// stream that names no chat, or a chat the Host does not know, is given no chat's words. The
-/// compiled list keeps the curator's rules, so the words of an agent bound to a provider of its
-/// own reach no other model here either.
-async fn listening(
-    app: &App,
-    engine: &'static str,
-    named: &str,
-    trace: &str,
-    hands_free: bool,
-) -> Listening {
+/// The words `engine` listens for: the curated list of the chat the client names, or the whole
+/// Host's for a stream that names no chat, or one the Host does not know. The words of an agent
+/// bound to a provider of its own reach no other model here either.
+async fn listening(app: &App, engine: &'static str, named: &str, trace: &str) -> Listening {
     let directory = app.fleet.directory();
     let known = |name: &str| directory.named(name).is_some();
     let target = clarp_kernel::heard::transcription_session(named, "", known);
-    let record = directory.named(&target).map(|member| &member.record);
-    let (payload, run) = match record {
-        Some(record) => {
-            let session = &record.session;
-            let compiled =
-                crate::vocabulary::compile(app, session, engine, hands_free, Some(trace))
-                    .await
-                    .unwrap_or_default();
-            let payload = compiled.0["payload"].as_str().unwrap_or("").to_string();
-            (payload, compiled.1)
-        }
-        None => (String::new(), 0),
-    };
-    let own = record.map_or("", |record| record.persona.as_str());
-    let terms = words::for_stream(&directory, own, &payload);
-    Listening { terms, run }
+    let session = directory
+        .named(&target)
+        .map_or("", |member| member.record.session.as_str());
+    let (audit, run) = crate::vocabulary::compile(app, session, engine, Some(trace))
+        .await
+        .unwrap_or_default();
+    let payload = audit["payload"].as_str().unwrap_or("");
+    Listening {
+        terms: clarp_speech::gemini_transcribe::parse_custom_vocabulary(payload),
+        run,
+    }
 }
 
 struct StartFrame {
@@ -176,7 +158,6 @@ struct StartFrame {
     session: String,
     language: String,
     transcription_id: String,
-    hands_free: bool,
 }
 
 /// What the client says that goes on to the engine.
@@ -316,7 +297,6 @@ fn parse_start_frame(raw: &str) -> Result<Option<StartFrame>, (&'static str, &'s
             session: text("session"),
             language: text("language"),
             transcription_id: text("transcription_id"),
-            hands_free: msg["hands_free"].as_bool().unwrap_or(false),
         })),
         _ => Err(("invalid_start", "First message must be a start frame")),
     }
