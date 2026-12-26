@@ -519,7 +519,8 @@ mod tests {
     #[test]
     fn parses_all_four_outcomes_across_openai_claude_and_agy_formats() {
         // OpenAI / Codex strict JSON output
-        let openai = r#"{"decision":"RING_URGENT","reasoning":"Live outage requires immediate attention."}"#;
+        let openai =
+            r#"{"decision":"RING_URGENT","reasoning":"Live outage requires immediate attention."}"#;
         let v1 = parse_verdict(openai).unwrap();
         assert_eq!(v1.decision, Decision::RingUrgent);
         assert!(v1.decision.pushes() && v1.decision.is_urgent());
