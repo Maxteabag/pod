@@ -1982,9 +1982,11 @@ Rules:
   messages speaks its own short questions and confirmations ("Was that for
   Nadia?") whatever the send says, because the user started a voice
   conversation with it; the agent's answer still follows the flag.
-- `hands_free: true` is for dictation: the server may route the text to a
-  different agent (name routing or the orchestrator) and answers with the
-  session it chose.
+- `hands_free: true` without `force_session: true` is for dictation: the text goes
+  to the agent that is open, or to another one the router of spoken messages
+  chose where the owner has it on, and the answer says which `session` got it. The
+  Host never reads a name out of the words itself, and never cuts them. An app
+  that knows whom a message is for sends `force_session: true`.
 - `client` names the app that sent it (lowercase letters, digits and `-`, at
   most 32; anything else is ignored). The desktop app sends `"desktop"`: the
   reply to that message still badges and marks the chat unread, but is not

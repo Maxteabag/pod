@@ -56,14 +56,14 @@ pub(in crate::edge) async fn send_as_with(
         _ => ids::hex(8),
     };
     // Whom it is for. What was typed, or dictated for the agent that is open, is for the
-    // agent it names. What was dictated hands-free is for the agent whose name it begins
-    // with, and without a name it stays with the agent that is open (`addressed`).
+    // agent it names. What was dictated hands-free stays with the agent that is open, word for
+    // word: who is meant in the words is for a model to say (`addressed`).
     let asked = match python::strip(&request.session) {
         "" => addressed::DEFAULT_SESSION,
         asked => asked,
     };
     let forced = request.force_session == Some(true) || request.hands_free != Some(true);
-    let (member, text, chosen) = if forced {
+    let (member, chosen) = if forced {
         let found = app.member(asked).or_else(|| {
             matches!(destination, OracleDestination::Tool)
                 .then(|| app.oracle_internal_named(asked))
@@ -75,7 +75,7 @@ pub(in crate::edge) async fn send_as_with(
                 "unknown forced agent",
             ));
         };
-        (member, text, true)
+        (member, true)
     } else if request.orchestrator_fallback == Some(true) {
         // The app could not tell whom it is for and asks the router of spoken messages. This
         // Host has none: the answer of a Python Host whose router is off, which is how it
@@ -90,26 +90,18 @@ pub(in crate::edge) async fn send_as_with(
         });
     } else {
         let directory = app.fleet.directory();
-        let agents: Vec<(&str, &str)> = directory
-            .members
-            .iter()
-            .map(|member| {
-                (
-                    member.record.session.as_str(),
-                    member.record.persona.as_str(),
-                )
-            })
-            .collect();
         let open = directory
             .focus
             .as_deref()
             .and_then(|open| directory.by_id(open))
             .map_or("", |member| member.record.session.as_str());
-        let target = addressed::target(&text, (asked, open, addressed::DEFAULT_SESSION), &agents);
-        let Some(member) = directory.by_session(&target.session).cloned() else {
+        let session = addressed::target((asked, open, addressed::DEFAULT_SESSION), |session| {
+            directory.by_session(session).is_some()
+        });
+        let Some(member) = directory.by_session(session).cloned() else {
             return Err(ApiError::plain(StatusCode::NOT_FOUND, "unknown agent"));
         };
-        (member, target.text, target.by_name)
+        (member, false)
     };
     if let Some(owner) = request.if_agent_id.as_deref()
         && owner != member.record.agent_id
@@ -669,7 +661,7 @@ pub(in crate::edge) async fn send_as_with(
         && app.fleet.directory().focus.as_deref() != Some(member.record.agent_id.as_str())
     {
         // Writing to an agent makes it the open one, without a word about it: an agent a
-        // message names, by its session or at its beginning. A message that only stayed
+        // message names by its session. A message that only stayed
         // with the agent that was open opens nothing; skip the fleet actor hop when already open.
         if let Err(why) = app.fleet.open(member.record.session.clone()).await {
             app.fleet.unkept("focus", &why.0);
