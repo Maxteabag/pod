@@ -11,12 +11,12 @@ msgid "Lingering"
 msgstr "Réflexion de fond"
 
 #. Settings > Proactive thinking, under the Second Thought switch
-msgid "After you talk with an agent, a frontier model double-checks the answer and speaks up only when it finds something that changes what you’d do. Silent by default; respects quiet hours."
-msgstr "Après votre échange avec un agent, un modèle de pointe revérifie la réponse et n’intervient que s’il trouve quelque chose qui changerait ce que vous feriez. Silencieux par défaut ; respecte les heures calmes."
+msgid "Double-checks an agent’s answer and speaks up only when it finds something that changes what you’d do."
+msgstr "Revérifie la réponse d’un agent et n’intervient que s’il trouve quelque chose qui changerait ce que vous feriez."
 
 #. Settings > Proactive thinking, under the Lingering switch
-msgid "One background mind follows your chats and rarely taps you on the shoulder with something worth knowing. Silent by default; respects quiet hours."
-msgstr "Un esprit en arrière-plan suit vos chats et vous tape rarement sur l’épaule pour vous dire quelque chose d’utile. Silencieux par défaut ; respecte les heures calmes."
+msgid "Follows your chats and taps you on the shoulder only when something is worth knowing."
+msgstr "Suit vos chats et vous tape sur l’épaule seulement quand quelque chose mérite d’être su."
 
 #. Settings > Proactive thinking, row label: when quiet hours begin
 msgid "Quiet hours start"
@@ -39,8 +39,8 @@ msgid "The service that runs Second Thought and Lingering."
 msgstr "Le service qui exécute Deuxième avis et Réflexion de fond."
 
 #. Settings > Proactive thinking, under Model
-msgid "Use a frontier model. Small models gave wrong or harmful nudges in testing."
-msgstr "Utilisez un modèle de pointe. Les petits modèles ont donné des suggestions fausses ou nuisibles lors des tests."
+msgid "Use a large model. Small ones gave wrong or harmful taps in testing."
+msgstr "Utilisez un grand modèle. Les petits ont donné des tapes fausses ou nuisibles lors des tests."
 
 #. Settings > Proactive thinking, row label: most taps per day
 msgid "Taps per day"
@@ -61,11 +61,3 @@ msgstr "Cet agent ne peut pas utiliser la réflexion proactive"
 #. error banner: an agent's Second Thought or Lingering choice was not saved; {} is the reason
 msgid "Could not save this agent’s choice: {}"
 msgstr "Impossible d’enregistrer le choix de cet agent : {}"
-
-#. Agent profile, Second Thought and Lingering drop-downs, option
-msgid "Follow global setting"
-msgstr "Suivre le réglage global"
-
-#. Agent profile, the line under the Second Thought and Lingering drop-downs
-msgid "Follows the global setting unless you choose On or Off for this agent."
-msgstr "Suit le réglage global sauf si vous choisissez Activé ou Désactivé pour cet agent."

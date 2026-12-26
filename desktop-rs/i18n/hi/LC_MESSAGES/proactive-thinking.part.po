@@ -11,12 +11,12 @@ msgid "Lingering"
 msgstr "पृष्ठभूमि विचार"
 
 #. Settings > Proactive thinking, under the Second Thought switch
-msgid "After you talk with an agent, a frontier model double-checks the answer and speaks up only when it finds something that changes what you’d do. Silent by default; respects quiet hours."
-msgstr "किसी एजेंट से बात करने के बाद, एक अग्रणी मॉडल जवाब की दोबारा जाँच करता है और तभी बोलता है जब उसे कुछ ऐसा मिले जो आपके फ़ैसले को बदल दे। डिफ़ॉल्ट रूप से शांत; शांत घंटों का ध्यान रखता है।"
+msgid "Double-checks an agent’s answer and speaks up only when it finds something that changes what you’d do."
+msgstr "एजेंट के जवाब की दोबारा जाँच करता है और तभी बोलता है जब उसे कुछ ऐसा मिले जो आपके फ़ैसले को बदल दे।"
 
 #. Settings > Proactive thinking, under the Lingering switch
-msgid "One background mind follows your chats and rarely taps you on the shoulder with something worth knowing. Silent by default; respects quiet hours."
-msgstr "एक पृष्ठभूमि मन आपकी चैट पर नज़र रखता है और कभी-कभार ही जानने लायक बात के लिए आपका ध्यान खींचता है। डिफ़ॉल्ट रूप से शांत; शांत घंटों का ध्यान रखता है।"
+msgid "Follows your chats and taps you on the shoulder only when something is worth knowing."
+msgstr "आपकी चैट पर नज़र रखता है और तभी संकेत देता है जब कुछ जानने लायक हो।"
 
 #. Settings > Proactive thinking, row label: when quiet hours begin
 msgid "Quiet hours start"
@@ -39,8 +39,8 @@ msgid "The service that runs Second Thought and Lingering."
 msgstr "वह सेवा जो दूसरी राय और पृष्ठभूमि विचार चलाती है।"
 
 #. Settings > Proactive thinking, under Model
-msgid "Use a frontier model. Small models gave wrong or harmful nudges in testing."
-msgstr "अग्रणी मॉडल का उपयोग करें। परीक्षण में छोटे मॉडलों ने गलत या हानिकारक सुझाव दिए।"
+msgid "Use a large model. Small ones gave wrong or harmful taps in testing."
+msgstr "बड़े मॉडल का उपयोग करें। परीक्षण में छोटे मॉडलों ने गलत या हानिकारक संकेत दिए।"
 
 #. Settings > Proactive thinking, row label: most taps per day
 msgid "Taps per day"
@@ -61,11 +61,3 @@ msgstr "यह एजेंट सक्रिय सोच का उपयो�
 #. error banner: an agent's Second Thought or Lingering choice was not saved; {} is the reason
 msgid "Could not save this agent’s choice: {}"
 msgstr "इस एजेंट का चुनाव सहेजा नहीं जा सका: {}"
-
-#. Agent profile, Second Thought and Lingering drop-downs, option
-msgid "Follow global setting"
-msgstr "वैश्विक सेटिंग का पालन करें"
-
-#. Agent profile, the line under the Second Thought and Lingering drop-downs
-msgid "Follows the global setting unless you choose On or Off for this agent."
-msgstr "जब तक आप इस एजेंट के लिए चालू या बंद नहीं चुनते, यह वैश्विक सेटिंग का पालन करता है।"

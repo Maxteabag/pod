@@ -497,7 +497,7 @@ hours and one fleet-wide number of taps a day. A tap is a system row in the chat
 set, and the owner's phone is pushed it (agent's name, the tap's words) like an agent note, unless
 the chat is muted or snoozed or update notifications are off; a silent check leaves nothing. Helpers, janitors, archived agents and agents bound to a
 provider of their own are never read. The Desktop app shows the switches (Settings, Proactive
-thinking) and each agent's Follow global / On / Off on its profile; iOS and Android do not yet.
+thinking) and each agent's Follow Settings / On / Off on its profile; iOS and Android do not yet.
 
 Only the owner turns these on or off. Do not change them for him unless he asked. On a Host whose
 `GET /server-info` lists `proactive_thinking` in `features`, read them:

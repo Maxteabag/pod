@@ -51,7 +51,7 @@ fn switch(kind: Kind) -> Setting {
             en::tr!("Second Thought"),
             "host",
             // i18n: Settings > Proactive thinking, the line under the Second Thought switch saying what it does
-            en::tr!("After you talk with an agent, a frontier model double-checks the answer and speaks up only when it finds something that changes what you’d do. Silent by default; respects quiet hours."),
+            en::tr!("Double-checks an agent’s answer and speaks up only when it finds something that changes what you’d do."),
             &["proactive", "double check", "review answer", "fact check", "ettertanke", "toggle"],
         ),
         Kind::Lingering => e(
@@ -60,7 +60,7 @@ fn switch(kind: Kind) -> Setting {
             en::tr!("Lingering"),
             "host",
             // i18n: Settings > Proactive thinking, the line under the Lingering switch saying what it does
-            en::tr!("One background mind follows your chats and rarely taps you on the shoulder with something worth knowing. Silent by default; respects quiet hours."),
+            en::tr!("Follows your chats and taps you on the shoulder only when something is worth knowing."),
             &["proactive", "background mind", "tap on the shoulder", "nudge", "bakgrunnstanker", "toggle"],
         ),
     };
@@ -162,7 +162,7 @@ pub(super) fn register() -> Vec<Setting> {
                 en::tr!("Model"),
                 "host",
                 // i18n: Settings > Proactive thinking, the line under the Model row: why the model must be a large one
-                en::tr!("Use a frontier model. Small models gave wrong or harmful nudges in testing."),
+                en::tr!("Use a large model. Small ones gave wrong or harmful taps in testing."),
                 &["proactive", "proactive model", "second thought model", "lingering model", "frontier"],
             ),
             SECTION,

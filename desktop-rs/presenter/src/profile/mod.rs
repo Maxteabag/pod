@@ -170,7 +170,7 @@ pub struct ProfileInfoVm {
     pub mcp_shown: bool,
     pub agent_messages_shown: bool,
     pub agent_messages_index: i32,
-    /// Second Thought and Lingering: 0 Follow global setting, 1 On, 2 Off.
+    /// Second Thought and Lingering: 0 Follow Settings, 1 On, 2 Off.
     pub proactive_shown: bool,
     pub second_thought_index: i32,
     pub lingering_index: i32,

@@ -11,12 +11,12 @@ msgid "Lingering"
 msgstr "Bakgrunnstanker"
 
 #. Settings > Proactive thinking, under the Second Thought switch
-msgid "After you talk with an agent, a frontier model double-checks the answer and speaks up only when it finds something that changes what you’d do. Silent by default; respects quiet hours."
-msgstr "Når du har snakket med en agent, dobbeltsjekker en frontmodell svaret og sier fra bare når den finner noe som endrer hva du ville gjort. Stille som standard; respekterer stilletiden."
+msgid "Double-checks an agent’s answer and speaks up only when it finds something that changes what you’d do."
+msgstr "Dobbeltsjekker svaret til en agent og sier fra bare når den finner noe som endrer hva du ville gjort."
 
 #. Settings > Proactive thinking, under the Lingering switch
-msgid "One background mind follows your chats and rarely taps you on the shoulder with something worth knowing. Silent by default; respects quiet hours."
-msgstr "Ett bakgrunnssinn følger chattene dine og prikker deg sjelden på skulderen med noe verdt å vite. Stille som standard; respekterer stilletiden."
+msgid "Follows your chats and taps you on the shoulder only when something is worth knowing."
+msgstr "Følger chattene dine og prikker deg på skulderen bare når noe er verdt å vite."
 
 #. Settings > Proactive thinking, row label: when quiet hours begin
 msgid "Quiet hours start"
@@ -39,8 +39,8 @@ msgid "The service that runs Second Thought and Lingering."
 msgstr "Tjenesten som kjører Ettertanke og Bakgrunnstanker."
 
 #. Settings > Proactive thinking, under Model
-msgid "Use a frontier model. Small models gave wrong or harmful nudges in testing."
-msgstr "Bruk en frontmodell. Små modeller ga feil eller skadelige dytt i testing."
+msgid "Use a large model. Small ones gave wrong or harmful taps in testing."
+msgstr "Bruk en stor modell. Små modeller ga feil eller skadelige prikk i testing."
 
 #. Settings > Proactive thinking, row label: most taps per day
 msgid "Taps per day"
@@ -61,11 +61,3 @@ msgstr "Denne agenten kan ikke bruke proaktiv tenkning"
 #. error banner: an agent's Second Thought or Lingering choice was not saved; {} is the reason
 msgid "Could not save this agent’s choice: {}"
 msgstr "Kunne ikke lagre valget for denne agenten: {}"
-
-#. Agent profile, Second Thought and Lingering drop-downs, option
-msgid "Follow global setting"
-msgstr "Følg global innstilling"
-
-#. Agent profile, the line under the Second Thought and Lingering drop-downs
-msgid "Follows the global setting unless you choose On or Off for this agent."
-msgstr "Følger den globale innstillingen med mindre du velger På eller Av for denne agenten."
