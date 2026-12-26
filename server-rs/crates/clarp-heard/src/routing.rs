@@ -10,6 +10,8 @@ pub const CHIRP: &str = "google:chirp_3";
 pub const GEMINI_TRANSCRIBE: &str = "google:gemini-transcribe-1";
 pub const GEMINI_TRANSCRIBE_SMART: &str = "google:gemini-transcribe-1-smart";
 pub const GEMINI_TRANSCRIBE_LIVE: &str = "google:gemini-transcribe-live-1";
+/// ElevenLabs Scribe v3 Live: the streaming engine of `/transcribe/live` beside Gemini Live.
+pub const SCRIBE_V3_LIVE: &str = "elevenlabs:scribe_v3_live";
 pub const CARTESIA_INK_2: &str = "cartesia:ink-2";
 pub const CARTESIA_INK_WHISPER: &str = "cartesia:ink-whisper";
 /// OpenRouter's engines: `openrouter:` before the model as OpenRouter names it.

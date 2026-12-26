@@ -195,6 +195,8 @@ mod list_etags;
 mod live_model;
 #[path = "host/live_transcription.rs"]
 mod live_transcription;
+#[path = "host/live_transcription_scribe.rs"]
+mod live_transcription_scribe;
 #[path = "host/lockdown.rs"]
 mod lockdown;
 #[path = "host/managed_skills.rs"]

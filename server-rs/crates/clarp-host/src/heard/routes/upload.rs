@@ -157,4 +157,5 @@ pub(super) fn project(app: &App, directory: &Directory, value: &mut Value) {
     value["live_streaming_enabled"] = json!(false);
     value["live_streaming_supported"] = json!(false);
     value["live_streaming_engine"] = Value::Null;
+    value["live_streaming_engines"] = json!([]);
 }

@@ -3137,6 +3137,21 @@ client shows it and derives nothing from `voice_id`.
   An OpenRouter engine is never handed a language (each detects it), so its `languages` in a
   profile are empty and it accepts a set. A client lists the rows it is given and needs no
   table of its own.
+- Live engines (Rust Host contract 305, feature `live_transcription_scribe_v3`):
+  `WS /transcribe/live` streams to `google:gemini-transcribe-live-1` or
+  `elevenlabs:scribe_v3_live`. `GET /transcription-capabilities` and
+  `GET /transcription-providers` add `live_streaming_engines` (each row `id`, `name`,
+  `provider`, `available`: whether this Host has its key) and
+  `live_streaming_engine_choice` (the owner's choice, `""` for the default) beside
+  `live_streaming_engine`, the engine a stream goes to first: the choice where it is
+  available, else Gemini, else Scribe. `POST /transcription-settings` (or
+  `/transcription-providers`) takes `live_streaming_engine`, one of the two ids or `""` /
+  `"auto"` for the default; any other value is a 400. When the first engine cannot open
+  (refused key, quota, a socket closed during setup, a timeout), the stream opens with the
+  other available one, audio sent before `ready` included; `ready` and `final` name the
+  engine that heard it, and `interim`, `segment` and `final` keep their shape. Scribe takes
+  PCM16 at 8, 16, 22.05, 24, 44.1 or 48 kHz (`sample_rate` of `start`); another rate goes
+  to Gemini, or is refused with `unsupported_sample_rate` when Scribe is the only engine.
 - **`origin`, `engine_origin`, `language_origin` and `silent_reason` are open sets.** The
   documented values are `own` and `default` (a later Host adds `parent`), and for
   `silent_reason`: `no_voice` (no voice for the provider), `voice_unavailable` (the agent has a

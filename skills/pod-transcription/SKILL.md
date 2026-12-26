@@ -52,6 +52,38 @@ A Rust Host at contract 302 or later (features `transcription_scribe_v3` and
 (`available`). Never set an engine its row marks unavailable, and never one an
 older Host does not list.
 
+## Live streaming engine
+
+A Rust Host at contract 305 or later (feature `live_transcription_scribe_v3`
+in `GET /server-info`) streams live dictation (`WS /transcribe/live`, used by
+the Desktop app's live transcript) to one of two engines:
+
+- `google:gemini-transcribe-live-1`: Gemini Transcribe Live 1, with the
+  Gemini key. The default when that key is there; best on English.
+- `elevenlabs:scribe_v3_live`: ElevenLabs Scribe v3 Live, with the
+  ElevenLabs key. Fastest first words, as good on Norwegian, cheaper. It is
+  given the chat's words as up to 100 keyterms (1,000 characters in all).
+
+When the first engine cannot open a stream (refused key, quota, closed during
+setup), the Host opens it with the other one that has a key, so a Gemini quota
+outage does not stop dictation. Older Hosts stream to Gemini only.
+
+`GET /transcription-providers` shows `live_streaming_engine` (where a stream
+goes first), `live_streaming_engine_choice` (the owner's choice, empty for the
+default) and `live_streaming_engines` (each with `available`). No app has a
+picker for it yet. Change it only when the owner asks, and only to an engine
+its row marks available:
+
+```bash
+curl -s -H "Authorization: Bearer $CLARP_AUTH_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"live_streaming_engine":"elevenlabs:scribe_v3_live"}' \
+  "$CLARP_SERVER_URL/transcription-settings"
+```
+
+`""` (or `"auto"`) goes back to the default. This picks the live engine only;
+recordings sent to `/transcribe` keep the engine set with
+`pod-admin transcription use`.
+
 For managed model recommendations and downloads, use the
 `pod-transcription-model-installation` skill.
 

@@ -169,6 +169,8 @@ pub struct Config {
     pub live_endpoint: String,
     pub openai_base_url: String,
     pub gemini_live_endpoint: String,
+    /// The same for ElevenLabs Scribe v3 Live on `/transcribe/live`, a socket on this machine.
+    pub scribe_live_endpoint: String,
     pub gemini_interactions_endpoint: String,
     /// A loopback stand-in for both Eleven Realtime credential minting and its socket.
     pub eleven_realtime_endpoint: String,
@@ -506,27 +508,15 @@ impl Config {
                 ..Local::WEB
             },
         )?;
-        let gemini_live_endpoint = here(
-            "CLARP_GEMINI_LIVE_ENDPOINT",
-            Local {
-                query: false,
-                ..Local::SOCKET
-            },
-        )?;
-        let gemini_interactions_endpoint = here(
-            "CLARP_GEMINI_INTERACTIONS_ENDPOINT",
-            Local {
-                query: false,
-                ..Local::SOCKET
-            },
-        )?;
-        let muse_realtime_endpoint = here(
-            "CLARP_MUSE_REALTIME_ENDPOINT",
-            Local {
-                query: false,
-                ..Local::SOCKET
-            },
-        )?;
+        // A socket the Host gives a query of its own: its stand-in names none.
+        const SOCKET_AT: Local = Local {
+            query: false,
+            ..Local::SOCKET
+        };
+        let gemini_live_endpoint = here("CLARP_GEMINI_LIVE_ENDPOINT", SOCKET_AT)?;
+        let scribe_live_endpoint = here("CLARP_ELEVENLABS_LIVE_STT_ENDPOINT", SOCKET_AT)?;
+        let gemini_interactions_endpoint = here("CLARP_GEMINI_INTERACTIONS_ENDPOINT", SOCKET_AT)?;
+        let muse_realtime_endpoint = here("CLARP_MUSE_REALTIME_ENDPOINT", SOCKET_AT)?;
         let eleven_realtime_endpoint = here(
             "CLARP_ELEVEN_REALTIME_ENDPOINT",
             Local {
@@ -700,6 +690,7 @@ impl Config {
             live_endpoint,
             openai_base_url,
             gemini_live_endpoint,
+            scribe_live_endpoint,
             gemini_interactions_endpoint,
             eleven_realtime_endpoint,
             muse_realtime_endpoint,

@@ -25,6 +25,9 @@ pub struct Budget {
 
 /// Deepgram takes 500 tokens over all keyterms of a request and answers 400 to more.
 pub const DEEPGRAM_KEYTERM_TOKENS: usize = 500;
+/// Scribe v3 Live takes its keyterms in the address of its socket: 1,000 characters over all
+/// of them. No character is shorter than a byte.
+pub const SCRIBE_LIVE_KEYTERM_CHARS: usize = 1000;
 
 #[allow(clippy::expect_used)]
 pub static BUDGETS: LazyLock<Vec<Budget>> = LazyLock::new(|| {
@@ -43,6 +46,9 @@ pub fn budget_for(provider: &str, model: &str) -> Budget {
     }
     if key == "deepgram" {
         base.max_bytes = Some(DEEPGRAM_KEYTERM_TOKENS);
+    }
+    if key == "elevenlabs" && base.model.trim().eq_ignore_ascii_case("scribe_v3_live") {
+        base.max_bytes = Some(SCRIBE_LIVE_KEYTERM_CHARS);
     }
     if key == "cartesia" && base.model.trim().eq_ignore_ascii_case("ink-whisper") {
         base.capacity = 0;

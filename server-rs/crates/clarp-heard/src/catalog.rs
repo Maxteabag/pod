@@ -377,7 +377,7 @@ pub const TOP_25_STT_SERVICES: &[SttServiceSpec] = &[
         protocol: IntegrationProtocol::ClarpNative,
         default_model: "scribe_v3",
         // `scribe_v2` stays selectable for agents that were set to it; `scribe_v3_live` is
-        // ElevenLabs' streaming model, which this Host does not stream to yet.
+        // ElevenLabs' streaming model, which `/transcribe/live` streams to.
         alternate_models: &["scribe_v2", "scribe_v3_live"],
         clarp_engine_id: Some("elevenlabs:scribe_v3"),
         default_endpoint: Some("https://api.elevenlabs.io/v1/speech-to-text"),

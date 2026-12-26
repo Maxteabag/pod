@@ -15,6 +15,23 @@ pub const LONG_FORM_THRESHOLD_KEY: &str = "transcription.long_form_threshold_sec
 pub const RETAIN_AUDIO_KEY: &str = "transcription.retain_audio";
 /// Fleet settings key for enabling Gemini Live streaming transcription.
 pub const LIVE_STREAMING_KEY: &str = "transcription.live_streaming";
+/// Fleet settings key for the engine `/transcribe/live` streams to first (empty: the default).
+pub const LIVE_ENGINE_KEY: &str = "transcription.live_streaming_engine";
+
+/// The engines `/transcribe/live` can stream to, in the order one is chosen when the owner
+/// chose none, with the provider whose key each needs and its name in an app.
+pub const LIVE_ENGINES: [(&str, &str, &str); 2] = [
+    (
+        crate::routing::GEMINI_TRANSCRIBE_LIVE,
+        "gemini",
+        "Gemini Transcribe Live 1",
+    ),
+    (
+        crate::routing::SCRIBE_V3_LIVE,
+        "elevenlabs",
+        "ElevenLabs Scribe v3 Live",
+    ),
+];
 
 /// Default long-form threshold when unset or invalid (30 seconds).
 pub const DEFAULT_LONG_FORM_THRESHOLD_SEC: i64 = 30;
@@ -153,6 +170,45 @@ pub fn resolve_live_streaming(setting: Option<&str>, supported: bool) -> bool {
             .as_deref(),
         Some("false" | "0" | "no" | "off")
     )
+}
+
+/// Validates an optional `live_streaming_engine` field: one of [`LIVE_ENGINES`], or `""` /
+/// `"auto"` for the default. `Some("")` clears the owner's choice.
+pub fn validate_live_engine(value: Option<&Value>) -> Result<Option<String>, String> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    let Some(engine) = value.as_str().map(str::trim) else {
+        return Err("live_streaming_engine must be a string".to_string());
+    };
+    if matches!(engine, "" | "auto") {
+        return Ok(Some(String::new()));
+    }
+    if LIVE_ENGINES.iter().any(|(id, _, _)| *id == engine) {
+        return Ok(Some(engine.to_string()));
+    }
+    Err(format!("unknown live streaming engine: {engine}"))
+}
+
+/// The live engines a stream is tried with, in order: the one the owner chose when it can
+/// be used, else the first of [`LIVE_ENGINES`] that can, then every other one that can, as
+/// the fallback when the first fails to connect. `usable` is asked with an engine's
+/// provider (`gemini`, `elevenlabs`). Empty: no live engine can be used.
+pub fn live_engine_order(
+    setting: Option<&str>,
+    usable: impl Fn(&str) -> bool,
+) -> Vec<&'static str> {
+    let mut order: Vec<&'static str> = LIVE_ENGINES
+        .iter()
+        .filter(|(_, provider, _)| usable(provider))
+        .map(|(id, _, _)| *id)
+        .collect();
+    let chosen = setting.map(str::trim).unwrap_or("");
+    if let Some(at) = order.iter().position(|id| *id == chosen) {
+        let first = order.remove(at);
+        order.insert(0, first);
+    }
+    order
 }
 
 /// Validates an optional `long_form_model` string field.
