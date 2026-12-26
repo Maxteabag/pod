@@ -94,7 +94,7 @@ fn native_ui_bound_layout_and_stable_controls() {
     state.expanded.insert(closed[2].key.clone(), true);
     let (open, actions) = project_with_state(&full.spec, &state);
     assert_eq!(actions.len(), 1);
-    assert_eq!(actions[0].payload, json!({"index":1}));
+    assert_eq!(actions[0].action.payload, json!({"index":1}));
     let table = &open[3].lanes[0][0];
     assert_eq!(table.table_rows.len(), 3);
     state.sort(table.key.clone(), 1);
@@ -196,7 +196,8 @@ fn pod_ui_v2_blocks_project_all_eight_types_and_chart_styles() {
     assert_eq!(blocks[0].eyebrow, "DEPLOYMENT");
     assert_eq!(blocks[0].actions.len(), 2);
     assert_eq!(actions.len(), 2);
-    assert_eq!(actions[0].id, "deploy");
+    assert_eq!(actions[0].action.id, "deploy");
+    assert_eq!(actions[0].label, blocks[0].actions[0].label);
 
     // Grid projects into a 2-lane band
     assert_eq!(blocks[1].kind, "columns");
@@ -267,4 +268,27 @@ fn four_metrics_avoid_orphan_and_llm_aliases_parse_cleanly() {
     assert_eq!(blocks[1].lanes[1][0].button_label, "Go");
     // tabs.items[].title -> label
     assert_eq!(blocks[2].choices[0].label, "Tab One");
+}
+
+#[test]
+fn a_destructive_button_is_still_one_when_its_action_runs() {
+    let spec: NativeDashboardSpec = clarp_core::dashboards::parse_native_spec(&json!({
+        "blocks": [
+            {"type": "actions", "items": [
+                {"label": "Clear history", "style": "destructive", "action": {"type": "action", "id": "clear"}},
+                {"label": "Reload", "action": {"type": "refresh"}},
+            ]},
+            {"type": "list", "items": [{"title": "Build", "action": {"type": "open_chat", "session": "rachel"}}]},
+            {"type": "hero", "title": "Fleet", "primary_action": {
+                "type": "action", "id": "stop", "label": "Stop all", "style": "destructive"}},
+        ]
+    }))
+    .unwrap();
+    let (blocks, actions) = project_with_state(&spec, &NativeState::default());
+    let run: Vec<_> = actions
+        .iter()
+        .map(|item| (item.label.as_str(), item.is_destructive()))
+        .collect();
+    assert_eq!(run, [("Clear history", true), ("Reload", false), ("", false), ("Stop all", true)]);
+    assert_eq!(blocks[1].rows[0].action_index, 2);
 }
