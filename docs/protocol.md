@@ -2448,6 +2448,8 @@ The top-level fields describe the legacy call transport.
 
 - `POST /oracle/v2/calls` takes `attempt_id`, `sdp`, `mode`, and optional
   `oracle_session`, `thread_id`, `new_conversation` and `delegation_strategy`.
+  The strategy is `operator`, `direct_contact` or `agent_mind`
+  ([an agent behind the voice](oracle-v2.md#an-agent-behind-the-voice)).
   It returns `attempt_id`, `session_id`, `sdp`, `mode`, `model`, `voice`
   and `video`. Podcast detours are unavailable.
 - `GET /oracle/v2/calls/status?attempt_id=…&after=…` polls for a snapshot and

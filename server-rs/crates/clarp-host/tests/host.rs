@@ -133,6 +133,8 @@ mod events_rows_options;
 mod files;
 #[path = "host/fluid_call.rs"]
 mod fluid_call;
+#[path = "host/oracle_agent_mind.rs"]
+mod oracle_agent_mind;
 #[path = "host/folder_missing.rs"]
 mod folder_missing;
 #[path = "host/goal_keeper_prompt.rs"]
@@ -40162,6 +40164,7 @@ fn a_call_of_the_oracle_is_carried_between_a_phone_a_voice_and_the_fleet() {
             "standby_idle_timeout_s": null, "standby_vad_threshold": 0.5,
             "store_sessions": false, "last_stored_session_id": null,
             "webrtc": true, "video": true, "transport":"webrtc", "mode":"api",
+            "agent_mind": true, "voice_usd_per_minute": 0.05,
             "podcast": false, "podcast_history": false,
             "voice_provider": "openai", "voice_providers": ["openai"],
         })

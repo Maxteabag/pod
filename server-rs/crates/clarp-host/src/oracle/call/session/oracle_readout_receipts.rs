@@ -501,6 +501,7 @@ async fn clean_close_during_admission_blocks_ordinary_and_eleven_tool_launch() {
                 unkept: false,
                 saving: None,
                 retired: RetiredInput::default(),
+                mind: None,
             };
             let (mut line, mut carrier) = Line::new();
             let (_stop, mut stopped) = mpsc::unbounded_channel();

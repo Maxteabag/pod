@@ -82,11 +82,13 @@ pub trait Wire {
     }
 }
 
-/// How what the user asks becomes work: a router decides, or everything goes to the contact.
+/// How what the user asks becomes work: a router decides, everything goes to the contact, or
+/// the contact itself is in the call, behind the voice ([`crate::oracle::mind`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Strategy {
     Operator,
     DirectContact,
+    AgentMind,
 }
 
 impl Strategy {
@@ -95,6 +97,7 @@ impl Strategy {
         match name {
             None | Some("operator") => Some(Self::Operator),
             Some("direct_contact") => Some(Self::DirectContact),
+            Some(crate::oracle::mind::WORD) => Some(Self::AgentMind),
             Some(_) => None,
         }
     }
@@ -103,6 +106,7 @@ impl Strategy {
         match self {
             Self::Operator => "operator",
             Self::DirectContact => "direct_contact",
+            Self::AgentMind => crate::oracle::mind::WORD,
         }
     }
 }

@@ -33,6 +33,16 @@ answer that followed is the turn with that trace, except where the message was r
 already running: that turn keeps the trace it began with. Read them with
 `GET /voice-events?session=&event=fluid_turn` and then `?trace_id=`.
 
+## An agent behind the voice
+
+An Oracle call with `delegation_strategy: "agent_mind"` (feature `oracle_agent_mind`, Host contract
+311) files both directions between the live voice and the agent, with the agent's `session`:
+
+| Event | Row |
+|---|---|
+| `mind_asked` | One for each time the agent was given what the user said. `text`: their words. `detail.talk`: what it was told of the talk before them, in order: `{"heard": {"text", "cut"}}` (the voice said it; `cut`: the user spoke over it) or `{"given": {"text"}}` (the agent wrote it, and the voice got it). `detail.thread_id`: the call's thread. `trace_id`: the agent's turn |
+| `mind_wrote` | One for each finished text of the agent. `text`: its words. `detail.given`: whether the voice got them; `false` for `SILENT`, and while the call was held |
+
 ## Identity
 
 - **`utterance_id`** ties the client's rows to the server's. Send it as

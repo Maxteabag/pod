@@ -121,7 +121,7 @@ pub(in crate::edge) async fn send_as_with(
     }
     // Check the same member handle that will own the send. Another
     // thread can reassign a session between two directory snapshots.
-    if let OracleDestination::Direct(id) = destination
+    if let OracleDestination::Direct(id) | OracleDestination::Mind(id, _) = destination
         && (member.record.agent_id != id
             || member.record.session != asked
             || member.record.archived_at_ms.is_some()
@@ -310,8 +310,11 @@ pub(in crate::edge) async fn send_as_with(
     }
     // A person's words in a call are speech, answered aloud unless the app says otherwise:
     // its greeting, and what it sends with the call's id.
-    let mut fluid = crate::voice::fluid::of(&request, member.agent.view().speech.lines())?;
-    if let Some(fluid) = &mut fluid {
+    let mut fluid = match destination {
+        OracleDestination::Mind(_, told) => Some(told.clone()),
+        _ => crate::voice::fluid::of(&request, member.agent.view().speech.lines())?,
+    };
+    if let Some(fluid) = fluid.as_mut().filter(|fluid| fluid.speaks()) {
         let session = &member.record.session;
         fluid.waited = app.mouth.waits.told(session, &fluid.heard, now_ms);
     }
@@ -373,8 +376,12 @@ pub(in crate::edge) async fn send_as_with(
     // call. And never where nothing on this Host could speak the agent: such a turn is not
     // framed as spoken, and its reply is not reported as not spoken (issue 802); the agent's
     // profile says once that speech is not set up.
-    // A fluid call is speech alone: it never falls back to text.
-    let wants_speak = request.synthesize_audio.unwrap_or(spoken_unasked) || fluid.is_some();
+    // A fluid call is speech alone: it never falls back to text. Where another model speaks for
+    // the agent, its own voice never does.
+    let wants_speak = match &fluid {
+        Some(fluid) => fluid.speaks(),
+        None => request.synthesize_audio.unwrap_or(spoken_unasked),
+    };
     if wants_speak && made.restricted_speech && app.mouth.uses_managed(&member.record).await {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
@@ -593,6 +600,7 @@ pub(in crate::edge) async fn send_as_with(
     let said = message
         .fluid
         .clone()
+        .filter(clarp_kernel::fluid::Fluid::speaks)
         .map(|fluid| (fluid, message.text.clone()));
     let sent = match app
         .fleet

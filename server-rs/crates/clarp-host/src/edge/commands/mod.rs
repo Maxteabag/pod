@@ -486,6 +486,9 @@ pub(crate) enum OracleDestination<'a> {
     Public,
     Tool,
     Direct(&'a str),
+    /// The user's words in a call where the agent thinks behind a live voice, with the talk
+    /// since their last ones. The agent named takes them, over what it is doing.
+    Mind(&'a str, &'a clarp_kernel::fluid::Fluid),
 }
 
 pub(crate) async fn send_oracle_message(
@@ -493,12 +496,25 @@ pub(crate) async fn send_oracle_message(
     request: SendRequest,
     destination: OracleDestination<'_>,
 ) -> Result<SendResponse, ApiError> {
+    send_oracle_message_from(app, request, destination, None).await
+}
+
+/// The same from a phone the Host knows: what its Lockdown closes stays closed in a call.
+pub(crate) async fn send_oracle_message_from(
+    app: &App,
+    request: SendRequest,
+    destination: OracleDestination<'_>,
+    device_id: Option<&str>,
+) -> Result<SendResponse, ApiError> {
     send_as_with(
         app,
         request,
         false,
         None,
-        &crate::coordination::Made::default(),
+        &crate::coordination::Made {
+            caller_device_id: device_id.map(str::to_owned),
+            ..Default::default()
+        },
         None,
         destination,
     )

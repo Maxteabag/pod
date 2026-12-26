@@ -239,6 +239,18 @@ async fn said(member: &Member, most: usize) -> Option<Vec<Said>> {
     Some(rows.collect())
 }
 
+/// The newest messages between an agent and its user, the oldest first: whether the agent wrote
+/// it, and its words.
+pub(super) async fn newest_said(member: &Member, most: usize) -> Vec<(bool, String)> {
+    let rows = said(member, most).await.unwrap_or_default();
+    let talk = rows.into_iter().filter_map(|row| match row.role.as_str() {
+        "assistant" => Some((true, row.text)),
+        "user" => Some((false, row.text)),
+        _ => None,
+    });
+    talk.collect()
+}
+
 fn messages(rows: &[Said]) -> Vec<Message<'_>> {
     let rows = rows.iter().map(|row| Message {
         id: &row.id,

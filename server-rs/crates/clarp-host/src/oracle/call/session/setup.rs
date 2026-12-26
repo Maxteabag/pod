@@ -7,6 +7,8 @@ pub(in crate::oracle::call) struct Prepared {
     pub(super) languages: Vec<String>,
     roster: Value,
     pub(super) no_cues: bool,
+    /// What the voice is told where the agent thinks behind it.
+    mind: Option<String>,
 }
 
 impl Prepared {
@@ -41,6 +43,7 @@ impl Prepared {
             let directory = app.fleet.directory();
             tools::voice_roster(&directory, &call.asked.contact)
         };
+        let mind = mind::voice_of(app, call).await;
         let (machine, history) = with_memory(app, |memory| {
             if activate {
                 let _ = memory.reconcile(opened, &book, now_ms);
@@ -86,11 +89,12 @@ impl Prepared {
             languages,
             roster,
             no_cues,
+            mind,
         })
     }
 
     pub(in crate::oracle::call) fn beginning(&self, call: &Call, model: &str) -> Value {
-        voice::beginning(&Beginning {
+        let told = Beginning {
             model,
             roster: Some(&self.roster),
             direct: call.asked.strategy == Strategy::DirectContact,
@@ -101,6 +105,10 @@ impl Prepared {
                 .map(|context| &context["terms"]),
             history: self.history.as_array().map_or(&[][..], Vec::as_slice),
             languages: &self.languages,
-        })
+        };
+        match &self.mind {
+            Some(instructions) => voice::beginning_with(&told, instructions.clone()),
+            None => voice::beginning(&told),
+        }
     }
 }

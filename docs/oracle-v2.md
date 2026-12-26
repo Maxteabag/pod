@@ -36,6 +36,42 @@ input/output quiet gate reduces timing pressure but is not a proven complete
 solution. Provider/controlled-audio tests are separate from microphone,
 Bluetooth, vehicle and physical playback verification.
 
+## An agent behind the voice
+
+With `oracle_agent_mind` (contract 311), a call can name
+`delegation_strategy: "agent_mind"` and one of the user's agents as
+`oracle_session`. It is an opt-in trial: a call that names `operator`,
+`direct_contact` or nothing is held as before. It needs the personal OpenAI
+GPT-Live 1.2 voice and an agent whose words may go to a cloud voice. Any other
+call of this kind is refused, never held another way. `v2` of
+`GET /oracle/status` carries `agent_mind: true` and `voice_usd_per_minute`
+where it can be made. The voice bills the owner's OpenAI key by the minute for
+as long as the call is open; what the agent uses comes on top, on its own plan.
+
+GPT-Live answers at once and keeps the user company. The agent is the same one
+the user writes with: its own conversation, model, tools and files.
+
+- About 0.8 seconds after the last word of the transcript, the user's words go
+  to the agent as a message of theirs, which their chat shows. Text typed into
+  the call goes the same way. The message takes over a turn that runs, as in a
+  [fluid call](protocol.md#fluid-calls-call_mode-and-heard_playback-feature-fluid_call_mode-rust-host-contract-310).
+- With them the agent's tool alone is told what the voice said since the
+  user's last words, where the user spoke over it, what the agent wrote and
+  gave to the voice, whether its work was stopped there, and earlier words it
+  had not begun to answer.
+- Every finished text of the agent goes to the voice at once and whole, as
+  commentary. The exact text `SILENT` is the agent's way to say nothing more,
+  and is not passed on. What the agent writes in turns nobody spoke for (a
+  background job that ended) goes to the voice too; what it writes to other
+  agents does not.
+- The voice is told when the agent is done, failed, or never got the words.
+
+What to say, repeat, drop or look up is left to the two models. The Host asks
+no router, relays nothing in parts and holds nothing back for a quiet moment;
+it does not announce other agents' decisions or results in such a call. The
+[voice timeline](voice-tracing.md#an-agent-behind-the-voice) keeps what the
+agent was asked and what it wrote.
+
 ## Managed Gemini model reporting
 
 With `oracle_managed_model_receipt` (contract 252), the managed picker

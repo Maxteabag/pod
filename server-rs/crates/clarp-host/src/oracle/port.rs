@@ -139,6 +139,10 @@ impl OracleControlPort for App {
             if webrtc {
                 status["v2_tinkered"] = status["v2"].clone();
                 status["v2_tinkered"]["router"] = Value::String("api".into());
+                // Its own agent can think behind this voice, whose provider bills by the minute.
+                status["v2"]["agent_mind"] = Value::Bool(true);
+                status["v2"]["voice_usd_per_minute"] =
+                    Value::from(clarp_kernel::oracle::mind::VOICE_USD_PER_MINUTE);
             } else {
                 super::call::webrtc::pack_fields(
                     &mut status["v2_tinkered"],

@@ -68,7 +68,8 @@ impl Conversation {
             self.drain_audio(wire);
         }
         self.flush_cues(wire, now);
-        if self.held || !self.opening_done() {
+        // The agent in the call tells of its own work.
+        if self.held || self.thinks_behind() || !self.opening_done() {
             return false;
         }
         if self
@@ -221,7 +222,7 @@ impl Conversation {
         let mut relay = relay::result_relay(row, None).ok()?;
         let finding = match self.strategy {
             Strategy::DirectContact => finding_identity(row),
-            Strategy::Operator => None,
+            Strategy::Operator | Strategy::AgentMind => None,
         };
         self.findings.insert(row.delegation_id.clone(), finding);
         if let Some(cursor) = self.cursors.get(&row.delegation_id).and_then(Value::as_i64) {
