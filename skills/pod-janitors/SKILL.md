@@ -14,7 +14,7 @@ voice recipients. An existing agent can be converted explicitly, preserving its
 identity, model and conversation. New and converted Janitors are always paused.
 Use `pod-admin sessions` to resolve the exact session and stable agent ID first.
 
-## Host Janitor Defaults (contract 311, `janitor_default_tiers`)
+## Host Janitor Defaults (contract 312, `janitor_default_tiers`)
 
 A janitor runs on the default of its tier unless it was given a model of its own.
 

@@ -93,7 +93,7 @@ pub const FEATURES: &[(&str, u64)] = &[
     ("local_computer_bridge", 287),
     ("lockdown_mode", 286),
     ("janitor_defaults", 285),
-    ("janitor_default_tiers", 311), // `fast` and `deep` in `/janitors/defaults`.
+    ("janitor_default_tiers", 312), // `fast` and `deep` in `/janitors/defaults`.
     ("intentions_qa", 270),
     ("intentions_hygiene", 279),
     ("intentions_question_activity", 273),

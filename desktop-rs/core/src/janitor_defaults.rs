@@ -1,4 +1,4 @@
-//! The Host's two Janitor Defaults (Host contract 311, feature
+//! The Host's two Janitor Defaults (Host contract 312, feature
 //! `janitor_default_tiers`; `GET`/`PATCH /janitors/defaults`): what a janitor
 //! runs on unless it was given a model of its own. Fast is for the janitors
 //! somebody waits for, Deep for those whose judgment matters more. Deep is one

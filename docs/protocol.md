@@ -3532,7 +3532,7 @@ not sweep in quiet hours or once the day's taps are spent, and holds nothing.
 
 `provider` and `model` are the Deep tier of the
 [Janitor Defaults](#host-janitor-defaults-get-janitorsdefaults-and-patch-janitorsdefaults), which the
-Goal Keeper and the speech vocabulary curator run on too (Rust Host contract 311). `model` is empty where
+Goal Keeper and the speech vocabulary curator run on too (Rust Host contract 312). `model` is empty where
 the tool's own is used.
 
 `GET /proactive-settings` answers:
@@ -4212,7 +4212,7 @@ itself is listed and controlled like any other (`/janitors`), template
 
 ### Host Janitor Defaults: `GET /janitors/defaults` and `PATCH /janitors/defaults`
 
-Added in contract 285 (`janitor_defaults`); two tiers since contract 311
+Added in contract 285 (`janitor_defaults`); two tiers since contract 312
 (`janitor_default_tiers`). What a janitor runs on unless it was given a model of its own.
 
 | Tier | For | Who follows it |
@@ -4239,7 +4239,7 @@ Added in contract 285 (`janitor_defaults`); two tiers since contract 311
   `400 Bad Request` and changes neither tier where any of it is not valid.
 - The Deep tier is one value with `provider` and `model` of
   [`/proactive-settings`](#proactive-thinking-proactive-settings-and-agent-proactive-feature-proactive_thinking-rust-host-contract-304):
-  what was set there before contract 311 is the Deep tier, a change in either place shows in both,
+  what was set there before contract 312 is the Deep tier, a change in either place shows in both,
   and either sends `proactive-settings-updated`.
 - A janitor's own model wins over its tier. `GET /janitors/<session>` of the Goal Keeper and
   the message delegator shows `model` and `effort` empty while they follow their tier; setting
