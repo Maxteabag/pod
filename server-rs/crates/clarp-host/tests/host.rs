@@ -20055,7 +20055,8 @@ fn an_app_says_which_agent_its_user_looks_at_and_whether_it_is_in_front() {
             ("deepgram", false),
             ("elevenlabs", false),
             ("cartesia", false),
-            ("google", false)
+            ("google", false),
+            ("openrouter", false)
         ]
     );
     assert_eq!(

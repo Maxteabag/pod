@@ -90,9 +90,15 @@ fn a_user_is_told_of_a_failed_turn_as_the_python_host_tells_it() {
         );
         let ours = told(kind, text, "claude-opus-5-5", Known::default());
         let theirs = &vector["told"];
-        if ours.message != theirs["message"].as_str().unwrap()
-            || ours.row != theirs["row"].as_str().unwrap()
-        {
+        let said = |field: &str| theirs[field].as_str().unwrap().to_owned();
+        let (mut message, mut row) = (said("message"), said("row"));
+        // A tool that was never signed in is told so here, not that its sign-in expired
+        // (`docs/differences.md`): the sentence is this Host's own, the rest of the row the same.
+        if kind == failures::AUTH && failures::never_signed_in(text) {
+            row = row.replacen(&message, failures::NOT_SIGNED_IN, 1);
+            message = failures::NOT_SIGNED_IN.to_owned();
+        }
+        if ours.message != message || ours.row != row {
             wrong.push(format!(
                 "{kind} {text:?}: {ours:?}, the Python Host: {theirs}"
             ));

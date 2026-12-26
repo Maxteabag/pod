@@ -2,8 +2,9 @@
 import sys
 
 # Model discovery has a short deadline. A listing never starts the HTTP fixture.
+# The Host runs OpenCode 1.x and starts no turn of a later one.
 if "--version" in sys.argv:
-    print("9.9");sys.exit(0)
+    print("1.9");sys.exit(0)
 if sys.argv[1:]==["models","--verbose"]:
     print("fake/Other\nfake/org/DeepSeek");sys.exit(0)
 
