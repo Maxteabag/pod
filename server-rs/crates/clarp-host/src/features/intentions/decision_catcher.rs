@@ -16,7 +16,7 @@ use clarp_speech::markup::clean_for_display;
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
 
-use super::janitor::{clip, trigger_prompt};
+use super::janitor::{self, clip, shown_end, trigger_prompt};
 use crate::edge::App;
 use crate::features::janitor_defaults::Tier;
 use crate::features::package_control::{record, runtime_config};
@@ -138,15 +138,11 @@ fn window(rows: &[Versioned], running: Option<u64>, since: &Since<'_>) -> Check<
             .enumerate()
             .map(|(at, (id, role, _, text, _))| {
                 if at < earlier {
-                    return json!({"id": id, "role": role, "text": clip(text, 4000)});
+                    return json!({"id": id, "role": role, "text": janitor::shown(text, 4000)});
                 }
                 // The question is often the last line of a long summary.
-                let start = text
-                    .char_indices()
-                    .rev()
-                    .nth(15_999)
-                    .map_or(0, |(at, _)| at);
-                json!({"id": id, "role": role, "text": text[start..], "new": true})
+                let end = shown_end(text, 16_000);
+                json!({"id": id, "role": role, "text": end, "new": true})
             })
             .collect(),
         new,

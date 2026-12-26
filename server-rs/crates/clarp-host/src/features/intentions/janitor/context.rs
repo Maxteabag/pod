@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use super::{Row, clip};
+use super::{Row, clip, shown};
 
 fn upload(word: &str) -> Option<&Path> {
     let token = word.trim_matches(['(', ')', '[', ']', '<', '>', '"', '\'', '`', ',', ';']);
@@ -42,7 +42,7 @@ pub(super) fn prompt(text: &str, chars: usize) -> String {
             cleaned.push_str(piece);
         }
     }
-    clip(&cleaned, chars).to_owned()
+    shown(&cleaned, chars).into_owned()
 }
 
 pub(super) fn messages(rows: &[Row]) -> Vec<Value> {
@@ -61,14 +61,14 @@ pub(super) fn messages(rows: &[Row]) -> Vec<Value> {
                     "role": "assistant",
                     "type": "note",
                     "at_ms": r.at_ms,
-                    "text": clip(&r.text, 16000),
+                    "text": shown(&r.text, 16000),
                 })
             } else {
                 json!({
                     "id": r.id,
                     "role": "assistant",
                     "at_ms": r.at_ms,
-                    "text": clip(&r.text, 16000),
+                    "text": shown(&r.text, 16000),
                 })
             }
         })

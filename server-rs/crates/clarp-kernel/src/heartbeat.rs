@@ -57,7 +57,7 @@ pub const FLOOD_WINDOW_S: f64 = 60.0;
 pub const FLOOD_THRESHOLD: usize = 5;
 /// An answer with the word in it and no more than this beside it is no answer to show.
 pub const ACK_MAX_CHARS: usize = 300;
-/// How many lines of a plan an agent is shown.
+/// How many lines of a plan an agent is shown. It is told how many more there are.
 const PLAN_LINES_MOST: usize = 12;
 
 /// The owner's settings for every agent of the Host that has the heartbeat on.
@@ -299,18 +299,24 @@ pub fn prompt_text(interrupted: bool, plan: Option<(&str, &[PlanLine])>) -> Stri
     };
     text.push_str("\n\nDurable plan: ");
     text.push_str(python::first(title, 240));
-    let open = lines.iter().filter(|line| {
+    let mut open = lines.iter().filter(|line| {
         let standing = matches!(line.status.as_str(), "pending" | "in_progress" | "blocked");
         standing && !python::strip(&line.title).is_empty()
     });
     let mut shown = 0;
-    for line in open.take(PLAN_LINES_MOST) {
+    for line in open.by_ref().take(PLAN_LINES_MOST) {
         let title = python::first(python::strip(&line.title), 300);
         text.push_str(&format!("\n- [{}] {title}", line.status));
         shown += 1;
     }
     if shown == 0 {
         text.push_str("\n- No pending, in-progress, or blocked items.");
+    }
+    let left = open.count();
+    if left > 0 {
+        text.push_str(&format!(
+            "\n- [{left} more open items not shown: read the whole plan]"
+        ));
     }
     text
 }

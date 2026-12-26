@@ -5,6 +5,7 @@ pub(super) mod agent;
 mod context;
 pub(super) mod hygiene;
 
+use std::borrow::Cow;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -103,8 +104,8 @@ fn open_item(r: &TrackedIntentionRecord) -> Value {
     json!({
         "id": r.id,
         "kind": r.kind,
-        "title": clip(&r.title, 240),
-        "summary": clip(&r.summary, 4000),
+        "title": shown(&r.title, 240),
+        "summary": shown(&r.summary, 4000),
         "state": r.status,
         "source_prompt": source.map(|text| context::prompt(text, 4000)),
     })
@@ -223,6 +224,24 @@ pub(super) fn clip(text: &str, count: usize) -> &str {
     text.char_indices()
         .nth(count)
         .map_or(text, |(end, _)| &text[..end])
+}
+
+/// The same for a model to read, which is told how much of it is not there.
+pub(super) fn shown(text: &str, count: usize) -> Cow<'_, str> {
+    let kept = clip(text, count);
+    match text[kept.len()..].chars().count() {
+        0 => Cow::Borrowed(text),
+        left => Cow::Owned(format!("{kept}… [{left} more characters not shown]")),
+    }
+}
+
+/// The end of a text for a model to read, which is told how much went before it.
+pub(super) fn shown_end(text: &str, count: usize) -> Cow<'_, str> {
+    let Some(left) = text.chars().count().checked_sub(count).filter(|&n| n > 0) else {
+        return Cow::Borrowed(text);
+    };
+    let kept = &text[clip(text, left).len()..];
+    Cow::Owned(format!("[{left} earlier characters not shown] …{kept}"))
 }
 
 /// Who the idle check signs its flags as.
@@ -363,6 +382,17 @@ mod tests {
             is_note: false,
             at_ms: 1,
         }
+    }
+
+    #[test]
+    fn a_text_that_is_cut_for_the_model_says_so() {
+        assert_eq!(shown("blåbær", 6), "blåbær");
+        assert_eq!(shown("blåbær", 3), "blå… [3 more characters not shown]");
+        assert_eq!(shown_end("blåbær", 6), "blåbær");
+        assert_eq!(
+            shown_end("blåbær", 3),
+            "[3 earlier characters not shown] …bær"
+        );
     }
 
     #[test]
