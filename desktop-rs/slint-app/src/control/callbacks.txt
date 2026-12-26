@@ -173,10 +173,10 @@ DashboardsBridge confirm_delete_active void -
 DashboardsBridge drill_back void -
 DashboardsBridge drill_jump void int
 DashboardsBridge drill_retry void -
+DashboardsBridge menu_action void string
 DashboardsBridge open_html_browser void -
 DashboardsBridge refresh_active void -
 DashboardsBridge refresh_list void -
-DashboardsBridge request_delete void -
 DashboardsBridge run_action void int
 DashboardsBridge select void string
 DialogsBridge select_copy_all void -

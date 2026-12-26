@@ -2181,7 +2181,7 @@ msgstr "Slett MCP-server"
 msgid "Delete artifact"
 msgstr "Slett artefakt"
 
-#. Dashboard library, accessible name for the delete button
+#. Dashboard library, the last entry of the open dashboard's "…" menu (verb phrase): asks, then deletes it
 msgid "Delete dashboard"
 msgstr "Slett dashbord"
 

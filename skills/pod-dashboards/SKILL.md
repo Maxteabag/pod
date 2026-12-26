@@ -118,6 +118,10 @@ CLARP_URL="${CLARP_SERVER_URL:-http://${CLARP_HOST_ADDR:-127.0.0.1:7690}}"
     "badge_tone": "good",
     "badge_count": 3
   },
+  "menu": [ /* optional entries for the page's ••• menu */
+    {"label": "History", "icon": "clock.arrow.circlepath", "action": {"type": "drill_down", "title": "History", "action_id": "history"}},
+    {"label": "Clear history", "style": "destructive", "action": {"type": "action", "id": "clear"}}
+  ],
   "blocks": [ /* optional untitled top-level blocks */ ],
   "sections": [
     {
@@ -153,6 +157,17 @@ CLARP_URL="${CLARP_SERVER_URL:-http://${CLARP_HOST_ADDR:-127.0.0.1:7690}}"
 | `table` | `headers`: `[string]`, `rows`: `[[string]]`, `sortable?`, `filterable?`, `dense?` | Interactive sortable/filterable native table card |
 | `card` (default fallback) | `title?`, `body?` (or `text?`), `icon?`, `tone?` | Informational card |
 | `divider` | _(none)_ | Horizontal rule |
+
+### The page's ••• menu (`menu`)
+
+Put controls for the page itself (History, Wake author, Clear) in `menu` instead of the first block. An entry is an
+`actions` item: `label`, `icon?`, `style?` and any `action` listed below. `menu_actions` is read as an alias.
+
+- iOS contract 146 or newer and Pod Desktop show them; Android and older apps ignore the field, so keep anything the user
+  must be able to reach there in a block as well.
+- `"style": "destructive"` puts an entry last, in red, and asks before it runs.
+- An entry without a label, or whose action lacks what it needs, is left out.
+- A drilled-in page on Pod Desktop shows the `menu` of its own `spec`.
 
 ### Tone Values
 

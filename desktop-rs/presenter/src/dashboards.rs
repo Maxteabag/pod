@@ -2,7 +2,8 @@
 //! and loopback JS bridge injection.
 
 use clarp_core::dashboards::{
-    self, DashboardKind, NativeDashboardAction, NativeDashboardBlock, NativeDashboardSpec,
+    self, DashboardKind, NativeActionItem, NativeDashboardAction, NativeDashboardBlock,
+    NativeDashboardSpec,
 };
 
 use crate::ports::DashboardsDataPort;
@@ -239,6 +240,8 @@ pub struct DashboardSurfaceVm {
     pub html_length_label: String,
     pub blocks: Vec<DashBlockVm>,
     pub actions: Vec<NativeDashboardAction>,
+    /// The open page's own menu entries, those that destroy something last.
+    pub menu: Vec<NativeActionItem>,
     pub auto_refresh_id: String,
     pub auto_refresh_sec: u64,
     pub breadcrumbs: Vec<String>,
@@ -352,6 +355,13 @@ pub fn project_surface_with_state(
                 (false, String::new(), String::new(), Vec::new(), Vec::new())
             };
 
+        let mut menu = match top_frame {
+            Some(frame) => frame.spec.as_ref(),
+            None => active.spec.as_ref(),
+        }
+        .map_or_else(Vec::new, |s| s.menu.clone());
+        menu.sort_by_key(NativeActionItem::is_destructive);
+
         DashboardSurfaceVm {
             dashboards: list_rows,
             auto_refresh_id: selected_id.clone(),
@@ -383,6 +393,7 @@ pub fn project_surface_with_state(
             html_length_label,
             blocks,
             actions,
+            menu,
             breadcrumbs,
             drill_depth,
             drill_loading,
@@ -414,6 +425,7 @@ pub fn project_surface_with_state(
             html_length_label: String::new(),
             blocks: Vec::new(),
             actions: Vec::new(),
+            menu: Vec::new(),
             auto_refresh_id: String::new(),
             auto_refresh_sec: 0,
             breadcrumbs: Vec::new(),
@@ -579,6 +591,9 @@ mod tests {
                     subtitle: String::new(),
                     blocks: vec![NativeDashboardBlock::Divider],
                 }],
+                menu: ["destructive", "secondary"]
+                    .map(|style| NativeActionItem { label: style.into(), style: style.into(), ..Default::default() })
+                    .into(),
             }),
             ..DashboardDetail::default()
         };
@@ -596,6 +611,7 @@ mod tests {
         assert_eq!(vm.active_refresh_label, "Every 1m");
         assert_eq!(vm.blocks.len(), 2);
         assert!(vm.confirm_delete);
+        assert_eq!(vm.menu.iter().map(|i| i.label.as_str()).collect::<Vec<_>>(), ["secondary", "destructive"]);
         assert_eq!(vm.auto_refresh_sec, 60);
     }
 

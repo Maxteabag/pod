@@ -1,0 +1,11 @@
+#. Dashboard library, the last entry of the open dashboard's "…" menu (verb phrase): asks, then deletes it
+msgid "Delete dashboard"
+msgstr "डैशबोर्ड हटाएँ"
+
+#. Dashboards, title of the question before a menu entry that destroys something runs; the value is the entry's own name
+msgid "{}?"
+msgstr "{}?"
+
+#. Dashboards, the question itself, before a menu entry that destroys something runs
+msgid "This runs on your computer and may not be undoable."
+msgstr "यह आपके कंप्यूटर पर चलता है और शायद वापस न लिया जा सके।"

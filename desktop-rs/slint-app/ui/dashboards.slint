@@ -10,8 +10,9 @@ import { Badge } from "kit/chips.slint";
 import { Label, Caption } from "kit/labels.slint";
 import { LoadProblem } from "kit/load_problem.slint";
 import { PageHeader } from "kit/page_header.slint";
+import { RowMenu, RowAction } from "kit/row_menu.slint";
 
-export { NativeBridge, DashBand, DashColumn, DashChoice, DashboardListItem, DashMetricTile, DashProgressRow, DashChartBar, DashListRow, DashPillItem, DashActionButton, DashTableRow, DashBlockView, DashboardsBridge }
+export { NativeBridge, DashBand, DashColumn, DashChoice, DashboardListItem, DashMetricTile, DashProgressRow, DashChartBar, DashListRow, DashPillItem, DashActionButton, DashTableRow, DashBlockView, DashboardsBridge, RowAction }
 
 export component Dashboards inherits GlassPage {
     callback close();
@@ -207,13 +208,12 @@ export component Dashboards inherits GlassPage {
                                 text: @tr("Open in browser");
                                 clicked => { DashboardsBridge.open-html-browser(); }
                             }
-                            if !DashboardsBridge.confirm-delete: IconButton {
+                            if !DashboardsBridge.confirm-delete: RowMenu {
                                 y: (parent.height - self.height) / 2;
-                                icon: @image-url("icons/trash.svg");
-                                tint: Palette.danger;
-                                // i18n: Dashboard library, accessible name for the delete button
-                                label: @tr("Delete dashboard");
-                                clicked => { DashboardsBridge.request-delete(); }
+                                // i18n: Dashboard library, the "…" button beside the open dashboard's title
+                                label: @tr("More actions");
+                                actions: DashboardsBridge.menu;
+                                chosen(id) => { DashboardsBridge.menu-action(id); }
                             }
                             if DashboardsBridge.confirm-delete: HorizontalLayout {
                                 height: Grid.u15;

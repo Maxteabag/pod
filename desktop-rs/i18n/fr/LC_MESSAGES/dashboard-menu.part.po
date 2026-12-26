@@ -1,0 +1,11 @@
+#. Dashboard library, the last entry of the open dashboard's "…" menu (verb phrase): asks, then deletes it
+msgid "Delete dashboard"
+msgstr "Supprimer le tableau de bord"
+
+#. Dashboards, title of the question before a menu entry that destroys something runs; the value is the entry's own name
+msgid "{}?"
+msgstr "{} ?"
+
+#. Dashboards, the question itself, before a menu entry that destroys something runs
+msgid "This runs on your computer and may not be undoable."
+msgstr "Cette action s’exécute sur votre ordinateur et peut être irréversible."

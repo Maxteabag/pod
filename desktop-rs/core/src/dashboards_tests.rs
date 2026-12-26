@@ -311,3 +311,46 @@ fn parses_multimodal_blocks_and_resolves_dashboard_assets() {
         other => panic!("expected Video, got {other:?}"),
     }
 }
+
+#[test]
+fn a_spec_menu_keeps_complete_entries_in_order_and_never_blanks_the_page() {
+    let labels = |spec: &NativeDashboardSpec| spec.menu.iter().map(|i| i.label.clone()).collect::<Vec<_>>();
+    let spec = parse_native_spec(&json!({
+        "header": {"title": "Pulse"},
+        "menu": [
+            {"label": "Wake author", "icon": "arrow.clockwise", "action": {"type": "action", "id": "wake", "payload": {"tier": "a"}}},
+            {"label": "History", "action": {"type": "drill_down", "title": "History", "action_id": "history"}},
+            {"label": "Clear history", "style": "Destructive", "action": {"id": "clear"}},
+            {"label": "Ask", "action": {"type": "send_agent", "session": "lab", "text": "Wake"}},
+            {"label": "Chat", "action": {"type": "open_chat", "session": "lab"}},
+            {"label": "Site", "action": {"type": "open_url", "url": "https://example.com/a"}},
+            {"label": "Refresh", "action": {"type": "refresh"}},
+            {"icon": "star"}, 7, {"label": "Nothing"},
+            {"label": "  ", "action": {"type": "refresh"}},
+            {"label": "No session", "action": {"type": "open_chat"}},
+            {"label": "No text", "action": {"type": "send_agent", "session": "lab"}},
+            {"label": "File", "action": {"type": "open_url", "url": "file:///etc/hosts"}},
+            {"label": "Nowhere", "action": {"type": "drill_down"}}
+        ]
+    }))
+    .unwrap();
+    assert_eq!(labels(&spec), ["Wake author", "History", "Clear history", "Ask", "Chat", "Site", "Refresh"]);
+    assert_eq!(spec.menu.iter().filter(|i| i.is_destructive()).count(), 1);
+    assert_eq!(spec.menu[0].action.payload, json!({"tier": "a"}));
+
+    // `menu` wins over its alias, unless it is not a list.
+    let refresh = |label: &str| json!([{"label": label, "action": {"type": "refresh"}}]);
+    let both = json!({"menu": refresh("Menu"), "menu_actions": refresh("Alias")});
+    assert_eq!(labels(&parse_native_spec(&both).unwrap()), ["Menu"]);
+    let alias = json!({"menu": null, "menu_actions": refresh("Alias")});
+    assert_eq!(labels(&parse_native_spec(&alias).unwrap()), ["Alias"]);
+    let wrong = parse_native_spec(&json!({"blocks": [{"type": "card", "body": "Hi"}], "menu": "History"})).unwrap();
+    assert!(wrong.menu.is_empty() && wrong.sections.len() == 1);
+
+    // A desktop layout does not lose the menu declared beside it.
+    let detail = parse_detail(json!({
+        "id": "pulse",
+        "spec": {"desktop_layout": {"blocks": [{"type": "card", "body": "Wide"}]}, "menu": refresh("Menu")}
+    }).as_object().unwrap()).unwrap();
+    assert_eq!(labels(&detail.spec.unwrap()), ["Menu"]);
+}
