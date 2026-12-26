@@ -30,6 +30,7 @@ pub(crate) mod gateway;
 mod gateway_mcp;
 #[cfg(test)]
 mod gateway_tests;
+mod gateway_wait;
 mod holder;
 pub(crate) mod muse;
 pub(crate) mod opencode;

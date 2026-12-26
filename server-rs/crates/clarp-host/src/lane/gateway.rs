@@ -4,7 +4,6 @@
 //! Zero external CLI subprocesses and zero raw bash/shell execution.
 
 use std::collections::BTreeMap;
-use std::io::BufRead as _;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,6 +22,7 @@ use crate::launcher::Told;
 
 pub use super::gateway_mcp::GatewayMcpEndpoint;
 use super::gateway_mcp::ToolCatalog;
+use super::gateway_wait as wait;
 
 /// Default maximum tool-call loop iterations per gateway turn.
 const DEFAULT_MAX_TOOL_ROUNDS: usize = 8;
@@ -408,8 +408,7 @@ fn stream_completion_round(
     if !req.api_key.trim().is_empty() {
         http_req = http_req.header("Authorization", &format!("Bearer {}", req.api_key.trim()));
     }
-    let mut response = http_req
-        .send_json(&payload)
+    let mut response = wait::unless_stopped(cancel, move || http_req.send_json(&payload))?
         .map_err(|err| format!("gateway transport error: {err}"))?;
     let status = response.status().as_u16();
     let content_type = response
@@ -442,16 +441,12 @@ fn stream_completion_round(
         return parse_non_streaming_completion(&val, emit);
     }
 
-    let reader = std::io::BufReader::new(response.into_body().into_reader());
+    let lines = wait::Lines::of(response.into_body().into_reader())?;
     let mut round = StreamRound::default();
     let mut pending_tools: BTreeMap<usize, AccumulatedToolCall> = BTreeMap::new();
     let mut saw_text = false;
 
-    for line_res in reader.lines() {
-        if cancel.load(Ordering::Acquire) {
-            return Err("gateway turn cancelled".to_string());
-        }
-        let line = line_res.map_err(|err| format!("gateway stream read error: {err}"))?;
+    while let Some(line) = lines.next(cancel)? {
         let Some(data) = line.strip_prefix("data:") else {
             continue;
         };
