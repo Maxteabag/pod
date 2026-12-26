@@ -1,8 +1,8 @@
 use super::*;
 use clarp_kernel::vocabulary::guidance::{self, Agent, GLOSSARY_KEY, NAMES_KEY};
 
-pub(crate) fn active_names(directory: &Directory) -> Vec<String> {
-    guidance::active_names(directory.members.iter().map(|m| {
+fn agents(directory: &Directory) -> impl Iterator<Item = Agent<'_>> {
+    directory.members.iter().map(|m| {
         let r = &m.record;
         Agent {
             persona: &r.persona,
@@ -15,7 +15,18 @@ pub(crate) fn active_names(directory: &Directory) -> Vec<String> {
             deleted: r.deleted_at_ms.is_some(),
             janitor: r.is_janitor,
         }
-    }))
+    })
+}
+
+/// The names of the agents that are not put away, the latest active first, helpers last.
+pub(crate) fn active_names(directory: &Directory) -> Vec<String> {
+    guidance::active_names(agents(directory))
+}
+
+/// The same without the helpers. Most of a fleet is helpers, named after their work, and
+/// nobody says those names.
+pub(crate) fn top_level_names(directory: &Directory) -> Vec<String> {
+    guidance::active_names(agents(directory).filter(|agent| agent.role != "helper"))
 }
 
 fn payload(directory: &Directory) -> Value {

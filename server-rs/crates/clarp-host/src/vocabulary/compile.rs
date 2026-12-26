@@ -100,7 +100,7 @@ pub async fn compile(
     let record = dir.by_session(session).map(|m| &m.record);
     use clarp_kernel::vocabulary::guidance;
     let names = if delegated && guidance::names_enabled(dir.setting(guidance::NAMES_KEY)) {
-        crate::heard::guidance::active_names(&dir)
+        crate::heard::live::names(&dir, selected.trim())
     } else {
         Vec::new()
     };
