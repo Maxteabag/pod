@@ -248,3 +248,39 @@ fn parse_verdict_handles_canonical_and_legacy_shapes() {
     );
     assert!(parse_verdict("not json").is_err());
 }
+
+/// Only the agents that were last active were shown to the model, and it was not told of the
+/// others: a message to one of those by its name went to another, or came back as a question.
+#[tokio::test]
+async fn the_model_is_shown_every_agent_and_told_whose_messages_were_not_read() {
+    let place = crate::unkept::at_the_port::place("router-roster");
+    let app = place.app().await;
+    let few = build_reading("Hi", "", &[], &frontier());
+    assert!(!few.asked.contains("about_agents"));
+
+    let mut sessions = Vec::new();
+    for at in 0..AGENTS_WITH_MESSAGES + 2 {
+        let asked = clarp_protocol::requests::CreateAgentRequest {
+            name: format!("Worker {at}"),
+            backend: Some("scripted".into()),
+            ..Default::default()
+        };
+        let made = app.fleet.create(asked).await.unwrap().unwrap();
+        sessions.push(made.session.clone());
+    }
+    let roster = build_roster(&app, "", None).await;
+    assert_eq!(roster.len(), sessions.len());
+    let shown = build_reading("Tell worker 0 to go on", "", &roster, &frontier()).asked;
+    for session in &sessions {
+        assert!(shown.contains(&format!("\"{session}\"")), "{session}");
+    }
+    assert!(shown.contains("about_agents"));
+}
+
+fn frontier() -> FrontierRuntime {
+    FrontierRuntime {
+        backend: "scripted".into(),
+        model: None,
+        effort: None,
+    }
+}
