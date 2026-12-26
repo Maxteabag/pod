@@ -1,4 +1,5 @@
 ActivityRow.toggled - void window.pointer
+ActivitySummary.toggled - void ui.appwindow.toggle_activity
 AppOverlays.edit_shortcuts - void ui.appwindow.run_command
 AppOverlays.link_clicked string void ui.appwindow.link_clicked
 AppOverlays.overlay_closed - void ui.appwindow.overlay_closed
