@@ -126,6 +126,9 @@ fn the_texts_are_there() {
         "split",
         "speak_by_hook",
         "speak_at_head",
+        "quiet_by_hook",
+        "quiet_at_head",
+        "quiet_after_opening",
         "neutral",
         "light",
         "conversational",
@@ -417,4 +420,34 @@ fn agents_messages_that_waited_together_stand_under_their_senders() {
         "\n\n[1] From Ivy (ivy-1):\ndone\n\n[2] From Boss:\nshut it down\
          \n\n[2] From Oak (oak):\nblocked"
     );
+}
+
+#[test]
+fn an_agent_is_told_to_keep_quiet_or_to_narrate_and_never_both() {
+    for text_ack in [false, true] {
+        for level in 0..=NARRATION_MOST {
+            let turn = Turn {
+                persona: "Mike".to_string(),
+                spoken: Some(Sound {
+                    narration: level,
+                    ..Sound::default()
+                }),
+                text_ack,
+                ..Turn::default()
+            };
+            for told in [turn.beside("mike"), turn.at_head("mike")] {
+                let quiet =
+                    told.contains("STAY SILENT") || told.contains("Do NOT wrap intermediate");
+                assert_eq!(quiet, level == 0, "level {level}: {told}");
+                assert_eq!(
+                    told.matches("Narration level: ").count(),
+                    usize::from(level > 0),
+                    "level {level}: {told}"
+                );
+                assert!(told.contains(narration(level)));
+                assert!(!told.contains("{working}") && !told.contains("{opening}"));
+                assert!(!told.contains("ElevenLabs"), "{told}");
+            }
+        }
+    }
 }

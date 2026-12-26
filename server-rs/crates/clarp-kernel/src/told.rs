@@ -13,7 +13,9 @@
 //! settings made up for it (`tests/fixtures/told-vectors.json`, written by
 //! `server-rs/tools/told-vectors.py`).
 //! Since 26 Dec 2026 an agent is also asked to say which language each spoken part is in
-//! (`<speak lang="en">`); that Host never did, and the vectors were given the same words.
+//! (`<speak lang="en">`); that Host never did, and the vectors were given the same words. Nor is
+//! it told any more to keep quiet and to narrate at once: how much it says while it works is one
+//! text, and no engine is named, since the Host does not always speak with the same one.
 //!
 //! How much an agent says while it works is told to every tool. The Python Host's hook for
 //! Claude Code left that clause out until 17 Nov 2026 (reference defect R21, mended there);
@@ -133,8 +135,9 @@ pub fn natural(humanness: i64, tags: bool) -> String {
     parts.join(" ")
 }
 
-/// What an agent is told about saying what it does while it works. At the least it is told
-/// nothing: the rule of speaking already says to keep quiet, and saying it twice weakens it.
+/// What an agent is told about saying what it does while it works. At the least that is nothing
+/// here: it is told to keep quiet instead ([`beside`], [`at_head`]). It is told one of the two and
+/// never both.
 pub fn narration(level: i64) -> &'static str {
     let level = usize::try_from(level.clamp(0, NARRATION_MOST)).unwrap_or(0);
     texts()["narration"][level].as_str().unwrap_or("")
@@ -179,15 +182,17 @@ fn beside_for_turn(
         } else {
             (text("spoken_input"), text("speak_by_hook_opening"))
         };
-        let speak = text("speak_by_hook").replace("{opening}", opening);
+        let working = match narration(sound.narration) {
+            "" => text("quiet_by_hook").to_string(),
+            narrated => format!("- {narrated}\n"),
+        };
+        let speak = text("speak_by_hook")
+            .replace("{opening}", opening)
+            .replace("{working}", &working);
         parts.push(format!(
             "{input}{speak}{}",
             natural(sound.humanness, sound.tags)
         ));
-        let narration = narration(sound.narration);
-        if !narration.is_empty() {
-            parts.push(narration.to_string());
-        }
     }
     parts.join("\n\n")
 }
@@ -221,12 +226,16 @@ fn at_head_for_turn(
         } else {
             text("speak_at_head_opening")
         };
-        parts.push(text("speak_at_head").replace("{opening}", opening));
+        let working = match narration(sound.narration) {
+            "" if opening.is_empty() => text("quiet_at_head").to_string(),
+            "" => format!("{}{}", text("quiet_after_opening"), text("quiet_at_head")),
+            narrated => format!("{narrated} "),
+        };
+        let speak = text("speak_at_head")
+            .replace("{opening}", opening)
+            .replace("{working}", &working);
+        parts.push(speak);
         parts.push(natural(sound.humanness, sound.tags));
-        let narration = narration(sound.narration);
-        if !narration.is_empty() {
-            parts.push(narration.to_string());
-        }
     }
     parts.join("\n\n")
 }
