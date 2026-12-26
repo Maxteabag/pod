@@ -381,7 +381,7 @@ fn step(out: &str) {
 /// `--shot PATH --select SESSION [--theme ID]`: once live, open SESSION,
 /// let it load and settle, save the window as PNG and quit.
 /// `CLARP_SHOT_COMMAND` runs one command first ("settings", "help-keys",
-/// "switcher"; `commands::run`'s names), to shoot the surface it opens.
+/// "switcher"; `commands::run`'s names; `gallery::settings::open_at`), to shoot what it opens.
 pub fn start_shot(path: String, session: String) {
     let timer = slint::Timer::default();
     let started = Instant::now();
@@ -413,6 +413,8 @@ pub fn start_shot(path: String, session: String) {
         if let (Some(name), Some(window)) = (command.take(), crate::window()) {
             if name == "language-picker" {
                 crate::commands::open_picker(&app, &window, "language");
+            } else if let Some(at) = name.strip_prefix("settings-at:") {
+                gallery::settings::open_at(&app, &window, at);
             } else {
                 check(crate::commands::run(&app, &window, &name), &format!("ran {name} before the shot"));
             }
