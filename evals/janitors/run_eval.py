@@ -15,7 +15,8 @@ import sys
 from pathlib import Path
 
 EVAL_ROOT = Path(__file__).resolve().parent
-JANITORS = ("decision_catcher", "storyteller", "goal_keeper", "intentions", "vocabulary_curator")
+JANITORS = ("decision_catcher", "storyteller", "goal_keeper", "intentions", "vocabulary_curator",
+            "attention_arbiter")
 FINISHED = ("done", "verified_done", "closed")
 SHIP_GATE_ACCURACY = 0.95
 
@@ -56,7 +57,7 @@ def validate_corpus(janitor: str) -> list[dict]:
 
 
 def is_positive_action(action: str) -> bool:
-    return action not in ("ignore", "skipped", "unchanged", "no_change")
+    return action not in ("ignore", "skipped", "unchanged", "no_change", "silent")
 
 
 def mentions_any(item: dict, words: list[str]) -> bool:
@@ -191,6 +192,8 @@ def score(cases: list[dict], predictions: list[dict], janitor: str = "") -> dict
             extra_ok = pred.get("response_type") == exp["response_type"]
         if action_ok and janitor == "decision_catcher" and is_positive_action(exp_action):
             wrong = wrong_card(exp, pred)
+        if action_ok and janitor == "storyteller":
+            wrong = pred.get("misfit", [])
         if action_ok and janitor == "vocabulary_curator":
             wrong = wrong_list(case, pred)
         if action_ok and extra_ok and not wrong:

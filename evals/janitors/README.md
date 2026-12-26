@@ -50,6 +50,28 @@ python3 evals/janitors/decision_catcher/run_cases.py --model <the Janitor Defaul
 python3 evals/janitors/run_eval.py --janitor decision_catcher --predictions /var/tmp/loop1.jsonl
 ```
 
+## Storyteller
+
+A case is a finished turn; what a case leaves out (`said_since`, `recent_stories`, `posts_left_today`)
+is empty. `storyteller/run_cases.py` reads the prompt, the trigger and the limits of a Story card from
+the Host's source. A Story that does not fit the card is wrong, however good it is.
+
+```bash
+python3 evals/janitors/storyteller/run_cases.py --model <the Janitor Defaults model> --out /var/tmp/loop1.jsonl
+python3 evals/janitors/run_eval.py --janitor storyteller --predictions /var/tmp/loop1.jsonl
+```
+
+## Attention Arbiter
+
+Not a janitor, but it is judged the same way: does this alert reach the phone (`push`) or not
+(`silent`)? A case holds the facts that differ from an ordinary reply to a user who is away.
+`--instructions` runs another version of the prompt on the same cases.
+
+```bash
+python3 evals/janitors/attention_arbiter/run_cases.py --model <the Janitor Defaults model> --out /var/tmp/loop1.jsonl
+python3 evals/janitors/run_eval.py --janitor attention_arbiter --predictions /var/tmp/loop1.jsonl
+```
+
 ## Intentions
 
 The Intentions janitor answers with what it does to the list, not with a verdict, so it has its own
