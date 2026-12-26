@@ -190,9 +190,21 @@ mod tests {
         let mut first = read(json!({"_clarpLoginFile": file, "_clarpLoginLock": lock}));
         let mut second = read(json!({"_clarpLoginFile": beside}));
         // Whether a new login could be written now.
-        let free = || {
+        let free_now = || {
             let lock = std::fs::File::options().write(true).open(&lock).unwrap();
             lock.try_lock().is_ok()
+        };
+        // A process that another test of this binary starts has every open file until it runs its
+        // program, this lock among them: one that was let go is free a moment later at most.
+        let free = || {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while !free_now() {
+                if std::time::Instant::now() >= until {
+                    return false;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            true
         };
 
         // Half written: neither the same login nor another one.
@@ -201,7 +213,7 @@ mod tests {
         assert!(free());
         std::fs::write(&beside, login("b")).unwrap();
         assert!(first.acquire_with(&mut second).unwrap());
-        assert!(!free());
+        assert!(!free_now());
         first.release();
         std::fs::write(&beside, login("c")).unwrap();
         second.release();
