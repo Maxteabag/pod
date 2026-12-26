@@ -55,7 +55,7 @@ impl App {
             let pane_ticking = crate::live_view::ticking(&engine, &session);
             running |= pane_ticking;
             if !pane_ticking
-                && pane.view.live_status.is_empty()
+                && pane.view.live_status.row_count() == 0
                 && !pane.view.live_busy
                 && engine.live_view(&session).is_none()
             {
@@ -111,9 +111,10 @@ impl App {
                 }
             }
             drop(engine);
-            if pane.view.live_status != status.as_str() || pane.view.live_busy != busy || pane.view.live_state != state.as_str() || pane.view.live_stop_key != key.as_str() {
+            let words = pane.view.live_status.clone();
+            super::transcript::sync_live_status(&mut pane.view.live_status, status);
+            if pane.view.live_status != words || pane.view.live_busy != busy || pane.view.live_state != state.as_str() || pane.view.live_stop_key != key.as_str() {
                 motion_changed |= pane.view.live_busy != busy;
-                pane.view.live_status = status.into();
                 pane.view.live_state = state.into();
                 pane.view.live_busy = busy;
                 pane.view.live_stop_key = key.into();
@@ -431,6 +432,19 @@ fn order_for_repeater(layout: &mut [serde_json::Map<String, serde_json::Value>],
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_counting_status_line_leaves_the_pane_unchanged() {
+        use super::super::transcript::sync_live_status;
+        let mut view = PaneView::default();
+        sync_live_status(&mut view.live_status, "Running a command, 0:01".into());
+        let shown = view.clone();
+        sync_live_status(&mut view.live_status, "Running a command, 0:02".into());
+        assert!(view == shown, "the pane is not published again");
+        assert_eq!(shown.live_status.row_data(0).as_deref(), Some("Running a command, 0:02"), "its words count on");
+        sync_live_status(&mut view.live_status, String::new());
+        assert_eq!(shown.live_status.row_count(), 0);
+    }
 
     #[test]
     fn split_keeps_hidden_rows_and_appends_new_pane() {
