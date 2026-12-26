@@ -5,6 +5,7 @@ pub mod audit;
 pub mod auth;
 mod connectors;
 mod gateway;
+mod group_slug;
 mod live;
 pub mod managed_hosts;
 mod members;

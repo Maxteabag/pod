@@ -402,6 +402,17 @@ async fn update_skill(
         };
 
         check_org_skill_lock(conn, &principal, &scope, &name, Some(&id))?;
+        let taken: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM skills WHERE name=?1 AND version=?2 AND scope=?3 AND id<>?4)",
+            params![name, version, scope, id],
+            |r| r.get(0),
+        )?;
+        if taken {
+            return Err(ApiError::conflict(
+                "skill_exists",
+                "another skill has this name, version and scope",
+            ));
+        }
 
         let tags_json = serde_json::to_string(&tags)?;
         conn.execute(

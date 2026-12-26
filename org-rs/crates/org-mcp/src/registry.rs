@@ -216,6 +216,12 @@ pub(super) async fn update_server(
         .write(|conn| apply_update(conn, &state, &initial, &session, server_id, req))
 }
 
+fn same_origin(url: &str, stored: Option<&str>) -> bool {
+    let origin = |url: &str| reqwest::Url::parse(url.trim()).ok().map(|u| u.origin());
+    let new = origin(url);
+    new.is_some() && new == stored.and_then(origin)
+}
+
 fn apply_update(
     conn: &rusqlite::Connection,
     state: &AppState,
@@ -293,6 +299,20 @@ fn apply_update(
         ));
     }
 
+    // Stored headers are secrets that no one can read back. They go to the server they were given
+    // for: whoever points the binding elsewhere says what that one is to be sent.
+    if req.upstream_headers.is_none()
+        && !existing.upstream_headers.is_empty()
+        && req
+            .url
+            .as_deref()
+            .is_some_and(|url| !same_origin(url, existing.public.url.as_deref()))
+    {
+        return Err(ApiError::bad_request(
+            "upstream_headers_required",
+            "a new upstream address needs its upstream_headers in the same request",
+        ));
+    }
     let url = req.url.or(existing.public.url);
     let command = req.command.or(existing.public.command);
     let args = req.args.unwrap_or(existing.public.args);

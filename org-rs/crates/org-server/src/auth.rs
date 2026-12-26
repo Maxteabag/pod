@@ -9,7 +9,7 @@ use org_core::{
     random_user_code, record_audit, set_meta_conn, sha256_hex, ApiError, AppState, Role,
     UserProfile, HOST_TOKEN_TTL_MS,
 };
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -331,6 +331,21 @@ fn default_device_mode() -> String {
     "personal".to_string()
 }
 
+/// An approved code holds the Host's token in the clear for the minutes it is good, and anyone may
+/// ask for a code. One that expired is told so for an hour, and then is not kept.
+fn forget_expired_device_codes(conn: &Connection, now: i64) -> Result<(), ApiError> {
+    conn.execute(
+        "UPDATE device_auth_sessions SET host_token = NULL
+         WHERE expires_at <= ?1 AND host_token IS NOT NULL",
+        [now],
+    )?;
+    conn.execute(
+        "DELETE FROM device_auth_sessions WHERE expires_at < ?1",
+        [now - 60 * 60 * 1000],
+    )?;
+    Ok(())
+}
+
 async fn device_start(
     State(state): State<AppState>,
     Json(req): Json<DeviceStartRequest>,
@@ -347,7 +362,8 @@ async fn device_start(
     let device_code = format!("dc_{}", random_token_hex(24));
     let user_code = random_user_code();
 
-    state.db.with_conn(|conn| {
+    state.db.write(|conn| {
+        forget_expired_device_codes(conn, now)?;
         conn.execute(
             "INSERT INTO device_auth_sessions (device_code, user_code, host_name, host_public_key, mode, status, expires_at, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, 'pending', ?6, ?7)",
@@ -392,6 +408,7 @@ async fn device_approve(
                 "external guests cannot approve pod-host devices",
             ));
         }
+        forget_expired_device_codes(conn, now_ms())?;
 
         let row: Option<(String, String, i64)> = conn
             .query_row(

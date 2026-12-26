@@ -59,6 +59,7 @@ impl MemberHost<'_> {
                 };
                 return Err(match (status, error["error"].as_str()) {
                     (403, Some("connector_insufficient_scope")) => Error::InsufficientScope,
+                    (403, Some("connector_login_required")) => Error::Reconnect,
                     (409, Some("connector_issuer_mismatch")) => Error::Issuer,
                     (409, _) => Error::Conflict,
                     _ => Error::Forbidden,

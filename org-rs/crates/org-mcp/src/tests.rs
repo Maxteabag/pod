@@ -361,3 +361,4 @@ async fn mcp_registry_hides_secrets_enforces_rbac_and_runs_approval_workflow() {
 }
 
 mod constraints;
+mod evidence;
