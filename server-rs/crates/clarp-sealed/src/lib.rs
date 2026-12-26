@@ -191,6 +191,8 @@ pub const ABSENT: &[(&str, &str)] = &[
     ("CASUAL_DIRECTOR_EFFORT", "model"),
     ("CLARP_ATTENTION_ARBITER", "switch"),
     ("CLARP_ATTENTION_ARBITER_TIMEOUT_MS", "switch"),
+    ("CLARP_ATTENTION_RECHECK_MS", "switch"),
+    ("CLARP_STORIES_PER_DAY", "switch"),
     ("CLARP_CLAUDE_ALLOW_USER_MCP", "switch"),
     ("META_API_KEY", "key"),
     ("MODEL_API_KEY", "key"),

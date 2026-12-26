@@ -242,7 +242,7 @@ fn storyteller_judges_a_moment_the_chat_has_moved_on_from() {
     });
     let (socket, prompt) = classifier(&listener);
     assert!(prompt.contains(MOMENT), "{prompt}");
-    let since = prompt.split("\"said_since\"").nth(1).unwrap();
+    let since = prompt.split("\"said_since\": [").nth(1).unwrap();
     assert!(since.contains("And now rename the file"), "{prompt}");
     // And once more while the model thinks.
     host.send(&session, "Thanks", "thanks");
