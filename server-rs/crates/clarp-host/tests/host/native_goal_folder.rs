@@ -188,7 +188,8 @@ fn a_goal_whose_lane_went_while_its_folder_was_gone_goes_on_once_it_is_back() {
     wait_for("the first turn to complete", || host.state("ada") == "done");
 
     let codex_ran_as = std::fs::read_to_string(place.root.join("app-server-pid")).unwrap();
-    let killed = std::process::Command::new("kill")
+    let killed = place
+        .command("kill")
         .args(["-KILL", codex_ran_as.trim()])
         .status()
         .unwrap();

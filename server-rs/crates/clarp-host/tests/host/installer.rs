@@ -248,7 +248,7 @@ files={n:(n*4).encode() for n in ('config.json','model.bin','tokenizer.json')}
 class HfApi:
     def __init__(self,endpoint,token):
         assert endpoint=='https://huggingface.co' and token is False
-    def model_info(self,repo,revision,files_metadata):
+    def model_info(self,repo,revision,files_metadata,timeout):
         assert repo=='Systran/faster-whisper-base.en' and revision=='3d3d5dee26484f91867d81cb899cfcf72b96be6c' and files_metadata
         with (root/'requests').open('a') as f:print(os.getpid(),file=f)
         if (root/'spawn-child').exists() and os.fork()==0:
@@ -277,7 +277,7 @@ class Response:
         else:yield self.data
 class Session:
     @contextmanager
-    def stream(self,method,url,headers,follow_redirects):
+    def stream(self,method,url,headers,follow_redirects,timeout):
         r=Response();r.name=url;r.data=files[url]
         if 'Range' in headers:
             offset=int(headers['Range'][6:-1])
