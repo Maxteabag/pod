@@ -515,3 +515,78 @@ fn the_arbiter_reads_the_question_and_the_last_pushes_and_judges_once_for_every_
         "{second}"
     );
 }
+
+/// A ring waited behind the arbiter's verdict on every push before it: with a few turns ended at
+/// about the same time, the phone rang late or not at all.
+#[test]
+fn an_agent_that_calls_rings_the_phone_while_the_arbiter_still_judges_another_push() {
+    let relay = StandInRelay::start();
+    let service = stand_in_push_service();
+    let place = Place::new("arbiter-behind-ring");
+    let codex = place.root.join("fake-codex");
+    let script = r#"#!/bin/sh
+message=$(grep '"message":')
+case "$message" in
+  *"SLOW_VERDICT"*)
+    : > "$0.asked"
+    sleep 12
+    ;;
+esac
+printf '{"type":"item.completed","item":{"type":"agent_message","text":"{\\"decision\\":\\"SILENT\\",\\"banner_title\\":null,\\"banner_body\\":null,\\"reasoning\\":\\"none\\"}"}}\n'
+"#;
+    program(&codex, script);
+    let (key_file, _) = push_key(&place);
+    let owners = place.root.join("owners-settings.toml");
+    std::fs::write(
+        &owners,
+        format!(
+            "[tts]\nprovider = \"none\"\n\n[apns]\nkey_path = \"{}\"\nkey_id = \"KEYOFTEST1\"\nteam_id = \"TEAMOFTEST\"\n",
+            key_file.display()
+        ),
+    )
+    .unwrap();
+    let relay_url = format!("http://{}", relay.address);
+    let host = place.start_in(
+        OWNER,
+        &[
+            "--push-relay",
+            &relay_url,
+            "--speech-keys",
+            owners.to_str().unwrap(),
+            "--push-keys",
+            owners.to_str().unwrap(),
+        ],
+        &[
+            ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
+            ("CLARP_APNS_ENDPOINT", service.address.as_str()),
+        ],
+    );
+    let (phone, _) = pair(&host, "Phone", "full");
+    let grant = format!(
+        "pg1.{}.{}.{}",
+        "a".repeat(64),
+        "b".repeat(16),
+        "c".repeat(64)
+    );
+    let row = json!({ "token": "d4".repeat(32), "push_grant": grant });
+    assert_eq!(host.ask_as(&phone, "POST", "/devices", Some(&row)).0, 200);
+    let left = json!({ "token": "ab".repeat(32) });
+    let kept = host.ask_as(&phone, "POST", "/calls/ring/voip-token", Some(&left));
+    assert_eq!(kept.0, 200, "{}", kept.1);
+    let done = host.new_agent("Finished");
+    let caller = host.new_agent("Calling");
+
+    host.send(&done, "SLOW_VERDICT the build is through", "m-slow");
+    let asked = place.root.join("fake-codex.asked");
+    wait_for("the arbiter to be asked", || asked.exists());
+    let began = Instant::now();
+    let ring = json!({ "agent": caller, "reason": "Water leak", "opening_line": "Shall I look?" });
+    let (status, rung) = host.ask("POST", "/calls/ring", Some(&ring));
+    assert_eq!(status, 200, "{rung}");
+    assert_eq!(rung["delivery"]["voip"]["sent"], 1, "{rung}");
+    assert!(
+        began.elapsed() < Duration::from_secs(8),
+        "the ring waited for the verdict on another push: {:?}",
+        began.elapsed()
+    );
+}

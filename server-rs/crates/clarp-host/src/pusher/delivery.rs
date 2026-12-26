@@ -2,7 +2,7 @@
 
 use super::*;
 
-pub(super) use super::payload::{called, payload};
+pub(super) use super::payload::payload;
 
 /// Freeze ownership at submission; revalidate it when a queued ring is sent.
 pub fn live_rows(
