@@ -27989,11 +27989,12 @@ fn folding_nothing(keeper: &Value) -> Vec<Value> {
 fn the_goal_keeper_asks_the_tool_it_is_set_to() {
     let place = Place::new("goal-keeper-codex");
     let (codex, asked) = keeping_model(&place, "codex");
-    // A tool nobody set it to is never started: Antigravity is not there at all.
-    let nowhere = place.root.join("no-agy");
+    // The Deep janitors' own tool is there too, and answers nothing: it is not the one asked.
+    let claude = place.root.join("claude");
+    program(&claude, "#!/bin/sh\nexit 1\n");
     let world = [
         ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
-        ("CLARP_AGY_PROGRAM", nowhere.to_str().unwrap()),
+        ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
     ];
     let host = place.start_in(
         "goal-keeper-owner",
@@ -28014,14 +28015,14 @@ fn the_goal_keeper_asks_the_tool_it_is_set_to() {
     let plan_id = made["plan_id"].as_str().unwrap().to_string();
     host.send(&session, "The probe is done: it behaves.", "u-1");
 
-    // As it comes its tool is Antigravity, inheriting Host Janitor Defaults (empty model override).
+    // As it comes it follows the Deep tier, with no tool or model of its own.
     let keeper = host.get("/janitors/clarp-goal-keeper")["janitor"].clone();
     assert_eq!(
         (&keeper["backend"], &keeper["model"]),
-        (&json!("agy-acp"), &json!("")),
+        (&json!("claude"), &json!("")),
         "{keeper}"
     );
-    assert_eq!(keeper["execution"]["provider"], "agy");
+    assert_eq!(keeper["execution"]["provider"], "claude");
     let (status, set) = post(
         "/janitors/clarp-goal-keeper/configure",
         json!({

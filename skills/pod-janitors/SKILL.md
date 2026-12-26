@@ -34,8 +34,8 @@ Read or change them on the local Host:
 Apps: Desktop **Settings → Connected Host → Chats and alerts → Janitors**, iOS **Settings → Janitors**.
 A Host from contract 285 to 310 has only the flat fields, one default for all.
 
-The router that turns speech into work in Oracle and live calls follows these defaults
-when `backend` is `codex`. It is asked over the OpenAI API, so with any other backend it
+The router that turns speech into work in Oracle and live calls follows the Fast tier
+when its `backend` is `codex`. It is asked over the OpenAI API, so with any other backend it
 runs the owner's `[agents] codex_model` instead. The Host log names the model, who chose
 it and the time taken for each routing (`oracleRouterAnswered`).
 
