@@ -490,7 +490,7 @@ impl App {
         let mut panes = self.pane_state.borrow_mut();
         for index in 0..panes.len() {
             let pane = &mut panes[index];
-            if pane.session.is_empty() || new_chat.as_ref() == Some(&pane.id) {
+            if pane.session.is_empty() || new_chat.as_deref() == Some(pane.id.as_str()) {
                 continue;
             }
             let draft = self.engine.borrow().draft(&pane.session);
