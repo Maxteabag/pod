@@ -384,6 +384,7 @@ impl Worker {
                             record,
                             told["preview"].as_str().unwrap_or(""),
                         ),
+                        full_text: crate::pusher::full_text_of(record, &text),
                         needs_response: actor.artifacts().has_pending_decision(now),
                         event,
                         agent_id: record.agent_id.clone(),

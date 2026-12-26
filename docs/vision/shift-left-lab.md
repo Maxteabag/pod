@@ -76,7 +76,7 @@ Do **not** hardcode static "Level 0 / 1 / 2 / 3" experiments or waste effort mai
 
 ### Example C — Notification & Attention Policy (Static Presets → Frontier Attention Arbiter)
 - **Old brittle code:** ~6,015 LOC of static notification presets, reminder timers, and quiet-chat flags that blasted janitor alert storms while silently dropping urgent outages hidden inside `reply` events.
-- **Shift-Left target:** Keep deterministic Lockdown Mode, explicit approval gates (`pod-decisions`), and APNs/FCM transport Physics; replace storm/priority heuristics with a stateless frontier arbiter (`RING_URGENT`, `PUSH_NOW`, `AMBIENT_DIGEST`, `SILENT`).
+- **Shift-Left target:** Keep deterministic Lockdown Mode, explicit approval gates (`pod-decisions`), and APNs/FCM transport Physics; replace storm/priority heuristics with a stateless frontier arbiter (`RING_URGENT`, `PUSH_NOW`, `SILENT`).
 
 ### Example D — Casual Conversation Mode (12k–15k LOC Heuristics → Pure Physics + `ConversationDirector`)
 - **Anti-pattern caught:** Overfitting autonomous eval loops piled 12,605–15,190 LOC of English scrubbers, wordlists, and domain calculators onto the Host.

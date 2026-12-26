@@ -489,6 +489,12 @@ impl Worker {
                                 &record,
                                 told["preview"].as_str().unwrap_or(""),
                             ),
+                            full_text: match &reply.entry {
+                                Entry::Reply(said) => {
+                                    crate::pusher::full_text_of(&record, &said.text)
+                                }
+                                _ => String::new(),
+                            },
                             needs_response,
                             event,
                             agent_id: record.agent_id.clone(),

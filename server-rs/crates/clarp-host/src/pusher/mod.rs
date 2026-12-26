@@ -56,6 +56,17 @@ pub fn preview_of(record: &crate::fleet::AgentRecord, said: &str) -> String {
     clarp_push::preview_for_agent(record.bound(), &record.persona, &record.session, said)
 }
 
+/// The whole of what an agent wrote for its user, for the Attention Arbiter to judge
+/// ([`TurnDone::full_text`]). Empty for a bound agent: its words go to no other model provider,
+/// and the arbiter is given what the push shows ([`preview_of`]).
+pub fn full_text_of(record: &crate::fleet::AgentRecord, text: &str) -> String {
+    use clarp_speech::markup;
+    if record.bound() {
+        return String::new();
+    }
+    markup::clean_for_display(&markup::strip_team_blocks(text), false)
+}
+
 /// The key of a reply's banner where the Host wrote it ([`preview_of`]): of a bound agent.
 pub fn preview_loc(record: &crate::fleet::AgentRecord) -> Option<Loc> {
     clarp_push::bound_answered_loc_key(record.bound(), &record.persona, &record.session)
@@ -171,6 +182,9 @@ pub struct TurnDone {
     pub notification_id: String,
     /// What the agent said, as a notification shows it.
     pub preview: String,
+    /// All the agent wrote ([`full_text_of`]), for the Attention Arbiter alone: no push carries
+    /// it. Empty: the preview is all there is.
+    pub full_text: String,
     /// The agent still waits for an answer from the user: the push makes a sound.
     pub needs_response: bool,
     /// What the owner switches it by ([`clarp_kernel::notify_events`]).
