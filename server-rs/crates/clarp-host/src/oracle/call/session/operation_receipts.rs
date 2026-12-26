@@ -641,7 +641,7 @@ async fn takeover_does_not_wait_for_an_unconfirmed_tool() {
     // An outstanding tool can still be holding the book as it awaits
     // admission. Teardown needs neither the book nor a reply in this case.
     let transaction = app.oracle.delegations.lock().await;
-    tokio::time::timeout(TAKES_OVER_WITHIN, session.end(&Ending::Replaced))
+    tokio::time::timeout(Duration::from_secs(3), session.end(&Ending::Replaced))
         .await
         .unwrap();
     drop(worker);

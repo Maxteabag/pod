@@ -57,8 +57,11 @@ impl Attempts {
             }
             return Ok((Arc::clone(previous), false));
         }
-        if list.len() >= MOST_ATTEMPTS
-            || list.keys().filter(|(caller, _)| caller == owner).count() >= MOST_PER_CALLER
+        // A caller that is full gives up its attempt that ended longest ago. The calls that are
+        // still under way keep their places.
+        if (list.len() >= MOST_ATTEMPTS
+            || list.keys().filter(|(caller, _)| caller == owner).count() >= MOST_PER_CALLER)
+            && !forget_oldest_of(&mut list, owner)
         {
             return Err((
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -85,6 +88,16 @@ impl Attempts {
             .cloned()
             .ok_or(STALE)
     }
+}
+
+/// Lets go of the caller's attempt that ended longest ago. Answers whether there was one.
+fn forget_oldest_of(list: &mut HashMap<Key, Arc<Attempt>>, owner: &str) -> bool {
+    let ended = list
+        .iter()
+        .filter(|((caller, _), _)| caller == owner)
+        .filter_map(|(key, attempt)| Some((attempt.state().finished_at?, key.clone())))
+        .min();
+    ended.is_some_and(|(_, key)| list.remove(&key).is_some())
 }
 
 impl Attempt {
@@ -300,4 +313,27 @@ impl Attempt {
 
 fn close_command() -> Value {
     json!({"type":"session.close"})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_caller_that_is_full_gives_up_the_attempt_that_ended_longest_ago() {
+        let attempts = Attempts::default();
+        let reserve = |id: usize| attempts.reserve("phone", &id.to_string(), [0; 32]);
+        let made: Vec<_> = (0..MOST_PER_CALLER)
+            .filter_map(|id| Some(reserve(id).ok()?.0))
+            .collect();
+        assert_eq!(made.len(), MOST_PER_CALLER);
+        assert!(reserve(100).is_err(), "every one of them is under way");
+        let now = Instant::now();
+        made[7].state().finished_at = Some(now);
+        made[3].state().finished_at = Some(now + Duration::from_secs(1));
+        assert!(reserve(100).is_ok());
+        assert!(attempts.get("phone", "7").is_err());
+        assert!(attempts.get("phone", "3").is_ok());
+        assert!(attempts.get("phone", "0").is_ok());
+    }
 }

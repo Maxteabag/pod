@@ -76,6 +76,9 @@ pub(crate) use serve::{send_open_file, speaker_of};
 /// How long a player waits for more of a clip that is being made, and for a clip to be
 /// whole (the Python Host's `CHUNK_WAIT_SEC` and `MAX_GROW_WAIT_SEC`).
 const WAITS: Duration = Duration::from_secs(30);
+/// How long a player waits for the first sound of a clip: an engine may take a minute to
+/// begin, and the next one is asked only when the first has failed.
+const FIRST_SOUND_WAITS: Duration = Duration::from_secs(120);
 
 /// How much of a clip is read and sent at a time.
 const CHUNK: usize = 256 * 1024;

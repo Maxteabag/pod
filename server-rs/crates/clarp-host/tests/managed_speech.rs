@@ -391,6 +391,14 @@ async fn managed_chat_round_trip() {
             "input":"The next step is ready.", "voice":"pilot", "model":"pilot-voice", "response_format":"mp3"
         })
     );
+    // No provider of the owner's own is asked for a voice the organization does not give.
+    let previewed = host
+        .client
+        .post(format!("{}/preview", host.url))
+        .header("Authorization", HOST)
+        .send_json(json!({"session":session, "voice_id":"own-voice", "text":"A sample."}))
+        .unwrap();
+    assert_eq!(previewed.status(), StatusCode::CONFLICT);
     let issued = host.post(
         "/pairing/issue",
         json!({
