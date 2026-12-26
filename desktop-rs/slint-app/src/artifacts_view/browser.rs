@@ -111,6 +111,7 @@ pub(super) fn open_card(app: &App, window: &AppWindow, id: &str, target: Option<
             }
         }
         CardAction::Focus => app.focus_transcript(),
+        CardAction::Select => {}
         CardAction::Canvas(row) => crate::artifact_panel::open_artifact_row(app, window, id, row),
         CardAction::DownloadVideo(row) => download(app, &row, "video"),
         CardAction::Directory(row) => open_directory(app, &row),
@@ -135,6 +136,7 @@ enum CardAction {
     Report,
     Browser,
     Focus,
+    Select,
     Canvas(Value),
     DownloadVideo(Value),
     Directory(Value),
@@ -156,6 +158,8 @@ fn card_action(row: Cow<'_, Value>, embedded: bool) -> CardAction {
             if embedded { Report } else { Browser }
         }
         "decision" | "question" => Focus,
+        // The card already shows all there is, and offers nothing to open.
+        "countdown" => Select,
         "video" if host_path(&text(&row, "url")).is_some() => DownloadVideo(row.into_owned()),
         "directory" => Directory(row.into_owned()),
         "workflow_run" if text(&row, "run_url").starts_with("https://github.com/") => Link(text(&row, "run_url")),
@@ -643,6 +647,13 @@ mod chat_open_tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_countdown_offers_nothing_to_open() {
+        let row = json!({"artifact_id":"card", "type":"countdown", "target_at":"2027-01-01T00:00:00Z"});
+        assert!(artifact_item(&row).action.is_empty());
+        assert!(matches!(card_action(Cow::Borrowed(&row), true), CardAction::Select));
     }
 
     #[test]
