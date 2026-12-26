@@ -373,7 +373,8 @@ fn process_alive(target: Pid, raw_pid: u32) -> bool {
     true
 }
 
-fn collect_tree_pids(root_pid: u32) -> BTreeSet<u32> {
+/// A process and every living descendant of it.
+pub(crate) fn collect_tree_pids(root_pid: u32) -> BTreeSet<u32> {
     let mut pids = BTreeSet::new();
     pids.insert(root_pid);
     #[cfg(target_os = "linux")]

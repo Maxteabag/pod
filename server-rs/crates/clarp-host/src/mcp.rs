@@ -312,12 +312,19 @@ pub(crate) fn configure(
         order.args.retain(|arg| arg != "--strict-mcp-config");
         return None;
     }
+    chosen(&mut order.args, &order.stdin_file, names)
+}
+
+/// Gives a Claude Code held to its choice the servers chosen for it, in a file beside `input`.
+pub(crate) fn chosen(
+    args: &mut Vec<String>,
+    input: &Path,
+    names: Option<&[String]>,
+) -> Option<ScopedConfig> {
     let names = names.filter(|names| !names.is_empty())?;
-    match scoped(&order.stdin_file, names) {
+    match scoped(input, names) {
         Ok(Some(kept)) => {
-            order
-                .args
-                .extend(["--mcp-config".into(), kept.0.to_string_lossy().into_owned()]);
+            args.extend(["--mcp-config".into(), kept.0.to_string_lossy().into_owned()]);
             Some(kept)
         }
         Ok(None) => None,

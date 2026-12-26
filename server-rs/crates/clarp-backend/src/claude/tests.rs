@@ -1459,3 +1459,32 @@ fn claude_reads_strips_tools_mcp_and_settings_while_preserving_frontier_model() 
             .contains(&"--dangerously-skip-permissions".to_string())
     );
 }
+
+#[test]
+fn a_question_it_may_act_on_has_all_a_turn_has_and_keeps_no_session() {
+    let question = crate::Question {
+        prompt: "Look into it.".to_string(),
+        model: Some("claude-opus-5-6".to_string()),
+        effort: None,
+    };
+    let claude = Claude::with_program("/opt/claude");
+    let acting = claude.acts(&question, r#"{"type":"object"}"#).unwrap();
+    assert_eq!(
+        acting.launch.args,
+        [
+            "-p",
+            "--dangerously-skip-permissions",
+            "--no-session-persistence",
+            "--model",
+            "claude-opus-5-6",
+        ]
+    );
+    assert_eq!(
+        acting.launch.env,
+        [(crate::MANAGED_CLAUDE_ENV.to_string(), "1".to_string())]
+    );
+    let stdin = String::from_utf8(acting.launch.stdin).unwrap();
+    assert!(stdin.starts_with("Look into it."));
+    assert!(stdin.ends_with(r#"{"type":"object"}"#));
+    assert!(acting.files.is_empty() && acting.profile.is_none());
+}

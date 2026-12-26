@@ -82,6 +82,24 @@ pub(crate) const OWN_HOME: OwnHome = OwnHome {
         ".gemini/antigravity-cli/cache/onboarding.json",
     ],
 };
+/// The same for a question it may act on: with its user's own customizations (skills, rules,
+/// hooks, MCP servers) and instructions beside its login.
+pub(crate) const ACTING_HOME: OwnHome = OwnHome {
+    linked: &[
+        ".gemini/oauth_creds.json",
+        ".gemini/google_accounts.json",
+        ".gemini/installation_id",
+        ".gemini/antigravity-cli/antigravity-oauth-token",
+        ".gemini/antigravity-cli/installation_id",
+        ".gemini/config",
+        ".gemini/GEMINI.md",
+    ],
+    copied: &[
+        ".gemini/settings.json",
+        ".gemini/antigravity-cli/settings.json",
+        ".gemini/antigravity-cli/cache/onboarding.json",
+    ],
+};
 pub(crate) const EFFORTS: &[&str] = &["low", "medium", "high"];
 /// Where Antigravity keeps what is its own, under its user's home.
 pub const OWN: &str = ".gemini/antigravity-cli";

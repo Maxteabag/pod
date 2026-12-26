@@ -1,11 +1,12 @@
 use super::*;
 
-/// Answers an agent's turn (one file, after an `ls`) and a read-only check, which it tells apart
-/// by the check's `--no-session-persistence`: the check's prompt and arguments are kept, and it
+/// Answers an agent's turn (one file, after an `ls`) and a check, which it tells apart by the
+/// check's `--no-session-persistence`: how each was started is kept, and a check
 /// speaks, unless a file `silent` lies beside it. While a file `hold` lies beside it, a check
 /// answers only once a file `go` does too.
 const CLAUDE: &str = r##"#!/usr/bin/env python3
 import json
+import os
 import pathlib
 import sys
 import time
@@ -19,7 +20,10 @@ root = pathlib.Path(__file__).resolve().parent
 if "--no-session-persistence" in sys.argv:
     prompt = sys.stdin.read()
     with (root / "checks.jsonl").open("a") as lines:
-        lines.write(json.dumps({"argv": sys.argv[1:], "prompt": prompt}) + "\n")
+        told = {name: os.environ.get(name, "") for name in (
+            "CLARP_SESSION", "CLARP_HOST_ADDR", "CLARP_PROVIDER_TURN", "CLARP_RUST_MANAGED_TURN")}
+        lines.write(json.dumps({"argv": sys.argv[1:], "prompt": prompt, "cwd": os.getcwd(),
+                                "pid": os.getpid(), "told": told}) + "\n")
     while (root / "hold").exists() and not (root / "go").exists():
         time.sleep(0.1)
     if "<notebook>" in prompt:
@@ -34,6 +38,8 @@ if "--no-session-persistence" in sys.argv:
     raise SystemExit(0)
 
 incoming = json.loads(sys.stdin.readline())
+with (root / "turns.jsonl").open("a") as lines:
+    lines.write(json.dumps(sys.argv[1:]) + "\n")
 turn = uuid.uuid4().hex
 
 def send(kind, **fields):
@@ -68,6 +74,31 @@ fn checks(place: &Place) -> Vec<Value> {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect()
+}
+
+/// The arguments of a start, as they were given.
+fn words(argv: &Value) -> Vec<&str> {
+    let argv = argv.as_array().unwrap();
+    argv.iter().map(|word| word.as_str().unwrap()).collect()
+}
+
+/// A check of Claude Code's has all a turn has, and is outside every conversation.
+fn assert_full_access(argv: &[&str]) {
+    assert!(argv.contains(&"--dangerously-skip-permissions"), "{argv:?}");
+    assert!(argv.contains(&"--no-session-persistence"), "{argv:?}");
+    for held in [
+        "--tools",
+        "--allowedTools",
+        "--strict-mcp-config",
+        "--setting-sources",
+        "--disable-slash-commands",
+        "--permission-mode",
+        "--system-prompt",
+        "--resume",
+        "--session-id",
+    ] {
+        assert!(!argv.contains(&held), "{held}: {argv:?}");
+    }
 }
 
 /// A phone of the owner's that leaves the Host a token for alerts.
@@ -232,7 +263,12 @@ fn a_second_thought_runs_only_where_it_is_on_and_speaks_into_that_chat_with_the_
     assert_eq!(settings["daily_budget"], 4);
     assert_eq!(settings["taps_today"], 0);
 
-    let made = host.post("/agents", json!({"name": "Reader", "backend": "claude"}));
+    let workspace = place.root.join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let made = host.post(
+        "/agents",
+        json!({"name": "Reader", "backend": "claude", "cwd": workspace}),
+    );
     let session = made["session"].as_str().unwrap().to_owned();
     let agent = row(&host, &session);
     assert_eq!(agent["second_thought"], "default");
@@ -313,20 +349,24 @@ fn a_second_thought_runs_only_where_it_is_on_and_speaks_into_that_chat_with_the_
         prompt.contains("Agent (the quick reply): One file."),
         "{prompt}"
     );
-    let argv: Vec<&str> = asked[0]["argv"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|arg| arg.as_str().unwrap())
-        .collect();
+    assert!(prompt.contains("with full access"), "{prompt}");
+    assert!(prompt.contains("send an email or message"), "{prompt}");
+    let argv = words(&asked[0]["argv"]);
     assert!(
         argv.windows(2)
             .any(|pair| pair == ["--model", "claude-opus-5-6"])
     );
-    assert!(
-        argv.windows(2)
-            .any(|pair| pair == ["--tools", "WebSearch,WebFetch"])
+    assert_full_access(&argv);
+    // In the agent's own folder and as the agent, whose hooks leave its state alone.
+    assert_eq!(
+        PathBuf::from(asked[0]["cwd"].as_str().unwrap()),
+        workspace.canonicalize().unwrap()
     );
+    let told = &asked[0]["told"];
+    assert_eq!(told["CLARP_SESSION"], session.as_str());
+    assert_eq!(told["CLARP_RUST_MANAGED_TURN"], "1");
+    assert_ne!(told["CLARP_HOST_ADDR"], "");
+    assert_ne!(told["CLARP_PROVIDER_TURN"], "");
     assert_eq!(host.get("/proactive-settings")["taps_today"], 1);
 
     // The day's one tap is spent: the next turn is not even checked.
@@ -340,6 +380,20 @@ fn a_second_thought_runs_only_where_it_is_on_and_speaks_into_that_chat_with_the_
     });
     std::thread::sleep(Duration::from_secs(4));
     assert_eq!(checks(&place).len(), 1);
+    // The agent's conversation goes on in its own session, which the check never touched.
+    let turns = std::fs::read_to_string(place.root.join("turns.jsonl")).unwrap();
+    let resumed: Vec<String> = turns
+        .lines()
+        .map(|line| {
+            let argv: Value = serde_json::from_str(line).unwrap();
+            let argv = words(&argv);
+            let named = argv.windows(2).find(|pair| pair[0] == "--resume");
+            named.map_or(String::new(), |pair| pair[1].to_owned())
+        })
+        .collect();
+    assert_eq!(resumed.len(), 3);
+    assert_eq!(resumed[1], "proactive-fixture");
+    assert_eq!(resumed[2], resumed[1]);
     assert_eq!(
         host.turns(&session)
             .iter()
@@ -367,6 +421,154 @@ fn a_second_thought_runs_only_where_it_is_on_and_speaks_into_that_chat_with_the_
     let restarted = place.start_in("", &[], &world);
     assert_eq!(row(&restarted, &session)["second_thought"], "on");
     assert_eq!(restarted.get("/proactive-settings")["daily_budget"], 1);
+}
+
+/// In quiet hours nothing is checked. A check under which the chat moves on is ended there and
+/// then, and says nothing: it never works beside a turn of the agent.
+#[test]
+fn a_check_waits_for_no_quiet_hour_and_ends_when_the_chat_moves_on() {
+    let place = Place::new("proactive-moved");
+    let claude = place.root.join("claude");
+    program(&claude, CLAUDE);
+    let host = place.start_in(
+        "",
+        &[],
+        &[("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap())],
+    );
+    let made = host.post("/agents", json!({"name": "Reader", "backend": "claude"}));
+    let session = made["session"].as_str().unwrap().to_owned();
+    let put = |settings: Value| {
+        let (status, changed) = host.ask("PUT", "/proactive-settings", Some(&settings));
+        assert_eq!(status, 200, "{changed}");
+    };
+    // The Hosts of the tests live in UTC.
+    let hour = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        / 3600
+        % 24;
+    put(
+        json!({"second_thought_enabled": true, "quiet_hours_start": hour,
+               "quiet_hours_end": (hour + 2) % 24}),
+    );
+    host.send(&session, "What is here?", "moved-1");
+    wait_for("the turn in quiet hours", || host.state(&session) == "done");
+    std::thread::sleep(Duration::from_secs(4));
+    assert!(checks(&place).is_empty());
+
+    put(json!({"quiet_hours_start": 0, "quiet_hours_end": 0}));
+    std::fs::write(place.root.join("hold"), "").unwrap();
+    host.send(&session, "And now?", "moved-2");
+    wait_for("the check that is held", || checks(&place).len() == 1);
+    let pid = checks(&place)[0]["pid"].as_i64().unwrap();
+    let runs = || {
+        std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| !stat.contains(") Z"))
+    };
+    assert!(runs());
+    host.send(&session, "Never mind, this instead.", "moved-3");
+    wait_for("the end of the check", || !runs());
+    // Only the check of the turn the chat stands at speaks.
+    wait_for("the check of the newer turn", || checks(&place).len() == 2);
+    std::fs::write(place.root.join("go"), "").unwrap();
+    wait_for("its tap", || {
+        !taps(&host, &session, "second_thought").is_empty()
+    });
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(taps(&host, &session, "second_thought").len(), 1);
+    assert_eq!(checks(&place).len(), 2);
+}
+
+/// Codex and Antigravity check with the same full access, in the agent's folder, and keep no
+/// conversation of it where the user's are.
+#[test]
+fn codex_and_antigravity_check_with_full_access_and_keep_no_conversation() {
+    let place = Place::new("proactive-tools");
+    let claude = place.root.join("claude");
+    program(&claude, CLAUDE);
+    let codex = place.root.join("codex");
+    program(
+        &codex,
+        r##"#!/usr/bin/env python3
+import json, os, pathlib, sys
+root = pathlib.Path(__file__).resolve().parent
+argv = sys.argv[1:]
+prompt = sys.stdin.read()
+schema = json.load(open(argv[argv.index("--output-schema") + 1]))
+with (root / "codex-checks").open("a") as out:
+    out.write(json.dumps({"argv": argv, "cwd": os.getcwd(), "prompt": prompt, "schema": schema,
+                          "session": os.environ.get("CLARP_SESSION")}) + "\n")
+said = json.dumps({"speak": True, "message": "Codex looked.", "private_note": "n"})
+print(json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": said}}))
+"##,
+    );
+    let agy = host_acp_peer(&place, "check");
+    let gemini = place.root.join(".gemini");
+    std::fs::create_dir_all(gemini.join("config")).unwrap();
+    std::fs::write(gemini.join("oauth_creds.json"), "{}").unwrap();
+    let host = place.start_in(
+        "",
+        &[],
+        &[
+            ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
+            ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
+            ("CLARP_AGY_PROGRAM", agy.to_str().unwrap()),
+            ("HOME", place.root.to_str().unwrap()),
+        ],
+    );
+    let workspace = place.root.join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let workspace = workspace.canonicalize().unwrap();
+    let made = host.post(
+        "/agents",
+        json!({"name": "Reader", "backend": "claude", "cwd": workspace}),
+    );
+    let session = made["session"].as_str().unwrap().to_owned();
+    let check = |provider: &str, model: &str, kept: &str| -> Value {
+        let before = taps(&host, &session, "second_thought").len();
+        let (status, changed) = host.ask(
+            "PUT",
+            "/proactive-settings",
+            Some(
+                &json!({"second_thought_enabled": true, "quiet_hours_start": 0,
+                        "quiet_hours_end": 0, "provider": provider, "model": model}),
+            ),
+        );
+        assert_eq!(status, 200, "{changed}");
+        host.send(&session, "What is here?", &format!("tools-{provider}"));
+        wait_for("the check's tap", || {
+            taps(&host, &session, "second_thought").len() == before + 1
+        });
+        let kept = std::fs::read_to_string(place.root.join(kept)).unwrap();
+        let started: Value = serde_json::from_str(kept.trim()).unwrap();
+        assert_eq!(started["cwd"], json!(workspace), "{started}");
+        assert_eq!(started["session"], session.as_str(), "{started}");
+        started
+    };
+
+    let started = check("codex", "gpt-6-sol", "codex-checks");
+    let argv = words(&started["argv"]);
+    assert!(argv.contains(&"--dangerously-bypass-approvals-and-sandbox"));
+    assert!(argv.contains(&"--ephemeral"));
+    for held in ["--sandbox", "--ignore-user-config", "--disable", "resume"] {
+        assert!(!argv.contains(&held), "{held}: {argv:?}");
+    }
+    assert_eq!(started["schema"]["required"][0], "speak");
+
+    let started = check("agy-acp", "gemini-4-carbon-high", "agy-checks");
+    let argv = words(&started["args"]);
+    assert_eq!(
+        argv[..3],
+        ["acp", "--dangerously-skip-permissions", "--gemini-dir"]
+    );
+    // Its home is the user's; its conversation lies in a profile that is gone with it.
+    assert_eq!(started["home"], json!(place.root));
+    let profile = PathBuf::from(argv[3]);
+    assert_ne!(profile, gemini);
+    assert_eq!(started["linked"], json!([true, true]));
+    wait_for("the end of the profile", || !profile.exists());
+    assert!(gemini.join("oauth_creds.json").exists());
+    assert!(gemini.join("config").is_dir());
 }
 
 #[test]
@@ -428,6 +630,14 @@ fn lingering_reads_the_new_exchanges_once_keeps_its_notebook_and_taps_the_chat_i
         1,
         "Second Thought is off: only Lingering asked"
     );
+    // Lingering only reads, with the web and nothing else.
+    let argv = words(&asked[0]["argv"]);
+    assert!(
+        argv.windows(2)
+            .any(|pair| pair == ["--tools", "WebSearch,WebFetch"])
+    );
+    assert!(argv.contains(&"--strict-mcp-config"));
+    assert!(!argv.contains(&"--dangerously-skip-permissions"));
     let prompt = asked[0]["prompt"].as_str().unwrap();
     assert!(
         prompt.contains(&format!("] #{session}\nUser: What is here?")),

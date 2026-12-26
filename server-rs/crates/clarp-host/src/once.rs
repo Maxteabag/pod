@@ -12,6 +12,10 @@
 //! This is how the Python Host asks a tool one question (`lib/orchestrator_model.py`,
 //! `call_model`), including its choice of stdin, a private file or a bounded argument.
 
+mod acting;
+
+pub(crate) use acting::{Workspace, act_on};
+
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -65,11 +69,30 @@ impl Drop for Scratch {
     }
 }
 
-struct ChildGroup(nix::unistd::Pid);
+/// A tool that runs. Dropped, its group is ended; dropped before the tool ended by itself (it
+/// ran out of time, or was given up), so is all it started: a tool's shell commands run in
+/// groups of their own, and would go on without it.
+struct ChildGroup {
+    leader: nix::unistd::Pid,
+    ended: bool,
+}
 
 impl Drop for ChildGroup {
     fn drop(&mut self) {
-        let _ = nix::sys::signal::killpg(self.0, nix::sys::signal::Signal::SIGKILL);
+        use nix::sys::signal::{Signal, kill, killpg};
+        let leader = self.leader.as_raw();
+        let started = u32::try_from(leader)
+            .ok()
+            .filter(|_| !self.ended)
+            .map(crate::casual_director::actions::collect_tree_pids)
+            .unwrap_or_default();
+        let _ = killpg(self.leader, Signal::SIGKILL);
+        let started = started
+            .into_iter()
+            .filter_map(|pid| i32::try_from(pid).ok());
+        for pid in started.filter(|pid| *pid != leader) {
+            let _ = kill(nix::unistd::Pid::from_raw(pid), Signal::SIGKILL);
+        }
     }
 }
 
@@ -444,19 +467,22 @@ async fn run_with(
     let mut child = command
         .spawn()
         .map_err(|error| Unanswered::NotStarted(format!("{}: {error}", program.display())))?;
-    let _group = child
-        .id()
-        .map(|pid| ChildGroup(nix::unistd::Pid::from_raw(pid as i32)));
-    let asked = async {
+    let leader = child.id();
+    let mut asked = std::pin::pin!(async move {
         if let Some(mut stdin) = child.stdin.take() {
             // A tool that ends without reading its question says why itself.
             let _ = stdin.write_all(&launch.stdin).await;
             let _ = stdin.shutdown().await;
         }
         child.wait_with_output().await
-    };
+    });
+    // Dropped before the tool itself, while what it started can still be found by it.
+    let mut group = leader.map(|pid| ChildGroup {
+        leader: nix::unistd::Pid::from_raw(pid as i32),
+        ended: false,
+    });
     // A question that is given up drops its tool, which ends it.
-    let done = match tokio::time::timeout(within.max(LEAST), asked).await {
+    let done = match tokio::time::timeout(within.max(LEAST), asked.as_mut()).await {
         Err(_) => return Err(Unanswered::TimedOut),
         Ok(Err(error)) => {
             let failed =
@@ -465,6 +491,9 @@ async fn run_with(
         }
         Ok(Ok(done)) => done,
     };
+    if let Some(group) = &mut group {
+        group.ended = true;
+    }
     let printed = String::from_utf8_lossy(&done.stdout);
     if !done.status.success() {
         // What it complained of, else what it printed (`p.stderr or p.stdout`), held against
@@ -637,6 +666,29 @@ mod tests {
         .await;
         assert_eq!(slow, Err(Unanswered::TimedOut));
         assert!(began.elapsed() < Duration::from_secs(5));
+        // What it started goes with it, also what runs in a group of its own.
+        #[cfg(target_os = "linux")]
+        {
+            let line = "setsid sleep 60 >/dev/null 2>&1 & echo $! >\"$0\"; wait";
+            let kept = Scratch(a_place("tree-test").unwrap());
+            let pid_file = kept.0.join("pid");
+            let mut runaway = shell(line, "");
+            runaway.args.push(pid_file.display().to_string());
+            let given_up = run(shim, &runaway, &here, Duration::from_secs(2), ("sh", "")).await;
+            assert_eq!(given_up, Err(Unanswered::TimedOut));
+            let pid = std::fs::read_to_string(&pid_file).unwrap();
+            let alive = || {
+                std::fs::read_to_string(format!("/proc/{}/stat", pid.trim()))
+                    .is_ok_and(|stat| !stat.contains(") Z "))
+            };
+            for _ in 0..100 {
+                if !alive() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            assert!(!alive(), "a command outlived the tool that started it");
+        }
         // One that is not there to run is not started.
         let missing = Launch {
             before_stop: None,

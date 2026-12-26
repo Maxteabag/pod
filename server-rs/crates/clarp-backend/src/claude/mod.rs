@@ -334,6 +334,38 @@ impl Backend for Claude {
         })
     }
 
+    /// One `claude -p` with everything a turn has: every tool, the user's settings, skills and
+    /// MCP servers, and no permission asked for. Its conversation is not kept.
+    fn acts(&self, question: &crate::Question, schema: &str) -> Option<crate::Acting> {
+        let mut args: Vec<String> = [
+            "-p",
+            "--dangerously-skip-permissions",
+            "--no-session-persistence",
+        ]
+        .iter()
+        .map(|arg| (*arg).to_string())
+        .collect();
+        for (flag, value) in [("--model", &question.model), ("--effort", &question.effort)] {
+            if let Some(value) = value.as_ref().filter(|value| !value.trim().is_empty()) {
+                args.push(flag.to_string());
+                args.push(value.clone());
+            }
+        }
+        Some(crate::Acting {
+            launch: Launch {
+                prompt_as_file: false,
+                before_stop: None,
+                program: self.program.clone(),
+                args,
+                // The user's hooks leave the agent's state alone, as in a turn of the Host's.
+                env: vec![(crate::MANAGED_CLAUDE_ENV.into(), "1".into())],
+                stdin: crate::acting::asked(question, schema).into_bytes(),
+            },
+            files: Vec::new(),
+            profile: None,
+        })
+    }
+
     /// Lightweight isolated `claude -p` for read-only JSON decisions: disables MCP servers,
     /// slash commands/skills, and setting/CLAUDE.md sources while keeping the agent's configured
     /// frontier model. When `reading.read_dir` is set, enables strictly read-only workspace

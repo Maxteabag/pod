@@ -275,6 +275,30 @@ impl Backend for AgyAcp {
         })
     }
 
+    /// The driver as a turn runs it: every tool, no permission asked for, the user's own
+    /// customizations. Antigravity keeps every conversation, so this one is kept in a profile
+    /// that is taken away with it, never among its agents' conversations.
+    fn acts(&self, question: &Question, schema: &str) -> Option<crate::Acting> {
+        let asked = Question {
+            prompt: crate::acting::asked(question, schema),
+            ..question.clone()
+        };
+        let mut launch = self.question(&asked, false);
+        launch.env = vec![
+            (
+                shared::PROFILE_ENV.to_string(),
+                "{dir}/home/.gemini".to_string(),
+            ),
+            // The user's hooks leave the agent's state alone, as in a turn of the Host's.
+            (MANAGED.to_string(), "1".to_string()),
+        ];
+        Some(crate::Acting {
+            launch,
+            files: Vec::new(),
+            profile: Some(agy::ACTING_HOME),
+        })
+    }
+
     fn own_home(&self) -> Option<OwnHome> {
         Some(agy::OWN_HOME)
     }

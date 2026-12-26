@@ -90,3 +90,33 @@ fn an_isolated_question_uses_the_read_only_acp_driver() {
     assert!(order.prompt.contains(&reading.schema));
     assert!(acp.own_home().is_some());
 }
+
+/// It acts as a turn does, and its conversation is kept in a profile of its own.
+#[test]
+fn a_question_it_may_act_on_uses_the_drivers_turn_in_a_profile_of_its_own() {
+    let question = Question {
+        prompt: "Look into it.".to_string(),
+        model: Some("gemini-4-carbon-high".to_string()),
+        effort: None,
+    };
+    let acting = AgyAcp::with_program("/opt/agy")
+        .acts(&question, r#"{"type":"object"}"#)
+        .unwrap();
+    assert_eq!(acting.launch.args, [shared::DRIVER, "/opt/agy"]);
+    let named = |name: &str, value: &str| (name.to_string(), value.to_string());
+    assert_eq!(
+        acting.launch.env,
+        [
+            named(shared::PROFILE_ENV, "{dir}/home/.gemini"),
+            named(MANAGED, "1"),
+        ]
+    );
+    let order = Order::from_json(&serde_json::from_slice(&acting.launch.stdin).unwrap());
+    assert!(order.session.is_empty());
+    assert!(order.prompt.starts_with("Look into it."));
+    assert!(order.prompt.ends_with(r#"{"type":"object"}"#));
+    let profile = acting.profile.unwrap();
+    assert!(profile.linked.contains(&".gemini/config"));
+    let kept = [profile.linked, profile.copied].concat();
+    assert!(!kept.iter().any(|path| path.contains("conversations")));
+}
