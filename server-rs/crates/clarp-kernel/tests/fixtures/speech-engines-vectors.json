@@ -939,8 +939,8 @@
     "finalize",
     "close"
    ],
-   "result": "",
-   "error": null
+   "result": null,
+   "error": "Cartesia closed the speech socket before it was done"
   },
   {
    "events": [],
@@ -950,8 +950,8 @@
     "finalize",
     "close"
    ],
-   "result": "",
-   "error": null
+   "result": null,
+   "error": "Cartesia closed the speech socket before it was done"
   },
   {
    "events": [],
@@ -961,8 +961,8 @@
     "finalize",
     "close"
    ],
-   "result": "",
-   "error": null
+   "result": null,
+   "error": "Cartesia closed the speech socket before it was done"
   },
   {
    "events": [],
@@ -973,8 +973,8 @@
     "finalize",
     "close"
    ],
-   "result": "",
-   "error": null
+   "result": null,
+   "error": "Cartesia closed the speech socket before it was done"
   },
   {
    "events": [
@@ -1048,8 +1048,8 @@
     "finalize",
     "close"
    ],
-   "result": "",
-   "error": null
+   "result": null,
+   "error": "Cartesia closed the speech socket before it was done"
   },
   {
    "events": [
@@ -1064,8 +1064,8 @@
     "finalize",
     "close"
    ],
-   "result": "",
-   "error": null
+   "result": null,
+   "error": "Cartesia closed the speech socket before it was done"
   },
   {
    "events": [
@@ -1080,8 +1080,8 @@
     "finalize",
     "close"
    ],
-   "result": "",
-   "error": null
+   "result": null,
+   "error": "Cartesia closed the speech socket before it was done"
   },
   {
    "events": [
@@ -1097,8 +1097,8 @@
     "finalize",
     "close"
    ],
-   "result": "",
-   "error": null
+   "result": null,
+   "error": "Cartesia closed the speech socket before it was done"
   },
   {
    "events": [

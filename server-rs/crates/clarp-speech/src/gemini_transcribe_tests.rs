@@ -183,6 +183,46 @@ fn silence_returns_empty_text_with_zero_error() {
 }
 
 #[test]
+fn only_an_answer_gemini_finished_is_a_transcript() {
+    let answered = |reply: Value| {
+        let (url, _) = stand_in(vec![("200 OK", reply.to_string())]);
+        let engine = GeminiTranscribe::verbatim(Box::new(|| Some("k".into()))).at(url);
+        let wav = sample_wav();
+        engine.hear(
+            Clip {
+                audio: &wav,
+                content_type: "audio/wav",
+            },
+            Asked {
+                listen_for: "",
+                language: None,
+                wait: Duration::from_secs(5),
+            },
+        )
+    };
+    let ended = |why: &str| {
+        json!({ "candidates": [{
+            "content": { "parts": [{ "text": "Send it to" }] }, "finishReason": why,
+        }] })
+    };
+    for whole in ["STOP", "FINISH_REASON_UNSPECIFIED", ""] {
+        let heard = answered(ended(whole)).unwrap();
+        assert_eq!(heard.segments[0].text, "Send it to", "{whole}");
+    }
+    for why in ["MAX_TOKENS", "SAFETY", "RECITATION"] {
+        let Err(Deaf::Failed(said)) = answered(ended(why)) else {
+            panic!("a part was taken for the whole: {why}");
+        };
+        assert!(said.ends_with(why) && !said.contains("Send it"), "{said}");
+    }
+    let refused = answered(json!({ "promptFeedback": { "blockReason": "PROHIBITED_CONTENT" } }));
+    assert_eq!(
+        refused.unwrap_err(),
+        Deaf::Failed("Gemini Transcribe refused the clip: PROHIBITED_CONTENT".into())
+    );
+}
+
+#[test]
 fn custom_vocabulary_deduplicates_and_caps_at_1000_terms() {
     let mut raw = String::from("Alpha, alpha, BETA\nBeta\r\n");
     for i in 0..1_250 {
