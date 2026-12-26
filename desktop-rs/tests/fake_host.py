@@ -375,7 +375,7 @@ coordination = {"on": False, "visibility": "hide", "overrides": {}}
 proactive = {"on": False, "settings": {"second_thought_enabled": True, "lingering_enabled": False,
                                        "provider": "claude", "model": "claude-opus-5-6", "quiet_hours_start": 22,
                                        "quiet_hours_end": 8, "daily_budget": 4, "taps_today": 1}}
-# The two Janitor Defaults (feature janitor_default_tiers, Host contract 312),
+# The two Janitor Defaults (feature janitor_default_tiers, Host contract 313),
 # offered with proactive thinking, whose model the Deep one is.
 janitor_defaults = {"fast": {"backend": "claude", "model": "claude-sonnet-5-6", "effort": ""},
                     "deep": {"backend": "claude", "model": "claude-opus-5-6", "effort": ""},

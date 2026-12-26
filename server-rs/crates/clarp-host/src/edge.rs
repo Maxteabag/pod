@@ -44,7 +44,7 @@ pub(crate) use types::body_text;
 pub use types::{ApiError, Asker, Door};
 
 /// The contract this Host speaks. Apps discover available features in `FEATURES`.
-pub const HOST_CONTRACT: u64 = 312;
+pub const HOST_CONTRACT: u64 = 313;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// Advertise optional capabilities only when this Host can serve them.
@@ -93,7 +93,7 @@ pub const FEATURES: &[(&str, u64)] = &[
     ("local_computer_bridge", 287),
     ("lockdown_mode", 286),
     ("janitor_defaults", 285),
-    ("janitor_default_tiers", 312), // `fast` and `deep` in `/janitors/defaults`.
+    ("janitor_default_tiers", 313), // `fast` and `deep` in `/janitors/defaults`.
     ("intentions_qa", 270),
     ("intentions_hygiene", 279),
     ("intentions_question_activity", 273),
