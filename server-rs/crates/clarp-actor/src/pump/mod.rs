@@ -283,7 +283,7 @@ impl Actor {
                                     live.calls.clear();
                                     let events = self.shown.settle("interrupted", t);
                                     self.shown_events.extend(events);
-                                    self.stopped_for_pool = true;
+                                    self.stopped_for_pool = Some(turn);
                                     continue;
                                 }
                             }

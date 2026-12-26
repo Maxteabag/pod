@@ -369,7 +369,9 @@ pub struct Actor {
     pool: Option<Arc<dyn Pooled>>,
     /// The pool is to be told that nothing of the agent's turn runs any more, once what
     /// says so is in the log.
-    stopped_for_pool: bool,
+    stopped_for_pool: Option<TurnId>,
+    /// The pool of this run of the Host asked for the stop, and waits for its word.
+    pool_asked: bool,
     /// A step of a spool reading ([`Actor::spool_step`]) wrote its window and stopped there,
     /// for it to be shown: what follows from that window is done by the next step, which the
     /// caller takes at once.

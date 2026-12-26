@@ -416,7 +416,7 @@ impl Actor {
             first_written,
             over: false,
             attempt,
-            for_account: false,
+            for_account: self.profile.account_path_of(turn, attempt).exists(),
             outside,
             stopped_by_shim,
             exit_signal,

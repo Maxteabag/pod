@@ -69,6 +69,14 @@ impl Profile {
             .join(format!("{}.stdin", attempt_name(turn, attempt)))
     }
 
+    /// A file that says that the attempt was stopped for its account: the attempt can outlive
+    /// the Host that stopped it, and the next one must not take its end for the turn's.
+    pub(crate) fn account_path_of(&self, turn: TurnId, attempt: u32) -> PathBuf {
+        self.dir
+            .join("spool")
+            .join(format!("{}.account", attempt_name(turn, attempt)))
+    }
+
     pub fn socket_path_of(&self, turn: TurnId, attempt: u32) -> PathBuf {
         self.run_dir.join(format!(
             "{}-{}.sock",

@@ -3147,6 +3147,58 @@ fn a_turn_that_is_stopped_for_its_account_waits_and_is_taken_up() {
 }
 
 #[test]
+fn a_turn_stopped_for_its_account_waits_also_for_a_host_that_starts_before_it_is_gone() {
+    // Its tool goes while no Host runs, or once the next one does.
+    for gone_before in [true, false] {
+        let mut world = World::new(&format!("pool-stop-restart-{gone_before}"));
+        world.profile.accounts = clarp_kernel::recovery::Accounts::Select;
+        let mut actor = world.open();
+        actor.pooled(Arc::new(Pool::default()));
+        world.send(&mut actor, "u-1", "go", Admission::Queue);
+        world.says(1, r#"{"session": "s1"}"#);
+        world.hint(&mut actor);
+        let now = world.tick();
+        let out = actor.stop_for_an_account(now).unwrap();
+        world.carry_out(&mut actor, out);
+        drop(actor);
+        if gone_before {
+            world.exits(1, None, Some(15));
+        }
+
+        let mut actor = world.open();
+        let pool = Arc::new(Pool::default());
+        actor.pooled(pool.clone());
+        if !gone_before {
+            assert_eq!(actor.waits_for_an_account(), None);
+            world.exits(1, None, Some(15));
+            world.hint(&mut actor);
+            // This pool asked for nothing: it is told of a turn to take up.
+            assert_eq!(pool.told(), ["turn 1 failed on its account, plan: false"]);
+        }
+        let waits = actor.waits_for_an_account();
+        assert!(
+            waits.is_some_and(|(turn, _)| turn == TurnId(1)),
+            "{waits:?}"
+        );
+        assert_eq!(actor.status().last, None);
+        let now = world.tick();
+        let out = actor.login_changed(now).unwrap();
+        assert!(
+            matches!(&out.actions[..], [Action::Launch(order)] if order.attempt == 2),
+            "{:?}",
+            out.actions
+        );
+        // The next attempt is not taken for the one that was stopped.
+        world.carry_out(&mut actor, out);
+        drop(actor);
+        let mut actor = world.open();
+        world.exits(1, Some(1), None);
+        world.hint(&mut actor);
+        assert_eq!(actor.waits_for_an_account(), None);
+    }
+}
+
+#[test]
 fn what_became_of_the_turn_of_a_message_is_told_by_the_messages_id() {
     let mut world = World::new("fate");
     let mut actor = world.open();
