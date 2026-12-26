@@ -41,7 +41,7 @@ const RESULT_SHOWN: usize = 6000;
 const WORDS_HANDED: usize = 14_000;
 const EXCERPT_SHOWN: usize = 600;
 /// How much a router may answer.
-const ANSWER_TOKENS: u32 = 2400;
+const ANSWER_TOKENS: u32 = 8000;
 
 const OWN_WORDS: &str = "Current user message, verbatim:\n";
 const REFERENCE: &str = "\n\n<oracle-reference-data>";
@@ -151,6 +151,7 @@ pub const INTERNAL_PRIMARY_ROUTER_GUIDANCE: &str = "\nAuto-routing with built-in
 - For general requests, new work, unclear ownership, or multi-agent coordination, call investigate_with_oracle — the Host dispatches it to Oracle's anonymous built-in internal primary assistant automatically. Never refuse for lack of an oracle_contact and never tell the user to pick an agent.\n";
 
 /// What a router is asked with: the question as a text, and what it is asked with every time.
+/// Which model answers is the owner's choice, and is added by the Host that asks.
 pub fn request(question: &Value) -> Value {
     let router = voice::router();
     let base_instructions = router["instructions"].as_str().unwrap_or("");
@@ -160,12 +161,10 @@ pub fn request(question: &Value) -> Value {
         base_instructions.to_string()
     };
     json!({
-        "model": router["model"],
         "instructions": instructions,
         "input": python::dumps(question),
         "tools": router["tools"],
         "max_output_tokens": ANSWER_TOKENS,
-        "reasoning": { "effort": "low" },
         "parallel_tool_calls": true,
     })
 }

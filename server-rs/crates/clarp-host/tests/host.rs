@@ -37192,6 +37192,9 @@ fn a_live_call_uses_its_frozen_team_and_keeps_what_was_said() {
     assert_eq!(status, 200, "{opened}");
     let grant = opened["live"].clone();
     make_profile(true);
+    let owners = json!({"backend":"codex","model":"gpt-of-the-owner","effort":"high"});
+    let (status, kept) = host.ask("PATCH", "/janitors/defaults", Some(&owners));
+    assert_eq!(status, 200, "{kept}");
     let (door, upstream) = join(&grant, 0);
     ask(
         &upstream,
@@ -37212,6 +37215,8 @@ fn a_live_call_uses_its_frozen_team_and_keeps_what_was_said() {
     );
     let (bearer, question) = router.question(0);
     assert_eq!(bearer, "Bearer a-key-of-the-test");
+    assert_eq!(question["model"], "gpt-of-the-owner");
+    assert_eq!(question["reasoning"], json!({"effort":"high"}));
     let input: Value = serde_json::from_str(question["input"].as_str().unwrap()).unwrap();
     assert_eq!(
         input["current_user_requests"],
@@ -37295,6 +37300,20 @@ fn a_live_call_uses_its_frozen_team_and_keeps_what_was_said() {
                     .as_str()
                     .is_some_and(|s| s.contains("Stored text.") && s.contains("word for word"))
             })
+    });
+    let parts: Vec<Value> = (1..=10)
+        .map(|n| {
+            let args = json!({"agent":member,"request":format!("Part {n} of ten.")});
+            action("delegate_to_agent", args)
+        })
+        .collect();
+    ask(&upstream, "Give Theo all ten parts", json!(parts));
+    wait_for("every hand-off of one answer is made", || {
+        let told = host.conversation(&member);
+        (1..=10).all(|n| {
+            let part = format!("Part {n} of ten.");
+            told.iter().any(|(_, t)| t.contains(&part))
+        })
     });
     closed(&grant, 1);
     drop(door);

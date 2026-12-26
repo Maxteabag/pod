@@ -5,12 +5,31 @@ use serde_json::{Value, json};
 /// Ledger retention window (24 hours in seconds) before stale live-tool rows are pruned.
 pub const LIVE_TOOL_LEDGER_TTL_SECS: f64 = 86_400.0;
 
-/// Maximum number of function calls executed from a single voice router response.
-pub const MAX_FUNCTION_CALLS_PER_ROUTE: usize = 8;
-
 /// Returns whether a persisted live-tool ledger timestamp has expired.
 pub fn ledger_row_expired(at_secs: Option<f64>, now_secs: f64) -> bool {
     at_secs.is_some_and(|at| now_secs - at >= LIVE_TOOL_LEDGER_TTL_SECS)
+}
+
+/// Every action a router's response asks for, in its order. An action that was cut off while it
+/// was written is none: [`cut_off_receipt`] says so.
+pub fn proposed_calls(response: &Value) -> impl Iterator<Item = &Value> {
+    let output = response["output"].as_array();
+    output
+        .into_iter()
+        .flatten()
+        .filter(|item| item["type"] == "function_call" && item["status"] != "incomplete")
+}
+
+/// What the voice is told where a router's response ended before it was whole: actions the user
+/// asked for may be missing from it.
+pub fn cut_off_receipt(response: &Value) -> Option<Value> {
+    (response["status"] == "incomplete").then(|| {
+        json!({
+            "tool": "routing",
+            "status": "cut_off",
+            "reason": "only the hand-offs listed here were made; ask the user about the rest",
+        })
+    })
 }
 
 /// Builds the refusal receipt returned when the live-tool ledger is unavailable.
