@@ -60,15 +60,21 @@ jobs:
           - os: linux
             arch: aarch64
             runner: ubuntu-22.04-arm
-          # A machine for each Mac target: they build side by side.
+          # The Mac binaries are cross-compiled on Linux: they link nothing of Apple's but libSystem
+          # and libiconv, a Linux runner compiles them faster than GitHub's Mac runners do, and
+          # GitHub often has no Mac to give (such a job is cancelled after 15 minutes, and with it
+          # the release). `macos` is the oldest macOS they run on, Rust's own minimum; the linker
+          # would otherwise pick a much newer one.
           - os: macos
             arch: aarch64
-            runner: macos-15
+            runner: ubuntu-24.04
             target: aarch64-apple-darwin
+            macos: "11.0"
           - os: macos
             arch: x86_64
-            runner: macos-15
+            runner: ubuntu-24.04
             target: x86_64-apple-darwin
+            macos: "10.12"
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     # A newer push makes a running build moot: an install only wants the latest. Cancelling a
@@ -86,6 +92,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
+          components: ${{ matrix.os == 'macos' && 'llvm-tools' || '' }}
+      - name: Linker for the Mac targets
+        if: matrix.os == 'macos'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/macos-cross"
+          "$RUNNER_TEMP/macos-cross/bin/pip" install --quiet --only-binary :all: --require-hashes \
+            -r server-rs/tools/macos-cross-requirements.txt
+          echo "$RUNNER_TEMP/macos-cross/bin" >> "$GITHUB_PATH"
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: server-rs
@@ -95,7 +109,9 @@ jobs:
         working-directory: server-rs
         env:
           TARGET: ${{ matrix.target }}
-        run: cargo build --release --locked ${TARGET:+--target "$TARGET"} -p clarp-host -p clarp-shim
+          BUILD: ${{ matrix.os == 'macos' && 'zigbuild' || 'build' }}
+          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.macos }}
+        run: cargo "$BUILD" --release --locked ${TARGET:+--target "$TARGET"} -p clarp-host -p clarp-shim
       - name: The binaries need no glibc newer than the installer promises
         if: matrix.os == 'linux'
         # install-from-release refuses a glibc older than 2.34; a newer runner or dependency that
@@ -108,6 +124,34 @@ jobs:
             echo "they need glibc $needs, newer than the 2.34 install-from-release checks for" >&2
             exit 1
           fi
+      - name: The Mac binaries run on the macOS versions the installer serves
+        if: matrix.os == 'macos'
+        # No Mac runs them here, so this reads what macOS would refuse: a library that is not part of
+        # the system, a newer macOS than the matrix promises, or (on Apple silicon) no signature.
+        # libcharset is a part of libiconv, which loads it itself.
+        env:
+          TARGET: ${{ matrix.target }}
+          MINIMUM: ${{ matrix.macos }}
+        run: |
+          objdump=$(echo "$(rustc --print sysroot)"/lib/rustlib/*/bin/llvm-objdump)
+          for binary in clarp-host clarp-shim; do
+            headers=$("$objdump" --macho --private-headers "server-rs/target/$TARGET/release/$binary")
+            libraries=$(awk '$1 == "cmd" { load = ($2 ~ /^LC_(LOAD|LOAD_WEAK|REEXPORT)_DYLIB$/) } load && $1 == "name" { print $2 }' <<< "$headers")
+            needs=$(awk '$1 == "cmd" { at = ($2 == "LC_BUILD_VERSION" || $2 == "LC_VERSION_MIN_MACOSX") } at && ($1 == "minos" || $1 == "version") { print $2; exit }' <<< "$headers")
+            echo "$binary needs macOS ${needs:-?} and" $libraries
+            if [ -z "$libraries" ] || grep -vxE '/usr/lib/lib(System\.B|iconv\.2|charset\.1)\.dylib' <<< "$libraries"; then
+              echo "$binary links more than the system libraries it should" >&2
+              exit 1
+            fi
+            if [ -z "$needs" ] || [ "$(printf '%s\n' "$MINIMUM" "$needs" | sort -V | tail -1)" != "$MINIMUM" ]; then
+              echo "$binary needs macOS ${needs:-unknown}, newer than $MINIMUM" >&2
+              exit 1
+            fi
+            if [ "$TARGET" = aarch64-apple-darwin ] && ! grep -q LC_CODE_SIGNATURE <<< "$headers"; then
+              echo "$binary is not signed; Apple silicon refuses to run it" >&2
+              exit 1
+            fi
+          done
       - name: Package
         env:
           TARGET: ${{ matrix.target }}
@@ -117,11 +161,7 @@ jobs:
           mkdir -p "$dir"
           cp "$built/clarp-host" "$built/clarp-shim" "$dir/"
           echo "$GITHUB_SHA" > "$dir/COMMIT"
-          if [ "${{ matrix.os }}" = "macos" ]; then
-            (cd "$dir" && shasum -a 256 clarp-host clarp-shim > SHA256SUMS)
-          else
-            (cd "$dir" && sha256sum clarp-host clarp-shim > SHA256SUMS)
-          fi
+          (cd "$dir" && sha256sum clarp-host clarp-shim > SHA256SUMS)
           tar -czf "$dir.tar.gz" -C "$dir" clarp-host clarp-shim SHA256SUMS COMMIT
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
