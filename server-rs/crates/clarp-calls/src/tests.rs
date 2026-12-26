@@ -16,9 +16,29 @@ use crate::policy::{
 use crate::state::{WAIT_KEPT_MS, WaitTracker};
 use crate::tools::{
     LIVE_TOOL_LEDGER_TTL_SECS, auto_callback_args, classify_delegation_status,
-    classify_reconcile_status, failed_ledger_receipt, is_callback_tool,
-    is_recorded_tool_receipt_status, ledger_row_expired, merge_director_receipt,
+    classify_reconcile_status, cut_off_receipt, failed_ledger_receipt, is_callback_tool,
+    is_recorded_tool_receipt_status, ledger_row_expired, merge_director_receipt, proposed_calls,
 };
+
+#[test]
+fn every_hand_off_of_a_full_team_is_made_and_a_cut_off_answer_is_said() {
+    let mut output: Vec<_> = (0..12)
+        .map(|n| json!({"type": "function_call", "name": "delegate_to_agent", "call_id": n}))
+        .collect();
+    output.insert(3, json!({"type": "reasoning"}));
+    let whole = json!({"status": "completed", "output": output});
+    let ids: Vec<_> = proposed_calls(&whole)
+        .map(|c| c["call_id"].clone())
+        .collect();
+    assert_eq!(ids, (0..12).map(|n| json!(n)).collect::<Vec<_>>());
+    assert!(cut_off_receipt(&whole).is_none());
+    assert!(cut_off_receipt(&json!({"output": []})).is_none());
+
+    output[12]["status"] = json!("incomplete");
+    let cut = json!({"status": "incomplete", "output": output});
+    assert_eq!(proposed_calls(&cut).count(), 11);
+    assert_eq!(cut_off_receipt(&cut).unwrap()["status"], "cut_off");
+}
 
 #[test]
 fn resolve_caller_enforces_full_scope_and_flags_agent_tokens() {

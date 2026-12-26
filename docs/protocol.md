@@ -4204,6 +4204,9 @@ and catalog janitors) unless an explicit per-janitor override is set.
   and returns `200 OK` with the updated defaults object, or `400 Bad Request` on
   invalid input.
 
+The router of Oracle and live calls is asked over the OpenAI API. It runs these
+defaults when `backend` is `codex`, and otherwise the owner's `[agents] codex_model`.
+
 ### Tool explanation hit rate: `GET /tool-explanations/stats`
 
 How tool calls were explained over a window, for watching the learning cache

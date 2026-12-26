@@ -4,6 +4,10 @@ use crate::python;
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 
+/// How long an answer may be: one detailed hand-off to each member of a full team, and what
+/// the model thinks before it. What is cut off here is not handed off.
+const ANSWER_TOKENS: u32 = 8000;
+
 #[derive(Default)]
 pub struct Routing {
     fragments: VecDeque<Fragment>,
@@ -23,6 +27,7 @@ struct Fragment {
 }
 
 pub struct Route {
+    /// The question. Which model answers it is added by the Host that asks.
     pub body: Value,
     pub waiting: bool,
     revision: u64,
@@ -116,7 +121,7 @@ impl Routing {
         Some(Route {
             revision: self.revision,
             waiting: self.waiting,
-            body: json!({"model":"gpt-5.6-luna","input":python::dumps(&request),"instructions":instructions,"tools":offered(cfg),"parallel_tool_calls":true,"max_output_tokens":2000,"reasoning":{"effort":"low"}}),
+            body: json!({"input":python::dumps(&request),"instructions":instructions,"tools":offered(cfg),"parallel_tool_calls":true,"max_output_tokens":ANSWER_TOKENS}),
         })
     }
 

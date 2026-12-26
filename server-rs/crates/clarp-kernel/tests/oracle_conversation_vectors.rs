@@ -467,11 +467,10 @@ impl<'a> Played<'a> {
                     let plain = body["input"].as_str().unwrap().is_ascii();
                     assert_eq!(json!(plain), recorded["ascii"], "{name}");
                     let router = &vectors["router"];
-                    assert_eq!(body["model"], recorded["model"]);
                     assert_eq!(body["tools"], router["tools"]);
                     assert_eq!(body["instructions"], router["instructions"]);
                     let mut rest = body.as_object().unwrap().clone();
-                    for told_apart in ["model", "input", "tools", "instructions"] {
+                    for told_apart in ["input", "tools", "instructions"] {
                         rest.shift_remove(told_apart);
                     }
                     assert_eq!(Value::Object(rest), recorded["rest"], "{name}");

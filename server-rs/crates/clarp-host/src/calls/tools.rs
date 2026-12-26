@@ -518,13 +518,7 @@ impl Worker {
         );
         let response = response?;
         let mut receipts = Vec::new();
-        for item in response["output"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|it| it["type"] == "function_call")
-            .take(clarp_calls::tools::MAX_FUNCTION_CALLS_PER_ROUTE)
-        {
+        for item in clarp_calls::tools::proposed_calls(&response) {
             let args = item["arguments"]
                 .as_str()
                 .and_then(|s| serde_json::from_str::<Value>(s).ok())
@@ -562,6 +556,7 @@ impl Worker {
             }
             receipts.push(added);
         }
+        receipts.extend(clarp_calls::tools::cut_off_receipt(&response));
         Some(receipts)
     }
 }
