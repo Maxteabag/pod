@@ -27,7 +27,7 @@ use clarp_kernel::notify_events::{Event, Loc, Settings};
 use clarp_kernel::presence::Presence;
 use clarp_kernel::push::{self, Asked, Told};
 use clarp_ports::clock::Clock;
-use clarp_push::{BadgeWakePolicy, Reads, RingAlerts, WITHHELD_FAILURE};
+use clarp_push::{BadgeWakePolicy, Reads, WITHHELD_FAILURE};
 pub use clarp_push::{Counted, FAILED_CATEGORY, REPLY_CATEGORY, Rang, Read};
 use serde_json::Value;
 
@@ -38,11 +38,12 @@ pub mod owner_request;
 mod payload;
 mod reminders;
 mod retry;
+mod rings;
 pub use attention_arbiter::PushHistory;
 pub use delivery::live_rows;
 #[cfg(test)]
 use delivery::payload;
-use delivery::{Targets, called, deliver, live_rings};
+use delivery::{Targets, deliver, live_rings};
 pub(crate) use reminders::Reminder;
 use retry::Dispatch;
 
@@ -421,17 +422,22 @@ impl Waiting {
             .map_err(|e| e.to_string())?;
         let works = Arc::new(works);
         let (apple, apple_jobs) = mpsc::channel();
+        let (ringing, ring_jobs) = mpsc::channel();
         let router = works.clone();
         let timers = escalations.clone();
         std::thread::Builder::new()
             .name("push-dispatch".to_string())
-            .spawn(move || android_lanes::route(router, self.rx, apple, timers))
+            .spawn(move || android_lanes::route(router, self.rx, apple, ringing, timers))
+            .map_err(|e| e.to_string())?;
+        let (of_rings, timers) = (works.clone(), escalations.clone());
+        std::thread::Builder::new()
+            .name("rings".to_string())
+            .spawn(move || rings::run(&of_rings, ring_jobs, &timers))
             .map_err(|e| e.to_string())?;
         std::thread::Builder::new()
             .name("pusher".to_string())
             .spawn(move || {
                 let mut reads = Reads::default();
-                let mut rings = RingAlerts::default();
                 for dispatch in apple_jobs {
                     let dispatch = match dispatch {
                         Dispatch::Due(key) => {
@@ -484,7 +490,6 @@ impl Waiting {
                     }
                     let independent = android_lanes::independent(&job);
                     let (job, told) = match job {
-                        Job::Ring(rung, told) => (Job::Ring(rung, None), told),
                         Job::Turn(done, told) => (Job::Turn(done, None), told),
                         other => (other, None),
                     };
@@ -494,57 +499,44 @@ impl Waiting {
                         }
                         continue;
                     }
-                    if let Job::Ring(rung, _) = &job {
-                        let on = calls_on(&works, &rung.ring.agent_id);
-                        if !rings.pushed(rung.kind, &rung.ring.ring_id, on) {
-                            if let Some(told) = told {
-                                let _ = told.send(Rang::default());
-                            }
-                            continue;
-                        }
-                    }
-                    let mut rang = Rang::default();
-                    // A ring is pushed as an incoming call first, to the phones the desk names
-                    // for it: the phones of a ring that begins to ring, and none for what
-                    // becomes of one.
-                    let mut reached = 0;
-                    if let Job::Ring(rung, _) = &job {
-                        let counted = called(&works, rung);
-                        reached = counted["sent"].as_u64().unwrap_or(0);
-                        rang.calls = Some(counted);
-                    }
-                    // The alert of a ring follows where no phone was rung as a call, and
-                    // never for a ring held as a live voice call, in any state of it: a
-                    // phone that cannot hold one must never be shown one.
-                    let alerted = match &job {
-                        Job::Ring(rung, _) => {
-                            let mode = rung.ring.conversation_mode.as_str();
-                            clarp_kernel::rings::alert_follows(mode, reached)
-                        }
-                        _ => true,
-                    };
-                    if alerted {
-                        let android = if independent {
-                            Vec::new()
-                        } else {
-                            android_lanes::targets(&works)
-                        };
-                        let mut count = deliver(&works, &job, Targets::Apple(&escalations, None));
-                        count.enabled |= works.android.configured();
-                        rang.alert = Some(count);
-                        if !android.is_empty() {
-                            let pending = android_lanes::Pending::counted(job, android, rang, told);
-                            let _ = escalations.send(Dispatch::AndroidReady(Box::new(pending)));
-                            continue;
-                        }
-                    }
-                    if let Some(told) = told {
-                        let _ = told.send(rang);
-                    }
+                    alerted(
+                        &works,
+                        &escalations,
+                        job,
+                        independent,
+                        Rang::default(),
+                        told,
+                    );
                 }
             })
             .map(|_| ())
             .map_err(|error| format!("the pusher's thread could not be started: {error}"))
+    }
+}
+
+/// Alerts the phones of a job, the ones of the Apple service first, and tells whoever waits what
+/// became of it. `rang`: what was done for it before the alert.
+fn alerted(
+    works: &Arc<Works>,
+    timers: &mpsc::Sender<Dispatch>,
+    job: Job,
+    independent: bool,
+    mut rang: Rang,
+    told: Option<tokio::sync::oneshot::Sender<Rang>>,
+) {
+    let android = if independent {
+        Vec::new()
+    } else {
+        android_lanes::targets(works)
+    };
+    let mut count = deliver(works, &job, Targets::Apple(timers, None));
+    count.enabled |= works.android.configured();
+    rang.alert = Some(count);
+    if !android.is_empty() {
+        let pending = android_lanes::Pending::counted(job, android, rang, told);
+        let _ = timers.send(Dispatch::AndroidReady(Box::new(pending)));
+    } else if let Some(told) = told {
+        let _ = told.send(rang);
     }
 }
 

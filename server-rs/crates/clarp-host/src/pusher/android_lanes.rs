@@ -1,7 +1,7 @@
 //! Per-conversation FCM ordering. A slow Google response never owns the APNs
 //! sender. Under pressure older replies are dropped before a waiting decision.
 use super::{
-    Counted, Dispatch, Event, Job, Rang, Reads, Targets, Works, deliver, reminders, retry,
+    Counted, Dispatch, Event, Job, Rang, Reads, Targets, Works, deliver, reminders, retry, rings,
 };
 use retry::Ticket;
 use std::collections::{HashMap, VecDeque};
@@ -129,11 +129,13 @@ pub(super) fn targets(works: &Works) -> Vec<Ticket> {
 }
 
 /// Route chat jobs before any blocking Apple I/O. Only a time-sensitive
-/// question with an expiry can bypass its normal delivery queue.
+/// question with an expiry can bypass its normal delivery queue. A ring goes to the rings'
+/// own thread: it waits behind no other push.
 pub(super) fn route(
     works: Arc<Works>,
     incoming: mpsc::Receiver<Dispatch>,
     apple: mpsc::Sender<Dispatch>,
+    rings: mpsc::Sender<rings::Job>,
     timers: mpsc::Sender<Dispatch>,
 ) {
     let mut lanes = Lanes::default();
@@ -194,6 +196,9 @@ pub(super) fn route(
                     lanes.submit(works.clone(), Box::new(pending), &timers);
                 }
                 let _ = apple.send(Dispatch::First(job));
+            }
+            Dispatch::First(Job::Ring(rung, told)) => {
+                let _ = rings.send((rung, told));
             }
             other => {
                 let _ = apple.send(other);
