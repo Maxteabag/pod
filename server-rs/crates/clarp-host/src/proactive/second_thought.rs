@@ -69,7 +69,7 @@ pub(super) fn start(app: &App) {
     let (_, mut events) = app.hub.subscribe(None);
     tokio::spawn(async move {
         let started = app.clock.now_ms();
-        // Per agent: the conversation and turn last checked, so that a turn is checked once.
+        // Per agent: the conversation and turn last looked at.
         let mut seen: HashMap<String, (String, u64)> = HashMap::new();
         loop {
             let agent_id = match events.recv().await {
@@ -91,18 +91,23 @@ pub(super) fn start(app: &App) {
                 Err(RecvError::Closed) => return,
             };
             let directory = app.fleet.directory();
-            let settings = Settings::of(&directory);
             let Some(member) = directory.named(&agent_id) else {
                 continue;
             };
-            if !super::runs_for(&directory, &settings, Track::SecondThought, &member.record) {
-                continue;
-            }
             let view = member.agent.view();
             let Some(turn) = view.status.last.as_ref() else {
                 continue;
             };
-            if turn.ended_at_ms < started
+            // Looked at once, whether it is checked or not: a turn that ended while the track was
+            // off is not checked once it is on.
+            let stamp = (member.record.conversation_id.clone(), turn.id.0);
+            if seen.get(&member.record.agent_id) == Some(&stamp) {
+                continue;
+            }
+            seen.insert(member.record.agent_id.clone(), stamp);
+            let settings = Settings::of(&directory);
+            if !super::runs_for(&directory, &settings, Track::SecondThought, &member.record)
+                || turn.ended_at_ms < started
                 || app.clock.now_ms() - turn.ended_at_ms > FRESH_MS
                 || !turn.origin.is_users_words()
                 || turn.outcome != Outcome::Completed
@@ -110,11 +115,6 @@ pub(super) fn start(app: &App) {
             {
                 continue;
             }
-            let stamp = (member.record.conversation_id.clone(), turn.id.0);
-            if seen.get(&member.record.agent_id) == Some(&stamp) {
-                continue;
-            }
-            seen.insert(member.record.agent_id.clone(), stamp);
             tokio::spawn(check(app.clone(), member.clone(), turn.clone()));
         }
     });
