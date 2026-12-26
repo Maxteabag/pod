@@ -9,7 +9,7 @@ use clarp_actor::bookkeeping::ListenerUpdate;
 use clarp_kernel::{
     goals::{
         delegation::carries_identity,
-        listener::{Decision, Pending},
+        listener::{Decision, Pending, retry_after},
     },
     jobs::{JobCommand, JobStatus, Worker},
 };
@@ -17,7 +17,7 @@ use clarp_protocol::requests::SendRequest;
 use serde_json::json;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 async fn ask(owner: &AgentHandle, cmd: DelegationCommand) -> Result<DelegationState, Unavailable> {
@@ -27,8 +27,29 @@ async fn ask(owner: &AgentHandle, cmd: DelegationCommand) -> Result<DelegationSt
         .map_err(|e| Unavailable::new(e.to_string()))?
 }
 
+/// When a listener that could not be looked after is looked after again: later after each
+/// failure in a row, and at once again after the first that goes well.
+#[derive(Default)]
+struct Retry {
+    failures: u32,
+    at: Option<Instant>,
+}
+
+impl Retry {
+    fn due(&self, now: Instant) -> bool {
+        self.at.is_none_or(|at| now >= at)
+    }
+
+    fn failed(&mut self, now: Instant) {
+        self.failures = self.failures.saturating_add(1);
+        let wait = u64::try_from(retry_after(self.failures)).unwrap_or_default();
+        self.at = Some(now + Duration::from_millis(wait));
+    }
+}
+
 #[derive(Default)]
 struct Window {
+    retry: Retry,
     pending: Pending,
     source: Option<(
         clarp_actor::bookkeeping::ActivityVersion,
@@ -209,11 +230,18 @@ pub fn run(app: &App) {
             let mut active = BTreeSet::new();
             for row in rows {
                 active.insert(row.id.clone());
-                let (pending, _) = windows
+                let (window, _) = windows
                     .entry(row.id.clone())
                     .or_insert_with(|| (Window::default(), row.delegate.clone()));
-                if let Err(e) = tick(&app, &row, pending).await {
-                    eprintln!("clarp-host: bookkeeping listener {}: {}", row.id, e.0);
+                if !window.retry.due(Instant::now()) {
+                    continue;
+                }
+                match tick(&app, &row, window).await {
+                    Ok(()) => window.retry = Retry::default(),
+                    Err(e) => {
+                        eprintln!("clarp-host: bookkeeping listener {}: {}", row.id, e.0);
+                        window.retry.failed(Instant::now());
+                    }
                 }
             }
             // A stop may have committed just before the previous Host exited.
@@ -273,4 +301,25 @@ pub fn run(app: &App) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_listener_that_fails_is_looked_after_ever_less_often_and_never_given_up() {
+        let now = Instant::now();
+        let mut retry = Retry::default();
+        assert!(retry.due(now));
+        let waits: Vec<u64> = (0..12)
+            .map(|_| {
+                retry.failed(now);
+                assert!(!retry.due(now));
+                retry.at.map_or(0, |at| (at - now).as_secs())
+            })
+            .collect();
+        assert_eq!(waits, [4, 8, 16, 32, 64, 128, 256, 300, 300, 300, 300, 300]);
+        assert!(retry.due(now + Duration::from_secs(300)));
+    }
 }
