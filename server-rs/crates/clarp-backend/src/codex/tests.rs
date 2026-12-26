@@ -641,7 +641,6 @@ fn codex_is_started_to_read_with_nothing_to_act_with() {
         model: Some("gpt-6-sol".to_string()),
         effort: Some("low".to_string()),
         read_dir: None,
-        web: false,
     };
     let apart = codex.reads(&reading).unwrap();
     let args: Vec<&str> = apart.launch.args.iter().map(String::as_str).collect();

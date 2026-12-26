@@ -571,7 +571,6 @@ for line in sys.stdin:
             model: Some("gpt-6.3-astra".into()),
             effort: Some("low".into()),
             read_dir: None,
-            web: false,
         };
 
         let first = server

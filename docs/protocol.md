@@ -3399,24 +3399,31 @@ finds something worth saying.
 
 - **Second Thought**: when a turn the user asked for completes in a chat where it is on, the Host
   runs one check over the conversation: up to ten exchanges before, then the turn whole with the
-  tools the agent used and what they gave back. The check has full access, as a turn of the agent
-  has: it runs in the agent's folder and under its name, with every tool, the user's settings,
-  skills and MCP servers, and asks for no permission. (Claude Code is held to the agent's chosen MCP
-  servers where the owner set that for the agent, or an org's policy is in force.) It is told never
-  to contact other people, spend money, force-push, delete or overwrite the user's data, or change
-  files a running agent is working on, and to say so in the chat when one of these needs the
-  user's approval. It is isolated from the agent's conversation: it neither continues nor holds its
-  session, and no conversation of it is kept. It has three minutes, and is ended with everything it
-  started when they are over or when the chat moves on. It speaks into that chat only when it found
-  a new, verified fact, a real mistake or a clearly better option. It runs on the user's own turns
-  only, so idle agents cost nothing.
+  tools the agent used and what they gave back. It runs in the agent's folder and under its name,
+  and speaks into that chat only when it found a new, verified fact, a real mistake or a clearly
+  better option. The user and the agent can go on while it looks: a new message does not end it. When
+  something was said meanwhile, the same model is shown it and judges whether the finding still
+  matters: it is reworded for where the chat is now ("Circling back to earlier…"), or not said. It
+  runs on the user's own turns only, so idle agents cost nothing.
 - **Lingering**: one shared background mind (never one per agent). At most every six hours, outside
   quiet hours, it reads the exchanges that are new since it last read each chat where it is on
   (rapid messages before one answer are one exchange; turns started by another agent or a trigger
-  are left out), read-only with web search and web fetch, keeps one plain notebook
+  are left out), looks further where it finds that worth it, keeps one plain notebook
   (`lingering-notebook.md` in the Host's data folder, the version before each change kept as
-  `lingering-notebook.md.bak`) and rarely taps the user in the chat it is about. With nothing new to
+  `lingering-notebook.md.bak`) and rarely taps the user in the chat it is about, which may be any
+  chat where it is on. It works from the Host's default folder and as no agent. With nothing new to
   read it asks no model.
+
+Both have full access, as a turn of an agent has: every tool, the user's settings, skills and MCP
+servers, and no permission asked for. (Claude Code is held to the chosen MCP servers where the owner
+set that for the agent Second Thought checks, or an org's policy is in force.) How deep to look is the
+model's own judgement, up to 15 minutes; then the run is ended with everything it started. For work
+that needs longer it may start a detached helper (`pod-sub-agent`), which reports back in the chat.
+Both are told never to contact other people, spend money, force-push, delete or overwrite the user's
+data, or change files a running agent is working on without the user's approval, neither themselves
+nor through a helper, and to say so in the chat instead. These are instructions to the model; the
+Host does not enforce them. Neither continues nor holds an agent's session, and no conversation of
+theirs is kept.
 
 Never read: helpers (and chats that were a helper's), janitors, internal agents, archived agents,
 and agents bound to a model provider of their own (`codex_provider`, `agy_provider`). Hard limits
@@ -3438,8 +3445,8 @@ by both tracks. Once the day's taps are spent, nothing is checked until the next
 }
 ```
 
-- `provider`: `claude`, `codex` or `agy-acp` (a tool that can both read without acting, for
-  Lingering, and answer one question with full access, for Second Thought). `model`: the
+- `provider`: `claude`, `codex` or `agy-acp` (a tool that can answer one question with full
+  access, and judge one without acting). `model`: the
   model it runs on. Use a frontier model: in the eval of 25 Dec 2026 a small model was useful in
   none of the times it spoke and harmful in most, the frontier model in 13 of 15.
 - `quiet_hours_start`, `quiet_hours_end`: local hours 0-23; quiet runs from start up to end, across

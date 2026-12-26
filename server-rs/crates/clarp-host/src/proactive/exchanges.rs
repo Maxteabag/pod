@@ -226,12 +226,7 @@ pub(crate) fn transcript(
 ) -> String {
     let mut lines = Vec::new();
     for before in &exchanges[at.saturating_sub(CONTEXT_EXCHANGES)..at] {
-        lines.push(format!(
-            "[{}] User: {}",
-            when(before.ts_ms),
-            cut(&before.user, 1500)
-        ));
-        lines.push(format!("Agent: {}", cut(&before.reply(), 2500)));
+        lines.push(shortened(before, &when));
     }
     let this = &exchanges[at];
     lines.push(format!("[{}] User: {}", when(this.ts_ms), this.user));
@@ -244,6 +239,60 @@ pub(crate) fn transcript(
     }
     lines.push(format!("Agent (the quick reply): {}", this.reply()));
     lines.join("\n\n")
+}
+
+fn shortened(exchange: &Exchange, when: impl Fn(i64) -> String) -> String {
+    let reply = exchange.reply();
+    format!(
+        "[{}] User: {}\n\nAgent: {}",
+        when(exchange.ts_ms),
+        cut(&exchange.user, 1500),
+        if reply.is_empty() {
+            "(has not answered this yet)".to_owned()
+        } else {
+            cut(&reply, 2500)
+        }
+    )
+}
+
+/// What came into the chat after the turn `turn`, which ended at `ended_ms`: what later turns
+/// answered to the same words of the user's, the exchanges since, shortened, and the taps the user
+/// was given meanwhile, in the order they came. `None` where the chat still stands at that turn.
+pub(crate) fn since(
+    rows: &[Versioned],
+    turn: u64,
+    ended_ms: i64,
+    when: impl Fn(i64) -> String,
+) -> Option<String> {
+    let all = pair(rows);
+    let mut lines: Vec<(i64, String)> = Vec::new();
+    // A turn no longer among the newest rows has only newer ones after it.
+    let mut from = 0;
+    if let Some(at) = all.iter().rposition(|exchange| exchange.has_turn(turn)) {
+        from = at + 1;
+        let more = all[at].replies.iter().filter(|(of, _, _)| *of > turn);
+        lines.extend(more.map(|(_, text, _)| {
+            let text = cut(text, 2500);
+            (
+                ended_ms,
+                format!("Agent, to the rest of the same words: {text}"),
+            )
+        }));
+    }
+    let after = all[from..].iter();
+    lines.extend(after.map(|exchange| (exchange.ts_ms, shortened(exchange, &when))));
+    lines.extend(rows.iter().filter_map(|row| match &row.entry {
+        Entry::Notice(notice)
+            if row.ts_ms >= ended_ms && super::delivered_kind(&notice.id).is_some() =>
+        {
+            let said = format!("[{}] You told the user: {}", when(row.ts_ms), notice.text);
+            Some((row.ts_ms, said))
+        }
+        _ => None,
+    }));
+    lines.sort_by_key(|(at, _)| *at);
+    let lines: Vec<String> = lines.into_iter().map(|(_, line)| line).collect();
+    (!lines.is_empty()).then(|| lines.join("\n\n"))
 }
 
 /// One exchange as Lingering reads it among others: the user's words, and an excerpt of the

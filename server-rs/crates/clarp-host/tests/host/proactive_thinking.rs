@@ -2,8 +2,9 @@ use super::*;
 
 /// Answers an agent's turn (one file, after an `ls`) and a check, which it tells apart by the
 /// check's `--no-session-persistence`: how each was started is kept, and a check
-/// speaks, unless a file `silent` lies beside it. While a file `hold` lies beside it, a check
-/// answers only once a file `go` does too.
+/// speaks, unless a file `silent` lies beside it or the words it checks are "Never mind.". While a file `hold` lies beside it, a check
+/// answers only once a file `go` does too. Asked whether a finding still matters, it says so
+/// unless a file `moot` lies beside it.
 const CLAUDE: &str = r##"#!/usr/bin/env python3
 import json
 import os
@@ -24,13 +25,18 @@ if "--no-session-persistence" in sys.argv:
             "CLARP_SESSION", "CLARP_HOST_ADDR", "CLARP_PROVIDER_TURN", "CLARP_RUST_MANAGED_TURN")}
         lines.write(json.dumps({"argv": sys.argv[1:], "prompt": prompt, "cwd": os.getcwd(),
                                 "pid": os.getpid(), "told": told}) + "\n")
+    if "<since>" in prompt:
+        speak = not (root / "moot").exists()
+        print(json.dumps({"speak": speak, "private_note": "n",
+                          "message": "Circling back to earlier: ask first." if speak else ""}))
+        raise SystemExit(0)
     while (root / "hold").exists() and not (root / "go").exists():
         time.sleep(0.1)
     if "<notebook>" in prompt:
         chat = prompt.split("] #", 1)[1].split("\n", 1)[0]
         print(json.dumps({"messages": [{"chat": "#" + chat, "text": "Worth a look: the README."}],
                           "notebook": "# Notes\n- the user looked at the files", "private_note": "n"}))
-    elif (root / "silent").exists():
+    elif (root / "silent").exists() or prompt.rsplit("User: ", 1)[1].startswith("Never mind."):
         print(json.dumps({"speak": False, "message": "", "private_note": "nothing new"}))
     else:
         print(json.dumps({"speak": True, "message": "On second thought: ask for the statement first.",
@@ -349,7 +355,8 @@ fn a_second_thought_runs_only_where_it_is_on_and_speaks_into_that_chat_with_the_
         prompt.contains("Agent (the quick reply): One file."),
         "{prompt}"
     );
-    assert!(prompt.contains("with full access"), "{prompt}");
+    assert!(prompt.contains("You have full access"), "{prompt}");
+    assert!(prompt.contains("`pod-sub-agent`"), "{prompt}");
     assert!(prompt.contains("send an email or message"), "{prompt}");
     let argv = words(&asked[0]["argv"]);
     assert!(
@@ -423,10 +430,11 @@ fn a_second_thought_runs_only_where_it_is_on_and_speaks_into_that_chat_with_the_
     assert_eq!(restarted.get("/proactive-settings")["daily_budget"], 1);
 }
 
-/// In quiet hours nothing is checked. A check under which the chat moves on is ended there and
-/// then, and says nothing: it never works beside a turn of the agent.
+/// In quiet hours nothing is checked. A check goes on when the user writes on, beside the agent's
+/// next turn, and the model then judges from what was said since whether its finding still
+/// matters: it speaks to where the chat is now, or says nothing.
 #[test]
-fn a_check_waits_for_no_quiet_hour_and_ends_when_the_chat_moves_on() {
+fn a_check_goes_on_when_the_chat_does_and_the_model_judges_whether_it_still_matters() {
     let place = Place::new("proactive-moved");
     let claude = place.root.join("claude");
     program(&claude, CLAUDE);
@@ -461,22 +469,81 @@ fn a_check_waits_for_no_quiet_hour_and_ends_when_the_chat_moves_on() {
     std::fs::write(place.root.join("hold"), "").unwrap();
     host.send(&session, "And now?", "moved-2");
     wait_for("the check that is held", || checks(&place).len() == 1);
-    let pid = checks(&place)[0]["pid"].as_i64().unwrap();
-    let runs = || {
-        std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| !stat.contains(") Z"))
-    };
-    assert!(runs());
-    host.send(&session, "Never mind, this instead.", "moved-3");
-    wait_for("the end of the check", || !runs());
-    // Only the check of the turn the chat stands at speaks.
+    // The agent answers the next words while the check of the ones before still looks.
+    host.send(&session, "Now something else.", "moved-3");
     wait_for("the check of the newer turn", || checks(&place).len() == 2);
+    let runs = |check: &Value| {
+        let stat = std::fs::read_to_string(format!("/proc/{}/stat", check["pid"]));
+        stat.is_ok_and(|stat| !stat.contains(") Z"))
+    };
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(checks(&place).iter().all(runs), "{:?}", checks(&place));
     std::fs::write(place.root.join("go"), "").unwrap();
-    wait_for("its tap", || {
-        !taps(&host, &session, "second_thought").is_empty()
+    let judged = || -> Vec<Value> {
+        let mut asked = checks(&place);
+        asked.retain(|check| check["prompt"].as_str().unwrap().contains("<since>"));
+        asked
+    };
+    let texts = || -> Vec<String> {
+        let mut rows = host.turns(&session);
+        rows.retain(|row| row["proactive"] == "second_thought");
+        rows.iter()
+            .map(|row| row["text"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    wait_for("both taps", || texts().len() == 2);
+    assert!(
+        texts().contains(&"Circling back to earlier: ask first.".to_owned()),
+        "{:?}",
+        texts()
+    );
+    let asked = judged();
+    let first = asked
+        .iter()
+        .map(|check| check["prompt"].as_str().unwrap())
+        .find(|prompt| {
+            prompt.contains("Agent (the quick reply)") && {
+                let checked = prompt.split("</checked>").next().unwrap();
+                !checked.contains("Now something else.")
+            }
+        })
+        .unwrap();
+    let since = first.split("<since>").nth(1).unwrap();
+    assert!(since.contains("User: Now something else."), "{first}");
+    assert!(first.contains("ask for the statement first."), "{first}");
+    // It is shown all it needs, and has nothing to act with.
+    let argv = words(&asked[0]["argv"]);
+    assert!(argv.windows(2).any(|pair| pair == ["--tools", ""]));
+    assert!(!argv.contains(&"--dangerously-skip-permissions"));
+
+    // Moot by now, as the model judges: the older finding is not said.
+    std::fs::remove_file(place.root.join("go")).unwrap();
+    std::fs::write(place.root.join("moot"), "").unwrap();
+    let before = (checks(&place).len(), judged().len());
+    host.send(&session, "And this?", "moved-4");
+    wait_for("the next check", || checks(&place).len() == before.0 + 1);
+    host.send(&session, "Never mind.", "moved-5");
+    wait_for("the check of the last words", || {
+        checks(&place).len() == before.0 + 2
+    });
+    std::fs::write(place.root.join("go"), "").unwrap();
+    wait_for("the judgement", || judged().len() == before.1 + 1);
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(texts().len(), 2, "{:?}", texts());
+    assert_eq!(host.get("/proactive-settings")["taps_today"], 2);
+
+    // Turned off while it looks: what it found is not said.
+    std::fs::remove_file(place.root.join("go")).unwrap();
+    let before = checks(&place).len();
+    host.send(&session, "One more?", "moved-6");
+    wait_for("the last check", || checks(&place).len() == before + 1);
+    put(json!({"second_thought_enabled": false}));
+    std::fs::write(place.root.join("go"), "").unwrap();
+    wait_for("the end of the last check", || {
+        !runs(&checks(&place)[before])
     });
     std::thread::sleep(Duration::from_secs(3));
-    assert_eq!(taps(&host, &session, "second_thought").len(), 1);
-    assert_eq!(checks(&place).len(), 2);
+    assert_eq!(texts().len(), 2, "{:?}", texts());
 }
 
 /// Codex and Antigravity check with the same full access, in the agent's folder, and keep no
@@ -630,15 +697,21 @@ fn lingering_reads_the_new_exchanges_once_keeps_its_notebook_and_taps_the_chat_i
         1,
         "Second Thought is off: only Lingering asked"
     );
-    // Lingering only reads, with the web and nothing else.
+    // It has all an agent's turn has, as no agent: its tools reach this Host.
     let argv = words(&asked[0]["argv"]);
-    assert!(
-        argv.windows(2)
-            .any(|pair| pair == ["--tools", "WebSearch,WebFetch"])
-    );
-    assert!(argv.contains(&"--strict-mcp-config"));
-    assert!(!argv.contains(&"--dangerously-skip-permissions"));
+    assert_full_access(&argv);
+    let told = &asked[0]["told"];
+    assert_eq!(told["CLARP_SESSION"], "");
+    assert_eq!(told["CLARP_PROVIDER_TURN"], "");
+    assert_ne!(told["CLARP_HOST_ADDR"], "");
     let prompt = asked[0]["prompt"].as_str().unwrap();
+    assert!(prompt.contains("`pod-sub-agent`"), "{prompt}");
+    assert!(prompt.contains("send an email or message"), "{prompt}");
+    let persona = row(&host, &session)["persona"].as_str().unwrap().to_owned();
+    assert!(
+        prompt.contains(&format!("#{session}: {persona}, in ")),
+        "{prompt}"
+    );
     assert!(
         prompt.contains(&format!("] #{session}\nUser: What is here?")),
         "{prompt}"
