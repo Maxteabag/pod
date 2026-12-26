@@ -4886,13 +4886,14 @@ fn a_real_codex_turn_survives_a_kill_of_the_host_and_the_next_turn_remembers_it(
 }
 
 #[test]
-fn a_message_dictated_hands_free_goes_to_the_agent_it_names_at_its_beginning() {
+fn a_message_dictated_hands_free_stays_with_the_open_agent_word_for_word() {
     let place = Place::new("addressed");
     let host = place.start();
-    let (rachel, mike, claire) = (
+    let (rachel, mike, will, theo) = (
         host.new_agent("Rachel"),
         host.new_agent("Mike"),
-        host.new_agent("Claire"),
+        host.new_agent("Will"),
+        host.new_agent("Theo"),
     );
     let focus = || host.get("/agents/snapshot")["focus"].clone();
     let id_of = |session: &str| -> Value {
@@ -4955,53 +4956,50 @@ fn a_message_dictated_hands_free_goes_to_the_agent_it_names_at_its_beginning() {
     assert_eq!(to, mike);
     assert_eq!(focus(), Value::Null);
 
-    // It begins with a name: for that agent, whoever the app names, without the address.
-    // That agent is the open one from then on.
-    let to = send(
-        json!({ "session": mike, "text": "  Hey Rachel, check the branch ", "hands_free": true, "client_msg_id": "h1" }),
-        "check the branch",
-    );
-    assert_eq!(to, rachel);
-    assert_eq!(focus(), id_of(&rachel));
-    assert!(
-        !host
-            .conversation(&mike)
-            .iter()
-            .any(|(_, text)| text.contains("branch")),
-        "nothing of it went to the agent the app named"
-    );
-
-    // Without a name it stays with the agent that is open, whoever the app names.
-    let to = send(
-        json!({ "session": claire, "text": "and tell me when it is green", "hands_free": true, "client_msg_id": "h2" }),
+    // The user has Rachel open. Everything dictated stays with her, whoever the app names, and
+    // she is given all of it: a sentence that begins with an agent's name, or with a word much
+    // like one, is not cut and goes to nobody else, whether or not it was meant as a call.
+    host.post("/select", json!({ "session": rachel }));
+    for (at, text) in [
         "and tell me when it is green",
-    );
-    assert_eq!(to, rachel);
-
-    // A name much like one, as a transcript writes it.
-    let to = send(
-        json!({ "session": mike, "text": "Clair: hello there", "hands_free": true, "client_msg_id": "h3" }),
-        "hello there",
-    );
-    assert_eq!(to, claire);
-    assert_eq!(focus(), id_of(&claire));
-
-    // A name alone is not taken off: the agent is given what was said.
-    let to = send(
-        json!({ "session": claire, "text": "Mike?", "hands_free": true, "client_msg_id": "h4" }),
+        "Will it rain tomorrow?",
+        "The build is broken, can you look?",
+        "Mark it as done.",
+        "Hey Mike, check the branch",
         "Mike?",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let to = send(
+            json!({
+                "session": mike, "text": text, "hands_free": true,
+                "client_msg_id": format!("n{at}"),
+            }),
+            text,
+        );
+        assert_eq!(to, rachel, "{text:?}");
+        assert_eq!(focus(), id_of(&rachel), "{text:?} opens nobody");
+    }
+    assert!(host.conversation(&will).is_empty(), "nothing went to Will");
+    assert!(host.conversation(&theo).is_empty(), "nothing went to Theo");
+    assert_eq!(
+        host.conversation(&mike),
+        [
+            said("user", "run the tests"),
+            said("assistant", "run the tests")
+        ]
     );
-    assert_eq!(to, mike);
 
     // What says it is for the agent it names is: the app chose, and a name changes nothing.
     let to = send(
         json!({
-            "session": claire, "text": "Rachel, this is for Claire", "hands_free": true,
+            "session": will, "text": "Rachel, this is for Will", "hands_free": true,
             "force_session": true, "client_msg_id": "h5",
         }),
-        "Rachel, this is for Claire",
+        "Rachel, this is for Will",
     );
-    assert_eq!(to, claire);
+    assert_eq!(to, will);
     // And so is what was typed, or dictated for the agent that is open.
     let to = send(
         json!({ "session": mike, "text": "Rachel said so", "client_msg_id": "h6" }),
