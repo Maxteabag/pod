@@ -12713,13 +12713,9 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
     );
 
     // One of the Host's own is set like any other, and is neither given another job nor removed.
-    let own =
-        |action: &str, body: Value| post(&format!("/janitors/clarp-tool-explainer/{action}"), body);
+    let configure_own = |body: Value| post("/janitors/clarp-goal-keeper/configure", body);
     assert_eq!(
-        own(
-            "configure",
-            json!({ "expected_revision": 1, "template_id": "task-labels" })
-        ),
+        configure_own(json!({ "expected_revision": 1, "template_id": "task-labels" })),
         told(
             409,
             "builtin_janitor",
@@ -12729,7 +12725,7 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
     assert_eq!(
         host.ask(
             "DELETE",
-            "/janitors/clarp-tool-explainer?expected_revision=1",
+            "/janitors/clarp-goal-keeper?expected_revision=1",
             None
         ),
         told(
@@ -12738,26 +12734,16 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
             "Pause a built-in Janitor instead of removing it"
         )
     );
-    let (status, explains) = own(
-        "configure",
-        json!({ "expected_revision": 1, "options": { "detail_level": 3 } }),
-    );
+    let (status, keeps) =
+        configure_own(json!({ "expected_revision": 1, "options": { "max_goals_per_run": 3 } }));
     assert_eq!(
         (
             status,
-            &explains["janitor"]["options"]["detail_level"],
-            &explains["janitor"]["revision"]
+            &keeps["janitor"]["options"]["max_goals_per_run"],
+            &keeps["janitor"]["revision"]
         ),
-        (200, &json!(3), &json!(2))
-    );
-    let (status, adopted) = own(
-        "adopt-options",
-        json!({ "expected_revision": 2, "options": { "detail_level": 1 } }),
-    );
-    assert_eq!(
-        (status, &adopted["janitor"]["options"]["detail_level"]),
-        (200, &json!(3)),
-        "a choice that is made stands"
+        (200, &json!(3), &json!(2)),
+        "{keeps}"
     );
 
     // It is removed: paused for good, and its agent put away. Who it was stays.
@@ -12797,7 +12783,7 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
     assert_eq!(
         post(
             "/janitors/clarp-goal-keeper/release",
-            json!({ "expected_revision": 1 })
+            json!({ "expected_revision": 2 })
         ),
         told(
             409,
@@ -12875,7 +12861,7 @@ fn the_janitors_of_a_host_are_shown_made_set_paused_and_removed() {
     let host = place.start();
     assert_eq!(host.get("/janitors"), before);
     assert_eq!(
-        host.get("/janitors/clarp-tool-explainer")["janitor"]["options"]["detail_level"],
+        host.get("/janitors/clarp-goal-keeper")["janitor"]["options"]["max_goals_per_run"],
         3
     );
 }
@@ -15392,6 +15378,14 @@ fn an_apps_picker_is_told_the_tools_and_the_models_each_can_run() {
         ("CLARP_AGY_PROGRAM", agy.to_str().unwrap()),
     ];
     let host = place.start_in("", &[], &world);
+    // A first reading that is slower than the Host waits is answered with what is known without
+    // the tools: read until each of them has said its version.
+    wait_for("the tools to say their versions", || {
+        let told = host.get("/agent-model-options");
+        ["claude", "codex", "agy-acp"]
+            .iter()
+            .all(|tool| told["providers"][tool]["cli_version"].is_string())
+    });
     let told = host.get("/agent-model-options");
     assert_eq!(
         (&told["schema_version"], &told["freshness"]),
@@ -15483,8 +15477,9 @@ fn an_apps_picker_is_told_the_tools_and_the_models_each_can_run() {
         ),
         (
             "claude",
-            vec!["supports_auth", "supports_usage"],
+            vec!["supports_usage"],
             vec![
+                "supports_auth",
                 "supports_mcp",
                 "supports_fork",
                 "supports_resume",
@@ -30577,6 +30572,9 @@ print('{"command":{"data":{"groups":[{"name":"model family","buckets":[{"remaini
     );
     let starts = std::fs::read_to_string(fallback.with_extension("starts")).unwrap();
     assert!(starts.ends_with("-s read-only -a never app-server\n-s read-only -a on-request app-server\n-s read-only app-server\n"));
+    // Another login is not vouched for by what was proved of the one before it: it is asked
+    // about itself, and here nobody answers.
+    std::fs::write(fallback.with_extension("fail"), "").unwrap();
     std::fs::write(codex.join("auth.json"),r#"{"auth_mode":"chatgpt","tokens":{"account_id":"another","access_token":"new-synthetic"}}"#).unwrap();
     let auth = host.get("/backend-auth");
     assert_eq!(states(&auth, "codex"), "unverified");
@@ -31211,23 +31209,6 @@ if mode=="slow":
         if os.getppid()!=parent:sys.exit(0)
         if (root/"release").exists():break
         time.sleep(.05)
-if model=="timeout-explanation":
-    (root/"slow-explanation-started").write_text(str(os.getpid()))
-    time.sleep(120)
-    sys.exit(9)
-if mode=="reads":
-    if model=="first-read":
-        print("usage limit reached",file=sys.stderr)
-        sys.exit(1)
-    assert provider=="codex" and model=="second-read"
-    schema=json.loads(pathlib.Path("schema.json").read_text())
-    if "explanations" in schema["properties"]:
-        result={"explanations":[{"id":"1","text":"Runs the sample.","template":""}]}
-    else:
-        result={"steps":{k:{"status":"pending","evidence":"","note":""} for k in schema["properties"]["steps"]["required"]},
-                "checkpoint":{"progress":"A synthetic keeper answered.","next_work":"Continue the test."},"changed":True}
-    print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":json.dumps(result)}}))
-    sys.exit(0)
 decision={"kind":"agent_message","target_session":"anna","confidence":0.99,"addressing":True,"reason":"synthetic routing"}
 if provider=="claude":print(json.dumps(decision))
 else:print(json.dumps({"type":"item.completed","item":{"type":"agent_message","text":json.dumps(decision)}}))
@@ -31242,9 +31223,7 @@ else:print(json.dumps({"type":"item.completed","item":{"type":"agent_message","t
         ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
         ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
     ];
-    // The explainer's model is given five seconds here, not the product's 45: the slow one
-    // below is given up within the test's other work.
-    let start = || place.start_in("private", &["--explain-within-ms", "5000"], &world);
+    let start = || place.start_in("private", &[], &world);
     let h = start();
     let anna = h.new_agent("Anna");
     let mike = h.new_agent("Mike");
