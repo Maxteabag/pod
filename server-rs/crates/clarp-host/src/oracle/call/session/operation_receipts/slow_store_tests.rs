@@ -44,7 +44,7 @@ async fn the_voice_is_heard_while_the_store_stands_still() {
     let (ending, ()) =
         tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(run, heard) })
             .await
-            .expect("the voice waits for the store");
+            .unwrap();
     assert!(matches!(ending, Ok(Ending::Replaced)));
     session.end(&Ending::Replaced).await;
     let saved = with_memory(&app, |memory| memory.load(session.opened()).unwrap())

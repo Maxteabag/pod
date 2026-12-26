@@ -7,6 +7,7 @@
 //! agent, with other work handed on in the place of what was stopped where that is asked.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use clarp_actor::conversation::Which;
 use clarp_kernel::oracle::INTERNAL_PRIMARY_SESSION;
@@ -27,6 +28,8 @@ const ROUTER_ROSTER_MOST: usize = clarp_oracle::ROUTER_ROSTER_MOST;
 const ROUTER_SNIPPET_SIGNS: usize = clarp_oracle::ROUTER_SNIPPET_SIGNS;
 /// How many raw non-automated rows to tail to find recent talk rows.
 const ROUTER_TAIL_ROWS: usize = clarp_oracle::ROUTER_TAIL_ROWS;
+/// How long an agent has to say what it last talked of: the user waits in the call.
+const ROSTER_ANSWERS_WITHIN: Duration = Duration::from_secs(1);
 
 /// What came of a tool.
 #[derive(Clone, Default)]
@@ -154,12 +157,22 @@ pub(super) async fn router_roster(app: &App, contact: &str) -> Value {
         let directory = app.fleet.directory();
         active_top_level(&directory, ROUTER_ROSTER_MOST)
     };
+    // Each agent answers from its own thread, which a slow disk can hold for seconds. They
+    // are asked together, and one that does not answer is shown without its talk.
+    let asked = ranked.iter().map(|(member, _, _)| {
+        let member = member.clone();
+        async move {
+            let rows = said(&member, ROUTER_TAIL_ROWS);
+            let rows = tokio::time::timeout(ROSTER_ANSWERS_WITHIN, rows).await;
+            rows.ok().flatten().unwrap_or_default()
+        }
+    });
+    let talks = futures_util::future::join_all(asked).await;
     let mut shown = Vec::with_capacity(ranked.len());
-    for (member, last_ms, focused) in ranked {
+    for ((member, last_ms, focused), rows) in ranked.into_iter().zip(talks) {
         let record = &member.record;
         let last_activity_age = rules::age_text((last_ms > 0).then_some(last_ms), now_ms);
-        let recent_messages = if record.speaks_to_cloud() && !record.bound() {
-            let rows = said(&member, ROUTER_TAIL_ROWS).await.unwrap_or_default();
+        let recent_messages = if permits_transcript(&member) {
             let talk: Vec<clarp_oracle::TalkMessage<'_>> = rows
                 .iter()
                 .map(|row| clarp_oracle::TalkMessage {
