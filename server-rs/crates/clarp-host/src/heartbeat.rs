@@ -15,20 +15,11 @@
 //! The routes answer as the Python Host's do (`server/lib/routes/heartbeat.py`): the same
 //! statuses, bodies and words.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::time::Duration;
 
-use axum::body::Bytes;
-use axum::extract::{Query, State};
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
-use axum::{Json, Router};
-use clarp_actor::conversation::{Versioned, Which};
-use clarp_kernel::conversation::Entry;
-use clarp_kernel::heartbeat::{self as rules, Counted, Known, Latest, PlanLine, Settings};
+use clarp_kernel::heartbeat::{self as rules, Counted, Known, Settings};
 use clarp_kernel::python;
-use clarp_kernel::turn::Outcome;
 use clarp_ports::kv::{KeyValue, StoreError, Write};
 use clarp_protocol::requests::SendRequest;
 use jiff::Timestamp;
@@ -37,9 +28,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::agent::Unavailable;
-use crate::edge::{self, ApiError, App};
-use crate::fleet::{Amend, Member};
-use crate::{ids, wire};
+use crate::edge::{self, App};
+use crate::ids;
+
+mod api;
+mod sight;
+
+pub use api::routes;
+use sight::{Seen, seen};
 
 /// What this desk keeps, declared once (`kept.rs`: the registry walks it at every start).
 pub(crate) const KEPT: &[crate::kept::Kind] =
@@ -48,12 +44,6 @@ pub(crate) const KEPT: &[crate::kept::Kind] =
 /// The kind of thing the heartbeat's book is, among what is left with the fleet.
 const KIND: &str = "heartbeat";
 const ALL: &str = "all";
-/// How many rows of a conversation are read at a time, and how many times, when the last
-/// thing a person said to an agent is looked for.
-const ROWS: usize = 200;
-const PAGES: usize = 5;
-/// How many of an agent's answers to its heartbeats its profile shows.
-const HISTORY: usize = 20;
 
 /// What is kept: the owner's settings, what is remembered of each agent by its id, and the
 /// heartbeat's turn that was last counted for each.
@@ -165,170 +155,6 @@ impl Desk {
             app.fleet.written_over(KIND, ALL, &self.carried, &*book);
         }
         Ok(answer)
-    }
-}
-
-/// What the heartbeat sees of an agent at a moment.
-struct Seen {
-    latest: Latest,
-    interrupted_since_ms: Option<i64>,
-    /// A turn of it runs, or one waits.
-    busy: bool,
-    /// Its queue is held: what the Host sends by itself waits until its user lets it go.
-    held: bool,
-    /// When a person last said something to it, or it answered a person, in milliseconds.
-    /// Nothing: not within what was looked through.
-    last_person_ms: i64,
-    /// The heartbeat's turn that ended last, by a name no other turn has, and what its
-    /// answers count as.
-    turn: Option<(String, Counted)>,
-    /// A durable goal of its own wakes it: the heartbeat leaves it alone.
-    woken_by_a_goal: bool,
-    /// The plan it has standing: its title, and what is in it.
-    plan: Option<(String, Vec<PlanLine>)>,
-    /// Its answers to heartbeats, the newest first.
-    history: Vec<Value>,
-}
-
-/// What a heartbeat's turn counts as: what its last answer says. Nothing found, when that
-/// is the line for it; activity, when it says something else.
-///
-/// What an agent remarks on its way to its answer is not what it found. The Python Host
-/// counts every message of the turn, and one remark ("I will look at the plan first")
-/// makes a turn that found nothing count as activity: an agent whose tool narrates is then
-/// never asked less often and never goes dormant (reference defect R28). Measured on the
-/// owner's Host over seven days, 87 of 122 heartbeat turns of Codex agents and 230 of 280
-/// of Muse agents counted as activity, against 4 of 31 of Claude agents.
-fn counted(rows: &[Versioned], turn: u64) -> Counted {
-    let of_the_turn = rows.iter().filter(|row| row.turn_number == Some(turn));
-    let mut said = of_the_turn.filter_map(|row| match &row.entry {
-        // A message that only calls tools says nothing: it is no answer.
-        Entry::Reply(reply) if !python::strip(&reply.text).is_empty() => Some(&reply.text),
-        _ => None,
-    });
-    match said.next_back() {
-        Some(last) if last == rules::NOTHING_TO_DO => Counted::Nothing,
-        Some(last) if !rules::is_neutral_status(last) => Counted::Activity,
-        _ => Counted::Neither,
-    }
-}
-
-impl Seen {
-    fn wake_signal_ms(&self) -> i64 {
-        self.last_person_ms
-    }
-}
-
-/// Whether a row is of a conversation with a person: what one said, or an answer to it.
-fn of_a_person(row: &Versioned) -> bool {
-    matches!(row.entry, Entry::Message(_) | Entry::Reply(_)) && row.entry.origin_name() == "user"
-}
-
-async fn seen(member: &Member) -> Seen {
-    let view = member.agent.view();
-    let (status, record) = (&view.status, &member.record);
-    let kind = wire::state_name(&wire::state_kind(status));
-    let since = match (&status.live, &status.last) {
-        (Some(live), _) => live.started_at_ms,
-        (None, Some(last)) => last.ended_at_ms,
-        (None, None) => record.created_at_ms,
-    };
-    // A turn its user stopped is not taken up against its user's word.
-    let last = status.last.as_ref().filter(|_| status.live.is_none());
-    let stopped = matches!(
-        last.map(|last| &last.outcome),
-        Some(Outcome::Stopped { .. })
-    );
-    let detail = if stopped {
-        json!({ "source": "user_stop" })
-    } else {
-        Value::Null
-    };
-    let latest = Latest {
-        kind,
-        ts_ms: since as f64,
-        detail,
-    };
-    let goals = &view.books.goals;
-    let woken_by_a_goal = goals.plans().any(|plan| {
-        let standing = matches!(plan.status.as_str(), "active" | "paused" | "blocked");
-        plan.recovery_enabled != 0 && standing
-    });
-    let active = goals.plans().filter(|plan| plan.status == "active");
-    let plan = active.max_by_key(|plan| (plan.updated_at, plan.order));
-    let plan = plan.map(|plan| {
-        let line = |item: &clarp_kernel::goals::Item| PlanLine {
-            status: match item.status.as_str() {
-                "" => "pending".to_string(),
-                status => status.to_string(),
-            },
-            title: item.title.clone(),
-        };
-        let parts_of = |parent: Option<&str>| {
-            let items = plan.items.iter();
-            let mut parts: Vec<_> = items
-                .filter(|item| item.parent_id.as_deref() == parent)
-                .collect();
-            parts.sort_by_key(|item| item.position);
-            parts
-        };
-        let mut lines = Vec::new();
-        for item in parts_of(None) {
-            lines.push(line(item));
-            let parts = parts_of(Some(item.item_id.as_str()));
-            lines.extend(parts.into_iter().map(line));
-        }
-        (plan.title.clone(), lines)
-    });
-    // The newest rows: the answers of the last heartbeat, the answers its profile shows,
-    // and, as far back as is looked, the last thing a person said.
-    let newest = member.agent.tail(ROWS, Which::All).await.ok();
-    let rows = newest.as_ref().map_or(&[][..], |page| &page.entries[..]);
-    let turn = last
-        .filter(|last| last.origin.name() == "heartbeat")
-        .map(|last| {
-            let name = format!("{}:{}", last.id.0, last.ended_at_ms);
-            (name, counted(rows, last.id.0))
-        });
-    let answers = rows.iter().rev().filter_map(|row| match &row.entry {
-        Entry::Reply(reply) if reply.origin.name() == "heartbeat" => Some(json!({
-            "id": reply.id,
-            "text": reply.text,
-            "timestamp": wire::iso(row.ts_ms),
-            "updated_at": row.ts_ms,
-        })),
-        _ => None,
-    });
-    let history = answers.take(HISTORY).collect();
-    let mut last_person_ms = rows
-        .iter()
-        .rev()
-        .find(|row| of_a_person(row))
-        .map(|row| row.ts_ms);
-    let mut oldest = rows.first().map(|row| row.entry.id().to_string());
-    let mut more = newest.as_ref().is_some_and(|page| page.has_more);
-    for _ in 1..PAGES {
-        let (None, true, Some(before)) = (last_person_ms, more, oldest.take()) else {
-            break;
-        };
-        let Ok(Some(page)) = member.agent.before(before, ROWS, Which::All).await else {
-            break;
-        };
-        let rows = page.entries.iter();
-        last_person_ms = rows.rev().find(|row| of_a_person(row)).map(|row| row.ts_ms);
-        oldest = page.entries.first().map(|row| row.entry.id().to_string());
-        more = page.has_more;
-    }
-    Seen {
-        latest,
-        interrupted_since_ms: status.interrupted_since_ms,
-        busy: status.live.is_some() || !status.waiting.is_empty(),
-        held: status.paused,
-        last_person_ms: last_person_ms.unwrap_or(0),
-        turn,
-        woken_by_a_goal,
-        plan,
-        history,
     }
 }
 
@@ -533,161 +359,6 @@ pub fn run(app: &App) {
             tick(&app).await;
         }
     });
-}
-
-// ---- the routes ----------------------------------------------------------------------------
-
-fn refuse(status: StatusCode, why: &str) -> Response {
-    ApiError::new(status, why).into_response()
-}
-
-/// What a request says: an object, or nothing at all, which is an empty one.
-fn said(bytes: &Bytes) -> Option<serde_json::Map<String, Value>> {
-    let said = if bytes.is_empty() {
-        json!({})
-    } else {
-        serde_json::from_slice(bytes).unwrap_or(Value::Null)
-    };
-    match said {
-        Value::Object(fields) => Some(fields),
-        _ => None,
-    }
-}
-
-fn shown(settings: &Settings) -> Response {
-    let shown = json!({
-        "ok": true,
-        "settings": settings.shown(),
-        "heartbeat_prompt": rules::PROMPT,
-    });
-    Json(shown).into_response()
-}
-
-/// `GET /heartbeat/settings`: the owner's settings for every agent's heartbeat.
-async fn settings(State(app): State<App>) -> Response {
-    let desk = app.heartbeat.clone();
-    match desk.ask(&app, |book| book.settings.clone()).await {
-        Ok(settings) => shown(&settings),
-        Err(unavailable) => ApiError::from(unavailable).into_response(),
-    }
-}
-
-/// `POST /heartbeat/settings`: the settings are changed, all of what is named or nothing.
-async fn change_settings(State(app): State<App>, bytes: Bytes) -> Response {
-    let Some(said) = said(&bytes) else {
-        return refuse(StatusCode::BAD_REQUEST, "bad json");
-    };
-    let desk = app.heartbeat.clone();
-    let changed = desk.ask(&app, |book| {
-        let changed = book.settings.changed(&Value::Object(said))?;
-        book.settings = changed.clone();
-        Ok::<Settings, String>(changed)
-    });
-    match changed.await {
-        Ok(Ok(settings)) => {
-            app.heartbeat.wake.notify_one();
-            shown(&settings)
-        }
-        Ok(Err(why)) => refuse(StatusCode::BAD_REQUEST, &why),
-        Err(unavailable) => ApiError::from(unavailable).into_response(),
-    }
-}
-
-/// `POST /agent-heartbeat` with `{session, heartbeat_enabled}`: an agent's heartbeat is
-/// turned on or off. Either way the agent is asked again at the owner's interval.
-async fn switch(State(app): State<App>, bytes: Bytes) -> Response {
-    let Some(said) = said(&bytes) else {
-        return refuse(StatusCode::BAD_REQUEST, "bad json");
-    };
-    let session = match edge::body_text(&said, "session") {
-        Ok(session) => session,
-        Err(why) => return why.into_response(),
-    };
-    if session.is_empty() {
-        return refuse(StatusCode::BAD_REQUEST, "session required");
-    }
-    let Some(enabled) = said.get("heartbeat_enabled") else {
-        return refuse(StatusCode::BAD_REQUEST, "heartbeat_enabled required");
-    };
-    let Some(enabled) = enabled.as_bool() else {
-        return refuse(StatusCode::BAD_REQUEST, "heartbeat_enabled must be boolean");
-    };
-    let amended = app
-        .fleet
-        .amend(session.to_string(), Amend::Heartbeat(enabled));
-    let record = match amended.await {
-        Ok(Ok(record)) => record,
-        Ok(Err(_)) => return refuse(StatusCode::NOT_FOUND, "no such agent"),
-        Err(unavailable) => return ApiError::from(unavailable).into_response(),
-    };
-    let desk = app.heartbeat.clone();
-    let active = desk.ask(&app, |book| {
-        let state = book.agents.entry(record.agent_id.clone()).or_default();
-        state.was_active();
-    });
-    if let Err(unavailable) = active.await {
-        return ApiError::from(unavailable).into_response();
-    }
-    app.heartbeat.wake.notify_one();
-    let answer = json!({
-        "ok": true,
-        "session": session,
-        "heartbeat_enabled": record.heartbeat_enabled,
-    });
-    Json(answer).into_response()
-}
-
-/// `GET /agent-heartbeat/status?session=`: an agent's cadence as it stands, and its last
-/// answers to heartbeats.
-async fn status(State(app): State<App>, Query(asked): Query<HashMap<String, String>>) -> Response {
-    let session = asked.get("session").map_or("", |said| python::strip(said));
-    let directory = app.fleet.directory();
-    let Some(member) = directory.named(session) else {
-        return refuse(StatusCode::NOT_FOUND, "no such agent");
-    };
-    let seen = seen(member).await;
-    let now = seconds(app.clock.now_ms());
-    let enabled = member.record.heartbeat_enabled;
-    let agent_id = member.record.agent_id.clone();
-    let desk = app.heartbeat.clone();
-    let schedule = desk.ask(&app, |book| {
-        let policy = book.settings.clone();
-        let state = caught_up(book, &agent_id, &seen);
-        let quiet_until = match seen.last_person_ms {
-            0 => 0.0,
-            last => seconds(last) + policy.interval_sec as f64,
-        };
-        rules::schedule(
-            enabled,
-            (&seen.latest, state),
-            &policy,
-            (now, quiet_until, false),
-        )
-    });
-    match schedule.await {
-        Ok(mut schedule) => {
-            if let Some(next) = schedule["next_heartbeat_at"].as_i64() {
-                let span = &app.config.heartbeat_active_hours;
-                schedule["next_heartbeat_at"] =
-                    json!(out_of_quiet(span, next, &TimeZone::system()));
-            }
-            let answer = json!({
-                "ok": true,
-                "session": session,
-                "schedule": schedule,
-                "history": seen.history,
-            });
-            Json(answer).into_response()
-        }
-        Err(unavailable) => ApiError::from(unavailable).into_response(),
-    }
-}
-
-pub fn routes() -> Router<App> {
-    Router::new()
-        .route("/heartbeat/settings", get(settings).post(change_settings))
-        .route("/agent-heartbeat", post(switch))
-        .route("/agent-heartbeat/status", get(status))
 }
 
 #[cfg(test)]
