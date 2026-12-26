@@ -3,9 +3,8 @@ name: Desktop checks
 # The Rust desktop's gate for work branches, so nothing compiles on the
 # owner's machines: unit tests, the headless behaviour checks against the fake
 # Host, and a release binary to run locally, all as artifacts; on macOS the
-# unit tests, the --pair check and a zipped Clarp.app. Push a branch
-# (not main) that touches desktop-rs, or run it by hand with a branch and a
-# list of checks.
+# unit tests, the --pair check and a zipped Clarp.app. It starts only by hand,
+# on a branch and, if wanted, with a list of checks.
 
 on:
   workflow_dispatch:
@@ -35,7 +34,7 @@ env:
   DEFAULT_CHECKS: >-
     scrollbar transcript scroll scroll-paint scroll-flash scroll-shake scroll-jump row-overlap composer live quiet-chat agent-messages conversation-view audience-flip a2a receipts
     artifacts artifact-open artifact-summary form-events render-spec artifact-keys link-hints keymap switcher panes sidebar archive banner
-    layout-warning updates settings language themes fonts startup refocus avatars message-search host-search find-in-chat select-text mention customize chat-zoom
+    layout-warning updates settings language themes fonts startup refocus avatars message-search host-search find-in-chat select-text mention customize chat-zoom gallery-connection-scope pod-ui-v2-visual
     send desktop notify-daemon vim processes roster-stale roster-rows stop-receipt composer-buttons chrome stalled-turn pair narrow explorer all-hosts host-down backend-row kept-processes display-off
 
 jobs:
@@ -460,6 +459,15 @@ jobs:
             /tmp/budget
             /tmp/budget.log
             /tmp/budget-120.log
+      # The build the checks above ran, to reproduce one without compiling:
+      # CLARP_CHECK_PROFILE=release slint-app/tests/check.sh NAME DIR, with it as target/release/clarp-slint.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: clarp-slint-e2e-x86_64-linux
+          path: /tmp/clarp-slint-e2e
+          if-no-files-found: ignore
+          retention-days: 3
 
   macos:
     runs-on: macos-15
@@ -505,7 +513,11 @@ jobs:
 
   macos-app:
     runs-on: macos-15
-    timeout-minutes: 45
+    # A cold release build took over 45 minutes here. The same build in desktop.yml has 90.
+    timeout-minutes: 90
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      SCCACHE_IGNORE_SERVER_IO_ERROR: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@stable
@@ -515,9 +527,19 @@ jobs:
         with:
           workspaces: desktop-rs
           shared-key: desktop-macos-release
+          # A build that runs out of time saves its dependencies too, so the next one gets further.
+          cache-on-failure: true
+      # As in desktop.yml: it keeps our own crates between runs, which the dependency cache drops.
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        continue-on-error: true
+        with:
+          version: v0.23.0
+          disable_annotations: true
       - name: Release build
         working-directory: desktop-rs
-        run: cargo build --release --locked --target aarch64-apple-darwin -p clarp-slint
+        run: |
+          if sccache --start-server; then export RUSTC_WORKSPACE_WRAPPER=sccache; fi
+          cargo build --release --locked --target aarch64-apple-darwin -p clarp-slint
       - name: Clarp.app
         run: |
           desktop-rs/tools/macos-bundle.sh desktop-rs/target/aarch64-apple-darwin/release/clarp-slint \
