@@ -467,6 +467,7 @@ fn tell(app: &App, record: &AgentRecord, row_id: &str, text: &str) {
         persona: record.persona.clone(),
         notification_id: told["notification_id"].as_str().unwrap_or("").to_owned(),
         preview: crate::pusher::preview_of(record, told["preview"].as_str().unwrap_or("")),
+        full_text: crate::pusher::full_text_of(record, text),
         event,
         agent_id: record.agent_id.clone(),
         message_id: row_id.to_owned(),

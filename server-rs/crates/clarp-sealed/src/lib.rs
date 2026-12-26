@@ -304,7 +304,6 @@ pub const NOT_READ: &[&str] = &[
     // Base32 alphabet literal in agy_acp/lane.rs.
     "0123456789abcdefghijklmnopqrstuv",
     // Attention arbiter verdict & schema literals, never environment variables.
-    "AMBIENT_DIGEST",
     "ASKED_AS",
     // Native artifact / dashboard / widget hooks receive these from the current action and
     // artifact after env_clear. The Host does not read them from its own environment.

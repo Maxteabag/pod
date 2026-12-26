@@ -2,16 +2,16 @@
 //!
 //! Evaluates each candidate alert with compact live context (user desk presence,
 //! last-read age, active voice call state, local time of day, recent push volume,
-//! event kind, agent identity, and message preview) using a read-only frontier
-//! model call (`Backend::reads`) and returns one of four decisions:
+//! event kind, agent identity, and what the agent wrote) using a read-only frontier
+//! model call (`Backend::reads`) and returns one of three decisions, each of which
+//! this Host carries out:
 //!
 //! - `RING_URGENT`: production outage or critical blocker — pushes immediately as
 //!   time-sensitive with sound, even if it arrived as a normal `reply` on a
 //!   `needs`-only agent.
-//! - `PUSH_NOW`: genuine human action needed right now — pushes immediately.
-//! - `AMBIENT_DIGEST`: routine completions, overnight housekeeping, or repeated
-//!   janitor alert storms — zero push.
-//! - `SILENT`: transient auto-recovered error or chat read seconds ago — zero push.
+//! - `PUSH_NOW`: worth telling the owner, finished work they asked to hear of
+//!   included — pushes immediately.
+//! - `SILENT`: the phone is never told; nothing keeps the alert for later.
 //!
 //! Deterministic safety physics always take absolute precedence:
 //! 1. Lockdown Mode suppresses 100% of pushes before the arbiter ever runs.
@@ -43,34 +43,21 @@ pub const ENV_TIMEOUT_MS: &str = "CLARP_ATTENTION_ARBITER_TIMEOUT_MS";
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(15);
 const RECENT_WINDOW_MS: i64 = 10 * 60 * 1_000;
 const MAX_HISTORY_ENTRIES: usize = 256;
-const MAX_PREVIEW_CHARS: usize = 600;
+/// The longest message the model is given, so that one enormous reply cannot use up the time
+/// the answer has. Where it cuts, the text says so.
+const MAX_MESSAGE_CHARS: usize = 20_000;
 
 /// Strict JSON schema enforced across OpenAI/Codex, Claude, and AGY backends.
-pub const SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["decision","reasoning"],"properties":{"decision":{"type":"string","enum":["RING_URGENT","PUSH_NOW","AMBIENT_DIGEST","SILENT"]},"reasoning":{"type":"string"}}}"#;
+pub const SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["decision","reasoning"],"properties":{"decision":{"type":"string","enum":["RING_URGENT","PUSH_NOW","SILENT"]},"reasoning":{"type":"string"}}}"#;
 
-const INSTRUCTIONS: &str = "\
-You are Pod's Attention Arbiter. Protect the user's flow state while ensuring they never miss \
-a live production outage, critical blocker, explicit approval gate, or time-sensitive human \
-judgment.
+const INSTRUCTIONS: &str = include_str!("attention-arbiter-prompt.txt");
 
-Decision rules:
-- RING_URGENT: live production outage, failed rollback, critical blocker, or imminent deadline \
-  requiring immediate human intervention (even if event_kind is 'reply' on a needs-only agent).
-- PUSH_NOW: genuine human action or explicit approval needed right now.
-- AMBIENT_DIGEST: routine sub-agent/janitor completions, overnight housekeeping (00:00-07:00), \
-  stale low-priority reminders, or repeated janitor/account alert storms -> zero push.
-- SILENT: transient auto-recovered error, chat just read seconds ago (small last_read_age_secs), \
-  or non-urgent message while the user is actively at their desk or on a voice call -> zero push.
-
-Return ONLY one JSON object matching the required schema.";
-
-/// Four-way attention decision for a candidate push notification.
+/// Attention decision for a candidate push notification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Decision {
     RingUrgent,
     PushNow,
-    AmbientDigest,
     Silent,
 }
 
@@ -89,7 +76,6 @@ impl Decision {
         match self {
             Self::RingUrgent => "RING_URGENT",
             Self::PushNow => "PUSH_NOW",
-            Self::AmbientDigest => "AMBIENT_DIGEST",
             Self::Silent => "SILENT",
         }
     }
@@ -98,7 +84,6 @@ impl Decision {
         match raw.trim().to_ascii_uppercase().as_str() {
             "RING_URGENT" => Some(Self::RingUrgent),
             "PUSH_NOW" => Some(Self::PushNow),
-            "AMBIENT_DIGEST" => Some(Self::AmbientDigest),
             "SILENT" => Some(Self::Silent),
             _ => None,
         }
@@ -135,7 +120,7 @@ pub struct Candidate {
     pub agent_name: String,
     pub agent_id: String,
     pub session: String,
-    pub message_preview: String,
+    pub message: String,
     pub desk_active: bool,
     pub last_read_age_secs: Option<i64>,
     pub active_voice_call: bool,
@@ -303,9 +288,18 @@ pub fn local_time_hhmm(now_ms: i64) -> String {
     format!("{:02}:{:02}", zoned.hour(), zoned.minute())
 }
 
-/// Clips a preview string safely at a UTF-8 character boundary.
-pub fn clip_preview(text: &str) -> String {
-    text.chars().take(MAX_PREVIEW_CHARS).collect()
+/// The message as the model is given it: whole, or of an enormous one the beginning and the
+/// end, with how much is missing said between them.
+pub fn message_for_model(text: &str) -> String {
+    let count = text.chars().count();
+    if count <= MAX_MESSAGE_CHARS {
+        return text.to_string();
+    }
+    let half = MAX_MESSAGE_CHARS / 2;
+    let left_out = count - 2 * half;
+    let head: String = text.chars().take(half).collect();
+    let tail: String = text.chars().skip(count - half).collect();
+    format!("{head}\n[... {left_out} characters left out here ...]\n{tail}")
 }
 
 /// Parses a strict JSON verdict returned by OpenAI/Codex, Claude, or AGY.
@@ -354,7 +348,7 @@ pub fn apply_safety_physics(candidate: &Candidate, mut verdict: Verdict) -> Verd
 
 /// Fail-safe fallback when the frontier arbiter errors, times out, or is unavailable:
 /// - Explicit approval gates and non-janitor `needs_you` always push safely.
-/// - Routine janitor/account storms are rate-limited (`AMBIENT_DIGEST`).
+/// - Routine janitor/account storms are rate-limited (`SILENT`).
 /// - Normal events fall back to static alert settings and desk presence.
 pub fn fail_safe(candidate: &Candidate, reason: &str) -> Verdict {
     if candidate.is_explicit_approval_gate {
@@ -370,7 +364,7 @@ pub fn fail_safe(candidate: &Candidate, reason: &str) -> Verdict {
             || !candidate.static_alert_on
             || candidate.desk_active
         {
-            Decision::AmbientDigest
+            Decision::Silent
         } else {
             Decision::PushNow
         };
@@ -507,7 +501,7 @@ mod tests {
             agent_name: "Infra Monitor".to_string(),
             agent_id: "agent-infra".to_string(),
             session: "infra-monitor".to_string(),
-            message_preview: "URGENT: Production Pod Host crashed after deploy; rollback failed."
+            message: "URGENT: Production Pod Host crashed after deploy; rollback failed."
                 .to_string(),
             desk_active: false,
             last_read_age_secs: Some(600),
@@ -523,7 +517,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_all_four_outcomes_across_openai_claude_and_agy_formats() {
+    fn parses_every_outcome_across_openai_claude_and_agy_formats() {
         // OpenAI / Codex strict JSON output
         let openai =
             r#"{"decision":"RING_URGENT","reasoning":"Live outage requires immediate attention."}"#;
@@ -538,9 +532,9 @@ mod tests {
         assert!(v2.decision.pushes() && !v2.decision.is_urgent());
 
         // AGY output with trailing metadata
-        let agy = "Here is the decision:\n{\"decision\":\"AMBIENT_DIGEST\",\"reasoning\":\"Repeated janitor storm.\"}\nInteraction ID: abc-123";
+        let agy = "Here is the decision:\n{\"decision\":\"SILENT\",\"reasoning\":\"Repeated janitor storm.\"}\nInteraction ID: abc-123";
         let v3 = parse_verdict(agy).unwrap();
-        assert_eq!(v3.decision, Decision::AmbientDigest);
+        assert_eq!(v3.decision, Decision::Silent);
         assert!(!v3.decision.pushes());
 
         // Silent outcome (case-insensitive normalization)
@@ -552,6 +546,62 @@ mod tests {
         // Rejects unknown decision values and non-JSON
         assert!(parse_verdict(r#"{"decision":"MAYBE","reasoning":"?"}"#).is_err());
         assert!(parse_verdict("not json at all").is_err());
+    }
+
+    #[test]
+    fn the_model_is_offered_only_outcomes_this_host_carries_out() {
+        let schema: Value = serde_json::from_str(SCHEMA).unwrap();
+        let offered: Vec<&str> = schema["properties"]["decision"]["enum"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|outcome| outcome.as_str().unwrap())
+            .collect();
+        assert_eq!(offered, ["RING_URGENT", "PUSH_NOW", "SILENT"]);
+        for outcome in offered {
+            assert_eq!(Decision::parse(outcome).unwrap().as_str(), outcome);
+            assert!(INSTRUCTIONS.contains(&format!("- {outcome}: ")));
+        }
+        assert!(!INSTRUCTIONS.to_lowercase().contains("digest"));
+    }
+
+    #[test]
+    fn finished_work_filed_in_a_digest_that_does_not_exist_follows_the_owners_switch() {
+        let mut finished = sample_candidate();
+        finished.message = "The build is uploaded and every check passed.".to_string();
+        let digest = |_: &Reading| {
+            Ok(r#"{"decision":"AMBIENT_DIGEST","reasoning":"Routine completion."}"#.to_string())
+        };
+
+        finished.static_alert_on = true;
+        let told = evaluate_guarded(false, true, &finished, digest);
+        assert_eq!(told.decision, Decision::PushNow);
+        assert_eq!(told.source, VerdictSource::FailSafe);
+
+        finished.static_alert_on = false;
+        let untold = evaluate_guarded(false, true, &finished, digest);
+        assert_eq!(untold.decision, Decision::Silent);
+    }
+
+    #[test]
+    fn the_model_reads_the_whole_message_and_is_told_where_an_enormous_one_is_cut() {
+        let mut candidate = sample_candidate();
+        candidate.message = message_for_model(&format!(
+            "{} The deploy is blocked until you sign in.",
+            "All is well. ".repeat(400)
+        ));
+        let mut asked = String::new();
+        evaluate_guarded(false, true, &candidate, |reading| {
+            asked.clone_from(&reading.asked);
+            Err("not asked".to_string())
+        });
+        assert!(asked.contains("blocked until you sign in."));
+        assert!(!asked.contains("left out"));
+
+        let enormous = format!("begin{}end", "å".repeat(MAX_MESSAGE_CHARS));
+        let given = message_for_model(&enormous);
+        assert!(given.starts_with("begin") && given.ends_with("end"));
+        assert!(given.contains("[... 8 characters left out here ...]"));
     }
 
     #[test]
@@ -593,14 +643,14 @@ mod tests {
 
     #[test]
     fn fail_safe_rate_limits_janitor_storms_while_preserving_needs_you() {
-        // Repeated Hotseat / janitor alert storm -> AMBIENT_DIGEST on arbiter error.
+        // Repeated Hotseat / janitor alert storm -> SILENT on arbiter error.
         let mut storm = sample_candidate();
         storm.event_kind = "account".to_string();
         storm.is_janitor = true;
         storm.static_alert_on = true;
         storm.recent_agent_pushes_10m = 1;
         let v_storm = evaluate_guarded(false, true, &storm, |_| Err("backend down".to_string()));
-        assert_eq!(v_storm.decision, Decision::AmbientDigest);
+        assert_eq!(v_storm.decision, Decision::Silent);
         assert_eq!(v_storm.source, VerdictSource::FailSafe);
 
         // Explicit non-janitor needs_you -> PUSH_NOW on arbiter error.

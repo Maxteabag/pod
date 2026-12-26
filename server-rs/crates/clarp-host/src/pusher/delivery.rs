@@ -276,7 +276,11 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
             } else {
                 agent_id
             },
-            told.preview.clone(),
+            if told.full_text.is_empty() {
+                told.preview.clone()
+            } else {
+                told.full_text.clone()
+            },
             false,
             None,
         )),
@@ -304,7 +308,7 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
         }
         Job::Ring(..) | Job::BadgeWake | Job::Read(_) => None,
     };
-    if let Some((event, agent, preview, is_explicit_approval_gate, decision_age_secs)) =
+    if let Some((event, agent, message, is_explicit_approval_gate, decision_age_secs)) =
         candidate_meta
     {
         let hard_muted = about.is_some_and(|record| {
@@ -350,7 +354,7 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
             agent_name,
             agent_id: agent.to_string(),
             session: session.to_string(),
-            message_preview: attention_arbiter::clip_preview(&preview),
+            message: attention_arbiter::message_for_model(&message),
             desk_active,
             last_read_age_secs,
             active_voice_call: works.calls.has_active_call(),

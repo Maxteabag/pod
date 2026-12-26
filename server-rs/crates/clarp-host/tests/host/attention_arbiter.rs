@@ -33,7 +33,7 @@ fn relay_payloads(relay: &StandInRelay) -> Vec<Value> {
 }
 
 #[test]
-fn attention_arbiter_handles_all_four_outcomes_and_catches_needs_only_urgent_outage() {
+fn attention_arbiter_carries_out_every_outcome_and_catches_needs_only_urgent_outage() {
     let relay = StandInRelay::start();
     let place = Place::new("attention-arbiter-outcomes");
     let codex = place.root.join("fake-codex");
@@ -50,7 +50,7 @@ case "$input" in
     ;;
   *"ROUTINE_DIGEST"*)
     decision="AMBIENT_DIGEST"
-    reason="Routine completion belongs in digest"
+    reason="An outcome this Host does not have"
     ;;
   *)
     decision="SILENT"
@@ -91,7 +91,7 @@ printf '{"type":"item.completed","item":{"type":"agent_message","text":"{\\"deci
     assert_eq!(urgent["aps"]["relevance-score"], 1.0);
     assert_eq!(urgent["needs_response"], true);
 
-    // 2. AMBIENT_DIGEST and SILENT on normal replies produce ZERO pushes.
+    // 2. SILENT on a normal reply produces no push.
     host.post(
         "/notification-settings",
         json!({ "agent": session, "events": { "reply": true } }),
@@ -100,17 +100,6 @@ printf '{"type":"item.completed","item":{"type":"agent_message","text":"{\\"deci
         .iter()
         .filter(|payload| payload["kind"] == "user-notification")
         .count();
-
-    host.send(&session, "ROUTINE_DIGEST 18/18 tests passed", "m-digest");
-    wait_for("digest turn completed", || {
-        let log = host.get(&format!("/log?session={session}"));
-        log["turns"].as_array().is_some_and(|turns| {
-            turns.iter().any(|t| {
-                t["role"] == "assistant"
-                    && t["text"].as_str().unwrap_or("").contains("ROUTINE_DIGEST")
-            })
-        })
-    });
 
     host.send(&session, "QUIET_PING transient recovered", "m-silent");
     wait_for("silent turn completed", || {
@@ -122,20 +111,31 @@ printf '{"type":"item.completed","item":{"type":"agent_message","text":"{\\"deci
         })
     });
 
-    // 3. PUSH_NOW pushes cleanly after the two suppressed turns.
-    host.send(
-        &session,
-        "ACTION_NEEDED please confirm deploy",
-        "m-push-now",
-    );
-    wait_for("PUSH_NOW delivered", || {
+    let delivered = |words: &str| {
         relay_payloads(&relay).iter().any(|payload| {
             payload["aps"]["alert"]["body"]
                 .as_str()
                 .unwrap_or("")
-                .contains("ACTION_NEEDED")
+                .contains(words)
         })
-    });
+    };
+
+    // 3. Finished work the model files in a digest is not lost: there is none, so the owner's
+    // switch, which is on, decides.
+    host.send(&session, "ROUTINE_DIGEST 18/18 tests passed", "m-digest");
+    wait_for("finished work delivered", || delivered("ROUTINE_DIGEST"));
+
+    // 4. PUSH_NOW for a reply whose reason stands far beyond what the banner shows.
+    let long = format!(
+        "LONG_REPORT {}ACTION_NEEDED please confirm deploy",
+        "all is well, ".repeat(100)
+    );
+    host.send(&session, &long, "m-push-now");
+    wait_for("PUSH_NOW delivered", || delivered("LONG_REPORT"));
+    assert!(
+        !delivered("ACTION_NEEDED"),
+        "the banner still shows the beginning alone"
+    );
 
     let user_pushes: Vec<_> = relay_payloads(&relay)
         .into_iter()
@@ -143,8 +143,8 @@ printf '{"type":"item.completed","item":{"type":"agent_message","text":"{\\"deci
         .collect();
     assert_eq!(
         user_pushes.len(),
-        count_before_suppressed + 1,
-        "AMBIENT_DIGEST and SILENT must emit zero pushes, got: {user_pushes:?}"
+        count_before_suppressed + 2,
+        "SILENT must emit zero pushes, got: {user_pushes:?}"
     );
 }
 
