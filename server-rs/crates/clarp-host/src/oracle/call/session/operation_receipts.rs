@@ -101,6 +101,7 @@ async fn open<'a>(app: &'a App, call: &'a Call) -> (Session<'a>, mpsc::Unbounded
         came,
         unkept: false,
         saving: None,
+        looking: beside::Beside::default(),
         retired: RetiredInput::default(),
         mind: None,
     };

@@ -98,6 +98,7 @@ async fn carry(
         came,
         unkept: false,
         saving: None,
+        looking: beside::Beside::default(),
         retired: RetiredInput::default(),
         mind: mind::Mind::of(app, &call),
     };
