@@ -271,6 +271,17 @@ pub(crate) async fn read_on(
     read(&app.config.shim, tool, reading, within).await
 }
 
+/// Whether a tool can be asked by [`read_on`] and [`read`].
+pub(crate) fn supports_read_only(backend: &str) -> bool {
+    let canonical = clarp_backend::canonical_id(backend.trim());
+    if matches!(canonical, "grok" | "muse" | "scripted") {
+        return false;
+    }
+    clarp_backend::by_id(canonical).is_some_and(|tool| {
+        tool.reads(&Reading::default()).is_some() || tool.once(&Question::default()).is_some()
+    })
+}
+
 /// Has a tool read something and answer in a shape it is given, for `within` at most:
 /// what it reads is whatever stood in somebody's work, and it must not act on it. It is
 /// started in a directory of its own, which is taken away afterwards, with nothing to act
