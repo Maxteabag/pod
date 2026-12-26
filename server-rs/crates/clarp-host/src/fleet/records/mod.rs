@@ -549,16 +549,14 @@ pub(crate) struct AboveWork(Arc<HashSet<String>>);
 
 impl AboveWork {
     pub(crate) fn of(directory: &Directory) -> Self {
-        let lines: Vec<helpers::Line<'_>> = directory
-            .members
-            .iter()
-            .map(|member| helpers::Line {
-                agent_id: &member.record.agent_id,
-                parent: member.record.parent_agent_id.as_deref(),
-                works: Self::seeds(member),
-            })
-            .collect();
-        let above = helpers::above_work(&lines);
+        fn maker(member: &Member) -> Option<&str> {
+            member.record.parent_agent_id.as_deref()
+        }
+        let members = directory.members.iter();
+        let at_work = members.filter(|member| Self::seeds(member));
+        let above = helpers::above_work(at_work.filter_map(|member| maker(member)), |id| {
+            directory.by_id(id).and_then(maker)
+        });
         Self(Arc::new(above.into_iter().map(str::to_owned).collect()))
     }
 
