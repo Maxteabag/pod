@@ -13,11 +13,13 @@
 //! - [`model`]: the manifest, where a dashboard was found, and the requests that change one;
 //! - [`discover`]: finding every dashboard under a root, ids, titles, kinds and icons;
 //! - [`store`]: writing and deleting a dashboard, and resolving one of its assets safely;
+//! - [`check`]: whether the apps can draw a native dashboard's `spec`;
 //! - [`payload`]: the JSON answered for a list, one dashboard and an action.
 //!
 //! The Host mounts the routes and runs a dashboard's commands in its `features::dashboards`
 //! module, the one place that joins this crate to the Host.
 
+pub mod check;
 pub mod discover;
 pub mod error;
 pub mod model;
@@ -30,7 +32,7 @@ pub use model::{ActionRequest, Dashboard, Manifest, Source, UpsertRequest};
 
 /// How long a dashboard's `command` or `action_command` may run, in seconds.
 pub const COMMAND_TIMEOUT_SECS: u64 = 15;
-/// How much of a command's stdout is kept.
+/// How much of a command's stdout is kept, and so how large a native dashboard's `spec` may be.
 pub const MAX_OUTPUT_BYTES: usize = 2 * 1024 * 1024;
 /// How much of a command's stderr is kept.
 pub const MAX_STDERR_BYTES: usize = 64 * 1024;
