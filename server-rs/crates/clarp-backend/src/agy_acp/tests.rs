@@ -47,6 +47,28 @@ fn a_turn_is_launched_through_the_driver_with_its_order_on_standard_input() {
     let primed_order = super::order(&primed_spec);
     assert_eq!(primed_order.headed, "plain turn 2");
     assert!(primed_order.append.is_empty());
+    // How to speak goes right before the words of a call, not into agy's instructions.
+    primed_spec.told = Some(told::Turn {
+        persona: "Nova".into(),
+        spoken: Some(told::Sound::default()),
+        call: Some("[Group call] You are Nova, on a voice call with the user.".into()),
+        include_guidance: false,
+        include_whose: false,
+        ..told::Turn::default()
+    });
+    let spoken = super::order(&primed_spec);
+    assert!(spoken.append.is_empty());
+    assert!(
+        spoken
+            .headed
+            .starts_with("[voice-mode] This reply is read aloud")
+    );
+    assert!(spoken.headed.contains("[Group call] You are Nova"));
+    assert_eq!(told::unheaded(&spoken.headed), "plain turn 2");
+    primed_spec.prompt = "/compact".into();
+    let command = super::order(&primed_spec);
+    assert_eq!(command.prompt, "/compact");
+    assert!(!command.append.is_empty(), "a slash command stays one");
     assert!(AgyAcp::new().message_most().is_none());
     assert_eq!(AgyAcp::new().runs_through(), Some("agy"));
 }

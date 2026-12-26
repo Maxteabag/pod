@@ -8980,3 +8980,61 @@ fn silent_takeover_requires_a_started_tool_even_when_the_child_was_prepared() {
     assert!(!actor.takeover_quiet(&offer, before).unwrap());
     assert!(actor.takeover_quiet(&offer, after).unwrap());
 }
+
+/// One turn whose only answer is `said`, and the lines it leaves to be spoken.
+fn lines_after(name: &str, asked: Message, said: &str) -> Vec<(String, String, LineState)> {
+    let mut world = World::new(name);
+    world.backend = Arc::new(Claude::new());
+    let mut actor = world.open();
+    let now = world.tick();
+    let (_, out) = actor.send(&asked, Admission::Queue, now).unwrap();
+    world.carry_out(&mut actor, out);
+    claude_message(&mut world, 1, "a", "<speak>On it.</speak>", &["t1"]);
+    claude_returns(&mut world, 1, "t1", "a.txt", false);
+    claude_message(&mut world, 1, "b", said, &[]);
+    world.hint(&mut actor);
+    let before = lines(&actor);
+    assert!(
+        before
+            .iter()
+            .all(|(_, text, _)| !text.contains("nine hours") || said.contains("<speak>")),
+        "plain words wait for the turn to complete: {before:?}"
+    );
+    world.says(
+        1,
+        r#"{"type":"result","subtype":"success","is_error":false,"result":"Done."}"#,
+    );
+    world.exits(1, Some(0), None);
+    world.hint(&mut actor);
+    lines(&actor)
+}
+
+#[test]
+fn a_caller_hears_the_written_answer_of_a_turn_that_marked_none_for_the_ear() {
+    let asked = |speak: bool, call: Option<&str>| Message {
+        speak,
+        voice_call: call.map(str::to_string),
+        ..message("u-1", "how long does it take?")
+    };
+    let ack = line("s-a-1", "On it.", LineState::Queued);
+    let plain = "About **nine hours**.";
+    assert_eq!(
+        lines_after("call-plain", asked(true, Some("gcl_1")), plain),
+        [
+            ack.clone(),
+            line("s-b-1", "About nine hours.", LineState::Queued)
+        ]
+    );
+    // What is marked is all that is said, once.
+    let marked = "<speak>About nine hours.</speak> See the log.";
+    assert_eq!(
+        lines_after("call-marked", asked(true, Some("gcl_1")), marked),
+        [
+            ack.clone(),
+            line("s-b-1", "About nine hours.", LineState::Queued)
+        ]
+    );
+    // In a chat the words are on the screen; a call without sound asked for none.
+    assert_eq!(lines_after("chat-plain", asked(true, None), plain), [ack]);
+    assert!(lines_after("call-mute", asked(false, Some("gcl_1")), plain).is_empty());
+}

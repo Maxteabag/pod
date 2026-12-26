@@ -532,6 +532,7 @@ impl Actor {
             said,
             speak,
             told_speech: speak,
+            unspoken: None,
             client_id,
             message_id: message.id,
             trace_id: reply_trace,

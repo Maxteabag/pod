@@ -62,7 +62,9 @@ use clarp_kernel::journal::{
 use clarp_kernel::live::{self, Hub};
 use clarp_kernel::media::{Asset, MediaBook};
 use clarp_kernel::recovery;
-use clarp_kernel::spoken::{KEPT_FOR_MS, Line as Spoken, LineState, Said, SpeechBook, lines_of};
+use clarp_kernel::spoken::{
+    KEPT_FOR_MS, Line as Spoken, LineState, Said, SpeechBook, lines_of, lines_of_written,
+};
 use clarp_kernel::told::{self, Told};
 use clarp_kernel::turn::{
     Activity, Admission, COMPACTION, Origin, Outcome, Parked, RunOutcome, Settled, TRANSIT_SUMMARY,
@@ -155,6 +157,14 @@ fn note_output(latest: &mut Option<i64>, record: &Record) {
     }
 }
 
+/// A reply to words said in a call that has nothing for the ear in it.
+struct Unspoken {
+    reply: String,
+    turn: u64,
+    text: String,
+    trace_id: Option<String>,
+}
+
 struct LiveTurn {
     steering: steering::State,
     opening: bool,
@@ -177,6 +187,9 @@ struct LiveTurn {
     speak: bool,
     /// The tool was told how to speak: at the turn's launch, or with a message read into it.
     told_speech: bool,
+    /// The newest reply, where someone in a call waits for it and it marked nothing for the
+    /// ear. If it is still the newest when the turn completes, its written words are said.
+    unspoken: Option<Unspoken>,
     /// What the tool has said of itself so far: its model, what the turn cost, and how
     /// full its conversation was at its newest answer.
     model: Option<String>,

@@ -107,13 +107,13 @@ pub(super) fn apply_reply_signal(
     reply.trace_id = live.trace_id.clone();
     reply.origin = live.origin.clone();
     reply.backend_session = batch.agent().backend_session().map(str::to_owned);
-    let speak = if let Some(separate) = &live.steering.separate {
+    let (speak, in_call) = if let Some(separate) = &live.steering.separate {
         reply.turn = separate.turn.0;
         reply.trace_id.clone_from(&separate.message.trace_id);
         reply.origin = separate.reply_origin();
-        separate.message.speak
+        (separate.message.speak, separate.message.in_call())
     } else {
-        live.speak
+        (live.speak, live.in_call || live.steering.joined_call)
     };
     reply.text = kept(std::mem::take(&mut reply.text), &reply.origin);
     let followed = live.said.reply(
@@ -130,12 +130,49 @@ pub(super) fn apply_reply_signal(
     if speak {
         let trace = reply.trace_id.as_deref();
         let speech = live.interpreter.speech_text(&reply.text);
-        for line in lines_of(&reply.id, reply.turn, &speech, trace, t) {
-            batch.item(record_item(kind::LINE, line.id.clone(), &line, t)?);
-            aloud.push(line);
+        let lines = lines_of(&reply.id, reply.turn, &speech, trace, t);
+        if !lines.is_empty() {
+            live.unspoken = None;
+        } else if in_call && !reply.text.trim().is_empty() {
+            live.unspoken = Some(Unspoken {
+                reply: reply.id.clone(),
+                turn: reply.turn,
+                text: reply.text.clone(),
+                trace_id: reply.trace_id.clone(),
+            });
         }
+        say(batch, lines, aloud, t)?;
     }
     Ok(Entry::Reply(reply))
+}
+
+fn say(
+    batch: &mut Batch<'_>,
+    lines: Vec<Spoken>,
+    aloud: &mut Vec<Spoken>,
+    t: i64,
+) -> Result<(), ActorError> {
+    for line in lines {
+        batch.item(record_item(kind::LINE, line.id.clone(), &line, t)?);
+        aloud.push(line);
+    }
+    Ok(())
+}
+
+/// The turn completed: a caller is never left in silence. Whatever the tool was told, it can
+/// answer with nothing marked for the ear, and then the words it wrote are said.
+pub(super) fn say_unspoken(
+    live: &mut LiveTurn,
+    batch: &mut Batch<'_>,
+    aloud: &mut Vec<Spoken>,
+    t: i64,
+) -> Result<(), ActorError> {
+    let Some(left) = live.unspoken.take() else {
+        return Ok(());
+    };
+    let trace = left.trace_id.as_deref();
+    let lines = lines_of_written(&left.reply, left.turn, &left.text, trace, t);
+    say(batch, lines, aloud, t)
 }
 
 pub(super) fn apply_tool_signal(

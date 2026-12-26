@@ -386,6 +386,7 @@ impl Actor {
             said,
             speak,
             told_speech,
+            unspoken: None,
             model,
             tokens,
             total,

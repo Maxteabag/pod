@@ -680,6 +680,7 @@ impl Actor {
                 said: Unfollowed::default(),
                 speak: message.speak,
                 told_speech: message.speak,
+                unspoken: None,
                 interpreter: actor
                     .backend
                     .interpreter(turn.0, &attempt_of(turn_name(&message.id), attempt)),

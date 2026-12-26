@@ -115,6 +115,11 @@ pub fn attached(prompt: &str) -> Vec<String> {
 
 /// The order of one turn: the message as it is, and with the Host's head before it, for an
 /// Antigravity that takes no addition to its instructions.
+///
+/// A turn that is answered aloud always goes with its head before the words, as a message
+/// steered into a running turn does: how to speak is about this one message, and said only in
+/// Antigravity's instructions, a long conversation away from it, it was passed over and the
+/// caller heard nothing. A slash command is no longer one with words before it.
 pub fn order(spec: &TurnSpec) -> Order {
     let given = |value: &Option<String>| {
         value
@@ -131,7 +136,16 @@ pub fn order(spec: &TurnSpec) -> Order {
     let (headed, append) = match &spec.told {
         Some(told) => {
             let head = told.at_head(&spec.session);
-            (told::headed(&head, None, &prompt), head)
+            let headed = told::headed(&head, None, &prompt);
+            let beside_the_words = told.spoken.is_some() && !prompt.trim_start().starts_with('/');
+            (
+                headed,
+                if beside_the_words {
+                    String::new()
+                } else {
+                    head
+                },
+            )
         }
         None => (prompt.clone(), String::new()),
     };

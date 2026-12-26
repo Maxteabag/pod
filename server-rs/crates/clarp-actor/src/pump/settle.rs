@@ -64,6 +64,7 @@ pub(super) fn try_end_turn_early(
     turn: TurnId,
     stop_end: bool,
     batch: &mut Batch<'_>,
+    aloud: &mut Vec<Spoken>,
     t: i64,
 ) -> Result<bool, ActorError> {
     let answered = std::mem::take(&mut live.answered);
@@ -99,6 +100,9 @@ pub(super) fn try_end_turn_early(
         ) {
             cut_off(batch, &mut live.calls, &live.first_written, &end, t)?;
             batch.item(written(&end, t)?);
+        }
+        if matches!(at, EndsAt::Answer) {
+            super::finish::say_unspoken(live, batch, aloud, t)?;
         }
         live.ended_at = Some(at);
         return Ok(true);

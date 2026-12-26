@@ -69,6 +69,13 @@ patterns! {
     LINE_OPENING = r"^[ \t]*(?:(?:[-*+>]|\d+[.)]|#{1,6})[ \t]+)*(?:\*\*|__|\*|_)?[ \t]*$";
     REPEATED_MARKS = r"([,;:])(?:\s*[,;:])+";
     BREAK_TAG = r"(?i)<break\b[^>]*?/?>";
+    // Layout of a written text: a rule or underline, the mark a line begins with, a picture, a
+    // link, and the marks of emphasis and code. A single underscore is part of a name.
+    RULE_LINE = r"^(?:[-*_=]\s*){3,}$";
+    LINE_MARK = r"^(?:>\s*)*(?:#{1,6}\s+|[-*+]\s+(?:\[[ xX]\]\s+)?)?";
+    PICTURE = r"!\[[^\]]*\]\([^)]*\)";
+    LINK = r"\[([^\]]+)\]\([^)]*\)";
+    EMPHASIS = r"\*{1,3}|_{2,3}|~~|`+";
 }
 
 fn is_blank(c: char) -> bool {
@@ -459,6 +466,34 @@ pub fn spoken_for_tts(text: &str) -> String {
     } else {
         trimmed.to_string()
     }
+}
+
+/// A written text as it can be read aloud, for a listener whose agent marked nothing for the
+/// ear: the words without the marks of their layout, and without what only makes sense on a
+/// screen (code blocks, tables, pictures).
+pub fn written_for_the_ear(text: &str) -> String {
+    let text = clean_for_display(text, false);
+    let mut fence: Option<&str> = None;
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        let line = line.trim();
+        let mark = ["```", "~~~"]
+            .into_iter()
+            .find(|mark| line.starts_with(mark));
+        match (fence, mark) {
+            (Some(open), Some(mark)) if open == mark => fence = None,
+            (None, Some(mark)) => fence = Some(mark),
+            (None, None) if !line.starts_with('|') && !RULE_LINE.is_match(line) => {
+                let line = LINE_MARK.replace(line, "");
+                let line = PICTURE.replace_all(&line, "");
+                let line = LINK.replace_all(&line, "$1");
+                lines.push(EMPHASIS.replace_all(&line, "").trim().to_string());
+            }
+            _ => {}
+        }
+    }
+    lines.retain(|line| !line.is_empty());
+    lines.join("\n")
 }
 
 /// Removes every pause and style tag for an engine that does not read SSML. Each becomes one
