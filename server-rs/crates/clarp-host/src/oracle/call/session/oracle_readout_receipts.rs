@@ -499,6 +499,7 @@ async fn clean_close_during_admission_blocks_ordinary_and_eleven_tool_launch() {
                 doing: None,
                 came,
                 unkept: false,
+                saving: None,
                 retired: RetiredInput::default(),
             };
             let (mut line, mut carrier) = Line::new();

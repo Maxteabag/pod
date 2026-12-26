@@ -122,6 +122,17 @@ impl Session {
         since.map(|at| at + PROVIDER_WAIT)
     }
 
+    /// The Host was busy with its own work for this long and read nothing of what the
+    /// provider said meanwhile: that time is not the provider's.
+    pub(super) fn excuse(&mut self, away: Duration) {
+        for wait in self.waits.values_mut() {
+            wait.since += away;
+        }
+        if let Some(since) = &mut self.last_output_progress {
+            *since += away;
+        }
+    }
+
     fn awaiting_since(&self) -> Option<Instant> {
         self.waits.values().map(|deadline| deadline.since).min()
     }

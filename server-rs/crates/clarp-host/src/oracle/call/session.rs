@@ -3,7 +3,7 @@
 use super::super::upstream::ReadoutReceipt;
 use super::input::{Disconnected, PendingInput, RetiredInput, connected, connected_by};
 use super::*;
-use clarp_kernel::oracle::conversation::ReadoutWrite;
+use clarp_kernel::oracle::conversation::{Fragment, ReadoutWrite};
 use std::collections::BTreeSet;
 use tokio::sync::oneshot;
 
@@ -41,6 +41,13 @@ struct Launched {
     pending: Option<threads::PendingOperation>,
 }
 
+/// A checkpoint of the talk that is on its way to the store.
+struct Saving {
+    /// The words that left the thread's window with it, for the case that it fails.
+    past: Vec<(usize, Fragment)>,
+    kept: tokio::task::JoinHandle<Result<(), &'static str>>,
+}
+
 /// The one task of a call: everything of the call that changes is here.
 struct Session<'a> {
     app: &'a App,
@@ -58,6 +65,8 @@ struct Session<'a> {
     came: mpsc::UnboundedSender<Came>,
     /// What was to be kept of the talk could not be, once in this call: said once.
     unkept: bool,
+    /// The checkpoint that is being written beside the talk, at most one at a time.
+    saving: Option<Saving>,
     /// PCM and Done already admitted by the phone at an input handoff.
     retired: RetiredInput,
 }
@@ -100,7 +109,77 @@ impl Session<'_> {
         self.keep_with(None).await
     }
 
+    /// The same, beside the talk: a slow disk delays what is kept, never the sound or the
+    /// answer. One checkpoint is written at a time; what is said meanwhile waits for the
+    /// next. The end of the call, and whatever has to be kept before it is acted on, waits
+    /// for it ([`Self::keeps`]).
+    async fn keeps_apart(&mut self) -> bool {
+        if self
+            .saving
+            .as_ref()
+            .is_some_and(|saving| !saving.kept.is_finished())
+        {
+            return true;
+        }
+        if !self.settled().await {
+            return false;
+        }
+        let Some(state) = self.machine.to_keep() else {
+            return true;
+        };
+        let past = self.machine.past();
+        let (app, rows, now_ms) = (self.app.clone(), past.clone(), self.app.clock.now_ms());
+        let (thread, owner, connection) = (
+            self.call.thread_id.clone(),
+            self.call.owner.clone(),
+            self.call.token.clone(),
+        );
+        let kept = tokio::spawn(async move {
+            let opened = Opened {
+                thread_id: &thread,
+                owner: &owner,
+                connection: &connection,
+            };
+            let kept = with_memory(&app, |memory| {
+                memory.save(opened, &state, now_ms)?;
+                memory.keep_past(opened, &rows)
+            });
+            kept.await.unwrap_or(Err(threads::STORE_FAILED))
+        });
+        self.saving = Some(Saving { past, kept });
+        true
+    }
+
+    /// What became of the checkpoint that is being written, once it is.
+    async fn settled(&mut self) -> bool {
+        let Some(saving) = self.saving.take() else {
+            return true;
+        };
+        let kept = saving.kept.await.unwrap_or(Err(threads::STORE_FAILED));
+        self.judged(kept, saving.past)
+    }
+
+    fn judged(&mut self, kept: Result<(), &'static str>, past: Vec<(usize, Fragment)>) -> bool {
+        let Err(why) = kept else {
+            return true;
+        };
+        self.machine.past_unwritten(past);
+        match threads::not_kept(why, &mut self.unkept) {
+            threads::NotKept::Ends => false,
+            threads::NotKept::GoesOn { say } => {
+                if let Some(say) = say {
+                    eprintln!("clarp-host: {say}");
+                }
+                true
+            }
+        }
+    }
+
     async fn keep_with(&mut self, pending: Option<threads::PendingOperation>) -> bool {
+        // An older checkpoint must never be written over a newer one.
+        if !self.settled().await {
+            return false;
+        }
         let Some(mut state) = self.machine.to_keep() else {
             return true;
         };
@@ -113,21 +192,8 @@ impl Session<'_> {
             memory.save(opened, &state, now_ms)?;
             memory.keep_past(opened, &past)
         });
-        let why = match kept.await {
-            Ok(Ok(())) => return true,
-            Ok(Err(why)) => why,
-            Err(_) => threads::STORE_FAILED,
-        };
-        self.machine.past_unwritten(past);
-        match threads::not_kept(why, &mut self.unkept) {
-            threads::NotKept::Ends => false,
-            threads::NotKept::GoesOn { say } => {
-                if let Some(say) = say {
-                    eprintln!("clarp-host: {say}");
-                }
-                true
-            }
-        }
+        let kept = kept.await.unwrap_or(Err(threads::STORE_FAILED));
+        self.judged(kept, past)
     }
 
     /// The actions the routing began are written down. `acts`: and something is about to be

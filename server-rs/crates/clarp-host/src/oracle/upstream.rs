@@ -352,6 +352,12 @@ impl Upstream {
             _ => None,
         }
     }
+    /// Moves what the provider still owes by the time the Host itself was away.
+    pub(super) fn excuse(&mut self, away: Duration) {
+        if let Protocol::Realtime(session) = &mut self.protocol {
+            session.excuse(away);
+        }
+    }
     pub fn setup_expired(&self) -> bool {
         match &self.protocol {
             Protocol::Gemini(s) => s.setup_expired_at(s.now()),

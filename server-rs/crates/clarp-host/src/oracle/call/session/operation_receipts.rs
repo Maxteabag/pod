@@ -11,6 +11,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::{WebSocketStream, accept_async};
 
 mod history_tests;
+mod slow_store_tests;
 mod transcript_tests;
 
 pub(super) async fn voice(app: &mut App) -> (Upstream, WebSocketStream<TcpStream>) {
@@ -99,6 +100,7 @@ async fn open<'a>(app: &'a App, call: &'a Call) -> (Session<'a>, mpsc::Unbounded
         doing: None,
         came,
         unkept: false,
+        saving: None,
         retired: RetiredInput::default(),
     };
     (session, comes)

@@ -208,7 +208,10 @@ impl Session<'_> {
         let ours = if receipt.written {
             let now = self.now();
             self.machine.readout_written(&write, now);
-            self.keeps().await
+            let began = Instant::now();
+            let kept = self.keeps().await;
+            voice.excuse(began.elapsed());
+            kept
         } else {
             self.machine.discard_readout(&write);
             true

@@ -35,11 +35,21 @@ pub(crate) async fn asked(app: &App, key: &str, question: Value) -> Option<Value
             .post(&address)
             .header("Authorization", &bearer)
             .header("Content-Type", "application/json");
-        let mut response = request.send(python::dumps_ascii(&question)).ok()?;
-        if !(200..300).contains(&response.status().as_u16()) {
-            return None;
+        let mut response = request
+            .send(python::dumps_ascii(&question))
+            .map_err(|error| error.to_string())?;
+        let status = response.status().as_u16();
+        if !(200..300).contains(&status) {
+            return Err(format!("HTTP {status}"));
         }
-        response.body_mut().read_json::<Value>().ok()
+        response
+            .body_mut()
+            .read_json::<Value>()
+            .map_err(|error| error.to_string())
     });
-    asked.await.ok().flatten()
+    let answered = asked.await.unwrap_or_else(|error| Err(error.to_string()));
+    // Neither the question nor what came back is said: only why there is no answer.
+    answered
+        .inspect_err(|why| eprintln!("oracleRouterFailed {why}"))
+        .ok()
 }
