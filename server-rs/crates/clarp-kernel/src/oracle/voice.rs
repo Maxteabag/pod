@@ -269,6 +269,12 @@ pub fn beginning(told: &Beginning) -> Value {
             format!("\nYour contact: {contact}.")
         };
     }
+    beginning_with(told, instructions)
+}
+
+/// The same for a call whose agent thinks behind the voice: `instructions` are what
+/// [`super::mind::voice`] tells it.
+pub fn beginning_with(told: &Beginning, mut instructions: String) -> Value {
     if let Some(terms) = told.vocabulary {
         instructions += VOCABULARY_BEFORE;
         instructions += &python::dumps(terms);

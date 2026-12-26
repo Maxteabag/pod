@@ -68,7 +68,7 @@ async fn carry(
     if voice.sideband() {
         machine.use_live_webrtc(voice.video());
     }
-    let direct = call.asked.strategy == Strategy::DirectContact;
+    let direct = call.asked.strategy != Strategy::Operator;
     if let Some(second) = voice.machine() {
         second.languages = languages.clone();
         machine.use_gemini();
@@ -99,6 +99,7 @@ async fn carry(
         unkept: false,
         saving: None,
         retired: RetiredInput::default(),
+        mind: mind::Mind::of(app, &call),
     };
     // From here on the call can be put through to an agent, where its phone asked for that:
     // the phone is told which call this is before anything else of it, and before the voice

@@ -2,22 +2,23 @@
 use super::*;
 use std::sync::mpsc::{self, Receiver};
 
-const ADMIN: &str = "rtc-test-admin";
-const PATH: &str = "/oracle/v2/calls";
-const AUDIO: &str = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=rtpmap:111 opus/48000/2\r\n";
+pub(super) const ADMIN: &str = "rtc-test-admin";
+pub(super) const PATH: &str = "/oracle/v2/calls";
+pub(super) const AUDIO: &str =
+    "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=rtpmap:111 opus/48000/2\r\n";
 const VIDEO: &str = "m=video 9 UDP/TLS/RTP/SAVPF 102\r\na=sendonly\r\na=rtpmap:102 H264/90000\r\n";
 
-struct Live {
-    address: String,
-    requests: Receiver<Value>,
-    sockets: Receiver<End>,
+pub(super) struct Live {
+    pub(super) address: String,
+    pub(super) requests: Receiver<Value>,
+    pub(super) sockets: Receiver<End>,
     status: Arc<AtomicU64>,
     attach: Arc<AtomicBool>,
     unavailable: Arc<AtomicU64>,
     fail_finalization: Arc<AtomicBool>,
 }
 
-fn stand_in() -> Live {
+pub(super) fn stand_in() -> Live {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
     let (requests, request) = mpsc::channel();

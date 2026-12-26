@@ -61,6 +61,7 @@ impl Conversation {
                     reply.audio = DirectAudio::Uncertain;
                 }
                 self.readouts.clear();
+                self.mind_sees_the_cut();
                 self.pending_drain = false;
                 // The voice stopped for the user: what the phone still holds of its reply
                 // is no longer the answer.
@@ -132,6 +133,7 @@ impl Conversation {
         }
         let role = if of_user { "user" } else { "assistant" };
         let text = said(&event["delta"]);
+        self.mind_overhears(of_user, &text);
         let new_input = event["type"] == Gemini::MANAGED_INPUT_START;
         let direct = self.voice_protocol == VoiceProtocol::Gemini
             && self.strategy == Strategy::DirectContact;
@@ -195,12 +197,16 @@ impl Conversation {
         // were not routed yet, soon enough after them, and not without end.
         let realtime = self.item_bound_realtime();
         let has_live_fragment = self.fragments.len() > self.history_len;
+        let thinks_behind = self.thinks_behind();
         let goes_on = self.fragments.last_mut().filter(|last| {
             has_live_fragment
                 && !(of_user && realtime)
                 && last.role == role
                 && last.provider_session.as_deref() == Some(session)
-                && last.revision.is_none_or(|revision| revision > routed)
+                && last.revision.is_none_or(|revision| {
+                    // The voice goes on talking after the agent was given the words.
+                    revision > routed || (thinks_behind && !of_user && revision == routed)
+                })
                 && whole(&event["start_ms"]) - last.end_ms < FRAGMENT_GAP_MS
                 && last.text.chars().count() + text.chars().count() <= FRAGMENT_SIGNS
         });

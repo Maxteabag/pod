@@ -27,6 +27,7 @@ impl Conversation {
             }
             let text = said(&event["text"]);
             let submit = event["submit"] == true;
+            self.mind_reads(&text, now);
             self.contexts.push(json!({
                 "context_id":id, "kind":"text", "text":text,
                 "added_at":now.wall_ms, "content_hash":digest(&text),

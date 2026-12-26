@@ -22,6 +22,7 @@ pub mod delegations;
 pub mod earcons;
 pub mod gemini;
 pub mod handoffs;
+pub mod mind;
 pub mod phone;
 pub mod relay;
 pub mod routing;

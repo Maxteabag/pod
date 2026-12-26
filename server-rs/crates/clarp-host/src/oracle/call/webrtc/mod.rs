@@ -257,12 +257,16 @@ fn provider_for(app: &App, offer: &Offer) -> Result<(Provider, String, Value), R
 type Selection = (Asked, Option<String>);
 
 async fn read_offer(app: &App, offer: &Offer) -> Result<Selection, Refusal> {
-    Asked::read(app, &offer.query(), false).await.map_err(|_| {
-        (
-            StatusCode::BAD_REQUEST,
-            "Invalid Oracle contact or thread selection",
-        )
-    })
+    Asked::read(app, &offer.query(), false)
+        .await
+        .map_err(|why| {
+            let why = if why == MIND_KEEPS_OFF_THE_CLOUD {
+                MIND_KEEPS_OFF_THE_CLOUD
+            } else {
+                "Invalid Oracle contact or thread selection"
+            };
+            (StatusCode::BAD_REQUEST, why)
+        })
 }
 
 async fn claim(app: &App, owner: &str) -> Result<Claimed, Refusal> {

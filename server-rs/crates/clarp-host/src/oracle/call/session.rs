@@ -26,6 +26,7 @@ enum Pending {
 }
 
 mod drive;
+mod mind;
 mod readout;
 mod setup;
 use drive::drive;
@@ -69,6 +70,8 @@ struct Session<'a> {
     saving: Option<Saving>,
     /// PCM and Done already admitted by the phone at an input handoff.
     retired: RetiredInput,
+    /// The agent that thinks behind the voice, in a call that has one.
+    mind: Option<mind::Mind>,
 }
 
 fn receipt_operation(receipt: &Value) -> Option<&str> {
@@ -499,6 +502,7 @@ impl Session<'_> {
             Came::Answer(Some(answer)) => self.routed(Fed::Answer(&answer)).await,
             Came::Written(Some(path)) => self.routed(Fed::Written(&path)).await,
             Came::Answer(None) | Came::Written(None) => self.routed(Fed::Failed).await,
+            Came::Asked(taken) => self.mind_asked(taken),
             Came::Done(done) => {
                 if let Some(action) = self.doing.take()
                     && let Some(receipt) = self.record_tool(action.place, done).await
@@ -551,6 +555,7 @@ impl Session<'_> {
 
     /// Time passes: what waits for the user is read where the call says it is the moment.
     async fn ticked(&mut self) {
+        self.mind_speaks().await;
         let now = self.now();
         let looks = self.machine.tick(&mut self.said, now);
         let rows = self.rows().await;

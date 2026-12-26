@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::chat_view::prompt_with_reminder;
 use crate::conversation::Message;
+use crate::oracle::mind;
 
 /// The most clips one message reports: what is read of one request. And the most signs of their
 /// words a turn is told; the tool is told how many earlier clips that leaves out.
@@ -40,6 +41,10 @@ pub struct Fluid {
     /// How long the user waited for an answer to the words before these.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waited: Option<Waited>,
+    /// Another model speaks for the agent in this call: the talk since the user's last words,
+    /// told in the place of clips. It says the answer, so the agent's own voice does not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mind: Option<Vec<mind::Line>>,
 }
 
 /// What came of the words before, for the one who waited. From the moment they reached this
@@ -82,11 +87,19 @@ pub struct Unanswered {
 }
 
 impl Fluid {
+    /// Whether the agent's own voice says the answer.
+    pub fn speaks(&self) -> bool {
+        self.mind.is_none()
+    }
+
     /// The turn of `before` was stopped for these words with nothing done, so its tool may
     /// have read nothing of it: what it was to be told goes with these.
     pub fn takes_along(&mut self, before: &Message) {
         let told = before.fluid.clone().unwrap_or_default();
         self.heard.splice(0..0, told.heard);
+        if let (Some(talk), Some(earlier)) = (&mut self.mind, told.mind) {
+            talk.splice(0..0, earlier);
+        }
         self.unanswered.splice(0..0, told.unanswered);
         self.unanswered.push(Unanswered {
             id: before.id.clone(),
@@ -194,6 +207,16 @@ pub fn told(prompt: String, asked: &[&Message]) -> String {
             unanswered.push(words);
         }
     }
+    let stopped = fluid.iter().any(|one| one.stopped);
+    if fluid.iter().any(|one| one.mind.is_some()) {
+        let talk: Vec<&mind::Line> = fluid
+            .iter()
+            .filter_map(|one| one.mind.as_ref())
+            .flatten()
+            .collect();
+        let unanswered: Vec<&str> = unanswered.iter().map(|one| one.text.as_str()).collect();
+        return prompt_with_reminder(&prompt, &mind::note(&talk, stopped, &unanswered));
+    }
     let (mut kept, mut signs) = (Vec::new(), 0);
     for clip in clips.iter().rev() {
         let line = clip.written();
@@ -223,7 +246,7 @@ pub fn told(prompt: String, asked: &[&Message]) -> String {
     if let Some(waited) = fluid.iter().rev().find_map(|one| one.waited) {
         let _ = write!(note, "\n\n{}", waited.written());
     }
-    if fluid.iter().any(|one| one.stopped) {
+    if stopped {
         note.push_str(
             "\n\nYou were still at work when the user spoke, and that was stopped there. Nothing \
              you had yet to say was played, and a tool that was running may not have finished.",
@@ -407,6 +430,30 @@ mod tests {
             last = next;
         }
         assert_eq!(last.fluid.unwrap().unanswered.len(), 40);
+    }
+
+    #[test]
+    fn behind_a_live_voice_the_agent_is_told_the_talk_in_the_place_of_clips() {
+        let behind = |id: &str, text: &str, heard: &str| {
+            let mut message = said(text, vec![]);
+            message.id = id.into();
+            message.fluid.as_mut().unwrap().mind = Some(vec![mind::Line::Heard {
+                text: heard.into(),
+                cut: false,
+            }]);
+            message
+        };
+        let first = behind("u-1", "Check the build.", "Hello.");
+        let mut second = behind("u-2", "And the tests.", "On it.");
+        let fluid = second.fluid.as_mut().unwrap();
+        assert!(!fluid.speaks());
+        fluid.stopped = true;
+        fluid.takes_along(&first);
+        let prompt = told(second.text.clone(), &[&second]);
+        let at = |words: &str| prompt.find(words).unwrap();
+        assert!(at("\"Hello.\"") < at("\"On it.\"") && at("On it.") < at("Check the build."));
+        assert!(prompt.contains("deeper mind") && !prompt.contains("Fluid voice mode"));
+        assert!(prompt.ends_with("And the tests."));
     }
 
     #[test]

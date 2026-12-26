@@ -133,6 +133,12 @@ impl Conversation {
                 .and_then(|pending| pending.as_ref()?.readout_owner.clone()),
             _ => None,
         };
+        if self.thinks_behind() {
+            // The agent heard the user itself: nothing is routed for the voice.
+            self.mind_is_asked(id);
+            self.acknowledge(id, wire);
+            return;
+        }
         let Entry::Vacant(entry) = self.seen_at.entry(id.to_owned()) else {
             return;
         };
@@ -150,17 +156,21 @@ impl Conversation {
             self.finish_request(id, wire);
             return;
         }
+        self.acknowledge(id, wire);
+        // Gemini still needs an ordered finish hook for a retired function.
+        // The queue alone never authorizes a routing.
+        self.wanted.push(id.to_owned());
+    }
+
+    /// The provider can keep speaking while the Host prepares its
+    /// result. Acknowledge the delegation before waiting for work.
+    fn acknowledge(&mut self, id: &str, wire: &mut dyn Wire) {
         if self.live_webrtc() || (self.live_1_2 && self.narration == "off") {
-            // The provider can keep speaking while the Host prepares its
-            // result. Acknowledge the delegation before waiting for work.
             wire.voice(serde_json::json!({
                 "type":"session.thinking.append", "content":"",
                 "delegation_id":id, "event_id":self.ids.next(),
             }));
         }
-        // Gemini still needs an ordered finish hook for a retired function.
-        // The queue alone never authorizes a routing.
-        self.wanted.push(id.to_owned());
     }
 
     pub(in crate::oracle) fn pending_revision(&self, id: &str) -> Option<i64> {

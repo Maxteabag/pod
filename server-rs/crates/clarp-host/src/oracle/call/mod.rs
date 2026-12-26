@@ -77,6 +77,9 @@ const TICK: Duration = Duration::from_millis(250);
 /// How long the voice is given to say that it took the end of the call.
 const VOICE_ENDS_WITHIN: Duration = Duration::from_secs(2);
 const HANDOFF_FILES: &str = "oracle-handoffs";
+/// Why there is no call with an agent behind the voice.
+const MIND_NEEDS_THE_VOICE: &str = "This call needs OpenAI GPT-Live 1.2 as the Oracle's voice";
+const MIND_KEEPS_OFF_THE_CLOUD: &str = "This agent's words stay off cloud voices";
 
 // ---- one call a phone ------------------------------------------------------------------
 
@@ -275,7 +278,7 @@ fn contact_for_call<'a>(
     requested: &str,
 ) -> Result<Option<&'a Member>, &'static str> {
     let requested = python::strip(requested);
-    if strategy == Strategy::DirectContact {
+    if strategy != Strategy::Operator {
         let kept = python::strip(directory.setting(CONTACT_KEY).unwrap_or_default());
         // A phone can override the choice with another exact session. Echoing
         // the saved session is not a new choice of whoever now has that name.
@@ -310,7 +313,7 @@ fn contact_for_call<'a>(
 impl Asked {
     fn contact_changed(&self) -> &'static str {
         match self.strategy {
-            Strategy::DirectContact => rules::NO_SUCH_CONTACT,
+            Strategy::DirectContact | Strategy::AgentMind => rules::NO_SUCH_CONTACT,
             Strategy::Operator => threads::OTHER_CONTACT,
         }
     }
@@ -331,6 +334,9 @@ impl Asked {
         };
         // The central profile delegates to the primary contact. It has no
         // personal operator credential. Announce the effective mode to the phone.
+        if managed && strategy == Strategy::AgentMind {
+            return Err(MIND_NEEDS_THE_VOICE.into());
+        }
         let strategy = if managed {
             Strategy::DirectContact
         } else {
@@ -339,6 +345,16 @@ impl Asked {
         let (contact, agent_id) = {
             let directory = app.fleet.directory();
             match contact_for_call(&directory, strategy, &identity.oracle_session)? {
+                // What the agent writes goes to the voice's provider.
+                Some(member)
+                    if strategy == Strategy::AgentMind && !tools::permits_transcript(member) =>
+                {
+                    return Err(MIND_KEEPS_OFF_THE_CLOUD.into());
+                }
+                // The agent is in the call itself: it has to be one the user has.
+                None if strategy == Strategy::AgentMind => {
+                    return Err(rules::NO_SUCH_CONTACT.into());
+                }
                 Some(member) => (
                     member.record.session.clone(),
                     Some(member.record.agent_id.clone()),
@@ -347,7 +363,7 @@ impl Asked {
             }
         };
         let direct_agent_id = match strategy {
-            Strategy::DirectContact => agent_id.clone(),
+            Strategy::DirectContact | Strategy::AgentMind => agent_id.clone(),
             Strategy::Operator => None,
         };
         // What the owner prepared for this contact is read before anything else is asked
@@ -405,7 +421,11 @@ async fn socket(
         }
     };
     let managed = matches!(dial, Dial::Managed(_));
+    let live = matches!(&dial, Dial::Personal { choice, .. } if webrtc::selected(choice));
     let (asked, agent_id) = match Asked::read(&app, &query, managed).await {
+        Ok((asked, _)) if asked.strategy == Strategy::AgentMind && !live => {
+            return line::refused(StatusCode::BAD_REQUEST, MIND_NEEDS_THE_VOICE);
+        }
         Ok(asked) => asked,
         Err(why) => return line::refused(StatusCode::BAD_REQUEST, &why),
     };
@@ -589,6 +609,8 @@ enum Came {
     Written(Option<String>),
     /// What came of a tool.
     Done(tools::Done),
+    /// The agent behind the voice has the user's words, or why it does not.
+    Asked(Result<(), String>),
 }
 
 /// How a call ended.

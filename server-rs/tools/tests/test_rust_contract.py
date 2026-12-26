@@ -115,6 +115,7 @@ def test_optional_features_keep_their_introduction_contract():
         308: {"oracle_transcript_history"},
         309: {"proactive_audit_log"},
         310: {"fluid_call_mode"},
+        311: {"oracle_agent_mind"},
         299: {"agent_conversations_etag"},
         297: {"client_control_android"},
     }

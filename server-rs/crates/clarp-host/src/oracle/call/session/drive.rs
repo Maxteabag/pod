@@ -293,6 +293,8 @@ pub(super) async fn drive(
                 continue;
             }
         }
+        // The agent behind the voice hears the user the moment they have finished.
+        session.mind_hears();
         // One routing at a time: the next thing the voice wanted is taken up when the one
         // before is over.
         if deferred.is_none()

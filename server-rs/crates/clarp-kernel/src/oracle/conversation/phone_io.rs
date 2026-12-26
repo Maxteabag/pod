@@ -37,6 +37,7 @@ impl Conversation {
         match event["type"].as_str().unwrap_or("") {
             "session.thinking.append" if self.live_webrtc() => {
                 if !self.held {
+                    self.mind_reads(&said(&event["content"]), now);
                     let text = format!("The caller typed {}. Reply aloud now.", event["content"]);
                     self.append("thinking", &text, wire);
                 }

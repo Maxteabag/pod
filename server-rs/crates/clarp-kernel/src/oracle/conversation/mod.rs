@@ -31,7 +31,9 @@ use super::relay::{self, APPEND_CHARS, AUTO_PARTS, Handed, Relay, Said};
 use super::{attention, earcons, phone, said, voice};
 use crate::python;
 
+mod mind;
 pub(super) mod operator;
+pub use mind::Turn as MindTurn;
 mod realtime;
 mod types;
 pub use types::*;
@@ -76,6 +78,7 @@ pub struct Conversation {
     pub(super) thread_id: String,
     contexts: Vec<Value>,
     pub(super) strategy: Strategy,
+    mind: mind::Talk,
     pub(super) contact: String,
     pub(super) direct_prefix: String,
     ids: Ids,
@@ -195,6 +198,7 @@ impl Conversation {
             thread_id: begin.thread.thread_id.to_string(),
             contexts: Vec::new(),
             strategy: begin.strategy,
+            mind: mind::Talk::default(),
             contact: begin.contact.to_string(),
             direct_prefix: begin.direct_prefix.to_string(),
             ids: begin.ids,
