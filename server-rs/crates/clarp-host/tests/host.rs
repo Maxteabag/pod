@@ -8036,9 +8036,24 @@ fn a_finished_turn_and_a_request_are_pushed_to_the_phone_that_registered() {
         row(&host)["last_push_at"].is_number()
     });
 
-    // A user who asked at the desk is told in the app, not paged; and while a desktop app
-    // says its user sits in front of it, nobody is paged. Neither is pushed: the next push
-    // the relay is sent is the one after them.
+    let desk = |sequence: u64, active: bool| {
+        host.ask(
+            "POST",
+            "/desktop-presence",
+            Some(&json!({
+                "instance_id": "8f6f0d6a-3a9a-4f37-9d6b-0c2f8f3b7a11", "sequence": sequence,
+                "active": active, "sent_at_ms": now_ms(),
+            })),
+        )
+    };
+    assert_eq!(
+        desk(1, true),
+        (200, json!({ "accepted": true, "lease_ms": 45_000 }))
+    );
+
+    // A user who asked at the desk and still sits there is told in the app, not paged; and
+    // while a desktop app says its user sits in front of it, nobody is paged. Neither is
+    // pushed: the next push the relay is sent is the one after them.
     host.post(
         "/send",
         json!({ "session": session, "text": "asked at the desk", "client_msg_id": "m2", "client": "desktop" }),
@@ -8063,20 +8078,6 @@ fn a_finished_turn_and_a_request_are_pushed_to_the_phone_that_registered() {
         })
     );
     assert_eq!(alerts().len(), 1);
-    let desk = |sequence: u64, active: bool| {
-        host.ask(
-            "POST",
-            "/desktop-presence",
-            Some(&json!({
-                "instance_id": "8f6f0d6a-3a9a-4f37-9d6b-0c2f8f3b7a11", "sequence": sequence,
-                "active": active, "sent_at_ms": now_ms(),
-            })),
-        )
-    };
-    assert_eq!(
-        desk(1, true),
-        (200, json!({ "accepted": true, "lease_ms": 45_000 }))
-    );
     host.send(&session, "while at the desk", "m3");
     answered(&host, "while at the desk");
     assert_eq!(
@@ -8098,6 +8099,14 @@ fn a_finished_turn_and_a_request_are_pushed_to_the_phone_that_registered() {
         pushed("the desk is left")
     });
     assert_eq!(alerts().len(), 2, "no alert went out in between");
+    // An answer to what was asked in the desktop app finds the user gone: the phone has it.
+    host.post(
+        "/send",
+        json!({ "session": session, "text": "asked, then left", "client_msg_id": "m4b", "client": "desktop" }),
+    );
+    wait_for("the push of an answer the desk no longer shows", || {
+        pushed("asked, then left")
+    });
 
     // An agent asks its user something: the phone is told at once, with a sound, and the
     // answer can be typed from the banner.
@@ -8406,12 +8415,25 @@ fn an_alert_uses_the_hosts_key_in_direct_mode_and_when_the_relay_is_down_in_auto
         .0,
         200
     );
+    let desk = |sequence: u64, active: bool| {
+        host.post(
+            "/desktop-presence",
+            json!({
+                "instance_id": "8f6f0d6a-3a9a-4f37-9d6b-0c2f8f3b7a11", "sequence": sequence,
+                "active": active, "sent_at_ms": now_ms(),
+            }),
+        )
+    };
+    desk(1, true);
     host.post("/send", json!({"session": session, "text": "Desktop answer", "client": "desktop", "client_msg_id": "desktop-1"}));
     wait_for("desktop reply completed", || {
         host.conversation(&session)
             .contains(&said("assistant", "Desktop answer"))
             && host.state(&session) == "done"
     });
+    // The pusher looks at the desk when it takes the reply up.
+    std::thread::sleep(Duration::from_millis(300));
+    desk(2, false);
     host.send(&session, "Phone answer", "phone-1");
     wait_for("ordinary reply sent directly", || {
         !service.handed().is_empty()

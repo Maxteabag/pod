@@ -292,8 +292,12 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
             } else {
                 format!("{}: {}", asked.title, asked.question)
             };
-            let age = (asked.order.seq > 0)
-                .then_some(now.saturating_sub(asked.order.at_ms).max(0) / 1_000);
+            // A restart gives a question a new order. It has waited since it was issued.
+            let asked_at = asked
+                .issued
+                .as_ref()
+                .map_or(asked.order.at_ms, |issued| issued.at_ms());
+            let age = (asked.order.seq > 0).then_some(now.saturating_sub(asked_at).max(0) / 1_000);
             Some((
                 Event::NeedsYou,
                 if !asked.agent_id.is_empty() {
@@ -327,6 +331,33 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
             .desks
             .lock()
             .is_ok_and(|desks| desks.active(now, &|owner| directory.can_receive(owner)));
+        let asked_from_desktop = matches!(job, Job::Turn(told, _) if told.asked_from_desktop);
+        if asked_from_desktop && desk_active {
+            eprintln!(
+                "clarp-host: push {name}: not sent, asked at the desk where the user still is"
+            );
+            return counted;
+        }
+        // A question that is not sent now is kept for each of these phones.
+        let hold = |asked: &Requested, held: reminders::Held| {
+            for row in &rows {
+                if let Some((jobs, _)) = targets.retry_for(row) {
+                    reminders::hold(works, jobs, asked, row, held);
+                }
+            }
+        };
+        let mut earlier_silences = 0;
+        let mut asked_again_if_silent = false;
+        if let Job::Request(asked) = job {
+            if asked.held.settled(desk_active) {
+                hold(asked, asked.held);
+                return counted;
+            }
+            earlier_silences = asked.held.silences;
+            asked_again_if_silent = static_alert_on
+                && !is_explicit_approval_gate
+                && reminders::outlasts(asked, now, asked.held.silent(desk_active).wait());
+        }
         let last_read_age_secs = directory
             .cursors
             .get(agent)
@@ -365,25 +396,30 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
             static_alert_on,
             is_explicit_approval_gate,
             decision_age_secs,
+            asked_from_desktop,
+            asked_again_if_silent,
+            earlier_silences,
         };
         let agent_backend = about.map(|r| r.backend.as_str());
         let agent_model = about.map(|r| r.model.as_str()).filter(|m| !m.is_empty());
         let verdict =
             attention_arbiter::evaluate(works, &directory, &candidate, agent_backend, agent_model);
+        let about = match job {
+            Job::Turn(told, _) => told.notification_id.as_str(),
+            Job::Request(asked) => asked.decision_id.as_str(),
+            _ => "",
+        };
+        eprintln!(
+            "clarp-host: attention verdict {}",
+            attention_arbiter::verdict_record(about, &candidate, &verdict)
+        );
         if !verdict.decision.pushes() {
-            eprintln!(
-                "clarp-host: push {name}: {} by attention arbiter ({:?}: {})",
-                verdict.decision.as_str(),
-                verdict.source,
-                verdict.reasoning
-            );
+            if let Job::Request(asked) = job
+                && asked_again_if_silent
+            {
+                hold(asked, asked.held.silent(desk_active));
+            }
             return counted;
-        }
-        if verdict.source == attention_arbiter::VerdictSource::FailSafe {
-            eprintln!(
-                "clarp-host: push {name}: sent without the attention arbiter ({})",
-                verdict.reasoning
-            );
         }
         arbiter_approved = true;
         arbiter_urgent = verdict.decision.is_urgent();

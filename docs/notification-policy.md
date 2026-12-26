@@ -28,11 +28,32 @@ uses the old name. The next-message option recognizes two replies with
 identical previews by their different positions.
 
 The desktop identifies itself on `/send` with `"client": "desktop"`.
-The Host keeps that value with the prompt. Its completed reply gets
-`push=0` with reason `speak-desktop` or `text-reply-desktop` even after
-the [desktop presence lease](desktop-notification-presence.md) expires.
-The unread and badge rules still apply. A muted chat keeps its `-muted`
-reason. A later prompt from a phone follows the usual phone policy.
+The Host keeps that value with the prompt. The event of its completed reply
+has `push: false` and the reason `speak-desktop` or `text-reply-desktop`.
+While a desk holds the [presence lease](desktop-notification-presence.md),
+the phone is not told of that reply. Once the desk is left it goes to the
+Attention Arbiter like any other reply, with `asked_from_desktop` set. The
+unread and badge rules still apply. A muted chat keeps its `-muted` reason
+and reaches no phone.
+
+## The Attention Arbiter
+
+A model decides whether a reply, failure, note or question reaches the phone.
+The Host gives it the message and the facts: the owner's switch for the event,
+whether a desk is active, when the chat was last read, recent pushes and, for a
+question, how long it has waited. Lockdown, mute, snooze and quiet agents are
+settled before it is asked. If it does not answer in time, the Host's fallback
+follows the owner's switch and the desk, always sends a question of an ordinary
+agent, and limits repeated account and Janitor notices.
+
+- A failure or a reply whose switch is off still goes to the arbiter, so that
+  an outage can ring. The fallback for it is silence.
+- An approval always goes out. Where the model chose silence, the Host sends
+  it anyway and logs both.
+- Every verdict is one line in the Host's log, `attention verdict {…}`: the
+  notification or decision it is about, the facts, the decision, the model's
+  reason and, where the Host did otherwise, `model_decision`. The message is
+  not in it.
 
 ## Server Source Of Truth
 
@@ -215,9 +236,9 @@ global `call` choice, which is `rings.enabled`.
 - A chat read advances the read-through boundary. Ending a request sends a
   separate silent clear for that decision. Its collapse ID is distinct from
   every other card and from the chat read on each Host.
-- After three minutes the Host rechecks a request held for the desk. A phone
-  receives it only if the same revision is still pending, unexpired and
-  outside any intervening read boundary.
+- A question the arbiter kept off the phone is put to it again after three
+  minutes, if the same revision is still pending, unexpired and outside any
+  intervening read boundary. See [At the desk](#at-the-desk).
 - A call switched off for an agent holds back a ring that begins to ring. What became of a
   ring that was pushed (answered, declined, missed, cancelled) still follows it.
 - Every route that changes the choices (`POST /notification-settings`,
@@ -331,10 +352,18 @@ answer it from a button: `decision_id`, `response_type`, `revision`, and
 
 ### At the desk
 
-While a desk is present, it receives the question immediately. If the same
-revision still waits after three minutes, each phone that missed it can
-receive a reminder. The Host saves a timer with the decision ID, agent,
-revision, issue order and due time. It restores outstanding timers after a
+While a desk is present, it receives the question immediately, and the arbiter
+may leave it there. If the same revision still waits after three minutes, the
+arbiter is asked again for each phone that missed it, with how long the
+question has waited and how often it was kept back. If it stays silent while
+the owner is still at the desk, the Host looks every three minutes and asks
+again when the desk is left. If it stays silent while the owner is away, it is
+asked again after 6, 12, 24 minutes and so on, at most a day apart, for as long
+as the question is open. A question whose switch is off, or that expires before
+the next look, is not kept.
+
+The Host saves a timer with the decision ID, agent, revision, issue order, due
+time and what the arbiter said so far. It restores outstanding timers after a
 restart and rebuilds each notification using current privacy settings.
 A phone that already received the question is excluded from a partial retry.
 

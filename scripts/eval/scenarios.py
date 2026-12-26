@@ -400,14 +400,13 @@ def stories(h):
         h.tool("pod-story", "publish", "--title", title, CLARP_SESSION=s)
 
     publish("First")
-    h.advance(3 * 3600000 - 60000)
-    check(say(MOMENT + " Again.")["reason"] == "cooldown", "3h gate")
-    h.advance(4 * 3600000)
-    publish("Second")
-    h.advance(9 * 3600000)
+    h.advance(60000)
+    check(say(MOMENT + " Again.")["tokens_used"] > 0, "a recent story kept the model from judging")
+    while len(cards()) < 6:
+        publish("Number %d" % len(cards()))
     check(
-        say(MOMENT + " One more.")["reason"] == "daily_cap" and len(cards()) == 2,
-        "daily cap",
+        say(MOMENT + " One more.")["reason"] == "daily_cap" and len(cards()) == 6,
+        "daily ceiling",
     )
     h.advance(DAY + 60000)
     check(say(MOMENT + " Tomorrow.")["tokens_used"] > 0, "expired cap remained")

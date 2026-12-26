@@ -106,7 +106,7 @@ fn logged(host: &Host, outcome: &str, reason: Option<&str>, tokens: u64) {
 }
 
 #[test]
-fn storyteller_ignores_posts_once_and_fences_competing_writes() {
+fn storyteller_ignores_posts_once_and_keeps_to_the_owners_ceiling() {
     let place = Place::new("storyteller-text");
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
@@ -118,6 +118,7 @@ fn storyteller_ignores_posts_once_and_fences_competing_writes() {
         &[
             ("CLARP_MODULES_DISABLE", "intentions"),
             ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
+            ("CLARP_STORIES_PER_DAY", "2"),
         ],
     );
     let catalogue = host.get("/modules");
@@ -175,33 +176,143 @@ fn storyteller_ignores_posts_once_and_fences_competing_writes() {
             reply["id"].as_str().unwrap()
         )
     );
+    // The same message again is the same turn. The next turn is judged though a Story went up
+    // a moment ago, and the model is shown that one.
     host.send(&session, MOMENT, "post");
     host.send(&session, MOMENT, "second");
-    logged(&host, "skipped", Some("cooldown"), 0);
+    let (socket, prompt) = classifier(&listener);
+    assert!(prompt.contains("Yesterday cast a shadow"), "{prompt}");
+    assert!(prompt.contains("\"posts_left_today\": 1"), "{prompt}");
+    respond(socket, json!({"action":"ignore"}));
+    logged(&host, "ignored", None, 37);
     assert_eq!(stories(&host, &session).len(), 1);
 
+    // The agent posts by itself while the model thinks: both Stories stand, up to the ceiling.
     let rival = host.new_agent("Rival");
+    let by_hand = |title: &str| {
+        let (exit, _, err) = story_env(
+            &host,
+            &place.root,
+            &[("CLARP_SESSION", &rival)],
+            &["publish", "--title", title],
+        );
+        assert_eq!(exit, 0, "{err}");
+    };
     host.send(&rival, MOMENT, "race");
     let held = classifier(&listener).0;
-    let (exit, _, err) = story_env(
-        &host,
-        &place.root,
-        &[("CLARP_SESSION", &rival)],
-        &["publish", "--title", "A manual Story"],
-    );
-    assert_eq!(exit, 0, "{err}");
+    by_hand("A manual Story");
+    by_hand("Another manual Story");
     respond(held, post(None));
-    logged(&host, "skipped", Some("cooldown"), 37);
-    assert_eq!(stories(&host, &rival).len(), 1);
-    let (exit, _, err) = story_env(
-        &host,
-        &place.root,
-        &[("CLARP_SESSION", &rival)],
-        &["publish", "--title", "Another manual Story"],
-    );
-    assert_eq!(exit, 0, "{err}");
+    logged(&host, "skipped", Some("daily_cap"), 37);
+    assert_eq!(stories(&host, &rival).len(), 2);
     host.send(&rival, MOMENT, "fourth");
     logged(&host, "skipped", Some("daily_cap"), 0);
+    assert!(listener.accept().is_err());
+}
+
+#[test]
+fn storyteller_judges_a_moment_the_chat_has_moved_on_from() {
+    let place = Place::new("storyteller-moved-on");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let claude = storyteller_claude(&place, &url, None);
+    let host = place.start_in(
+        "modules-owner-token",
+        &[],
+        &[
+            ("CLARP_MODULES_DISABLE", "intentions"),
+            ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
+        ],
+    );
+    let (status, body) = host.ask(
+        "PATCH",
+        "/modules/stories/janitors/storyteller",
+        Some(&json!({"debounce_seconds":4,"model":"story-model","enabled":true})),
+    );
+    assert_eq!(status, 200, "{body}");
+    let session = host.new_agent("Luna");
+    host.send(&session, MOMENT, "first");
+    wait_for("the first turn", || host.turns(&session).len() == 2);
+    let moment = host.turns(&session)[1]["id"].as_str().unwrap().to_string();
+    // Before the Storyteller looks, the user has gone on to something else.
+    host.send(&session, "And now rename the file", "next");
+    wait_for("the second turn", || {
+        host.turns(&session).len() == 4 && host.state(&session) == "done"
+    });
+    let (socket, prompt) = classifier(&listener);
+    assert!(prompt.contains(MOMENT), "{prompt}");
+    let since = prompt.split("\"said_since\"").nth(1).unwrap();
+    assert!(since.contains("And now rename the file"), "{prompt}");
+    // And once more while the model thinks.
+    host.send(&session, "Thanks", "thanks");
+    wait_for("the third turn", || {
+        host.turns(&session).len() == 6 && host.state(&session) == "done"
+    });
+    respond(socket, post(None));
+    logged(&host, "created", None, 37);
+    let made = stories(&host, &session);
+    assert_eq!(made.len(), 1);
+    let reference = made[0]["reference_id"].as_str().unwrap();
+    assert!(reference.ends_with(&moment), "{reference}");
+    for _ in 0..2 {
+        respond(classifier(&listener).0, json!({"action":"ignore"}));
+    }
+    wait_for("every turn to be judged", || {
+        let runs = &host.get("/modules/stories")["janitors"][0]["run_log"];
+        runs.as_array().is_some_and(|runs| {
+            runs.len() == 3 && runs.iter().all(|run| run["outcome"] != "skipped")
+        })
+    });
+}
+
+#[test]
+fn storyteller_is_asked_once_for_a_story_that_fits_the_card() {
+    let place = Place::new("storyteller-too-long");
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let claude = storyteller_claude(&place, &url, None);
+    let host = place.start_in(
+        "modules-owner-token",
+        &[],
+        &[
+            ("CLARP_MODULES_DISABLE", "intentions"),
+            ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
+        ],
+    );
+    patch(&host, true);
+    let session = host.new_agent("Luna");
+    let long = |chars: usize| {
+        let mut story = post(None);
+        story["caption"] = json!("s".repeat(chars));
+        story
+    };
+    host.send(&session, MOMENT, "long");
+    let (socket, prompt) = classifier(&listener);
+    assert!(
+        prompt.contains("a caption of at most 320 characters"),
+        "{prompt}"
+    );
+    respond(socket, long(331));
+    let (socket, prompt) = classifier(&listener);
+    assert!(
+        prompt.contains("has a caption of 331 characters, where 320 fit"),
+        "{prompt}"
+    );
+    respond(socket, post(None));
+    logged(&host, "created", None, 74);
+    assert_eq!(
+        stories(&host, &session)[0]["summary"],
+        post(None)["caption"]
+    );
+
+    // Too long twice is an error the owner can see, and never a Story cut short.
+    host.send(&session, MOMENT, "longer");
+    respond(classifier(&listener).0, long(400));
+    respond(classifier(&listener).0, long(321));
+    logged(&host, "error", Some("story_does_not_fit"), 74);
+    assert_eq!(stories(&host, &session).len(), 1);
     assert!(listener.accept().is_err());
 }
 

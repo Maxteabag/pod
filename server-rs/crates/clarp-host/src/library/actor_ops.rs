@@ -181,14 +181,12 @@ pub fn carry_out(
         match want {
             Want::Story(new, guard) => {
                 let blocked = if record.conversation_id != guard.conversation
-                    || actor.head_revision() != guard.head
-                    || actor.queue_state().revision != guard.queue_revision
                     || actor.moved().is_some()
                     || !StoryGuard::eligible(record)
                 {
                     Some("source_changed")
                 } else {
-                    StoryGuard::blocked(book, &new.reference_id, now)
+                    StoryGuard::blocked(book, &new.reference_id, now, stories_a_day())
                 };
                 if let Some(reason) = blocked {
                     Err(Refused {

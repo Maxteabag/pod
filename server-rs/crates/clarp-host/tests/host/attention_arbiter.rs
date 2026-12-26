@@ -221,3 +221,239 @@ fn lockdown_suppresses_before_arbiter_runs_and_fail_safe_preserves_approval_gate
         "Lockdown must suppress before the Attention Arbiter ever runs"
     );
 }
+
+/// A model that keeps notes of what it was asked, and answers `SILENT` while `quiet` exists.
+fn noting_codex(place: &Place) -> (PathBuf, PathBuf, PathBuf) {
+    let codex = place.root.join("noting-codex");
+    let notes = place.root.join("asked");
+    let quiet = place.root.join("quiet");
+    std::fs::create_dir(&notes).unwrap();
+    std::fs::write(&quiet, "").unwrap();
+    program(
+        &codex,
+        &format!(
+            r#"#!/bin/sh
+note=$(mktemp "{notes}/XXXXXX")
+cat > "$note.part"
+rm "$note"
+mv "$note.part" "$note.txt"
+decision=PUSH_NOW
+[ -e "{quiet}" ] && decision=SILENT
+printf '{{"type":"item.completed","item":{{"type":"agent_message","text":"{{\\"decision\\":\\"%s\\",\\"reasoning\\":\\"noted\\"}}"}}}}\n' "$decision"
+"#,
+            notes = notes.display(),
+            quiet = quiet.display(),
+        ),
+    );
+    (codex, notes, quiet)
+}
+
+/// What the model was asked so far that holds these words.
+fn asked_with(notes: &std::path::Path, words: &str) -> Vec<String> {
+    std::fs::read_dir(notes)
+        .unwrap()
+        .filter_map(|note| {
+            let path = note.unwrap().path();
+            (path.extension()? == "txt").then(|| std::fs::read_to_string(path).unwrap())
+        })
+        .filter(|asked| asked.contains(words))
+        .collect()
+}
+
+fn desk(host: &Host, sequence: u64, active: bool) {
+    let told = host.post(
+        "/desktop-presence",
+        json!({
+            "instance_id": "8f6f0d6a-3a9a-4f37-9d6b-0c2f8f3b7a11", "sequence": sequence,
+            "active": active, "sent_at_ms": now_ms(),
+        }),
+    );
+    assert_eq!(told["accepted"], true);
+}
+
+fn pushes_with(relay: &StandInRelay, words: &str) -> usize {
+    relay_payloads(relay)
+        .iter()
+        .filter(|payload| payload["aps"]["alert"].to_string().contains(words))
+        .count()
+}
+
+fn question(host: &Host, session: &str, words: &str) -> String {
+    let (status, asked) = host.ask(
+        "POST",
+        "/decisions",
+        Some(&json!({
+            "session": session, "title": "Colour", "question": words,
+            "response_type": "single_choice",
+            "options": [{ "id": "a", "label": "Blue" }, { "id": "b", "label": "Green" }],
+        })),
+    );
+    assert_eq!(status, 201, "{asked}");
+    asked["artifact"]["decision"]["decision_id"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+#[test]
+fn a_question_kept_off_the_phone_is_judged_again_until_it_is_answered() {
+    let relay = StandInRelay::start();
+    let place = Place::new("attention-arbiter-recheck");
+    let (codex, notes, quiet) = noting_codex(&place);
+    let relay_url = format!("http://{}", relay.address);
+    let start = |recheck_ms: &str| {
+        place.start_in(
+            OWNER,
+            &["--push-relay", &relay_url],
+            &[
+                ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
+                ("CLARP_ATTENTION_RECHECK_MS", recheck_ms),
+            ],
+        )
+    };
+    let host = start("700");
+    register_phone(&host);
+    let session = host.new_agent("Painter");
+
+    // The owner sits at the desk, and the model leaves the question to the desk.
+    desk(&host, 1, true);
+    question(&host, &session, "WHICH_WALL");
+    wait_for("the question to be judged again after the wait", || {
+        asked_with(&notes, "WHICH_WALL").len() == 2
+    });
+    // The desk is still there: nothing the model judged by has changed.
+    std::thread::sleep(Duration::from_millis(2_000));
+    let asked = asked_with(&notes, "WHICH_WALL");
+    assert_eq!(asked.len(), 2);
+    for silences in ["\"earlier_silences\": 0", "\"earlier_silences\": 1"] {
+        assert!(asked.iter().any(|a| a.contains(silences)), "{asked:?}");
+    }
+    assert!(
+        asked
+            .iter()
+            .all(|a| a.contains("\"asked_again_if_silent\": true"))
+    );
+    assert_eq!(pushes_with(&relay, "WHICH_WALL"), 0);
+
+    // The owner leaves the desk, and now the model lets it through.
+    std::fs::remove_file(&quiet).unwrap();
+    desk(&host, 2, false);
+    wait_for("the question on the phone", || {
+        pushes_with(&relay, "WHICH_WALL") == 1
+    });
+    let last = asked_with(&notes, "\"earlier_silences\": 2");
+    assert_eq!(last.len(), 1, "{last:?}");
+    assert!(last[0].contains("\"desk_active\": false"));
+    // Told once: a question that is on the phone is not judged again.
+    std::thread::sleep(Duration::from_millis(1_500));
+    assert_eq!(asked_with(&notes, "WHICH_WALL").len(), 3);
+    assert_eq!(pushes_with(&relay, "WHICH_WALL"), 1);
+    host.kill();
+
+    // A held question outlives a restart.
+    std::fs::write(&quiet, "").unwrap();
+    let host = start("5000");
+    question(&host, &session, "WHICH_ROOF");
+    wait_for("the question to be judged", || {
+        asked_with(&notes, "WHICH_ROOF").len() == 1
+    });
+    std::thread::sleep(Duration::from_millis(1_000));
+    host.kill();
+    std::fs::remove_file(&quiet).unwrap();
+    let host = start("700");
+    wait_for("the held question after the restart", || {
+        pushes_with(&relay, "WHICH_ROOF") == 1
+    });
+
+    // One that is taken back while it is held is never judged again.
+    std::fs::write(&quiet, "").unwrap();
+    let decision = question(&host, &session, "WHICH_DOOR");
+    wait_for("the last question to be judged", || {
+        asked_with(&notes, "WHICH_DOOR").len() == 1
+    });
+    let withdraw = format!("/decisions/{decision}/withdraw");
+    let (status, answered) = host.ask("POST", &withdraw, Some(&json!({ "session": session })));
+    assert_eq!(status, 200, "{answered}");
+    std::fs::remove_file(&quiet).unwrap();
+    std::thread::sleep(Duration::from_millis(1_500));
+    assert_eq!(asked_with(&notes, "WHICH_DOOR").len(), 1);
+    assert_eq!(pushes_with(&relay, "WHICH_DOOR"), 0);
+}
+
+#[test]
+fn an_answer_to_the_desktop_reaches_the_arbiter_once_the_desk_is_left() {
+    let relay = StandInRelay::start();
+    let place = Place::new("attention-arbiter-desktop");
+    let (codex, notes, quiet) = noting_codex(&place);
+    std::fs::remove_file(&quiet).unwrap();
+    let relay_url = format!("http://{}", relay.address);
+    let host = place.start_in(
+        OWNER,
+        &["--push-relay", &relay_url],
+        &[("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())],
+    );
+    register_phone(&host);
+    let session = host.new_agent("Builder");
+    let from_desktop = |words: &str| {
+        host.post(
+            "/send",
+            json!({ "session": session, "text": words, "client_msg_id": words, "client": "desktop" }),
+        );
+        wait_for("the reply", || {
+            host.conversation(&session)
+                .contains(&said("assistant", words))
+                && host.state(&session) == "done"
+        });
+    };
+
+    desk(&host, 1, true);
+    from_desktop("STILL_HERE");
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(asked_with(&notes, "STILL_HERE").is_empty());
+
+    desk(&host, 2, false);
+    from_desktop("GONE_HOME");
+    wait_for("the answer on the phone", || {
+        pushes_with(&relay, "GONE_HOME") == 1
+    });
+    let asked = asked_with(&notes, "GONE_HOME");
+    assert_eq!(asked.len(), 1);
+    assert!(asked[0].contains("\"asked_from_desktop\": true"));
+    assert_eq!(pushes_with(&relay, "STILL_HERE"), 0);
+}
+
+#[test]
+fn a_failure_the_owner_switched_off_still_reaches_the_arbiter() {
+    let relay = StandInRelay::start();
+    let place = Place::new("attention-arbiter-failure");
+    let (codex, notes, quiet) = noting_codex(&place);
+    std::fs::remove_file(&quiet).unwrap();
+    let relay_url = format!("http://{}", relay.address);
+    let host = place.start_in(
+        OWNER,
+        &["--push-relay", &relay_url],
+        &[("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())],
+    );
+    register_phone(&host);
+    host.post(
+        "/notification-settings",
+        json!({ "events": { "failed": false } }),
+    );
+    let folder = place.root.join("gone");
+    std::fs::create_dir_all(&folder).unwrap();
+    let made = host.post(
+        "/agents",
+        json!({ "name": "Nightly", "backend": "scripted", "cwd": folder }),
+    );
+    let session = made["session"].as_str().unwrap().to_string();
+    std::fs::remove_dir_all(&folder).unwrap();
+    host.send(&session, "run the backup", "f1");
+    wait_for("the failure the model let through", || {
+        relay_payloads(&relay)
+            .iter()
+            .any(|payload| payload["event"] == "failed")
+    });
+    let asked = asked_with(&notes, "\"event_kind\": \"failed\"");
+    assert_eq!(asked.len(), 1);
+    assert!(asked[0].contains("\"static_alert_on\": false"));
+}

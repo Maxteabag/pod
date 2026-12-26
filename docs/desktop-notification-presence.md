@@ -25,14 +25,16 @@ inactive entries after five minutes. The Host checks each reporter’s
 current access. A restart clears the presence list. A desktop must renew
 its lease before it can suppress alerts again.
 
-Both mobile delivery paths check presence before preparing an ordinary
-alert and before sending it to each phone. Suppression leaves the chat’s
-unread position and event stream intact. The Host never replays an
-ordinary reply simply because the desk went away.
+Both mobile delivery paths read presence when they take an alert up, and
+give it to the [Attention Arbiter](notification-policy.md#the-attention-arbiter)
+as a fact. A reply to a message typed in the desktop app is not sent while a
+desk is present. Suppression leaves the chat’s unread position and event
+stream intact. The Host never replays an ordinary reply simply because the
+desk went away.
 
 A question can still need an answer. The Host records each waiting
-recipient separately and checks again after three minutes, including
-after a restart. A read through the question, a changed decision revision,
+recipient separately and asks the arbiter again after three minutes and when
+the desk is left, including after a restart. A read through the question, a changed decision revision,
 expiry or withdrawal can cancel that reminder. Reading an earlier reply
 leaves the question pending. A call and a silent read are independent of
 desktop presence. A phone alert already sent cannot be recalled here.

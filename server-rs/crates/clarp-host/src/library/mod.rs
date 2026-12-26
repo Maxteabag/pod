@@ -150,12 +150,25 @@ impl DecisionGuard {
     }
 }
 
+/// The most Stories one agent has up from the last 24 hours, unless the owner says otherwise
+/// with [`STORIES_A_DAY_ENV`]. When to post, and how often, is the Storyteller's judgment; this
+/// only stops one that has gone wrong.
+const STORIES_A_DAY: usize = 6;
+pub(crate) const STORIES_A_DAY_ENV: &str = "CLARP_STORIES_PER_DAY";
+const DAY_MS: i64 = 86_400_000;
+
+/// The owner's ceiling on the Stories the Storyteller posts for one agent in 24 hours.
+pub(crate) fn stories_a_day() -> usize {
+    std::env::var(STORIES_A_DAY_ENV)
+        .ok()
+        .and_then(|raw| raw.trim().parse().ok())
+        .unwrap_or(STORIES_A_DAY)
+}
+
 /// Rechecked inside the publishing actor, including competing manual posts.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StoryGuard {
     pub conversation: String,
-    pub head: u64,
-    pub queue_revision: u64,
 }
 
 impl StoryGuard {
@@ -169,25 +182,30 @@ impl StoryGuard {
             && !agent.bound()
     }
 
-    pub(crate) fn blocked(book: &ArtifactBook, reference: &str, now: i64) -> Option<&'static str> {
-        let mut recent = 0;
-        let mut cooling = false;
-        for item in book.artifacts().filter(|a| a.kind == "story") {
-            // A discarded story must never be resurrected by replaying its reply.
-            if item.reference_id == reference {
-                return Some("already_posted");
-            }
-            if item.deleted_at.is_none() {
-                let age = now.saturating_sub(item.created_at);
-                recent += i32::from(age < 86_400_000);
-                cooling |= age < 10_800_000;
-            }
+    /// How many more Stories the ceiling of `most` lets this agent have now.
+    pub(crate) fn left(book: &ArtifactBook, now: i64, most: usize) -> usize {
+        let up = book
+            .artifacts()
+            .filter(|a| a.kind == "story" && a.deleted_at.is_none())
+            .filter(|a| now.saturating_sub(a.created_at) < DAY_MS)
+            .count();
+        most.saturating_sub(up)
+    }
+
+    pub(crate) fn blocked(
+        book: &ArtifactBook,
+        reference: &str,
+        now: i64,
+        most: usize,
+    ) -> Option<&'static str> {
+        // A discarded story must never be resurrected by replaying its reply.
+        if book
+            .artifacts()
+            .any(|a| a.kind == "story" && a.reference_id == reference)
+        {
+            return Some("already_posted");
         }
-        if recent >= 2 {
-            Some("daily_cap")
-        } else {
-            cooling.then_some("cooldown")
-        }
+        (Self::left(book, now, most) == 0).then_some("daily_cap")
     }
 }
 

@@ -11,7 +11,8 @@
 //!   `needs`-only agent.
 //! - `PUSH_NOW`: worth telling the owner, finished work they asked to hear of
 //!   included — pushes immediately.
-//! - `SILENT`: the phone is never told; nothing keeps the alert for later.
+//! - `SILENT`: the phone is not told. Nothing keeps the alert for later, except a question the
+//!   owner has not answered: the arbiter is asked about it again (`super::reminders::hold`).
 //!
 //! Deterministic safety physics always take absolute precedence:
 //! 1. Lockdown Mode suppresses 100% of pushes before the arbiter ever runs.
@@ -39,6 +40,12 @@ pub const SETTING_KEY: &str = "notify.attention_arbiter";
 pub const ENV_ENABLE: &str = "CLARP_ATTENTION_ARBITER";
 /// Optional environment override for the arbiter call timeout in milliseconds.
 pub const ENV_TIMEOUT_MS: &str = "CLARP_ATTENTION_ARBITER_TIMEOUT_MS";
+/// Optional environment override for [`RECHECK_AFTER`] in milliseconds.
+pub const ENV_RECHECK_MS: &str = "CLARP_ATTENTION_RECHECK_MS";
+/// How long a question that was kept off the phone waits before the arbiter is asked again.
+const RECHECK_AFTER: Duration = Duration::from_secs(3 * 60);
+/// The longest it waits, once the arbiter has kept it off the phone many times.
+const RECHECK_MOST: Duration = Duration::from_secs(24 * 60 * 60);
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(15);
 const RECENT_WINDOW_MS: i64 = 10 * 60 * 1_000;
@@ -91,7 +98,8 @@ impl Decision {
 }
 
 /// Provenance of a [`Verdict`], used for diagnostics and testing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum VerdictSource {
     /// Lockdown Mode suppressed unconditionally before the arbiter ran.
     Lockdown,
@@ -111,6 +119,8 @@ pub struct Verdict {
     pub decision: Decision,
     pub reasoning: String,
     pub source: VerdictSource,
+    /// What the model chose, where the Host did otherwise ([`apply_safety_physics`]).
+    pub overruled: Option<Decision>,
 }
 
 /// Compact live context evaluated by the Attention Arbiter.
@@ -131,6 +141,12 @@ pub struct Candidate {
     pub static_alert_on: bool,
     pub is_explicit_approval_gate: bool,
     pub decision_age_secs: Option<i64>,
+    /// The owner typed the message this answers in the desktop app.
+    pub asked_from_desktop: bool,
+    /// It is a question the arbiter is asked about again if it stays silent now.
+    pub asked_again_if_silent: bool,
+    /// How often the arbiter has kept this question off the phone already.
+    pub earlier_silences: u32,
 }
 
 /// Sliding 10-minute window of dispatched pushes for storm awareness.
@@ -199,6 +215,50 @@ fn timeout() -> Duration {
         .filter(|ms| *ms >= 250)
         .map(Duration::from_millis)
         .unwrap_or(DEFAULT_TIMEOUT)
+}
+
+/// How long a question waits for the arbiter to be asked again, once it has been kept off the
+/// phone `silences` times: three minutes, then twice as long each time.
+pub(super) fn recheck_after(silences: u32) -> Duration {
+    let first = std::env::var(ENV_RECHECK_MS)
+        .ok()
+        .and_then(|raw| raw.trim().parse::<u64>().ok())
+        .filter(|ms| *ms > 0)
+        .map_or(RECHECK_AFTER, Duration::from_millis);
+    first
+        .saturating_mul(1 << silences.saturating_sub(1).min(16))
+        .min(RECHECK_MOST)
+}
+
+/// One verdict as the Host's log has it: the facts the model was given and what it answered.
+/// The message itself is named (`about`), never repeated.
+pub fn verdict_record(about: &str, candidate: &Candidate, verdict: &Verdict) -> Value {
+    let mut record = json!({
+        "about": about,
+        "event": candidate.event_kind,
+        "agent": candidate.session,
+        "decision": verdict.decision,
+        "source": verdict.source,
+        "reasoning": verdict.reasoning,
+        "approval": candidate.is_explicit_approval_gate,
+        "switch_on": candidate.static_alert_on,
+        "desk_active": candidate.desk_active,
+        "asked_from_desktop": candidate.asked_from_desktop,
+        "active_voice_call": candidate.active_voice_call,
+        "last_read_age_secs": candidate.last_read_age_secs,
+        "recent_pushes_10m": candidate.recent_pushes_10m,
+        "recent_agent_pushes_10m": candidate.recent_agent_pushes_10m,
+    });
+    if let Some(chosen) = verdict.overruled {
+        record["model_decision"] = json!(chosen);
+    }
+    if let Some(age) = candidate.decision_age_secs {
+        record["decision_age_secs"] = json!(age);
+        record["earlier_silences"] = json!(candidate.earlier_silences);
+        record["asked_again"] =
+            json!(candidate.asked_again_if_silent && !verdict.decision.pushes());
+    }
+    record
 }
 
 fn supported_read_backend(name: &str) -> Option<String> {
@@ -330,6 +390,7 @@ pub fn parse_verdict(raw: &str) -> Result<Verdict, String> {
         decision,
         reasoning,
         source: VerdictSource::FrontierModel,
+        overruled: None,
     })
 }
 
@@ -337,6 +398,7 @@ pub fn parse_verdict(raw: &str) -> Result<Verdict, String> {
 /// explicit approval gates are never silently dropped.
 pub fn apply_safety_physics(candidate: &Candidate, mut verdict: Verdict) -> Verdict {
     if candidate.is_explicit_approval_gate && !verdict.decision.pushes() {
+        verdict.overruled = Some(verdict.decision);
         verdict.decision = Decision::PushNow;
         verdict.source = VerdictSource::SafetyGate;
         if verdict.reasoning.is_empty() {
@@ -356,6 +418,7 @@ pub fn fail_safe(candidate: &Candidate, reason: &str) -> Verdict {
             decision: Decision::PushNow,
             reasoning: format!("safety gate preserved on arbiter fallback: {reason}"),
             source: VerdictSource::SafetyGate,
+            overruled: None,
         };
     }
     if candidate.is_janitor || candidate.event_kind == Event::Account.id() {
@@ -372,6 +435,7 @@ pub fn fail_safe(candidate: &Candidate, reason: &str) -> Verdict {
             decision,
             reasoning: format!("janitor/account storm rate-limit fallback: {reason}"),
             source: VerdictSource::FailSafe,
+            overruled: None,
         };
     }
     if candidate.event_kind == Event::NeedsYou.id() {
@@ -379,6 +443,7 @@ pub fn fail_safe(candidate: &Candidate, reason: &str) -> Verdict {
             decision: Decision::PushNow,
             reasoning: format!("needs_you preserved on arbiter fallback: {reason}"),
             source: VerdictSource::FailSafe,
+            overruled: None,
         };
     }
     let decision = if candidate.desk_active || !candidate.static_alert_on {
@@ -390,6 +455,7 @@ pub fn fail_safe(candidate: &Candidate, reason: &str) -> Verdict {
         decision,
         reasoning: format!("static fallback on arbiter error: {reason}"),
         source: VerdictSource::FailSafe,
+        overruled: None,
     }
 }
 
@@ -410,6 +476,7 @@ where
             decision: Decision::Silent,
             reasoning: "Lockdown Mode active — unconditionally suppressed".to_string(),
             source: VerdictSource::Lockdown,
+            overruled: None,
         };
     }
     if !enabled {
@@ -426,6 +493,7 @@ where
             decision,
             reasoning: "attention arbiter disabled".to_string(),
             source: VerdictSource::Disabled,
+            overruled: None,
         };
     }
     let asked = serde_json::to_string_pretty(&json!({ "candidate": candidate }))
@@ -513,6 +581,63 @@ mod tests {
             static_alert_on: false,
             is_explicit_approval_gate: false,
             decision_age_secs: None,
+            asked_from_desktop: false,
+            asked_again_if_silent: false,
+            earlier_silences: 0,
+        }
+    }
+
+    #[test]
+    fn an_approval_the_model_would_have_kept_quiet_is_logged_with_what_it_chose() {
+        let mut approval = sample_candidate();
+        approval.event_kind = "needs_you".to_string();
+        approval.is_explicit_approval_gate = true;
+        approval.decision_age_secs = Some(0);
+        approval.message = "Send the offer to the customer?".to_string();
+        let verdict = evaluate_guarded(false, true, &approval, |_| {
+            Ok(r#"{"decision":"SILENT","reasoning":"They are reading it."}"#.to_string())
+        });
+        let record = verdict_record("d1", &approval, &verdict);
+        assert_eq!(record["about"], "d1");
+        assert_eq!(record["approval"], true);
+        assert_eq!(record["decision"], "PUSH_NOW");
+        assert_eq!(record["model_decision"], "SILENT");
+        assert_eq!(record["source"], "safety_gate");
+        assert_eq!(record["reasoning"], "They are reading it.");
+        assert_eq!(record["asked_again"], false);
+        assert!(!record.to_string().contains("offer to the customer"));
+
+        // One the model let through says so, and names no other choice.
+        let verdict = evaluate_guarded(false, true, &approval, |_| {
+            Ok(r#"{"decision":"PUSH_NOW","reasoning":"It blocks the agent."}"#.to_string())
+        });
+        let record = verdict_record("d1", &approval, &verdict);
+        assert_eq!(record["source"], "frontier_model");
+        assert!(record.get("model_decision").is_none());
+    }
+
+    #[test]
+    fn a_question_kept_off_the_phone_is_asked_about_after_three_minutes_and_then_less_often() {
+        let minutes = |silences| recheck_after(silences).as_secs() / 60;
+        assert_eq!(
+            [minutes(1), minutes(2), minutes(3), minutes(4)],
+            [3, 6, 12, 24]
+        );
+        assert_eq!(recheck_after(u32::MAX), RECHECK_MOST);
+    }
+
+    #[test]
+    fn the_model_is_told_what_every_fact_it_is_given_means() {
+        let facts = serde_json::to_value(sample_candidate()).unwrap();
+        for fact in facts.as_object().unwrap().keys() {
+            let named = matches!(
+                fact.as_str(),
+                "event_kind" | "agent_name" | "agent_id" | "session"
+            );
+            assert!(
+                named || INSTRUCTIONS.contains(fact.as_str()),
+                "the prompt does not explain {fact}"
+            );
         }
     }
 

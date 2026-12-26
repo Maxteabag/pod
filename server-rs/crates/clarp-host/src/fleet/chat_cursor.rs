@@ -71,6 +71,11 @@ impl Stamp {
         self
     }
 
+    /// When it was observed, by the Host's clock.
+    pub(crate) fn at_ms(&self) -> i64 {
+        self.order.at_ms
+    }
+
     pub(crate) fn in_this_process(&self) -> Option<pusher::Order> {
         (self.epoch == pusher::order_epoch()).then_some(self.order)
     }

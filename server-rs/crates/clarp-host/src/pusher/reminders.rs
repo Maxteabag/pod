@@ -1,10 +1,44 @@
 //! A queued clear, decision, desk hold or confirmed refusal can outlive
 //! the Host. No user text, device token or authorization grant is stored.
 
-use super::{Dispatch, Job, Order, Pusher, Requested, Works, retry, waits};
+use super::{Dispatch, Job, Order, Pusher, Requested, Works, attention_arbiter, retry, waits};
 use crate::edge::App;
+use clarp_kernel::devices::PushRow;
 use serde::{Deserialize, Serialize};
+use std::sync::mpsc;
 use std::time::Duration;
+
+/// What the arbiter has said so far about a question it kept off the phone.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Held {
+    /// How often it has stayed silent.
+    pub(crate) silences: u32,
+    /// The owner sat at the desk when it last did.
+    pub(crate) at_desk: bool,
+}
+
+impl Held {
+    /// Whether the arbiter has already kept the question silent after the first wait, at the
+    /// desk where the owner still sits. Nothing it judged by has changed, so it is not asked
+    /// again before the owner leaves.
+    pub(super) fn settled(self, desk_active: bool) -> bool {
+        self.silences > 1 && self.at_desk && desk_active
+    }
+
+    /// The same after one more silence.
+    pub(super) fn silent(self, desk_active: bool) -> Self {
+        Self {
+            silences: self.silences.saturating_add(1),
+            at_desk: desk_active,
+        }
+    }
+
+    /// How long until the question is looked at again. At the desk that is every few minutes,
+    /// to notice that the owner has left it.
+    pub(super) fn wait(self) -> Duration {
+        attention_arbiter::recheck_after(if self.at_desk { 1 } else { self.silences })
+    }
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Reminder {
@@ -22,6 +56,8 @@ pub(crate) struct Reminder {
     #[serde(skip)]
     claim_failures: u32,
     target: Option<retry::Ticket>,
+    #[serde(default)]
+    held: Held,
 }
 
 impl Reminder {
@@ -45,6 +81,7 @@ impl Reminder {
             due_ms: now.saturating_add(i64::try_from(wait.as_millis()).unwrap_or(i64::MAX)),
             claim_failures: 0,
             target,
+            held: asked.held,
         }
     }
 
@@ -79,6 +116,7 @@ impl Reminder {
             due_ms: now.saturating_add(i64::try_from(wait.as_millis()).unwrap_or(i64::MAX)),
             claim_failures: 0,
             target: Some(target),
+            held: Held::default(),
         }
     }
 
@@ -123,6 +161,7 @@ impl Reminder {
         // A read of a pre-restart reply can still cover this question
         // during a refusal. Keep the original order on any new timer.
         asked.issued = Some(self.issued);
+        asked.held = self.held;
         let job = Job::Request(asked);
         Some(match self.target {
             None => Dispatch::First(job),
@@ -213,6 +252,44 @@ impl Pusher {
     }
 }
 
+/// Whether a question can wait that long and still be open.
+pub(super) fn outlasts(asked: &Requested, now: i64, wait: Duration) -> bool {
+    let wait = i64::try_from(wait.as_millis()).unwrap_or(i64::MAX);
+    asked
+        .expires_at
+        .is_none_or(|expires| expires > now.saturating_add(wait))
+}
+
+/// Keeps a question that was not sent to this phone, to be judged again after `held.wait()` if
+/// the owner has neither answered it nor read its chat by then. It survives a restart.
+pub(super) fn hold(
+    works: &Works,
+    jobs: &mpsc::Sender<Dispatch>,
+    asked: &Requested,
+    row: &PushRow,
+    held: Held,
+) {
+    let asked = Requested {
+        held,
+        ..asked.clone()
+    };
+    let wait = held.wait();
+    let ticket = retry::Ticket::new(row, 0);
+    let reminder = Reminder::new(&asked, works.clock.now_ms(), wait, Some(ticket.clone()));
+    let Err(why) = works
+        .runtime
+        .block_on(works.fleet.defer_delivery(reminder, asked.order))
+    else {
+        return;
+    };
+    works.fleet.unkept("push-reminder", &why.0);
+    let jobs = jobs.clone();
+    works.runtime.spawn(async move {
+        tokio::time::sleep(wait).await;
+        let _ = jobs.send(Dispatch::Again(Job::Request(asked), ticket));
+    });
+}
+
 pub(super) fn claim(works: &Works, key: String) -> Option<Dispatch> {
     // Sample before claiming so a concurrent read can still cover the
     // new attempt. The fleet serializes cancellation and the claim.
@@ -224,5 +301,57 @@ pub(super) fn claim(works: &Works, key: String) -> Option<Dispatch> {
             works.fleet.unkept("push-reminder", &why.0);
             None
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_question_silenced_at_the_desk_is_judged_again_once_and_then_when_the_owner_leaves() {
+        let first = Held::default().silent(true);
+        assert!(
+            !first.settled(true),
+            "after three minutes it is judged again"
+        );
+        let second = first.silent(true);
+        assert!(second.settled(true), "nothing has changed at the desk");
+        assert!(!second.settled(false), "the owner has left the desk");
+        assert_eq!(second.wait(), first.wait(), "the desk is watched all along");
+
+        // Away from the desk each silence makes the next look come later.
+        let away = second.silent(false);
+        assert!(!away.settled(true) && !away.settled(false));
+        assert!(away.wait() > second.wait());
+        assert!(away.silent(false).wait() > away.wait());
+    }
+
+    #[test]
+    fn a_question_is_held_only_while_it_would_still_be_open_afterwards() {
+        let until = |expires_at| Requested {
+            expires_at,
+            ..Requested::default()
+        };
+        let wait = Duration::from_secs(180);
+        assert!(outlasts(&until(None), 1_000, wait));
+        assert!(outlasts(&until(Some(181_001)), 1_000, wait));
+        assert!(!outlasts(&until(Some(181_000)), 1_000, wait));
+    }
+
+    #[test]
+    fn a_reminder_keeps_what_the_arbiter_said_and_reads_one_from_before_it_did() {
+        let asked = Requested {
+            held: Held::default().silent(true),
+            ..Requested::default()
+        };
+        let kept = Reminder::new(&asked, 0, Duration::ZERO, None);
+        let mut stored = serde_json::to_value(&kept).unwrap();
+        let read: Reminder = serde_json::from_value(stored.clone()).unwrap();
+        assert_eq!(read.held, asked.held);
+        stored.as_object_mut().unwrap().remove("held");
+        let older: Reminder = serde_json::from_value(stored).unwrap();
+        assert_eq!(older.held, Held::default());
     }
 }
