@@ -18,7 +18,7 @@ use clarp_shim::claude_lane::Snapshot;
 
 use crate::lane::claude::{self, Fit, Lane, Mcp};
 
-use super::{Action, Ask as WorkerAsk, Told, Worker, launch_permitted, launcher, tell};
+use super::{Ask as WorkerAsk, Told, Worker, launch_permitted, launcher, tell};
 
 /// What a Claude lane's launch asks of the agent's thread.
 pub(super) enum Ask {
