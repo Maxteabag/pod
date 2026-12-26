@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 EVAL_ROOT = Path(__file__).resolve().parent
-JANITORS = ("decision_catcher", "storyteller", "goal_keeper", "intentions")
+JANITORS = ("decision_catcher", "storyteller", "goal_keeper", "intentions", "vocabulary_curator")
 FINISHED = ("done", "verified_done", "closed")
 SHIP_GATE_ACCURACY = 0.95
 
@@ -136,6 +136,21 @@ def wrong_card(exp: dict, pred: dict) -> list[str]:
     return wrong
 
 
+def wrong_list(case: dict, pred: dict) -> list[str]:
+    """What is wrong with a curated vocabulary: a word that is missing or should not be there,
+    more than the engines take, or more of the roster than the chat gives reason for."""
+    exp = case["expected"]
+    terms = [str(term).lower() for term in pred.get("terms", [])]
+    wrong = [f"missing {word}" for word in exp["has"] if not any(word.lower() in term for term in terms)]
+    wrong += [f"has {word}" for word in exp["lacks"] if any(word.lower() in term for term in terms)]
+    if len(terms) > 100 or sum(len(term.split()) for term in terms) > 120:
+        wrong.append(f"too long: {len(terms)} terms")
+    named = [name for name in case["input"]["agents"] if name.lower() in terms]
+    if len(named) > exp.get("most_agents", len(named)):
+        wrong.append(f"{len(named)} agents: {', '.join(named)}")
+    return wrong
+
+
 def score(cases: list[dict], predictions: list[dict], janitor: str = "") -> dict:
     by_id = {p["id"]: p for p in predictions if "id" in p}
     passed = 0
@@ -176,6 +191,8 @@ def score(cases: list[dict], predictions: list[dict], janitor: str = "") -> dict
             extra_ok = pred.get("response_type") == exp["response_type"]
         if action_ok and janitor == "decision_catcher" and is_positive_action(exp_action):
             wrong = wrong_card(exp, pred)
+        if action_ok and janitor == "vocabulary_curator":
+            wrong = wrong_list(case, pred)
         if action_ok and extra_ok and not wrong:
             passed += 1
         else:

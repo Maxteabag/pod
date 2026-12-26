@@ -68,3 +68,16 @@ python3 evals/janitors/run_eval.py --janitor intentions --predictions /var/tmp/l
 new, and nothing else), `items` (how named intentions are left). An intention a case does not name
 must not be finished. A new session is the hardest case for this janitor: it knows only its trigger
 and what it looks up. The Host begins one when the old one holds more than 100,000 tokens.
+
+## Vocabulary Curator
+
+The model that lists what a speech engine listens for (`clarp-vocabulary/src/curator.rs`). Nothing
+is added to its list or taken off it, so the cases check its own judgment: which agents of a roster
+belong, which glossary words, and the right form of what was misheard. `expected` holds `has`,
+`lacks` and `most_agents` (the most names of the roster the chat gives reason for). It needs a
+signed-in `claude` and takes under a minute.
+
+```bash
+python3 evals/janitors/vocabulary_curator/run_cases.py --out /var/tmp/loop1.jsonl
+python3 evals/janitors/run_eval.py --janitor vocabulary_curator --predictions /var/tmp/loop1.jsonl
+```
