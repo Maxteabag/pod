@@ -96,6 +96,30 @@ impl Lines {
     }
 }
 
+/// The first `most` bytes of an answer that is read as one text, and why it broke off where it
+/// did. The outer error: the turn was stopped.
+pub(super) fn text(
+    answer: impl Read + Send + 'static,
+    most: u64,
+    cancel: &AtomicBool,
+) -> Result<(String, Option<String>), String> {
+    let lines = Lines::of(answer.take(most))?;
+    let mut said = String::new();
+    loop {
+        match lines.next(cancel) {
+            Ok(Some(line)) => {
+                said.push_str(&line);
+                said.push('\n');
+            }
+            Ok(None) => return Ok((said, None)),
+            Err(why) => {
+                stopped(cancel)?;
+                return Ok((said, Some(why)));
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
@@ -134,6 +158,9 @@ mod tests {
         let (_never, waits) = mpsc::channel::<()>();
         let asked = unless_stopped(&cancel, move || waits.recv());
         assert_eq!(asked.unwrap_err(), "gateway turn cancelled");
+        let (_never, waits) = mpsc::channel();
+        let read = text(Stuck(io::Cursor::new(&b"{"[..]), waits), 9, &cancel);
+        assert_eq!(read.unwrap_err(), "gateway turn cancelled");
         drop(over);
     }
 
@@ -151,5 +178,7 @@ mod tests {
         assert_eq!(lines.next(&cancel).unwrap().as_deref(), Some("b"));
         assert_eq!(lines.next(&cancel).unwrap(), None);
         assert_eq!(unless_stopped(&cancel, || 7), Ok(7));
+        let read = text(io::Cursor::new(b"{\n1}"), 3, &cancel).unwrap();
+        assert_eq!(read, ("{\n1\n".to_string(), None));
     }
 }

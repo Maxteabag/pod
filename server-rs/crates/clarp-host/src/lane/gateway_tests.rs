@@ -504,3 +504,54 @@ fn gateway_effort_follows_the_active_route_including_private_defaults() {
         assert_eq!(result.dlp_rerouted, sensitive);
     }
 }
+
+/// One turn against a provider that answers it with this stream: how it ended, and what it told.
+fn turn_answered_with(stream: &'static str) -> (Result<String, String>, Vec<Value>) {
+    let socket = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base_url = format!("http://{}", socket.local_addr().unwrap());
+    let listener = thread::spawn(move || {
+        let (mut connection, _) = socket.accept().unwrap();
+        read_http_request(&mut connection);
+        write_http_response(&mut connection, "text/event-stream", stream);
+    });
+    let request = GatewayTurnRequest {
+        base_url,
+        api_key: String::new(),
+        user_id: "synthetic".into(),
+        session: "research".into(),
+        profile: "global".into(),
+        effort: None,
+        profiles: Vec::new(),
+        dlp_fallback_profile: None,
+        system_prompt: None,
+        prompt: "Say hello".into(),
+        mcp_servers: Vec::new(),
+        org_policy: None,
+        max_tool_rounds: 1,
+    };
+    let mut told = Vec::new();
+    let ended = run_gateway_turn(&request, &AtomicBool::new(false), |event| {
+        told.push(event.clone());
+    });
+    listener.join().unwrap();
+    (ended.map(|turn| turn.final_reply), told)
+}
+
+#[test]
+fn a_turn_whose_answer_failed_or_was_cut_is_never_told_as_a_whole_one() {
+    let answered = |told: &[Value]| told.iter().any(|event| event["type"] == "answered");
+    let (ended, told) = turn_answered_with(
+        "data: {\"error\":{\"message\":\"the model is overloaded\"}}\n\ndata: [DONE]\n\n",
+    );
+    assert!(ended.unwrap_err().contains("the model is overloaded"));
+    assert!(!answered(&told));
+
+    let (ended, told) = turn_answered_with(concat!(
+        "data: {\"choices\":[{\"delta\":{\"content\":\"One, two\"}}]}\n\n",
+        "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n\n",
+        "data: [DONE]\n\n"
+    ));
+    assert_eq!(ended.unwrap(), "One, two");
+    let cut = |event: &Value| event["type"] == "notice" && event["code"] == "answer_cut_short";
+    assert!(answered(&told) && told.iter().any(cut));
+}
