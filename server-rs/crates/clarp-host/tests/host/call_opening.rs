@@ -111,7 +111,23 @@ fn an_opening_that_cannot_start_its_agent_tries_four_times_and_tells_the_caller_
 /// about every ring was refused.
 #[test]
 fn an_opening_whose_agent_is_gone_refuses_no_other_ring() {
-    let place = Place::new("opening-agent-gone");
+    an_opening_left_unfinished("opening-agent-gone", true);
+}
+
+/// The same where the agent is there and its log cannot be opened: neither are the other rings
+/// refused, nor can the call not be hung up.
+#[test]
+fn an_opening_whose_agent_cannot_be_opened_refuses_no_other_ring_and_no_hanging_up() {
+    let (_place, host, phone) = an_opening_left_unfinished("opening-agent-broken", false);
+    let (status, ended) = host.ask_as(&phone, "POST", "/calls/end", Some(&json!({})));
+    assert_eq!(status, 200, "{ended}");
+    assert_eq!(ended["call"]["state"], "ended", "{ended}");
+}
+
+/// Starts a Host again that stopped with the opening of an answered call unfinished, whose agent is
+/// by then `removed`, or is there and cannot be opened. Asks about another agent's ring.
+fn an_opening_left_unfinished(name: &str, removed: bool) -> (Place, Host, String) {
+    let place = Place::new(name);
     let speaker = cartesia_stand_in(vec![7; 5000]);
     let settings = place.root.join("speech.toml");
     std::fs::write(
@@ -138,9 +154,19 @@ fn an_opening_whose_agent_is_gone_refuses_no_other_ring() {
     let answer = json!({"ring_id":rung["ring_id"],"opening_mode":"listen_first"});
     let answered = host.ask_as(&phone, "POST", "/calls/ring/answer", Some(&answer));
     assert_eq!(answered.0, 200, "{}", answered.1);
-    let removed = host.ask("DELETE", &format!("/agents/{gone}"), None);
-    assert_eq!(removed.0, 200, "{}", removed.1);
+    let agent_id = rung["agent_id"].as_str().unwrap().to_owned();
+    if removed {
+        let removed = host.ask("DELETE", &format!("/agents/{gone}"), None);
+        assert_eq!(removed.0, 200, "{}", removed.1);
+    }
     drop(host);
+    if !removed {
+        let of_it = place.root.join("data/agents").join(&agent_id);
+        for beside in ["log.db-wal", "log.db-shm", "boot-view.json"] {
+            let _ = std::fs::remove_file(of_it.join(beside));
+        }
+        std::fs::write(of_it.join("log.db"), "this is no log\n".repeat(500)).unwrap();
+    }
     {
         use clarp_ports::kv::KeyValueEngine as _;
         let mut db = clarp_store_sqlite::SqliteKeyValue
@@ -166,4 +192,5 @@ fn an_opening_whose_agent_is_gone_refuses_no_other_ring() {
     let (status, shown) = host.ask_as(&phone, "GET", &path, None);
     assert_eq!(status, 200, "{shown}");
     assert_eq!(shown["ring"]["ring_id"], other["ring_id"]);
+    (place, host, phone)
 }

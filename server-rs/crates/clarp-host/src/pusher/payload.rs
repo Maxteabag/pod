@@ -35,6 +35,10 @@ pub(super) fn called(works: &Works, rung: &Rung) -> Value {
     };
     let mut answers = Vec::new();
     for (token, environment) in &rung.calls {
+        // Asked before each phone: the one before it may have taken its whole time.
+        if super::rings::over(works, rung) {
+            break;
+        }
         let pushed = works.direct.push(&key, (token, environment), &push);
         let answer = match works.runtime.block_on(pushed) {
             Ok((status, reason, _)) => {

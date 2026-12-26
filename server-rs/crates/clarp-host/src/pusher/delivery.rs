@@ -475,7 +475,8 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
         }) else {
             continue;
         };
-        if !still_eligible(&current, job, works.clock.now_ms(), arbiter_approved) {
+        let ring_over = || matches!(job, Job::Ring(rung, _) if rings::over(works, rung));
+        if ring_over() || !still_eligible(&current, job, works.clock.now_ms(), arbiter_approved) {
             break;
         }
         // Bind, grant verification and FCM authentication may all block.
@@ -483,6 +484,7 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
         let still_current = || {
             let latest = works.fleet.directory();
             !works.lockdown.is_active(works.clock.now_ms())
+                && !ring_over()
                 && latest.can_receive(&row.principal)
                 && latest.push.current(&row.token, row.registration)
                 && latest.push.row(&row.token).is_some_and(|r| {
