@@ -166,6 +166,20 @@ def _unpacked_bundle_valid(directory: Path, expected_files: dict | None = None) 
     return True
 
 
+def _drop_abandoned_unpacks(source: Path) -> None:
+    """Remove what workers killed while unpacking left behind: each is as large as the model."""
+    for left in source.glob('.unpacked.*.tmp'):
+        owner = left.name.split('.')[2]
+        if not owner.isdigit() or left.is_symlink():
+            continue
+        try:
+            os.kill(int(owner), 0)
+        except ProcessLookupError:
+            shutil.rmtree(left, ignore_errors=True)
+        except (OSError, OverflowError):
+            pass  # Alive under another user, or no process id at all.
+
+
 def ensure_cohere_unpacked(source: Path) -> Path:
     """Return a verified unpacked Cohere ONNX bundle directory, unpacking atomically on first load."""
     if (source / 'manifest.json').is_file():
@@ -190,6 +204,7 @@ def ensure_cohere_unpacked(source: Path) -> Path:
     if not isinstance(block_bytes, int) or block_bytes < 4 or block_bytes % 4 != 0 or block_bytes > COHERE_MAX_BLOCK_BYTES:
         raise ValueError(f'Unsupported storage block size: {block_bytes!r}')
 
+    _drop_abandoned_unpacks(source)
     tmp = source / f'.unpacked.{os.getpid()}.tmp'
     if tmp.exists() or tmp.is_symlink():
         if tmp.is_dir() and not tmp.is_symlink():

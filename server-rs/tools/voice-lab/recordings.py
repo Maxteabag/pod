@@ -30,6 +30,14 @@ def check(path, expected):
         raise ValueError(f"{path} has SHA256 {actual}, expected {expected}")
 
 
+def put(path, raw):
+    """Write a new file whole or not at all: a run stopped halfway leaves nothing the next one refuses."""
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".part-") as part:
+        part.write(raw)
+        part.flush()
+        os.link(part.name, path)
+
+
 def acquire(path, url, expected, offline, *, limit=300_000_000):
     if not path.exists():
         if offline:
@@ -46,6 +54,13 @@ def acquire(path, url, expected, offline, *, limit=300_000_000):
                     "-fsSL",
                     "--retry",
                     "2",
+                    "--connect-timeout",
+                    "15",
+                    # A minute without a byte is a dead connection, however large the file.
+                    "--speed-limit",
+                    "1",
+                    "--speed-time",
+                    "60",
                     "--max-filesize",
                     str(limit),
                     url,
@@ -180,8 +195,7 @@ def extract(archive, output, selected):
                 if path.read_bytes() != raw:
                     raise ValueError(f"recording changed at {path}")
             else:
-                with path.open("xb") as dest:
-                    dest.write(raw)
+                put(path, raw)
     if wanted:
         raise ValueError(f"{len(wanted)} missing recordings")
 
@@ -220,8 +234,7 @@ def additional(root, offline, *, drives=False):
     if hashlib.sha256(encoded).hexdigest() != expected:
         raise ValueError("speech selection changed")
     if not dst.exists():
-        with dst.open("xb") as manifest:
-            manifest.write(encoded)
+        put(dst, encoded)
     check(dst, expected)
     print(len(rows), "verified FLEURS recordings", split)
 
@@ -280,8 +293,7 @@ def transfer(root, offline, name="transfer"):
     if hashlib.sha256(encoded).hexdigest() != expected:
         raise ValueError(f"unexpected {name} selection")
     if not destination.exists():
-        with destination.open("xb") as output:
-            output.write(encoded)
+        put(destination, encoded)
     check(destination, expected)
     if name == "transfer":
         ambient(root, offline, group="transferAmbient")
@@ -317,8 +329,7 @@ def speech(root, offline):
         path = root / f"{name}.json"
         encoded = json.dumps(rows, indent=2).encode()
         if not path.exists():
-            with path.open("xb") as f:
-                f.write(encoded)
+            put(path, encoded)
         check(path, hashlib.sha256(encoded).hexdigest())
         print(name, len(rows), "FLEURS clips", hashlib.sha256(encoded).hexdigest())
 

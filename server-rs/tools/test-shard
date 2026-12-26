@@ -20,8 +20,18 @@ fi
 [ "$count" = 1 ] && exec "$binary" "$@"
 
 # A documentation test's program lists nothing and still succeeds, so an empty list is no proof that
-# there is nothing to run: whatever names no test runs whole, once.
-listed=$("$binary" "$@" --list --format terse 2>/dev/null | sed -n 's/: test$//p') || listed=
+# there is nothing to run: whatever names no test runs whole, once. A test binary (cargo puts it in
+# deps/) that cannot give its list fails its share: with an empty one the other shares would pass
+# without its tests.
+listed=$("$binary" "$@" --list --format terse 2>/dev/null) || {
+    status=$?
+    if [[ $binary = */deps/* ]]; then
+        echo "test-shard $shard: ${binary##*/} did not list its tests (exit $status)" >&2
+        exit "$status"
+    fi
+    listed=
+}
+listed=$(sed -n 's/: test$//p' <<<"$listed")
 if [ -z "$listed" ]; then
     [ "$index" = 1 ] && exec "$binary" "$@"
     exit 0

@@ -6,7 +6,7 @@
 
 The battle test's last proof is a week of real agents on the Host with no message lost and none
 doubled. This reads what the agents said and were told over a window (`--since`, an ISO time or
-epoch milliseconds; the last 24 hours by default) and says, for each agent and in total:
+epoch milliseconds; the 24 hours before `--until` by default) and says, for each agent and in total:
 
   * DOUBLED: a message twice in the conversation (the same id; or the same sender, origin and
     text within 60 seconds), a turn that ended twice, or a final answer stored twice in a turn;
@@ -57,6 +57,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import hashlib
+import http.client
 import json
 import os
 import pathlib
@@ -108,8 +109,11 @@ class Host:
             with urllib.request.urlopen(request, timeout=timeout) as answer:
                 raw, status = answer.read(), answer.status
         except urllib.error.HTTPError as refused:
-            raw, status = refused.read(), refused.code
-        except (urllib.error.URLError, OSError, TimeoutError) as failed:
+            try:
+                raw, status = refused.read(), refused.code
+            except (http.client.HTTPException, OSError):
+                raw, status = b"", refused.code
+        except (http.client.HTTPException, OSError) as failed:
             return 0, str(getattr(failed, "reason", failed))
         finally:
             time.sleep(self.pause)
@@ -448,7 +452,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(prog="week-audit", description=__doc__.splitlines()[0])
     parser.add_argument("--host", default="127.0.0.1:7690")
     parser.add_argument("--session", action="append", default=[], help="only this agent (may be given again)")
-    parser.add_argument("--since", default="", help="ISO time or epoch ms (default: 24 hours ago)")
+    parser.add_argument("--since", default="", help="ISO time or epoch ms (default: 24 hours before --until)")
     parser.add_argument("--until", default="", help="ISO time or epoch ms (default: now)")
     parser.add_argument("--out", default="", help="the JSON report (default: /var/tmp/week-audit/<host>-<time>.json)")
     parser.add_argument("--pause", type=float, default=0.15, help="seconds between two requests")
@@ -456,10 +460,13 @@ def main() -> int:
     args = parser.parse_args()
 
     now = int(time.time() * 1000)
-    since = ms_of(args.since) if args.since else now - 24 * 3600 * 1000
     until = ms_of(args.until) if args.until else now
+    since = ms_of(args.since) if args.since else (until or now) - 24 * 3600 * 1000
     if since is None or until is None:
         print("week-audit: --since and --until take an ISO time or epoch milliseconds", file=sys.stderr)
+        return 2
+    if since >= until:
+        print("week-audit: --since must be before --until", file=sys.stderr)
         return 2
     host = Host(args.host, token(), args.pause)
     status, info = host.get("/server-info", timeout=10)

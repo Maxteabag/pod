@@ -39,6 +39,21 @@ BLOCK_TYPES = {
     "image", "audio", "video",
 }
 DASH_ID_RE = re.compile(r"^[a-z0-9_-]+$")
+DEFINITION_FIELDS = {
+    "schema", "type_id", "name", "spec", "desktop_layout", "desktop", "desktop_only",
+    "parameters", "command", "action_command", "refresh_interval_sec",
+}
+LAYOUT_FIELDS = {"header", "blocks", "sections"}
+MAX_NAME_CHARS = 120
+MAX_HOOK_BYTES = 16_384
+
+
+def _url(raw: str) -> Any:
+    """The parsed URL, or None where it is none (`https://[` raises)."""
+    try:
+        return urlparse(raw)
+    except ValueError:
+        return None
 
 
 def _is_safe_media_src(raw: Any) -> bool:
@@ -51,8 +66,8 @@ def _is_safe_media_src(raw: Any) -> bool:
     if "%2e%2e" in lower or "%2f.." in lower or "..%2f" in lower:
         return False
     if lower.startswith("https://"):
-        parsed = urlparse(s)
-        return bool(parsed.scheme == "https" and parsed.hostname and not parsed.username and parsed.password is None)
+        parsed = _url(s)
+        return bool(parsed and parsed.scheme == "https" and parsed.hostname and not parsed.username and parsed.password is None)
     if s.startswith("//") or ":" in s:
         return False
     path_only = s.split("?", 1)[0].split("#", 1)[0]
@@ -180,7 +195,7 @@ def _check_action(action: Any, path: str, template: bool, allow_wrapper: bool, d
         if raw is None:
             out.append(_diag(f"{path}.url", "MISSING_REQUIRED_FIELD", "open_url requires `url`", 'Add `"url": "https://..."`.'))
         elif not _is_placeholder(raw, template):
-            parsed = urlparse(raw) if isinstance(raw, str) else None
+            parsed = _url(raw) if isinstance(raw, str) else None
             if not (parsed and parsed.scheme in ("http", "https") and parsed.hostname and not parsed.username and parsed.password is None):
                 out.append(_diag(f"{path}.url", "INVALID_ACTION_URL", "open_url requires a valid http:// or https:// URL without credentials", "Use a full `https://example.com/...` URL."))
     else:
@@ -368,7 +383,7 @@ def _check_blocks(blocks: Any, path: str, template: bool, ids: set[str], depth: 
                 _check_req_text(block, bp, "action_id", 'Add a non-empty `"action_id"` to route submitted text.', out)
         elif kind in ("chart", "bars", "sparkline"):
             if kind == "chart" and "style" in block and not _is_placeholder(block["style"], template):
-                if block["style"] not in CHART_STYLES:
+                if not isinstance(block["style"], str) or block["style"] not in CHART_STYLES:
                     out.append(_diag(f"{bp}.style", "UNSUPPORTED_CHART_STYLE", f"unsupported chart style `{block['style']}`", "Use one of: `bars`, `horizontal_bars`, `sparkline`, `line`."))
             _check_items(kind, block, bp, template, drill_depth, out)
         elif kind == "table":
@@ -491,13 +506,38 @@ def _validate_layout(spec: Any, base: str, template: bool, drill_depth: int, out
                     out.append(_diag(f"{sp}.blocks", "MISSING_REQUIRED_FIELD", "section is missing `blocks` array", 'Add `"blocks": [...]` to each section.'))
 
 
+def _check_definition(raw: dict[str, Any], out: list[dict[str, str]]) -> None:
+    """The fields beside the layout, as `Definition` in `contract/pod-ui-v1/src/lib.rs` takes them."""
+    desktop_alone = raw.get("desktop_only") is True and ("desktop_layout" in raw or "desktop" in raw)
+    known = DEFINITION_FIELDS if "spec" in raw or desktop_alone else DEFINITION_FIELDS | LAYOUT_FIELDS
+    for key in raw:
+        if key not in known:
+            out.append(_diag(f"$.{key}", "UNKNOWN_FIELD", f"unknown top-level field `{key}`", "Remove it, or move it into `spec` if it belongs to the layout."))
+    name = raw.get("name", "")
+    if not isinstance(name, str) or len(name) > MAX_NAME_CHARS:
+        out.append(_diag("$.name", "INVALID_NAME", f"`name` must be a string of at most {MAX_NAME_CHARS} characters", "Shorten `name`."))
+    elif isinstance(raw.get("type_id"), str) and raw["type_id"] and not name.strip():
+        out.append(_diag("$.name", "MISSING_REQUIRED_FIELD", "a definition with a `type_id` needs a `name`", 'Add `"name": "..."`.'))
+    if not isinstance(raw.get("type_id", ""), str):
+        out.append(_diag("$.type_id", "INVALID_TYPE_ID", "`type_id` must be a string", "Use a lowercase slug, or leave `type_id` out."))
+    if not isinstance(raw.get("desktop_only", False), bool):
+        out.append(_diag("$.desktop_only", "EXPECTED_BOOLEAN", "`desktop_only` must be a boolean", 'Set `"desktop_only": true` or `false`.'))
+    for key in ("command", "action_command"):
+        hook = raw.get(key)
+        if hook is not None and not (isinstance(hook, str) and hook.strip() and "\0" not in hook
+                                     and len(hook.encode("utf-8", "surrogatepass")) <= MAX_HOOK_BYTES):
+            out.append(_diag(f"$.{key}", "INVALID_HOOK", f"`{key}` must be a non-empty command of at most 16 KiB", f"Give `{key}` a command, or remove it."))
+
+
 def validate_document(raw: Any) -> list[dict[str, str]]:
     out: list[dict[str, str]] = []
     if not isinstance(raw, dict):
         return [_diag("$", "EXPECTED_OBJECT", "root value must be a JSON object", 'Provide a JSON object containing `spec` or `blocks`.')]
-    if len(json.dumps(raw, separators=(",", ":")).encode("utf-8")) > MAX_SPEC_BYTES:
+    # As the Host counts it: UTF-8, not \\u escapes. A lone surrogate is counted, not refused here.
+    if len(json.dumps(raw, separators=(",", ":"), ensure_ascii=False).encode("utf-8", "surrogatepass")) > MAX_SPEC_BYTES:
         out.append(_diag("$", "SPEC_TOO_LARGE", "definition exceeds 128 KiB limit", "Move large readings into `data` or trim static content."))
-    if "schema" in raw and raw["schema"] not in SUPPORTED_SCHEMAS:
+    _check_definition(raw, out)
+    if "schema" in raw and (not isinstance(raw["schema"], str) or raw["schema"] not in SUPPORTED_SCHEMAS):
         out.append(_diag("$.schema", "UNSUPPORTED_SCHEMA", f"unsupported schema `{raw['schema']}`", 'Use `"pod_ui_v2"` or `"pod_ui_v1"` (or omit `schema`).'))
     tid = raw.get("type_id")
     if isinstance(tid, str) and tid:
@@ -511,7 +551,7 @@ def validate_document(raw: Any) -> list[dict[str, str]]:
             for k, v in params.items():
                 if not FIELD_RE.match(k):
                     out.append(_diag(f"$.parameters.{k}", "INVALID_PARAMETER_KEY", f"invalid parameter key `{k}`", "Use lowercase snake_case keys like `ready_count`."))
-                if v not in PARAM_TYPES:
+                if not isinstance(v, str) or v not in PARAM_TYPES:
                     out.append(_diag(f"$.parameters.{k}", "INVALID_PARAMETER_TYPE", f"unsupported parameter type `{v}`", "Use one of: `string`, `number`, `boolean`, `array`, `object`."))
     iv = raw.get("refresh_interval_sec")
     if iv is not None and (not _is_int(iv) or 1 <= iv <= 4 or iv < 0):
@@ -547,7 +587,7 @@ def run_cli(argv: list[str]) -> int:
     try:
         text = sys.stdin.read() if target == "-" else Path(target).read_text(encoding="utf-8")
         doc = json.loads(text)
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:  # not UTF-8, not JSON, or nested without end
         elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
         diag = _diag("$", "PARSE_ERROR", str(exc), "Ensure the input file exists and contains valid UTF-8 JSON.")
         if as_json:

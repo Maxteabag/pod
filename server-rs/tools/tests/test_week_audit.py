@@ -164,3 +164,44 @@ def test_a_whole_read_with_nothing_found_passes_with_its_counts(host, tmp_path):
                                   "complete": True, "gaps": []}
     assert "COVERAGE complete: 1 of 1" in run.stdout
     assert "#933" in report["evidence"]
+
+
+def test_the_window_is_the_day_before_its_end(host, tmp_path):
+    _, answers = host
+    agents(answers, "a")
+    answers[("/log", "a")] = log()
+    answers[("/turn-queue", "a")] = EMPTY_QUEUE
+
+    run, report = audit(host, tmp_path, "--since", "", "--until", "2026-11-20T12:00:00Z")
+
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert (report["since"], report["until"]) == ("2026-11-19T12:00:00Z", "2026-11-20T12:00:00Z")
+
+
+def test_an_empty_window_is_refused_and_not_called_clean(host, tmp_path):
+    server, _ = host
+    run = subprocess.run([sys.executable, str(AUDIT), "--host", f"127.0.0.1:{server.server_address[1]}",
+                          "--since", "2026-11-21", "--until", "2026-11-20", "--out", str(tmp_path / "none.json")],
+                         capture_output=True, text=True, timeout=30, env={**os.environ, "HOME": str(tmp_path)})
+    assert run.returncode == 2 and "--since must be before --until" in run.stderr
+    assert not (tmp_path / "none.json").exists()
+
+
+def test_an_answer_cut_off_is_a_gap(host, tmp_path):
+    server, answers = host
+    agents(answers, "a")
+    answers[("/turn-queue", "a")] = EMPTY_QUEUE
+    whole = server.RequestHandlerClass.do_GET
+
+    def do_get(handler):
+        if not handler.path.startswith("/log"):
+            return whole(handler)
+        handler.send_response(200)
+        handler.send_header("Content-Length", "100")
+        handler.end_headers()
+        handler.wfile.write(b"{")
+
+    server.RequestHandlerClass.do_GET = do_get
+    run, report = audit(host, tmp_path)
+    assert run.returncode == 4, run.stdout + run.stderr
+    assert [found["source"] for found in report["coverage"]["gaps"]] == ["log"]

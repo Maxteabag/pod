@@ -296,6 +296,20 @@ class Connectors(unittest.TestCase):
         self.assertEqual(self.requests()[1:], [("POST", "/connectors/notes/callback", fields)])
         self.assertFalse(files[0].exists())
 
+    def test_a_sign_in_nobody_finished_does_not_leave_its_receipt_for_good(self):
+        self.command("connect", "notes")
+        cache = self.home / "cache/pod-connectors"
+        old, other = next(cache.iterdir()), cache / "notes.txt"
+        other.write_text("not a receipt")
+        for file in (old, other):
+            os.utime(file, (1_790_000_000, 1_790_000_000))
+        self.command("connect", "other")
+        self.assertFalse(old.exists())
+        self.assertTrue(other.exists())
+        self.command("connect", "notes")
+        # Both are young: a sign-in that is under way keeps its receipt.
+        self.assertEqual(len(list(cache.iterdir())), 3)
+
     def test_explicit_redirect_uri_and_json_callback_fields(self):
         uri = "http://127.0.0.1:8123/connector-callback"
         self.command("connect", "notes", "--redirect-uri", uri + "?x=y", fails=True)

@@ -77,7 +77,9 @@ def remote_stream(session, url, offset):
     if offset:
         headers["Range"] = f"bytes={offset}-"
     if hasattr(session, "stream"):  # huggingface_hub 1.x uses httpx.
-        with session.stream("GET", url, headers=headers, follow_redirects=True) as response:
+        # Connect, read, write, pool. Without them a connection that goes quiet holds the download for good.
+        with session.stream("GET", url, headers=headers, follow_redirects=True,
+                            timeout=(15, 60, 60, 15)) as response:
             response.raise_for_status()
             yield response, response.iter_bytes(chunk_size=BLOCK)
     else:  # The speech environment may still use the requests-based client.
@@ -157,7 +159,7 @@ def main():
     from huggingface_hub import HfApi, hf_hub_url
     from huggingface_hub.utils import get_session
     api = HfApi(endpoint=HUB, token=False)
-    info = api.model_info(args.repository, revision=args.revision, files_metadata=True)
+    info = api.model_info(args.repository, revision=args.revision, files_metadata=True, timeout=60)
     if info.sha != args.revision:
         raise ValueError("unexpected model revision")
     manifest = [(e.rfilename, e.size, e.lfs.sha256 if e.lfs else e.blob_id, bool(e.lfs))

@@ -45,6 +45,7 @@ The token is read from CLARP_HOST_TOKEN, or from the file the installer wrote
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import pathlib
@@ -90,8 +91,11 @@ class Host:
             with urllib.request.urlopen(request, timeout=timeout) as answer:
                 raw, status = answer.read(), answer.status
         except urllib.error.HTTPError as refused:
-            raw, status = refused.read(), refused.code
-        except (urllib.error.URLError, OSError, TimeoutError) as failed:
+            try:
+                raw, status = refused.read(), refused.code
+            except (http.client.HTTPException, OSError):
+                raw, status = b"", refused.code
+        except (http.client.HTTPException, OSError) as failed:
             return 0, str(getattr(failed, "reason", failed))
         try:
             return status, json.loads(raw)
@@ -222,6 +226,9 @@ def judged(found: dict) -> str:
 
 
 UNENDED = ("no_end_in_time", "waiting_for_account")
+# What a restart exercise ends with when the Host failed it. The other endings are of an exercise
+# that could not begin.
+NOT_HELD = ("not_held", "restart_failed", "restart_timed_out", "host_did_not_come_back")
 
 
 def whole(host: Host, session: str, run: str, upto: int) -> dict:
@@ -243,27 +250,52 @@ def whole(host: Host, session: str, run: str, upto: int) -> dict:
             "ended_twice": sorted(k for k, v in ends.items() if v > 1), "upto": upto, "rows_read": len(rows)}
 
 
+def rounds_before(evidence: pathlib.Path) -> tuple:
+    """The run the file ends in, its last round, and the rounds of it that nobody saw end: a turn that
+    outlived its round, or a round this test was stopped in after it had begun to send."""
+    run_id, n, still_open = "", 0, {}
+    try:
+        written = evidence.read_text().splitlines()
+    except FileNotFoundError:
+        written = []
+    for raw in written:
+        try:
+            line = json.loads(raw)
+        except ValueError:
+            continue
+        if not isinstance(line, dict) or not line.get("run"):
+            continue
+        if line.get("kind") == "late_end":
+            still_open.pop(line.get("of_round"), None)
+        elif isinstance(line.get("n"), int):
+            if line["run"] != run_id:
+                still_open.clear()
+            run_id, n = line["run"], line["n"]
+            if line.get("kind") == "sending" or line.get("outcome") in UNENDED:
+                still_open[n] = line
+            else:
+                still_open.pop(n, None)
+    return run_id, n, list(still_open.values())
+
+
 def run(args) -> int:
     host = Host(args.host, token())
     evidence = pathlib.Path(args.evidence)
     evidence.parent.mkdir(parents=True, exist_ok=True)
-    run_id, n = time.strftime("%m%d%H%M"), 0
-    # A run that is started again goes on counting where the file ends.
-    if evidence.exists():
-        for raw in evidence.read_text().splitlines():
-            try:
-                done = json.loads(raw)
-            except ValueError:
-                continue
-            if done.get("run") and isinstance(done.get("n"), int):
-                run_id, n = done["run"], done["n"]
+    # A run that is started again goes on counting where the file ends. `unended` is the rounds whose
+    # turn had not ended when the round stopped waiting for it: looked at again after every later
+    # round, so that how such a turn ended is written down too.
+    run_id, n, unended = rounds_before(evidence)
+    run_id = run_id or time.strftime("%m%d%H%M")
     print(f"soak: run {run_id}, from round {n + 1}, agent {args.session} on {args.host}, every {args.every} s", flush=True)
     rounds = 0
-    # The rounds whose turn had not ended when the round stopped waiting for it: looked at again
-    # after every later round, so that how such a turn ended is written down too.
-    unended = []
     while args.rounds <= 0 or rounds < args.rounds:
         n, rounds = n + 1, rounds + 1
+        # Written before the message goes out: a round that is stopped halfway keeps its number, and
+        # its message is not sent a second time under the same id.
+        with evidence.open("a") as out:
+            out.write(json.dumps({"kind": "sending", "at": int(time.time() * 1000), "run": run_id, "n": n,
+                                  "message_id": f"u-soak-{run_id}-{n}"}, sort_keys=True) + "\n")
         line = one_round(host, args.session, run_id, n, args.turn_timeout)
         with evidence.open("a") as out:
             out.write(json.dumps(line, sort_keys=True) + "\n")
@@ -272,10 +304,13 @@ def run(args) -> int:
                 found = audit(rows, earlier["message_id"], f"ack {earlier['n']}")
                 if found["turn_ends"] >= 1 or found["message_rows"] != 1:
                     unended.remove(earlier)
+                    # Stopped before the Host had its message: nothing was promised, nothing is lost.
+                    unsent = earlier.get("kind") == "sending" and found["message_rows"] == 0
+                    ended_as = "never_sent" if unsent else judged(found)
                     out.write(json.dumps({"kind": "late_end", "at": int(time.time() * 1000), "run": run_id,
-                                          "of_round": earlier["n"], "outcome": judged(found), **found},
+                                          "of_round": earlier["n"], "outcome": ended_as, **found},
                                          sort_keys=True) + "\n")
-                    print(f"soak: round {earlier['n']} ended after all: {judged(found)}", flush=True)
+                    print(f"soak: round {earlier['n']} ended after all: {ended_as}", flush=True)
             if line["outcome"] in UNENDED:
                 unended.append(line)
             if n % 12 == 0:
@@ -427,7 +462,10 @@ def restart(args) -> int:
     # installer puts the new build in place and restarts the service itself).
     began = time.monotonic()
     how = ["sh", "-c", args.by] if args.by else ["systemctl", "--user", "restart", args.unit]
-    done = subprocess.run(how, capture_output=True, text=True, timeout=300)
+    try:
+        done = subprocess.run(how, capture_output=True, text=True, timeout=300)
+    except subprocess.TimeoutExpired:
+        return gave_up("restart_timed_out", f"{how[-1]}: not done after 300 s")
     if done.returncode != 0:
         return gave_up("restart_failed", (done.stderr or done.stdout).strip())
     answers_again, restarted_at = None, time.monotonic()
@@ -474,6 +512,8 @@ def restart(args) -> int:
             outcome = f"turn_{seen['status'] or 'ended'}"
         elif not seen["said_the_word"]:
             outcome = "wrong_answer"
+        elif ran[session] == 0:
+            outcome = "command_not_run"
         else:
             outcome = "ok"
         outcomes[outcome] = outcomes.get(outcome, 0) + 1
@@ -551,6 +591,7 @@ def report(args) -> int:
     print(f"restarts of the Host between rounds: {restarts}; during a round: {during}; builds it ran: {', '.join(versions) or 'unknown'}")
     if seconds:
         print(f"a completed turn took: median {seconds[len(seconds) // 2]} s, longest {seconds[-1]} s")
+    doubled = 0
     if audits:
         doubled = sum(len(a.get("doubled", [])) + len(a.get("ended_twice", [])) for a in audits)
         print(f"whole-conversation audits: {len(audits)}, the last over {audits[-1].get('messages')} messages; doubled or ended twice: {doubled}")
@@ -562,9 +603,13 @@ def report(args) -> int:
               f"{line.get('outcome')}; {line.get('running_at_restart', 0)} of {line.get('agents', 0)} running at the restart"
               + (f"; {outcomes}" if outcomes else "")
               + (f"; builds {line.get('host_version')} -> {line.get('host_version_after')}" if line.get("host_version") else ""))
-    not_held = sum(1 for line in exercises if line.get("outcome") == "not_held")
-    bad = by.get("lost", 0) + by.get("doubled", 0) + by.get("wrong_answer", 0) + not_held
-    return 2 if bad else 0
+    not_held = sum(1 for line in exercises if line.get("outcome") in NOT_HELD)
+    if by.get("lost", 0) + by.get("doubled", 0) + by.get("wrong_answer", 0) + doubled + not_held:
+        return 2
+    if not by.get("ok") and not any(line["outcome"] == "ok" for line in late):
+        print("no round was answered as asked: this proves nothing yet")
+        return 1
+    return 0
 
 
 def main() -> int:

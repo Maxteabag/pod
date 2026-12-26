@@ -113,6 +113,8 @@ TOOL_OF = {"codex-lane": "codex", "claude-lane": "claude", "opencode-lane": "ope
 SETTINGS_OF = {"codex-lane": {"codex_chat_lane": "true"}, "claude-lane": {"claude_chat_lane": "true"},
                "opencode-lane": {"opencode_chat_lane": "true"}, "deepseek-lane": {"opencode_chat_lane": "true"}}
 LANE_SOCKETS = ("-cxg.sock", "-cll.sock", "-ocl.sock")
+# What the shim of a lane is started as.
+LANE_SHIMS = ("codex-goal-lane", "claude-lane", "opencode-lane")
 CASES = ("plain", "tool", "steer", "stop")
 # Cheap and low by default. Claude is on Sonnet: hard rule 8 of REBUILD.md.
 MODELS = {"codex": "gpt-6-luna", "codex-lane": "gpt-6-luna", "claude": "sonnet", "claude-lane": "sonnet",
@@ -123,6 +125,8 @@ EFFORTS = {"codex": "low", "codex-lane": "low", "claude": "low", "claude-lane": 
            "grok": "low", "muse": "low"}
 TURN_TIMEOUT = 180.0
 ENDED = {"done", "idle", "stopped", "interrupted", "error", "failed"}
+# The endings of a turn that ran whole. Any other is no timing of a turn, except in the stop case.
+WHOLE = {"done", "idle"}
 
 
 def now_ms() -> float:
@@ -520,7 +524,8 @@ def command_line(pid: int) -> str:
 def proc_stat(pid: int) -> dict:
     """A process's parent, group and name, from /proc/<pid>/stat."""
     try:
-        raw = pathlib.Path(f"/proc/{pid}/stat").read_text()
+        # A program names itself, in any bytes it likes.
+        raw = pathlib.Path(f"/proc/{pid}/stat").read_text(errors="replace")
     except OSError:
         return {}
     name = raw[raw.index("(") + 1:raw.rindex(")")]
@@ -532,7 +537,7 @@ def started_at(pid: int):
     """A process's start time in clock ticks since boot, which tells it from a later process
     that got the same id; None when it is gone."""
     try:
-        raw = pathlib.Path(f"/proc/{pid}/stat").read_text()
+        raw = pathlib.Path(f"/proc/{pid}/stat").read_text(errors="replace")
         return int(raw[raw.rindex(")") + 2:].split()[19])
     except (OSError, ValueError, IndexError):
         return None
@@ -624,7 +629,7 @@ def lanes(host: Host) -> list:
     found = []
     for pid, info in stats.items():
         line = command_line(pid)
-        if not ("codex-goal-lane" in line or "claude-lane" in line) or not names_folder(line, host.root):
+        if not any(kind in line for kind in LANE_SHIMS) or not names_folder(line, host.root):
             continue
         socket_path = next((word for word in line.split() if word.endswith(LANE_SOCKETS)), "")
         children = [p for p, i in stats.items() if i["ppid"] == pid]
@@ -1105,8 +1110,24 @@ def case_cold(agent: Agent, n: int) -> dict:
     """A plain turn of a new agent: for a lane, its first turn starts the lane and its thread."""
     fresh = make_agent(agent.host, agent.backend, agent.model, agent.effort, agent.row, f"cold{n}")
     found = case_plain(fresh, n)
-    found["agent_id"] = fresh.agent_id
+    found["agent_id"], found["session"] = fresh.agent_id, fresh.session
     return found
+
+
+def not_a_timing(case: str, found: dict) -> str:
+    """Why this case timed no turn that ran: the Host refused a message, or a turn ended without completing.
+    Such a turn is over in a moment, and its numbers would make the backend look fast."""
+    for name in ("sent", "steer", "second"):
+        sent = found.get(name)
+        if isinstance(sent, dict) and sent.get("status") not in (200, 202):
+            return f"the Host answered {sent.get('status')} to a message"
+    allowed = WHOLE | ({"stopped", "interrupted"} if case == "stop" else set())
+    ends = [event["kind"] for event in found.get("events") or []
+            if event.get("type") == "agent-state" and event.get("kind") in ENDED]
+    failed = [kind for kind in ends if kind not in allowed]
+    if failed:
+        return f"a turn ended {failed[0]}"
+    return "" if ends else "no turn ended in time"
 
 
 RUNNERS = {"plain": case_plain, "tool": case_tool, "steer": case_steer, "stop": case_stop, "cold": case_cold,
@@ -1304,10 +1325,11 @@ def pairs(given: list) -> dict:
 
 def run(args) -> int:
     run_id = time.strftime("%Y%m%d-%H%M%S")
-    folder = pathlib.Path(args.out) / run_id
+    # Whole paths: the Host runs in a folder of its own, where a relative one names something else.
+    folder = pathlib.Path(args.out).expanduser().resolve() / run_id
     folder.mkdir(parents=True, exist_ok=True)
     root = folder / "host"
-    bin_dir = pathlib.Path(args.bin).expanduser() if args.bin else RELEASE_BIN
+    bin_dir = pathlib.Path(args.bin).expanduser().resolve() if args.bin else RELEASE_BIN
     backends = [b for b in args.backends.split(",") if b]
     if args.codex_lane and "codex-lane" not in backends:
         backends.insert(backends.index("codex") + 1 if "codex" in backends else len(backends), "codex-lane")
@@ -1329,8 +1351,22 @@ def run(args) -> int:
     out_json = folder / "timings.json"
 
     def save():
-        out_json.write_text(json.dumps(result, indent=1))
+        # Put in place whole: a run that is killed while it writes keeps what it had measured.
+        part = out_json.with_suffix(".part")
+        part.write_text(json.dumps(result, indent=1))
+        part.replace(out_json)
 
+    def asked_to_end(number, _frame):
+        # Once: a second signal must not cut the clean-up short.
+        for ending in (signal.SIGTERM, signal.SIGHUP):
+            signal.signal(ending, signal.SIG_IGN)
+        raise SystemExit(128 + number)
+
+    # The Host has a session of its own and would outlive a run that a closed terminal or a `kill` ends.
+    # As an exit, the `finally` below stops it.
+    for ending in (signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(ending) is not signal.SIG_IGN:  # `nohup` keeps the run going
+            signal.signal(ending, asked_to_end)
     try:
         host.start()
         status, peers = host.ask("GET", "/peers")
@@ -1364,10 +1400,10 @@ def run(args) -> int:
                 warm = agent.send("Warm-up. Reply with exactly one word: ok")
                 agent.wait_ended(warm["t_send"])
                 agent.wait_idle()
-                # A Claude lane is started once the first turn's own process is gone: the
+                # These lanes are started once the first turn's own process is gone: the
                 # cases wait for it, so that they measure a warm lane.
                 settle = time.monotonic() + 20
-                while row == "claude-lane" and time.monotonic() < settle and not lane_of(agent, lanes(host)):
+                while row != "codex-lane" and time.monotonic() < settle and not lane_of(agent, lanes(host)):
                     time.sleep(0.2)
                 if "cold" not in row_cases:
                     row_cases.append("cold")
@@ -1382,7 +1418,9 @@ def run(args) -> int:
                     except Exception as failed:  # One case failing is a result, not the end of the run.
                         found = {"error": f"{type(failed).__name__}: {failed}"}
                         agent.wait_idle()
-                    found["events"] = compact_events(host, agent.session, case_began)
+                    found["events"] = compact_events(host, found.get("session") or agent.session, case_began)
+                    if not found.get("error") and (why := not_a_timing(case, found)):
+                        found["error"], found["unused_measures"] = why, found.pop("measures", {})
                     if row in SETTINGS_OF:
                         lanes_after = lanes(host)
                         owner = agent
@@ -1421,6 +1459,14 @@ def run(args) -> int:
             shutil.rmtree(root, ignore_errors=True)
     (folder / "summary.md").write_text(summary(result))
     print(f"wrote {out_json} and {folder / 'summary.md'}", flush=True)
+    # A row that timed nothing, or a case that failed, is not a run to compare with another.
+    rows = list(result["backends"].values())
+    failed = sum(bool(case.get("error")) for entry in rows for case in entry["cases"])
+    empty = [name for name, entry in result["backends"].items() if all(case.get("error") for case in entry["cases"])]
+    if failed or empty or not rows:
+        print(f"turn-timings: {failed} case(s) timed no turn that ran whole; "
+              f"nothing measured for: {', '.join(empty) or 'none'}", file=sys.stderr, flush=True)
+        return 1
     return 0
 
 

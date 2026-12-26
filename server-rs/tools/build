@@ -53,6 +53,7 @@ if [ -z "$HOST" ]; then
         exit 2
     fi
     cmd="${1:-check}"; shift || true
+    # ${name[@]+...}: the bash 3.2 of macOS calls an empty array unbound under set -u.
     jobs_args=()
     if [ -n "${CLARP_BUILD_JOBS:-}" ]; then
         jobs_args=(-j "$CLARP_BUILD_JOBS")
@@ -65,20 +66,20 @@ if [ -z "$HOST" ]; then
     cd "$here"
     case "$cmd" in
         check)
-            exec env "${extra_env[@]}" cargo check --workspace --all-targets "${jobs_args[@]}" "$@"
+            exec env ${extra_env[@]+"${extra_env[@]}"} cargo check --workspace --all-targets ${jobs_args[@]+"${jobs_args[@]}"} "$@"
             ;;
         test)
-            env "${extra_env[@]}" cargo build "${jobs_args[@]}" -p clarp-shim --bins
-            exec env "${extra_env[@]}" cargo test --workspace "${jobs_args[@]}" "$@"
+            env ${extra_env[@]+"${extra_env[@]}"} cargo build ${jobs_args[@]+"${jobs_args[@]}"} -p clarp-shim --bins
+            exec env ${extra_env[@]+"${extra_env[@]}"} cargo test --workspace ${jobs_args[@]+"${jobs_args[@]}"} "$@"
             ;;
         clippy)
-            exec env "${extra_env[@]}" cargo clippy --workspace --all-targets --locked --keep-going "${jobs_args[@]}" -- -D warnings
+            exec env ${extra_env[@]+"${extra_env[@]}"} cargo clippy --workspace --all-targets --locked --keep-going ${jobs_args[@]+"${jobs_args[@]}"} -- -D warnings
             ;;
         fmt)
             exec cargo fmt --all
             ;;
         release)
-            env "${extra_env[@]}" cargo build --release "${jobs_args[@]}" -p clarp-host -p clarp-shim
+            env ${extra_env[@]+"${extra_env[@]}"} cargo build --release ${jobs_args[@]+"${jobs_args[@]}"} -p clarp-host -p clarp-shim
             mkdir -p "$here/dist"
             cp target/release/clarp-host target/release/clarp-shim "$here/dist/"
             if [ "$(uname -s)" = Darwin ]; then
@@ -358,7 +359,9 @@ set -e
 if [ "$cmd" = release ] && [ $code -eq 0 ]; then
     mkdir -p "$here/dist"
     rsync -a -e "ssh ${ssh_opts[*]}" "$HOST:$out/clarp-host" "$HOST:$out/clarp-shim" "$here/dist/"
-    (cd "$here/dist" && sha256sum clarp-host clarp-shim > SHA256SUMS && git -C "$here" rev-parse HEAD > COMMIT)
+    sums=(sha256sum)
+    command -v sha256sum >/dev/null 2>&1 || sums=(shasum -a 256)
+    (cd "$here/dist" && "${sums[@]}" clarp-host clarp-shim > SHA256SUMS && git -C "$here" rev-parse HEAD > COMMIT)
 fi
 # The lockfile is made by the first build; bring it home so it is committed.
 rsync -a -e "ssh ${ssh_opts[*]}" "$HOST:$out/Cargo.lock" "$here/Cargo.lock" 2>/dev/null || true

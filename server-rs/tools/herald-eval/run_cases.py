@@ -16,6 +16,7 @@ import json
 import re
 import statistics
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -64,6 +65,20 @@ def answer_in(text: str) -> dict | None:
         return None
 
 
+def asked_of(command: list, **how) -> str:
+    """What the tool printed. A tool that fails or hangs gave no answer: the Host delivers the message then,
+    and the other cases go on."""
+    try:
+        ran = subprocess.run(command, capture_output=True, text=True, timeout=120, **how)
+    except subprocess.TimeoutExpired:
+        print(f"{command[0]}: no answer within 120 s", file=sys.stderr)
+        return ""
+    if ran.returncode != 0:
+        print(f"{command[0]}: exit {ran.returncode}: {(ran.stderr or ran.stdout).strip()[:300]}", file=sys.stderr)
+        return ""
+    return ran.stdout
+
+
 def by_model(given: dict, args: argparse.Namespace) -> dict | None:
     prompt = (VOICE / "herald-answer-prompt.txt").read_text(encoding="utf-8")
     source = (VOICE / "herald_answer.rs").read_text(encoding="utf-8")
@@ -73,9 +88,9 @@ def by_model(given: dict, args: argparse.Namespace) -> dict | None:
     if args.agy:
         command = ["agy", "-p", f"{SYSTEM}\n\n{asked}", "--model", args.model, "--output-format", "json", "--no-server"]
         with tempfile.TemporaryDirectory(dir="/var/tmp") as empty:
-            ran = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120, cwd=empty)
+            said = asked_of(command, stdin=subprocess.DEVNULL, cwd=empty)
         try:
-            return answer_in(json.loads(ran.stdout).get("response", ""))
+            return answer_in(json.loads(said).get("response", ""))
         except json.JSONDecodeError:
             return None
     command = ["claude", "-p", "--no-session-persistence", "--strict-mcp-config", "--tools", "",
@@ -83,11 +98,11 @@ def by_model(given: dict, args: argparse.Namespace) -> dict | None:
     if args.effort:
         command += ["--effort", args.effort]
     with tempfile.TemporaryDirectory() as empty:
-        ran = subprocess.run(command, input=asked, capture_output=True, text=True, timeout=120, cwd=empty)
-    return answer_in(ran.stdout)
+        said = asked_of(command, input=asked, cwd=empty)
+    return answer_in(said)
 
 
-def main() -> None:
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--model")
     parser.add_argument("--effort", default="")
@@ -122,7 +137,11 @@ def main() -> None:
     times = sorted(row["seconds"] for row in rows)
     print(f"right: {sum(row['ok'] for row in rows)}/{len(rows)}, messages lost: {sum(row['lost'] for row in rows)}, "
           f"seconds: half within {statistics.median(times)}, nine in ten within {times[int(len(times) * 0.9)]}")
+    if all(row["answer"] is None for row in rows):
+        print("no case was answered: nothing was measured", file=sys.stderr)
+        return 2
+    return 1 if any(row["lost"] for row in rows) else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

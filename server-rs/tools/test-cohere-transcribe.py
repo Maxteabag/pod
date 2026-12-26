@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import subprocess
 import sys
 from types import SimpleNamespace
 import unittest
@@ -213,6 +214,19 @@ class CohereUnpackerTests(unittest.TestCase):
         # Direct pre-unpacked bundle directory is also accepted directly.
         self.assertTrue(worker["is_cohere_bundle"](str(unpacked)))
         self.assertEqual(worker["ensure_cohere_unpacked"](unpacked), unpacked)
+
+    def test_what_a_killed_worker_left_is_removed_and_a_living_ones_is_not(self):
+        root = Path(self.enterContext(scratch.directory("cohere-killed-")))
+        self._build_packed_bundle(root)
+        ended = subprocess.Popen([sys.executable, "-c", ""])
+        ended.wait()
+        dead, alive = root / f".unpacked.{ended.pid}.tmp", root / f".unpacked.{os.getppid()}.tmp"
+        for left in (dead, alive):
+            left.mkdir()
+            (left / "model.onnx.data").write_bytes(b"part")
+        worker["ensure_cohere_unpacked"](root)
+        self.assertFalse(dead.exists())
+        self.assertTrue((alive / "model.onnx.data").exists())
 
     def test_rejects_corrupt_packed_or_restored_checksum_and_cleans_tmp(self):
         root = Path(self.enterContext(scratch.directory("cohere-corrupt-")))

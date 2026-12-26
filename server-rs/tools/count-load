@@ -39,7 +39,10 @@ ONE_THING = re.compile(
 def routes_of(sources: pathlib.Path):
     """The route patterns the Rust Host's sources declare, each with the methods it takes."""
     have = []
-    for source in sorted(sources.glob('*.rs')):
+    for source in sorted(sources.rglob('*.rs')):
+        # A test's stand-in answers routes the Host does not have.
+        if source.stem in ('test', 'tests') or source.stem.endswith(('_test', '_tests')) or 'tests' in source.relative_to(sources).parts:
+            continue
         text = source.read_text()
         for found in re.finditer(r'\.route\(\s*"([^"]+)"\s*,', text):
             rest = text[found.end():found.end() + 600]

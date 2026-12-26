@@ -97,6 +97,19 @@ class Download(unittest.TestCase):
         self.assertEqual(self.calls,[])
         self.assertFalse((self.root/"first").exists())
 
+    def test_a_connection_that_goes_quiet_does_not_hold_the_download_for_good(self):
+        asked = {}
+
+        class Session:
+            @contextmanager
+            def stream(self, method, url, **options):
+                asked.update(options)
+                yield SimpleNamespace(raise_for_status=lambda: None, iter_bytes=lambda chunk_size: iter([b"x"]))
+
+        with worker["remote_stream"](Session(), "https://models.example/file", 0) as (_response, chunks):
+            self.assertEqual(list(chunks), [b"x"])
+        self.assertTrue(all(0 < limit <= 60 for limit in asked["timeout"]))
+
     def test_rejects_links_and_escaping_manifest_names(self):
         outside=self.enterContext(scratch.directory("external-model-"))
         keep=Path(outside)/"untouched"
