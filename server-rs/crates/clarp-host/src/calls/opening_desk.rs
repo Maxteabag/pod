@@ -120,6 +120,13 @@ impl Desk {
         };
         let mut all_settled = true;
         for op in pending {
+            // The opening of an agent that is gone is nobody's to finish: it is passed over, and
+            // no reason to refuse every other ring.
+            let session = op["session"].as_str().unwrap_or("");
+            if app.member(session).is_none() {
+                all_settled = false;
+                continue;
+            }
             if let Err(why) = self.materialize(app, &op).await {
                 if matches!(why.1, Some(clarp_kernel::agent::Refusal::Moved(_))) {
                     all_settled = false;
