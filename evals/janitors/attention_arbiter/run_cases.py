@@ -27,7 +27,7 @@ ACTIONS = {"RING_URGENT": "push", "PUSH_NOW": "push", "SILENT": "silent"}
 USUAL = {
     "event_kind": "reply", "agent_name": "Harbor", "agent_id": "a1", "session": "harbor", "message": "",
     "desk_active": False, "last_read_age_secs": 1800, "active_voice_call": False, "local_time_hhmm": "14:20",
-    "recent_pushes_10m": 0, "recent_agent_pushes_10m": 0, "is_janitor": False, "static_alert_on": True,
+    "owner_request": None, "recent_pushes": [], "is_janitor": False, "static_alert_on": True,
     "is_explicit_approval_gate": False, "decision_age_secs": None, "asked_from_desktop": False,
     "asked_again_if_silent": False, "earlier_silences": 0,
 }

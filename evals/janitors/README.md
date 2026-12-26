@@ -64,13 +64,17 @@ python3 evals/janitors/run_eval.py --janitor storyteller --predictions /var/tmp/
 ## Attention Arbiter
 
 Not a janitor, but it is judged the same way: does this alert reach the phone (`push`) or not
-(`silent`)? A case holds the facts that differ from an ordinary reply to a user who is away.
+(`silent`)? A case holds the facts that differ from an ordinary reply to a user who is away, with
+what the user last wrote (`owner_request`) and what the phone was told lately (`recent_pushes`).
 `--instructions` runs another version of the prompt on the same cases.
 
 ```bash
 python3 evals/janitors/attention_arbiter/run_cases.py --model <the Janitor Defaults model> --out /var/tmp/loop1.jsonl
 python3 evals/janitors/run_eval.py --janitor attention_arbiter --predictions /var/tmp/loop1.jsonl
 ```
+
+With `gemini-helium-medium` on 26 Dec 2026, two runs each: 24 of 24 and 24 of 24. The prompt before it,
+which had counts of recent pushes in place of their words and no `owner_request`: 22 and 21.
 
 ## Goal keeper
 

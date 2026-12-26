@@ -50,9 +50,23 @@ CLARP_URL="${CLARP_SERVER_URL:-http://${CLARP_HOST_ADDR:-127.0.0.1:7690}}"
 | `GET /dashboards` | List all dashboards (`{"dashboards": [...], "dir": "..."}`) |
 | `GET /dashboards/{id}` | Fetch one dashboard's live payload (runs `command` if configured) |
 | `PUT /dashboards/{id}` | Create or replace `<data_dir>/dashboards/<id>/dashboard.json` (and `index.html` if `html` is set); returns the full `GET /dashboards/{id}` payload |
+| `PUT /dashboards/{id}?validate_only=1` | Only check a native dashboard's `spec`: writes nothing, runs nothing (feature `dashboard_validate_only`, see [Check a spec](#check-a-spec-before-publishing)) |
 | `DELETE /dashboards/{id}` | Remove `<id>/`, `<id>.html`, and `<id>.json`; returns `{"ok": true, "id": "..."}` |
 | `POST /dashboards/{id}/action` | Invoke `action_command` with JSON body `{"action": "<name>", "payload": {...}}` |
 | `GET /dashboards/{id}/assets/{*path}` | Serve static files inside `<data_dir>/dashboards/<id>/` with HTTP `Range` support (max 50 MB; `.html`, `.css`, `.js`, `.mjs`, `.json`, `.svg`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.woff2`, `.mp3`, `.m4a`, `.wav`, `.ogg`, `.aac`, `.opus`, `.mp4`, `.mov`, `.webm`) |
+
+### Check a spec before publishing
+
+Where `GET /server-info` lists `dashboard_validate_only` under `contract.features` (Host contract 312), send the same body with `?validate_only=1`. An older Host ignores the query and **publishes** the dashboard, so look first:
+
+```bash
+curl -fsS "$CLARP_URL/server-info" | jq -e '.contract.features.dashboard_validate_only' >/dev/null &&
+python3 ./generate.py | jq '{kind: "native", spec: .}' |
+  curl -fsS -X PUT -H "Authorization: Bearer $CLARP_AUTH_TOKEN" -H "Content-Type: application/json" \
+    "$CLARP_URL/dashboards/fleet-health?validate_only=1" --data-binary @-
+```
+
+The answer is `200` with `{"valid": true, "errors": []}`, or `"valid": false` and every mistake at once: `{"path": "$.spec.blocks[0].aspect_ratio", "code": "...", "message": "...", "hint": "..."}`. It checks the `spec` in the body and never runs `command`, so send what your generator printed. `kind: "html"` is refused with `400`. The ordinary `PUT` does not check: it keeps a spec with mistakes.
 
 ### Bound-privacy note for `GET` reads
 
@@ -367,6 +381,7 @@ PY
    - Preserve the dashboard's `id` and any fields the user did not ask to change (`order`, `icon`, `command`, `action_command`, `refresh_interval_sec`).
 2. **Test live commands before publishing**:
    - Run your generator script directly (e.g. `python3 ./generate.py | jq .`) to verify exit code 0, valid JSON/HTML, fast runtime, and real data.
+   - Check a native `spec` with `?validate_only=1` (see [Check a spec](#check-a-spec-before-publishing)).
    - Test action hooks with `POST /dashboards/{id}/action`:
      ```bash
      curl -fsS -X POST \

@@ -5,7 +5,8 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use crate::discover::{resolved_icon, resolved_kind, resolved_title};
-use crate::model::{ActionRequest, Dashboard};
+use crate::error::Error;
+use crate::model::{ActionRequest, Dashboard, UpsertRequest};
 
 /// What a dashboard's command said: its stdout, its stderr, and whether it succeeded.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -114,6 +115,24 @@ pub fn dashboard(root: &Path, found: Dashboard, ran: Option<Result<Ran, String>>
         }
     }
     body
+}
+
+/// `PUT /dashboards/{id}?validate_only=1`: whether the apps can draw the request's `spec`, with
+/// every mistake in it at once (`path`, `code`, `message`, `hint`; a path begins at `$.spec`).
+/// Nothing is written and no command is run, so what a `command` prints is checked by sending it
+/// as the `spec`.
+pub fn validation(req: &UpsertRequest) -> Result<Value, Error> {
+    if req.kept_kind() != "native" {
+        return Err(Error::bad("validate_only checks native dashboards only"));
+    }
+    let definition = match &req.spec {
+        Some(spec) => json!({ "spec": spec }),
+        None => json!({}),
+    };
+    let errors = pod_ui_v1::compile_check(&definition)
+        .err()
+        .unwrap_or_default();
+    Ok(json!({ "valid": errors.is_empty(), "errors": errors }))
 }
 
 /// `POST /dashboards/{id}/action` on a dashboard without an `action_command`.

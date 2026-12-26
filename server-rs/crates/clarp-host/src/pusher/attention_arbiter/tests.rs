@@ -7,12 +7,12 @@ fn sample_candidate() -> Candidate {
         agent_id: "agent-infra".to_string(),
         session: "infra-monitor".to_string(),
         message: "URGENT: Production Pod Host crashed after deploy; rollback failed.".to_string(),
+        owner_request: None,
         desk_active: false,
         last_read_age_secs: Some(600),
         active_voice_call: false,
         local_time_hhmm: "16:10".to_string(),
-        recent_pushes_10m: 0,
-        recent_agent_pushes_10m: 0,
+        recent_pushes: Vec::new(),
         is_janitor: false,
         static_alert_on: false,
         is_explicit_approval_gate: false,
@@ -202,18 +202,74 @@ fn explicit_approval_gate_cannot_be_silently_dropped_by_model_or_error() {
     assert_eq!(v_err.source, VerdictSource::SafetyGate);
 }
 
-#[test]
-fn fail_safe_rate_limits_janitor_storms_while_preserving_needs_you() {
-    // Repeated Hotseat / janitor alert storm -> SILENT on arbiter error.
-    let mut storm = sample_candidate();
-    storm.event_kind = "account".to_string();
-    storm.is_janitor = true;
-    storm.static_alert_on = true;
-    storm.recent_agent_pushes_10m = 1;
-    let v_storm = evaluate_guarded(false, true, &storm, |_| Err("backend down".to_string()));
-    assert_eq!(v_storm.decision, Decision::Silent);
-    assert_eq!(v_storm.source, VerdictSource::FailSafe);
+fn told(agent_name: &str, text: &str) -> RecentPush {
+    RecentPush {
+        agent_name: agent_name.to_string(),
+        event_kind: "reply",
+        secs_ago: 60,
+        text: text.to_string(),
+    }
+}
 
+#[test]
+fn an_account_notice_the_model_did_not_judge_follows_the_owners_switch() {
+    let mut notice = sample_candidate();
+    notice.event_kind = "account".to_string();
+    notice.is_janitor = true;
+    notice.static_alert_on = true;
+    notice.message = "Claude auth repair requires manual sign-in.".to_string();
+    let judged = |notice: &Candidate| {
+        evaluate_guarded(false, true, notice, |_| Err("signed out".to_string()))
+    };
+    assert_eq!(judged(&notice).decision, Decision::PushNow);
+    // Neither what the phone was told lately nor a desk, which shows no such notice, keeps it back.
+    notice.recent_pushes = vec![told("Hotseat", "Claude is out until 14:00."); 9];
+    notice.desk_active = true;
+    let verdict = judged(&notice);
+    assert_eq!(verdict.decision, Decision::PushNow);
+    assert_eq!(verdict.source, VerdictSource::FailSafe);
+    assert!(verdict.reasoning.contains("signed out"), "{verdict:?}");
+    notice.static_alert_on = false;
+    assert_eq!(judged(&notice).decision, Decision::Silent);
+}
+
+#[test]
+fn the_model_reads_what_the_owner_asked_and_what_the_phone_was_told() {
+    let mut candidate = sample_candidate();
+    candidate.owner_request = Some(OwnerRequest {
+        text: "Only disturb me if it fails.".to_string(),
+        secs_ago: 90,
+    });
+    candidate.recent_pushes = vec![told("Harbor", "The shop is down.")];
+    let mut asked = String::new();
+    let verdict = evaluate_guarded(false, true, &candidate, |reading| {
+        asked.clone_from(&reading.asked);
+        Err("not asked".to_string())
+    });
+    for words in [
+        "Only disturb me if it fails.",
+        "The shop is down.",
+        "Harbor",
+    ] {
+        assert!(asked.contains(words), "{asked}");
+    }
+    // The Host's log holds neither.
+    let record = verdict_record("d1", &candidate, &verdict);
+    assert_eq!(record["owner_request"], true);
+    assert_eq!(record["recent_pushes"], 1);
+    assert!(!record.to_string().contains("disturb me"));
+    assert!(!record.to_string().contains("shop is down"));
+}
+
+#[test]
+fn the_prompt_says_how_far_back_the_pushes_go() {
+    let hours = history::RECENT_MS / 3_600_000;
+    assert!(INSTRUCTIONS.contains(&format!("the last {hours} hours")));
+    assert!(INSTRUCTIONS.contains(&format!("at most {}", history::MOST_PUSHES)));
+}
+
+#[test]
+fn fail_safe_preserves_needs_you_and_the_owners_choice_of_replies() {
     // Explicit non-janitor needs_you -> PUSH_NOW on arbiter error.
     let mut needs = sample_candidate();
     needs.event_kind = "needs_you".to_string();
@@ -255,17 +311,6 @@ fn a_model_goes_only_to_the_tool_it_was_chosen_for() {
         asked("grok", "grok-5"),
         ("claude".into(), Some("claude-opus-5-6".into()))
     );
-}
-
-#[test]
-fn push_history_tracks_10_minute_sliding_window() {
-    let mut history = PushHistory::default();
-    history.record("hotseat", 1_000);
-    history.record("hotseat", 60_000);
-    history.record("other", 120_000);
-    assert_eq!(history.counts("hotseat", 180_000), (3, 2));
-    // After 10 minutes past the first entry, it expires cleanly.
-    assert_eq!(history.counts("hotseat", 601_001), (2, 1));
 }
 
 #[test]

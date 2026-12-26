@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use axum::body::Bytes;
-use axum::extract::{Extension, Path as AxumPath, State};
+use axum::extract::{Extension, Path as AxumPath, RawQuery, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -192,14 +192,19 @@ async fn get_dashboard<P: DashboardsPort>(
     port.get_dashboard(id).await.map(Json)
 }
 
-/// `PUT /dashboards/{id}` — create or update a dashboard under `<data_dir>/dashboards/<id>/`.
+/// `PUT /dashboards/{id}` — create or update a dashboard under `<data_dir>/dashboards/<id>/`;
+/// with `?validate_only=1` only check a native one's `spec`, and write and run nothing.
 async fn put_dashboard<P: DashboardsPort>(
     State(port): State<P>,
     AxumPath(id): AxumPath<String>,
+    RawQuery(query): RawQuery,
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
     let id = requested_id(&id, INVALID_ID)?;
     let req = store::parse_upsert(&body)?;
+    if crate::render_spec::validate_only(query.as_deref()) {
+        return Ok(Json(payload::validation(&req)?));
+    }
     port.put_dashboard(id, req).await.map(Json)
 }
 

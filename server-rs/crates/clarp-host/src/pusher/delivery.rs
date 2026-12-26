@@ -267,7 +267,7 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
     // remain 100% deterministic transport physics.
     let mut arbiter_approved = false;
     let mut arbiter_urgent = false;
-    let mut history_key = String::new();
+    let mut told_now = None;
     let candidate_meta = match job {
         Job::Turn(told, _) => Some((
             told.event,
@@ -358,21 +358,23 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
                 && !is_explicit_approval_gate
                 && reminders::outlasts(asked, now, asked.held.silent(desk_active).wait());
         }
-        let last_read_age_secs = directory
-            .cursors
-            .get(agent)
-            .and_then(|row| row.last_read_at_ms())
-            .map(|at| now.saturating_sub(at).max(0) / 1_000);
-        let agent_key = if !agent.is_empty() { agent } else { session };
-        history_key = agent_key.to_string();
-        let (recent_pushes_10m, recent_agent_pushes_10m) = works
-            .push_history
-            .lock()
-            .map(|mut h| h.counts(agent_key, now))
-            .unwrap_or((0, 0));
-        let is_janitor = about.is_some_and(|r| r.is_janitor)
-            || event == Event::Account
-            || directory.janitor(agent).is_some();
+        let (about_id, message_id, shown) = match job {
+            Job::Turn(told, _) => (
+                if told.notification_id.is_empty() {
+                    format!("{}-{}", told.order.at_ms, told.order.seq)
+                } else {
+                    told.notification_id.clone()
+                },
+                told.message_id.as_str(),
+                told.preview.clone(),
+            ),
+            Job::Request(asked) => (
+                format!("{}:{}", asked.decision_id, asked.revision),
+                "",
+                message.clone(),
+            ),
+            _ => Default::default(),
+        };
         let agent_name = if !persona.trim().is_empty() {
             persona.to_string()
         } else if !session.trim().is_empty() {
@@ -380,39 +382,65 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
         } else {
             agent.to_string()
         };
-        let candidate = attention_arbiter::Candidate {
-            event_kind: event.id().to_string(),
-            agent_name,
-            agent_id: agent.to_string(),
-            session: session.to_string(),
-            message: attention_arbiter::message_for_model(&message),
-            desk_active,
-            last_read_age_secs,
-            active_voice_call: works.calls.has_active_call(),
-            local_time_hhmm: attention_arbiter::local_time_hhmm(now),
-            recent_pushes_10m,
-            recent_agent_pushes_10m,
-            is_janitor,
-            static_alert_on,
-            is_explicit_approval_gate,
-            decision_age_secs,
-            asked_from_desktop,
-            asked_again_if_silent,
-            earlier_silences,
+        let told_event = attention_arbiter::event_key(&about_id, &message);
+        // One verdict for all the phones and retries of an event: asked for each, the model would
+        // take the alert on the first phone for a reason to keep it off the second.
+        let place = works
+            .push_history
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .verdict(&format!("{told_event}/{earlier_silences}"));
+        let judge = || {
+            let candidate = attention_arbiter::Candidate {
+                event_kind: event.id().to_string(),
+                agent_name: agent_name.clone(),
+                agent_id: agent.to_string(),
+                session: session.to_string(),
+                message: attention_arbiter::message_for_model(&message),
+                owner_request: attention_arbiter::is_enabled(&directory)
+                    .then(|| {
+                        owner_request::of(works, directory.by_session(session), message_id, now)
+                    })
+                    .flatten(),
+                desk_active,
+                last_read_age_secs: directory
+                    .cursors
+                    .get(agent)
+                    .and_then(|row| row.last_read_at_ms())
+                    .map(|at| now.saturating_sub(at).max(0) / 1_000),
+                active_voice_call: works.calls.has_active_call(),
+                local_time_hhmm: attention_arbiter::local_time_hhmm(now),
+                recent_pushes: works
+                    .push_history
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .recent(&told_event, now),
+                is_janitor: about.is_some_and(|r| r.is_janitor)
+                    || event == Event::Account
+                    || directory.janitor(agent).is_some(),
+                static_alert_on,
+                is_explicit_approval_gate,
+                decision_age_secs,
+                asked_from_desktop,
+                asked_again_if_silent,
+                earlier_silences,
+            };
+            let agent_backend = about.map(|r| r.backend.as_str());
+            let agent_model = about.map(|r| r.model.as_str()).filter(|m| !m.is_empty());
+            let verdict = attention_arbiter::evaluate(
+                works,
+                &directory,
+                &candidate,
+                agent_backend,
+                agent_model,
+            );
+            eprintln!(
+                "clarp-host: attention verdict {}",
+                attention_arbiter::verdict_record(name, &candidate, &verdict)
+            );
+            verdict
         };
-        let agent_backend = about.map(|r| r.backend.as_str());
-        let agent_model = about.map(|r| r.model.as_str()).filter(|m| !m.is_empty());
-        let verdict =
-            attention_arbiter::evaluate(works, &directory, &candidate, agent_backend, agent_model);
-        let about = match job {
-            Job::Turn(told, _) => told.notification_id.as_str(),
-            Job::Request(asked) => asked.decision_id.as_str(),
-            _ => "",
-        };
-        eprintln!(
-            "clarp-host: attention verdict {}",
-            attention_arbiter::verdict_record(about, &candidate, &verdict)
-        );
+        let verdict = place.get_or_init(judge);
         if !verdict.decision.pushes() {
             if let Job::Request(asked) = job
                 && asked_again_if_silent
@@ -423,6 +451,13 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
         }
         arbiter_approved = true;
         arbiter_urgent = verdict.decision.is_urgent();
+        told_now = Some(attention_arbiter::Sent {
+            at_ms: now,
+            event: told_event,
+            event_kind: event.id(),
+            agent_name,
+            text: shown,
+        });
     }
     let (mut sent, mut failed, mut disabled) = (0, 0, 0);
     while let Some(original) = rows.pop_front() {
@@ -688,10 +723,10 @@ pub(super) fn deliver(works: &Works, job: &Job, targets: Targets<'_>) -> Counted
         }
     }
     if sent > 0
-        && !history_key.is_empty()
+        && let Some(told) = told_now
         && let Ok(mut history) = works.push_history.lock()
     {
-        history.record(&history_key, works.clock.now_ms());
+        history.record(told);
     }
     eprintln!("clarp-host: push {name}: sent {sent}, failed {failed}, disabled {disabled}");
     (counted.sent, counted.failed, counted.disabled) = (sent, failed, disabled);

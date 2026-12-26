@@ -248,3 +248,52 @@ fn multimodal_asset_content_types_are_mapped() {
     }
     assert_eq!(crate::MAX_ASSET_BYTES, 50 * 1024 * 1024);
 }
+
+#[test]
+fn a_native_dashboard_is_checked_whole_and_every_mistake_is_named_where_it_is() {
+    let check = |body: serde_json::Value| {
+        let req = store::parse_upsert(body.to_string().as_bytes()).unwrap();
+        payload::validation(&req)
+    };
+    let picture = |ratio: serde_json::Value| json!({"type": "image", "src": "https://example.com/a.png", "aspect_ratio": ratio});
+    let good = json!({"spec": {"sections": [{"title": "Today", "blocks": [picture(json!(1.5))]}]}});
+    assert_eq!(check(good).unwrap(), json!({"valid": true, "errors": []}));
+
+    let bad = check(json!({"spec": {"blocks": [
+        picture(json!("16:9")),
+        {"type": "card", "body": "Fine"},
+        {"type": "no-such-block"},
+    ]}}))
+    .unwrap();
+    assert_eq!(bad["valid"], false);
+    let errors = bad["errors"].as_array().unwrap();
+    for at in ["$.spec.blocks[0]", "$.spec.blocks[2]"] {
+        assert!(
+            errors
+                .iter()
+                .any(|error| error["path"].as_str().unwrap().starts_with(at)),
+            "{at}: {bad}"
+        );
+    }
+    for error in errors {
+        for field in ["code", "message", "hint"] {
+            assert!(!error[field].as_str().unwrap().is_empty(), "{error}");
+        }
+        assert!(
+            !error["path"]
+                .as_str()
+                .unwrap()
+                .starts_with("$.spec.blocks[1]"),
+            "{error}"
+        );
+    }
+
+    // A dashboard drawn by its command alone has no spec to check, and a page is no spec.
+    let missing = check(json!({"command": "python3 ./generate.py"})).unwrap();
+    assert_eq!(missing["valid"], false);
+    assert_eq!(missing["errors"][0]["path"], "$.spec");
+    assert_eq!(
+        check(json!({"html": "<p>hi</p>"})).unwrap_err().kind(),
+        ErrorKind::BadRequest
+    );
+}
