@@ -1,3 +1,5 @@
+import { RowAction } from "../kit/row_menu.slint";
+
 export struct DashboardListItem {
     id: string,
     title: string,
@@ -192,13 +194,15 @@ export global DashboardsBridge {
     in property <bool> drill-loading;
     in property <string> drill-error;
     in property <bool> drill-can-retry;
+    // The page's "…" menu: the dashboard's own entries by position, then "delete".
+    in property <[RowAction]> menu;
 
     callback select(string);
     callback refresh-list();
     callback refresh-active();
     callback run-action(int);
     callback open-html-browser();
-    callback request-delete();
+    callback menu-action(string);
     callback confirm-delete-active();
     callback cancel-delete();
     callback clear-toast();

@@ -107,6 +107,23 @@ pub struct NativeDashboardAction {
     pub spec: Option<Box<NativeDashboardSpec>>,
 }
 
+impl NativeDashboardAction {
+    /// Whether the action has what its kind needs. A menu leaves out one that would do nothing.
+    pub fn is_complete(&self) -> bool {
+        match self.kind.as_str() {
+            "refresh" => true,
+            "open_chat" => !self.session.is_empty(),
+            "send_agent" => !self.session.is_empty() && !self.text.is_empty(),
+            "open_url" => {
+                let url = self.url.trim();
+                url.starts_with("https://") || url.starts_with("http://")
+            }
+            "drill_down" => self.spec.is_some() || !self.id.is_empty(),
+            kind => !kind.is_empty() || !self.id.is_empty(),
+        }
+    }
+}
+
 /// One pushed frame in a dashboard's recursive `drill_down` navigation stack.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct DashboardDrillFrame {
@@ -194,6 +211,12 @@ pub struct NativeActionItem {
     pub icon: String,
     pub style: String,
     pub action: NativeDashboardAction,
+}
+
+impl NativeActionItem {
+    pub fn is_destructive(&self) -> bool {
+        self.style == "destructive"
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -343,11 +366,13 @@ pub struct NativeDashboardSection {
 pub struct NativeDashboardSpec {
     pub header: Option<NativeDashboardHeader>,
     pub sections: Vec<NativeDashboardSection>,
+    /// The dashboard's own entries in its page's "…" menu (`menu`, alias `menu_actions`).
+    pub menu: Vec<NativeActionItem>,
 }
 
 impl NativeDashboardSpec {
     pub fn is_empty(&self) -> bool {
-        self.header.is_none() && self.sections.iter().all(|s| s.blocks.is_empty())
+        self.header.is_none() && self.menu.is_empty() && self.sections.iter().all(|s| s.blocks.is_empty())
     }
 
     /// Resolves dashboard-relative `assets/...` paths in `image`, `audio`, and
@@ -489,6 +514,10 @@ pub fn parse_detail(object: &Object) -> Option<DashboardDetail> {
         .or_else(|| object.get("spec").and_then(parse::parse_desktop_spec))
         .or_else(|| object.get("render_spec").and_then(parse_native_spec));
     if let Some(s) = spec.as_mut() {
+        // A separate desktop layout keeps the menu declared beside it.
+        if s.menu.is_empty() {
+            s.menu = object.get("spec").and_then(Value::as_object).map(parse::menu).unwrap_or_default();
+        }
         s.resolve_dashboard_assets(&summary.id);
     }
     Some(DashboardDetail {

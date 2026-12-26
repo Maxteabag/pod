@@ -13,17 +13,19 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use clarp_core::dashboards::NativeDashboardAction;
+use clarp_core::dashboards::{NativeActionItem, NativeDashboardAction};
 use clarp_engine::Change;
 use clarp_presenter::dashboards as presenter;
 use serde_json::{Value, json};
 use slint::ComponentHandle;
 
-use crate::{App, AppWindow, DashboardListItem, DashboardsBridge, model_sync, native_ui, pump_now};
+use crate::{App, AppWindow, DashboardListItem, DashboardsBridge, RowAction, model_sync, native_ui, pump_now};
 
 thread_local! {
     /// Interactive actions indexed by `action_index` from the active native dashboard.
     static ACTIONS: RefCell<Vec<NativeDashboardAction>> = const { RefCell::new(Vec::new()) };
+    /// The open page's own "…" menu entries; a row's id is its position here.
+    static MENU: RefCell<Vec<NativeActionItem>> = const { RefCell::new(Vec::new()) };
     /// Inline delete confirmation state for the currently selected dashboard.
     static CONFIRM_DELETE: Cell<bool> = const { Cell::new(false) };
     /// True when opened directly via a pinned standalone Activity Bar item.
@@ -93,6 +95,30 @@ fn dispatch_native_action(app: &Rc<App>, window: &AppWindow, action: &NativeDash
         }
     }
     pump_now(app);
+}
+
+/// The "…" menu's row that deletes the dashboard itself.
+const DELETE: &str = "delete";
+
+/// Runs one of the dashboard's own menu entries. One that destroys something asks first.
+fn run_menu_item(app: &Rc<App>, window: &AppWindow, item: NativeActionItem) {
+    if !item.is_destructive() {
+        return dispatch_native_action(app, window, &item.action);
+    }
+    fn owner(app: &App) -> (String, String) {
+        let engine = app.engine.borrow();
+        (engine.selected_dashboard_id().to_owned(), engine.form_event_origin())
+    }
+    let asked = owner(app);
+    // i18n: Dashboards, title of the question before a menu entry that destroys something runs; the value is the entry's own name
+    let title = clarp_core::tr!("{}?", item.label);
+    // i18n: Dashboards, the question itself, before a menu entry that destroys something runs
+    let message = clarp_core::tr!("This runs on your computer and may not be undoable.");
+    crate::look::confirm_callback(app, window, title, message, item.label, true, move |app, window| {
+        if owner(app) == asked {
+            dispatch_native_action(app, window, &item.action);
+        }
+    });
 }
 
 fn sync_auto_refresh(window: &AppWindow, selected_id: &str, interval_sec: u64) {
@@ -194,10 +220,15 @@ pub fn wire(window: &AppWindow) {
             }
         }
     });
-    bridge.bind_request_delete(|| {
-        CONFIRM_DELETE.with(|c| c.set(true));
-        if let (Some(app), Some(window)) = (crate::app(), crate::window()) {
+    bridge.bind_menu_action(|id| {
+        let (Some(app), Some(window)) = (crate::app(), crate::window()) else {
+            return;
+        };
+        if id == DELETE {
+            CONFIRM_DELETE.with(|c| c.set(true));
             show(&app, &window);
+        } else if let Some(item) = id.parse::<usize>().ok().and_then(|i| MENU.with(|m| m.borrow().get(i).cloned())) {
+            run_menu_item(&app, &window, item);
         }
     });
     bridge.bind_cancel_delete(|| {
@@ -311,6 +342,26 @@ pub fn show(app: &App, window: &AppWindow) {
     });
 
     ACTIONS.with(|a| *a.borrow_mut() = vm.actions);
+    let mut menu: Vec<RowAction> = vm
+        .menu
+        .iter()
+        .enumerate()
+        .map(|(i, item)| RowAction {
+            id: slint::format!("{i}"),
+            label: item.label.as_str().into(),
+            danger: item.is_destructive(),
+            disabled: false,
+        })
+        .collect();
+    menu.push(RowAction {
+        id: DELETE.into(),
+        // i18n: Dashboard library, the last entry of the open dashboard's "…" menu (verb phrase): asks, then deletes it
+        label: clarp_core::tr!("Delete dashboard").into(),
+        danger: true,
+        disabled: false,
+    });
+    MENU.with(|m| *m.borrow_mut() = vm.menu);
+    model_sync::sync_model_rc(&bridge.get_menu(), menu, |m| bridge.set_menu(m));
     if vm.blocks.is_empty() {
         model_sync::clear_model_rc(&bridge.get_blocks(), |m| bridge.set_blocks(m));
     } else {

@@ -2246,6 +2246,12 @@ class Handler(BaseHTTPRequestHandler):
                         "title": "Dynamic Pulse", "subtitle": "Live fleet & agent status",
                         "badge": "Live", "badge_tone": "good", "badge_count": 4,
                     },
+                    "menu": [
+                        {"label": "Clear history", "style": "destructive", "action": {"type": "action", "id": "clear"}},
+                        {"label": "History", "action": {"type": "drill_down", "title": "History", "action_id": "history"}},
+                        {"label": "Wake author", "action": {"type": "action", "id": "wake"}},
+                        {"label": "Leads nowhere", "action": {"type": "open_chat"}},
+                    ],
                     "sections": [
                         {
                             "title": "Fleet Overview",
@@ -3801,6 +3807,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"discarded": True, "artifact_id": artifact_id})
         if url.path in ("/artifacts/native-health/action", "/artifacts/native-archive/action"):
             return self.reply(200, {"ok": True, "message": "Probe sent"})
+        if url.path == "/dashboards/dynamic-pulse/action":
+            if body.get("action") == "history":
+                return self.reply(200, {"ok": True, "spec": {
+                    "header": {"title": "History"}, "blocks": [{"type": "card", "title": "Yesterday"}],
+                    "menu": [{"label": "Wake author", "action": {"type": "action", "id": "wake"}}],
+                }})
+            return self.reply(200, {"ok": True, "message": "History cleared", "refresh": False})
         if url.path == "/dashboards/health/action":
             return self.reply(200, {"ok": True, "message": "Dashboard probe sent", "refresh": False})
         if url.path == "/artifacts/native-health/refresh":

@@ -1,11 +1,18 @@
 //! Real Skia headless visual & geometry E2E check for Dynamic Pulse list rows
-//! and all 17 `pod_ui_v2` native blocks across dark/light themes and sizes.
+//! and all 17 `pod_ui_v2` native blocks across dark/light themes and sizes,
+//! and a dashboard's own entries in its "…" menu.
 use i_slint_backend_testing::{ElementHandle, ElementQuery};
 use slint::{ComponentHandle, Model};
 use std::time::Duration;
 
-use super::{Stage, check, run_stages, shot};
-use crate::{AppWindow, DashboardsBridge};
+use super::{Stage, check, open_row_menu, pick_row_action, posts, run_stages, shot};
+use crate::{AppWindow, DashboardsBridge, PrefEditor};
+
+const ACTION: &str = "/dashboards/dynamic-pulse/action";
+
+fn menu(w: &AppWindow) -> Vec<String> {
+    w.global::<DashboardsBridge>().get_menu().iter().map(|row| row.label.to_string()).collect()
+}
 
 fn chevrons(w: &AppWindow) -> Vec<ElementHandle> {
     ElementQuery::from_root(w)
@@ -120,6 +127,69 @@ pub fn run(out: String) {
                     shot(&out, "dynamic-pulse");
                     true
                 }
+            }),
+        ),
+        open_row_menu("open the dashboard's menu"),
+        (
+            "the menu lists the dashboard's entries, then deleting it",
+            Box::new({
+                let out = out.clone();
+                move |_, w, elapsed| {
+                    if elapsed < Duration::from_millis(300) {
+                        return false;
+                    }
+                    let shown = menu(w);
+                    check(
+                        shown == ["History", "Wake author", "Clear history", "Delete dashboard"],
+                        &format!("dashboard menu {shown:?}"),
+                    );
+                    shot(&out, "dynamic-pulse-menu");
+                    true
+                }
+            }),
+        ),
+        pick_row_action("choose the entry that destroys something", 2),
+        (
+            "it asks before it runs",
+            Box::new({
+                let out = out.clone();
+                move |_, w, elapsed| {
+                    if elapsed < Duration::from_millis(300) {
+                        return false;
+                    }
+                    let ask = w.global::<PrefEditor>();
+                    check(ask.get_confirm_title() == "Clear history?", "the question names the entry");
+                    check(posts(ACTION).is_empty(), "nothing runs before the answer");
+                    shot(&out, "dynamic-pulse-menu-confirm");
+                    ask.invoke_confirmed();
+                    true
+                }
+            }),
+        ),
+        (
+            "it runs once after a yes",
+            Box::new(|_, w, _| {
+                if w.global::<DashboardsBridge>().get_toast() != "History cleared" {
+                    return false;
+                }
+                let sent = posts(ACTION);
+                check(sent.len() == 1 && sent[0]["body"]["action"] == "clear", "the entry ran once");
+                true
+            }),
+        ),
+        open_row_menu("open the menu again"),
+        pick_row_action("choose History", 0),
+        (
+            "the menu follows the page that opened",
+            Box::new(|_, w, _| {
+                let b = w.global::<DashboardsBridge>();
+                if b.get_drill_depth() != 1 || b.get_drill_loading() {
+                    return false;
+                }
+                let shown = menu(w);
+                check(shown == ["Wake author", "Delete dashboard"], &format!("history menu {shown:?}"));
+                b.invoke_drill_back();
+                true
             }),
         ),
         (

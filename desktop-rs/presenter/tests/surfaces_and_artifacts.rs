@@ -631,6 +631,7 @@ fn dashboards_presenter_chunks_metrics_and_indexes_actions() {
                 },
             ],
         }],
+        menu: vec![],
     };
 
     let (blocks, actions) = project_native_blocks(&spec);

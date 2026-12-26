@@ -51,6 +51,42 @@ fn parse_action(value: &Value) -> Option<NativeDashboardAction> {
     })
 }
 
+fn action_item(obj: &Object) -> Option<NativeActionItem> {
+    let action = obj.get("action").and_then(parse_action)?;
+    let label = json::string(obj, "label");
+    if label.is_empty() {
+        return None;
+    }
+    let style = json::string(obj, "style").to_ascii_lowercase();
+    Some(NativeActionItem {
+        label,
+        icon: json::string(obj, "icon"),
+        style: if style.is_empty() {
+            "secondary".to_owned()
+        } else {
+            style
+        },
+        action,
+    })
+}
+
+/// A spec's own page-menu entries: `menu`, or its alias `menu_actions`. An
+/// entry without a name, or whose action would do nothing, is left out.
+pub(super) fn menu(spec: &Object) -> Vec<NativeActionItem> {
+    let Some(entries) = ["menu", "menu_actions"]
+        .iter()
+        .find_map(|key| spec.get(*key).and_then(Value::as_array))
+    else {
+        return Vec::new();
+    };
+    entries
+        .iter()
+        .filter_map(Value::as_object)
+        .filter_map(action_item)
+        .filter(|item| !item.label.trim().is_empty() && item.action.is_complete())
+        .collect()
+}
+
 fn parse_hero_action(value: &Value, default_style: &str) -> Option<NativeActionItem> {
     let obj = value.as_object()?;
     let (action, label_src) = if let Some(inner) = obj.get("action") {
@@ -527,24 +563,7 @@ fn parse_content(value: &Value) -> Option<NativeDashboardBlock> {
                 .map(|arr| {
                     arr.iter()
                         .filter_map(Value::as_object)
-                        .filter_map(|a| {
-                            let action = a.get("action").and_then(parse_action)?;
-                            let label = json::string(a, "label");
-                            if label.is_empty() {
-                                return None;
-                            }
-                            let style = json::string(a, "style").to_ascii_lowercase();
-                            Some(NativeActionItem {
-                                label,
-                                icon: json::string(a, "icon"),
-                                style: if style.is_empty() {
-                                    "secondary".to_owned()
-                                } else {
-                                    style
-                                },
-                                action,
-                            })
-                        })
+                        .filter_map(action_item)
                         .collect()
                 })
                 .unwrap_or_default();
@@ -645,7 +664,7 @@ pub fn parse_native_spec(value: &Value) -> Option<NativeDashboardSpec> {
         }
     }
 
-    let spec = NativeDashboardSpec { header, sections };
+    let spec = NativeDashboardSpec { header, sections, menu: menu(obj) };
     (!spec.is_empty()).then_some(spec)
 }
 
