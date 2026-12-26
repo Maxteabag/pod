@@ -148,7 +148,9 @@ export component Transcript inherits TranscriptClock {
             property <bool> dashcam-top: ScrollBook.dashcam-on && self.on-top;
             changed dashcam-top => { if (self.dashcam-top) { self.mark(); } }
             // The row across the viewport's bottom edge (or ending on it); only needed for dashcam.
-            property <bool> on-bottom: ScrollBook.dashcam-on && self.on-screen < list.visible-height && self.on-screen + self.height >= list.visible-height;
+            // Far down a long chat a row's place is rounded, so the last row ends a hair off the edge.
+            property <length> bottom-edge: list.visible-height - Grid.optical0_5;
+            property <bool> on-bottom: ScrollBook.dashcam-on && self.on-screen < self.bottom-edge && self.on-screen + self.height >= self.bottom-edge;
             property <int> at: index;
             // The first row of a reply being followed tells the list where
             // it is drawn (rules at `reply-id`).

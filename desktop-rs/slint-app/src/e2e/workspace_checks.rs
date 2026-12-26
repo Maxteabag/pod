@@ -1,5 +1,14 @@
 use super::*;
 
+/// The composer's height, 0 when it is folded away (`element` finds only what
+/// has a size). A composer that is not there at all counts as tall.
+fn composer_box_height(pane: &str) -> f32 {
+    let id = format!("composer-box:{pane}");
+    crate::window()
+        .and_then(|w| i_slint_backend_testing::ElementQuery::from_root(&w).match_predicate(move |e| e.accessible_id().is_some_and(|v| v == id.as_str())).find_first())
+        .map_or(999.0, |e| e.size().height)
+}
+
 /// `--check composer --out DIR`: drafts belong to their chat, a file is
 /// attached (Ctrl+Shift+O, `CLARP_TEST_ATTACH_FILE`), uploaded and removed,
 /// the queue and quota notices show, Ctrl+Enter queues the text with the
@@ -286,7 +295,7 @@ pub(super) fn composer_check(out: String) {
         })),
         ("auto-hide collapses unfocused empty composer", Box::new(|app, window, elapsed| {
             let pane = app.active_id();
-            let box_h = native_ui_checks::element(&format!("composer-box:{pane}")).map_or(999.0, |e| rect(&e).3);
+            let box_h = composer_box_height(&pane);
             if box_h > 1.0 && elapsed < Duration::from_millis(400) {
                 return false;
             }
@@ -329,7 +338,7 @@ pub(super) fn composer_check(out: String) {
         })),
         ("auto-hide re-hidden after Esc", Box::new(|app, _, elapsed| {
             let pane = app.active_id();
-            let box_h = native_ui_checks::element(&format!("composer-box:{pane}")).map_or(999.0, |e| rect(&e).3);
+            let box_h = composer_box_height(&pane);
             if (!report().transcript_focused || box_h > 1.0) && elapsed < Duration::from_millis(400) {
                 return false;
             }

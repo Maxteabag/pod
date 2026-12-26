@@ -35,7 +35,7 @@ env:
     scrollbar transcript scroll scroll-paint scroll-flash scroll-shake scroll-jump row-overlap composer live quiet-chat agent-messages conversation-view audience-flip a2a receipts
     artifacts artifact-open artifact-summary form-events render-spec artifact-keys link-hints keymap switcher panes sidebar archive banner
     layout-warning updates settings language themes fonts startup refocus avatars message-search host-search find-in-chat select-text mention customize chat-zoom gallery-connection-scope pod-ui-v2-visual
-    send desktop notify-daemon vim processes roster-stale roster-rows stop-receipt composer-buttons chrome stalled-turn pair narrow explorer all-hosts host-down backend-row kept-processes display-off
+    send desktop notify-daemon processes roster-stale roster-rows stop-receipt composer-buttons chrome stalled-turn pair narrow explorer all-hosts host-down backend-row kept-processes display-off
 
 jobs:
   test:

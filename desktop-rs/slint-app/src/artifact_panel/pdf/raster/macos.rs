@@ -77,6 +77,7 @@ unsafe extern "C" {
         space: Handle,
         bitmap_info: u32,
     ) -> Handle;
+    fn CGContextScaleCTM(context: Handle, sx: f64, sy: f64);
     fn CGContextConcatCTM(context: Handle, transform: Transform);
     fn CGContextClipToRect(context: Handle, rect: Rect);
     fn CGContextDrawPDFPage(context: Handle, page: Handle);
@@ -176,8 +177,8 @@ fn render_page(document: &Owned, number: i32) -> Result<RenderedPdfPage, String>
     let dest = Rect {
         origin: Point { x: 0.0, y: 0.0 },
         size: Size {
-            width: f64::from(width),
-            height: f64::from(height),
+            width: w,
+            height: h,
         },
     };
     // SAFETY: the bitmap uses width * height * 4 writable bytes. The
@@ -202,6 +203,9 @@ fn render_page(document: &Owned, number: i32) -> Result<RenderedPdfPage, String>
             CGContextRelease,
             "Could not allocate PDF bitmap context",
         )?;
+        // The drawing transform never enlarges a page: it would sit at its own
+        // size in the middle of the bitmap. Place it 1:1 and scale the context.
+        CGContextScaleCTM(context.handle, f64::from(width) / w, f64::from(height) / h);
         let transform = CGPDFPageGetDrawingTransform(page, CROP_BOX, dest, 0, true);
         CGContextConcatCTM(context.handle, transform);
         CGContextClipToRect(context.handle, crop);
