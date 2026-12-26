@@ -55,9 +55,9 @@ pub enum ClarpModule {
     Goals,
     Intentions,
     Janitors,
-    Podcasts,
     CarMode,
     Watch,
+    Widgets,
     Flic,
 }
 
@@ -80,9 +80,9 @@ impl ClarpModule {
         ClarpModule::Goals,
         ClarpModule::Intentions,
         ClarpModule::Janitors,
-        ClarpModule::Podcasts,
         ClarpModule::CarMode,
         ClarpModule::Watch,
+        ClarpModule::Widgets,
         ClarpModule::Flic,
     ];
 
@@ -110,7 +110,6 @@ impl ClarpModule {
         ClarpModule::Goals,
         ClarpModule::Intentions,
         ClarpModule::Dashboards,
-        ClarpModule::Podcasts,
     ];
 
     /// Canonical client module ID.
@@ -132,9 +131,9 @@ impl ClarpModule {
             Self::Goals => "goals",
             Self::Intentions => "intentions",
             Self::Janitors => "janitors",
-            Self::Podcasts => "podcasts",
             Self::CarMode => "carMode",
             Self::Watch => "watch",
+            Self::Widgets => "widgets",
             Self::Flic => "flic",
         }
     }
@@ -158,9 +157,9 @@ impl ClarpModule {
             Self::Goals => "Goals",
             Self::Intentions => "Intentions",
             Self::Janitors => "Janitors",
-            Self::Podcasts => "Podcasts",
             Self::CarMode => "Car Mode",
             Self::Watch => "Watch",
+            Self::Widgets => "Widgets",
             Self::Flic => "Flic",
         }
     }
@@ -193,8 +192,8 @@ impl ClarpModule {
             Self::Goals => &["goals"],
             Self::Intentions => &["intentions"],
             Self::Janitors => &["janitors"],
-            Self::Podcasts => &["podcasts"],
             Self::Watch => &["watch"],
+            Self::Widgets => &["widgets"],
             Self::Flic => &["flic"],
         }
     }
