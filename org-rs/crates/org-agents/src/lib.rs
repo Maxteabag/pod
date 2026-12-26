@@ -84,8 +84,10 @@ fn dlp_rules() -> &'static [DlpRule] {
     static RULES: OnceLock<Vec<DlpRule>> = OnceLock::new();
     RULES.get_or_init(|| {
         let specs: &[(&str, &str)] = &[
+            // Tool output is often cut off. A key without its last line is a key all the same, and
+            // nothing says where it ends.
             (
-                r"-{5}BEGIN [A-Z0-9 ]*PRIVATE KEY-{5}[\s\S]*?-{5}END [A-Z0-9 ]*PRIVATE KEY-{5}",
+                r"-{5}BEGIN [A-Z0-9 ]*PRIVATE KEY-{5}[\s\S]*?(?:-{5}END [A-Z0-9 ]*PRIVATE KEY-{5}|\z)",
                 "[REDACTED:PRIVATE_KEY]",
             ),
             (
@@ -94,8 +96,12 @@ fn dlp_rules() -> &'static [DlpRule] {
             ),
             (r"\bsk-[A-Za-z0-9_-]{8,}\b", "[REDACTED:API_KEY]"),
             (
-                r"\b(?:ghp|gho)_[A-Za-z0-9]{10,}\b|\bgithub_pat_[A-Za-z0-9_]{16,}\b",
+                r"\bgh[pousr]_[A-Za-z0-9]{10,}\b|\bgithub_pat_[A-Za-z0-9_]{16,}\b",
                 "[REDACTED:GITHUB_TOKEN]",
+            ),
+            (
+                r"\bpod_(?:at|rt|ht|rtk|gw|scim|boot|enr)_[A-Za-z0-9_-]{8,}",
+                "[REDACTED:POD_TOKEN]",
             ),
             (r"\bxox[baprs]-[A-Za-z0-9-]{8,}\b", "[REDACTED:SLACK_TOKEN]"),
             (r"\bAKIA[0-9A-Z]{16}\b", "[REDACTED:AWS_KEY]"),
@@ -488,6 +494,31 @@ mod tests {
             .expect("body");
         let val = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
         (status, val)
+    }
+
+    #[test]
+    fn scrubs_cut_off_keys_and_every_token_family() {
+        let begin = concat!("-----", "BEGIN PRIVATE KEY", "-----");
+        let end = concat!("-----", "END PRIVATE KEY", "-----");
+        let cut = format!("cat key.pem\n{begin}\nMIIEvExampleSecretBytes\n[output truncated]");
+        assert_eq!(
+            scrub_text(&cut),
+            ("cat key.pem\n[REDACTED:PRIVATE_KEY]".to_string(), 1)
+        );
+        let whole = format!("{begin}\nMIIEv\n{end} and the rest");
+        assert_eq!(scrub_text(&whole).0, "[REDACTED:PRIVATE_KEY] and the rest");
+        for family in ["ghp", "gho", "ghu", "ghs", "ghr"] {
+            let (text, count) = scrub_text(&format!("use {family}_1234567890abcdef1234 here"));
+            assert_eq!(
+                (text.as_str(), count),
+                ("use [REDACTED:GITHUB_TOKEN] here", 1)
+            );
+        }
+        for family in ["at", "rt", "ht", "rtk", "gw", "scim", "boot", "enr"] {
+            let (text, count) = scrub_text(&format!("use pod_{family}_0123456789abcdef here"));
+            assert_eq!((text.as_str(), count), ("use [REDACTED:POD_TOKEN] here", 1));
+        }
+        assert_eq!(scrub_text("run pod_at_once").1, 0);
     }
 
     #[tokio::test]

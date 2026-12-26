@@ -27,18 +27,58 @@ pub fn validate_room_id(room_id: &str) -> Result<&str, String> {
     Ok(room_id)
 }
 
+fn is_loopback(url: &reqwest::Url) -> bool {
+    let host = url.host_str().unwrap_or_default();
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    match bare.parse::<std::net::IpAddr>() {
+        Ok(ip) => ip.is_loopback(),
+        Err(_) => bare.trim_end_matches('.').eq_ignore_ascii_case("localhost"),
+    }
+}
+
 impl BridgeClient {
+    /// Every request carries the token, so it goes over https, or stays on this machine.
     pub fn new(base_url: impl Into<String>, token: impl Into<String>) -> Result<Self, String> {
-        let http = reqwest::Client::builder()
+        Self::build(base_url.into(), token.into(), false)
+    }
+
+    /// For a network that keeps what it carries to itself, such as one between containers.
+    pub fn over_cleartext(
+        base_url: impl Into<String>,
+        token: impl Into<String>,
+    ) -> Result<Self, String> {
+        Self::build(base_url.into(), token.into(), true)
+    }
+
+    fn build(base_url: String, token: String, cleartext: bool) -> Result<Self, String> {
+        let base_url = base_url.trim().trim_end_matches('/').to_string();
+        let url = reqwest::Url::parse(&base_url).map_err(|e| format!("invalid base_url: {e}"))?;
+        let loopback = is_loopback(&url);
+        match url.scheme() {
+            "https" => {}
+            "http" if loopback || cleartext => {}
+            "http" => {
+                return Err(
+                    "refusing to send the token over http:// to another machine; use https://, \
+                     or --allow-insecure-http on a network you trust"
+                        .to_string(),
+                )
+            }
+            _ => return Err("the organization URL must use https://".to_string()),
+        }
+        let mut http = reqwest::Client::builder()
             .timeout(Duration::from_secs(30))
-            .redirect(reqwest::redirect::Policy::none())
+            .redirect(reqwest::redirect::Policy::none());
+        if loopback {
+            // A proxy from the environment would take the request, and the token, elsewhere.
+            http = http.no_proxy();
+        }
+        let http = http
             .build()
             .map_err(|e| format!("failed to build HTTP client: {e}"))?;
-        let base_url = base_url.into().trim_end_matches('/').to_string();
-        reqwest::Url::parse(&base_url).map_err(|e| format!("invalid base_url: {e}"))?;
         Ok(Self {
             base_url,
-            token: token.into(),
+            token,
             http,
         })
     }
@@ -473,6 +513,37 @@ mod tests {
             let _ = axum::serve(listener, app).await;
         });
         format!("http://{addr}")
+    }
+
+    #[test]
+    fn the_token_does_not_leave_the_machine_in_the_clear() {
+        for local in [
+            "http://127.0.0.1:8787",
+            "http://127.8.9.1",
+            "http://localhost:8787/",
+            "http://LOCALHOST",
+            "http://[::1]:8787",
+            "https://org.example.test",
+        ] {
+            assert!(BridgeClient::new(local, "t").is_ok(), "{local}");
+        }
+        for remote in [
+            "http://org.example.test",
+            "http://192.168.1.4:8787",
+            "http://[2001:db8::1]",
+            "http://localhost.example.test",
+            "http://127.0.0.1.example.test",
+            "http://127.0.0.1@example.test",
+        ] {
+            assert!(BridgeClient::new(remote, "t").is_err(), "{remote}");
+            assert!(
+                BridgeClient::over_cleartext(remote, "t").is_ok(),
+                "{remote}"
+            );
+        }
+        for other in ["ftp://org.example.test", "file:///etc", "org.example.test"] {
+            assert!(BridgeClient::over_cleartext(other, "t").is_err(), "{other}");
+        }
     }
 
     #[tokio::test]

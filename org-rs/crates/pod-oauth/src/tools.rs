@@ -1,5 +1,6 @@
 use super::*;
 use crate::mcp::Session;
+use tokio::sync::OwnedMutexGuard;
 
 struct Invocation<'a> {
     id: &'a str,
@@ -42,6 +43,61 @@ impl Invocation<'_> {
     }
 }
 
+/// One refresh of a login, with all it needs to end without its caller. It keeps the login's
+/// turn, so whoever waits for it finds the new token.
+struct Rotation {
+    broker: Broker,
+    user: String,
+    id: String,
+    policy: Policy,
+    old: Vec<u8>,
+    _turn: OwnedMutexGuard<()>,
+}
+
+impl Rotation {
+    async fn run(self, mut grant: Grant) -> Result<Grant> {
+        let (broker, user, id) = (&self.broker, &self.user, &self.id);
+        if let Err(e) = grant.refresh(broker.net, &self.policy).await {
+            if matches!(e, Error::Reconnect) {
+                self.retire()?;
+            }
+            return Err(e);
+        }
+        let blob = broker.key.seal(user, id, "grant", &grant)?;
+        // Rotation belongs to the login, independently of an intervening
+        // policy edit or caller token expiry. The old secret is single-use.
+        let saved = broker.write(|db| {
+            if db.execute(
+                "UPDATE connector_grants SET secret=? WHERE who=? AND id=? AND secret=?",
+                (&blob, user, id, &self.old),
+            )? != 1
+            {
+                return Err(Error::Conflict);
+            }
+            audit(db, user, id, "refreshed")
+        });
+        if let Err(e) = saved {
+            broker.discard(user, id, &blob)?;
+            broker.flush_for(user).await;
+            return Err(e);
+        }
+        Ok(grant)
+    }
+
+    fn retire(&self) -> Result<()> {
+        self.broker.write(|db| {
+            if db.execute(
+                "DELETE FROM connector_grants WHERE who=? AND id=? AND secret=?",
+                (&self.user, &self.id, &self.old),
+            )? != 0
+            {
+                audit(db, &self.user, &self.id, "login_required")?;
+            }
+            Ok(())
+        })
+    }
+}
+
 impl Broker {
     // Only return actual pending connector calls. An unrelated decision
     // with a similar title or a hand-written payload is never eligible.
@@ -81,7 +137,7 @@ impl Broker {
         })
     }
 
-    fn lock(&self, who: &str, id: &str) -> Result<Arc<AsyncMutex<()>>> {
+    pub(crate) fn lock(&self, who: &str, id: &str) -> Result<Arc<AsyncMutex<()>>> {
         let mut locks = self.locks.lock().map_err(|_| Error::Store)?;
         locks.retain(|_, v| v.strong_count() > 0);
         let entry = locks.entry((who.into(), id.into())).or_default();
@@ -95,53 +151,29 @@ impl Broker {
         call: &Invocation<'_>,
         failed: Option<&str>,
     ) -> Result<Grant> {
-        let lock = self.lock(&call.user, call.id)?;
-        let _guard = lock.lock().await;
-        let (mut grant, _, old) = self.authorized(actor, |db, p| {
+        let turn = self.lock(&call.user, call.id)?.lock_owned().await;
+        let (grant, _, old) = self.authorized(actor, |db, p| {
             call.check(db, p, actor)?;
             self.grant(db, &p.user, call.id)
         })?;
         if !grant.needs_refresh() && failed != Some(&grant.access) {
             return Ok(grant);
         }
-        if let Err(e) = grant.refresh(self.net, &call.policy).await {
-            if matches!(e, Error::Reconnect) {
-                self.retire_login(call, &old)?;
-            }
-            return Err(e);
-        }
-        let blob = self.key.seal(&call.user, call.id, "grant", &grant)?;
-        // Rotation belongs to the login, independently of an intervening
-        // policy edit or caller token expiry. The old secret is single-use.
-        let saved = self.write(|db| {
-            if db.execute(
-                "UPDATE connector_grants SET secret=? WHERE who=? AND id=? AND secret=?",
-                (&blob, &call.user, call.id, old),
-            )? != 1
-            {
-                return Err(Error::Conflict);
-            }
-            audit(db, &call.user, call.id, "refreshed")
-        });
-        if let Err(e) = saved {
-            self.discard(&call.user, call.id, &blob)?;
-            self.flush_for(&call.user).await;
-            return Err(e);
-        }
+        // The provider ends the old refresh token when it issues the next one. From the request
+        // until the new one is saved, a caller that hangs up must not take the login with it.
+        let rotation = Rotation {
+            broker: self.clone(),
+            user: call.user.clone(),
+            id: call.id.to_owned(),
+            policy: call.policy.clone(),
+            old,
+            _turn: turn,
+        };
+        let grant = tokio::spawn(rotation.run(grant))
+            .await
+            .map_err(|_| Error::Store)??;
         self.authorized(actor, |db, p| call.check(db, p, actor))?;
         Ok(grant)
-    }
-    fn retire_login(&self, call: &Invocation<'_>, old: &[u8]) -> Result<()> {
-        self.write(|db| {
-            if db.execute(
-                "DELETE FROM connector_grants WHERE who=? AND id=? AND secret=?",
-                (&call.user, call.id, old),
-            )? != 0
-            {
-                audit(db, &call.user, call.id, "login_required")?;
-            }
-            Ok(())
-        })
     }
     pub(crate) async fn invoke(
         &self,

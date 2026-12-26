@@ -21,6 +21,10 @@ use org_core::{
 use registry::{delete_server, list_servers, register_server, update_server};
 
 pub const APPROVAL_TTL_MS: i64 = 15 * 60 * 1000; // 15 minutes
+
+/// How long a card stays listed. It holds the arguments of its call, which the audit log does not;
+/// who asked and who answered stays in the log for good. No card this old can still be used.
+const APPROVAL_KEPT_MS: i64 = 90 * 24 * 60 * 60 * 1000; // 90 days
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -220,15 +224,12 @@ fn check_org_mcp_lock(
     Ok(())
 }
 
-fn normalized_approval_arguments(params: &Value) -> Value {
-    let mut args = params
+/// What the tool is asked: the approver is shown all of it, and an approval holds for exactly that.
+fn approval_arguments(params: &Value) -> Value {
+    params
         .get("arguments")
         .cloned()
-        .unwrap_or_else(|| json!({}));
-    if let Some(obj) = args.as_object_mut() {
-        obj.remove("approval_id");
-    }
-    args
+        .unwrap_or_else(|| json!({}))
 }
 
 fn canonical_arguments_digest(args: &Value) -> (String, String) {

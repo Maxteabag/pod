@@ -2,7 +2,7 @@
 //! supplies these from the authenticated member's current organization policy.
 use super::*;
 
-#[derive(Default, Serialize, PartialEq, Eq)]
+#[derive(Clone, Default, Serialize, PartialEq, Eq)]
 pub struct Policy {
     pub revision: u64,
     pub denied: Vec<String>,
