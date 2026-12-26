@@ -97,8 +97,8 @@ pub(super) fn state(name: &str) -> Vec<Binding> {
             b("next-agent", &[], tr!("Next agent"), false, Rows, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens the agent above in the list.
             b("previous-agent", &[], tr!("Previous agent"), false, Rows, false),
-            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It the orchestrator that routes your messages to agents.
-            b("orchestrator", &[], tr!("Orchestrator settings"), false, Always, false),
+            // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It opens Auto-routing, which sends messages to the best-matching agent (noun).
+            b("orchestrator", &[], tr!("Auto-routing"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It picks the chat's typeface and size for this reading theme, previewed in the chat.
             b("choose-font", &[], tr!("Choose font…"), false, Always, false),
             // i18n: Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It goes back to the reading theme's own typeface and size.

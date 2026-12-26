@@ -4575,17 +4575,6 @@ msgstr ""
 msgid "Or pair with a one-time code"
 msgstr "或使用一次性配对码配对"
 
-#. Orchestrator dialog, title (noun, translated as a descriptive word, not kept as a name: a model that routes requests to agents)
-#. All agents overview, tooltip of the button that opens the Orchestrator dialog (noun, translated: the model that routes messages to agents)
-#. Settings > Host, the orchestrator row's label (noun): the orchestrator that routes messages to agents
-msgid "Orchestrator"
-msgstr "编排器"
-
-#. Settings page and Ctrl+K, a setting's name, the row label (an action row that opens or does something). What it does: The orchestrator that routes your messages to agents.
-#. Keys (key context “Everywhere”): the name of a key's action, in the shortcut bar, Keys help (?) and the key-binding editor. It the orchestrator that routes your messages to agents.
-msgid "Orchestrator settings"
-msgstr "编排器设置"
-
 #. Organization MCP tab filter chip for org-wide servers (noun)
 #. Organization Skills tab filter chip for organization-wide skills (noun)
 msgid "Org"
@@ -4720,10 +4709,6 @@ msgstr "Pod 桌面端"
 #. Settings > Host & About, subtitle noting the desktop client uses Slint under its Royalty-Free 2.0 license
 msgid "Pod Desktop uses Slint under the Royalty-Free 2.0 license."
 msgstr "Pod Desktop 根据 Royalty-Free 2.0 许可证使用 Slint。"
-
-#. Settings > About, the desktop app's version; {} is the version number
-msgid "Pod Desktop {}"
-msgstr "Pod 桌面端 {}"
 
 #. preview versions window, the window's title in the window manager; Clarp is the product name
 msgid "Pod preview versions"

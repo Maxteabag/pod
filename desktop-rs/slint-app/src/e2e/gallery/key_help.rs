@@ -74,7 +74,7 @@ pub(super) fn stages(stages: &mut Vec<Stage>, out: &str) {
                     sheets::page(w, Key::End, false);
                     // Whatever the keys are, one button leads to them.
                     check(
-                        in_window(w, labelled(&clarp_core::tr!("Edit shortcuts"))),
+                        in_window(w, labelled(&clarp_core::tr!("Customize key bindings"))),
                         &format!("{case} help offers the shortcut editor"),
                     );
                     if case == "custom" {
