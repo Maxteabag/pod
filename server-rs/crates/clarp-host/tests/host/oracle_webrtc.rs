@@ -774,7 +774,14 @@ fn oracle_webrtc_pack_prepares_refreshes_attaches_and_forks() {
     );
     let prepared = read();
     assert_eq!(prepared["upstream_path"], "/v1/live/connections");
-    assert_eq!(prepared["session"], body["session"]);
+    // Each session is told the time it was made at, to the second: the rest is the same.
+    let timeless = |session: &Value| {
+        let said = session.to_string();
+        let (before, from) = said.split_once(r#"\"now\":\""#).unwrap();
+        let (_, after) = from.split_once(r#"\""#).unwrap();
+        format!("{before}{after}")
+    };
+    assert_eq!(timeless(&prepared["session"]), timeless(&body["session"]));
     assert_eq!(prepared["transport"], body["transport"]);
     let mute = |attempt_id: &str| json!({"attempt_id":attempt_id,"event":{"type":"session.input_audio.mute"}});
     assert_eq!(post(CONTROL, &mute("direct"))["accepted"], true);
