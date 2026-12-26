@@ -3459,6 +3459,7 @@ by both tracks. Once the day's taps are spent, nothing is checked until the next
   "quiet_hours_start": 22,
   "quiet_hours_end": 8,
   "daily_budget": 4,
+  "audit_log": false,
   "taps_today": 0
 }
 ```
@@ -3470,6 +3471,8 @@ by both tracks. Once the day's taps are spent, nothing is checked until the next
 - `quiet_hours_start`, `quiet_hours_end`: local hours 0-23; quiet runs from start up to end, across
   midnight when start is later. The same hour twice: never quiet.
 - `daily_budget`: 0-50 taps a day for the whole fleet. `taps_today`: taps delivered today (read only).
+- `audit_log` (contract 309): whether the Host keeps why each check spoke or stayed silent
+  ([the audit trail](#the-audit-trail-proactive-audit)).
 
 `PUT /proactive-settings` takes any of the settable fields, answers the whole object, and every
 app is told with `{"type": "proactive-settings-updated", ...the same fields}`. A value out of range
@@ -3500,6 +3503,53 @@ the tap's row id, and, where the owner's `update` choice is on, a push titled wi
 name whose body is the tap's words and which opens that chat. A muted or snoozed chat and a
 helper's are told silently (no alert, push, badge or unread mark), as for any note; unlike a note,
 a tap does not end a snooze. Lockdown and a phone's own switches hold as for every push.
+
+#### The audit trail: `/proactive-audit`
+
+Feature `proactive_audit_log`, Rust Host contract 309. Off by default; the owner turns it on with
+`PUT /proactive-settings` `{"audit_log": true}`. While it is off the Host writes no entry. While it
+is on it keeps the last 300 in `proactive-audit.jsonl` in its data folder (mode `0600`), never the
+conversation a check read. Turning it off keeps what was written until it is cleared.
+
+`GET /proactive-audit?limit=100` (1-300, default 100) answers the newest first:
+
+```json
+{
+  "audit_log": true,
+  "entries": [
+    {
+      "id": "9f2c41d07ab3e655",
+      "timestamp_ms": 1798275600000,
+      "track": "second_thought",
+      "session": "reader",
+      "agent_name": "Reader",
+      "turn_id": 42,
+      "outcome": "silent",
+      "private_note": "The answer is right and complete; nothing to add.",
+      "message_preview": "",
+      "provider": "claude",
+      "model": "claude-opus-5-6",
+      "duration_ms": 18250
+    }
+  ]
+}
+```
+
+- `outcome`: `spoke`, `silent`, or `skipped`, `dropped` or `error` followed by a colon and the
+  reason (`skipped: quiet hours`, `skipped: daily budget spent`,
+  `dropped: turned off, quiet hours or budget`, `error: no answer`). A Second Thought whose finding
+  the model judged moot because the chat went on is `silent: no longer matters`. An app reads the
+  word before the colon and shows an unknown one as it is.
+- `private_note`: the model's own line on why, up to 500 characters; empty where no model answered.
+  Where the chat went on while a Second Thought looked, it has two lines: what the model found, then
+  why that still matters or no longer does. `message_preview`: up to the first 160 characters of
+  what it said; empty unless it spoke. What is plainly a secret is taken out of both.
+- A Second Thought has one entry for each turn it looked at, with `turn_id`. A Lingering sweep has
+  no `turn_id`: one entry for each chat it wanted to tap, or one with an empty `session` and
+  `agent_name` where it tapped none. The times Lingering wakes and asks no model are not entries.
+
+`DELETE /proactive-audit` removes every entry, answers `{"ok": true}` and leaves the switch as it
+is. Both are the owner's alone: `403` for an agent's token and for a limited device.
 
 ### Inspecting a background process: `GET /background-jobs/<job_id>`
 

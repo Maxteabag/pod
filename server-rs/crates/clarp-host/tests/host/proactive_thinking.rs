@@ -27,7 +27,7 @@ if "--no-session-persistence" in sys.argv:
                                 "pid": os.getpid(), "told": told}) + "\n")
     if "<since>" in prompt:
         speak = not (root / "moot").exists()
-        print(json.dumps({"speak": speak, "private_note": "n",
+        print(json.dumps({"speak": speak, "private_note": "still open" if speak else "already settled",
                           "message": "Circling back to earlier: ask first." if speak else ""}))
         raise SystemExit(0)
     while (root / "hold").exists() and not (root / "go").exists():
@@ -35,7 +35,7 @@ if "--no-session-persistence" in sys.argv:
     if "<notebook>" in prompt:
         chat = prompt.split("] #", 1)[1].split("\n", 1)[0]
         print(json.dumps({"messages": [{"chat": "#" + chat, "text": "Worth a look: the README."}],
-                          "notebook": "# Notes\n- the user looked at the files", "private_note": "n"}))
+                          "notebook": "# Notes\n- the user looked at the files", "private_note": "the README is new"}))
     elif (root / "silent").exists() or prompt.rsplit("User: ", 1)[1].startswith("Never mind."):
         print(json.dumps({"speak": False, "message": "", "private_note": "nothing new"}))
     else:
@@ -268,6 +268,7 @@ fn a_second_thought_runs_only_where_it_is_on_and_speaks_into_that_chat_with_the_
     assert_eq!(settings["model"], "claude-opus-5-6");
     assert_eq!(settings["daily_budget"], 4);
     assert_eq!(settings["taps_today"], 0);
+    assert_eq!(settings["audit_log"], false);
 
     let workspace = place.root.join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
@@ -458,7 +459,7 @@ fn a_check_goes_on_when_the_chat_does_and_the_model_judges_whether_it_still_matt
         % 24;
     put(
         json!({"second_thought_enabled": true, "quiet_hours_start": hour,
-               "quiet_hours_end": (hour + 2) % 24}),
+               "quiet_hours_end": (hour + 2) % 24, "audit_log": true}),
     );
     host.send(&session, "What is here?", "moved-1");
     wait_for("the turn in quiet hours", || host.state(&session) == "done");
@@ -516,6 +517,22 @@ fn a_check_goes_on_when_the_chat_does_and_the_model_judges_whether_it_still_matt
     assert!(argv.windows(2).any(|pair| pair == ["--tools", ""]));
     assert!(!argv.contains(&"--dangerously-skip-permissions"));
 
+    // The trail keeps what it found and why that still matters.
+    let kept = |outcome: &str| -> Vec<Value> {
+        let mut entries = host.get("/proactive-audit")["entries"].clone();
+        let entries = entries.as_array_mut().unwrap();
+        entries.retain(|entry| entry["outcome"] == outcome);
+        std::mem::take(entries)
+    };
+    assert_eq!(kept("skipped: quiet hours").len(), 1);
+    wait_for("both taps in the trail", || kept("spoke").len() == 2);
+    let spoke = kept("spoke");
+    let anew = spoke
+        .iter()
+        .find(|entry| entry["message_preview"] == "Circling back to earlier: ask first.")
+        .unwrap();
+    assert_eq!(anew["private_note"], "a new fact\nstill open");
+
     // Moot by now, as the model judges: the older finding is not said.
     std::fs::remove_file(place.root.join("go")).unwrap();
     std::fs::write(place.root.join("moot"), "").unwrap();
@@ -532,6 +549,11 @@ fn a_check_goes_on_when_the_chat_does_and_the_model_judges_whether_it_still_matt
     assert_eq!(texts().len(), 2, "{:?}", texts());
     assert_eq!(host.get("/proactive-settings")["taps_today"], 2);
 
+    let moot = kept("silent: no longer matters");
+    assert_eq!(moot.len(), 1, "{moot:?}");
+    assert_eq!(moot[0]["private_note"], "a new fact\nalready settled");
+    assert_eq!(moot[0]["message_preview"], "");
+
     // Turned off while it looks: what it found is not said.
     std::fs::remove_file(place.root.join("go")).unwrap();
     let before = checks(&place).len();
@@ -544,6 +566,10 @@ fn a_check_goes_on_when_the_chat_does_and_the_model_judges_whether_it_still_matt
     });
     std::thread::sleep(Duration::from_secs(3));
     assert_eq!(texts().len(), 2, "{:?}", texts());
+    let dropped = kept("dropped: turned off, quiet hours or budget");
+    assert_eq!(dropped.len(), 1, "{dropped:?}");
+    assert_eq!(dropped[0]["private_note"], "a new fact");
+    assert_eq!(dropped[0]["message_preview"], "");
 }
 
 /// Codex and Antigravity check with the same full access, in the agent's folder, and keep no
@@ -657,7 +683,10 @@ fn lingering_reads_the_new_exchanges_once_keeps_its_notebook_and_taps_the_chat_i
     let (status, changed) = host.ask(
         "PUT",
         "/proactive-settings",
-        Some(&json!({"lingering_enabled": true, "quiet_hours_start": 0, "quiet_hours_end": 0})),
+        Some(
+            &json!({"lingering_enabled": true, "quiet_hours_start": 0, "quiet_hours_end": 0,
+                     "audit_log": true}),
+        ),
     );
     assert_eq!(status, 200, "{changed}");
     assert_eq!(changed["lingering_enabled"], true);
@@ -723,9 +752,106 @@ fn lingering_reads_the_new_exchanges_once_keeps_its_notebook_and_taps_the_chat_i
         "# Notes\n- the user looked at the files"
     );
     assert_eq!(host.get("/proactive-settings")["taps_today"], 1);
+    let kept = &host.get("/proactive-audit")["entries"];
+    assert_eq!(kept.as_array().unwrap().len(), 1, "{kept}");
+    assert_eq!(kept[0]["track"], "lingering");
+    assert_eq!(kept[0]["session"], session.as_str());
+    assert_eq!(kept[0]["outcome"], "spoke");
+    assert_eq!(kept[0]["private_note"], "the README is new");
+    assert_eq!(kept[0]["message_preview"], "Worth a look: the README.");
+    assert!(kept[0].get("turn_id").is_none(), "{kept}");
     host.kill();
     let host = place.start_in("lingering-owner", &args, &world);
     std::thread::sleep(Duration::from_secs(3));
     assert_eq!(checks(&place).len(), 1);
     assert_eq!(taps(&host, &session, "lingering").len(), 1);
+}
+
+/// Off, a check leaves no trace of its reasoning on the disk; on, the model's own line is kept
+/// for a check that stayed silent and for one that spoke, for the owner and no agent, until he
+/// clears it.
+#[test]
+fn the_audit_trail_keeps_why_a_check_spoke_or_stayed_silent_only_while_the_owner_has_it_on() {
+    let place = Place::new("proactive-audit");
+    let claude = place.root.join("claude");
+    program(&claude, CLAUDE);
+    let world = [("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap())];
+    let host = place.start_in("proactive-audit-owner", &[], &world);
+    let features = &host.get("/server-info")["capabilities"]["features"];
+    assert!(
+        features
+            .as_array()
+            .unwrap()
+            .contains(&json!("proactive_audit_log"))
+    );
+    let made = host.post("/agents", json!({"name": "Reader", "backend": "claude"}));
+    let session = made["session"].as_str().unwrap().to_owned();
+    let on = json!({"second_thought_enabled": true, "quiet_hours_start": 0,
+                    "quiet_hours_end": 0, "daily_budget": 10});
+    assert_eq!(host.ask("PUT", "/proactive-settings", Some(&on)).0, 200);
+    let file = place.root.join("data/proactive-audit.jsonl");
+
+    host.send(&session, "What is here?", "audit-1");
+    wait_for("the unrecorded tap", || {
+        taps(&host, &session, "second_thought").len() == 1
+    });
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(!file.exists());
+    assert_eq!(
+        host.get("/proactive-audit"),
+        json!({"audit_log": false, "entries": []})
+    );
+
+    let (status, changed) = host.ask(
+        "PUT",
+        "/proactive-settings",
+        Some(&json!({"audit_log": true})),
+    );
+    assert_eq!((status, &changed["audit_log"]), (200, &json!(true)));
+    let entries = || host.get("/proactive-audit")["entries"].clone();
+    let count = || entries().as_array().unwrap().len();
+    std::fs::write(place.root.join("silent"), "").unwrap();
+    host.send(&session, "And now?", "audit-2");
+    wait_for("the silent check's entry", || count() == 1);
+    std::fs::remove_file(place.root.join("silent")).unwrap();
+    host.send(&session, "Once more?", "audit-3");
+    wait_for("the spoken check's entry", || count() == 2);
+
+    let kept = entries();
+    assert_eq!(kept[0]["outcome"], "spoke", "{kept}");
+    assert_eq!(kept[0]["private_note"], "a new fact");
+    assert_eq!(
+        kept[0]["message_preview"],
+        "On second thought: ask for the statement first."
+    );
+    assert_eq!(kept[1]["outcome"], "silent");
+    assert_eq!(kept[1]["private_note"], "nothing new");
+    assert_eq!(kept[1]["message_preview"], "");
+    for entry in kept.as_array().unwrap() {
+        assert_eq!(entry["track"], "second_thought");
+        assert_eq!(entry["session"], session.as_str());
+        assert_eq!(entry["agent_name"], row(&host, &session)["persona"]);
+        assert_eq!(entry["provider"], "claude");
+        assert_eq!(entry["model"], "claude-opus-5-6");
+        assert!(entry["turn_id"].is_u64() && entry["duration_ms"].is_u64());
+        assert!(entry["timestamp_ms"].as_i64().unwrap() > 0);
+    }
+    let newest = host.get("/proactive-audit?limit=1");
+    assert_eq!(newest["entries"], json!([kept[0]]));
+
+    let tools = clarp_host::tool_token(&host.token);
+    let (limited, _) = pair(&host, "Guest", "limited");
+    for stranger in [&tools, &limited] {
+        for method in ["GET", "DELETE"] {
+            let (status, _) = host.ask_as(stranger, method, "/proactive-audit", None);
+            assert_eq!(status, 403, "{method}");
+        }
+    }
+    assert_eq!(count(), 2);
+    assert_eq!(host.ask("DELETE", "/proactive-audit", None).0, 200);
+    assert!(!file.exists());
+    assert_eq!(
+        host.get("/proactive-audit"),
+        json!({"audit_log": true, "entries": []})
+    );
 }

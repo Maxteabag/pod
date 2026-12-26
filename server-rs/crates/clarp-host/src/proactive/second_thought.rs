@@ -12,13 +12,14 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use clarp_actor::conversation::Which;
 use clarp_kernel::turn::{Outcome, Settled};
 use serde_json::Value;
 use tokio::sync::broadcast::error::RecvError;
 
+use super::audit::{self, Entry, Verdict};
 use super::{Settings, Track, exchanges, ledger};
 use crate::config::EffectiveGateway;
 use crate::edge::App;
@@ -149,52 +150,63 @@ async fn workspace(app: &App, member: &Member, turn: &Settled) -> Option<once::W
 
 async fn check(app: App, member: Arc<Member>, turn: Settled) {
     tokio::time::sleep(SETTLE).await;
-    let session = member.record.session.clone();
-    let outcome = run(&app, &member, &turn).await;
+    let began = Instant::now();
+    let settings = Settings::of(&app.fleet.directory());
+    let verdict = run(&app, &settings, &member, &turn).await;
     eprintln!(
-        "clarp-host: second thought for {session} turn {}: {outcome}",
-        turn.id.0
+        "clarp-host: second thought for {} turn {}: {}",
+        member.record.session, turn.id.0, verdict.outcome
     );
+    let about = Some(&member.record);
+    let mut entry = Entry::of(
+        &app,
+        &settings,
+        Track::SecondThought,
+        about,
+        began,
+        &verdict,
+    );
+    entry.turn_id = Some(turn.id.0);
+    audit::record(&app, &entry);
 }
 
-async fn run(app: &App, member: &Arc<Member>, turn: &Settled) -> &'static str {
+async fn run(app: &App, settings: &Settings, member: &Arc<Member>, turn: &Settled) -> Verdict {
     let directory = app.fleet.directory();
-    let settings = Settings::of(&directory);
     let runs = directory
         .by_id(&member.record.agent_id)
-        .map(|now| super::runs_for(&directory, &settings, Track::SecondThought, &now.record));
+        .map(|now| super::runs_for(&directory, settings, Track::SecondThought, &now.record));
     drop(directory);
     match runs {
-        None => return "skipped: agent gone",
-        Some(false) => return "skipped: turned off",
+        None => return "skipped: agent gone".into(),
+        Some(false) => return "skipped: turned off".into(),
         Some(true) => {}
     }
     if EffectiveGateway::for_app(app).profiles_only() {
-        return "skipped: managed gateway";
+        return "skipped: managed gateway".into();
     }
     let local = super::local_now(app);
     if settings.quiet_at(super::hour_of(&local)) {
-        return "skipped: quiet hours";
+        return "skipped: quiet hours".into();
     }
     if ledger::taps_today(app, &super::day_of(&local)) >= settings.daily_budget {
-        return "skipped: daily budget spent";
+        return "skipped: daily budget spent".into();
     }
     let Ok(page) = member
         .agent
         .tail(ROWS, Which::WithoutAutomatedOrCoordination)
         .await
     else {
-        return "error: conversation unavailable";
+        return "error: conversation unavailable".into();
     };
     let all = exchanges::pair(&page.entries);
     let Some(at) = all
         .iter()
         .rposition(|exchange| exchange.has_turn(turn.id.0))
     else {
-        return "skipped: exchange not found";
+        return "skipped: exchange not found".into();
     };
     if all[at].reply().is_empty() {
-        return "skipped: no reply";
+        return "skipped: no reply".into();
     }
     let sent = jiff::Timestamp::from_millisecond(turn.ended_at_ms)
         .map(|at| {
@@ -214,7 +226,7 @@ async fn run(app: &App, member: &Arc<Member>, turn: &Settled) -> &'static str {
         effort: None,
     };
     let Some(workspace) = workspace(app, member, turn).await else {
-        return "error: agent unavailable";
+        return "error: agent unavailable".into();
     };
     let provider = &settings.provider;
     let answer =
@@ -225,51 +237,72 @@ async fn run(app: &App, member: &Arc<Member>, turn: &Settled) -> &'static str {
                     "clarp-host: a second thought was not answered: {}",
                     why.words()
                 );
-                return "error: no answer";
+                return "error: no answer".into();
             }
         };
-    let Some(mut message) = spoken(&answer) else {
-        return "silent";
+    let Some(thought) = Thought::read(&answer) else {
+        return "error: unreadable answer".into();
+    };
+    let mut verdict = Verdict {
+        outcome: "silent",
+        note: thought.note,
+        message: String::new(),
+    };
+    let Some(mut message) = thought.message else {
+        return verdict;
     };
     let Ok(page) = member
         .agent
         .tail(ROWS, Which::WithoutAutomatedOrCoordination)
         .await
     else {
-        return "error: conversation unavailable";
+        verdict.outcome = "error: conversation unavailable";
+        return verdict;
     };
     let since = exchanges::since(&page.entries, turn.id.0, turn.ended_at_ms, super::written);
     if let Some(since) = since {
-        message = match still_matters(app, &settings, &transcript, &answer, &since).await {
-            Ok(Some(message)) => message,
-            Ok(None) => return "silent: no longer matters",
+        let judged = match still_matters(app, settings, &transcript, &answer, &since).await {
+            Ok(judged) => judged,
             Err(why) => {
                 eprintln!(
                     "clarp-host: whether a second thought still matters was not answered: {}",
                     why.words()
                 );
-                return "error: chat went on, not judged";
+                None
             }
         };
+        let Some(judged) = judged else {
+            verdict.outcome = "error: chat went on, not judged";
+            return verdict;
+        };
+        // Both of its lines are kept: what it found, and why that still matters or no longer does.
+        verdict.note = format!("{}\n{}", verdict.note.trim(), judged.note.trim());
+        let Some(anew) = judged.message else {
+            verdict.outcome = "silent: no longer matters";
+            return verdict;
+        };
+        message = anew;
     }
     let name = turn.id.0.to_string();
     if super::deliver(app, member, Track::SecondThought, &name, &message).await {
-        "spoke"
+        verdict.outcome = "spoke";
+        verdict.message = message;
     } else {
-        "dropped: turned off, quiet hours or budget"
+        verdict.outcome = super::UNDELIVERED;
     }
+    verdict
 }
 
 /// Whether a finding still matters once the chat went on, by the model that found it: the
-/// message as it is to be said now, or `None` where it is moot. It is shown all it needs, so it
-/// has nothing to act with and is quick.
+/// message as it is to be said now, or none where it is moot, and why; `None` where its answer
+/// cannot be read. It is shown all it needs, so it has nothing to act with and is quick.
 async fn still_matters(
     app: &App,
     settings: &Settings,
     checked: &str,
     found: &str,
     since: &str,
-) -> Result<Option<String>, once::Unanswered> {
+) -> Result<Option<Thought>, once::Unanswered> {
     let reading = clarp_backend::Reading {
         instructions: STILL.to_owned(),
         asked: format!(
@@ -281,12 +314,27 @@ async fn still_matters(
         ..clarp_backend::Reading::default()
     };
     let answer = once::read_on(app, &settings.provider, &reading, JUDGED_WITHIN).await?;
-    Ok(spoken(&answer))
+    Ok(Thought::read(&answer))
 }
 
-/// The message a check's answer speaks, if it speaks.
-pub(super) fn spoken(answer: &str) -> Option<String> {
-    let answer = Value::Object(clarp_kernel::router::extract_json(answer).ok()?);
-    let message = answer["message"].as_str().unwrap_or_default().trim();
-    (answer["speak"] == true && !message.is_empty()).then(|| message.to_owned())
+/// What a check's model answered.
+pub(super) struct Thought {
+    /// The message it speaks, if it speaks.
+    pub message: Option<String>,
+    /// Its line on why it speaks or stays silent.
+    pub note: String,
+}
+
+impl Thought {
+    pub(super) fn read(answer: &str) -> Option<Self> {
+        let answer = Value::Object(clarp_kernel::router::extract_json(answer).ok()?);
+        let message = answer["message"].as_str().unwrap_or_default().trim();
+        Some(Self {
+            message: (answer["speak"] == true && !message.is_empty()).then(|| message.to_owned()),
+            note: answer["private_note"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
+        })
+    }
 }

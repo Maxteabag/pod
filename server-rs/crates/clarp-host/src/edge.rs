@@ -44,7 +44,7 @@ pub(crate) use types::body_text;
 pub use types::{ApiError, Asker, Door};
 
 /// The contract this Host speaks. Apps discover available features in `FEATURES`.
-pub const HOST_CONTRACT: u64 = 308;
+pub const HOST_CONTRACT: u64 = 309;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// Advertise optional capabilities only when this Host can serve them.
@@ -56,8 +56,8 @@ pub const FEATURES: &[(&str, u64)] = &[
     // open: `live_streaming_engine` in `POST /transcription-settings`, `live_streaming_engines`.
     ("live_transcription_scribe_v3", 305),
     ("oracle_transcript_history", 308), // `GET /oracle/transcript`: whole Oracle threads.
-    // `GET`/`PUT /proactive-settings`, `POST /agent-proactive`, the agent row's
-    // `second_thought`/`lingering`/`proactive_eligible`, and `proactive` on a delivered tap.
+    ("proactive_audit_log", 309),       // `audit_log`, and `GET`/`DELETE /proactive-audit`.
+    // `/proactive-settings`, `/agent-proactive`, the agent row's choices, a tap's `proactive`.
     ("proactive_thinking", 304),
     // A turn whose agent's CLI is not installed, or is a version the Host cannot run, fails at
     // once as `tool_missing` with the install and sign-in commands; the CLI is found live, so

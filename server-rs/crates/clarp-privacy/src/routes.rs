@@ -53,6 +53,7 @@ pub const CLASSES: &[(&str, Class)] = &[
     ("/lockdown/notes", NoWords),
     ("/lockdown/presets", NoWords),
     ("/pulse-lab", NoWords),
+    ("/proactive-audit", OwnerOnly(Nobody)),
     ("/proactive-settings", NoWords),
     ("/agent-conversations", Words(Query)),
     ("/agent-file", OwnerOnly(Query)),

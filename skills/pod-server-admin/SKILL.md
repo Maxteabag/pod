@@ -512,6 +512,11 @@ agent's choice with `POST /agent-proactive` (`{"session": "...", "second_thought
 `default`, `on`, `off`). Keep a frontier model: in the eval of 25 Dec 2026 a small model's nudges
 were useless or harmful. The shapes are in the Host's `docs/protocol.md`, "Proactive thinking".
 
+Where `features` lists `proactive_audit_log` (Rust Host contract 309), `PUT /proactive-settings`
+also takes `audit_log`, off by default: while it is on, the Host keeps the last 300 checks with the
+model's one-line reason for speaking or staying silent. Turn it on only when he asks. Only the owner
+reads or clears the trail (`GET`/`DELETE /proactive-audit`); an agent's token gets `403`.
+
 ## Muse chat turns on a lane (Rust Host, not built into any release yet)
 
 On a Rust Host built with issue 762's Muse lane (check that `clarp-host` knows

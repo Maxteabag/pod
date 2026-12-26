@@ -7,11 +7,12 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use clarp_actor::conversation::Which;
 use serde_json::Value;
 
+use super::audit::{self, Entry, Verdict};
 use super::{Settings, Track, exchanges, ledger};
 use crate::config::EffectiveGateway;
 use crate::edge::App;
@@ -173,7 +174,13 @@ async fn sweep(app: &App) -> Option<String> {
         mcp_servers: crate::mcp::allowed(None, app.org.bundle().as_ref()),
     };
     let provider = &settings.provider;
+    let began = Instant::now();
     let answer = once::act_on(app, provider, &question, SCHEMA, &workspace, super::WITHIN).await;
+    let audited = |about: Option<&Member>, verdict: &Verdict| {
+        let about = about.map(|member| &member.record);
+        let entry = Entry::of(app, &settings, Track::Lingering, about, began, verdict);
+        audit::record(app, &entry);
+    };
     // What was read is read, answered or not: the next sweep begins after it, and the next
     // attempt waits its time.
     let heads: BTreeMap<String, u64> = chats
@@ -189,9 +196,13 @@ async fn sweep(app: &App) -> Option<String> {
     });
     let answer = match answer {
         Ok(answer) => answer,
-        Err(why) => return Some(format!("no answer: {}", why.words())),
+        Err(why) => {
+            audited(None, &"error: no answer".into());
+            return Some(format!("no answer: {}", why.words()));
+        }
     };
     let Some(answered) = Answer::read(&answer) else {
+        audited(None, &"error: unreadable answer".into());
         return Some("an answer that was no JSON object".to_owned());
     };
     if !answered.notebook.trim().is_empty()
@@ -199,16 +210,30 @@ async fn sweep(app: &App) -> Option<String> {
     {
         eprintln!("clarp-host: lingering's notebook was not written: {why}");
     }
+    let verdict = |outcome: &'static str, message: &str| Verdict {
+        outcome,
+        note: answered.note.clone(),
+        message: message.to_owned(),
+    };
+    if answered.messages.is_empty() {
+        audited(None, &verdict("silent", ""));
+    }
     let mut spoke = 0;
     for (chat, text) in &answered.messages {
         let name = chat.trim().trim_start_matches('#');
         let Some(member) = candidates.iter().find(|m| m.record.session == name) else {
             eprintln!("clarp-host: lingering named a chat it does not follow: {name}");
+            audited(None, &verdict("dropped: no such chat", ""));
             continue;
         };
-        if super::deliver(app, member, Track::Lingering, &crate::ids::hex(6), text).await {
+        let id = crate::ids::hex(6);
+        let verdict = if super::deliver(app, member, Track::Lingering, &id, text).await {
             spoke += 1;
-        }
+            verdict("spoke", text)
+        } else {
+            verdict(super::UNDELIVERED, "")
+        };
+        audited(Some(member), &verdict);
     }
     Some(format!(
         "read {} exchanges in {read} chats, {spoke} of {} taps delivered",
@@ -267,6 +292,8 @@ pub(crate) fn fresh(
 pub(crate) struct Answer {
     pub messages: Vec<(String, String)>,
     pub notebook: String,
+    /// Its line on why it taps or stays silent.
+    pub note: String,
 }
 
 impl Answer {
@@ -289,6 +316,10 @@ impl Answer {
         Some(Self {
             messages,
             notebook: answer["notebook"].as_str().unwrap_or_default().to_owned(),
+            note: answer["private_note"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
         })
     }
 }

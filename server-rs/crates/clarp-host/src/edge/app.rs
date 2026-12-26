@@ -218,6 +218,10 @@ pub fn router(app: App) -> Router {
         )
         .route("/agent-proactive", post(crate::proactive::agent_set))
         .route(
+            "/proactive-audit",
+            get(crate::proactive::audit_get).delete(crate::proactive::audit_clear),
+        )
+        .route(
             "/send-settings",
             get(crate::send_settings::get).post(crate::send_settings::set),
         )

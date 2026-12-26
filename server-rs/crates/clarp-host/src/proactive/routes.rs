@@ -1,13 +1,15 @@
-//! `GET`/`PUT /proactive-settings` and `POST /agent-proactive`.
+//! `GET`/`PUT /proactive-settings`, `POST /agent-proactive` and `GET`/`DELETE /proactive-audit`.
+
+use std::collections::HashMap;
 
 use axum::body::Bytes;
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::{Extension, Json};
 use clarp_kernel::python;
 use serde_json::{Value, json};
 
-use super::{CHANGED, Choice, ROSTER_KIND, Settings, Track, ledger};
+use super::{CHANGED, Choice, ROSTER_KIND, Settings, Track, audit, ledger};
 use crate::edge::{ApiError, App, Principal};
 
 fn told(app: &App, settings: &Settings) -> Value {
@@ -105,4 +107,56 @@ pub(crate) async fn agent_set(
     answer["ok"] = json!(true);
     answer["session"] = json!(member.record.session);
     Ok(Json(answer))
+}
+
+/// How many entries `GET /proactive-audit` answers unless it is asked for another number.
+const AUDIT_PAGE: usize = 100;
+
+/// The trail tells what the user talked about with every agent: the owner's alone, never an
+/// agent's.
+fn owner(app: &App, principal: &Principal, headers: &HeaderMap) -> Result<(), ApiError> {
+    if principal.is_agent_request(headers) || !principal.connector_owner(app) {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "owner_only"));
+    }
+    Ok(())
+}
+
+fn unavailable(why: &std::io::Error) -> ApiError {
+    eprintln!("clarp-host: the proactive audit trail: {why}");
+    ApiError::new(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "the audit trail is unavailable",
+    )
+}
+
+/// `GET /proactive-audit?limit=100`: whether checks are being kept, and those that were, newest
+/// first. What was kept stays readable after the owner turned it off, until it is cleared.
+pub(crate) async fn audit_get(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
+    Query(asked): Query<HashMap<String, String>>,
+) -> Result<Json<Value>, ApiError> {
+    owner(&app, &principal, &headers)?;
+    let limit = asked
+        .get("limit")
+        .and_then(|word| word.trim().parse::<usize>().ok())
+        .unwrap_or(AUDIT_PAGE)
+        .clamp(1, audit::MOST_ENTRIES);
+    let entries = audit::newest(&app.config.data_dir, limit).map_err(|why| unavailable(&why))?;
+    Ok(Json(json!({
+        "audit_log": Settings::of(&app.fleet.directory()).audit_log,
+        "entries": entries,
+    })))
+}
+
+/// `DELETE /proactive-audit`: forgets every entry; the switch stays as it is.
+pub(crate) async fn audit_clear(
+    State(app): State<App>,
+    Extension(principal): Extension<Principal>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    owner(&app, &principal, &headers)?;
+    audit::clear(&app.config.data_dir).map_err(|why| unavailable(&why))?;
+    Ok(Json(json!({ "ok": true })))
 }
