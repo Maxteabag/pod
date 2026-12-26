@@ -35,7 +35,7 @@ PY
     # The full scroll walk spans hundreds of rows and multiple slow
     # pages. Each individual stage keeps its 15-second deadline.
     native-glass|artifact-canvas) limit=420 ;;
-    web-timings|canvas-media|artifacts|artifact-open|scroll|scroll-jump|live|row-overlap|frame-budget) limit=300 ;;
+    web-timings|canvas-media|artifacts|artifact-open|scroll|scroll-jump|live|row-overlap|frame-budget|long-chat-cost) limit=300 ;;
     artifact-keys|scrollbar) limit=600 ;;
     *) limit=120 ;;
 esac
@@ -59,6 +59,7 @@ host_args=()
 [ "$name" = startup ] && host_args=(--roster 100)
 # frame-budget: a real fleet on a laptop's panel (2400x1500 px).
 # explorer: a fleet longer than the explorer shows.
+[ "$name" = long-chat-cost ] && { host_args=(--roster 60); export CLARP_HEADLESS_SIZE=1600x1000; }
 [ "$name" = explorer ] && host_args=(--roster 180)
 [ "$name" = fleet-brief ] && host_args=(--roster 1500 --branch-example)
 # Include real last-message fields for the agent preview in the switcher.
@@ -349,6 +350,20 @@ wrap=(); [ -n "${CLARP_CHECK_WRAP:-}" ] && read -ra wrap <<< "$CLARP_CHECK_WRAP"
 # removes both inherited displays before xvfb-run creates the private one.
 if [[ "$name" == native-glass || "$name" == artifact-canvas || ( "$name" == gallery-intentions && "${CLARP_NATIVE_RAIL:-}" == 1 ) ]]; then
     export CLARP_TEST_PRIVATE_X11=1 WINIT_UNIX_BACKEND=x11 SLINT_BACKEND=winit-skia XDG_SESSION_TYPE=x11
+    wrap=(xvfb-run -a --server-args="-screen 0 1440x900x24 -nolisten tcp" "${wrap[@]}")
+fi
+# display-off: a real window drawn by the software Vulkan driver, under a
+# layer that withholds its frames while a file exists.
+if [ "$name" = display-off ]; then
+    cc -shared -fPIC -O1 -Wall -Werror -o "$scratch/libwithhold.so" slint-app/tests/withhold_frames.c || exit 1
+    cat > "$scratch/withhold.json" <<JSON
+{"file_format_version": "1.0.0", "layer": {"name": "VK_LAYER_CLARP_withhold", "type": "GLOBAL",
+ "library_path": "$scratch/libwithhold.so", "api_version": "1.3.0", "implementation_version": "1",
+ "description": "Withholds swapchain images", "functions": {
+ "vkGetInstanceProcAddr": "withhold_instance_proc", "vkGetDeviceProcAddr": "withhold_device_proc"}}}
+JSON
+    export VK_ADD_LAYER_PATH="$scratch" VK_INSTANCE_LAYERS=VK_LAYER_CLARP_withhold CLARP_TEST_WITHHOLD="$scratch/withhold"
+    export CLARP_TEST_PRIVATE_X11=1 WINIT_UNIX_BACKEND=x11 SLINT_BACKEND=winit-skia-wgpu XDG_SESSION_TYPE=x11
     wrap=(xvfb-run -a --server-args="-screen 0 1440x900x24 -nolisten tcp" "${wrap[@]}")
 fi
 if [[ "$name" == web-timings || "$name" == web-video || "$name" == canvas-media ]]; then

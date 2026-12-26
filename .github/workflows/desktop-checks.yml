@@ -36,7 +36,7 @@ env:
     scrollbar transcript scroll scroll-paint scroll-flash scroll-shake scroll-jump row-overlap composer live quiet-chat agent-messages conversation-view audience-flip a2a receipts
     artifacts artifact-open artifact-summary form-events render-spec artifact-keys link-hints keymap switcher panes sidebar archive banner
     layout-warning updates settings language themes fonts startup refocus avatars message-search host-search find-in-chat select-text mention customize chat-zoom
-    send desktop notify-daemon vim processes roster-stale roster-rows stop-receipt composer-buttons chrome stalled-turn pair narrow explorer all-hosts host-down backend-row kept-processes
+    send desktop notify-daemon vim processes roster-stale roster-rows stop-receipt composer-buttons chrome stalled-turn pair narrow explorer all-hosts host-down backend-row kept-processes display-off
 
 jobs:
   test:
@@ -174,12 +174,43 @@ jobs:
         # test passes.
         run: |
           set -o pipefail
-          cargo test --locked -p clarp-core -p clarp-engine -p clarp-net -p clarp-slint --features clarp-slint/e2e 2>&1 | tee /tmp/cargo-test.log
+          cargo test --locked --no-fail-fast -p clarp-core -p clarp-engine -p clarp-net -p clarp-slint --features clarp-slint/e2e 2>&1 | tee /tmp/cargo-test.log
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: cargo-test-log
           path: /tmp/cargo-test.log
+
+  # Its own runner: beside the test build it runs out of room.
+  clippy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev \
+            libfontconfig1-dev libfreetype-dev libxkbcommon-dev libwayland-dev libx11-dev libudev-dev \
+            libgl-dev libegl-dev libwebkit2gtk-4.1-dev libgtk-3-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop-rs
+          shared-key: desktop-clippy
+          cache-on-failure: true
+      - name: Clippy
+        working-directory: desktop-rs
+        # Checking the generated UI crate takes more memory than the runner has.
+        run: |
+          df -h / /mnt; free -g
+          disk=/mnt; [ "$(df --output=avail -BG /mnt | tail -1 | tr -dc 0-9)" -ge 30 ] || disk=
+          sudo fallocate -l 24G "$disk/clippy.swap" && sudo chmod 600 "$disk/clippy.swap"
+          sudo mkswap "$disk/clippy.swap" && sudo swapon "$disk/clippy.swap"
+          cargo clippy -j 2 --workspace --all-targets --locked -- -D warnings
+          free -g
 
   checks:
     runs-on: ubuntu-24.04
@@ -192,7 +223,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev \
             libfontconfig1-dev libfreetype-dev libxkbcommon-dev libwayland-dev libx11-dev libudev-dev \
             libgl-dev libegl-dev libwebkit2gtk-4.1-dev libgtk-3-dev \
-            dbus gnome-keyring python3 fonts-jetbrains-mono fonts-noto-core fonts-noto-cjk fonts-dejavu-core fonts-liberation2
+            dbus gnome-keyring python3 fonts-jetbrains-mono fonts-noto-core fonts-noto-cjk fonts-dejavu-core fonts-liberation2 \
+            xvfb mesa-vulkan-drivers libvulkan-dev libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -348,6 +380,20 @@ jobs:
           status=0
           slint-app/tests/check.sh frame-budget /tmp/budget 2>&1 | tee /tmp/budget.log || status=$?
           if [ -f /tmp/budget/budget.md ]; then cat /tmp/budget/budget.md >> "$GITHUB_STEP_SUMMARY"; else echo "no budget.md: the check stopped early"; fi
+          exit $status
+      # What one update and a streamed reply cost in a long chat (long_chat_cost.rs).
+      - name: Long chat cost
+        if: success() || failure()
+        working-directory: desktop-rs
+        env:
+          CLARP_CHECK_PROFILE: release
+        run: |
+          set -o pipefail
+          status=0
+          for rows in 2000 10000; do
+            CLARP_LONG_CHAT_ROWS=$rows slint-app/tests/check.sh long-chat-cost /tmp/budget/long-chat-$rows 2>&1 | tee /tmp/budget/long-chat-$rows.log || status=$?
+            { echo; echo "A chat of $rows rows"; echo '```'; grep -E '^perf long-chat' /tmp/budget/long-chat-$rows.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          done
           exit $status
       - name: Frame budget at 120 Hz
         if: success() || failure()
