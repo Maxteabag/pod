@@ -40313,9 +40313,10 @@ fn a_call_of_the_oracle_is_carried_between_a_phone_a_voice_and_the_fleet() {
     let (key, question) = router.question(0);
     assert_eq!(key, "Bearer a-key-of-the-test");
     let asked_with = words::router();
-    for name in ["model", "tools"] {
-        assert_eq!(question[name], asked_with[name], "{name}");
-    }
+    assert_eq!(question["tools"], asked_with["tools"]);
+    // Its owner chose no model: the first of the catalogue is asked, at its own effort.
+    let models = clarp_backend::catalogue::declared("codex")["models"].clone();
+    assert_eq!(question["model"], models[0]["id"]);
     let expected_instructions = format!(
         "{}{}",
         asked_with["instructions"].as_str().unwrap(),
@@ -40328,7 +40329,7 @@ fn a_call_of_the_oracle_is_carried_between_a_phone_a_voice_and_the_fleet() {
             &question["reasoning"],
             &question["parallel_tool_calls"]
         ),
-        (&json!(2400), &json!({ "effort": "low" }), &json!(true))
+        (&json!(8000), &Value::Null, &json!(true))
     );
     // The question is written with the letters of the talk as they are.
     let written = question["input"].as_str().unwrap();
