@@ -19,6 +19,26 @@ impl DormantLogMeta {
     }
 }
 
+/// What the reads of one committed log keep between them, as an open actor keeps it for its
+/// own: a read of a running turn walks only what was written since the last one, not the whole
+/// turn again. Kept only for as long as the log is the same and is only appended to.
+#[derive(Default)]
+pub struct CommittedReads {
+    imported: conversation::ImportedAnchors,
+    anchors: conversation::AnchorCache,
+}
+
+impl CommittedReads {
+    fn span(&self, meta: &DormantLogMeta, head_revision: u64) -> conversation::Span<'_> {
+        conversation::Span {
+            floor: meta.floor,
+            head_revision,
+            imported_anchors: Some(&self.imported),
+            anchor_cache: Some(&self.anchors),
+        }
+    }
+}
+
 fn dormant_with_sessions(
     log: &dyn AgentLog,
     meta: &DormantLogMeta,
@@ -57,19 +77,13 @@ fn dormant_with_sessions(
 /// dormant idle agent without instantiating an [`Actor`] or replaying books.
 pub fn dormant_tail(
     log: &dyn AgentLog,
+    kept: &CommittedReads,
     meta: &DormantLogMeta,
     head_revision: u64,
     limit: usize,
     which: Which,
 ) -> Result<Page, ActorError> {
-    let imported = conversation::ImportedAnchors::default();
-    let anchors = conversation::AnchorCache::default();
-    let span = conversation::Span {
-        floor: meta.floor,
-        head_revision,
-        imported_anchors: Some(&imported),
-        anchor_cache: Some(&anchors),
-    };
+    let span = kept.span(meta, head_revision);
     let page = conversation::tail(log, &[], span, limit, which)?;
     dormant_with_sessions(log, meta, page)
 }
@@ -78,20 +92,14 @@ pub fn dormant_tail(
 /// read-only log of a dormant idle agent without waking the actor.
 pub fn dormant_after(
     log: &dyn AgentLog,
+    kept: &CommittedReads,
     meta: &DormantLogMeta,
     head_revision: u64,
     revision: u64,
     limit: usize,
     which: Which,
 ) -> Result<Page, ActorError> {
-    let imported = conversation::ImportedAnchors::default();
-    let anchors = conversation::AnchorCache::default();
-    let span = conversation::Span {
-        floor: meta.floor,
-        head_revision,
-        imported_anchors: Some(&imported),
-        anchor_cache: Some(&anchors),
-    };
+    let span = kept.span(meta, head_revision);
     let page = conversation::after(log, revision, &[], span, limit, which)?;
     dormant_with_sessions(log, meta, page)
 }
@@ -100,6 +108,7 @@ pub fn dormant_after(
 /// log of a dormant idle agent without waking the actor.
 pub fn dormant_before(
     log: &dyn AgentLog,
+    kept: &CommittedReads,
     meta: &DormantLogMeta,
     head_revision: u64,
     id: &str,
@@ -109,14 +118,7 @@ pub fn dormant_before(
     let Some(item) = log.find(id)? else {
         return Ok(None);
     };
-    let imported = conversation::ImportedAnchors::default();
-    let anchors = conversation::AnchorCache::default();
-    let span = conversation::Span {
-        floor: meta.floor,
-        head_revision,
-        imported_anchors: Some(&imported),
-        anchor_cache: Some(&anchors),
-    };
+    let span = kept.span(meta, head_revision);
     let page = conversation::older(log, item.seq, &[], span, limit, which)?;
     dormant_with_sessions(log, meta, page).map(Some)
 }

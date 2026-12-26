@@ -143,6 +143,8 @@ pub(in crate::agent) struct CommittedLogSnapshot {
 pub(in crate::agent) struct CommittedLogSlot {
     snapshot: RwLock<Option<Arc<CommittedLogSnapshot>>>,
     invalidation: AtomicU64,
+    /// What the reads of this log keep between them, and the invalidation it was kept at.
+    kept: Mutex<(u64, clarp_actor::CommittedReads)>,
 }
 
 impl CommittedLogSlot {
@@ -169,6 +171,10 @@ impl CommittedLogSlot {
             .write()
             .unwrap_or_else(PoisonError::into_inner) = None;
         self.invalidation.fetch_add(1, Ordering::Release);
+        // A read under way holds it, and drops it itself when it is done.
+        if let Ok(mut kept) = self.kept.try_lock() {
+            *kept = Default::default();
+        }
     }
 }
 
@@ -280,6 +286,7 @@ impl AgentHandle {
         needs_drafts: bool,
         read: impl FnOnce(
             &dyn clarp_ports::log::AgentLog,
+            &clarp_actor::CommittedReads,
             &clarp_actor::DormantLogMeta,
             u64,
             Which,
@@ -307,7 +314,10 @@ impl AgentHandle {
         } else {
             which
         };
+        let slot = Arc::clone(&self.committed_log);
         let result = crate::packed::run_heavy(move || {
+            // Held from before the log is opened, so no read meets walks that are ahead of it.
+            let mut kept = slot.kept.lock().unwrap_or_else(PoisonError::into_inner);
             let log = snapshot
                 .engine
                 .read_committed(&snapshot.dir, snapshot.codecs.clone())
@@ -315,13 +325,17 @@ impl AgentHandle {
             if log.last_seq().ok()? != snapshot.last_seq {
                 return None;
             }
-            read(
-                &*log,
-                &snapshot.meta,
-                snapshot.head_revision,
-                effective_which,
-            )
-            .ok()
+            // Taken out while it is read with: a read that fails leaves nothing half walked.
+            let (kept_at, mut reads) = std::mem::take(&mut *kept);
+            if kept_at != invalidation_before {
+                reads = Default::default();
+            }
+            let (meta, head) = (&snapshot.meta, snapshot.head_revision);
+            let answer = read(&*log, &reads, meta, head, effective_which).ok()?;
+            if slot.invalidation.load(Ordering::Acquire) == invalidation_before {
+                *kept = (invalidation_before, reads);
+            }
+            Some(answer)
         })
         .await
         .flatten()?;
@@ -343,6 +357,7 @@ impl AgentHandle {
         which: Which,
         read: impl FnOnce(
             &dyn clarp_ports::log::AgentLog,
+            &clarp_actor::CommittedReads,
             &clarp_actor::DormantLogMeta,
             u64,
             Which,
@@ -383,7 +398,8 @@ impl AgentHandle {
         };
         let result = crate::packed::run_heavy(move || {
             let log = engine.read_committed(&dir, codecs).ok()?;
-            read(&*log, &meta, head_revision, effective_which).ok()
+            let kept = clarp_actor::CommittedReads::default();
+            read(&*log, &kept, &meta, head_revision, effective_which).ok()
         })
         .await
         .flatten()?;
@@ -422,28 +438,32 @@ impl AgentHandle {
         })
     }
 
-    pub async fn tail(&self, limit: usize, which: Which) -> Result<Page, Unavailable> {
+    /// The tail of a chat, where it can be read without its agent's thread.
+    async fn tail_unasked(&self, limit: usize, which: Which) -> Option<Result<Page, Unavailable>> {
         if let Some(read) = self
             .read_glance(move |actor, _| actor.tail_of(limit, actor.chat_read(which)))
             .await
         {
+            return Some(read);
+        }
+        if let Some(page) = self
+            .read_dormant_log(which, move |log, kept, meta, head, eff| {
+                clarp_actor::dormant_tail(log, kept, meta, head, limit, eff)
+            })
+            .await
+        {
+            return Some(Ok(page));
+        }
+        self.read_awake_log(which, true, move |log, kept, meta, head, eff| {
+            clarp_actor::dormant_tail(log, kept, meta, head, limit, eff)
+        })
+        .await
+        .map(Ok)
+    }
+
+    pub async fn tail(&self, limit: usize, which: Which) -> Result<Page, Unavailable> {
+        if let Some(read) = self.tail_unasked(limit, which).await {
             return read;
-        }
-        if let Some(page) = self
-            .read_dormant_log(which, move |log, meta, head, eff| {
-                clarp_actor::dormant_tail(log, meta, head, limit, eff)
-            })
-            .await
-        {
-            return Ok(page);
-        }
-        if let Some(page) = self
-            .read_awake_log(which, true, move |log, meta, head, eff| {
-                clarp_actor::dormant_tail(log, meta, head, limit, eff)
-            })
-            .await
-        {
-            return Ok(page);
         }
         self.ask(|answer| Ask::Tail {
             limit,
@@ -456,30 +476,10 @@ impl AgentHandle {
     /// Reads the tail of a chat only if it is already awake or has read-only dormant metadata.
     /// Never spawns an agent worker thread (used by fleet-wide scans like `GET /agent-conversations`).
     pub async fn tail_without_waking(&self, limit: usize, which: Which) -> Option<Page> {
-        if let Some(read) = self
-            .read_glance(move |actor, _| actor.tail_of(limit, actor.chat_read(which)))
-            .await
-        {
-            return read.ok();
-        }
-        if let Some(page) = self
-            .read_dormant_log(which, move |log, meta, head, eff| {
-                clarp_actor::dormant_tail(log, meta, head, limit, eff)
-            })
-            .await
-        {
-            return Some(page);
-        }
-        if let Some(page) = self
-            .read_awake_log(which, true, move |log, meta, head, eff| {
-                clarp_actor::dormant_tail(log, meta, head, limit, eff)
-            })
-            .await
-        {
-            return Some(page);
-        }
-        if self.is_dormant() {
-            return None;
+        match self.tail_unasked(limit, which).await {
+            Some(read) => return read.ok(),
+            None if self.is_dormant() => return None,
+            None => {}
         }
         self.ask(|answer| Ask::Tail {
             limit,
@@ -503,16 +503,16 @@ impl AgentHandle {
             return read;
         }
         if let Some(page) = self
-            .read_dormant_log(which, move |log, meta, head, eff| {
-                clarp_actor::dormant_after(log, meta, head, revision, limit, eff)
+            .read_dormant_log(which, move |log, kept, meta, head, eff| {
+                clarp_actor::dormant_after(log, kept, meta, head, revision, limit, eff)
             })
             .await
         {
             return Ok(page);
         }
         if let Some(page) = self
-            .read_awake_log(which, true, move |log, meta, head, eff| {
-                clarp_actor::dormant_after(log, meta, head, revision, limit, eff)
+            .read_awake_log(which, true, move |log, kept, meta, head, eff| {
+                clarp_actor::dormant_after(log, kept, meta, head, revision, limit, eff)
             })
             .await
         {
@@ -542,8 +542,8 @@ impl AgentHandle {
         }
         let dormant_id = id.clone();
         if let Some(page) = self
-            .read_dormant_log(which, move |log, meta, head, eff| {
-                clarp_actor::dormant_before(log, meta, head, &dormant_id, limit, eff)
+            .read_dormant_log(which, move |log, kept, meta, head, eff| {
+                clarp_actor::dormant_before(log, kept, meta, head, &dormant_id, limit, eff)
             })
             .await
         {
@@ -551,8 +551,8 @@ impl AgentHandle {
         }
         let awake_id = id.clone();
         if let Some(page) = self
-            .read_awake_log(which, false, move |log, meta, head, eff| {
-                clarp_actor::dormant_before(log, meta, head, &awake_id, limit, eff)
+            .read_awake_log(which, false, move |log, kept, meta, head, eff| {
+                clarp_actor::dormant_before(log, kept, meta, head, &awake_id, limit, eff)
             })
             .await
         {

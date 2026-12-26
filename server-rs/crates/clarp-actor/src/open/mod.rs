@@ -33,7 +33,9 @@ impl BooksSnapshot {
 /// Lightweight conversation metadata persisted alongside an idle agent's boot view so
 mod dormant;
 use dormant::BookKindCursor;
-pub use dormant::{DormantLogMeta, dormant_after, dormant_before, dormant_delivery, dormant_tail};
+pub use dormant::{
+    CommittedReads, DormantLogMeta, dormant_after, dormant_before, dormant_delivery, dormant_tail,
+};
 pub(crate) use dormant::{after_stop, io_error, record_item, records, write_whole};
 
 impl Actor {
