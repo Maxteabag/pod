@@ -44,7 +44,7 @@ const MAX_HISTORY_ENTRIES: usize = 256;
 const MAX_PREVIEW_CHARS: usize = 600;
 
 /// Strict JSON schema enforced across OpenAI/Codex, Claude, and AGY backends.
-pub const SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["decision","banner_title","banner_body","reasoning"],"properties":{"decision":{"type":"string","enum":["RING_URGENT","PUSH_NOW","AMBIENT_DIGEST","SILENT"]},"banner_title":{"type":["string","null"]},"banner_body":{"type":["string","null"]},"reasoning":{"type":"string"}}}"#;
+pub const SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["decision","reasoning"],"properties":{"decision":{"type":"string","enum":["RING_URGENT","PUSH_NOW","AMBIENT_DIGEST","SILENT"]},"reasoning":{"type":"string"}}}"#;
 
 const INSTRUCTIONS: &str = "\
 You are Pod's Attention Arbiter. Protect the user's flow state while ensuring they never miss \
@@ -122,8 +122,6 @@ pub enum VerdictSource {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Verdict {
     pub decision: Decision,
-    pub banner_title: Option<String>,
-    pub banner_body: Option<String>,
     pub reasoning: String,
     pub source: VerdictSource,
 }
@@ -322,13 +320,6 @@ pub fn parse_verdict(raw: &str) -> Result<Verdict, String> {
         .ok_or_else(|| "arbiter JSON missing string field 'decision'".to_string())?;
     let decision = Decision::parse(raw_decision)
         .ok_or_else(|| format!("unknown arbiter decision: {raw_decision}"))?;
-    let clean_opt = |key: &str, max: usize| -> Option<String> {
-        let text = object.get(key)?.as_str()?.trim();
-        if text.is_empty() {
-            return None;
-        }
-        Some(text.chars().take(max).collect())
-    };
     let reasoning = object
         .get("reasoning")
         .and_then(Value::as_str)
@@ -337,8 +328,6 @@ pub fn parse_verdict(raw: &str) -> Result<Verdict, String> {
         .to_string();
     Ok(Verdict {
         decision,
-        banner_title: clean_opt("banner_title", 60),
-        banner_body: clean_opt("banner_body", 140),
         reasoning,
         source: VerdictSource::FrontierModel,
     })
@@ -365,8 +354,6 @@ pub fn fail_safe(candidate: &Candidate, reason: &str) -> Verdict {
     if candidate.is_explicit_approval_gate {
         return Verdict {
             decision: Decision::PushNow,
-            banner_title: None,
-            banner_body: None,
             reasoning: format!("safety gate preserved on arbiter fallback: {reason}"),
             source: VerdictSource::SafetyGate,
         };
@@ -383,8 +370,6 @@ pub fn fail_safe(candidate: &Candidate, reason: &str) -> Verdict {
         };
         return Verdict {
             decision,
-            banner_title: None,
-            banner_body: None,
             reasoning: format!("janitor/account storm rate-limit fallback: {reason}"),
             source: VerdictSource::FailSafe,
         };
@@ -392,8 +377,6 @@ pub fn fail_safe(candidate: &Candidate, reason: &str) -> Verdict {
     if candidate.event_kind == Event::NeedsYou.id() {
         return Verdict {
             decision: Decision::PushNow,
-            banner_title: None,
-            banner_body: None,
             reasoning: format!("needs_you preserved on arbiter fallback: {reason}"),
             source: VerdictSource::FailSafe,
         };
@@ -405,8 +388,6 @@ pub fn fail_safe(candidate: &Candidate, reason: &str) -> Verdict {
     };
     Verdict {
         decision,
-        banner_title: None,
-        banner_body: None,
         reasoning: format!("static fallback on arbiter error: {reason}"),
         source: VerdictSource::FailSafe,
     }
@@ -427,8 +408,6 @@ where
     if lockdown_active {
         return Verdict {
             decision: Decision::Silent,
-            banner_title: None,
-            banner_body: None,
             reasoning: "Lockdown Mode active — unconditionally suppressed".to_string(),
             source: VerdictSource::Lockdown,
         };
@@ -445,8 +424,6 @@ where
         };
         return Verdict {
             decision,
-            banner_title: None,
-            banner_body: None,
             reasoning: "attention arbiter disabled".to_string(),
             source: VerdictSource::Disabled,
         };
@@ -542,31 +519,28 @@ mod tests {
     #[test]
     fn parses_all_four_outcomes_across_openai_claude_and_agy_formats() {
         // OpenAI / Codex strict JSON output
-        let openai = r#"{"decision":"RING_URGENT","banner_title":"Prod Outage","banner_body":"Host crashed; rollback failed.","reasoning":"Live outage requires immediate attention."}"#;
+        let openai = r#"{"decision":"RING_URGENT","reasoning":"Live outage requires immediate attention."}"#;
         let v1 = parse_verdict(openai).unwrap();
         assert_eq!(v1.decision, Decision::RingUrgent);
         assert!(v1.decision.pushes() && v1.decision.is_urgent());
-        assert_eq!(v1.banner_title.as_deref(), Some("Prod Outage"));
 
         // Claude fenced markdown JSON output
-        let claude = "```json\n{\"decision\": \"PUSH_NOW\", \"banner_title\": null, \"banner_body\": null, \"reasoning\": \"Approval gate blocks email.\"}\n```";
+        let claude = "```json\n{\"decision\": \"PUSH_NOW\", \"reasoning\": \"Approval gate blocks email.\"}\n```";
         let v2 = parse_verdict(claude).unwrap();
         assert_eq!(v2.decision, Decision::PushNow);
         assert!(v2.decision.pushes() && !v2.decision.is_urgent());
-        assert_eq!(v2.banner_title, None);
 
         // AGY output with trailing metadata
-        let agy = "Here is the decision:\n{\"decision\":\"AMBIENT_DIGEST\",\"banner_title\":null,\"banner_body\":null,\"reasoning\":\"Repeated janitor storm.\"}\nInteraction ID: abc-123";
+        let agy = "Here is the decision:\n{\"decision\":\"AMBIENT_DIGEST\",\"reasoning\":\"Repeated janitor storm.\"}\nInteraction ID: abc-123";
         let v3 = parse_verdict(agy).unwrap();
         assert_eq!(v3.decision, Decision::AmbientDigest);
         assert!(!v3.decision.pushes());
 
         // Silent outcome (case-insensitive normalization)
-        let silent = r#"{"decision":"silent","banner_title":"","banner_body":null,"reasoning":"Chat read 4s ago."}"#;
+        let silent = r#"{"decision":"silent","reasoning":"Chat read 4s ago."}"#;
         let v4 = parse_verdict(silent).unwrap();
         assert_eq!(v4.decision, Decision::Silent);
         assert!(!v4.decision.pushes());
-        assert_eq!(v4.banner_title, None);
 
         // Rejects unknown decision values and non-JSON
         assert!(parse_verdict(r#"{"decision":"MAYBE","reasoning":"?"}"#).is_err());
@@ -583,7 +557,7 @@ mod tests {
         let mut invoked = false;
         let verdict = evaluate_guarded(true, true, &candidate, |_| {
             invoked = true;
-            Ok(r#"{"decision":"RING_URGENT","banner_title":null,"banner_body":null,"reasoning":"urgent"}"#.to_string())
+            Ok(r#"{"decision":"RING_URGENT","reasoning":"urgent"}"#.to_string())
         });
         assert!(!invoked, "arbiter must never run while Lockdown is active");
         assert_eq!(verdict.decision, Decision::Silent);
@@ -599,7 +573,7 @@ mod tests {
 
         // Even if model outputs SILENT, deterministic safety physics preserves PUSH_NOW.
         let v_model = evaluate_guarded(false, true, &candidate, |_| {
-            Ok(r#"{"decision":"SILENT","banner_title":null,"banner_body":null,"reasoning":"quiet"}"#.to_string())
+            Ok(r#"{"decision":"SILENT","reasoning":"quiet"}"#.to_string())
         });
         assert_eq!(v_model.decision, Decision::PushNow);
         assert_eq!(v_model.source, VerdictSource::SafetyGate);
@@ -637,7 +611,7 @@ mod tests {
         let v_fallback = evaluate_guarded(false, true, &outage, |_| Err("timeout".to_string()));
         assert_eq!(v_fallback.decision, Decision::Silent);
         let v_caught = evaluate_guarded(false, true, &outage, |_| {
-            Ok(r#"{"decision":"RING_URGENT","banner_title":"Prod Crash","banner_body":"Rollback failed","reasoning":"Live outage"}"#.to_string())
+            Ok(r#"{"decision":"RING_URGENT","reasoning":"Live outage"}"#.to_string())
         });
         assert_eq!(v_caught.decision, Decision::RingUrgent);
         assert_eq!(v_caught.source, VerdictSource::FrontierModel);
