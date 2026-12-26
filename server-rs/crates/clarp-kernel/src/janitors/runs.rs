@@ -37,7 +37,7 @@ mod types;
 pub use types::*;
 pub(in crate::janitors) use types::{
     CANCELLED, COMPLETED, CUT_OFF, ERROR, ERROR_MOST, FAILED, GIVEN_UP, NO_RECEIPTS, NO_RUN,
-    OTHER_MODEL, OTHER_OPTIONS, QUEUED, RUN_MISSING, RUN_OVER, RUNNING, TASK_FAILED,
+    OTHER_MODEL, OTHER_OPTIONS, QUEUED, RUN_MISSING, RUN_OVER, RUNNING, STALE, TASK_FAILED,
     activity_values,
 };
 
@@ -163,17 +163,26 @@ impl Book {
                 } else {
                     (COMPLETED, String::new())
                 };
-                // A run that may not end any more (its configuration is another) stays
-                // as it is, and this look changes nothing.
-                self.finish(&run.run_id, outcome, &why, world, now_ms)
-                    .ok()?;
+                match self.finish(&run.run_id, outcome, &why, world, now_ms) {
+                    Ok(()) => {}
+                    // The janitor was given other models or options while its turn ran. The
+                    // turn is over all the same: the run is cut off, and the task goes on. Left
+                    // out, it kept the task from ever running again.
+                    Err(refused) if refused.code == STALE => {
+                        if let Some(run) = self.runs.get_mut(&run.run_id) {
+                            run.cut_off(now_ms);
+                            run.error = refused.message;
+                        }
+                    }
+                    Err(_) => return None,
+                }
             }
             state.active_run_id = None;
             state.delivery_accepted = None;
+            let over = self.runs.get(&run.run_id).unwrap_or(&run);
             if let Some(occurrence) = state.occurrence.as_mut()
-                && run.status != CANCELLED
+                && over.status != CANCELLED
             {
-                let over = self.runs.get(&run.run_id).unwrap_or(&run);
                 let (activity, summary, _) = adaptive::outcome(
                     &over.status,
                     &over.outcome,
@@ -373,7 +382,7 @@ impl Book {
         if !run.out() {
             return Err(refused(409, "run_terminal", RUN_OVER));
         }
-        let stale = |why: &str| refused(409, "stale_generation", why);
+        let stale = |why: &str| refused(409, STALE, why);
         let config = self.acting(&run.attachment_id, Some(run.generation), world);
         let config = config.ok_or_else(|| stale(CUT_OFF))?;
         let agent = agent_of(&run.agent_id, world)?;

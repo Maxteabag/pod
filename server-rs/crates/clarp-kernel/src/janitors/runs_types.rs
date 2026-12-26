@@ -25,6 +25,8 @@ pub(in crate::janitors) const CUT_OFF: &str = "This maintenance run was paused o
 pub(in crate::janitors) const OTHER_MODEL: &str = "This maintenance run's model policy changed";
 pub(in crate::janitors) const OTHER_OPTIONS: &str =
     "This maintenance run's options were superseded";
+/// The code a run is refused with whose configuration is another than it was made for.
+pub(in crate::janitors) const STALE: &str = "stale_generation";
 pub(in crate::janitors) const RUN_MISSING: &str =
     "The admitted run is missing; configuration requires review";
 pub(in crate::janitors) const GIVEN_UP: &str = "Run expired without a terminal";

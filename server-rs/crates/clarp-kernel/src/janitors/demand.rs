@@ -8,7 +8,8 @@
 //! never a second call of a model), takes the claim once before it calls one
 //! ([`Book::claim_run`]), and says what came of it ([`Book::complete_run`]: kept once, and
 //! only while the janitor is still as it was when the run began). A run nobody finishes
-//! is given up after three minutes ([`Book::recover_expired`]).
+//! is given up after three minutes, or after the time its turns have, where its janitor's own
+//! agent answers ([`Book::recover_expired`]).
 //!
 //! What a run keeps of its request and of its result is a few counts and short words,
 //! never what was said or what a tool did.
@@ -26,6 +27,8 @@ use super::{Refused, demand_roles, execution, option_values, template};
 
 /// Default time a run that answers a request may be out before it is given up.
 pub const GIVEN_UP_AFTER_MS: i64 = 180_000;
+/// How long a janitor's own agent has for the turn of one trigger.
+pub const TURN_WITHIN_MS: i64 = 15 * 60 * 1000;
 /// How long the id of a request and a text of what is kept may be, and how large a number.
 const REQUEST_MOST: usize = 160;
 const TEXT_MOST: usize = 500;
@@ -125,6 +128,10 @@ pub fn in_scope(scope: &Map<String, Value>, target: &Agent) -> bool {
 
 /// Time allowed for a demand run from admission to completion.
 fn demand_budget(role: &str, options: &Map<String, Value>, chain: &Value) -> i64 {
+    // The Goal keeper asks its own agent for all goals of a run at once, and waits for the turns.
+    if role == crate::goals::keeper::ROLE {
+        return TURN_WITHIN_MS + GIVEN_UP_AFTER_MS;
+    }
     if role != crate::router::JOB {
         return GIVEN_UP_AFTER_MS;
     }

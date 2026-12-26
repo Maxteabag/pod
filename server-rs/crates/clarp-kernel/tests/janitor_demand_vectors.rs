@@ -271,3 +271,61 @@ fn the_history_takes_what_the_python_host_takes_the_answer_of_a_routing_run_too(
     }
     assert_eq!(cases.len(), named.len() + 18);
 }
+
+/// The Goal keeper answers with turns of its own agent, which may take a quarter of an hour.
+/// Its run was given up after three minutes like one call of a model, and what a longer turn
+/// had found out was thrown away, each time anew.
+#[test]
+fn a_run_of_the_goal_keeper_is_out_for_as_long_as_its_turns_may_take() {
+    let role = clarp_kernel::goals::keeper::ROLE;
+    let keeper = Agent {
+        agent_id: "id-keeper".to_string(),
+        session: "keeper".to_string(),
+        backend: "codex".to_string(),
+        is_janitor: true,
+        ..Agent::default()
+    };
+    let host = Host {
+        agents: BTreeMap::from([(keeper.agent_id.clone(), keeper)]),
+    };
+    let config = Config {
+        template_id: role.to_string(),
+        enabled: true,
+        revision: 1,
+        generation: 1,
+        execution: json!({ "executor": "ephemeral", "provider": "codex" })
+            .as_object()
+            .unwrap()
+            .clone(),
+        created_at: T0,
+        updated_at: T0,
+        ..Config::default()
+    };
+    let trigger = Attachment {
+        attachment_id: "keeper-trigger".to_string(),
+        trigger_id: "agent-work-completed".to_string(),
+        trigger_version: 1,
+        enabled: true,
+        config: json!({ "coalesce_seconds": 300 })
+            .as_object()
+            .unwrap()
+            .clone(),
+    };
+    let mut book = Book::default();
+    book.install(role, "id-keeper", config, vec![trigger]);
+    let begun = book.begin_run(role, &json!("goals"), None, None, &host, T0);
+    let run = begun.unwrap().expect("the keeper answers")["run_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(book.claim_run(&run, &host, T0));
+
+    let turn_over = T0 + demand::TURN_WITHIN_MS;
+    assert_eq!(book.recover_expired(turn_over), 0);
+    assert!(book.is_current(&run, &host, turn_over));
+    // One that nobody finishes is given up all the same.
+    assert_eq!(
+        book.recover_expired(turn_over + demand::GIVEN_UP_AFTER_MS),
+        1
+    );
+}
