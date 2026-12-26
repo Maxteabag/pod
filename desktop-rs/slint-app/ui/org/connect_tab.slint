@@ -115,6 +115,7 @@ component ServerSection inherits VerticalLayout {
             spacing: Space.normal;
             TextButton {
                 accessible-id: "overview-check";
+                height: Grid.u18;
                 // i18n: Organization connection, button to check whether the address answers
                 text: @tr("Check connection");
                 enabled: !OrgBridge.busy && OrgBridge.server-url != "";
@@ -122,12 +123,14 @@ component ServerSection inherits VerticalLayout {
             }
             if OrgBridge.signed-in: TextButton {
                 accessible-id: "overview-renew";
+                height: Grid.u18;
                 // i18n: Organization connection, button to renew the current device's access token
                 text: @tr("Renew access");
                 clicked => { OrgBridge.refresh-token(); }
             }
             if OrgBridge.signed-in && OrgBridge.device-id != "": TextButton {
                 accessible-id: "overview-revoke";
+                height: Grid.u18;
                 // i18n: Organization connection, button that asks before ending this computer's access (verb phrase)
                 text: @tr("Remove access…");
                 danger: true;
@@ -208,6 +211,7 @@ component WorkSection inherits VerticalLayout {
             spacing: Space.normal;
             TextButton {
                 accessible-id: "overview-sign-in";
+                height: Grid.u18;
                 text: OrgGovBridge.managed-host-busy ? root.connecting-label : root.sign-in-label;
                 width: Math.max(self.min-width, other-caption.preferred-width + Grid.u12);
                 primary: root.primary;
@@ -216,6 +220,7 @@ component WorkSection inherits VerticalLayout {
             }
             if OrgBridge.signed-in: TextButton {
                 accessible-id: "overview-computer";
+                height: Grid.u18;
                 // i18n: Organization Add Managed computer button to provision a managed computer using the active org session
                 text: @tr("Connect my computer");
                 enabled: !OrgGovBridge.managed-host-busy;
@@ -223,6 +228,7 @@ component WorkSection inherits VerticalLayout {
             }
             if !OrgBridge.signed-in && OrgGovBridge.discovered-oidc-enabled: TextButton {
                 accessible-id: "overview-sso";
+                height: Grid.u18;
                 // i18n: Organization Add Managed computer button to sign in with SSO / OIDC
                 text: @tr("Sign in with SSO");
                 enabled: !OrgGovBridge.managed-host-busy;

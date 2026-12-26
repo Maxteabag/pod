@@ -155,8 +155,6 @@ export component KeymapEditor inherits Modal {
             // Leave room for the capture prompt or conflict.
             min-height: Grid.u18 + 2 * Space.small;
             background: Glass.layer;
-            border-width: Grid.pixel;
-            border-color: Palette.rule;
             border-radius: Look.r-menu;
             clip: true;
             if root.rows.length == 0: Text {
@@ -315,6 +313,8 @@ export struct SavedHostRow {
 // field. A single long translation can also wrap inside its button.
 component ConnectionRow inherits Rectangle {
     in property <length> content-height: Grid.u18;
+    // As tall as the field beside it.
+    in property <length> button-height: Grid.u18;
     in property <string> first-text;
     in property <string> first-id;
     in property <bool> first-enabled;
@@ -344,6 +344,7 @@ component ConnectionRow inherits Rectangle {
         text: root.first-text;
         width-limit: root.width;
         width: self.min-width;
+        height: Math.max(root.button-height, self.fit-height);
         x: root.width - (root.split ? self.width : root.buttons);
         y: root.below ? root.content-height + Space.small : (root.height - self.height) / 2;
         clicked => { root.first-clicked(); }
@@ -356,6 +357,7 @@ component ConnectionRow inherits Rectangle {
         text: root.action-text;
         width-limit: root.width;
         width: self.min-width;
+        height: Math.max(root.button-height, self.fit-height);
         x: root.width - self.width;
         y: root.below ? root.height - self.height : (root.height - self.height) / 2;
         clicked => { root.action-clicked(); }
@@ -479,6 +481,7 @@ export component ConnectionPage inherits Modal {
             for host[i] in root.listed-hosts: ConnectionRow {
                 visible: host.url != root.switch-from;
                 content-height: Math.max(Grid.u20, saved-name.preferred-height);
+                button-height: Grid.u16;
                 first-id: "connection-saved-connect:" + i;
                 // i18n: Connection page, saved computer row, button (verb): connect to this computer
                 first-text: !host.current || root.switch-from != "" ? @tr("Connect") : "";
