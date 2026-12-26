@@ -5876,10 +5876,14 @@ fn a_bookkeeping_page_counts_only_eligible_rows_before_each_limit() {
             };
             assert_eq!(json!(keys), page[want], "{} {field}", page["limit"]);
         }
+        // The excerpt is as long as it was, and says that it is one.
+        let text = got["messages"][0]["text"].as_str().unwrap();
+        let (excerpt, told) = text.split_once(" [cut: ").unwrap();
         assert_eq!(
-            got["messages"][0]["text"].as_str().unwrap().len() as u64,
+            excerpt.len() as u64,
             page["excerpt_length"].as_u64().unwrap()
         );
+        assert!(told.ends_with(" characters in all]"), "{told}");
         assert_eq!(got["has_more"], page["more"]);
     }
 }
