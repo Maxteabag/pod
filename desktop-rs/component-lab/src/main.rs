@@ -241,6 +241,11 @@ fn analyze_and_annotate(
         Err(reason) => (Vec::new(), Some(reason)),
     };
 
+    // An outlined row's margins are those of its marks, not of its corners or descenders.
+    if story.starts_with("working-pill") && let Some(top) = bands.iter().map(|b| b.top_px).min() {
+        ink_y0 = top;
+        ink_y1 = bands.iter().map(|b| b.bottom_px).max().unwrap_or(ink_y1);
+    }
     let top_m = (ink_y0.saturating_sub(min_y)) as f32 / scale;
     let bot_m = (max_y.saturating_sub(ink_y1)) as f32 / scale;
     let left_m = (ink_x0.saturating_sub(min_x)) as f32 / scale;
@@ -339,6 +344,10 @@ fn render_story(
     scale: f32,
     out_dir: &Path,
 ) -> SymmetryReport {
+    // Draw nothing in between: a row kept from the story before would still
+    // be fading from that story's colours.
+    window.set_story("".into());
+    render_image(sw, 8, 8, scale);
     window.set_story(story.into());
     window.set_stage_width(640.0);
     let (cw, ch) = match story {

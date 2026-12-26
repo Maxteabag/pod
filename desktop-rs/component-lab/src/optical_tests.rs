@@ -131,6 +131,29 @@ fn the_working_row_needs_its_title_between_the_icon_and_meta() {
 }
 
 #[test]
+fn a_row_is_judged_by_its_marks_and_not_by_its_titles_descender() {
+    // Icon, a capital, a letter with a descender, a digit and a chevron.
+    let marks = [[30, 32, 46, 48], [74, 30, 90, 50], [94, 36, 106, 58], [422, 30, 434, 50], [456, 32, 470, 48]];
+    for (story, outline) in [("working-pill", true), ("live-tool-step", false)] {
+        let draw = |low: Option<usize>| {
+            let mut image = RgbaImage::new(500, 80);
+            if outline {
+                paint(&mut image, [10, 10, 490, 70], 40);
+            }
+            for (index, [l, t, r, b]) in marks.into_iter().enumerate() {
+                let drop = if low == Some(index) { 4 } else { 0 };
+                paint(&mut image, [l, t + drop, r, b + drop], 230);
+            }
+            image
+        };
+        assert!(passes(story, &draw(None)), "{story}");
+        for index in [0, 1, 3, 4] {
+            assert!(!passes(story, &draw(Some(index))), "mark {index} low in {story}");
+        }
+    }
+}
+
+#[test]
 fn each_dot_must_survive_in_the_transparent_typing_indicator() {
     let mut image = RgbaImage::new(256, 80);
     paint(&mut image, [20, 28, 59, 52], 230);
