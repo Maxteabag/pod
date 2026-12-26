@@ -24,8 +24,8 @@ const OBSERVER_SEEN_MAX: usize = 2_048;
 struct ObserverCursor {
     revision: u64,
     begins_after: u64,
-    // Only Decision Catcher needs the last reply of the main turn.
-    pending_decision: Option<(u64, Row)>,
+    /// The turns with a reply the Decision Catcher is still to be told of.
+    unsettled: HashSet<u64>,
     conversation: String,
 }
 
@@ -89,6 +89,7 @@ struct Observer {
     cursors: HashMap<String, ObserverCursor>,
     seen: SeenMessageIds,
     chats: HashMap<String, mpsc::UnboundedSender<Row>>,
+    catchers: HashMap<String, mpsc::UnboundedSender<()>>,
 }
 
 impl Observer {
@@ -99,6 +100,7 @@ impl Observer {
             cursors: HashMap::new(),
             seen: SeenMessageIds::default(),
             chats: HashMap::new(),
+            catchers: HashMap::new(),
         }
     }
 
@@ -176,6 +178,7 @@ impl Observer {
         let Some(member) = member else {
             self.cursors.remove(agent_id);
             self.chats.remove(agent_id);
+            self.catchers.remove(agent_id);
             return;
         };
         if member.record.deleted_at_ms.is_some()
@@ -203,7 +206,7 @@ impl Observer {
                 };
                 self.process_entries(&member, &page.entries, &mut fresh);
                 fresh.revision = next_cursor_revision(0, &page);
-                self.emit_settled_decision(&member, &mut fresh);
+                self.hand_over_settled(&member, &mut fresh);
                 self.cursors.insert(agent_id.to_string(), fresh);
                 return;
             }
@@ -236,7 +239,7 @@ impl Observer {
                 break;
             }
         }
-        self.emit_settled_decision(&member, &mut cursor);
+        self.hand_over_settled(&member, &mut cursor);
         self.cursors.insert(agent_id.to_string(), cursor);
     }
 
@@ -253,25 +256,27 @@ impl Observer {
         let _ = sender.send(row);
     }
 
-    fn emit_settled_decision(&mut self, member: &Member, cursor: &mut ObserverCursor) {
+    /// Tells the chat's Decision Catcher when turns that said something are over.
+    fn hand_over_settled(&mut self, member: &Member, cursor: &mut ObserverCursor) {
         let view = member.agent.view();
-        if let Some((turn, row)) = cursor.pending_decision.take() {
-            if view
-                .status
-                .live
-                .as_ref()
-                .is_some_and(|live| live.turn.0 == turn)
-            {
-                cursor.pending_decision = Some((turn, row));
-            } else if view
-                .status
-                .last
-                .as_ref()
-                .is_some_and(|last| last.id.0 == turn)
-            {
-                decision_catcher::schedule(&self.app, &member.record.agent_id, &row, turn);
-            }
+        let running = view.status.live.as_ref().map(|live| live.turn.0);
+        let told = cursor.unsettled.len();
+        cursor.unsettled.retain(|turn| Some(*turn) == running);
+        if cursor.unsettled.len() == told {
+            return;
         }
+        let agent_id = &member.record.agent_id;
+        let sender = self.catchers.entry(agent_id.clone()).or_insert_with(|| {
+            let (send, receive) = mpsc::unbounded_channel();
+            tokio::spawn(decision_catcher::run_chat(
+                self.app.clone(),
+                agent_id.clone(),
+                self.started_ms,
+                receive,
+            ));
+            send
+        });
+        let _ = sender.send(());
     }
 
     fn process_entries(
@@ -301,20 +306,7 @@ impl Observer {
                         user: false,
                         is_note: false,
                     };
-                    let view = member.agent.view();
-                    if view
-                        .status
-                        .live
-                        .as_ref()
-                        .is_some_and(|live| live.turn.0 == reply.turn)
-                        || view
-                            .status
-                            .last
-                            .as_ref()
-                            .is_some_and(|last| last.id.0 == reply.turn)
-                    {
-                        cursor.pending_decision = Some((reply.turn, row.clone()));
-                    }
+                    cursor.unsettled.insert(reply.turn);
                     self.queue(agent, row);
                 }
                 Entry::Note(note) => {

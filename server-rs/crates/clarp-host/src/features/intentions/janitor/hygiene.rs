@@ -191,7 +191,7 @@ fn build_hygiene_prompt(instructions: &str, source: &str, open_items: &[Value]) 
     trigger_prompt(
         instructions,
         include_str!("../hygiene-trigger.txt"),
-        ("{source}", source),
+        &[("{source}", source)],
         &json!({
             "trigger": source,
             "open_intentions_count": open_items.len(),

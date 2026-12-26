@@ -221,19 +221,15 @@ def decisions(h):
         check(len(cards) == int(h.case != 7), "incorrect card count")
         if h.case == 9:
             check(
-                row["reason"] == "already_asked"
+                row["outcome"] == "ignored"
                 and cards[0]["payload"].get("source") != name,
                 "native card was replaced",
             )
-            h.started.clear()
             before = h.runs(name)
             h.send(s, "What is still outstanding?", reply)
-            skipped = h.receipt(name, before)
             check(
-                skipped["reason"] == "already_asked"
-                and skipped["tokens_used"] == 0
-                and not h.started.is_set(),
-                "existing decision consumed inference",
+                h.receipt(name, before)["outcome"] == "ignored",
+                "the open card was asked again",
             )
             current = [
                 x.get("artifact_id")
