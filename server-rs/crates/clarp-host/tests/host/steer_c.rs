@@ -173,6 +173,13 @@ more = []
 for index in range(2 if mode == "double" else 1):
     uid, follow = prompt()
     assert "Coordination: this turn answers a message from another agent" not in follow
+    # Read into a turn that began hidden, the message says that the user sees it from here on.
+    context, separator, request = follow.partition(closing)
+    shown = bool(separator) and context.startswith(
+        opening + "The user wrote the message below into this turn")
+    assert shown == (mode == "relayed")
+    if shown:
+        follow = request
     if mode == "large":
         identifier, _, content = follow.partition(" ")
         assert len(content) == 256 * 1024
