@@ -55,6 +55,7 @@ mod cache;
 pub(crate) mod claims;
 mod decision_routes;
 mod detail;
+mod inbox;
 pub(crate) mod libraries;
 pub(crate) mod listening;
 pub(crate) mod native_ui;
@@ -93,10 +94,11 @@ pub use type_store::{StoredArtifactType, TypeSpec, TypeWrite};
 
 use artifact_routes::Params;
 use cache::{
-    CachedArtifactsEntry, CachedInboxEntry, CachedPinnedEntry, InboxCacheKey, InboxCursorError,
-    PinnedCacheKey, books_match, evict_library_vec, lookup_owner_artifacts, select_artifacts,
-    select_inbox_page, select_pinned, weak_arc_eq,
+    CachedArtifactsEntry, CachedInboxEntry, CachedPinnedEntry, InboxCacheKey, PinnedCacheKey,
+    books_match, evict_library_vec, lookup_owner_artifacts, select_artifacts, select_pinned,
+    weak_arc_eq,
 };
+use inbox::{InboxCursorError, select_inbox_page};
 use pages::{
     all_shown, hydrate_plan_row, hydrate_plans_for_selected, load_pages_for_selected,
     omit_plan_history, page_of, representation, spec_of,

@@ -1,5 +1,6 @@
-use super::cache::{ScopedArtifactsEntry, evict_bounded_vec, inbox_snapshot_revision};
+use super::cache::{ScopedArtifactsEntry, evict_bounded_vec};
 use super::decision_routes::approval_options;
+use super::inbox::inbox_snapshot_revision;
 use super::pages::represented;
 use super::wire_rows::WireArtifactRow;
 use super::*;
