@@ -66,7 +66,7 @@ def host():
             pass
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Fixture)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
     answers[("/server-info", "")] = (200, {"name": "fixture", "version": "test"})
     yield server, answers
     server.shutdown()

@@ -3,13 +3,13 @@ its start (issue 935).
 
 The Host answers that it is there before its start is done. install-host's host_started is run
 here alone, taken from the script, with a stand-in curl that answers GET /host/start from a list
-of answers, one per call: nothing is installed and no Host runs.
+of answers, one per call: nothing is installed and no Host runs. Its pauses are a stand-in as well,
+which moves the clock host_started reads (SECONDS) on by one second instead of waiting for it.
 """
 import json
 import os
 import pathlib
 import subprocess
-import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 INSTALL_HOST = pathlib.Path(os.environ.get("INSTALL_HOST_UNDER_TEST", ROOT / "server-rs/tools/install-host"))
@@ -25,7 +25,7 @@ printf '%s' "$line"
 """
 
 
-def run(tmp_path, answers, seconds_per_call=None):
+def run(tmp_path, answers):
     standin = tmp_path / "standin"
     standin.mkdir()
     (standin / "curl").write_text(CURL)
@@ -33,12 +33,12 @@ def run(tmp_path, answers, seconds_per_call=None):
     (standin / "answers").write_text("\n".join(
         "-" if a is None else json.dumps(a) for a in answers) + "\n")
     script = ('eval "$(sed -n \'/^host_started() {/,/^}/p\' "$1")"; '
+              'sleep() { SECONDS=$((SECONDS + 1)); }; '
               'SECONDS=0; host_started 127.0.0.1:1 token')
     env = dict(os.environ, PATH=f"{standin}:{os.environ['PATH']}", STANDIN=str(standin))
-    began = time.monotonic()
     done = subprocess.run(["bash", "-c", script, "host_started", str(INSTALL_HOST)],
                           capture_output=True, text=True, env=env, timeout=120)
-    return done, time.monotonic() - began
+    return done, int((standin / "calls").read_text())
 
 
 def test_a_run_that_reaches_started_is_held_good(tmp_path):
@@ -79,8 +79,10 @@ def test_an_answer_with_one_of_the_two_fields_is_no_start_done(tmp_path):
 
 
 def test_a_run_that_stops_answering_before_its_start_is_done_fails(tmp_path):
-    # After its last answer the stand-in stays refused: no more than about 30 seconds are waited.
-    done, took = run(tmp_path, [{"instance": "a", "stage": "agents"}, None])
+    # After its last answer the stand-in stays refused: the 30 seconds are waited in full, and no more.
+    done, asked = run(tmp_path, [{"instance": "a", "stage": "agents"}, None])
     assert done.returncode == 1
     assert "the run a stopped answering before its start was done (agents)" in done.stderr
-    assert took < 60
+    # One answer, then a call each second until more than 30 have passed since it. The clock's own
+    # seconds count too, so a slow computer may ask a few times less.
+    assert 25 <= asked <= 32
