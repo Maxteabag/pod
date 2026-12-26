@@ -39,8 +39,9 @@ fn turns() -> serde_json::Value {
     turns.push(json!({"id": "u7", "role": "user", "origin": "agent", "sender_name": "Rachel", "sender_agent_id": "a1",
         "text": "## Review the parser change\n\nRead `src/tokenizer.ts` and its tests, then report back.\n\n```bash\nnpm test -- tokenizer\n```\n\n- keep the main checkout untouched\n- say what failed"}));
     // Rows under it, so a reader scrolled up a little is farther from the
-    // end than the message is tall (nearer, folding it must pull the end in).
-    for i in 0..6 {
+    // end than the message is tall (nearer, folding it must pull the end in),
+    // and few enough that the open message and the end fit the view together.
+    for i in 0..3 {
         turns.push(json!({"id": format!("g{i}"), "role": "assistant", "text": format!("Reply {i}: the parser test passes now, and the tokenizer keeps its offsets.")}));
     }
     turns.push(json!({"id": "f-reply", "role": "assistant", "text": "On it."}));

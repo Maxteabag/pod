@@ -429,6 +429,8 @@ pub(in crate::e2e) fn scroll_shake_check(out: String) {
     let state = Rc::new(RefCell::new(Shake::default()));
     let (s1, s2, s3, s4, s5, s6) = (state.clone(), state.clone(), state.clone(), state.clone(), state.clone(), state.clone());
     let settle = |n: usize| -> serde_json::Value { json!([{"id": "shake-settling", "role": "assistant", "text": LOREM.repeat(if n.is_multiple_of(2) { 1 } else { 6 })}]) };
+    // The replies stay under three quarters of the view: a longer one stops
+    // following at its first line.
     let quiet: Rc<Vec<AgentStep>> = Rc::new(
         (0..12)
             .map(|n| -> AgentStep {
@@ -438,7 +440,7 @@ pub(in crate::e2e) fn scroll_shake_check(out: String) {
                     }))
                 } else {
                     (format!("a reply grows ({n})"), Box::new(move || {
-                        upsert(SESSION, json!([{"id": format!("shake-growing-{}", n / 3), "role": "assistant", "text": streamed(n % 3 + 1)}]));
+                        upsert(SESSION, json!([{"id": format!("shake-growing-{}", n / 3), "role": "assistant", "text": streamed(n % 3)}]));
                     }))
                 }
             })
