@@ -244,8 +244,9 @@ if [ "$cmd" = fmt ]; then
         echo "could not make a private copy for fmt on $HOST" >&2
         exit 2
     fi
-    copy="$stage/fmt"
-    ssh "${ssh_opts[@]}" "$HOST" "mkdir $(printf '%q' "$copy") $(printf '%q' "$stage/contract")"
+    # In the place it has in the repository: the crates beside it are found from there, and find it.
+    copy="$stage/server-rs"
+    ssh "${ssh_opts[@]}" "$HOST" "mkdir $(printf '%q' "$copy") $(printf '%q' "$stage/contract") $(printf '%q' "$stage/org-rs")"
     work=$(mktemp -d /var/tmp/clarp-fmt-XXXXXXXX)
     # A fmt job that outlives this client keeps its stage; a later invocation removes it once it has ended.
     trap 'rm -rf -- "$work"; ssh "${ssh_opts[@]}" "$HOST" "$remote_lock try $(printf "%q" "$stage/.lock") rm -rf -- $(printf "%q" "$stage")" || true' EXIT
@@ -256,6 +257,9 @@ if [ "$cmd" = fmt ]; then
     # even in the private formatting stage.
     rsync -rlp --exclude target/ --include '*/' --include '*.rs' --include Cargo.toml --exclude '*' \
         -e "ssh ${ssh_opts[*]}" "$here/../contract/pod-ui-v1/" "$HOST:$stage/contract/pod-ui-v1/"
+    # The Host's sign-in crate is a member of the connector workspace, which Cargo reads whole.
+    rsync -rlp --prune-empty-dirs --exclude target/ --include '*/' --include '*.rs' --include Cargo.toml --exclude '*' \
+        -e "ssh ${ssh_opts[*]}" "$here/../org-rs/Cargo.toml" "$here/../org-rs/crates" "$HOST:$stage/org-rs/"
     top=("$here/Cargo.toml" "$here/tools/build-queue.py")
     for f in Cargo.lock rustfmt.toml .rustfmt.toml; do
         if [ -e "$here/$f" ]; then top+=("$here/$f"); fi
