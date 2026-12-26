@@ -168,7 +168,9 @@ impl Speaker for Cartesia {
         }
         let mut produced = 0u64;
         let mut buffer = [0u8; 16 * 1024];
-        let mut sound = response.body_mut().as_reader();
+        let sound = response.into_body().into_reader();
+        let mut sound = crate::speak::unstalled(sound, self.timeout)
+            .map_err(|error| failed(format!("request failed: {error}"), false))?;
         loop {
             match sound.read(&mut buffer) {
                 Ok(0) => break,
@@ -286,6 +288,40 @@ mod tests {
                 "output_format": { "container": "mp3", "sample_rate": 44_100, "bit_rate": 128_000 },
             })
         );
+    }
+
+    /// A provider that stops in the middle of a line without a word held the voice of the
+    /// agent for ten minutes.
+    #[test]
+    fn a_line_that_stops_coming_fails_as_soon_as_an_answer_that_does_not_begin() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}/tts/bytes", listener.local_addr().unwrap());
+        let (over, waits) = std::sync::mpsc::channel::<()>();
+        let provider = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0u8; 4096];
+            let _ = stream.read(&mut request).unwrap();
+            let head = "HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nContent-Length: 100\r\n\r\n";
+            stream.write_all(head.as_bytes()).unwrap();
+            stream.write_all(b"begun").unwrap();
+            // It says no more, and does not hang up.
+            let _ = waits.recv();
+        });
+        let mut engine = engine(&address);
+        engine.timeout = Duration::from_secs(2);
+        let began = std::time::Instant::now();
+        let (said, heard) = say(&engine, "voice-1");
+        assert!(began.elapsed() < Duration::from_secs(30));
+        assert_eq!(heard, b"begun");
+        assert_eq!(
+            said,
+            Err(Mute::Failed {
+                why: "request failed: no more sound came for 2 s".to_string(),
+                begun: true
+            })
+        );
+        drop(over);
+        provider.join().unwrap();
     }
 
     #[test]
