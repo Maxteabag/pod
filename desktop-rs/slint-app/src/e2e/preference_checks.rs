@@ -343,7 +343,7 @@ pub(super) fn switcher_check(out: String) {
             true
         })),
         ("font sizes", Box::new(|_, window, elapsed| {
-            if !window.get_switcher_placeholder().starts_with("Font size") || elapsed < Duration::from_millis(200) {
+            if window.get_switcher_placeholder() != "Choose a value for Font size" || elapsed < Duration::from_millis(200) {
                 return false;
             }
             // Use a size distinct from every bundled default. Choosing a
