@@ -221,3 +221,59 @@ fn what_is_found_with_the_budget_spent_waits_for_a_tap_and_the_day_never_gets_on
     assert_eq!(spoken(&host, &session), [FOUND, ANEW]);
     assert_eq!(taps_today(), 2);
 }
+
+/// An answer that is no answer teaches nothing of what was read: the exchanges are read again
+/// at the next look, not passed over.
+#[test]
+fn exchanges_whose_answer_could_not_be_read_are_read_again() {
+    let place = Place::new("lingering-nonsense");
+    let claude = place.root.join("claude");
+    let own = r#"    if "<notebook>" in prompt:
+"#;
+    let nonsense = r#"    if "<notebook>" in prompt and (root / "nonsense").exists():
+        print("Let me think about that.")
+        raise SystemExit(0)
+"#;
+    assert_eq!(CLAUDE.matches(own).count(), 1);
+    program(&claude, &CLAUDE.replace(own, &format!("{nonsense}{own}")));
+    std::fs::write(place.root.join("nonsense"), "").unwrap();
+    let world = [
+        ("CLARP_CLAUDE_PROGRAM", claude.to_str().unwrap()),
+        ("CLARP_ATTENTION_ARBITER", "off"),
+    ];
+    let host = place.start_in("lingering-nonsense", &[], &world);
+    let made = host.post("/agents", json!({"name": "Reader", "backend": "claude"}));
+    let session = made["session"].as_str().unwrap().to_owned();
+    let (status, changed) = host.ask(
+        "PUT",
+        "/proactive-settings",
+        Some(
+            &json!({"lingering_enabled": true, "quiet_hours_start": 0, "quiet_hours_end": 0,
+                     "audit_log": true}),
+        ),
+    );
+    assert_eq!(status, 200, "{changed}");
+    host.send(&session, "What is here?", "nonsense-1");
+    wait_for("the turn", || host.state(&session) == "done");
+    host.kill();
+
+    let host = place.start_in("lingering-nonsense", &[], &world);
+    wait_for("the answer that is none", || {
+        let kept = host.get("/proactive-audit");
+        kept.to_string().contains("unreadable answer")
+    });
+    host.kill();
+    std::fs::remove_file(place.root.join("nonsense")).unwrap();
+    // Its next look is due.
+    let state = place.root.join("data").join("proactive-state.json");
+    let mut ledger: Value =
+        serde_json::from_str(&std::fs::read_to_string(&state).unwrap()).unwrap();
+    let last = ledger["last_sweep_ms"].as_i64().unwrap();
+    ledger["last_sweep_ms"] = json!(last - 2 * 24 * 60 * 60 * 1000);
+    std::fs::write(&state, ledger.to_string()).unwrap();
+    let _host = place.start_in("lingering-nonsense", &[], &world);
+    wait_for("the second look", || checks(&place).len() == 2);
+    let asked = checks(&place);
+    let prompt = asked[1]["prompt"].as_str().unwrap();
+    assert!(prompt.contains("User: What is here?"), "{prompt}");
+}

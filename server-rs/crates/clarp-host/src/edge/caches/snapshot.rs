@@ -317,49 +317,47 @@ pub(in crate::edge) fn row_next_transition_ms(
     earliest
 }
 
+/// How long one agent's row stays what it is by the clock alone: until its snooze ends, a request
+/// of its enters or leaves attention, or its availability turns.
+pub(in crate::edge) fn row_ttl_ms(
+    member: Option<&Member>,
+    snoozed_until: Option<i64>,
+    availability: Option<&crate::availability::Availability>,
+    busy: bool,
+    now_ms: i64,
+) -> i64 {
+    let attention = member.and_then(|member| {
+        let view = member.agent.view();
+        view.books.artifacts.next_attention_deadline(now_ms)
+    });
+    let last_alive = member
+        .filter(|_| busy)
+        .and_then(|member| member.agent.last_alive_ms());
+    let turns = availability.and_then(|row| row_next_transition_ms(row, busy, last_alive, now_ms));
+    [snoozed_until, attention, turns]
+        .into_iter()
+        .flatten()
+        .map(|at| at.saturating_sub(now_ms).max(0))
+        .fold(SNAPSHOT_TTL_QUIET_MS, i64::min)
+}
+
 pub(in crate::edge) fn snapshot_ttl_ms(
     agents: &[wire::WireAgentRow],
     directory: &Directory,
     now_ms: i64,
 ) -> i64 {
-    let mut ttl = SNAPSHOT_TTL_QUIET_MS;
-    for row in agents {
+    let of_row = |row: &wire::WireAgentRow| {
+        let member = directory
+            .by_session_any(&row.session)
+            .map(|member| &**member);
         let busy = row.busy.unwrap_or(false);
-        let member = directory.by_session_any(&row.session);
-        let last_alive = if busy {
-            member.and_then(|m| m.agent.last_alive_ms())
-        } else {
-            None
-        };
-        if let Some(until) = row.snoozed_until {
-            ttl = ttl.min(until.saturating_sub(now_ms).max(0));
-            if ttl == 0 {
-                break;
-            }
-        }
-        if let Some(member) = member
-            && let Some(expires_at) = member
-                .agent
-                .view()
-                .books
-                .artifacts
-                .next_attention_deadline(now_ms)
-        {
-            ttl = ttl.min(expires_at.saturating_sub(now_ms).max(0));
-            if ttl == 0 {
-                break;
-            }
-        }
-        if let Some(availability) = row.availability.as_ref()
-            && let Some(next_at) = row_next_transition_ms(availability, busy, last_alive, now_ms)
-        {
-            ttl = ttl.min(next_at.saturating_sub(now_ms));
-            if ttl == 0 {
-                break;
-            }
-        }
-    }
-    ttl
+        let availability = row.availability.as_ref();
+        row_ttl_ms(member, row.snoozed_until, availability, busy, now_ms)
+    };
+    agents
+        .iter()
+        .map(of_row)
+        .fold(SNAPSHOT_TTL_QUIET_MS, i64::min)
 }
 
 /// Equivalent of [`snapshot_ttl_ms`] for JSON-value agent rows built on the non-owner path.
@@ -368,50 +366,35 @@ pub(in crate::edge) fn snapshot_value_ttl_ms(
     directory: &Directory,
     now_ms: i64,
 ) -> i64 {
-    let mut ttl = SNAPSHOT_TTL_QUIET_MS;
-    for row in agents {
-        let busy = row["busy"].as_bool().unwrap_or(false);
+    let of_row = |row: &Value| {
         let session = row["session"].as_str().unwrap_or("");
-        let last_alive = if busy {
-            directory
-                .by_session_any(session)
-                .and_then(|member| member.agent.last_alive_ms())
-        } else {
-            None
-        };
-        if let Some(until) = row.get("snoozed_until").and_then(Value::as_i64) {
-            ttl = ttl.min(until.saturating_sub(now_ms).max(0));
-            if ttl == 0 {
-                break;
+        let member = directory.by_session_any(session).map(|member| &**member);
+        let availability = row["availability"].as_object().map(|said| {
+            let state = match said.get("state").and_then(Value::as_str) {
+                Some("switching_account") => "switching_account",
+                Some("usage_limit") => "usage_limit",
+                Some("unresponsive") => "unresponsive",
+                Some("restarting") => "restarting",
+                Some("busy") => "busy",
+                _ => "ok",
+            };
+            crate::availability::Availability {
+                state,
+                text: String::new(),
+                since_ms: said.get("since_ms").and_then(Value::as_i64).unwrap_or(0),
+                back_at_ms: said.get("back_at_ms").and_then(Value::as_i64),
+                queue_ahead: 0,
+                last_alive_ms: None,
             }
-        }
-        let Some(avail) = row.get("availability").and_then(Value::as_object) else {
-            continue;
-        };
-        let state = match avail.get("state").and_then(Value::as_str) {
-            Some("switching_account") => "switching_account",
-            Some("usage_limit") => "usage_limit",
-            Some("unresponsive") => "unresponsive",
-            Some("restarting") => "restarting",
-            Some("busy") => "busy",
-            _ => "ok",
-        };
-        let availability = crate::availability::Availability {
-            state,
-            text: String::new(),
-            since_ms: avail.get("since_ms").and_then(Value::as_i64).unwrap_or(0),
-            back_at_ms: avail.get("back_at_ms").and_then(Value::as_i64),
-            queue_ahead: 0,
-            last_alive_ms: None,
-        };
-        if let Some(next_at) = row_next_transition_ms(&availability, busy, last_alive, now_ms) {
-            ttl = ttl.min(next_at.saturating_sub(now_ms));
-            if ttl == 0 {
-                break;
-            }
-        }
-    }
-    ttl
+        });
+        let snoozed_until = row["snoozed_until"].as_i64();
+        let busy = row["busy"].as_bool().unwrap_or(false);
+        row_ttl_ms(member, snoozed_until, availability.as_ref(), busy, now_ms)
+    };
+    agents
+        .iter()
+        .map(of_row)
+        .fold(SNAPSHOT_TTL_QUIET_MS, i64::min)
 }
 
 /// Resolves `available_mcp_servers` with a `FileStamp` fast path so Claude CLI writes to

@@ -48,6 +48,11 @@ pub const WEIGHS_BESIDE: usize = 256;
 const TOLD_MOST: usize = 64;
 /// How long a client is given to take the word that its socket closes.
 const CLOSES_WITHIN: Duration = Duration::from_secs(5);
+/// How long a client is given to take one thing it is told, on a socket whose route does not say
+/// when a client counts as gone. One that is there and reads nothing (a phone that sleeps with its
+/// socket open) would keep the route, and all it holds, for as long as its system keeps the
+/// connection.
+const TAKES_WITHIN: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 60 });
 /// The code of a socket that ended as it should.
 pub const ENDED_WELL: u16 = 1000;
 /// The code and the word a client at the door is let go with when it said too much.
@@ -507,12 +512,11 @@ async fn sleep_to(at: Option<Instant>) {
     }
 }
 
+/// Sends one message by `at`, or within [`TAKES_WITHIN`]. Whether the client took it.
 async fn send_before(socket: &mut WebSocket, message: Message, at: Option<Instant>) -> bool {
-    let sent = socket.send(message);
-    match at {
-        Some(at) => matches!(tokio::time::timeout_at(at, sent).await, Ok(Ok(()))),
-        None => sent.await.is_ok(),
-    }
+    let at = at.unwrap_or_else(|| Instant::now() + TAKES_WITHIN);
+    let sent = tokio::time::timeout_at(at, socket.send(message)).await;
+    matches!(sent, Ok(Ok(())))
 }
 
 fn closing(code: u16, reason: &str) -> CloseFrame {
@@ -538,7 +542,8 @@ pub(crate) mod testing {
     /// A route that says `ready` and then says back what it hears: a text with `text: `
     /// before it, bytes in reverse. Told `bye` it closes in words of its own, told `end`
     /// it ends without a word, and told `deaf` it hears nothing more until its client is
-    /// gone. `served` counts the sockets it serves at the moment.
+    /// gone, and told `flood` it tells more than any connection holds. `served` counts the
+    /// sockets it serves at the moment.
     pub(crate) fn echo(served: Arc<AtomicUsize>) -> MethodRouter {
         get(move |socket: Socket| {
             let served = served.clone();
@@ -560,6 +565,11 @@ pub(crate) mod testing {
                             Heard::Text(text) if text == "deaf" => {
                                 line.tell(Told::Text("deaf".into())).await;
                                 line.gone().await;
+                                break;
+                            }
+                            Heard::Text(text) if text == "flood" => {
+                                let piece = || Told::Bytes(vec![0; MESSAGE_MOST]);
+                                while line.tell(piece()).await {}
                                 break;
                             }
                             Heard::Text(text) => Told::Text(format!("text: {text}")),

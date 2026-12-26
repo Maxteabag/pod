@@ -27,14 +27,19 @@ pub(crate) fn ensure_private_db_file(path: &Path) -> std::io::Result<()> {
         match std::fs::metadata(path) {
             Ok(there) if there.permissions().mode() & 0o777 == PRIVATE => return Ok(()),
             Ok(_) => {}
-            // Never cut short: another opener may have made it since.
             Err(why) if why.kind() == std::io::ErrorKind::NotFound => {
-                std::fs::OpenOptions::new()
+                let made = std::fs::OpenOptions::new()
                     .write(true)
-                    .create(true)
-                    .truncate(false)
+                    .create_new(true)
                     .mode(PRIVATE)
-                    .open(path)?;
+                    .open(path);
+                match made {
+                    Ok(_) => {}
+                    // Another opener made it since it was looked for: it is there now, and is
+                    // not opened here either.
+                    Err(why) if why.kind() == std::io::ErrorKind::AlreadyExists => {}
+                    Err(why) => return Err(why),
+                }
             }
             Err(why) => return Err(why),
         }
