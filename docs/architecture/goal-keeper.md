@@ -57,6 +57,14 @@ One prompt per goal, at most 100 KB:
 - the owner's and helpers' messages since the cursor, tool calls as one line
   each, newest 40,000 characters.
 
+On the Rust Host (`server-rs/crates/clarp-host/src/keeper/`) two boundaries are kept in code before
+the model reads any of it. What is plainly a secret (private keys, tokens and keys by their shape,
+what follows a word such as `password`, the login in an address) is replaced by `[redacted]`. What
+an agent bound to a model provider of its own wrote, or was answered, is replaced by a line that
+says it is not shown, also where it stands in the owner's chat. Whatever is cut or left out for its
+length is said to be: a prompt that hides what it lacks makes the model call an unfinished step
+unchanged.
+
 The cursor lives in the goal (`goal.updater.through_ms`/`through_event`).
 For a goal it has not seen, it starts at the owner's last checkpoint, at most
 24 h back, except for the one-off catch-up below.

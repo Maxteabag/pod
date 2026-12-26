@@ -498,7 +498,10 @@ permission prompts), ephemeral and isolated from every agent's live session, for
 as deep as the model finds worth it; for longer work they may start a detached helper with
 `pod-sub-agent`. They are told not to contact people, spend money or destroy anything without
 approval, and to raise that in the tap; the Host does not enforce it. Both respect quiet
-hours and one fleet-wide number of taps a day. A tap is a system row in the chat with `proactive`
+hours and one fleet-wide number of taps a day. Second Thought checks a turn whatever the hour: what
+it may not say yet is held, and once it may be said the model judges whether it still matters. So a
+tap can come in the morning about last evening's turn. Lingering does not sweep while a limit
+stands. A tap is a system row in the chat with `proactive`
 set, and the owner's phone is pushed it (agent's name, the tap's words) like an agent note, unless
 the chat is muted or snoozed or update notifications are off; a silent check leaves nothing. Helpers, janitors, archived agents and agents bound to a
 provider of their own are never read. The Desktop app shows the switches (Settings, Proactive
@@ -519,7 +522,8 @@ were useless or harmful. The shapes are in the Host's `docs/protocol.md`, "Proac
 
 Where `features` lists `proactive_audit_log` (Rust Host contract 309), `PUT /proactive-settings`
 also takes `audit_log`, off by default: while it is on, the Host keeps the last 300 checks with the
-model's one-line reason for speaking or staying silent. Turn it on only when he asks. Only the owner
+model's one-line reason for speaking or staying silent; `held: quiet hours` and `held: daily budget
+spent` are findings that wait. Turn it on only when he asks. Only the owner
 reads or clears the trail (`GET`/`DELETE /proactive-audit`); an agent's token gets `403`.
 
 ## Muse chat turns on a lane (Rust Host, not built into any release yet)

@@ -137,6 +137,13 @@ def wrong_card(exp: dict, pred: dict) -> list[str]:
     return wrong
 
 
+def wrong_steps(exp: dict, pred: dict) -> list[str]:
+    """The steps of a `goal_keeper` case that ended in a state the case does not allow."""
+    steps = pred.get("steps") or {}
+    return [f"{sid} is {steps.get(sid)}, not {allowed}" for sid, allowed in exp["steps"].items()
+            if steps.get(sid) not in allowed]
+
+
 def wrong_list(case: dict, pred: dict) -> list[str]:
     """What is wrong with a curated vocabulary: a word that is missing or should not be there,
     more than the engines take, or more of the roster than the chat gives reason for."""
@@ -196,6 +203,9 @@ def score(cases: list[dict], predictions: list[dict], janitor: str = "") -> dict
             wrong = pred.get("misfit", [])
         if action_ok and janitor == "vocabulary_curator":
             wrong = wrong_list(case, pred)
+        if janitor == "goal_keeper":
+            action_ok = got_action in (exp_action, *exp.get("accept", []))
+            wrong = wrong_steps(exp, pred)
         if action_ok and extra_ok and not wrong:
             passed += 1
         else:
