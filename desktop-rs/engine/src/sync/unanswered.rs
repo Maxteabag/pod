@@ -33,6 +33,10 @@ impl Engine {
         self.transits = Default::default();
         self.coordination = Default::default();
         self.voice_errors_shown.clear();
+        // What that Host was set to do; a message to the next one must not
+        // stop its agent's turn on this one's word.
+        self.send_while_working = Default::default();
+        self.proactive = Default::default();
         self.forget_launches();
         self.forget_profile();
         self.forget_searches();
