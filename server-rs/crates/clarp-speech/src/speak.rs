@@ -10,7 +10,8 @@
 //! The audio is MP3, handed over piece by piece as it comes, so that a listener hears the
 //! beginning of a long line while its end is still being made.
 
-use std::sync::OnceLock;
+use std::io::{self, Read};
+use std::sync::{OnceLock, mpsc};
 use std::time::Duration;
 
 /// Shared HTTP client for speech synthesis and voice catalogue calls: reuses TCP/TLS
@@ -28,6 +29,62 @@ pub(crate) fn http_agent() -> &'static ureq::Agent {
             .build()
             .into()
     })
+}
+
+/// The sound of an answer, which fails when nothing more of it comes for `most`. The client
+/// limits a whole answer alone, and a long line may take minutes to come: one that stopped in
+/// the middle held the agent's voice for all that time. It is read on a thread of its own,
+/// which ends with the answer, or with the client's limit for the whole of it.
+pub(crate) fn unstalled(
+    mut sound: impl Read + Send + 'static,
+    most: Duration,
+) -> io::Result<impl Read> {
+    // A few pieces ahead and no more: a slow listener holds the provider back, as before.
+    let (piece, pieces) = mpsc::sync_channel::<io::Result<Vec<u8>>>(4);
+    std::thread::Builder::new()
+        .name("speech-answer".into())
+        .spawn(move || {
+            let mut buffer = [0u8; 16 * 1024];
+            loop {
+                let read = sound.read(&mut buffer).map(|read| buffer[..read].to_vec());
+                let last = !read.as_ref().is_ok_and(|read| !read.is_empty());
+                if piece.send(read).is_err() || last {
+                    return;
+                }
+            }
+        })?;
+    Ok(Unstalled {
+        pieces,
+        most,
+        piece: io::Cursor::new(Vec::new()),
+        ended: false,
+    })
+}
+
+struct Unstalled {
+    pieces: mpsc::Receiver<io::Result<Vec<u8>>>,
+    most: Duration,
+    piece: io::Cursor<Vec<u8>>,
+    ended: bool,
+}
+
+impl Read for Unstalled {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if self.ended || buffer.is_empty() {
+            return Ok(0);
+        }
+        let read = self.piece.read(buffer)?;
+        if read > 0 {
+            return Ok(read);
+        }
+        let next = self.pieces.recv_timeout(self.most).map_err(|_| {
+            let why = format!("no more sound came for {} s", self.most.as_secs());
+            io::Error::new(io::ErrorKind::TimedOut, why)
+        })??;
+        self.ended = next.is_empty();
+        self.piece = io::Cursor::new(next);
+        self.piece.read(buffer)
+    }
 }
 
 /// What is to be spoken, and in which voice.

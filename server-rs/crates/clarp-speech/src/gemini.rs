@@ -218,7 +218,7 @@ impl Gemini {
             },
         });
         let mut waits = self.tried_again_after.iter();
-        let mut response = loop {
+        let response = loop {
             let mut response = crate::speak::http_agent()
                 .post(&address)
                 .config()
@@ -244,7 +244,9 @@ impl Gemini {
             }
         };
         let mut any = false;
-        let mut reader = BufReader::new(response.body_mut().as_reader());
+        let answer = crate::speak::unstalled(response.into_body().into_reader(), self.timeout)
+            .map_err(|error| format!("Gemini request failed: {error}"))?;
+        let mut reader = BufReader::new(answer);
         let mut line = String::new();
         loop {
             line.clear();
