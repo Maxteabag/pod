@@ -43,7 +43,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build dependencies
         run: |
           sudo apt-get update
@@ -103,7 +103,7 @@ jobs:
           cp /tmp/history-fold-candidate.rs "$file"
           cp /tmp/live-present-candidate.rs "$live"
           trap - EXIT
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: reply-order-negative-control
@@ -133,7 +133,7 @@ jobs:
           grep -F '0 passed; 1 failed;' /tmp/wheel-counter-baseline.log
           cp /tmp/scrollbar-candidate.rs "$file"
           trap - EXIT
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: wheel-counter-negative-control
@@ -163,7 +163,7 @@ jobs:
           grep -F '0 passed; 1 failed;' /tmp/pass-budget-baseline.log
           cp /tmp/budget-pass-candidate.rs "$file"
           trap - EXIT
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: pass-budget-negative-control
@@ -175,7 +175,7 @@ jobs:
         run: |
           set -o pipefail
           cargo test --locked -p clarp-core -p clarp-engine -p clarp-net -p clarp-slint --features clarp-slint/e2e 2>&1 | tee /tmp/cargo-test.log
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: cargo-test-log
@@ -185,7 +185,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build and check dependencies
         run: |
           sudo apt-get update
@@ -281,7 +281,7 @@ jobs:
           done
           echo "failed:${failed:- none}" | tee /tmp/checks/summary.txt
           [ -z "$failed" ]
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: checks
@@ -291,7 +291,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build dependencies
         run: |
           sudo apt-get update
@@ -308,7 +308,7 @@ jobs:
         working-directory: desktop-rs
         # As desktop.yml publishes it: lean binary without E2E harness, symbols kept for the stall log.
         run: cargo build --release --locked -p clarp-slint && strip --strip-debug -o /tmp/clarp-slint target/release/clarp-slint && ls -l /tmp/clarp-slint
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: clarp-slint-x86_64-linux
           path: /tmp/clarp-slint
@@ -318,7 +318,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build and check dependencies
         run: |
           sudo apt-get update
@@ -399,7 +399,7 @@ jobs:
           slint-app/tests/check.sh diagnostics /tmp/budget/diagnostics || status=$?
           if [ -f /tmp/budget/stall-stripped.log ]; then cat /tmp/budget/stall-stripped.log; else echo "no stall log written"; fi
           exit $status
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: budget
@@ -412,7 +412,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -442,7 +442,7 @@ jobs:
         run: |
           cargo build --locked -p clarp-slint --features e2e
           slint-app/tests/check.sh pair /tmp/checks-macos/pair
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: macos-test-logs
@@ -454,7 +454,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin
@@ -494,13 +494,13 @@ jobs:
           screencapture -x /tmp/macos-window.png || true
           kill "$pid"
           tail -40 "$scratch/app.log"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: macos-window
           path: /tmp/macos-window.png
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: clarp-slint-aarch64-macos
           path: /tmp/clarp-slint-${{ github.sha }}-aarch64-macos.zip
