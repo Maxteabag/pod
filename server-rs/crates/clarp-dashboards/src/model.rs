@@ -117,6 +117,18 @@ pub struct UpsertRequest {
     pub action_command: Option<String>,
 }
 
+impl UpsertRequest {
+    /// The kind it is kept as: the one it names, else `html` where it has a page, else `native`.
+    pub fn kept_kind(&self) -> &'static str {
+        match self.kind.as_deref().map(str::trim) {
+            Some(kind) if kind.eq_ignore_ascii_case("html") => "html",
+            Some(kind) if kind.eq_ignore_ascii_case("native") => "native",
+            _ if self.html.is_some() => "html",
+            _ => "native",
+        }
+    }
+}
+
 /// `POST /dashboards/{id}/action`.
 #[derive(Debug, Deserialize)]
 pub struct ActionRequest {

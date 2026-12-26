@@ -53,14 +53,25 @@ mod tests {
     use super::*;
     use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 
-    /// The locks this process holds on the file, as the system has them.
+    /// The locks this process holds on the file, as the system has them for each of its open
+    /// descriptors. `/proc/locks` lists every lock of the machine and is read piece by piece: a lock
+    /// taken elsewhere meanwhile makes a line of it come twice or not at all.
     fn locks_on(path: &Path) -> usize {
-        let inode = format!(":{} ", std::fs::metadata(path).unwrap().ino());
-        let me = format!(" {} ", std::process::id());
-        let held = std::fs::read_to_string("/proc/locks").unwrap();
-        held.lines()
-            .filter(|line| line.contains(&inode) && line.contains(&me))
-            .count()
+        let file = std::fs::metadata(path).unwrap();
+        std::fs::read_dir("/proc/self/fd")
+            .unwrap()
+            .flatten()
+            // A descriptor another test closes meanwhile is gone when it is looked at.
+            .filter(|fd| {
+                std::fs::metadata(fd.path())
+                    .is_ok_and(|open| (open.dev(), open.ino()) == (file.dev(), file.ino()))
+            })
+            .filter_map(|fd| {
+                let info = Path::new("/proc/self/fdinfo").join(fd.file_name());
+                std::fs::read_to_string(info).ok()
+            })
+            .map(|info| info.lines().filter(|l| l.starts_with("lock:")).count())
+            .sum()
     }
 
     #[test]

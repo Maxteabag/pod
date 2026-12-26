@@ -44,7 +44,7 @@ pub(crate) use types::body_text;
 pub use types::{ApiError, Asker, Door};
 
 /// The contract this Host speaks. Apps discover available features in `FEATURES`.
-pub const HOST_CONTRACT: u64 = 311;
+pub const HOST_CONTRACT: u64 = 312;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// Advertise optional capabilities only when this Host can serve them.
@@ -52,8 +52,9 @@ const CHIP: &str = "live_activity_push";
 const SEATS: &str = "hotseat_desk";
 
 pub const FEATURES: &[(&str, u64)] = &[
-    ("oracle_agent_mind", 311), // `delegation_strategy: "agent_mind"` on an Oracle v2 call
-    ("fluid_call_mode", 310),   // `call_mode` and `heard_playback` on `POST /send`
+    ("dashboard_validate_only", 312), // `PUT /dashboards/{id}?validate_only=1`
+    ("oracle_agent_mind", 311),       // `delegation_strategy: "agent_mind"` on an Oracle v2 call
+    ("fluid_call_mode", 310),         // `call_mode` and `heard_playback` on `POST /send`
     // `WS /transcribe/live` with Scribe v3 Live or Gemini Live (`live_streaming_engine`).
     ("live_transcription_scribe_v3", 305),
     ("oracle_transcript_history", 308), // `GET /oracle/transcript`: whole Oracle threads.

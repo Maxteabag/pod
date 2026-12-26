@@ -189,6 +189,19 @@ async fn dashboards_router_zero_disk_mock_port_contract() {
     assert_eq!(body["id"], "ops");
     assert_eq!(body["title"], "Ops Board");
 
+    // Only checked: answered with what is wrong, and never handed to the store.
+    for (body, valid) in [
+        (r#"{"spec":{"blocks":[{"type":"card","body":"Hi"}]}}"#, true),
+        (r#"{"spec":{"blocks":[{"type":"nope"}]}}"#, false),
+    ] {
+        let uri = "/dashboards/draft?validate_only=1";
+        let (status, said) = send_json(&router, Method::PUT, uri, Some(body)).await;
+        assert_eq!((status, &said["valid"]), (StatusCode::OK, &json!(valid)));
+        assert_eq!(said["errors"].as_array().unwrap().is_empty(), valid);
+    }
+    let (status, _) = send_json(&router, Method::GET, "/dashboards/draft", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
     let (status, body) = send_json(&router, Method::GET, "/dashboards", None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["dashboards"].as_array().unwrap().len(), 1);

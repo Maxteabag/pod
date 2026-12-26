@@ -7,6 +7,7 @@
 //! - `GET /dashboards` — list discovered dashboards + directory path.
 //! - `GET /dashboards/{id}` — load one dashboard (running its live `command` if configured).
 //! - `PUT /dashboards/{id}` — create or update a dashboard from the app or an agent.
+//!   With `?validate_only=1` it only checks a native one and answers every mistake.
 //! - `DELETE /dashboards/{id}` — remove a dashboard.
 //! - `POST /dashboards/{id}/action` — invoke a dashboard's `action_command`.
 //! - `GET /dashboards/{id}/assets/{*path}` — serve static assets inside `<id>/`.
@@ -26,9 +27,10 @@ use super::{EventKinds, FeatureBuild, PodHostFeature};
 use crate::edge::{ApiError, App};
 use crate::modules::Module;
 
-/// The `FEATURES` entries this feature owns. None: clients find Dashboards by the `dashboards`
-/// key of the `modules` manifest.
-pub const CAPABILITIES: &[&str] = &[];
+/// The `FEATURES` entries this feature owns. Clients find Dashboards itself by the `dashboards`
+/// key of the `modules` manifest; a Host without `dashboard_validate_only` would keep what it was
+/// only asked to check.
+pub const CAPABILITIES: &[&str] = &["dashboard_validate_only"];
 
 /// The hub events that belong to Dashboards.
 pub const EVENT_KINDS: EventKinds = EventKinds {

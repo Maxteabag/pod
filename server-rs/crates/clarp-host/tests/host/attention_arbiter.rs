@@ -5,10 +5,14 @@ use super::*;
 const OWNER: &str = "arbiter-owner-token";
 
 fn register_phone(host: &Host) {
-    let (phone, _) = pair(host, "Phone", "full");
+    register_phone_as(host, "Phone", "a", "d4");
+}
+
+fn register_phone_as(host: &Host, name: &str, install: &str, token: &str) {
+    let (phone, _) = pair(host, name, "full");
     let grant = format!(
         "pg1.{}.{}.{}",
-        "a".repeat(64),
+        install.repeat(64),
         "b".repeat(16),
         "c".repeat(64)
     );
@@ -16,7 +20,7 @@ fn register_phone(host: &Host) {
         &phone,
         "POST",
         "/devices",
-        Some(&json!({ "token": "d4".repeat(32), "push_grant": grant })),
+        Some(&json!({ "token": token.repeat(32), "push_grant": grant })),
     );
     assert_eq!(registered, (200, json!({ "ok": true })));
 }
@@ -456,4 +460,57 @@ fn a_failure_the_owner_switched_off_still_reaches_the_arbiter() {
     let asked = asked_with(&notes, "\"event_kind\": \"failed\"");
     assert_eq!(asked.len(), 1);
     assert!(asked[0].contains("\"static_alert_on\": false"));
+}
+
+/// The candidate as the model was given it.
+fn candidate(asked: &str) -> Value {
+    let from = asked.find("{\n  \"candidate\"").unwrap();
+    let mut read = serde_json::Deserializer::from_str(&asked[from..]).into_iter::<Value>();
+    read.next().unwrap().unwrap()["candidate"].clone()
+}
+
+#[test]
+fn the_arbiter_reads_the_question_and_the_last_pushes_and_judges_once_for_every_phone() {
+    let relay = StandInRelay::start();
+    let place = Place::new("attention-arbiter-context");
+    let (codex, notes, quiet) = noting_codex(&place);
+    std::fs::remove_file(&quiet).unwrap();
+    let relay_url = format!("http://{}", relay.address);
+    let host = place.start_in(
+        OWNER,
+        &["--push-relay", &relay_url],
+        &[("CLARP_CODEX_PROGRAM", codex.to_str().unwrap())],
+    );
+    register_phone(&host);
+    register_phone_as(&host, "Tablet", "e", "f5");
+    let session = host.new_agent("Harbor");
+
+    host.send(&session, "FIRST_BERTH", "c1");
+    wait_for("the first answer on both phones", || {
+        pushes_with(&relay, "FIRST_BERTH") == 2
+    });
+    let asked = asked_with(&notes, "FIRST_BERTH");
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    let first = candidate(&asked[0]);
+    assert_eq!(first["owner_request"]["text"], "FIRST_BERTH", "{first}");
+    assert_eq!(first["recent_pushes"], json!([]), "{first}");
+
+    // A question is put to each phone by itself. The model is asked of it once, and the push the
+    // first phone had is no reason to keep it off the second.
+    question(&host, &session, "WHICH_BERTH");
+    wait_for("the question on both phones", || {
+        pushes_with(&relay, "WHICH_BERTH") == 2
+    });
+    let asked = asked_with(&notes, "WHICH_BERTH");
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    let second = candidate(&asked[0]);
+    assert_eq!(second["event_kind"], "needs_you");
+    assert_eq!(second["owner_request"]["text"], "FIRST_BERTH", "{second}");
+    let pushed = second["recent_pushes"].as_array().unwrap();
+    assert_eq!(pushed.len(), 1, "{second}");
+    assert_eq!(pushed[0]["event_kind"], "reply");
+    assert!(
+        pushed[0]["text"].as_str().unwrap().contains("FIRST_BERTH"),
+        "{second}"
+    );
 }

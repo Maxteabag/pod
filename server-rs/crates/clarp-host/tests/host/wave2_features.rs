@@ -60,6 +60,26 @@ fn registered_dashboards_and_stories_serve_what_they_served() {
     assert_eq!(saved["html"], "<title>Ops</title><p>hi</p>", "{saved}");
     let dir = place.root.join("data/dashboards/ops");
     assert!(dir.join("dashboard.json").is_file());
+
+    // One that is only checked is not kept, and its command is not run.
+    assert_eq!(
+        info["contract"]["features"]["dashboard_validate_only"], 312,
+        "{info}"
+    );
+    let ran = place.root.join("ran");
+    let draft = json!({
+        "command": format!("touch '{}'", ran.display()),
+        "spec": { "blocks": [{ "type": "card", "body": 7 }, { "type": "nope" }] },
+    });
+    let (status, checked) = host.ask("PUT", "/dashboards/ops?validate_only=1", Some(&draft));
+    assert_eq!(status, 200, "{checked}");
+    assert_eq!(checked["valid"], false, "{checked}");
+    assert!(
+        checked["errors"].as_array().unwrap().len() >= 2,
+        "{checked}"
+    );
+    assert!(!ran.exists());
+    assert_eq!(host.get("/dashboards/ops")["kind"], "html");
     std::fs::write(dir.join("a.css"), "body{}").unwrap();
     let listed = host.get("/dashboards");
     assert_eq!(listed["dashboards"][0]["id"], "ops", "{listed}");
@@ -120,6 +140,7 @@ fn disabled_dashboards_and_stories_are_never_registered_and_open_nothing() {
         "oracle_internal_primary",
         "janitor_scheduled_tasks",
         "janitor_adaptive_intervals",
+        "dashboard_validate_only",
     ] {
         assert!(features.get(capability).is_none(), "{capability}: {info}");
     }

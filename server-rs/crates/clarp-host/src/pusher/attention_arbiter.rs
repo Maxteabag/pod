@@ -1,9 +1,9 @@
 //! Stateless frontier-model attention arbiter for candidate push notifications.
 //!
-//! Evaluates each candidate alert with compact live context (user desk presence,
-//! last-read age, active voice call state, local time of day, recent push volume,
-//! event kind, agent identity, and what the agent wrote) using a read-only frontier
-//! model call (`Backend::reads`) and returns one of three decisions, each of which
+//! Evaluates each candidate alert with what the agent wrote, what the owner had asked
+//! for, what the phones were lately told ([`PushHistory`]) and compact live context (user
+//! desk presence, last-read age, active voice call state, local time of day, event kind
+//! and agent identity) using a read-only frontier model call (`Backend::reads`) and returns one of three decisions, each of which
 //! this Host carries out:
 //!
 //! - `RING_URGENT`: production outage or critical blocker — pushes immediately as
@@ -21,7 +21,6 @@
 //! 3. Frontier models only: flash, flash-lite, mini, nano, and haiku tiers are
 //!    never selected.
 
-use std::collections::VecDeque;
 use std::path::Path;
 use std::time::Duration;
 
@@ -31,8 +30,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::Works;
+use super::owner_request::OwnerRequest;
 use crate::features::package_control::{JanitorDefaults, read_janitor_defaults_from};
 use crate::router::is_non_frontier_model;
+
+mod history;
+pub use history::{PushHistory, RecentPush, Sent, event_key};
 
 /// Host fleet-setting key that toggles the attention arbiter (`"on"` by default).
 pub const SETTING_KEY: &str = "notify.attention_arbiter";
@@ -48,8 +51,6 @@ const RECHECK_AFTER: Duration = Duration::from_secs(3 * 60);
 const RECHECK_MOST: Duration = Duration::from_secs(24 * 60 * 60);
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(15);
-const RECENT_WINDOW_MS: i64 = 10 * 60 * 1_000;
-const MAX_HISTORY_ENTRIES: usize = 256;
 /// The longest message the model is given, so that one enormous reply cannot use up the time
 /// the answer has. Where it cuts, the text says so.
 const MAX_MESSAGE_CHARS: usize = 20_000;
@@ -131,12 +132,14 @@ pub struct Candidate {
     pub agent_id: String,
     pub session: String,
     pub message: String,
+    /// What the owner last wrote in the chat before it.
+    pub owner_request: Option<OwnerRequest>,
     pub desk_active: bool,
     pub last_read_age_secs: Option<i64>,
     pub active_voice_call: bool,
     pub local_time_hhmm: String,
-    pub recent_pushes_10m: usize,
-    pub recent_agent_pushes_10m: usize,
+    /// What the phones were lately told, newest first.
+    pub recent_pushes: Vec<RecentPush>,
     pub is_janitor: bool,
     pub static_alert_on: bool,
     pub is_explicit_approval_gate: bool,
@@ -147,42 +150,6 @@ pub struct Candidate {
     pub asked_again_if_silent: bool,
     /// How often the arbiter has kept this question off the phone already.
     pub earlier_silences: u32,
-}
-
-/// Sliding 10-minute window of dispatched pushes for storm awareness.
-#[derive(Debug, Default)]
-pub struct PushHistory {
-    entries: VecDeque<(i64, String)>,
-}
-
-impl PushHistory {
-    fn prune(&mut self, now_ms: i64) {
-        let cutoff = now_ms.saturating_sub(RECENT_WINDOW_MS);
-        while self.entries.front().is_some_and(|(at, _)| *at < cutoff) {
-            self.entries.pop_front();
-        }
-    }
-
-    /// Returns `(total_pushes_in_last_10m, pushes_for_agent_in_last_10m)`.
-    pub fn counts(&mut self, agent_key: &str, now_ms: i64) -> (usize, usize) {
-        self.prune(now_ms);
-        let total = self.entries.len();
-        let agent = self
-            .entries
-            .iter()
-            .filter(|(_, key)| key == agent_key)
-            .count();
-        (total, agent)
-    }
-
-    /// Records a dispatched push at `now_ms`.
-    pub fn record(&mut self, agent_key: &str, now_ms: i64) {
-        self.prune(now_ms);
-        if self.entries.len() >= MAX_HISTORY_ENTRIES {
-            self.entries.pop_front();
-        }
-        self.entries.push_back((now_ms, agent_key.to_string()));
-    }
 }
 
 /// Whether the Attention Arbiter is enabled (default-on).
@@ -231,7 +198,8 @@ pub(super) fn recheck_after(silences: u32) -> Duration {
 }
 
 /// One verdict as the Host's log has it: the facts the model was given and what it answered.
-/// The message itself is named (`about`), never repeated.
+/// The message itself is named (`about`), never repeated, nor are the owner's words and the recent
+/// pushes: of those it says whether and how many the model was given.
 pub fn verdict_record(about: &str, candidate: &Candidate, verdict: &Verdict) -> Value {
     let mut record = json!({
         "about": about,
@@ -246,8 +214,8 @@ pub fn verdict_record(about: &str, candidate: &Candidate, verdict: &Verdict) -> 
         "asked_from_desktop": candidate.asked_from_desktop,
         "active_voice_call": candidate.active_voice_call,
         "last_read_age_secs": candidate.last_read_age_secs,
-        "recent_pushes_10m": candidate.recent_pushes_10m,
-        "recent_agent_pushes_10m": candidate.recent_agent_pushes_10m,
+        "owner_request": candidate.owner_request.is_some(),
+        "recent_pushes": candidate.recent_pushes.len(),
     });
     if let Some(chosen) = verdict.overruled {
         record["model_decision"] = json!(chosen);
@@ -409,9 +377,10 @@ pub fn apply_safety_physics(candidate: &Candidate, mut verdict: Verdict) -> Verd
 }
 
 /// Fail-safe fallback when the frontier arbiter errors, times out, or is unavailable:
-/// - Explicit approval gates and non-janitor `needs_you` always push safely.
-/// - Routine janitor/account storms are rate-limited (`SILENT`).
-/// - Normal events fall back to static alert settings and desk presence.
+/// - Explicit approval gates and `needs_you` always push.
+/// - Everything else follows the owner's switch for it, and stays silent at the desk, where the
+///   owner hears of it. An account or janitor notice is shown at no desk, so there the switch
+///   alone decides: an account that signed out can be the very reason no model answered.
 pub fn fail_safe(candidate: &Candidate, reason: &str) -> Verdict {
     if candidate.is_explicit_approval_gate {
         return Verdict {
@@ -421,39 +390,19 @@ pub fn fail_safe(candidate: &Candidate, reason: &str) -> Verdict {
             overruled: None,
         };
     }
-    if candidate.is_janitor || candidate.event_kind == Event::Account.id() {
-        let decision = if candidate.recent_agent_pushes_10m >= 1
-            || candidate.recent_pushes_10m >= 4
-            || !candidate.static_alert_on
-            || candidate.desk_active
-        {
-            Decision::Silent
-        } else {
-            Decision::PushNow
-        };
-        return Verdict {
-            decision,
-            reasoning: format!("janitor/account storm rate-limit fallback: {reason}"),
-            source: VerdictSource::FailSafe,
-            overruled: None,
-        };
-    }
-    if candidate.event_kind == Event::NeedsYou.id() {
-        return Verdict {
-            decision: Decision::PushNow,
-            reasoning: format!("needs_you preserved on arbiter fallback: {reason}"),
-            source: VerdictSource::FailSafe,
-            overruled: None,
-        };
-    }
-    let decision = if candidate.desk_active || !candidate.static_alert_on {
-        Decision::Silent
+    let heard_at_desk = candidate.desk_active && !candidate.is_janitor;
+    let (decision, why) = if candidate.event_kind == Event::NeedsYou.id() {
+        (Decision::PushNow, "needs_you preserved")
+    } else if !candidate.static_alert_on {
+        (Decision::Silent, "the owner's switch is off")
+    } else if heard_at_desk {
+        (Decision::Silent, "the owner is at the desk")
     } else {
-        Decision::PushNow
+        (Decision::PushNow, "the owner's switch is on")
     };
     Verdict {
         decision,
-        reasoning: format!("static fallback on arbiter error: {reason}"),
+        reasoning: format!("{why}, on arbiter fallback: {reason}"),
         source: VerdictSource::FailSafe,
         overruled: None,
     }

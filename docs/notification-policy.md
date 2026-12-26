@@ -39,12 +39,16 @@ and reaches no phone.
 ## The Attention Arbiter
 
 A model decides whether a reply, failure, note or question reaches the phone.
-The Host gives it the message and the facts: the owner's switch for the event,
-whether a desk is active, when the chat was last read, recent pushes and, for a
-question, how long it has waited. Lockdown, mute, snooze and quiet agents are
+The Host gives it the message, what the owner last wrote in that chat before it,
+the words of the pushes of the last 24 hours and the facts: the owner's switch
+for the event, whether a desk is active, when the chat was last read and, for a
+question, how long it has waited. It is asked once for an event, and its answer
+holds for every phone. The words of an agent bound to a model provider of its
+own, and of its owner to it, are not given. Lockdown, mute, snooze and quiet agents are
 settled before it is asked. If it does not answer in time, the Host's fallback
-follows the owner's switch and the desk, always sends a question of an ordinary
-agent, and limits repeated account and Janitor notices.
+follows the owner's switch and the desk, and always sends a question of an
+ordinary agent. An account or Janitor notice is shown at no desk: there the
+switch alone decides.
 
 - A failure or a reply whose switch is off still goes to the arbiter, so that
   an outage can ring. The fallback for it is silence.
@@ -52,8 +56,8 @@ agent, and limits repeated account and Janitor notices.
   it anyway and logs both.
 - Every verdict is one line in the Host's log, `attention verdict {…}`: the
   notification or decision it is about, the facts, the decision, the model's
-  reason and, where the Host did otherwise, `model_decision`. The message is
-  not in it.
+  reason and, where the Host did otherwise, `model_decision`. The message, the
+  owner's words and the recent pushes are not in it.
 
 ## Server Source Of Truth
 

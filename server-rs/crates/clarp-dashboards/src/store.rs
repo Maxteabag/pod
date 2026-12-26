@@ -17,18 +17,7 @@ pub fn upsert(root: &Path, id: &str, req: UpsertRequest) -> Result<(), Error> {
     let dir = root.join(id);
     std::fs::create_dir_all(&dir).map_err(|e| Error::internal(format!("mkdir failed: {e}")))?;
 
-    let kind = req
-        .kind
-        .as_deref()
-        .map(|k| k.trim().to_ascii_lowercase())
-        .filter(|k| k == "html" || k == "native")
-        .unwrap_or_else(|| {
-            if req.html.is_some() {
-                "html".to_string()
-            } else {
-                "native".to_string()
-            }
-        });
+    let kind = req.kept_kind();
 
     if let Some(html) = &req.html {
         std::fs::write(dir.join("index.html"), html.as_bytes())
@@ -39,7 +28,7 @@ pub fn upsert(root: &Path, id: &str, req: UpsertRequest) -> Result<(), Error> {
         title: req.title.or_else(|| Some(prettify_id(id))),
         subtitle: req.subtitle,
         icon: req.icon,
-        kind: Some(kind.clone()),
+        kind: Some(kind.to_string()),
         order: req.order,
         refresh_interval_sec: req.refresh_interval_sec,
         html: None,

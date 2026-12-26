@@ -19,6 +19,7 @@ use crate::config::EffectiveGateway;
 use crate::edge::App;
 use crate::fleet::Member;
 use crate::once;
+use crate::start::Stage;
 
 /// What it asks its model. `evals/lingering` runs this text on days that hold something worth a tap
 /// and on days that do not.
@@ -84,6 +85,9 @@ const MOST_EXCHANGES: usize = 200;
 pub(super) fn start(app: &App) {
     let app = app.clone();
     tokio::spawn(async move {
+        // The chat of an agent that is still being opened cannot be read yet and would pass for one
+        // with nothing new, and the next look is a whole tick away.
+        app.start.reached(Stage::Agents).await;
         let mut tick = tokio::time::interval(TICK);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {

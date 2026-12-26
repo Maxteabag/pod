@@ -7,12 +7,13 @@ What each decision does:
 
 What the facts mean:
 - message: what the agent wrote, whole unless it says that a part was left out. An agent whose words are private is shown only as having answered.
+- owner_request: what the owner last wrote in this chat before the message, and how many seconds ago (null: not known). It says what they are waiting for and what they want to be told of, and it is newer than their switches.
 - static_alert_on: the owner's own switch for this kind of event from this agent. When it is on, they asked for these alerts. For a 'reply' that means they want to hear when the agent has finished or answered, so finished work is worth a push without being urgent or needing action; SILENT needs a concrete reason why this alert would tell them nothing. When it is off, they asked not to be told, and only something they would clearly want to be disturbed for anyway should reach them.
 - desk_active: the owner is using the desktop app right now and hears of it there. When false, the phone is the only thing that tells them.
 - asked_from_desktop: the owner typed the message this answers in the desktop app. When desk_active is false they have left the desk since, so the answer came after they went.
 - last_read_age_secs: how long ago they last read this chat (null: not known). A few seconds suggests they are looking at it; minutes means they have left it.
 - active_voice_call: the owner is on a voice call with an agent.
-- recent_pushes_10m, recent_agent_pushes_10m: pushes sent in the last ten minutes, in all and about this agent. The same alert over and over tells them nothing new; new results do.
+- recent_pushes: what the phone was told in the last 24 hours, newest first, at most 60, by this agent and all the others: the words it showed (the beginning, where they were long) and how many seconds ago. Empty also when the Host has just restarted. An alert that repeats one of these tells the owner nothing new, whichever agent sent it; a new result, or a change since, does.
 - is_janitor: a background maintenance agent or an account notice.
 - is_explicit_approval_gate: the agent is stopped until the owner approves.
 - decision_age_secs: for a question the agent put to the owner, how long it has waited without an answer (null: it is not such a question).
