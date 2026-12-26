@@ -8,8 +8,10 @@ use tokio::net::TcpListener;
 use tokio::sync::Mutex;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 
+use super::gemini::build_setup_frame;
 use super::*;
 use crate::line::{Heard, Line, Told};
+use clarp_heard::GEMINI_TRANSCRIBE_LIVE;
 
 #[allow(clippy::result_large_err)]
 async fn spawn_mock_gemini<F, Fut>(handler: F) -> (String, Arc<Mutex<Vec<String>>>)
@@ -53,10 +55,14 @@ where
 
 fn listening_to(terms: &[&str]) -> VocabularyLookup {
     let terms: Vec<String> = terms.iter().map(|t| (*t).to_string()).collect();
-    Box::new(move |_, _, _| {
+    Box::new(move |_, _, _, _| {
         let terms = terms.clone();
         Box::pin(async move { Listening { terms, run: 0 } })
     })
+}
+
+fn gemini_only() -> EngineOrder {
+    Box::new(|| vec![GEMINI_TRANSCRIBE_LIVE])
 }
 
 fn no_run() -> RunFinish {
@@ -200,8 +206,10 @@ async fn live_stream_handles_interim_multi_turn_accumulation_and_audio_stream_en
     .await;
 
     let hooks = LiveHooks {
-        upstream_url,
-        api_key: Box::new(|| Some("secret-live-key".into())),
+        gemini_url: upstream_url,
+        scribe_url: String::new(),
+        engines: gemini_only(),
+        api_key: Box::new(|_| Some("secret-live-key".into())),
         is_local_only: Box::new(|_| false),
         vocabulary: listening_to(&["Maximus", "Clarp"]),
         finish_run: no_run(),
@@ -338,8 +346,10 @@ async fn live_stream_refuses_hears_locally_only_without_contacting_upstream() {
     });
 
     let hooks = LiveHooks {
-        upstream_url: format!("ws://{addr}/bidi"),
-        api_key: Box::new(|| Some("secret-key".into())),
+        gemini_url: format!("ws://{addr}/bidi"),
+        scribe_url: String::new(),
+        engines: gemini_only(),
+        api_key: Box::new(|_| Some("secret-key".into())),
         is_local_only: Box::new(|session| session == "private-agent"),
         vocabulary: listening_to(&[]),
         finish_run: no_run(),
@@ -392,8 +402,10 @@ async fn live_stream_silence_emits_empty_final_text_cleanly() {
     .await;
 
     let hooks = LiveHooks {
-        upstream_url,
-        api_key: Box::new(|| Some("secret-key".into())),
+        gemini_url: upstream_url,
+        scribe_url: String::new(),
+        engines: gemini_only(),
+        api_key: Box::new(|_| Some("secret-key".into())),
         is_local_only: Box::new(|_| false),
         vocabulary: listening_to(&[]),
         finish_run: no_run(),
@@ -461,8 +473,10 @@ async fn live_stream_keeps_audio_and_end_sent_before_ready() {
     .await;
 
     let hooks = LiveHooks {
-        upstream_url,
-        api_key: Box::new(|| Some("secret-key".into())),
+        gemini_url: upstream_url,
+        scribe_url: String::new(),
+        engines: gemini_only(),
+        api_key: Box::new(|_| Some("secret-key".into())),
         is_local_only: Box::new(|_| false),
         vocabulary: listening_to(&[]),
         finish_run: no_run(),
@@ -526,10 +540,12 @@ async fn live_stream_listens_for_the_named_chat_and_its_run_keeps_what_was_heard
     let finished = Arc::new(std::sync::Mutex::new(Vec::<(i64, String)>::new()));
     let (asked_by_hook, finished_by_hook) = (asked.clone(), finished.clone());
     let hooks = LiveHooks {
-        upstream_url,
-        api_key: Box::new(|| Some("secret-key".into())),
+        gemini_url: upstream_url,
+        scribe_url: String::new(),
+        engines: gemini_only(),
+        api_key: Box::new(|_| Some("secret-key".into())),
         is_local_only: Box::new(|_| false),
-        vocabulary: Box::new(move |session, trace, hands_free| {
+        vocabulary: Box::new(move |_, session, trace, hands_free| {
             asked_by_hook
                 .lock()
                 .unwrap()
@@ -613,10 +629,12 @@ async fn live_stream_compiles_the_vocabulary_while_the_upstream_socket_opens() {
     let saw_upstream = Arc::new(AtomicBool::new(false));
     let saw = saw_upstream.clone();
     let hooks = LiveHooks {
-        upstream_url,
-        api_key: Box::new(|| Some("secret-key".into())),
+        gemini_url: upstream_url,
+        scribe_url: String::new(),
+        engines: gemini_only(),
+        api_key: Box::new(|_| Some("secret-key".into())),
         is_local_only: Box::new(|_| false),
-        vocabulary: Box::new(move |_, _, _| {
+        vocabulary: Box::new(move |_, _, _, _| {
             let started = compiling.lock().unwrap().take();
             let (upstream_reached, saw) = (upstream_reached.clone(), saw.clone());
             Box::pin(async move {

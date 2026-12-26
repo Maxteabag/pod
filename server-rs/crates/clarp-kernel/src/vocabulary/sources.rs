@@ -287,6 +287,7 @@ mod tests {
         let scribe = budget_for("elevenlabs", "scribe_v2");
         for (provider, model) in [
             ("elevenlabs", "scribe_v3"),
+            ("elevenlabs", "scribe_v3_live"),
             ("openrouter", "microsoft/mai-transcribe-2.5"),
             ("openrouter", "elevenlabs/scribe-v3"),
         ] {
@@ -311,6 +312,19 @@ mod tests {
                 "{provider}:{model}"
             );
         }
+    }
+
+    #[test]
+    fn a_list_for_scribe_live_stays_within_its_thousand_characters() {
+        let budget = budget_for("elevenlabs", "scribe_v3_live");
+        let long: Vec<String> = (0..100).map(|n| format!("Ringerikskraft{n:03}")).collect();
+        let chosen = listed(&compile(&[chat_pack("curated", &long, &budget)], &budget)).join("");
+        assert!(
+            chosen.len() <= 1000 && chosen.len() > 950,
+            "{}",
+            chosen.len()
+        );
+        assert_eq!(budget_for("elevenlabs", "scribe_v3").max_bytes, None);
     }
 
     #[test]

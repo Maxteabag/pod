@@ -112,8 +112,9 @@ pub struct Ears {
 /// The names a client gives the engines over the network that this Host has.
 use clarp_heard::{
     CARTESIA_INK_2, CARTESIA_INK_WHISPER, CHIRP, ENGINE_KEY, GEMINI_TRANSCRIBE,
-    GEMINI_TRANSCRIBE_LIVE, GEMINI_TRANSCRIBE_SMART, LIVE_STREAMING_KEY, LIVE_STREAMING_PATH,
-    LONG_FORM_MODEL_KEY, LONG_FORM_THRESHOLD_KEY, NOVA, SCRIBE, SCRIBE_V3, TURN_TAKING_KEY,
+    GEMINI_TRANSCRIBE_SMART, LIVE_ENGINE_KEY, LIVE_ENGINES, LIVE_STREAMING_KEY,
+    LIVE_STREAMING_PATH, LONG_FORM_MODEL_KEY, LONG_FORM_THRESHOLD_KEY, NOVA, SCRIBE, SCRIBE_V3,
+    TURN_TAKING_KEY,
 };
 
 /// An engine that was chosen for a clip.
@@ -300,11 +301,20 @@ impl Ears {
         self.keys.key("gemini").is_some()
     }
 
-    /// Whether Gemini Live streaming transcription is enabled on this Host.
+    /// The engines `/transcribe/live` tries, in order: the owner's choice where it has its
+    /// key, else Gemini, else Scribe, then the other as the fallback. Empty: none has a key.
+    pub(crate) fn live_engines(&self, directory: &Directory) -> Vec<&'static str> {
+        clarp_heard::live_engine_order(directory.setting(LIVE_ENGINE_KEY), |provider| {
+            self.keys.key(provider).is_some()
+        })
+    }
+
+    /// Whether live streaming transcription is enabled on this Host: some live engine has its
+    /// key, and the owner did not turn it off.
     pub(crate) fn live_streaming_enabled(&self, directory: &Directory) -> bool {
         clarp_heard::resolve_live_streaming(
             directory.setting(LIVE_STREAMING_KEY),
-            self.has_gemini(),
+            !self.live_engines(directory).is_empty(),
         )
     }
 

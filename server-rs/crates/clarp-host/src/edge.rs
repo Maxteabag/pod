@@ -44,7 +44,7 @@ pub(crate) use types::body_text;
 pub use types::{ApiError, Asker, Door};
 
 /// The contract this Host speaks. Apps discover available features in `FEATURES`.
-pub const HOST_CONTRACT: u64 = 304;
+pub const HOST_CONTRACT: u64 = 305;
 pub const MIN_IOS_CONTRACT: u64 = 1;
 
 /// Advertise optional capabilities only when this Host can serve them.
@@ -52,6 +52,10 @@ const CHIP: &str = "live_activity_push";
 const SEATS: &str = "hotseat_desk";
 
 pub const FEATURES: &[(&str, u64)] = &[
+    // `WS /transcribe/live` streams to ElevenLabs Scribe v3 Live beside Gemini Live, falling
+    // to the other engine when the first cannot open; `live_streaming_engine` is chosen in
+    // `POST /transcription-settings` and listed with `live_streaming_engines`.
+    ("live_transcription_scribe_v3", 305),
     // `GET`/`PUT /proactive-settings`, `POST /agent-proactive`, the agent row's
     // `second_thought`/`lingering`/`proactive_eligible`, and `proactive` on a delivered tap.
     ("proactive_thinking", 304),

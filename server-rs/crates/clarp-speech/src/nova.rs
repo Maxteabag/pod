@@ -45,7 +45,7 @@ pub struct Nova {
 
 /// A text as it stands in an address after a name: letters, digits and four other signs as
 /// they are, a space as a plus, every other byte as its number (Python's `urlencode`).
-fn in_an_address(text: &str) -> String {
+pub(crate) fn in_an_address(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for byte in text.bytes() {
         match byte {

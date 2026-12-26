@@ -25,6 +25,7 @@ pub mod markup;
 pub mod nova;
 pub mod openai_compat;
 pub mod scribe;
+pub mod scribe_live;
 pub mod speak;
 pub mod whisper;
 

@@ -319,3 +319,46 @@ fn openrouter_engines_name_the_model_openrouter_is_asked_for() {
     assert_eq!(SCRIBE_V3, "elevenlabs:scribe_v3");
     assert_eq!(SCRIBE, "elevenlabs:scribe_v2");
 }
+
+#[test]
+fn the_live_engine_is_the_owners_choice_when_usable_with_the_other_as_fallback() {
+    let both = |_: &str| true;
+    let gemini_only = |provider: &str| provider == "gemini";
+    let eleven_only = |provider: &str| provider == "elevenlabs";
+    assert_eq!(
+        live_engine_order(None, both),
+        vec![GEMINI_TRANSCRIBE_LIVE, SCRIBE_V3_LIVE]
+    );
+    assert_eq!(
+        live_engine_order(Some(SCRIBE_V3_LIVE), both),
+        vec![SCRIBE_V3_LIVE, GEMINI_TRANSCRIBE_LIVE]
+    );
+    // A choice that cannot be used now gives way to the engine that can.
+    assert_eq!(
+        live_engine_order(Some(SCRIBE_V3_LIVE), gemini_only),
+        vec![GEMINI_TRANSCRIBE_LIVE]
+    );
+    assert_eq!(
+        live_engine_order(Some(""), eleven_only),
+        vec![SCRIBE_V3_LIVE]
+    );
+    assert!(live_engine_order(None, |_| false).is_empty());
+
+    assert_eq!(validate_live_engine(None).unwrap(), None);
+    assert_eq!(
+        validate_live_engine(Some(&json!(" elevenlabs:scribe_v3_live "))).unwrap(),
+        Some(SCRIBE_V3_LIVE.to_string())
+    );
+    assert_eq!(
+        validate_live_engine(Some(&json!("auto"))).unwrap(),
+        Some(String::new())
+    );
+    assert_eq!(
+        validate_live_engine(Some(&json!("elevenlabs:scribe_v3"))).unwrap_err(),
+        "unknown live streaming engine: elevenlabs:scribe_v3"
+    );
+    assert_eq!(
+        validate_live_engine(Some(&json!(true))).unwrap_err(),
+        "live_streaming_engine must be a string"
+    );
+}

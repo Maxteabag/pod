@@ -90,18 +90,31 @@ pub(in crate::heard) async fn capabilities_value(app: &App) -> Result<Value, Api
         models,
         json!(catalog),
     );
-    let live_supported = ears.has_gemini();
-    let live_enabled = ears.live_streaming_enabled(&directory);
-    caps["live_streaming_supported"] = json!(live_supported);
-    caps["live_streaming_engine"] = if live_supported {
-        json!(GEMINI_TRANSCRIBE_LIVE)
-    } else {
-        Value::Null
-    };
-    caps["live_streaming_enabled"] = json!(live_enabled);
-    caps["live_streaming_path"] = json!(LIVE_STREAMING_PATH);
+    live_streaming(ears, &directory, &mut caps);
     upload::project(app, &directory, &mut caps);
     Ok(caps)
+}
+
+/// How `/transcribe/live` streams, as an app's screen shows it: whether it can and is on, the
+/// engine a stream goes to first (the owner's choice where it has its key, else Gemini, else
+/// Scribe; the other is the fallback), what the owner chose (empty: the default), and every
+/// live engine with whether this Host has its key.
+fn live_streaming(ears: &Ears, directory: &Directory, told: &mut Value) {
+    let order = ears.live_engines(directory);
+    let engines: Vec<Value> = LIVE_ENGINES
+        .iter()
+        .map(|(id, provider, name)| {
+            json!({ "id": id, "name": name, "provider": provider,
+                    "available": order.contains(id) })
+        })
+        .collect();
+    let choice = directory.setting(LIVE_ENGINE_KEY).unwrap_or("").trim();
+    told["live_streaming_supported"] = json!(!order.is_empty());
+    told["live_streaming_enabled"] = json!(ears.live_streaming_enabled(directory));
+    told["live_streaming_engine"] = order.first().map_or(Value::Null, |id| json!(id));
+    told["live_streaming_engine_choice"] = json!(choice);
+    told["live_streaming_engines"] = json!(engines);
+    told["live_streaming_path"] = json!(LIVE_STREAMING_PATH);
 }
 
 /// How the end of a turn of speech is found, as the owner set it: on the phone (`native`),
@@ -158,8 +171,6 @@ pub(in crate::heard) fn status_value(app: &App) -> Value {
     let call = call::policy(app, &directory);
     let (finds, usable) = finds_turns(ears, &engine);
     let call_engines = call.engines.join(",");
-    let live_supported = ears.has_gemini();
-    let live_enabled = ears.live_streaming_enabled(&directory);
     let mut status = clarp_heard::build_providers_status_wire(
         &engine,
         &languages::selected(directory.setting(languages::LANGUAGE_KEY), &ears.language),
@@ -177,15 +188,8 @@ pub(in crate::heard) fn status_value(app: &App) -> Value {
         listed,
         models,
     );
-    status["live_streaming"] = json!(live_enabled);
-    status["live_streaming_supported"] = json!(live_supported);
-    status["live_streaming_enabled"] = json!(live_enabled);
-    status["live_streaming_engine"] = if live_supported {
-        json!(GEMINI_TRANSCRIBE_LIVE)
-    } else {
-        Value::Null
-    };
-    status["live_streaming_path"] = json!(LIVE_STREAMING_PATH);
+    status["live_streaming"] = json!(ears.live_streaming_enabled(&directory));
+    live_streaming(ears, &directory, &mut status);
     upload::project(app, &directory, &mut status);
     status
 }
@@ -239,6 +243,11 @@ pub(in crate::heard) async fn set_providers_map(
         clarp_heard::validate_live_streaming(named("live_streaming")).map_err(bad)?
     {
         settings.push((LIVE_STREAMING_KEY.into(), value.to_string()));
+    }
+    if let Some(engine) = clarp_heard::validate_live_engine(named("live_streaming_engine"))
+        .map_err(|why| bad(&why))?
+    {
+        settings.push((LIVE_ENGINE_KEY.into(), engine));
     }
     if let Some(model) = clarp_heard::validate_long_form_model(named("long_form_model"), unknown)
         .map_err(|why| bad(&why))?
