@@ -1,0 +1,49 @@
+import { ArtifactBridge } from "../artifacts.slint";
+import { ChatLook, SendFlight } from "../theme.slint";
+import { MessageRow } from "models.slint";
+
+// What a transcript does by the clock rather than by scrolling: a sent
+// message fades in, and the artifact cards' playback is told the time.
+export component TranscriptClock inherits FocusScope {
+    in property <[MessageRow]> rows;
+    in property <bool> pane-shown: true;
+    // Hide the destination until the flying bubble lands, then fade it in.
+    in property <string> flight-id;
+    in property <float> flight-reveal: 1;
+    // Where the bubble of `flight-id` is drawn, for the flight to land on:
+    // the transcript sets these as it lays the row out.
+    in-out property <string> flight-drawn-id;
+    in-out property <length> flight-x;
+    in-out property <length> flight-y;
+    in-out property <length> flight-width;
+    in-out property <length> flight-height;
+    in-out property <{left: length, top: length, right: length}> flight-insets;
+    // Sends from dictation and cards fade in without a flight.
+    out property <string> fade-id;
+    out property <float> fade-reveal: root.fade-id == "" || ChatLook.reduced-motion ? 1 : SendFlight.ease-out((animation-tick() - root.fade-start) / SendFlight.fade);
+    property <duration> fade-start;
+    property <string> faded-id;
+    property <string> last-own;
+    property <int> sent-count: root.rows.length;
+    changed sent-count => {
+        if (ChatLook.reduced-motion || !ChatLook.send-animation || root.rows.length == 0) { return; }
+        root.last-own = root.rows[root.rows.length - 1].author == "user" && root.rows[root.rows.length - 1].pending ? root.rows[root.rows.length - 1].id : "";
+        if (root.last-own != "" && root.last-own != root.flight-id && root.last-own != root.faded-id) {
+            root.faded-id = root.last-own;
+            root.fade-id = root.last-own;
+            root.fade-start = animation-tick();
+        }
+    }
+    Timer {
+        interval: 16ms;
+        running: root.fade-id != "";
+        triggered => { if (animation-tick() - root.fade-start >= SendFlight.fade) { root.fade-id = ""; } }
+    }
+    // The cards' clock: the chat ticks with them, so a card whose row the
+    // list dropped lapses even when no other card is drawn.
+    Timer {
+        interval: 150ms;
+        running: root.pane-shown && ArtifactBridge.tracking-cards && ChatLook.window-shown;
+        triggered => { ArtifactBridge.card-shown("", 0, 0, 0, 0, 0, 0); }
+    }
+}

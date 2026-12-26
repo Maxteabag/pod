@@ -1,0 +1,60 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Design } from "../design.slint";
+import { Chip } from "../primitives.slint";
+import { Palette, ChatText } from "../theme.slint";
+import { MessageRow } from "models.slint";
+import { BackendIcons } from "../brand.slint";
+
+// The line a turn's tool calls fold into. A click opens and closes them.
+export component ActivitySummary inherits Chip {
+    in property <MessageRow> message;
+    in property <string> backend;
+    in property <bool> measuring;
+    in property <bool> compact;
+    in property <bool> rimless;
+    callback toggled();
+    accessible-role: button;
+    accessible-id: root.measuring ? "" : "activity-summary:" + root.message.id;
+    accessible-label: root.message.activity-label;
+    accessible-action-default => { root.toggled(); }
+    height: Math.max(Design.target, Grid.u15 * ChatText.scale);
+    down: act-touch.pressed;
+    hovered: act-touch.has-hover;
+    chosen: root.message.expanded;
+    border-width: root.rimless ? 0px : Design.stroke;
+    border-color: root.message.expanded ? Palette.accent.with-alpha(0.32) : act-touch.has-hover ? Palette.border : Palette.rule;
+    HorizontalLayout {
+        padding-left: root.compact ? Space.tight : Space.room * ChatText.scale;
+        padding-right: root.compact ? Space.tight : Space.room * ChatText.scale;
+        spacing: root.compact ? Space.pin : Space.normal * ChatText.scale;
+        if !root.compact: Image {
+            source: BackendIcons.icon(root.backend);
+            width: Grid.u6 * ChatText.scale;
+            height: Grid.u6 * ChatText.scale;
+            y: (parent.height - self.height) / 2;
+            colorize: root.message.expanded ? Palette.accent : Palette.faint;
+        }
+        Text {
+            min-width: 0px;
+            text: root.message.activity-label;
+            color: root.message.expanded ? Palette.chrome-text : Palette.muted;
+            font-family: Palette.body-family;
+            font-size: root.compact ? Math.min(ChatText.detail, Grid.u6) : ChatText.detail;
+            font-weight: 500;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        Image {
+            source: root.message.expanded ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
+            width: root.compact ? Grid.u6 : Grid.u6 * ChatText.scale;
+            height: self.width;
+            y: (parent.height - self.height) / 2;
+            colorize: Palette.faint;
+        }
+    }
+    act-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+}

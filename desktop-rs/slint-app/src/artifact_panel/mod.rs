@@ -23,6 +23,7 @@ const PDF_PAGE_MAX_SIDE: u32 = 2048;
 mod canvas;
 mod citations;
 mod external;
+mod keys;
 mod pdf;
 #[cfg(feature = "embedded-webview")]
 mod media;
@@ -50,6 +51,7 @@ pub use citations::{
 };
 #[allow(unused_imports)]
 pub use external::open_external;
+pub use keys::key;
 pub use pdf::settle_inline_fetches;
 #[allow(unused_imports)]
 pub use zoom::{
@@ -756,140 +758,6 @@ pub fn sync_chat_artifacts(app: &App, window: &AppWindow) {
         bridge.set_selected_index(clamped);
     }
 }
-
-/// Handles keyboard navigation while the right-hand Artifacts panel has focus
-/// (or is fullscreen). Returns `false` for scroll/link/global keys so the
-/// panel's `FocusScope` or global shortcuts handle them normally.
-pub fn key(app: &Rc<App>, window: &AppWindow, chord: &str) -> bool {
-    let bridge = window.global::<ArtifactPanelBridge>();
-    if !bridge.get_open() {
-        return false;
-    }
-    if chord == "Escape" && bridge.get_reader_active() {
-        reader::hide(&bridge);
-        return true;
-    }
-    if bridge.get_editing() {
-        if chord == "Escape" {
-            bridge.set_editing(false);
-            sync_webview(app, window);
-            return true;
-        }
-        return false;
-    }
-    if bridge.get_aux_tab() != "canvas" {
-        if chord == "Escape" {
-            close(app, window);
-            return true;
-        }
-        return false;
-    }
-    let action = crate::keymap::local_action("artifact-viewer", chord);
-    if action == Some("viewer-find") && reader::show(&bridge) {
-        return true;
-    }
-    if action == Some("viewer-fullscreen") {
-        let fullscreen = !bridge.get_fullscreen();
-        bridge.set_fullscreen(fullscreen);
-        bridge.invoke_fullscreen_changed(fullscreen);
-        return true;
-    }
-    if action == Some("viewer-wrap") && bridge.get_showing_source() {
-        bridge.set_wrap(!bridge.get_wrap());
-        return true;
-    }
-    if action == Some("viewer-copy") && !bridge.get_export_text().is_empty()
-        && matches!(bridge.get_mode().as_str(), "code" | "table" | "report")
-    {
-        window.global::<crate::BlockBridge>().invoke_copy(bridge.get_export_text());
-        return true;
-    }
-    let mode = bridge.get_mode();
-    if mode == "native_ui" && crate::native_ui::canvas_key(window, chord) {
-        return true;
-    }
-    let total = LIST_IDS.with(|l| l.borrow().len()) as i32;
-    if mode == "list" {
-        let cur = bridge.get_selected_index();
-        match chord {
-            "Up" | "K" if total > 0 => {
-                bridge.set_selected_index((cur - 1).clamp(0, total - 1));
-                return true;
-            }
-            "Down" | "J" if total > 0 => {
-                let next = if cur < 0 { 0 } else { (cur + 1).clamp(0, total - 1) };
-                bridge.set_selected_index(next);
-                return true;
-            }
-            "Home" | "G" if total > 0 => {
-                bridge.set_selected_index(0);
-                return true;
-            }
-            "End" | "Shift+G" if total > 0 => {
-                bridge.set_selected_index(total - 1);
-                return true;
-            }
-            "Return" | "Right" | "Space" if total > 0 => {
-                let idx = cur.clamp(0, total - 1) as usize;
-                let id = LIST_IDS.with(|l| l.borrow().get(idx).cloned());
-                if let Some(id) = id {
-                    open_list_item(app, window, &id);
-                    return true;
-                }
-            }
-            "Escape" => {
-                close(app, window);
-                return true;
-            }
-            _ => {}
-        }
-        return false;
-    }
-    match action.unwrap_or(chord) {
-        "viewer-previous" => {
-            if mode == "image" && bridge.get_images().row_count() > 1 {
-                bridge.invoke_image_moved(-1);
-                return true;
-            }
-            if total > 1 {
-                step_item(app, window, -1);
-                return true;
-            }
-        }
-        "viewer-next" => {
-            if mode == "image" && bridge.get_images().row_count() > 1 {
-                bridge.invoke_image_moved(1);
-                return true;
-            }
-            if total > 1 {
-                step_item(app, window, 1);
-                return true;
-            }
-        }
-        "viewer-list" if total > 0 => {
-            let session = LIST_SESSION.with_borrow(Clone::clone);
-            show_list(app, window, &session);
-            return true;
-        }
-        "B" if bridge.get_browser() => {
-            bridge.invoke_open_browser();
-            return true;
-        }
-        "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" if bridge.get_links() > 0 => {
-            if let Ok(n) = chord.parse::<i32>() {
-                bridge.invoke_open_link(n - 1);
-                return true;
-            }
-        }
-        "escape" => {
-            close(app, window);
-            return true;
-        }
-        _ => {}
-    }
-    false
-}
-
 
 pub(crate) use viewer::current_id;
 pub use viewer::{close, on_overlay_closed, open_list, open_message, show_block, show_report, toggle};

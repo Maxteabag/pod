@@ -1,0 +1,246 @@
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Design } from "../design.slint";
+import { Palette, ChatText } from "../theme.slint";
+import { ArtifactBridge } from "../artifacts.slint";
+import { ErrorAction, ErrorCard } from "models.slint";
+
+// i18n-screen: chat
+
+component ErrorActionContent inherits HorizontalLayout {
+    in property <ErrorAction> action;
+    in property <bool> stacked;
+    // The filled button's own ink, while it can be pressed.
+    property <bool> filled: root.action.primary && !root.action.busy && !root.action.done;
+    padding-left: Space.room * ChatText.scale;
+    padding-right: Space.room * ChatText.scale;
+    spacing: Space.small * ChatText.scale;
+    // The card already confirms the copy below the actions. In a stacked
+    // column the extra check can split the last word and grow the button.
+    if root.action.done && (!root.stacked || root.action.id != "copy_details"): Image {
+        y: (parent.height - self.height) / 2;
+        source: @image-url("../icons/check.svg");
+        width: Grid.u6 * ChatText.scale;
+        height: Grid.u6 * ChatText.scale;
+        colorize: root.filled ? Palette.accent-text : Palette.success;
+    }
+    if root.action.busy: Text {
+        text: "…";
+        color: root.filled ? Palette.accent-text : Palette.muted;
+        font-size: ChatText.detail;
+        vertical-alignment: center;
+    }
+    Text {
+        text: root.action.label;
+        wrap: root.stacked ? word-wrap : no-wrap;
+        min-width: 0;
+        horizontal-alignment: center;
+        color: root.filled ? Palette.accent-text : Palette.chrome-text;
+        font-size: ChatText.detail;
+        font-weight: root.action.primary ? 600 : 400;
+        vertical-alignment: center;
+    }
+}
+
+component ErrorActionButton inherits Rectangle {
+    in property <ErrorAction> action;
+    in property <string> card-id;
+    in property <length> column-width;
+    property <bool> enabled: !root.action.busy && !root.action.done;
+    width: root.column-width > 0 ? root.column-width : action-row.preferred-width;
+    height: Math.max(Grid.u13 * ChatText.scale, action-row.preferred-height + Space.tight * ChatText.scale);
+    border-radius: Design.chip * ChatText.scale;
+    border-width: Grid.pixel;
+    border-color: !root.enabled ? Palette.rule : root.action.primary ? Palette.accent : Palette.border;
+    background: !root.enabled ? transparent
+        : root.action.primary ? (action-touch.has-hover ? Palette.accent.darker(0.06) : Palette.accent)
+        : action-touch.has-hover ? Palette.hover : Palette.control;
+    accessible-role: button;
+    accessible-id: root.card-id == "" ? "" : "error-action:" + root.action.id + ":" + root.card-id;
+    accessible-label: root.action.label;
+    accessible-enabled: self.enabled;
+    accessible-action-default => { if (self.enabled) { ArtifactBridge.open(root.action.key); } }
+    action-row := ErrorActionContent {
+        width: Math.min(root.width, self.preferred-width);
+        x: (root.width - self.width) / 2;
+        action: root.action;
+        stacked: root.column-width > 0;
+    }
+    action-touch := TouchArea {
+        enabled: parent.enabled && root.card-id != "";
+        mouse-cursor: parent.enabled ? pointer : default;
+        clicked => { ArtifactBridge.open(root.action.key); }
+    }
+}
+
+component ErrorSentence inherits Text {
+    in property <ErrorCard> card;
+    in property <bool> measuring;
+    text: root.card.sentence;
+    color: root.card.severity == "info" ? Palette.muted : Palette.text;
+    font-size: ChatText.body;
+    font-family: Palette.body-family;
+    wrap: word-wrap;
+    min-width: 0px;
+    horizontal-stretch: 1;
+    vertical-alignment: center;
+    accessible-role: text;
+    accessible-id: root.measuring ? "" : "error-sentence:" + root.card.id;
+    accessible-label: self.text;
+}
+
+// A failed turn's card (docs/turn-errors.md): an icon and colour by
+// severity, the Host's sentence, a count for repeats, the buttons (the
+// first the primary one) and a closed Details with the provider's words and
+// where it happened, selectable.
+export component TurnErrorCard inherits Rectangle {
+    in property <ErrorCard> card;
+    in property <bool> measuring;
+    property <color> tone: root.card.severity == "warning" ? Palette.warning : root.card.severity == "info" ? Palette.muted : Palette.danger;
+    border-radius: Design.chip * ChatText.scale;
+    border-width: Grid.pixel;
+    border-color: root.tone.with-alpha(root.card.severity == "info" ? 0.25 : 0.45);
+    background: root.card.severity == "info" ? Palette.raised.with-alpha(0.5) : root.tone.with-alpha(0.08);
+    accessible-role: groupbox;
+    accessible-id: root.measuring ? "" : "error-card:" + root.card.id;
+    accessible-label: root.card.sentence;
+
+    // Measure the unwrapped labels and their current marks at the same
+    // scale in both the transcript and its offscreen row measurement.
+    property <length> inset: Space.medium * ChatText.scale;
+    property <length> action-gap: Space.small * ChatText.scale;
+    property <length> action-width: Math.max(Grid.pixel, root.width - 2 * root.inset);
+    // Leave the full line for the explanation in a narrow split. A long
+    // word beside the icon can otherwise push the count into the scrollbar.
+    property <bool> narrow-header: root.action-width < 12 * ChatText.body;
+    property <bool> stack-actions: natural-actions.preferred-width > root.action-width;
+    natural-actions := HorizontalLayout {
+        visible: false;
+        spacing: root.action-gap;
+        for entry in root.card.actions: ErrorActionContent { action: entry; }
+    }
+    preferred-height: body.preferred-height;
+    body := VerticalLayout {
+        padding: root.inset;
+        spacing: Space.normal * ChatText.scale;
+        HorizontalLayout {
+            spacing: Space.normal * ChatText.scale;
+            Rectangle {
+                width: Grid.u9 * ChatText.scale;
+                height: Grid.u9 * ChatText.scale;
+                y: (parent.height - self.height) / 2;
+                border-radius: self.width / 2;
+                background: root.tone.with-alpha(root.card.severity == "info" ? 0.25 : 0.9);
+                Text {
+                    text: root.card.severity == "info" ? "i" : "!";
+                    color: root.card.severity == "info" ? Palette.text : Palette.window;
+                    font-family: Palette.body-family;
+                    font-size: ChatText.note;
+                    font-weight: 800;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            if root.narrow-header: Rectangle { horizontal-stretch: 1; }
+            if !root.narrow-header: ErrorSentence { card: root.card; measuring: root.measuring; }
+            if root.card.count > 1: Rectangle {
+                width: count-text.preferred-width + Grid.u5 * ChatText.scale;
+                height: Grid.u9 * ChatText.scale;
+                border-radius: self.height / 2;
+                background: root.tone.with-alpha(0.2);
+                accessible-role: text;
+                accessible-id: root.measuring ? "" : "error-count:" + root.card.id;
+                accessible-label: count-text.text;
+                count-text := Text {
+                    text: root.card.count-label;
+                    color: root.tone;
+                    font-size: ChatText.note;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        if root.narrow-header: ErrorSentence { card: root.card; measuring: root.measuring; }
+        if root.card.actions.length > 0 && !root.stack-actions: HorizontalLayout {
+            spacing: root.action-gap;
+            alignment: start;
+            for entry in root.card.actions: ErrorActionButton {
+                action: entry;
+                card-id: root.measuring ? "" : root.card.id;
+            }
+        }
+        if root.card.actions.length > 0 && root.stack-actions: VerticalLayout {
+            spacing: root.action-gap;
+            for entry in root.card.actions: ErrorActionButton {
+                action: entry;
+                card-id: root.measuring ? "" : root.card.id;
+                column-width: root.action-width;
+            }
+        }
+        if root.card.note != "": Text {
+            text: root.card.note;
+            color: root.card.note-failed ? Palette.danger : Palette.success;
+            font-size: ChatText.detail;
+            wrap: word-wrap;
+            accessible-role: text;
+            accessible-id: root.measuring ? "" : "error-note:" + root.card.id;
+            accessible-label: self.text;
+        }
+        if root.card.detail != "" || root.card.meta != "": Rectangle {
+            height: details-row.preferred-height;
+            accessible-role: button;
+            accessible-id: root.measuring ? "" : "error-details:" + root.card.id;
+            // i18n: chat, failed-turn card, accessibility label of the disclosure (noun): opens the provider's raw error text
+            accessible-label: @tr("error.details" => "Details");
+            accessible-expandable: true;
+            accessible-expanded: root.card.details-open;
+            accessible-action-default => { ArtifactBridge.open(root.card.details-key); }
+            details-row := HorizontalLayout {
+                alignment: start;
+                spacing: Space.tight * ChatText.scale;
+                Image {
+                    source: root.card.details-open ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
+                    width: Grid.optical11 * ChatText.scale;
+                    height: Grid.optical11 * ChatText.scale;
+                    y: (parent.height - self.height) / 2;
+                    colorize: Palette.faint;
+                }
+                // i18n: chat, failed-turn card, disclosure label (noun): opens the provider's raw error text
+                Text { text: @tr("error.details" => "Details"); color: Palette.muted; font-family: Palette.body-family; font-size: ChatText.detail; vertical-alignment: center; }
+            }
+            TouchArea {
+                enabled: !root.measuring;
+                mouse-cursor: pointer;
+                clicked => { ArtifactBridge.open(root.card.details-key); }
+            }
+        }
+        if root.card.details-open: Rectangle {
+            border-radius: Design.chip * ChatText.scale;
+            background: Palette.sunken.with-alpha(0.6);
+            VerticalLayout {
+                padding: Space.normal * ChatText.scale;
+                spacing: Space.small * ChatText.scale;
+                if root.card.detail != "": TextInput {
+                    text: root.card.detail;
+                    read-only: true;
+                    text-cursor-width: 0px;
+                    wrap: word-wrap;
+                    color: Palette.text;
+                    font-family: Palette.code-family;
+                    font-size: ChatText.note;
+                    single-line: false;
+                    accessible-id: root.measuring ? "" : "error-detail:" + root.card.id;
+                }
+                if root.card.meta != "": TextInput {
+                    text: root.card.meta;
+                    read-only: true;
+                    text-cursor-width: 0px;
+                    color: Palette.faint;
+                    font-family: Palette.code-family;
+                    font-size: ChatText.note;
+                    accessible-id: root.measuring ? "" : "error-meta:" + root.card.id;
+                }
+            }
+        }
+    }
+}

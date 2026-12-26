@@ -2,8 +2,6 @@ import { LiquidPrism } from "liquid_backdrop.slint";
 import { ArtifactOverview } from "artifact_panel/overview.slint";
 import { Glass, GlassArrival } from "glass.slint";
 import { ArtifactsLibraryBridge, MoveLibraryEditor } from "artifacts_library.slint";
-import { MediaPlayer } from "playback.slint";
-import { TextButton } from "kit/buttons.slint";
 import { FormBody } from "artifacts/forms.slint";
 import { ArtifactListRow } from "artifact_panel/list_row.slint";
 import { Design } from "design.slint";
@@ -21,8 +19,10 @@ import {
 import { CanvasActionPill } from "artifact_panel/pills.slint";
 import { ArtifactPanelTableView, ArtifactPanelImageView, ArtifactPanelSteerBar } from "artifact_panel/viewers.slint";
 import { ReaderText, ReportNavigator } from "artifact_panel/reader.slint";
+import { AudioBody, NoArtifacts, PlanOutcome, WebviewHint } from "artifact_panel/parts.slint";
 import { ArtifactPanelPdfViewer } from "artifact_panel/pdf_viewer.slint";
-import { ArtifactPanelAuxTabs, ArtifactPanelCanvasHeader } from "artifact_panel/header.slint";
+import { ArtifactPanelAuxTabs } from "artifact_panel/tab_strip.slint";
+import { ArtifactPanelCanvasHeader } from "artifact_panel/header.slint";
 import {
     ArtifactPanelDiffsTab, ArtifactPanelJobsTab,
     ArtifactPanelTerminalTab, ArtifactPanelSourcesTab,
@@ -31,20 +31,6 @@ import {
 export {
     PanelArtifactItem, PdfPageItem, PanelVersionItem, PanelDiffLine,
     PanelFileDiffItem, PanelTerminalEntry, PanelSourceItem, ArtifactPanelBridge,
-}
-
-// Keep the goal with the first row so it can scroll away with the steps.
-component PlanOutcome inherits VerticalLayout {
-    padding-bottom: Space.room;
-    Text {
-        text: ArtifactPanelBridge.plan-outcome;
-        color: Palette.text;
-        font-size: ChatText.body * ArtifactPanelBridge.zoom;
-        wrap: word-wrap;
-        accessible-role: text;
-        accessible-id: "reader-plan-outcome";
-        accessible-label: self.text;
-    }
 }
 
 // live chat workspace with a smooth width animation and draggable left resize
@@ -430,21 +416,7 @@ export component ArtifactSidePanel inherits Rectangle {
 
         if root.active-body && root.on-canvas && ArtifactPanelBridge.mode == "native_ui": NativeCanvas { }
 
-        if root.active-body && root.on-canvas && ArtifactPanelBridge.mode == "audio": VerticalLayout {
-            MediaPlayer {
-                vertical-stretch: 2;
-                reduced-motion: ChatLook.reduced-motion;
-            }
-            if ArtifactPanelBridge.audio-chapters.length > 0: chapter-list := ListView {
-                vertical-stretch: 1;
-                for title[index] in ArtifactPanelBridge.audio-chapters: TextButton {
-                    text: (index + 1) + "  " + title;
-                    primary: index == ArtifactPanelBridge.audio-index;
-                    width-limit: chapter-list.visible-width;
-                    clicked => { ArtifactPanelBridge.audio-chapter(index); }
-                }
-            }
-        }
+        if root.active-body && root.on-canvas && ArtifactPanelBridge.mode == "audio": AudioBody { }
 
         // 1a. Chat Artifacts List view
         list-container := Rectangle {
@@ -453,26 +425,7 @@ export component ArtifactSidePanel inherits Rectangle {
             min-height: 0px;
             max-height: self.visible ? Grid.unbounded : 0px;
             clip: true;
-            if ArtifactPanelBridge.items.length == 0: VerticalLayout {
-                alignment: center;
-                padding: Space.panel;
-                spacing: Space.normal;
-                Text {
-                    // i18n: artifact side panel, empty state when the active chat has no artifacts
-                    text: @tr("No artifacts in this chat yet");
-                    color: Palette.muted;
-                    font-size: ChromeText.label;
-                    horizontal-alignment: center;
-                }
-                Text {
-                    // i18n: artifact side panel, hint under the empty state
-                    text: @tr("Reports, code blocks, tables, and plans open here.");
-                    color: Palette.faint;
-                    font-size: ChromeText.note;
-                    horizontal-alignment: center;
-                    wrap: word-wrap;
-                }
-            }
+            if ArtifactPanelBridge.items.length == 0: NoArtifacts { }
             list-view := ListView {
                 visible: ArtifactPanelBridge.items.length > 0;
                 width: parent.width;
@@ -721,34 +674,7 @@ export component ArtifactSidePanel inherits Rectangle {
                 height: parent.height;
                 spacing: 0px;
                 if root.active-body && report-container.visible && !ArtifactPanelBridge.webview-active && ArtifactPanelBridge.reader-active: ReportNavigator { }
-                if ArtifactPanelBridge.webview-hint != "": Rectangle {
-                    vertical-stretch: 0;
-                    height: hint-row.preferred-height;
-                    background: Glass.card;
-                    border-width: Grid.pixel;
-                    border-color: Palette.border;
-                    hint-row := HorizontalLayout {
-                        padding-left: Space.gutter;
-                        padding-right: Space.medium;
-                        padding-top: Space.normal;
-                        padding-bottom: Space.normal;
-                        spacing: Space.room;
-                        alignment: space-between;
-                        Text {
-                            horizontal-stretch: 1;
-                            text: ArtifactPanelBridge.webview-hint;
-                            color: Palette.muted;
-                            font-size: ChromeText.note;
-                            wrap: word-wrap;
-                            vertical-alignment: center;
-                        }
-                        if ArtifactPanelBridge.browser: TextButton {
-                            // i18n: artifact side panel fallback banner, button to open HTML in the system browser
-                            text: @tr("Open in browser");
-                            clicked => { ArtifactPanelBridge.open-browser(); }
-                        }
-                    }
-                }
+                if ArtifactPanelBridge.webview-hint != "": WebviewHint { }
                 viewport := Rectangle {
                     vertical-stretch: 1;
                     accessible-role: groupbox;

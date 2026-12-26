@@ -253,7 +253,11 @@ fn opened_work_in_logs_keeps_square_bands_and_continuous_joins() {
 #[cfg(feature = "slint-audit")]
 mod source {
     use beauty_compiler::purity::inspect;
-    const REPLY: &str = include_str!("../../slint-app/ui/transcript/row.slint");
+    // The reply's buttons, and the row that places them and draws its own Work button.
+    const REPLY: &str = concat!(
+        include_str!("../../slint-app/ui/transcript/reply_actions.slint"),
+        include_str!("../../slint-app/ui/transcript/row.slint"),
+    );
     const SETTINGS: &str = include_str!("../../slint-app/ui/settings.slint");
     const PICKER: &str = include_str!("../../slint-app/ui/composer/popovers.slint");
 

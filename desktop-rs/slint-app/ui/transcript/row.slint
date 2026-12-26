@@ -1,15 +1,18 @@
 import { Space, Grid } from "@beauty/tokens.slint";
 import { Design } from "../design.slint";
-import { MessageBubble, Chip, Panel } from "../primitives.slint";
-import { Palette, ChatLook, Look, ChatText, RevealText } from "../theme.slint";
+import { MessageBubble } from "../primitives.slint";
+import { Palette, Look, ChatText, RevealText } from "../theme.slint";
 import { DisplayCellCard } from "../cells.slint";
-import { ArtifactCard, ArtifactBridge } from "../artifacts.slint";
+import { ArtifactBridge } from "../artifacts.slint";
 import { TooltipArea } from "../tooltip.slint";
-import { MessageRow } from "models.slint";
-import { Block, BlockBridge } from "blocks.slint";
-import { DayDivider, MessageByline, MessageTime } from "byline.slint";
-import { BackendIcons } from "../brand.slint";
-import { WorkGuide, ToolCard, DecisionReceipt, PlanPreflightControls, LiveItem, PromptLine, TurnErrorCard } from "cards.slint";
+import { Block } from "blocks.slint";
+import { MessageByline, MessageTime } from "byline.slint";
+import { TurnErrorCard } from "error_card.slint";
+import { TranscriptLane } from "lane.slint";
+import { ReplyActions } from "reply_actions.slint";
+import { ActivitySummary } from "activity_summary.slint";
+import { WorkGuide, ToolCard, DecisionReceipt, LiveItem, PromptLine } from "cards.slint";
+import { BlockBridge } from "models.slint";
 
 // i18n-screen: chat
 
@@ -18,188 +21,6 @@ import { WorkGuide, ToolCard, DecisionReceipt, PlanPreflightControls, LiveItem, 
 component HoverBubble inherits MessageBubble {
     out property <bool> hovered: pointer.has-hover;
     pointer := TouchArea { @children }
-}
-
-component ReplyAction inherits Rectangle {
-    in property <MessageRow> message;
-    in property <string> kind;
-    in property <string> pane-id;
-    in property <bool> active;
-    in property <bool> beside;
-    in property <bool> copied;
-    in property <bool> saved;
-    in property <length> size;
-    in property <length> radius;
-    callback copy();
-    callback save();
-
-    visible: root.active || root.kind == "work";
-    width: root.size;
-    height: root.size;
-    border-radius: root.radius;
-    background: hit.pressed ? Palette.control : hit.has-hover ? Palette.hover : transparent;
-    animate background { duration: Look.t-fast; easing: cubic-bezier(0.22, 1.0, 0.36, 1.0); }
-    accessible-role: button;
-    accessible-id: root.kind + ":" + root.message.id;
-    // i18n: chat, labels of the message action buttons
-    accessible-label: root.kind == "msg-copy" ? (root.copied ? @tr("Copied") : @tr("Copy message"))
-        : root.kind == "msg-panel" ? @tr("Open in side panel")
-        : root.kind == "msg-save-artifact" ? (root.saved ? @tr("Saved as artifact") : @tr("Save as artifact"))
-        : root.message.work-open ? @tr("Hide work") : @tr("Show work");
-    function activate() {
-        if (root.kind == "msg-copy") { root.copy(); }
-        else if (root.kind == "msg-panel") { BlockBridge.open-message(root.pane-id, root.message.id); }
-        else if (root.kind == "msg-save-artifact") { root.save(); }
-        else { ArtifactBridge.open(root.message.work-key); }
-    }
-    accessible-action-default => { hit.dismiss(); root.activate(); }
-
-    property <bool> confirmed: (root.kind == "msg-copy" && root.copied) || (root.kind == "msg-save-artifact" && root.saved);
-    Image {
-        source: root.confirmed ? @image-url("../icons/check.svg")
-            : root.kind == "msg-copy" ? @image-url("../icons/copy.svg")
-            : root.kind == "msg-panel" ? @image-url("../icons/expand.svg")
-            : root.kind == "msg-save-artifact" ? @image-url("../icons/artifacts.svg") : @image-url("../icons/work.svg");
-        width: Math.min(Grid.optical13 * ChatText.scale, Math.max(Grid.pixel, root.size - Space.small));
-        height: self.width;
-        colorize: root.confirmed ? Palette.success
-            : hit.has-hover || (root.kind == "work" && root.message.work-open) ? Palette.accent : Palette.muted;
-    }
-    hit := TooltipArea {
-        enabled: root.active;
-        mouse-cursor: pointer;
-        tip: root.accessible-label;
-        tip-beside: root.beside;
-        shortcut-action: root.kind == "work" ? "show-work" : "";
-        clicked => { root.activate(); }
-    }
-}
-
-// Wrap the frame and its controls in one hover target so crossing the
-// gutter or the padding between buttons keeps the same pill open.
-component ReplyActions inherits TouchArea {
-    in property <MessageRow> message;
-    in property <string> pane-id;
-    in property <bool> bubble-hovered;
-    in property <bool> outside;
-    in property <bool> has-work;
-    in property <bool> copied;
-    in property <bool> saved;
-    in property <int> count;
-    in property <int> columns;
-    in property <length> gap;
-    in property <length> inset;
-    in property <length> spacing;
-    in property <length> size;
-    in property <length> radius;
-    callback copy();
-    callback save();
-
-    property <bool> active: root.bubble-hovered || root.has-hover || root.message.work-open || root.copied || root.saved;
-    enabled: root.outside || root.bubble-hovered || root.message.work-open || root.copied || root.saved;
-    function action(index: int) -> string {
-        return root.has-work && index == root.count - 1 ? "work"
-            : index == 0 ? "msg-copy" : index == 1 ? "msg-panel" : "msg-save-artifact";
-    }
-
-    floating-actions := Panel {
-        // A step's hover shadow would darken the work box's own rim.
-        casts-shadow: root.message.work-box == "";
-        x: root.gap;
-        width: parent.width - self.x;
-        height: parent.height;
-        clip: true;
-        opaque: true;
-        border-radius: Design.inner;
-        // Keep Show work accessible while its hover pill is at rest.
-        visible: root.active || root.has-work;
-        opacity: root.active ? 1 : 0;
-        if root.outside: VerticalLayout {
-            padding: root.inset;
-            spacing: root.spacing;
-            for index in root.count: ReplyAction {
-                kind: root.action(index);
-                message: root.message;
-                pane-id: root.pane-id;
-                active: root.active;
-                beside: true;
-                copied: root.copied;
-                saved: root.saved;
-                size: root.size;
-                radius: root.radius;
-                copy => { root.copy(); }
-                save => { root.save(); }
-            }
-        }
-        if !root.outside: inside-grid := Rectangle {
-            // When the strip wraps, Copy and Work stay in its first row.
-            property <bool> paired: root.columns == 2 && root.count == 4;
-            property <length> step: root.size + root.spacing;
-            for index in root.count: ReplyAction {
-                property <int> slot: !inside-grid.paired || index == 0 ? index : index == 3 ? 1 : index + 1;
-                x: root.inset + (root.columns == 2 && root.count == 3 && self.slot == 2
-                    ? inside-grid.step / 2 : Math.mod(self.slot, root.columns) * inside-grid.step);
-                y: root.inset + Math.floor(self.slot / root.columns) * inside-grid.step;
-                kind: root.action(index);
-                message: root.message;
-                pane-id: root.pane-id;
-                active: root.active;
-                copied: root.copied;
-                saved: root.saved;
-                size: root.size;
-                radius: root.radius;
-                copy => { root.copy(); }
-                save => { root.save(); }
-            }
-        }
-    }
-}
-
-// Stack attachments below the message, outside its
-// text insets and clock column. The list measures and selects them as one row.
-component TranscriptLane inherits HorizontalLayout {
-    in property <MessageRow> message;
-    in property <string> pane-id;
-    in property <length> view-top;
-    in property <length> view-bottom;
-    in property <bool> measuring;
-    in property <length> card-width;
-    in property <bool> clock-below;
-    stack := VerticalLayout {
-        accessible-role: list-item;
-        accessible-id: root.measuring ? "" : "row:" + root.message.id;
-        property <length> message-gap: Look.message-spacing * Look.zoom;
-        spacing: root.clock-below && root.message.artifacts.length == 0
-            ? Space.tight : self.message-gap;
-        // Part of the measured row, so the scroll book counts its height.
-        if root.message.day != "": DayDivider {
-            width: root.card-width;
-            // Keep the same distance to the messages on both sides.
-            gap-below: stack.message-gap - stack.spacing;
-            day: root.message.day;
-            row-id: root.measuring ? "" : root.message.id;
-        }
-        @children
-        for artifact in root.message.artifacts: VerticalLayout {
-            width: root.card-width;
-            spacing: Space.tight * ChatText.scale;
-            ArtifactCard {
-                pane-id: root.pane-id;
-                artifact: artifact;
-                max-width: root.card-width;
-                preferred-width: root.card-width;
-                view-top: root.view-top;
-                view-bottom: root.view-bottom;
-                measuring: root.measuring;
-            }
-            if artifact.kind == "plan" && artifact.action != "" && ChatLook.plan-preflight-controls: PlanPreflightControls {
-                pane-id: root.pane-id;
-                plan-id: artifact.id;
-                initial-steps: "";
-                measuring: root.measuring;
-            }
-        }
-    }
 }
 
 // One message of the chat as the transcript draws it, and as it is
@@ -777,53 +598,14 @@ export component TranscriptRow inherits TranscriptLane {
                 font-size: ChatText.note;
                 wrap: word-wrap;
             }
-            if root.message.activity-label != "": activity := Chip {
-                property <bool> compact: root.content-width < Grid.u60 * ChatText.scale;
-                property <string> title: root.message.activity-label;
-                accessible-role: button;
-                accessible-id: root.measuring ? "" : "activity-summary:" + root.message.id;
-                accessible-label: self.title;
-                accessible-action-default => { root.toggle-activity(root.message.id, root.message.group-id); }
-                height: Math.max(Design.target, Grid.u15 * ChatText.scale);
-                down: act-touch.pressed;
-                hovered: act-touch.has-hover;
-                chosen: root.message.expanded;
-                border-width: root.padded && Design.glass && !Design.borderless ? 0px : Design.stroke; // a glass reply has its own rim
-                border-color: root.message.expanded ? Palette.accent.with-alpha(0.32) : act-touch.has-hover ? Palette.border : Palette.rule;
-                HorizontalLayout {
-                    padding-left: activity.compact ? Space.tight : Space.room * ChatText.scale;
-                    padding-right: activity.compact ? Space.tight : Space.room * ChatText.scale;
-                    spacing: activity.compact ? Space.pin : Space.normal * ChatText.scale;
-                    if !activity.compact: Image {
-                        source: BackendIcons.icon(root.backend);
-                        width: Grid.u6 * ChatText.scale;
-                        height: Grid.u6 * ChatText.scale;
-                        y: (parent.height - self.height) / 2;
-                        colorize: root.message.expanded ? Palette.accent : Palette.faint;
-                    }
-                    Text {
-                        min-width: 0px;
-                        text: activity.compact ? root.message.activity-label : activity.title;
-                        color: root.message.expanded ? Palette.chrome-text : Palette.muted;
-                        font-family: Palette.body-family;
-                        font-size: activity.compact ? Math.min(ChatText.detail, Grid.u6) : ChatText.detail;
-                        font-weight: 500;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                        overflow: elide;
-                    }
-                    Image {
-                        source: root.message.expanded ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
-                        width: activity.compact ? Grid.u6 : Grid.u6 * ChatText.scale;
-                        height: self.width;
-                        y: (parent.height - self.height) / 2;
-                        colorize: Palette.faint;
-                    }
-                }
-                act-touch := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { root.toggle-activity(root.message.id, root.message.group-id); }
-                }
+            if root.message.activity-label != "": ActivitySummary {
+                message: root.message;
+                backend: root.backend;
+                measuring: root.measuring;
+                compact: root.content-width < Grid.u60 * ChatText.scale;
+                // A glass reply has its own rim.
+                rimless: root.padded && Design.glass && !Design.borderless;
+                toggled => { root.toggle-activity(root.message.id, root.message.group-id); }
             }
             // A row's tool calls under its text: the order a settled turn
             // reads in too (history_fold::text_before_tools).

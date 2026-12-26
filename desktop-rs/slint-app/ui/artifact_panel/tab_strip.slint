@@ -1,0 +1,163 @@
+import { Glass, GlassPill } from "../glass.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
+import { Palette, Look } from "../theme.slint";
+import { BlockIcon } from "../transcript.slint";
+import { ArtifactPanelBridge } from "models.slint";
+import { ToolGroup, AuxTabPill } from "pills.slint";
+
+// The side panel's tabs. Diffs and Jobs show once they hold something, or
+// while they are open. Terminal stays: a shell can be opened from it.
+export component ArtifactPanelAuxTabs inherits Rectangle {
+    in-out property <bool> export-menu-open;
+    in-out property <bool> version-menu-open;
+    vertical-stretch: 0;
+    background: Glass.layer;
+    backdrop-blur: Glass.blur;
+    // Stack Fullscreen and Close when the side-by-side buttons would
+    // force another row of tabs. Keep both pinned clear of the labels.
+    property <length> pair-width: Math.max(canvas.natural + diffs.natural,
+        jobs.natural + terminal.natural) + Space.small;
+    property <bool> stack: self.pair-width + frame-actions.inline-width + Space.tight
+        + 2 * Space.normal > self.width;
+    property <length> edge: self.stack ? Space.tight : Space.normal;
+    height: Math.max(Look.header-height, Math.max(strip.height, frame-actions.height) + 2 * Space.tight); // one 41 px rule with its neighbours
+    strip := Rectangle {
+        accessible-role: groupbox;
+        accessible-id: "artifact-panel-strip";
+        width: Math.max(Grid.pixel, root.width - 2 * root.edge - frame-actions.width - Space.tight);
+        property <length> line: Math.max(canvas.natural-height, diffs.natural-height,
+            jobs.natural-height, terminal.natural-height);
+        height: terminal.end-position.top + terminal.height;
+        x: root.edge;
+        y: (root.height - self.height) / 2;
+        GlassPill {
+            border-radius: Look.r-chip;
+            target-bounds: ArtifactPanelBridge.aux-tab == "canvas" ? canvas.pill
+                : ArtifactPanelBridge.aux-tab == "diffs" ? diffs.pill
+                : ArtifactPanelBridge.aux-tab == "jobs" ? jobs.pill : terminal.pill;
+            visible: Glass.shared-pill && ArtifactPanelBridge.aux-tab != "sources";
+        }
+        canvas := ToolGroup {
+            room: strip.width;
+            shared-height: strip.line;
+            AuxTabPill {
+                // i18n: auxiliary side panel tab for active artifact / editable canvas
+                label: @tr("Canvas");
+                count: ArtifactPanelBridge.total-count;
+                active: ArtifactPanelBridge.aux-tab == "canvas";
+                key-id: "aux-tab-canvas";
+                clicked => {
+                    root.export-menu-open = false;
+                    root.version-menu-open = false;
+                    ArtifactPanelBridge.aux-tab = "canvas";
+                    ArtifactPanelBridge.aux-tab-changed("canvas");
+                }
+            }
+        }
+        diffs := ToolGroup {
+            room: strip.width;
+            shared-height: strip.line;
+            gap: root.stack ? Space.pin : Space.small;
+            after: canvas.end-position;
+            if ArtifactPanelBridge.diffs-count > 0 || ArtifactPanelBridge.aux-tab == "diffs": AuxTabPill {
+                // i18n: auxiliary side panel tab for workspace file diffs
+                label: @tr("Diffs");
+                count: ArtifactPanelBridge.diffs-count;
+                active: ArtifactPanelBridge.aux-tab == "diffs";
+                key-id: "aux-tab-diffs";
+                clicked => {
+                    root.export-menu-open = false;
+                    root.version-menu-open = false;
+                    ArtifactPanelBridge.aux-tab = "diffs";
+                    ArtifactPanelBridge.aux-tab-changed("diffs");
+                }
+            }
+        }
+        jobs := ToolGroup {
+            room: strip.width;
+            shared-height: strip.line;
+            gap: root.stack ? Space.pin : Space.small;
+            after: diffs.end-position;
+            if ArtifactPanelBridge.jobs-count > 0 || ArtifactPanelBridge.aux-tab == "jobs": AuxTabPill {
+                // i18n: auxiliary side panel tab for running subagents and background jobs
+                label: @tr("Jobs");
+                count: ArtifactPanelBridge.jobs-count;
+                active: ArtifactPanelBridge.aux-tab == "jobs";
+                key-id: "aux-tab-jobs";
+                clicked => {
+                    root.export-menu-open = false;
+                    root.version-menu-open = false;
+                    ArtifactPanelBridge.aux-tab = "jobs";
+                    ArtifactPanelBridge.aux-tab-changed("jobs");
+                }
+            }
+        }
+        terminal := ToolGroup {
+            room: strip.width;
+            shared-height: strip.line;
+            gap: root.stack ? Space.pin : Space.small;
+            after: jobs.end-position;
+            AuxTabPill {
+                // i18n: auxiliary side panel tab for recent shell command outputs
+                label: @tr("Terminal");
+                count: ArtifactPanelBridge.terminal-count;
+                active: ArtifactPanelBridge.aux-tab == "terminal";
+                key-id: "aux-tab-terminal";
+                clicked => {
+                    root.export-menu-open = false;
+                    root.version-menu-open = false;
+                    ArtifactPanelBridge.aux-tab = "terminal";
+                    ArtifactPanelBridge.aux-tab-changed("terminal");
+                }
+            }
+        }
+    }
+    frame-actions := Rectangle {
+        property <length> inline-width: expand.width + Space.pin + close.width;
+        x: root.width - self.width - root.edge;
+        y: (root.height - self.height) / 2;
+        width: root.stack ? Math.max(expand.width, close.width) : self.inline-width;
+        height: root.stack ? expand.height + Space.tight + close.height : Math.max(expand.height, close.height);
+        expand := BlockIcon {
+            x: 0px;
+            y: 0px;
+            accessible-id: "artifact-panel-fullscreen";
+            shortcut-action: "viewer-fullscreen";
+            shortcut-context: "artifact-viewer";
+            size: Grid.optical15;
+            icon: ArtifactPanelBridge.fullscreen ? @image-url("../icons/fullscreen-exit.svg") : @image-url("../icons/fullscreen.svg");
+            label: ArtifactPanelBridge.fullscreen
+                // i18n: artifact side panel, exit fullscreen back to side panel
+                ? @tr("Dock to side")
+                // i18n: artifact side panel, expand panel to fullscreen
+                : @tr("Fullscreen");
+            on: ArtifactPanelBridge.fullscreen;
+            clicked => {
+                ArtifactPanelBridge.fullscreen = !ArtifactPanelBridge.fullscreen;
+                ArtifactPanelBridge.fullscreen-changed(ArtifactPanelBridge.fullscreen);
+            }
+        }
+        close := BlockIcon {
+            x: root.stack ? 0px : expand.width + Space.pin;
+            y: root.stack ? expand.height + Space.tight : 0px;
+            accessible-id: "block-view-close";
+            shortcut-action: "escape";
+            shortcut-context: "artifact-viewer";
+            size: Grid.optical15;
+            icon: @image-url("../icons/close.svg");
+            // i18n: artifact side panel, close panel
+            label: @tr("Close");
+            clicked => {
+                root.export-menu-open = false;
+                root.version-menu-open = false;
+                ArtifactPanelBridge.close();
+            }
+        }
+    }
+    Rectangle {
+        y: parent.height - Grid.pixel;
+        width: parent.width;
+        height: Grid.pixel;
+        background: Palette.rule;
+    }
+}

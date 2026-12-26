@@ -1,15 +1,18 @@
 import { Grid } from "@beauty/tokens.slint";
 import { Design } from "design.slint";
-import { Palette, ChatLook, Look, SendFlight, Motion } from "theme.slint";
+import { Palette, ChatLook, Look, Motion } from "theme.slint";
 import { ListView } from "std-widgets.slint";
 import { ArtifactBridge } from "artifacts.slint";
 import {
     TableRow, MessageImage, CodeMark, MessageBlock, ToolRow, LiveRow,
     ReceiptRow, PromptRow, ErrorAction, ErrorCard, MessageRow, MeasureRow,
-    CitationChip, ScrollBook,
+    CitationChip, ScrollBook, BlockBridge,
 } from "transcript/models.slint";
-import { BlockBridge, TableFit, BlockIcon, CopyIcon, Block } from "transcript/blocks.slint";
-import { ToolCard, DecisionReceipt, LiveItem, TurnErrorCard } from "transcript/cards.slint";
+import { TableFit, Block } from "transcript/blocks.slint";
+import { BlockIcon, CopyIcon } from "transcript/block_icons.slint";
+import { ToolCard, DecisionReceipt, LiveItem } from "transcript/cards.slint";
+import { TurnErrorCard } from "transcript/error_card.slint";
+import { TranscriptClock } from "transcript/clock.slint";
 import { TranscriptMeasure } from "transcript/measure.slint";
 import { TranscriptRow } from "transcript/row.slint";
 import { TranscriptZoomOverlay, TranscriptScrollbar } from "transcript/overlays.slint";
@@ -24,8 +27,7 @@ export {
 // i18n-screen: chat
 
 // Scroll up to pause following. Reach the end or press End to resume.
-export component Transcript inherits FocusScope {
-    in property <[MessageRow]> rows;
+export component Transcript inherits TranscriptClock {
     in property <length> find-inset;
     in property <length> top-glass;
     in property <length> bottom-glass;
@@ -36,7 +38,6 @@ export component Transcript inherits FocusScope {
     in property <string> agent-name;
     in property <string> branch-cut;
     in property <string> cut-revision;
-    in property <bool> pane-shown: true;
     in property <bool> pane-active;
     in property <[MeasureRow]> measure;
     in property <[float]> before;
@@ -46,37 +47,8 @@ export component Transcript inherits FocusScope {
         if (root.marked == "" && root.revealing) { root.follow = root.at-end; root.revealing = false; }
         if (root.marked == "") { root.marked-drawn = false; }
     }
-    // Hide the destination until the flying bubble lands, then fade it in.
-    in property <string> flight-id;
-    in property <float> flight-reveal: 1;
-    out property <string> flight-drawn-id;
-    out property <length> flight-x;
-    out property <length> flight-y;
-    out property <length> flight-width;
-    out property <length> flight-height;
-    out property <{left: length, top: length, right: length}> flight-insets;
-    // Sends from dictation and cards fade in without a flight.
-    property <string> fade-id;
-    property <duration> fade-start;
-    property <float> fade-reveal: root.fade-id == "" || ChatLook.reduced-motion ? 1 : SendFlight.ease-out((animation-tick() - root.fade-start) / SendFlight.fade);
     property <int> row-count: root.rows.length;
-    changed row-count => {
-        root.rows-counted();
-        if (ChatLook.reduced-motion || !ChatLook.send-animation || root.rows.length == 0) { return; }
-        root.last-own = root.rows[root.rows.length - 1].author == "user" && root.rows[root.rows.length - 1].pending ? root.rows[root.rows.length - 1].id : "";
-        if (root.last-own != "" && root.last-own != root.flight-id && root.last-own != root.faded-id) {
-            root.faded-id = root.last-own;
-            root.fade-id = root.last-own;
-            root.fade-start = animation-tick();
-        }
-    }
-    property <string> faded-id;
-    property <string> last-own;
-    Timer {
-        interval: 16ms;
-        running: root.fade-id != "";
-        triggered => { if (animation-tick() - root.fade-start >= SendFlight.fade) { root.fade-id = ""; } }
-    }
+    changed row-count => { root.rows-counted(); }
     out property <length> offset: list.content-y;
     out property <bool> at-end: list.content-y <= list.visible-height - list.content-height + Grid.u1;
     // The row across the top of the view.
@@ -93,13 +65,6 @@ export component Transcript inherits FocusScope {
     property <bool> holding;
     property <string> held-first;
     property <int> held-count;
-    // The cards' clock: the chat ticks with them, so a card whose row the
-    // list dropped lapses even when no other card is drawn.
-    Timer {
-        interval: 150ms;
-        running: root.pane-shown && ArtifactBridge.tracking-cards && ChatLook.window-shown;
-        triggered => { ArtifactBridge.card-shown("", 0, 0, 0, 0, 0, 0); }
-    }
     // Mirrors the list's height so a streaming row that grows is followed.
     property <length> list-height: list.content-height;
     // Reuse the marked top and bottom IDs to avoid cloning MessageRows on every tick.

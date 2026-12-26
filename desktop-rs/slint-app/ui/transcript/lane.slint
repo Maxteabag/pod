@@ -1,0 +1,53 @@
+import { Space } from "@beauty/tokens.slint";
+import { ChatLook, Look, ChatText } from "../theme.slint";
+import { ArtifactCard } from "../artifacts.slint";
+import { MessageRow } from "models.slint";
+import { DayDivider } from "byline.slint";
+import { PlanPreflightControls } from "cards.slint";
+
+// Stack attachments below the message, outside its
+// text insets and clock column. The list measures and selects them as one row.
+export component TranscriptLane inherits HorizontalLayout {
+    in property <MessageRow> message;
+    in property <string> pane-id;
+    in property <length> view-top;
+    in property <length> view-bottom;
+    in property <bool> measuring;
+    in property <length> card-width;
+    in property <bool> clock-below;
+    stack := VerticalLayout {
+        accessible-role: list-item;
+        accessible-id: root.measuring ? "" : "row:" + root.message.id;
+        property <length> message-gap: Look.message-spacing * Look.zoom;
+        spacing: root.clock-below && root.message.artifacts.length == 0
+            ? Space.tight : self.message-gap;
+        // Part of the measured row, so the scroll book counts its height.
+        if root.message.day != "": DayDivider {
+            width: root.card-width;
+            // Keep the same distance to the messages on both sides.
+            gap-below: stack.message-gap - stack.spacing;
+            day: root.message.day;
+            row-id: root.measuring ? "" : root.message.id;
+        }
+        @children
+        for artifact in root.message.artifacts: VerticalLayout {
+            width: root.card-width;
+            spacing: Space.tight * ChatText.scale;
+            ArtifactCard {
+                pane-id: root.pane-id;
+                artifact: artifact;
+                max-width: root.card-width;
+                preferred-width: root.card-width;
+                view-top: root.view-top;
+                view-bottom: root.view-bottom;
+                measuring: root.measuring;
+            }
+            if artifact.kind == "plan" && artifact.action != "" && ChatLook.plan-preflight-controls: PlanPreflightControls {
+                pane-id: root.pane-id;
+                plan-id: artifact.id;
+                initial-steps: "";
+                measuring: root.measuring;
+            }
+        }
+    }
+}
