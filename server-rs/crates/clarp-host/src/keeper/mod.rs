@@ -387,6 +387,7 @@ pub(crate) async fn with_receipts(app: &App, runs: &mut [Value]) {
     }
 }
 
+mod asked;
 mod run_loop;
 pub(crate) mod stale;
 mod world;

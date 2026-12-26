@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Asks the Goal keeper about each case of `cases.jsonl`, in a provider session of its own.
 
-The prompt is the Host's own text (`goals/keeper/mod.rs`, `keeper/run_loop.rs`) around the case's
+The prompt is the Host's own text (`goals/keeper/mod.rs`, `keeper/asked.rs`) around the case's
 goal, facts and activity. The Host's evidence rule is applied to the answer: a step called completed
 with nothing quoted stays in progress. The model gets no permission to use tools, so it judges by
 the prompt alone; on a Host it may look further.
@@ -25,7 +25,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 CRATES = HERE.parents[2] / "server-rs/crates"
 RULES = CRATES / "clarp-kernel/src/goals/keeper/mod.rs"
-LOOP = CRATES / "clarp-host/src/keeper/run_loop.rs"
+ASKED = CRATES / "clarp-host/src/keeper/asked.rs"
 
 spec = importlib.util.spec_from_file_location("asking", HERE.parent / "decision_catcher/run_cases.py")
 asking = importlib.util.module_from_spec(spec)
@@ -38,11 +38,11 @@ def rust_text(source: str) -> str:
 
 
 def host_texts() -> tuple[str, str, str]:
-    rules, loop = RULES.read_text(encoding="utf-8"), LOOP.read_text(encoding="utf-8")
+    rules, asked = RULES.read_text(encoding="utf-8"), ASKED.read_text(encoding="utf-8")
     parts = re.search(r"pub const SYSTEM: &str = concat!\((.*?)\n\);", rules, re.S)[1]
     system = "".join(rust_text(part) for part in re.findall(r'"((?:[^"\\]|\\.)*)"', parts))
-    whole = rust_text(re.search(r'"(\{system\}(?:[^"\\]|\\.)*)"', loop, re.S)[1])
-    silent = rust_text(re.search(r'const NOTHING_SAID: &str =\s*"((?:[^"\\]|\\.)*)"', loop)[1])
+    whole = rust_text(re.search(r'"(\{system\}(?:[^"\\]|\\.)*)"', asked, re.S)[1])
+    silent = rust_text(re.search(r'const NOTHING_SAID: &str =\s*"((?:[^"\\]|\\.)*)"', asked)[1])
     return system, whole, silent
 
 
