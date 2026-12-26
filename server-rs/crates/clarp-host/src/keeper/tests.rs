@@ -59,7 +59,7 @@ fn keeper_sleep_idles_when_no_open_goals_and_preserves_fast_tests() {
 }
 
 mod what_the_model_reads {
-    use super::super::run_loop::asked;
+    use super::super::asked::asked;
     use super::super::world::{Gathered, NOT_SHOWN, fitted, words_of};
     use super::*;
     use crate::bound_privacy::{AgentPrivacy, Reader, Withheld};
