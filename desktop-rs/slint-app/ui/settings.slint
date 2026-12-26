@@ -106,6 +106,7 @@ export component Settings inherits GlassPage {
     // Estimate offscreen positions until the delegate reports its actual header.
     property <int> requested: -1;
     property <int> placed: -1;
+    property <int> last-placed: -1;
     // Rows, their highlight and rules stop this far short of the list's
     // right edge: the overlay scrollbar's 12 px plus an 8 px gap.
     property <length> list-gutter: Space.section;
@@ -114,7 +115,10 @@ export component Settings inherits GlassPage {
     property <int> attempts;
     function seek-estimate() {
         let each = list.content-height / Math.max(1, root.rows.length);
-        let top = each * root.requested;
+        // Rows differ in height: count the first guess from the last placed row.
+        let top = root.attempts > 0 || root.last-placed < 0 ? each * root.requested
+            : root.requested > root.last-placed ? root.row-top + root.title-height + each * (root.requested - root.last-placed - 1)
+            : root.row-top - each * (root.last-placed - root.requested);
         let bottom = Math.min(0px, list.visible-height - list.content-height);
         let start = top + list.content-y;
         let offset = root.attempts > 2 ? (list.visible-height - each) / 2 - top
@@ -454,6 +458,7 @@ export component Settings inherits GlassPage {
                             root.row-top = self.y - self.lead();
                             root.title-height = self.header-height + self.lead();
                             root.placed = index;
+                            root.last-placed = index;
                         }
                     }
                     init => { self.report-position(); }
