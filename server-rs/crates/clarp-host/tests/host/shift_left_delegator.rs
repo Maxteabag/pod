@@ -67,7 +67,7 @@ print(json.dumps(out))
     assert_eq!(status, 200, "{off}");
     assert_eq!(off["orchestrator"]["action"], "disabled");
 
-    // Enable with a weak model configured — frontier guard must strip it before invoking the CLI!
+    // The owner's model is the one asked, a small one too: the Host puts no other in its place.
     let (status, set) = host.ask(
         "POST",
         "/orchestrator/settings",
@@ -109,7 +109,7 @@ print(json.dumps(out))
     );
     assert_eq!(clarified["session"], "");
 
-    // Verify weak model was NEVER passed on argv, bound transcripts were NEVER leaked,
+    // The owner's model was asked each time, bound transcripts were NEVER leaked,
     // and recent_decisions / ignored_decisions are served cleanly on /orchestrator/settings.
     let recorded: Vec<Value> = std::fs::read_to_string(&asked)
         .unwrap()
@@ -119,7 +119,7 @@ print(json.dumps(out))
     assert_eq!(recorded.len(), 3, "{recorded:?}");
     for call in &recorded {
         let argv = call["argv"].to_string();
-        assert!(!argv.contains("haiku"), "weak model leaked to argv: {argv}");
+        assert!(argv.contains("claude-3-5-haiku"), "{argv}");
         assert!(
             !call["packet"]
                 .to_string()

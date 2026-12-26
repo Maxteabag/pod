@@ -77,17 +77,11 @@ pub(crate) async fn ensure_agent(
         }
         if needs_backend
             && super::routes::tool_can_change(app, &member.record.agent_id)
-            && let Err(err) = app
-                .fleet
-                .amend_any(
-                    member.record.agent_id.clone(),
-                    Amend::Tool(resolved.backend.clone()),
-                )
-                .await
+            && let Err(why) = super::to_tool(app, &member.record.agent_id, &resolved.backend).await
         {
             eprintln!(
-                "clarp-host: janitor {} tool amend failed: {err:?}",
-                identity.session
+                "clarp-host: janitor {} was not given its tool: {}",
+                identity.session, why.0
             );
         }
         if needs_tune || needs_backend {

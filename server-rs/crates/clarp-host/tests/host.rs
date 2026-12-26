@@ -1924,6 +1924,10 @@ fn the_goal_ledger_attributes_each_host_door_to_its_actual_caller() {
             ("CLARP_OPENCODE_LIVE", "0"),
         ],
     );
+    // The keeper follows the Deep tier; here that is the tool that can keep the books.
+    let deep = json!({ "deep": { "backend": "agy-acp" } });
+    let (status, set) = host.ask("PATCH", "/janitors/defaults", Some(&deep));
+    assert_eq!(status, 200, "{set}");
     let begin = |name: &str| {
         let made = host.post("/agents", json!({"name":name,"backend":"agy"}));
         let session = made["session"].as_str().unwrap().to_string();
