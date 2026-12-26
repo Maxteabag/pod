@@ -47,15 +47,19 @@ impl Journal {
         Self { root }
     }
 
-    /// The journal a new owner starts from: its saved state (an invalid one
-    /// is an error, so playback stays stopped), with every clip that had
-    /// started moved to completed. Returns the pending events in order.
-    pub fn take_over(saved: Option<&str>, muted: bool) -> Result<(Self, Vec<Object>), String> {
+    /// The journal a new owner starts from: its saved state, with every clip
+    /// that had started moved to completed. One cut short, by a power loss
+    /// say, starts afresh: nothing in it can be replayed, and refusing it
+    /// would keep every later clip silent. Returns the pending events in order.
+    pub fn take_over(saved: Option<&str>, muted: bool) -> (Self, Vec<Object>) {
         let mut journal = match saved {
             None => Self::new(muted),
             Some(text) => match serde_json::from_str::<Value>(text) {
                 Ok(Value::Object(root)) => Self { root },
-                _ => return Err("Shared audio state is invalid; playback remains stopped".into()),
+                _ => {
+                    eprintln!("AudioCoordinator: the shared audio state could not be read; starting afresh");
+                    Self::new(muted)
+                }
             },
         };
         let started: Vec<String> =
@@ -72,7 +76,7 @@ impl Journal {
             })
             .collect();
         queued.sort_by_key(|(sequence, _)| *sequence);
-        Ok((journal, queued.into_iter().map(|(_, event)| event).collect()))
+        (journal, queued.into_iter().map(|(_, event)| event).collect())
     }
 
     pub fn to_json(&self) -> String {

@@ -303,9 +303,9 @@ pub fn show(app: &App, window: &AppWindow) {
         clear_if_hidden(window);
         return;
     }
-    let vm = {
+    let (vm, owner) = {
         let engine = app.engine.borrow();
-        native_ui::project_dashboard(&engine, CONFIRM_DELETE.with(Cell::get))
+        (native_ui::project_dashboard(&engine, CONFIRM_DELETE.with(Cell::get)), native_ui::Owner::dashboards(&engine))
     };
     let bridge = window.global::<DashboardsBridge>();
     let list_rows: Vec<DashboardListItem> = vm
@@ -375,7 +375,7 @@ pub fn show(app: &App, window: &AppWindow) {
     if vm.blocks.is_empty() {
         model_sync::clear_model_rc(&bridge.get_blocks(), |m| bridge.set_blocks(m));
     } else {
-        native_ui::sync_bands(&bridge.get_blocks(), vm.blocks, |m| bridge.set_blocks(m));
+        native_ui::sync_bands(&bridge.get_blocks(), vm.blocks, &owner, |m| bridge.set_blocks(m));
     }
     sync_auto_refresh(window, &vm.auto_refresh_id, vm.auto_refresh_sec);
 }

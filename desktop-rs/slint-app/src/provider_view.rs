@@ -90,12 +90,7 @@ pub fn refresh_changes(app: &App, window: &AppWindow, changes: &[Change]) {
     }) {
         {
             let mut engine = app.engine.borrow_mut();
-            if visible(window)
-                && engine.provider_offered()
-                && engine.provider().manifest.is_some()
-                && engine.provider().balance.is_none()
-                && !engine.provider().loading_balance
-            {
+            if visible(window) && engine.provider().balance_due() {
                 engine.refresh_provider_balance("");
             }
         }

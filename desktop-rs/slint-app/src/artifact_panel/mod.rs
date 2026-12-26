@@ -625,6 +625,7 @@ pub fn show_save_toast(window: &AppWindow, text: &str) {
     timer.start(slint::TimerMode::SingleShot, Duration::from_millis(2200), || {
         if let Some(window) = crate::window() {
             window.global::<ArtifactPanelBridge>().set_save_toast(SharedString::new());
+            window.global::<crate::BlockBridge>().set_saved_answer(SharedString::new());
         }
     });
     TOAST_TIMER.with(|t| *t.borrow_mut() = Some(timer));
@@ -642,10 +643,21 @@ pub fn save_message_as_artifact(app: &Rc<App>, window: &AppWindow, pane_id: &str
         return;
     };
     if app.engine.borrow_mut().save_answer_as_artifact(&session, message_id, &markdown) {
-        // i18n: toast shown after saving an assistant answer as an artifact
-        show_save_toast(window, &clarp_core::tr!("Saved as artifact"));
         crate::pump_now(app);
     }
+}
+
+/// Says which answers the Host has saved, on the message and in the toast.
+pub fn show_saved_answers(app: &App, window: &AppWindow) {
+    let saved = app.engine.borrow_mut().take_saved_answers();
+    let Some(last) = saved.last() else { return };
+    let current = CURRENT_MESSAGE.with_borrow(|m| m.as_ref().is_some_and(|ctx| saved.contains(&ctx.message_id)));
+    if current {
+        window.global::<ArtifactPanelBridge>().set_saved_artifact(true);
+    }
+    // i18n: toast shown after saving an assistant answer as an artifact
+    show_save_toast(window, &clarp_core::tr!("Saved as artifact"));
+    window.global::<crate::BlockBridge>().set_saved_answer(last.as_str().into());
 }
 
 fn recipient_unavailable(window: &AppWindow) {
@@ -664,10 +676,6 @@ fn save_current_message_as_artifact(app: &Rc<App>, window: &AppWindow) {
         return;
     }
     if app.engine.borrow_mut().save_answer_as_artifact(&ctx.session, &ctx.message_id, &ctx.markdown) {
-        let bridge = window.global::<ArtifactPanelBridge>();
-        bridge.set_saved_artifact(true);
-        // i18n: toast shown after saving an assistant answer as an artifact
-        show_save_toast(window, &clarp_core::tr!("Saved as artifact"));
         crate::pump_now(app);
     }
 }

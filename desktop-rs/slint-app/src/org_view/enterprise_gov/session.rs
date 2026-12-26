@@ -114,6 +114,7 @@ pub(in crate::org_view) fn clear(w: &AppWindow) {
     g.set_mh_user_query("".into());
     g.set_mh_group_slug("".into());
     g.set_mh_token("".into());
+    g.set_routing_loaded(false);
     g.set_routing_scope("org".into());
     g.set_routing_group_slug("".into());
     g.set_routing_gateway_url("".into());

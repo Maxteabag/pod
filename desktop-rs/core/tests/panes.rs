@@ -247,14 +247,25 @@ fn pane_workspace_persistence_is_conflict_safe() {
     assert!(store.recovery().is_empty(), "a successful save drops the recovery copy");
 
     // A held lock keeps the layout in recovery instead of overwriting.
-    let lock = dir.join("workspaces.json.workspace-save.lock");
-    std::fs::write(&lock, "").unwrap();
+    let lock = std::fs::OpenOptions::new()
+        .write(true)
+        .open(dir.join("workspaces.json.workspace-save.held"))
+        .unwrap();
+    lock.lock().unwrap();
     panes.set_active_session("gamma");
     panes.flush_writes(&store);
     assert_eq!(saved_session(&store.read_collection()), "beta");
     assert!(panes.workspace_save_warning().contains("recovery"));
     assert_eq!(saved_session(store.recovery().values().next().unwrap().as_str().unwrap()), "gamma");
-    std::fs::remove_file(&lock).unwrap();
+    // A holder that ended without tidying up leaves its file, and that alone
+    // never stops a layout from being saved.
+    drop(lock);
+    assert!(dir.join("workspaces.json.workspace-save.held").exists());
+    std::fs::write(dir.join("workspaces.json.workspace-save.lock"), "").unwrap();
+    panes.set_active_session("delta");
+    panes.flush_writes(&store);
+    assert_eq!(saved_session(&store.read_collection()), "delta");
+    assert!(panes.workspace_save_warning().is_empty(), "{}", panes.workspace_save_warning());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

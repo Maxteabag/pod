@@ -13,6 +13,7 @@ use std::{cell::RefCell, collections::HashMap, fmt::Write, rc::Rc, time::Duratio
 
 #[path = "native_ui_media.rs"]
 mod media;
+pub use media::Owner;
 
 pub(super) fn invalidate_projection() {
     ACTIONS.with_borrow_mut(|slot| *slot = None);
@@ -76,7 +77,7 @@ fn model<T: Clone + 'static>(items: impl IntoIterator<Item = T>) -> ModelRc<T> {
     }
 }
 
-fn block(b: DashBlockVm) -> DashBlockView {
+fn block(b: DashBlockVm, owner: &Owner) -> DashBlockView {
     let mut plot = String::new();
     if matches!(b.style.as_str(), "line" | "sparkline") {
         for (i, point) in b.bars.iter().enumerate() {
@@ -105,7 +106,7 @@ fn block(b: DashBlockVm) -> DashBlockView {
     let resolved_image = if image_src.is_empty() {
         None
     } else {
-        media::resolve_image(image_src)
+        media::resolve_image(owner, image_src)
     };
     let has_image = resolved_image.is_some();
     DashBlockView {
@@ -211,6 +212,7 @@ fn block(b: DashBlockVm) -> DashBlockView {
 pub fn sync_bands(
     current: &ModelRc<DashBand>,
     blocks: Vec<DashBlockVm>,
+    owner: &Owner,
     attach: impl FnOnce(ModelRc<DashBand>),
 ) {
     let mut bands = vec![];
@@ -218,7 +220,7 @@ pub fn sync_bands(
         if b.lanes.is_empty() {
             bands.push(DashBand {
                 lanes: model([DashColumn {
-                    blocks: model([block(b)]),
+                    blocks: model([block(b, owner)]),
                 }]),
             });
         } else {
@@ -226,7 +228,7 @@ pub fn sync_bands(
             // the viewport width of each mounted dashboard or canvas.
             bands.push(DashBand {
                 lanes: model(b.lanes.into_iter().map(|lane| DashColumn {
-                    blocks: model(lane.into_iter().map(block)),
+                    blocks: model(lane.into_iter().map(|b| block(b, owner))),
                 })),
             });
         }
@@ -539,8 +541,8 @@ pub fn wire(window: &AppWindow) {
         }
     });
     bridge.bind_run_action(run_action);
-    bridge.bind_toggle_media(|kind, key, src, title, duration_ms| {
-        media::toggle_media(&kind, &key, &src, &title, duration_ms);
+    bridge.bind_toggle_media(|artifact, kind, key, src, title, duration_ms| {
+        media::toggle_media(artifact, &kind, &key, &src, &title, duration_ms);
     });
     bridge.bind_answer_send(answer_send);
     bridge.bind_link(|url| link(&url));
@@ -669,6 +671,7 @@ pub fn show(app: &App, window: &AppWindow) {
         bridge.set_saved(c.saved_type.as_str().into());
         bridge.set_saving(false);
     }
+    let owner = Owner { session: c.session.clone(), scope: c.scope.clone() };
     let Some(a) = &c.artifact else { return };
     if PENDING.with_borrow(|p| {
         p.as_ref()
@@ -704,7 +707,7 @@ pub fn show(app: &App, window: &AppWindow) {
         }
     }
     ACTIONS.with_borrow_mut(|slot| *slot = Some((k.clone(), a.revision, actions)));
-    sync_bands(&bridge.get_bands(), blocks, |m| bridge.set_bands(m));
+    sync_bands(&bridge.get_bands(), blocks, &owner, |m| bridge.set_bands(m));
     timer(k, a.refresh_interval_sec);
 }
 

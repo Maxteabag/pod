@@ -142,6 +142,22 @@ impl TurnError {
         })
     }
 
+    /// The object again, as `from_json` reads it: what a cached chat keeps.
+    pub fn to_json(&self) -> Value {
+        let words = |words: &Words| json!({"en": words.en, "nb": words.nb});
+        let actions: Vec<Value> = self
+            .actions
+            .iter()
+            .map(|a| json!({"id": a.id, "label": words(&a.label), "at_ms": a.at_ms, "backend": a.backend}))
+            .collect();
+        json!({
+            "code": self.code, "key": self.key, "params": self.params, "text": words(&self.text),
+            "severity": self.severity, "actions": actions, "detail": self.detail, "backend": self.backend,
+            "model": self.model, "message_id": self.message_id, "trace_id": self.trace_id,
+            "resets_at_ms": self.resets_at_ms, "fingerprint": self.fingerprint, "copy_text": self.copy_text,
+        })
+    }
+
     /// The buttons as they read at `now_ms`: a `retry_at` whose time has
     /// passed is a plain Try again (the window has reset; a card kept since
     /// then must not offer a time in the past), and sends no `at_ms`.

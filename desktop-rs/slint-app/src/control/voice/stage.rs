@@ -299,7 +299,7 @@ pub(in crate::control) fn sync(app: &App, w: &AppWindow) {
     }
     let b = w.global::<StageBridge>();
     let engine = app.engine.borrow();
-    let generation = engine.voice_generation();
+    let generation = Some(engine.call_generation());
     if GENERATION.replace(generation) != generation {
         GROUP.set(None);
         EPOCH.set(epoch() + 1);

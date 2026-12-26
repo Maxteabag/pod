@@ -11,7 +11,7 @@ use crate::{
 };
 
 use super::{
-    STATE, ask_sign_in, current_client, day_and_time, set_busy, set_error, set_status, split_csv,
+    workspace, STATE, ask_sign_in, current_client, day_and_time, set_busy, set_error, set_status, split_csv,
 };
 
 pub(super) fn sync_agents_model(window: &AppWindow) {
@@ -177,11 +177,13 @@ pub(super) fn run_refresh_agents(window: &AppWindow) {
     super::groups::load(window);
     let filter = window.global::<OrgBridge>().get_agents_group_filter().to_string();
     set_busy(window, true);
+    let workspace = workspace::mark();
     runtime.spawn(async move {
         let slug = filter.trim();
         let res = client.list_agents((!slug.is_empty()).then_some(slug)).await;
         let _ = slint::invoke_from_event_loop(move || {
             let Some(window) = crate::window() else { return };
+            if workspace != workspace::mark() { return; }
             match res {
                 Ok(agents) => {
                     STATE.with(|s| {
@@ -229,6 +231,7 @@ pub(super) fn run_refresh_artifacts(window: &AppWindow) {
     let q = bridge.get_artifacts_query().to_string();
     let scope = artifact_filter_scope(&bridge);
     set_busy(window, true);
+    let workspace = workspace::mark();
     runtime.spawn(async move {
         let res = client
             .list_artifacts(
@@ -238,6 +241,7 @@ pub(super) fn run_refresh_artifacts(window: &AppWindow) {
             .await;
         let _ = slint::invoke_from_event_loop(move || {
             let Some(window) = crate::window() else { return };
+            if workspace != workspace::mark() { return; }
             match res {
                 Ok(list) => {
                     STATE.with(|s| s.borrow_mut().artifacts = list);
@@ -288,18 +292,32 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
         }
         b.set_agent_turn_body(SharedString::new());
         set_busy(&window, true);
+        let workspace = workspace::mark();
         runtime.spawn(async move {
             let res = client.send_agent_turn(&agent_id, &body).await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else { return };
+                if workspace != workspace::mark() { return; }
                 match res {
                     Ok(turn) => {
-                        STATE.with(|s| s.borrow_mut().agent_turns.push(turn));
+                        // Another agent's conversation is not the place for it.
+                        STATE.with_borrow_mut(|st| {
+                            if st.selected_agent_id == agent_id {
+                                st.agent_turns.push(turn);
+                            }
+                        });
                         sync_agent_turns_model(&window);
                         // i18n: Shared agents, successful message submission
                         set_status(&window, tr!("Message sent to the shared agent."));
                     }
-                    Err(err) => set_error(&window, err),
+                    Err(err) => {
+                        let b = window.global::<OrgBridge>();
+                        let same = STATE.with_borrow(|st| st.selected_agent_id == agent_id);
+                        if let Some(text) = workspace::put_back(&b.get_agent_turn_body(), same, &body) {
+                            b.set_agent_turn_body(text.into());
+                        }
+                        set_error(&window, err);
+                    }
                 }
             });
         });
@@ -356,10 +374,12 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             transcript,
         };
         set_busy(&window, true);
+        let workspace = workspace::mark();
         runtime.spawn(async move {
             let res = client.transfer_agent(&req).await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else { return };
+                if workspace != workspace::mark() { return; }
                 match res {
                     Ok(tr) => {
                         let b = window.global::<OrgBridge>();
@@ -395,11 +415,15 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             return;
         };
         let art_id = id.to_string();
+        STATE.with_borrow_mut(|st| st.wanted_artifact.clone_from(&art_id));
         set_busy(&window, true);
+        let workspace = workspace::mark();
         runtime.spawn(async move {
             let res = client.get_artifact(&art_id).await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else { return };
+                if workspace != workspace::mark() { return; }
+                if STATE.with_borrow(|st| st.wanted_artifact != art_id) { return; }
                 match res {
                     Ok(detail) => {
                         show_artifact_detail(&window, detail);
@@ -435,10 +459,12 @@ pub(super) fn wire(bridge: &OrgBridge<'_>) {
             return;
         }
         set_busy(&window, true);
+        let workspace = workspace::mark();
         runtime.spawn(async move {
             let res = client.publish_artifact(&req).await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(window) = crate::window() else { return };
+                if workspace != workspace::mark() { return; }
                 match res {
                     Ok(created) => {
                         let b = window.global::<OrgBridge>();

@@ -119,7 +119,11 @@ impl Engine {
             self.updates
                 .put_artifact_status(artifact.to_owned(), status);
             self.changes.push(Change::Updates);
-        } else if tag.starts_with("save-artifact:") {
+        } else if let Some(rest) = tag.strip_prefix("save-artifact:") {
+            let message = rest.split_once('|').map_or("", |(_, message)| message);
+            if self.updates.saving_answers.remove(message) {
+                self.updates.saved_answers.push(message.to_owned());
+            }
             if let Some(artifact) = object.get("artifact").cloned()
                 && let Some(id) = artifact.get("artifact_id").and_then(Value::as_str).map(str::to_owned)
                 && !self.artifact_gone(&id)
@@ -257,7 +261,8 @@ impl Engine {
             let artifact = rest.split('|').next().unwrap_or_default();
             self.updates.put_artifact_status(artifact.to_owned(), (not_sent(detail, status), StatusTone::Danger));
             self.changes.push(Change::Updates);
-        } else if tag.starts_with("save-artifact:") {
+        } else if let Some(rest) = tag.strip_prefix("save-artifact:") {
+            self.updates.saving_answers.remove(rest.split_once('|').map_or("", |(_, message)| message));
             // i18n: error banner when saving an assistant message as an artifact failed; {} is the reason
             self.report_error(&tr!("Could not save artifact: {}", detail));
             self.changes.push(Change::Updates);
@@ -363,10 +368,10 @@ impl Engine {
             _ => return,
         };
         let key = format!("decision:{decision_id}");
-        if decision_id.is_empty() || self.updates.pending_actions.contains(&key) {
+        if decision_id.is_empty() || self.updates.pending_actions.contains_key(&key) {
             return;
         }
-        self.updates.pending_actions.insert(key);
+        self.updates.pending_actions.insert(key, String::new());
         self.changes.push(Change::Updates);
         let path = format!("/decisions/{}/resolve", clarp_core::endpoint::percent_encode_segment(decision_id));
         let mut body = json!({"choice": choice, "expected_revision": revision});
@@ -385,10 +390,10 @@ impl Engine {
     /// generation the Host leaves a newer run alone (409).
     pub fn cancel_background_job_run(&mut self, job_id: &str, generation: Option<i64>) {
         let key = format!("job:{job_id}");
-        if job_id.is_empty() || self.updates.pending_actions.contains(&key) {
+        if job_id.is_empty() || self.updates.pending_actions.contains_key(&key) {
             return;
         }
-        self.updates.pending_actions.insert(key);
+        self.updates.pending_actions.insert(key, String::new());
         self.updates.put_job_outcome(job_id.to_owned(), "Stopping…".into());
         self.changes.push(Change::Updates);
         self.changes.push(Change::Processes);

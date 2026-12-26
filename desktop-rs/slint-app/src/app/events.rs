@@ -220,12 +220,19 @@ pub fn audio_notices(notices: Vec<platform::audio::Notice>) {
                 }
             }
             Notice::Error(message) => app.engine.borrow_mut().report_error(&message),
+            // i18n: the original chat lost its verified connection during dictation
+            Notice::Undelivered => app.engine.borrow_mut().report_error(&clarp_core::tr!("Could not send. Check the connection and try again.")),
             Notice::Dictation(tag) => {
                 let session = {
                     let mut engine = app.engine.borrow_mut();
                     let Some((target, transcript)) =
                         platform::audio::with(|audio| audio.take_dictation(&engine, &tag)).flatten()
                     else { continue };
+                    if transcript.cut_short {
+                        drop(engine);
+                        app.add_to_draft(&target, &transcript.text);
+                        continue;
+                    }
                     engine.send_dictation(
                         &transcript.text,
                         &transcript.trace,

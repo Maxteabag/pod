@@ -93,6 +93,8 @@ pub(crate) struct Transcript {
     pub trace: String,
     pub transcription: String,
     pub hands_free: bool,
+    /// The microphone went away while it was spoken: the end is missing.
+    pub cut_short: bool,
 }
 
 pub(super) enum Stage {
@@ -108,6 +110,7 @@ struct Pending {
     route: Route,
     stage: Stage,
     waiting: bool,
+    cut_short: bool,
 }
 
 #[derive(Default)]
@@ -117,6 +120,8 @@ pub(super) struct Dictations {
     // At most the active recording and one slot per outstanding request.
     // An identity change can suspend a slot, but never creates one.
     pending: Vec<Pending>,
+    /// One was dropped in `take`, and nobody was told yet.
+    undelivered: bool,
 }
 
 impl Dictations {
@@ -140,7 +145,15 @@ impl Dictations {
             route,
             stage: Stage::Recording,
             waiting: false,
+            cut_short: false,
         });
+    }
+
+    /// The recording `tag` ended without its speaker ending it.
+    pub fn cut_short(&mut self, tag: &str) {
+        if let Some(p) = self.pending.iter_mut().find(|p| p.tag == tag) {
+            p.cut_short = true;
+        }
     }
 
     pub fn posted(&self, tag: &str) -> Option<(String, String)> {
@@ -185,10 +198,12 @@ impl Dictations {
     // Observe replacement even between capture and the reply, or between
     // two UI turns. A later switch back cannot restore a retired recording.
     fn observe(&mut self, current: impl Fn(&str) -> Option<Route>, changes: &[Change], notices: &mut Vec<Notice>) {
-        let mut changed = false;
+        let (mut changed, mut lost) = (false, false);
         self.pending.retain_mut(|p| match p.route.check(current(&p.target), changes) {
             Decision::Retire => {
-                changed |= self.requests.finish(&p.tag).is_some();
+                // The recording in progress has no request yet; its end is
+                // reported with the microphone's.
+                lost |= self.requests.finish(&p.tag).is_some();
                 false
             }
             Decision::Wait => true,
@@ -200,7 +215,10 @@ impl Dictations {
                 true
             }
         });
-        if changed {
+        if lost {
+            notices.push(Notice::Undelivered);
+        }
+        if changed || lost {
             notices.push(Notice::Changed);
         }
     }
@@ -219,6 +237,7 @@ impl Dictations {
             }
             Decision::Retire => {
                 self.cancel(tag);
+                self.undelivered = true;
                 return None;
             }
             Decision::Current => p.waiting = false,
@@ -230,7 +249,8 @@ impl Dictations {
         }
         let pending = self.pending.remove(index);
         let session = self.requests.finish(tag)?;
-        let Stage::Ready(transcript) = pending.stage else { return None };
+        let Stage::Ready(mut transcript) = pending.stage else { return None };
+        transcript.cut_short = pending.cut_short;
         (session == pending.target).then_some((session, transcript))
     }
 }
@@ -249,8 +269,12 @@ impl Audio {
 
     /// The caller keeps the same engine borrow through the send.
     pub(crate) fn take_dictation(&mut self, engine: &Engine, tag: &str) -> Option<(String, Transcript)> {
-        self.dictations.take(tag, |s| Route::read(engine, s), |wav, id| {
+        let taken = self.dictations.take(tag, |s| Route::read(engine, s), |wav, id| {
             self.api.post_bytes(tag, "/transcribe", wav, "audio/wav", &[("X-Hands-Free", "0"), ("X-Transcription-ID", id)]);
-        })
+        });
+        if std::mem::take(&mut self.dictations.undelivered) {
+            self.notices.extend([Notice::Undelivered, Notice::Changed]);
+        }
+        taken
     }
 }

@@ -450,6 +450,26 @@ pub fn parse_file_url(target: &str) -> Option<(PathBuf, Option<(usize, usize)>)>
 /// The most of a cited file that is shown.
 const CITED_FILE_MAX: u64 = 256 * 1024;
 
+/// What of a cited file is shown, and the line under its name: the cited
+/// lines, or the whole text (named so) when it does not have them.
+pub fn cited_lines(path: &std::path::Path, text: &str, range: Option<(usize, usize)>) -> (String, String) {
+    let whole = || (text.to_owned(), path.display().to_string());
+    let Some((start, end)) = range else { return whole() };
+    let first = start.max(1);
+    let lines: Vec<String> = text
+        .lines()
+        .enumerate()
+        .skip(first - 1)
+        .take((end + 1).saturating_sub(first))
+        .map(|(at, line)| format!("{:>4} | {line}", at + 1))
+        .collect();
+    if lines.is_empty() {
+        return whole();
+    }
+    let place = if start == end { format!("L{start}") } else { format!("L{start}-L{end}") };
+    (lines.join("\n"), format!("{}, {place}", path.display()))
+}
+
 /// The start of a file a message cites, as text. The path comes from a
 /// model's words, so only a regular file is read (a pipe or a device would
 /// never end), and no more of it than is shown.

@@ -77,9 +77,11 @@ fn stops_tool_details_and_starts_are_free_again_after_a_reconnect() {
     assert!(app.start_anonymous_agent("claude", "", ""));
     assert!(!app.start_anonymous_agent("claude", "", ""), "one start at a time");
     reconnect(&mut app);
-    // Another device's Stop is heard again.
+    // Another device's Stop is heard again. (Its line may well be empty:
+    // the transcript already says that the user stopped the chat.)
+    app.changes.clear();
     app.stop_state_event("rachel", &object(json!({"kind":"interrupted","detail":{"source":"user_stop","stop_actor":"user","stop_actor_verified":true}})));
-    assert!(!app.stop_notice("rachel").is_empty());
+    assert!(app.changes.contains(&Change::Stopped("rachel".into())));
     app.load_tool_details("rachel", "m1");
     assert_eq!(app.tool_detail_requests.len(), 1, "the new connection was asked");
     assert!(app.start_anonymous_agent("claude", "", ""));
@@ -118,12 +120,33 @@ fn a_running_sign_in_is_read_on_after_a_reconnect() {
 }
 
 #[test]
+fn a_start_is_over_when_it_was_refused_or_its_connection_is_gone() {
+    let mut app = app();
+    let create = |app: &mut Engine| app.create_agent("Nova", "/work", "claude", "", "", "", "", "", vec![]);
+    assert!(!app.launching());
+    assert!(app.start_anonymous_agent("claude", "", ""));
+    app.report_error("Something else went wrong");
+    assert!(app.launching(), "another error says nothing about the start");
+    reconnect(&mut app);
+    assert!(!app.launching() && !app.error().is_empty());
+    create(&mut app);
+    assert!(app.launching());
+    app.lifecycle_failure("agent-create:", "refused", 403);
+    assert!(!app.launching());
+    create(&mut app);
+    app.handle_json("agent-create:", &object(json!({"session":"nova"})));
+    assert!(app.launching(), "the Host made it, and it is awaited");
+}
+
+#[test]
 fn a_profile_and_a_search_do_not_load_for_ever() {
     let mut app = app();
     app.search_server_info(&object(json!({"capabilities":{"features":["message_search"]}})));
     app.search_host("words", "");
     app.load_agent_profile("rachel");
+    app.handle_json("orchestrator-load", &object(json!({"settings":{"provider":"grok"},"providers":[{"id":"grok"}]})));
     app.load_orchestrator();
+    assert!(app.orchestrator_settings().is_empty() && app.orchestrator_providers().is_empty(), "an older answer is not this one's");
     assert!(app.host_search_results().pending && app.profile_prompts_loading() && app.orchestrator_loading());
     reconnect(&mut app);
     let found = app.host_search_results();

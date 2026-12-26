@@ -397,6 +397,12 @@ pub fn project_artifact_detail(
                 }
             }
             parts.push(markdown_table(&columns, &rows));
+            let total = artifact.get("rows").and_then(Value::as_array).map_or(0, Vec::len);
+            if total > rows.len() {
+                let hidden = total - rows.len();
+                // i18n: chat, activity cell, last line when lines are hidden; {n} is how many more lines there are
+                parts.push(tr!("+{n} more" | "+{n} more" % hidden));
+            }
             // i18n: table viewer summary: rows, then how many columns; {n} is the column count
             let columns_said = tr!("{n} column" | "{n} columns" % columns.len());
             (format!("{}, {}", card.rows_count, columns_said), parts.join("\n\n"))

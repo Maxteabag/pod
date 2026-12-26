@@ -308,6 +308,42 @@ fn drop_vox_for_display(text: &str) -> String {
     s.into_iter().collect()
 }
 
+/// Stands for one piece of code while voice markup is read: this mark, the
+/// piece's number, this mark.
+const CODE: char = '\u{E002}';
+
+/// `text` with its fenced blocks and inline code set aside, so a tag shown as
+/// code (`<speak>` in an example) is never read as voice markup. A fence that
+/// is still open runs to the end, as it is drawn.
+fn set_code_aside(text: &str) -> (String, Vec<String>) {
+    static CODE_SPAN: LazyLock<Regex> = LazyLock::new(|| {
+        re(r"(?ms)^[ \t>]*(`{3,}(?=[^`\n]*\n)|~{3,})[^\n]*\n(?:.*?^[ \t>]*\1[`~]*[ \t]*$|.*\z)|(?<!`)(`+)(?!`)[^\n]+?(?<!`)\2(?!`)")
+    });
+    let mut code = Vec::new();
+    // Already set aside by the caller, or text with the mark of its own.
+    if text.contains(CODE) || !(text.contains('`') || text.contains("~~~")) {
+        return (text.to_owned(), code);
+    }
+    let kept = CODE_SPAN
+        .replace_all(text, |caps: &Captures| {
+            code.push(caps[0].to_owned());
+            format!("{CODE}{}{CODE}", code.len() - 1)
+        })
+        .into_owned();
+    (kept, code)
+}
+
+fn put_code_back(text: String, code: &[String]) -> String {
+    static MARK: LazyLock<Regex> = LazyLock::new(|| re(r"\x{E002}(\d+)\x{E002}"));
+    if code.is_empty() {
+        return text;
+    }
+    MARK.replace_all(&text, |caps: &Captures| {
+        caps[1].parse::<usize>().ok().and_then(|at| code.get(at)).cloned().unwrap_or_default()
+    })
+    .into_owned()
+}
+
 /// Whether a row's raw text carried speech: a `<speak>` block with words
 /// in it, which the Host speaks to the user (#653: such a commentary row
 /// stays in view). Read from the markup itself, never guessed from words.
@@ -317,7 +353,8 @@ pub fn has_speech(text: &str) -> bool {
     if !carries_speech(text) {
         return false;
     }
-    SPEAK_BLOCK.captures_iter(text).filter_map(Result::ok).any(|c| {
+    let (text, _) = set_code_aside(text);
+    SPEAK_BLOCK.captures_iter(&text).filter_map(Result::ok).any(|c| {
         c.get(1).is_some_and(|words| !replace_all(&ANY_TAG, words.as_str(), "").trim().is_empty())
     })
 }
@@ -380,7 +417,7 @@ pub fn cleaned_display_text(text: &str, streaming: bool) -> String {
     if !may_carry_voice_markup(text, streaming) {
         return text.trim().to_owned();
     }
-    let mut text = text.to_owned();
+    let (mut text, code) = set_code_aside(text);
     if streaming {
         let lower = text.to_ascii_lowercase();
         let open_vox = lower.rfind("<vox");
@@ -421,7 +458,7 @@ pub fn cleaned_display_text(text: &str, streaming: bool) -> String {
     text = replace_all(&WORD_PAUSE, &text, ", ");
     text = replace_all(&BETWEEN, &text, " ");
     text = replace_all(&LEFTOVER, &text, "");
-    text.trim().to_owned()
+    put_code_back(text.trim().to_owned(), &code)
 }
 
 /// A reply split into what the Host speaks and what it writes (#823): the
@@ -435,6 +472,8 @@ pub fn reply_parts(text: &str, streaming: bool) -> (String, String) {
     if !carries_speech(text) {
         return (String::new(), cleaned_display_text(text, streaming));
     }
+    let (text, code) = set_code_aside(text);
+    let text = text.as_str();
     let mut spoken: Vec<String> = Vec::new();
     let mut rest = String::with_capacity(text.len());
     let mut last = 0;
@@ -457,8 +496,8 @@ pub fn reply_parts(text: &str, streaming: bool) -> (String, String) {
         }
     }
     rest.push_str(&text[last..]);
-    let spoken = spoken.join(" ");
-    let written = cleaned_display_text(&rest, streaming);
+    let spoken = put_code_back(spoken.join(" "), &code);
+    let written = put_code_back(cleaned_display_text(&rest, streaming), &code);
     if written.is_empty() {
         (String::new(), spoken)
     } else {

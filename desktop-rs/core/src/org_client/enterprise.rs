@@ -262,10 +262,14 @@ impl OrgApiBuilder {
     /// command's arguments, and the saved headers unless they are replaced.
     pub fn update_mcp_server(&self, id: &str, server: &OrgRegisterMcpServer) -> OrgApiRequest {
         let mut req = self.register_mcp_server(server);
-        if server.args.is_empty()
-            && let Some(Value::Object(body)) = &mut req.body
-        {
-            body.remove("args");
+        if let Some(Value::Object(body)) = &mut req.body {
+            if server.args.is_empty() {
+                body.remove("args");
+            }
+            // The editor holds these: cleared there means cleared, and left
+            // out would mean kept.
+            body.insert("description".into(), json!(server.description.trim()));
+            body.insert("allowed_tools".into(), json!(server.allowed_tools));
         }
         req.method = "PUT";
         req.url = self.endpoint(&format!("/v1/mcp/servers/{}", encode_segment(id)));
@@ -589,6 +593,7 @@ mod tests {
         // Locking a server says nothing about what the form cannot show.
         let locked = body(&server);
         assert_eq!(locked["policy"], "required");
+        assert_eq!((&locked["allowed_tools"], &locked["description"]), (&json!([]), &json!("")));
         assert!(
             locked.get("upstream_headers").is_none() && locked.get("args").is_none(),
             "{locked}"

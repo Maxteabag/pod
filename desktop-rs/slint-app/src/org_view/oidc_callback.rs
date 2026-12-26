@@ -41,19 +41,48 @@ fn parse(line: &str, expected: &str) -> Result<(String, String), String> {
     Ok((code, expected.to_owned()))
 }
 
+/// Waits for the browser's answer. A browser may open a connection it does not
+/// use yet, or ask for an icon first, so every connection is read on its own.
 pub(super) async fn receive(
     listener: TcpListener,
     expected: &str,
 ) -> Result<(String, String), String> {
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     let listener = tokio::net::TcpListener::from_std(listener).map_err(|e| e.to_string())?;
-    let (mut stream, _) = listener.accept().await.map_err(|e| e.to_string())?;
+    let mut reading = tokio::task::JoinSet::new();
+    loop {
+        tokio::select! {
+            accepted = listener.accept() => {
+                let (stream, _) = accepted.map_err(|e| e.to_string())?;
+                let expected = expected.to_owned();
+                reading.spawn(async move { answer(stream, &expected).await });
+            }
+            Some(done) = reading.join_next() => {
+                if let Ok(Some(result)) = done {
+                    return result;
+                }
+            }
+        }
+    }
+}
+
+/// `None` when the connection was not the answer to the sign-in.
+async fn answer(
+    mut stream: tokio::net::TcpStream,
+    expected: &str,
+) -> Option<Result<(String, String), String>> {
     let mut line = String::new();
     // A browser request can span packets, particularly with long Entra codes.
     BufReader::new((&mut stream).take(65536))
         .read_line(&mut line)
         .await
-        .map_err(|e| e.to_string())?;
+        .ok()?;
+    if !line.starts_with("GET /callback?") {
+        let _ = stream
+            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            .await;
+        return None;
+    }
     let result = if line.ends_with('\n') {
         parse(&line, expected)
     } else {
@@ -77,7 +106,7 @@ pub(super) async fn receive(
         body.len()
     );
     let _ = stream.write_all(response.as_bytes()).await;
-    result
+    Some(result)
 }
 
 #[cfg(test)]
@@ -120,5 +149,20 @@ mod tests {
             receive.await.unwrap().unwrap(),
             (format!("{code}+&"), "s".into())
         );
+    }
+
+    #[tokio::test]
+    async fn an_idle_connection_and_an_icon_do_not_hold_up_the_answer() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let receive = tokio::spawn(async move { receive(listener, "s").await });
+        let _idle = tokio::net::TcpStream::connect(addr).await.unwrap();
+        for request in ["GET /favicon.ico HTTP/1.1\r\n\r\n", "GET /callback?code=c&state=s HTTP/1.1\r\n\r\n"] {
+            let mut browser = tokio::net::TcpStream::connect(addr).await.unwrap();
+            browser.write_all(request.as_bytes()).await.unwrap();
+            let _ = browser.read_to_string(&mut String::new()).await;
+        }
+        let answer = tokio::time::timeout(std::time::Duration::from_secs(5), receive).await;
+        assert_eq!(answer.unwrap().unwrap().unwrap(), ("c".into(), "s".into()));
     }
 }

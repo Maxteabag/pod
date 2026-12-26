@@ -288,7 +288,7 @@ NativeBridge select_row void bool,string,int
 NativeBridge share void -
 NativeBridge sort void bool,string,int
 NativeBridge submit_input void bool,string,string,string
-NativeBridge toggle_media void string,string,string,string,int
+NativeBridge toggle_media void bool,string,string,string,string,int
 OrchestratorBridge close void -
 OrchestratorBridge save void -
 OrgBridge add_group_member void -

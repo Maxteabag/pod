@@ -159,7 +159,7 @@ component RoutingRules inherits VerticalLayout {
             // i18n: Organization Model Routing, button that reads the saved rules again (verb)
             label: @tr("Refresh");
             // Reading again would drop what was changed here.
-            enabled: OrgBridge.signed-in && !OrgBridge.busy && !OrgGovBridge.routing-edited;
+            enabled: OrgBridge.signed-in && !OrgBridge.busy && !(OrgGovBridge.routing-edited && OrgGovBridge.routing-loaded);
             clicked => {
                 OrgBridge.dismiss-banner();
                 OrgBridge.select-tab("routing");
@@ -171,7 +171,7 @@ component RoutingRules inherits VerticalLayout {
             text: @tr("Save");
             primary: true;
             enabled: OrgBridge.signed-in && !OrgBridge.busy && !OrgCompliance.editor-saving && OrgCompliance.protected-tab != "routing"
-                && OrgGovBridge.routing-edited;
+                && OrgGovBridge.routing-loaded && OrgGovBridge.routing-edited;
             clicked => { OrgGovBridge.save-routing(); }
         }
     }

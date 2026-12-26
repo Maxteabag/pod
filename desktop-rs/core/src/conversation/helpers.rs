@@ -52,7 +52,7 @@ pub(super) fn changed_roles(previous: &Message, incoming: &Message) -> Vec<Role>
 
 /// The cached/wire shape of a row.
 pub fn message_to_json(message: &Message) -> Value {
-    json!({
+    let mut row = json!({
         "id": message.id, "role": message.role, "text": message.text,
         "timestamp": message.timestamp, "revision": message.revision, "kind": message.kind,
         "tool_name": message.tool_name, "origin": message.origin,
@@ -65,7 +65,34 @@ pub fn message_to_json(message: &Message) -> Value {
         "delivery_failed": message.delivery_failed, "tools": message.tools,
         "display_cells": message.display_cells, "hidden_before": message.hidden_before,
         "view": message.view, "session_rows": message.session_rows,
-    })
+    });
+    if let Some(object) = row.as_object_mut() {
+        object.extend(outcome_to_json(message));
+    }
+    row
+}
+
+/// How a row's turn or send ended, only what it has: a cached chat keeps why
+/// a turn failed and why a message was not delivered. The Host sends an old
+/// row again only when it changes.
+pub(crate) fn outcome_to_json(message: &Message) -> Object {
+    let mut outcome = Object::new();
+    if !message.phase.is_empty() {
+        outcome.insert("phase".into(), Value::from(message.phase.as_str()));
+    }
+    if let Some(turn) = &message.turn {
+        outcome.insert("turn".into(), Value::Object(turn.clone()));
+    }
+    if !message.read_into.is_empty() {
+        outcome.insert("read_into".into(), json!({"trace_id": message.read_into, "at": message.read_into_at}));
+    }
+    if let Some(error) = &message.turn_error {
+        outcome.insert("error".into(), error.to_json());
+    }
+    if !message.delivery_error.is_empty() {
+        outcome.insert("delivery_error".into(), Value::from(message.delivery_error.as_str()));
+    }
+    outcome
 }
 
 /// Display cells as the transcript sees them: sub-agent cells gain a derived

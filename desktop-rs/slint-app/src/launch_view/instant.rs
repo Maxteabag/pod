@@ -311,20 +311,25 @@ pub(super) fn instant_submit(app: &Rc<App>, window: &AppWindow, raw_text: &str) 
     if started {
         instant(|s| s.submitting = true);
     } else {
-        let err = app.engine.borrow().error().to_owned();
-        instant(|s| {
-            s.submitting = false;
-            s.pending_prompt = None;
-            s.error = if err.is_empty() {
-                // i18n: Quick chat setup, fallback error when session creation fails
-                tr!("Couldn’t start the chat. Try again.")
-            } else {
-                err
-            };
-        });
+        instant_failed(app);
     }
     pump_now(app);
     show_instant(app, window);
+}
+
+/// No chat came of the start: what was written is still there to send again.
+pub(super) fn instant_failed(app: &App) {
+    let err = app.engine.borrow().error().to_owned();
+    instant(|s| {
+        s.submitting = false;
+        s.pending_prompt = None;
+        s.error = if err.is_empty() {
+            // i18n: Quick chat setup, fallback error when session creation fails
+            tr!("Couldn’t start the chat. Try again.")
+        } else {
+            err
+        };
+    });
 }
 
 pub(super) fn dispatch_pending_instant_prompt(app: &App, session: String, prompt: String) {

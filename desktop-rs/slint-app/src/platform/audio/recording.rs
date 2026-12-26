@@ -32,7 +32,8 @@ impl Audio {
             )),
             _ => None,
         };
-        match super::super::audio_input::start(live_pipe) {
+        let tag = self.dictations.recording.clone();
+        match super::super::audio_input::start(live_pipe, move || later(move |audio| audio.microphone_lost(&tag))) {
             Ok(capture) => {
                 self.capture = Some(capture);
                 self.recording = true;
@@ -75,6 +76,18 @@ impl Audio {
             }
             FinishOutcome::AlreadyDone => self.dictations.cancel(&recording),
         }
+    }
+
+    /// The sound ended while the speaker was still talking. What was heard is
+    /// transcribed, but they decide whether half of it is worth sending.
+    pub(super) fn microphone_lost(&mut self, tag: &str) {
+        if !self.recording || self.dictations.recording != tag {
+            return;
+        }
+        self.dictations.cut_short(tag);
+        self.stop_recording();
+        // i18n: Recordings, error when the microphone went away while recording
+        self.notices.push(Notice::Error(clarp_core::tr!("Microphone disconnected")));
     }
 
     pub(super) fn release_microphone(&mut self) -> (String, String) {

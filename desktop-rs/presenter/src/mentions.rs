@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use clarp_core::json;
+use clarp_core::loaded_skills::LoadedSkill;
 use clarp_core::mention::{self, Active, Candidate};
 use clarp_core::settings::Settings;
 use clarp_core::tr;
@@ -410,39 +411,27 @@ fn local() -> String {
     tr!("skill" => "Local")
 }
 
-pub fn builtin_fallback_skills() -> Vec<SkillItem> {
-    vec![
-        SkillItem {
-            name: "plan".into(),
-            // i18n: message field, the list after "/": what the skill "plan" does
-            description: tr!("Scope and outline a step-by-step plan before editing"),
-            badge: local(),
-            source_rank: 2,
-        },
-        SkillItem {
-            name: "review".into(),
-            // i18n: message field, the list after "/": what the skill "review" does
-            description: tr!("Review uncommitted changes for bugs and edge cases"),
-            badge: local(),
-            source_rank: 2,
-        },
-        SkillItem {
-            name: "summarize".into(),
-            // i18n: message field, the list after "/": what the skill "summarize" does
-            description: tr!("Produce a crisp summary with key takeaways and next steps"),
-            badge: local(),
-            source_rank: 2,
-        },
-        SkillItem {
-            name: "debug".into(),
-            // i18n: message field, the list after "/": what the skill "debug" does
-            description: tr!("Investigate a failing build, test, or error log"),
-            badge: local(),
-            source_rank: 2,
-        },
-    ]
+/// The skills the Host says the chat's agent has.
+pub fn agent_skills(loaded: &[LoadedSkill]) -> Vec<SkillItem> {
+    loaded
+        .iter()
+        .filter(|skill| skill.enabled && skill.policy != "denied")
+        .map(|skill| {
+            let (badge, source_rank) = match skill.source.as_str() {
+                "org" | "group" => ("Org".to_owned(), 0),
+                // i18n: message field, the list after "/": badge on a skill the app itself keeps up to date
+                "managed" => (tr!("skill" => "Managed"), 1),
+                _ => (skill.scope_label.clone(), 2),
+            };
+            // What the agent is sent is one word after the "/".
+            let name = if skill.name.contains(char::is_whitespace) { &skill.id } else { &skill.name };
+            SkillItem { name: name.clone(), description: skill.description.clone(), badge, source_rank }
+        })
+        .collect()
 }
 
+/// The skills in this computer's folders, for an agent that runs here on a
+/// Host that cannot list them. None found is an empty list.
 pub fn discover_skills(workspace: &str) -> Vec<SkillItem> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
@@ -472,9 +461,6 @@ pub fn discover_skills(workspace: &str) -> Vec<SkillItem> {
         read_skills_dir(&base.join("skills"), &local(), 2, &mut out, &mut seen);
     }
 
-    if out.is_empty() {
-        out = builtin_fallback_skills();
-    }
     out
 }
 
@@ -687,6 +673,14 @@ pub fn append_folder_to_draft(existing: &str, path_text: &str) -> String {
         format!("{existing}{path_text} ")
     } else {
         format!("{existing} {path_text} ")
+    }
+}
+
+/// `text` as a paragraph of its own after what is written already.
+pub fn add_below(existing: &str, text: &str) -> String {
+    match existing.trim_end() {
+        "" => text.to_owned(),
+        existing => format!("{existing}\n\n{text}"),
     }
 }
 

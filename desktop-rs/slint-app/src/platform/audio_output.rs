@@ -7,7 +7,7 @@
 //! Multimedia backend, instead of one stuck clip blocking the queue.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use clarp_core::audio::Playback;
@@ -139,9 +139,33 @@ impl AudioOutput for Speakers {
     }
 }
 
+/// Whether the device stops playing after `error`. After an underrun it goes on.
+fn ends_stream(error: &rodio::cpal::StreamError) -> bool {
+    !matches!(error, rodio::cpal::StreamError::BufferUnderrun)
+}
+
+/// The default output device, and whether it went away since.
+fn open_speakers() -> Result<(rodio::MixerDeviceSink, Arc<AtomicBool>), rodio::DeviceSinkError> {
+    let lost = Arc::new(AtomicBool::new(false));
+    let losing = lost.clone();
+    let sink = rodio::DeviceSinkBuilder::from_default_device()
+        .and_then(|device| {
+            let device = device.with_error_callback(move |error| {
+                eprintln!("AudioController: the output device reports: {error}");
+                if ends_stream(&error) {
+                    losing.store(true, Ordering::Release);
+                }
+            });
+            device.open_stream()
+        })
+        .or_else(|_| rodio::DeviceSinkBuilder::open_default_sink())?;
+    Ok((sink, lost))
+}
+
 fn speaker_thread(inbox: std::sync::mpsc::Receiver<Command>, device: bool) {
     use std::sync::mpsc::RecvTimeoutError;
     let mut output: Option<(rodio::MixerDeviceSink, rodio::Player)> = None;
+    let mut lost = Arc::new(AtomicBool::new(false));
     let mut playing: Option<Sink> = None;
     // Since when the open device has had nothing to play. A quiet app holds
     // no stream: an open sink keeps a running playback stream in the sound
@@ -156,6 +180,16 @@ fn speaker_thread(inbox: std::sync::mpsc::Receiver<Command>, device: bool) {
         } else {
             inbox.recv().map_err(|_| RecvTimeoutError::Disconnected)
         };
+        // A device that went away takes no more samples, so its clip never
+        // ends and clearing its player would wait for ever. The next clip
+        // opens the device that is the default one by then.
+        if lost.swap(false, Ordering::AcqRel) {
+            output = None;
+            idle_since = None;
+            if let Some(events) = playing.take() {
+                events(OutputEvent::Ended { result: Err(missing_backend()), missing_backend: false });
+            }
+        }
         match next {
             Ok(Command::Play { playback, rate, events }) => {
                 if let Some((_, player)) = &output {
@@ -176,8 +210,9 @@ fn speaker_thread(inbox: std::sync::mpsc::Receiver<Command>, device: bool) {
                     continue;
                 }
                 if output.is_none() {
-                    match rodio::DeviceSinkBuilder::open_default_sink() {
-                        Ok(mut sink) => {
+                    match open_speakers() {
+                        Ok((mut sink, gone)) => {
+                            lost = gone;
                             sink.log_on_drop(false);
                             let player = rodio::Player::connect_new(sink.mixer());
                             output = Some((sink, player));
@@ -255,7 +290,7 @@ const IDLE_CLOSE: Duration = Duration::from_secs(2);
 #[derive(Default)]
 pub struct Silent {
     generation: Arc<AtomicU64>,
-    paused: Arc<std::sync::atomic::AtomicBool>,
+    paused: Arc<AtomicBool>,
 }
 
 pub const SILENT_CLIP_MS: u64 = 150;
@@ -276,7 +311,7 @@ impl AudioOutput for Silent {
         self.paused.store(false, Ordering::SeqCst);
         events(OutputEvent::Started);
         let (current, paused) = (self.generation.clone(), self.paused.clone());
-        fn wait(current: Arc<AtomicU64>, paused: Arc<std::sync::atomic::AtomicBool>, generation: u64, events: Sink) {
+        fn wait(current: Arc<AtomicU64>, paused: Arc<AtomicBool>, generation: u64, events: Sink) {
             crate::platform::runtime::after(Duration::from_millis(silent_clip_ms()), move || {
                 if current.load(Ordering::SeqCst) != generation {
                     return;
@@ -305,6 +340,13 @@ impl AudioOutput for Silent {
 mod tests {
     use super::*;
     use std::sync::mpsc;
+
+    #[test]
+    fn only_an_underrun_leaves_the_device_playing() {
+        use rodio::cpal::StreamError;
+        assert!(!ends_stream(&StreamError::BufferUnderrun));
+        assert!(ends_stream(&StreamError::DeviceNotAvailable) && ends_stream(&StreamError::StreamInvalidated));
+    }
 
     #[test]
     fn idle_speaker_handles_repeated_commands_and_disconnect() {

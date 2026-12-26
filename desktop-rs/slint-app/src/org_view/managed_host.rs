@@ -190,6 +190,10 @@ pub(super) fn run_oidc_login(window: &AppWindow, base_url: String, provision_aft
             Err(err) => {
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(window) = crate::window() {
+                        // Signed in another way meanwhile: this one is over.
+                        if generation != super::console::epoch() {
+                            return set_managed_busy(&window, false);
+                        }
                         set_managed_error(&window, err);
                     }
                 });
@@ -213,6 +217,10 @@ pub(super) fn run_oidc_login(window: &AppWindow, base_url: String, provision_aft
             Ok(Err(err)) => {
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(window) = crate::window() {
+                        // Signed in another way meanwhile: this one is over.
+                        if generation != super::console::epoch() {
+                            return set_managed_busy(&window, false);
+                        }
                         set_managed_error(&window, err);
                     }
                 });
@@ -221,6 +229,9 @@ pub(super) fn run_oidc_login(window: &AppWindow, base_url: String, provision_aft
             Err(_) => {
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(window) = crate::window() {
+                        if generation != super::console::epoch() {
+                            return set_managed_busy(&window, false);
+                        }
                         set_managed_error(&window, "SSO sign-in timed out. Try again.");
                     }
                 });

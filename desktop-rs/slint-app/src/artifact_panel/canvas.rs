@@ -572,10 +572,9 @@ pub(super) fn run_export_action(app: &Rc<App>, window: &AppWindow, action: &str)
             } else {
                 format!("{stem}.md")
             };
-            let path = clarp_core::dirs::downloads().join(&filename);
-            match std::fs::write(&path, raw.as_bytes()) {
+            match crate::artifacts_view::save_new_file(&filename, raw.as_bytes()) {
                 // i18n: Canvas actions, confirmation after exporting the original content, the value is the filename
-                Ok(()) => show_save_toast(window, &clarp_core::tr!("Saved {}", filename)),
+                Ok(name) => show_save_toast(window, &clarp_core::tr!("Saved {}", name)),
                 Err(err) => app.engine.borrow_mut().report_error(
                     // i18n: Canvas actions, the file could not be saved; the value is the reason
                     &clarp_core::tr!("Export failed: {}", err),
@@ -593,10 +592,9 @@ pub(super) fn run_export_action(app: &Rc<App>, window: &AppWindow, action: &str)
                 format!("{stem}.html")
             };
             let html_doc = clarp_presenter::artifact_panel::format_html_export_doc(&title, &raw);
-            let path = clarp_core::dirs::downloads().join(&filename);
-            match std::fs::write(&path, html_doc.as_bytes()) {
+            match crate::artifacts_view::save_new_file(&filename, html_doc.as_bytes()) {
                 // i18n: Canvas actions, confirmation after exporting HTML, the value is the filename
-                Ok(()) => show_save_toast(window, &clarp_core::tr!("Saved {}", filename)),
+                Ok(name) => show_save_toast(window, &clarp_core::tr!("Saved {}", name)),
                 Err(err) => app.engine.borrow_mut().report_error(
                     // i18n: Canvas actions, the file could not be saved; the value is the reason
                     &clarp_core::tr!("Export failed: {}", err),

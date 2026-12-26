@@ -17,7 +17,8 @@ pub use instant::{
 pub use start::{leave_start, open_start_agent, refresh_start_host};
 
 use instant::{
-    dispatch_pending_instant_prompt, instant, instant_choose_provider, instant_submit, show_instant,
+    dispatch_pending_instant_prompt, instant, instant_choose_provider, instant_failed,
+    instant_submit, show_instant,
 };
 use start::{
     choose_workspace, load_workspace, set_mode, show_start, start_agent, start_state,
@@ -554,6 +555,10 @@ pub fn refresh(app: &Rc<App>, window: &AppWindow, changes: &[Change]) {
     if changes.iter().any(|c| matches!(c, Change::Launch)) {
         crate::commands::refresh_switcher(app, window);
     }
+    // An error may be about anything. The start under way ended without a
+    // chat only when the engine waits for none, and none was made just now.
+    let settled = changes.iter().any(|c| matches!(c, Change::ChatCreated(_) | Change::LaunchPoolEmpty));
+    let failed = !settled && !app.engine.borrow().launching();
     if is_instant_open() {
         let mut fallback_anonymous = None;
         let mut dispatch: Option<(String, String)> = None;
@@ -578,13 +583,9 @@ pub fn refresh(app: &Rc<App>, window: &AppWindow, changes: &[Change]) {
                     }
                     break;
                 }
-                Change::Error if !app.engine.borrow().error().is_empty() => {
+                Change::Error if instant(|s| !s.submitting) && !app.engine.borrow().error().is_empty() => {
                     let err = app.engine.borrow().error().to_owned();
-                    instant(|s| {
-                        s.submitting = false;
-                        s.pending_prompt = None;
-                        s.error = err;
-                    });
+                    instant(|s| s.error = err);
                     dirty = true;
                 }
                 Change::Launch | Change::Connection => {
@@ -593,10 +594,13 @@ pub fn refresh(app: &Rc<App>, window: &AppWindow, changes: &[Change]) {
                 _ => {}
             }
         }
+        let mut failed = failed && instant(|s| s.submitting);
         if let Some((backend, model, effort)) = fallback_anonymous {
-            app.engine
-                .borrow_mut()
-                .start_anonymous_agent(&backend, &model, &effort);
+            failed = !app.engine.borrow_mut().start_anonymous_agent(&backend, &model, &effort);
+        }
+        if failed {
+            instant_failed(app);
+            dirty = true;
         }
         if let Some((session, prompt)) = dispatch {
             dispatch_pending_instant_prompt(app, session, prompt);
@@ -606,7 +610,7 @@ pub fn refresh(app: &Rc<App>, window: &AppWindow, changes: &[Change]) {
         }
     }
     if overlay_is(app, START) {
-        if changes.iter().any(|c| matches!(c, Change::AgentMutated(_))) {
+        if changes.iter().any(|c| matches!(c, Change::ChatCreated(_))) {
             close_overlay(app, window);
         } else {
             show_start(app, window);
@@ -614,6 +618,9 @@ pub fn refresh(app: &Rc<App>, window: &AppWindow, changes: &[Change]) {
     }
     if !overlay_is(app, HUB) {
         return;
+    }
+    if failed {
+        hub(|s| s.submitting = false);
     }
     for change in changes {
         match change {
@@ -624,35 +631,19 @@ pub fn refresh(app: &Rc<App>, window: &AppWindow, changes: &[Change]) {
                 });
                 focus(window, "name");
             }
-            Change::AgentMutated(_) if hub(|s| s.submitting) => {
+            Change::ChatCreated(_) if hub(|s| s.submitting) => {
                 close_hub(app, window);
                 return;
             }
             Change::Launch => {
                 sync_host_default_directory(app);
-                let (starting, error) = {
-                    let engine = app.engine.borrow();
-                    (engine.starting_contact(), engine.error().to_owned())
-                };
-                let launched = hub(|s| {
-                    s.submitting
-                        && !s.new_contact
-                        && presenter::selected_row(&*app.engine.borrow(), s).is_some()
-                });
-                if launched && starting.is_empty() && error.is_empty() {
-                    close_hub(app, window);
-                    return;
-                }
                 let ready =
                     hub(|s| s.choosing_directory && s.confirm_when_ready) && !directory_timer_running();
                 if ready && !app.engine.borrow().launch_directories_loading() {
                     directory_confirm(app, window);
                 }
             }
-            Change::Error if !app.engine.borrow().error().is_empty() => hub(|s| {
-                s.submitting = false;
-                s.confirm_when_ready = false;
-            }),
+            Change::Error if !app.engine.borrow().error().is_empty() => hub(|s| s.confirm_when_ready = false),
             Change::Connection
                 if app.engine.borrow().connected() && hub(|s| s.choosing_directory) =>
             {

@@ -24,11 +24,16 @@ fn a_new_owner_keeps_pending_clips_but_never_replays_a_started_one() {
     journal.offer(&[clip(1), clip(2), clip(3)]);
     journal.begin(&clip(2));
     let saved = journal.to_json();
-    let (mut next, queued) = Journal::take_over(Some(&saved), false).unwrap();
+    let (mut next, queued) = Journal::take_over(Some(&saved), false);
     assert_eq!(queued, [clip(1), clip(3)], "clip 2 had started when its owner went away");
     assert!(next.offer(&[clip(2)]).is_empty(), "and it counts as completed");
-    assert!(Journal::take_over(Some("not json"), false).is_err(), "an invalid journal keeps playback stopped");
-    let (fresh, queued) = Journal::take_over(None, true).unwrap();
+    for cut_short in ["", "{\"pending\":[", "[]"] {
+        let (mut fresh, queued) = Journal::take_over(Some(cut_short), true);
+        assert!(fresh.muted() && queued.is_empty(), "a damaged journal starts afresh");
+        fresh.set_muted(false);
+        assert_eq!(fresh.offer(&[clip(1)]), [clip(1)], "and later clips play");
+    }
+    let (fresh, queued) = Journal::take_over(None, true);
     assert!(fresh.muted() && queued.is_empty());
 }
 

@@ -3480,10 +3480,6 @@ msgstr "Maskinvareattesten har ugyldig format"
 msgid "Invalid native artifact"
 msgstr "Ugyldig artefakt"
 
-#. message field, the list after "/": what the skill "debug" does
-msgid "Investigate a failing build, test, or error log"
-msgstr "Undersøk et bygg eller en test som feiler, eller en feillogg"
-
 #. Members, button that opens the form for inviting someone (verb)
 msgid "Invite"
 msgstr "Inviter"
@@ -5727,10 +5723,6 @@ msgstr "Prosesser"
 msgid "Processes couldn’t be loaded."
 msgstr "Prosessene kunne ikke lastes inn."
 
-#. message field, the list after "/": what the skill "summarize" does
-msgid "Produce a crisp summary with key takeaways and next steps"
-msgstr "Lag et kort sammendrag med hovedpunkter og neste skritt"
-
 #. Organization model routing, draft profiles and policy editor
 msgid "Profile ID"
 msgstr "Profil-ID"
@@ -6310,10 +6302,6 @@ msgstr "Forkast"
 msgid "Review tracked requests, progress, and evidence."
 msgstr "Se det du har bedt om, framdriften og dokumentasjonen."
 
-#. message field, the list after "/": what the skill "review" does
-msgid "Review uncommitted changes for bugs and edge cases"
-msgstr "Se gjennom endringer som ikke er committet, etter feil og grensetilfeller"
-
 #. artifact overflow menu toggle revealing the bottom revise bar
 msgid "Revise"
 msgstr "Revider"
@@ -6525,10 +6513,6 @@ msgstr "Skaler hele grensesnittet i vinduet opp eller ned."
 #. agent profile and overview, a scheduled task without a name (noun)
 msgid "Scheduled task"
 msgstr "Planlagt oppgave"
-
-#. message field, the list after "/": what the skill "plan" does
-msgid "Scope and outline a step-by-step plan before editing"
-msgstr "Avgrens og skisser en trinnvis plan før noe endres"
 
 #. report viewer, key hint at the top beside ↑/↓ (verb): scroll the report
 msgid "Scroll"

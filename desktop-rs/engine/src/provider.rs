@@ -14,6 +14,7 @@ use clarp_core::provider::{
     evaluate_privacy,
 };
 use serde_json::Value;
+use url::Url;
 
 use crate::{Change, Engine, Message};
 
@@ -23,6 +24,11 @@ fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64)
+}
+
+fn at_host(address: &str, base_url: &str) -> bool {
+    matches!((Url::parse(address.trim()), Url::parse(base_url.trim())),
+        (Ok(address), Ok(base)) if clarp_core::endpoint::same_origin(&address, &base))
 }
 
 pub(crate) enum Update {
@@ -52,13 +58,35 @@ pub struct ProviderState {
     pub verifying_privacy: bool,
     pub error: String,
     pub privacy_error: String,
-    sequence: u64,
+    // One number for each kind of request: asking for one thing must not
+    // drop the answer to another.
+    manifest_sequence: u64,
+    balance_sequence: u64,
+    privacy_sequence: u64,
+    balance_asked: bool,
     pending_device_key_tag: Option<String>,
 }
 
 impl ProviderState {
     pub fn busy(&self) -> bool {
         self.loading_manifest || self.loading_balance || self.verifying_privacy
+    }
+
+    /// The page reads the balance once for each manifest. After a refusal
+    /// only the user asks again.
+    pub fn balance_due(&self) -> bool {
+        self.offered
+            && self.manifest.is_some()
+            && self.balance.is_none()
+            && !self.loading_balance
+            && !self.balance_asked
+    }
+
+    fn set_manifest(&mut self, manifest: PodProviderManifest) {
+        self.manifest = Some(manifest);
+        self.balance_asked = false;
+        self.loading_manifest = false;
+        self.error.clear();
     }
 }
 
@@ -83,7 +111,9 @@ impl Engine {
         self.provider = ProviderState {
             offered,
             provider_url: saved_url,
-            sequence: self.provider.sequence.saturating_add(1),
+            manifest_sequence: self.provider.manifest_sequence.saturating_add(1),
+            balance_sequence: self.provider.balance_sequence.saturating_add(1),
+            privacy_sequence: self.provider.privacy_sequence.saturating_add(1),
             ..ProviderState::default()
         };
         self.changes.push(Change::Provider);
@@ -133,6 +163,11 @@ impl Engine {
         self.provider.offered = self.provider.host_managed_pod_v1 || !trimmed.is_empty();
         self.provider.manifest = None;
         self.provider.balance = None;
+        // Nothing still on its way is about the new address.
+        self.provider.manifest_sequence = self.provider.manifest_sequence.saturating_add(1);
+        self.provider.balance_sequence = self.provider.balance_sequence.saturating_add(1);
+        self.provider.loading_manifest = false;
+        self.provider.loading_balance = false;
         self.provider.error.clear();
         self.changes.push(Change::Provider);
         if !trimmed.is_empty() {
@@ -153,8 +188,8 @@ impl Engine {
         } else {
             return;
         };
-        self.provider.sequence = self.provider.sequence.saturating_add(1);
-        let sequence = self.provider.sequence;
+        self.provider.manifest_sequence = self.provider.manifest_sequence.saturating_add(1);
+        let sequence = self.provider.manifest_sequence;
         self.provider.loading_manifest = true;
         self.provider.error.clear();
         self.changes.push(Change::Provider);
@@ -172,6 +207,8 @@ impl Engine {
     }
 
     /// Fetches `GET /v1/billing/balance` from `manifest.control_plane_url`.
+    /// The Host's own token goes only to the Host: a manifest may name any
+    /// address, and that one gets the given bearer or no request.
     pub fn refresh_provider_balance(&mut self, bearer: &str) {
         if !self.provider.offered || self.provider.loading_balance {
             return;
@@ -184,16 +221,19 @@ impl Engine {
         else {
             return;
         };
-        let token = if bearer.trim().is_empty() {
+        self.provider.balance_asked = true;
+        let token = if !bearer.trim().is_empty() {
+            bearer.trim().to_owned()
+        } else if at_host(&control_plane_url, &self.base_url) {
             self.token.clone()
         } else {
-            bearer.trim().to_owned()
+            String::new()
         };
         if token.is_empty() {
             return;
         }
-        self.provider.sequence = self.provider.sequence.saturating_add(1);
-        let sequence = self.provider.sequence;
+        self.provider.balance_sequence = self.provider.balance_sequence.saturating_add(1);
+        let sequence = self.provider.balance_sequence;
         self.provider.loading_balance = true;
         self.provider.error.clear();
         self.changes.push(Change::Provider);
@@ -215,8 +255,8 @@ impl Engine {
         if !self.provider.offered || self.provider.verifying_privacy || !self.connected {
             return;
         }
-        self.provider.sequence = self.provider.sequence.saturating_add(1);
-        let tag = format!("provider-device-key:{}", self.provider.sequence);
+        self.provider.privacy_sequence = self.provider.privacy_sequence.saturating_add(1);
+        let tag = format!("provider-device-key:{}", self.provider.privacy_sequence);
         self.provider.pending_device_key_tag = Some(tag.clone());
         self.provider.verifying_privacy = true;
         self.provider.privacy_error.clear();
@@ -227,9 +267,7 @@ impl Engine {
     /// Direct manifest application (also used by tests and offline fixtures).
     pub fn apply_provider_manifest(&mut self, manifest: PodProviderManifest) {
         self.provider.offered = true;
-        self.provider.manifest = Some(manifest);
-        self.provider.loading_manifest = false;
-        self.provider.error.clear();
+        self.provider.set_manifest(manifest);
         self.changes.push(Change::Provider);
     }
 
@@ -264,15 +302,12 @@ impl Engine {
     pub(crate) fn provider_update(&mut self, update: Update) {
         match update {
             Update::Manifest { sequence, result } => {
-                if sequence != self.provider.sequence {
+                if sequence != self.provider.manifest_sequence {
                     return;
                 }
                 self.provider.loading_manifest = false;
                 match result {
-                    Ok(manifest) => {
-                        self.provider.manifest = Some(manifest);
-                        self.provider.error.clear();
-                    }
+                    Ok(manifest) => self.provider.set_manifest(manifest),
                     Err(err) => {
                         self.provider.error = err;
                     }
@@ -280,7 +315,7 @@ impl Engine {
                 self.changes.push(Change::Provider);
             }
             Update::Balance { sequence, result } => {
-                if sequence != self.provider.sequence {
+                if sequence != self.provider.balance_sequence {
                     return;
                 }
                 self.provider.loading_balance = false;
@@ -443,5 +478,79 @@ mod tests {
         let digest = "f".repeat(64);
         engine.apply_device_key_status(key, Some(digest.clone()), Some(digest), 1_700_000_000_000);
         assert_eq!(engine.provider().privacy.status, VerificationStatus::Verified);
+    }
+
+    fn manifest(control_plane_url: &str) -> PodProviderManifest {
+        PodProviderManifest::parse_value(&json!({
+            "version": 1,
+            "provider_id": "provider-1.example",
+            "display_name": "Example Cloud",
+            "control_plane_url": control_plane_url,
+            "auth": { "methods": ["passkey"] },
+            "billing": "user_payg",
+            "attestation": { "mode": "amd_sev_snp" }
+        }))
+        .unwrap()
+    }
+
+    fn managed_engine() -> Engine {
+        let mut engine = crate::connection::forget_order::idle_engine("https://host.example");
+        let info = json!({
+            "host_mode": "managed",
+            "contract": { "host": 287, "features": { "managed_pod_v1": 287 } },
+            "capabilities": { "features": ["managed_pod_v1"] }
+        });
+        engine.note_provider_capability(info.as_object().unwrap());
+        engine.connected = true;
+        engine
+    }
+
+    /// The page asks for both when it opens; it stayed busy for good.
+    #[test]
+    fn a_privacy_check_does_not_drop_the_manifest_asked_for_with_it() {
+        let mut engine = managed_engine();
+        engine.discover_provider();
+        let sequence = engine.provider.manifest_sequence;
+        engine.verify_privacy();
+        engine.provider_update(Update::Manifest {
+            sequence,
+            result: Ok(manifest("https://cp.example")),
+        });
+        assert!(engine.provider().manifest.is_some());
+        let tag = engine.provider.pending_device_key_tag.clone().unwrap();
+        engine.provider_failure(&tag, "", 500, "no");
+        assert!(!engine.provider().busy());
+    }
+
+    #[test]
+    fn the_hosts_token_goes_to_no_other_address_and_a_refusal_is_not_repeated() {
+        let mut engine = managed_engine();
+        engine.apply_provider_manifest(manifest("https://cp.example"));
+        assert!(engine.provider().balance_due());
+        engine.refresh_provider_balance("");
+        assert!(!engine.provider().loading_balance, "no request without a credential for it");
+        assert!(!engine.provider().balance_due());
+
+        engine.apply_provider_manifest(manifest("https://host.example"));
+        assert!(engine.provider().balance_due());
+        engine.refresh_provider_balance("");
+        assert!(engine.provider().loading_balance);
+        let sequence = engine.provider.balance_sequence;
+        engine.provider_update(Update::Balance { sequence, result: Err("refused".into()) });
+        assert!(!engine.provider().balance_due());
+        // The button still asks.
+        engine.refresh_provider_balance("");
+        assert!(engine.provider().loading_balance);
+    }
+
+    #[test]
+    fn an_answer_about_the_last_address_is_dropped() {
+        let mut engine = managed_engine();
+        engine.set_provider_url("https://one.example");
+        let sequence = engine.provider.manifest_sequence;
+        engine.set_provider_url("https://two.example");
+        engine.provider_update(Update::Manifest { sequence, result: Ok(manifest("https://one.example")) });
+        assert!(engine.provider().manifest.is_none());
+        assert!(engine.provider().loading_manifest, "the second address is being read");
     }
 }

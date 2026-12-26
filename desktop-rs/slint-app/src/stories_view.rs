@@ -40,6 +40,8 @@ struct PendingFetch {
     purpose: &'static str,
     file_name: String,
     slide_id: String,
+    /// The connection it was asked on. A reply never comes on a later one.
+    generation: u64,
 }
 
 struct ViewerState {
@@ -53,6 +55,15 @@ struct ViewerState {
     cache: LruCache<String, Result<CachedMedia, String>>,
     fetching: HashMap<String, PendingFetch>,
     decoding: HashSet<String>,
+}
+
+impl ViewerState {
+    /// Whether `key` still waits for a reply that can come. One whose
+    /// connection was replaced is asked for again.
+    fn awaits(&mut self, key: &str, generation: u64) -> bool {
+        self.fetching.retain(|_, fetch| fetch.generation == generation);
+        self.fetching.contains_key(key)
+    }
 }
 
 impl Default for ViewerState {
@@ -364,7 +375,8 @@ fn play_active_video(app: &Rc<App>, window: &AppWindow) {
 
     if let Some(rel) = host_relative_path(video_path) {
         let key = format!("video:{}:{}", slide.session, slide.artifact_id);
-        let already = STATE.with(|s| s.borrow().fetching.contains_key(&key));
+        let generation = app.engine.borrow().call_generation();
+        let already = STATE.with(|s| s.borrow_mut().awaits(&key, generation));
         if !already {
             let file_name = video_filename(&slide);
             STATE.with(|s| {
@@ -376,6 +388,7 @@ fn play_active_video(app: &Rc<App>, window: &AppWindow) {
                         purpose: "story-video",
                         file_name,
                         slide_id: slide.id.clone(),
+                        generation,
                     },
                 );
             });
@@ -535,9 +548,10 @@ fn sync_slide_media(app: &App, window: &AppWindow, slide: &StorySlide) {
     bridge.set_media_loading(true);
 
     let fetch_key = format!("image:{}:{}", slide.session, slide.artifact_id);
+    let generation = app.engine.borrow().call_generation();
     let should_request = STATE.with(|s| {
         let mut st = s.borrow_mut();
-        if st.fetching.contains_key(&fetch_key) || st.decoding.contains(&key) {
+        if st.awaits(&fetch_key, generation) || st.decoding.contains(&key) {
             return false;
         }
         st.fetching.insert(
@@ -548,6 +562,7 @@ fn sync_slide_media(app: &App, window: &AppWindow, slide: &StorySlide) {
                 purpose: "story-media",
                 file_name: slide.file_name.clone(),
                 slide_id: slide.id.clone(),
+                generation,
             },
         );
         true
@@ -681,12 +696,11 @@ fn decode_story_media(bytes: &[u8], is_gif: bool) -> Result<Vec<DecodedFrame>, S
     if is_gif {
         use image::AnimationDecoder;
         if let Ok(decoder) = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes))
-            && let Ok(frames) = decoder.into_frames().collect_frames()
-            && !frames.is_empty()
         {
-            // Cap animated GIF frames in RAM while keeping smooth loops.
-            let mut out = Vec::with_capacity(frames.len().min(60));
-            for frame in frames.into_iter().take(60) {
+            // Frames are decoded one at a time and only as many as are shown:
+            // a long animation never stands whole in memory.
+            let mut out = Vec::new();
+            for frame in decoder.into_frames().take(60).map_while(Result::ok) {
                 let (num, den) = frame.delay().numer_denom_ms();
                 let ms = num.checked_div(den).map_or(100, |d| d.max(30));
                 let rgba = downscale_if_needed(image::DynamicImage::ImageRgba8(frame.into_buffer()));
@@ -710,4 +724,26 @@ fn decode_story_media(bytes: &[u8], is_gif: bool) -> Result<Vec<DecodedFrame>, S
         rgba.height(),
     );
     Ok(vec![(buf, Duration::from_secs(1))])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_story_asks_again_when_its_connection_was_replaced() {
+        let mut state = ViewerState::default();
+        let fetch = |generation| PendingFetch {
+            session: "rachel".into(),
+            artifact_id: "a".into(),
+            purpose: "story-media",
+            file_name: "a.png".into(),
+            slide_id: "s".into(),
+            generation,
+        };
+        state.fetching.insert("image:rachel:a".into(), fetch(1));
+        assert!(state.awaits("image:rachel:a", 1));
+        assert!(!state.awaits("image:rachel:a", 2), "that answer never comes");
+        assert!(state.fetching.is_empty());
+    }
 }

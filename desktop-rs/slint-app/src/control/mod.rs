@@ -200,7 +200,7 @@ fn tick(app: &Rc<App>, state: &Rc<RefCell<Sync>>, busy: &Rc<Cell<bool>>) {
         return;
     };
     let scope = app.engine.borrow().control_revision();
-    voice::retire(app.engine.borrow().voice_generation());
+    voice::retire(app.engine.borrow().call_generation());
     voice::stage::sync(app,&w);
     if busy.get() {
         return;

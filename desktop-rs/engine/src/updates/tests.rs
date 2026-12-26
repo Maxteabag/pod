@@ -53,7 +53,8 @@ fn artifact_reconnect_releases_pending_writes_and_only_refreshes_the_list() {
     let old = engine.updates.discards["report:7"].tag.clone().unwrap();
     assert!(engine.update_action_pending("artifact-discard", "report:7"));
     engine.post_html_form("survey", json!(1), json!({"answer":1}));
-    engine.updates.pending_actions.insert("decision:vote".into());
+    engine.send_local_decision("poll", "vote", "resolve", json!({"choice":"a"}), 1);
+    engine.cancel_background_job("build");
     engine.set_artifact_problem("other", "keep this error");
     engine.changes.clear();
     engine.reset_artifact_summary();
@@ -62,8 +63,11 @@ fn artifact_reconnect_releases_pending_writes_and_only_refreshes_the_list() {
     assert!(!engine.updates.feed(Feed::Artifacts).pending);
     assert!(!engine.updates.artifact_status.contains_key("survey"));
     assert!(!engine.updates.artifact_status.contains_key("report:7"));
-    assert_eq!(engine.updates.artifact_status_order.len(), 1);
-    assert!(engine.update_action_pending("decision", "vote"));
+    assert_eq!(engine.updates.artifact_status_order.len(), 2);
+    // Whether the Host took them is not known: they can be sent again.
+    assert!(!engine.update_action_pending("decision", "vote") && !engine.update_action_pending("job", "build"));
+    assert_eq!(engine.artifact_status_tone("poll"), StatusTone::Danger);
+    assert!(engine.updates.job_outcomes["build"].contains("interrupted"));
     engine.discard_artifact("report:7", 3);
     assert!(engine.updates.discards["report:7"].tag.is_none());
     engine.artifact_summary_server_info(info);
@@ -150,4 +154,30 @@ fn replacement_picture_survives_both_server_info_orders_but_not_a_new_host() {
         assert!(matches!(engine.take_transcript_image(&request), TranscriptImageReply::Abandoned));
         assert!(engine.transcript_images.is_empty());
     }
+}
+
+#[test]
+fn an_answer_is_said_to_be_saved_when_the_host_has_saved_it() {
+    let mut engine = crate::connection::forget_order::idle_engine("https://host.test");
+    engine.artifact_summary_server_info(json!({"server_id":"primary"}).as_object().unwrap());
+    let save = |engine: &mut Engine, id: &str| {
+        assert!(engine.save_answer_as_artifact("rachel", id, "# Plan"));
+        format!("save-artifact:rachel|{id}")
+    };
+    let tag = save(&mut engine, "m1");
+    assert!(engine.take_saved_answers().is_empty(), "only asked");
+    assert!(engine.updates_json(&tag, &Object::new()));
+    assert_eq!(engine.take_saved_answers(), ["m1"]);
+    assert!(engine.take_saved_answers().is_empty(), "said once");
+
+    let tag = save(&mut engine, "m2");
+    assert!(engine.updates_failure(&tag, "full", 507, "full"));
+    assert!(engine.take_saved_answers().is_empty());
+    assert!(engine.error().contains("full"));
+
+    // Nobody knows whether it was saved: say so.
+    save(&mut engine, "m3");
+    engine.reset_artifact_summary();
+    assert!(engine.take_saved_answers().is_empty());
+    assert!(engine.outage.unanswered.contains("interrupted"));
 }

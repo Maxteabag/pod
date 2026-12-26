@@ -269,8 +269,7 @@ fn fill(app: &App, window: &AppWindow) {
                 detail: row.detail.into(),
                 status: row.status.into(),
                 has_thumb: matches!(thumb, Some(Picture::Ready(_))),
-                thumb_loading: row.is_image
-                    && (row.image_source.is_empty() || matches!(thumb, Some(Picture::Decoding))),
+                thumb_loading: row.image_awaited || matches!(thumb, Some(Picture::Decoding)),
                 thumb: match thumb {
                     Some(Picture::Ready(image)) => image,
                     _ => slint::Image::default(),
@@ -433,6 +432,8 @@ fn show_images(app: &App, window: &AppWindow) {
                 .to_owned();
             let picture = if index as i32 == viewing && !source.is_empty() {
                 picture(&source, FULL_SIDE)
+            } else if source.is_empty() && !presenter::image_coming(&*engine, &session, item) {
+                Picture::Failed
             } else {
                 Picture::Decoding
             };

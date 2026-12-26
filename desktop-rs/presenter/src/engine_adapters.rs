@@ -522,6 +522,10 @@ impl PublicationsDataPort for Engine {
     fn publication_image(&self, session: &str, asset_id: &str) -> Option<&str> {
         Engine::publication_image(self, session, asset_id)
     }
+
+    fn publication_image_failed(&self, session: &str, asset_id: &str) -> bool {
+        Engine::publication_image_failed(self, session, asset_id)
+    }
 }
 
 impl DashboardsDataPort for Engine {

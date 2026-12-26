@@ -18,13 +18,13 @@ impl Engine {
     // only names a status line and may be absent or not yet listed.
     pub(crate) fn send_local_decision(&mut self, artifact_id: &str, decision_id: &str, action: &str, mut body: Value, revision: i64) {
         let key = format!("decision:{decision_id}");
-        if decision_id.is_empty() || !matches!(action, "resolve" | "dismiss") || self.updates.pending_actions.contains(&key) {
+        if decision_id.is_empty() || !matches!(action, "resolve" | "dismiss") || self.updates.pending_actions.contains_key(&key) {
             return;
         }
         if let Some(object) = body.as_object_mut() {
             object.insert("expected_revision".into(), json!(revision));
         }
-        self.updates.pending_actions.insert(key);
+        self.updates.pending_actions.insert(key, artifact_id.to_owned());
         // i18n: card status while its answer goes to the computer
         self.updates.put_artifact_status(artifact_id.to_owned(), (tr!("Sending…"), StatusTone::Plain));
         self.changes.push(Change::Updates);
@@ -108,7 +108,8 @@ impl Engine {
     }
 
     /// Saves an assistant answer as a persistent `research` artifact (`POST /artifacts`).
-    /// Returns `true` when the request was dispatched.
+    /// Returns `true` when the request was dispatched: it is saved once
+    /// `take_saved_answers` names it.
     pub fn save_answer_as_artifact(&mut self, session: &str, message_id: &str, markdown: &str) -> bool {
         on_peer!(self.peer_mut(session), |engine, local| {
             return engine.save_answer_as_artifact(local, message_id, markdown);
@@ -120,6 +121,16 @@ impl Engine {
         let fallback = tr!("Saved answer");
         let body = clarp_core::text::save_answer_artifact_payload(session, markdown, &fallback);
         self.api.create_artifact(&self.updates.artifact_tag(&format!("save-artifact:{session}|{message_id}")), body);
+        self.updates.saving_answers.insert(message_id.to_owned());
         true
+    }
+
+    /// The messages the Hosts have saved as artifacts since the last call.
+    pub fn take_saved_answers(&mut self) -> Vec<String> {
+        let mut saved = std::mem::take(&mut self.updates.saved_answers);
+        for peer in &mut self.peers.list {
+            saved.append(&mut peer.engine.updates.saved_answers);
+        }
+        saved
     }
 }

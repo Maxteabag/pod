@@ -183,6 +183,8 @@ pub(super) fn choose_routing(w: &AppWindow, scope: &str) {
     let slug = scope.strip_prefix("group:");
     g.set_routing_scope(if slug.is_some() { "group" } else { "org" }.into());
     g.set_routing_group_slug(slug.unwrap_or_default().into());
+    // The form still shows the last scope's rules.
+    g.set_routing_loaded(false);
 }
 
 fn people_matching(users: impl Iterator<Item = OrgDirectoryUserItem>, query: &str) -> Vec<OrgDirectoryUserItem> {

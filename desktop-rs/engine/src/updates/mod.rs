@@ -146,8 +146,12 @@ pub(crate) struct Updates {
     /// for): a patched list never grows past it.
     artifact_cap: usize,
     error: String,
-    /// `decision:<id>` or `job:<id>` while in flight.
-    pending_actions: HashSet<String>,
+    /// Chat answers on their way to being artifacts, by message id, and
+    /// those the Host has saved that the window has not said yet.
+    pub(crate) saving_answers: std::collections::HashSet<String>,
+    saved_answers: Vec<String>,
+    /// `decision:<id>` or `job:<id>` while in flight, each with the artifact its status is on.
+    pending_actions: HashMap<String, String>,
     jobs: JobTracker,
     /// Bumped whenever the job tracker changes (Qt `processRevision`).
     process_revision: u64,
@@ -310,6 +314,22 @@ impl Updates {
         let retired_writes = statuses != self.artifact_status.len() || interrupted;
         if retired_writes {
             self.artifact_status_order.retain(|key| self.artifact_status.contains_key(key));
+            self.feed(Feed::Artifacts).owed = Owed::User;
+        }
+        let unanswered = std::mem::take(&mut self.pending_actions);
+        let retired_writes = retired_writes || !unanswered.is_empty();
+        for (action, artifact) in unanswered {
+            // i18n: an action whose answer was lost with the connection
+            let interrupted = tr!("Connection interrupted. Check the result before retrying.");
+            if let Some(job) = action.strip_prefix("job:") {
+                self.put_job_outcome(job.to_owned(), interrupted);
+                self.feed(Feed::Jobs).owed = Owed::User;
+                continue;
+            }
+            if !artifact.is_empty() {
+                self.put_artifact_status(artifact, (interrupted, StatusTone::Danger));
+            }
+            self.feed(Feed::Attention).owed = Owed::User;
             self.feed(Feed::Artifacts).owed = Owed::User;
         }
         for state in &mut self.feeds {
@@ -645,7 +665,7 @@ impl Engine {
             return self.updates.discard_pending(id);
         }
         on_peer!(self.owner_ref(id), |engine, _local| engine.update_action_pending(kind, id));
-        self.updates.pending_actions.contains(&format!("{kind}:{id}"))
+        self.updates.pending_actions.contains_key(&format!("{kind}:{id}"))
     }
 
     /// One job's detail (`job`, `timeline`, `progress`, `log`) once read,

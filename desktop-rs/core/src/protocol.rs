@@ -670,6 +670,7 @@ impl Message {
                 .filter(|_| object.get("role").and_then(Value::as_str) != Some("user"))
                 .and_then(crate::turn_error::TurnError::from_json),
             delivery_failed: json::boolean(object, "delivery_failed"),
+            delivery_error: s("delivery_error"),
             send_state: send_state(object),
             tools: json::array(object, "tools"),
             display_cells: json::array(object, "display_cells"),

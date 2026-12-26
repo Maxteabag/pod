@@ -25,6 +25,37 @@ const DISCARD_ASKS_AFTER_MS: u64 = 5_000;
 thread_local! {
     static MIC:RefCell<Option<Capture>>=const { RefCell::new(None) };
     static TIMER:slint::Timer=slint::Timer::default();
+    static RECOVERED:RefCell<std::path::PathBuf>=RefCell::default();
+}
+
+/// The app is closing: a recording under way is saved, to be sent next time.
+pub fn shutdown() {
+    let Some(mic) = MIC.take() else { return };
+    if mic.meeting
+        && !mic.stopping()
+        && let Some(w) = crate::window()
+    {
+        mic.metadata(meetings::metadata(&w));
+    }
+    if !mic.stopping() {
+        mic.finish(true);
+    }
+    if mic.done.recv_timeout(Duration::from_secs(3)).is_err() {
+        eprintln!("recordings: the last one is finished at the next start");
+    }
+}
+
+/// Once for each Host's folder, before anything is recorded into it.
+fn recover(app: &App) {
+    let Ok(dir) = app.engine.borrow().recording_directory() else { return };
+    if RECOVERED.with_borrow(|done| *done == dir) || MIC.with_borrow(Option::is_some) {
+        return;
+    }
+    let found = capture::recover(&dir);
+    RECOVERED.set(dir);
+    if found {
+        app.engine.borrow_mut().recordings_saved();
+    }
 }
 
 pub fn wire(window: &AppWindow) {
@@ -103,6 +134,7 @@ fn update(app: &App, w: &AppWindow) {
     let mb = w.global::<MeetingBridge>();
     meetings::scope(app, w);
     let bridge = w.global::<RecordingsBridge>();
+    recover(app);
     MIC.with_borrow_mut(|slot| {
         if let Some(mic) = slot.as_ref() {
             // Never keep capturing invisibly or resume on a different Host.
@@ -115,19 +147,27 @@ fn update(app: &App, w: &AppWindow) {
             mb.set_active(mic.meeting);
             mb.set_level(if mic.meeting { mic.level() } else { 0. });
             match mic.done.try_recv() {
-                Ok(Ok(true)) => {
-                    if mic.meeting {
-                        meetings::clear(w);
+                Ok(capture::Outcome { saved, problem }) => {
+                    if saved {
+                        if mic.meeting {
+                            meetings::clear(w);
+                        }
+                        app.engine.borrow_mut().recordings_saved();
                     }
-                    app.engine.borrow_mut().recordings_saved();
+                    if let Some(problem) = problem {
+                        bridge.set_problem(problem.into());
+                    }
                 }
-                Ok(Ok(false)) => {}
-                Ok(Err(e)) => bridge.set_problem(e.into()),
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     // i18n: Recordings, a microphone disconnected while recording
                     bridge.set_problem(tr!("Microphone stopped").into())
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    if mic.meeting && !mic.stopping() {
+                        // Should the microphone go away, the meeting is saved
+                        // under what is written now.
+                        mic.metadata(meetings::metadata(w));
+                    }
                     let elapsed = mic.elapsed();
                     bridge.set_elapsed(clock(elapsed).into());
                     bridge.set_worth_asking(elapsed > DISCARD_ASKS_AFTER_MS);

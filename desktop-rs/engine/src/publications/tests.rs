@@ -227,3 +227,23 @@ use super::book::*;
         assert!(book.media.done);
         assert_eq!(book.state().media_error, "");
     }
+
+    #[test]
+    fn a_picture_that_cannot_be_read_stops_loading() {
+        let mut engine = crate::connection::forget_order::idle_engine("https://host.test");
+        engine.publications.books.insert("s".into(), Book::default());
+        let ask = |engine: &mut crate::Engine, asset: &str| {
+            engine.publications.images.insert(format!("publications-image:{asset}"), ("s".into(), asset.into()));
+        };
+        ask(&mut engine, "gone");
+        ask(&mut engine, "text");
+        assert!(!engine.publication_image_failed("s", "gone"));
+        engine.changes.clear();
+        assert!(engine.publications_failure("publications-image:gone", "", 404, ""));
+        assert!(engine.changes.contains(&Change::Publications));
+        assert!(engine.publications_bytes("publications-image:text", b"<html>", "text/html"));
+        assert!(engine.publication_image_failed("s", "gone") && engine.publication_image_failed("s", "text"));
+        assert!(!engine.publication_image_failed("other", "gone"));
+        engine.publication_image_read("s", "gone".into(), true);
+        assert!(!engine.publication_image_failed("s", "gone"), "a later page asked again and got it");
+    }

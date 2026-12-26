@@ -628,15 +628,16 @@ fn oracle_voice_label(provider: &str, model: &str) -> String {
         ("gemini", "gemini-4-live") => "Gemini 4 Live",
         ("gemini", "gemini-live-1") => "Gemini Live 1",
         ("gemini", "gemini-live-duplex-1") => return tr!("Gemini Live Duplex 1 (Beta)"),
-        ("gemini", _) => "Gemini",
+        ("gemini", "" | "gemini") => "Gemini",
         ("openai", "gpt-live-1") => "GPT-Live 1",
         ("openai", "gpt-live-1.1") => "GPT-Live 1.1",
         ("openai", "gpt-live-1.2") => "GPT-Live 1.2",
-        ("openai", _) => "OpenAI",
+        ("openai", "" | "openai") => "OpenAI",
         ("elevenlabs", "eleven_realtime_v1_mini") => "Eleven Realtime v1 Mini",
         ("elevenlabs", "eleven_realtime_v1_max") => "Eleven Realtime v1 Max",
-        ("elevenlabs", _) => "ElevenLabs",
+        ("elevenlabs", "" | "elevenlabs") => "ElevenLabs",
         ("muse", _) => "Muse Realtime Voice",
+        // A model this version has no name for is shown by its own id.
         _ => model,
     }.into()
 }
@@ -670,6 +671,8 @@ mod oracle_voice_tests {
         assert_eq!(options.iter().map(|v| v.value.as_str()).collect::<Vec<_>>(),
             ["openai","gemini/gemini-4-live","gemini/gemini-live-1","gemini/gemini-live-duplex-1","elevenlabs/eleven_realtime_v1_mini"]);
         assert_eq!(oracle_voice_selection(status), options[3]);
+        let newer = json!({"selected":"openai","available":["openai"],"openai":{"model":"gpt-live-9"}});
+        assert_eq!(oracle_voice_choices(newer.as_object().unwrap()), vec![Choice::new("openai","gpt-live-9")], "a newer model is named, not hidden");
         let managed = json!({"selected":"gemini","available":["gemini"],"gemini":{"model":"gemini","voice":"managed"}});
         assert_eq!(oracle_voice_choices(managed.as_object().unwrap()), vec![Choice::new("gemini","Gemini")]);
     }

@@ -43,6 +43,7 @@ pub(crate) struct Profile {
     voices_for: String,
 
     orchestrator_settings: Object,
+    orchestrator_providers: Vec<Value>,
     orchestrator_loading: bool,
 
     media_revision: u64,
@@ -275,11 +276,20 @@ impl Engine {
     pub fn orchestrator_settings(&self) -> &Object {
         &self.profile.orchestrator_settings
     }
+    /// The providers this Host offers for routing (`id`, `label`); none from
+    /// one that does not say.
+    pub fn orchestrator_providers(&self) -> &[Value] {
+        &self.profile.orchestrator_providers
+    }
     pub fn orchestrator_loading(&self) -> bool {
         self.profile.orchestrator_loading
     }
 
     pub fn load_orchestrator(&mut self) {
+        // Should this fail, what an earlier load or another Host answered
+        // must not be shown, and saved, as this one's.
+        self.profile.orchestrator_settings.clear();
+        self.profile.orchestrator_providers.clear();
         self.profile.orchestrator_loading = true;
         self.changes.push(Change::Orchestrator);
         self.api.get("orchestrator-load", "/orchestrator/settings", &[]);
@@ -520,6 +530,9 @@ impl Engine {
             self.changes.push(Change::AgentMutated(session));
         } else if tag == "orchestrator-load" || tag == "orchestrator-save" {
             self.profile.orchestrator_settings = json::object(object, "settings");
+            if let Some(providers) = object.get("providers").and_then(Value::as_array) {
+                self.profile.orchestrator_providers.clone_from(providers);
+            }
             self.profile.orchestrator_loading = false;
             self.changes.push(Change::Orchestrator);
         } else {

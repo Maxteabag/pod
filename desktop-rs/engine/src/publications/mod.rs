@@ -178,6 +178,8 @@ pub(super) struct Book {
     /// reading older pages by itself.
     want: usize,
     items: Vec<Publication>,
+    /// Pictures (asset ids) that could not be read.
+    unreadable: HashSet<String>,
 }
 
 #[derive(Default)]
@@ -444,6 +446,13 @@ impl Engine {
         self.media_source(asset_id)
     }
 
+    /// Whether an item's image could not be read, so none will arrive
+    /// unless it is asked for again.
+    pub fn publication_image_failed(&self, session: &str, asset_id: &str) -> bool {
+        on_peer!(self.peer_ref(session), |engine, local| engine.publication_image_failed(local, asset_id));
+        self.publications.books.get(session).is_some_and(|book| book.unreadable.contains(asset_id))
+    }
+
     /// Resolve against the book that supplied the tile, never an arbitrary
     /// other session holding a publication under the same bare id.
     pub fn publication_row(&self, session: &str, id: &str) -> Option<&Value> {
@@ -662,12 +671,21 @@ impl Engine {
 
     fn publications_image(&mut self, tag: &str, bytes: &[u8], content_type: &str) {
         let Some((session, asset)) = self.publications.images.remove(tag) else { return };
-        if !self.publications.books.contains_key(&session) || !clarp_core::media::mime(content_type).starts_with("image/") {
+        if !self.publications.books.contains_key(&session) {
             return;
         }
-        if self.cache_media_file(&asset, bytes) {
-            self.changes.push(Change::Publications);
+        let shown = clarp_core::media::mime(content_type).starts_with("image/") && self.cache_media_file(&asset, bytes);
+        self.publication_image_read(&session, asset, shown);
+    }
+
+    fn publication_image_read(&mut self, session: &str, asset: String, shown: bool) {
+        let Some(book) = self.publications.books.get_mut(session) else { return };
+        if shown {
+            book.unreadable.remove(&asset);
+        } else {
+            book.unreadable.insert(asset);
         }
+        self.changes.push(Change::Publications);
     }
 
     pub(crate) fn publications_bytes(&mut self, tag: &str, bytes: &[u8], content_type: &str) -> bool {
@@ -706,7 +724,9 @@ impl Engine {
 
     pub(crate) fn publications_failure(&mut self, tag: &str, message: &str, status: u16, detail: &str) -> bool {
         if tag.starts_with("publications-image:") {
-            self.publications.images.remove(tag);
+            if let Some((session, asset)) = self.publications.images.remove(tag) {
+                self.publication_image_read(&session, asset, false);
+            }
             eprintln!("Engine: {tag} failed: {detail}");
             return true;
         }

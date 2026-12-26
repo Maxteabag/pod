@@ -19,6 +19,7 @@ mod oidc_callback;
 mod picks;
 mod policy_editor;
 mod rooms;
+mod workspace;
 
 pub use managed_host::add_managed_host_from_connection;
 
@@ -52,15 +53,28 @@ use self::rooms::{run_refresh_rooms, stop_room_stream};
 #[derive(Default)]
 struct OrgState {
     config: OrgConfig,
+    /// The address and account that everything below was read for.
+    owner: (String, String),
+    /// Rises when that is cleared: `workspace::mark`.
+    workspace: u64,
     rooms: Vec<OrgRoomSummary>,
     selected_room_id: String,
     room_messages: Vec<OrgRoomMessage>,
     room_stream: Option<JoinHandle<()>>,
+    /// Rises when a room is opened or left. Only its own visit's history and
+    /// live messages are taken.
+    visit: u64,
+    /// The history of this visit has not answered yet.
+    room_reading: bool,
+    /// What the live connection last complained of, gone when it is back.
+    stream_error: String,
     agents: Vec<OrgSharedAgent>,
     selected_agent_id: String,
     agent_turns: Vec<OrgAgentTurnResult>,
     artifacts: Vec<OrgArtifactSummary>,
     selected_artifact: Option<OrgArtifactDetail>,
+    /// The file chosen last: an earlier one may answer after it.
+    wanted_artifact: String,
     /// Newest first, as many as `audit_limit` allows.
     audit: Vec<OrgAuditEntry>,
     audit_limit: i64,
@@ -155,7 +169,7 @@ fn current_client(window: &AppWindow) -> Option<(tokio::runtime::Handle, OrgHttp
     });
     if switched {
         window.global::<OrgBridge>().set_scim_token(SharedString::new());
-        sync_config_to_bridge(window, &cfg);
+        STATE.with_borrow_mut(|st| sync_config_to_bridge(window, st));
     } else if org_client::normalize_org_base_url(&url_input) == cfg.effective_base_url()
         && url_input != cfg.effective_base_url()
     {
@@ -177,8 +191,10 @@ pub(crate) fn refresh_connector_warnings(window: &AppWindow) {
     }
 }
 
-fn sync_config_to_bridge(window: &AppWindow, cfg: &OrgConfig) {
+fn sync_config_to_bridge(window: &AppWindow, st: &mut OrgState) {
     console::reset(window);
+    st.own_workspace(window);
+    let cfg = &st.config;
     let bridge = window.global::<OrgBridge>();
     bridge.set_user_display_name("".into());
     bridge.set_user_email("".into());
@@ -235,6 +251,7 @@ fn apply_profile_to_bridge(window: &AppWindow, profile: &OrgUserProfile) {
         let mut st = s.borrow_mut();
         st.config.user_id = profile.id.clone();
         st.config.role = profile.role.clone();
+        st.own_workspace(window);
         console::profile(window, &st.config, profile.active);
         if let Some(app) = crate::app() {
             st.config.save(app.engine.borrow_mut().settings_mut());
@@ -394,6 +411,12 @@ fn finish_open(window: &AppWindow, sign_in: bool) {
         }
     } else if !base.trim().is_empty() {
         run_check_health(window);
+        // Leaving the page ended the open room's live connection.
+        if window.global::<OrgBridge>().get_active_tab() == "rooms"
+            && STATE.with_borrow(|state| state.config.has_session())
+        {
+            run_refresh_rooms(window);
+        }
     }
 }
 
@@ -424,10 +447,10 @@ fn open_surface(app: &Rc<App>, window: &AppWindow, sign_in: bool) {
         cfg.save(app.engine.borrow_mut().settings_mut());
         persist_org_secrets(app, &cfg);
     }
-    STATE.with(|s| {
-        s.borrow_mut().config = cfg.clone();
+    STATE.with_borrow_mut(|st| {
+        st.config = cfg.clone();
+        sync_config_to_bridge(window, st);
     });
-    sync_config_to_bridge(window, &cfg);
     if !had_legacy_plaintext && keyring_enabled() && !cfg.base_url.trim().is_empty() {
         let generation = console::epoch();
         let base_expected = cfg.effective_base_url();
@@ -445,7 +468,7 @@ fn open_surface(app: &Rc<App>, window: &AppWindow, sign_in: bool) {
                         if st.config.effective_base_url() == base_expected
                             && st.config.apply_secrets_json(&raw)
                         {
-                            sync_config_to_bridge(&window, &st.config);
+                            sync_config_to_bridge(&window, &mut st);
                         }
                     });
                 }

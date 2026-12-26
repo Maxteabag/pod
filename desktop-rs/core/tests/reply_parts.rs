@@ -65,3 +65,20 @@ fn fillers_and_pauses_inside_the_spoken_part_are_cleaned() {
     assert_eq!(spoken, "Sure, here it is, the plan.");
     assert_eq!(written, "The answer.");
 }
+
+#[test]
+fn voice_tags_shown_as_code_are_part_of_the_answer() {
+    let example = "```xml\n<speak>Hello <break time=\"1s\"/> there</speak>\n```";
+    let text = format!("<speak>Here is the markup.</speak>\n{example}\nThe `<vox>um</vox>` tag hides a filler.");
+    let (spoken, written) = parts(&text, false);
+    assert_eq!(spoken, "Here is the markup.");
+    assert_eq!(written, format!("{example}\nThe `<vox>um</vox>` tag hides a filler."));
+    // A reply whose only tags are code says nothing.
+    assert_eq!(parts(example, false), (String::new(), example.to_owned()));
+    assert!(!clarp_core::text::has_speech(example));
+    // The fence is still open while the reply arrives.
+    let open = "Like this:\n```xml\n<speak>Hel";
+    assert_eq!(parts(open, true), (String::new(), open.to_owned()));
+    // Code inside speech stays, and the tags around it still go.
+    assert_eq!(parts("<speak>Run `a<break/>b` <break/>now.</speak>", false).1, "Run `a<break/>b` now.");
+}

@@ -48,7 +48,8 @@ pub fn confirm_first(app: &Rc<App>, window: &AppWindow, action: &str) -> bool {
     editor.set_confirm_message(message.into());
     editor.set_confirm_verb(verb.into());
     editor.set_confirm_danger(danger);
-    CONFIRMING.with(|c| *c.borrow_mut() = action.to_owned());
+    let session = app.engine.borrow().selected_session().to_owned();
+    CONFIRMING.with(|c| *c.borrow_mut() = (action.to_owned(), session));
     CONFIRMING_CB.with(|c| c.borrow_mut().take());
     crate::commands::open_overlay(app, window, CONFIRM);
     editor.set_confirm_request(editor.get_confirm_request() + 1);
@@ -70,7 +71,7 @@ pub fn confirm_callback(
     editor.set_confirm_message(message.into());
     editor.set_confirm_verb(verb.into());
     editor.set_confirm_danger(danger);
-    CONFIRMING.with(|c| c.borrow_mut().clear());
+    CONFIRMING.take();
     CONFIRMING_CB.with(|c| *c.borrow_mut() = Some(Box::new(on_confirm)));
     crate::commands::open_overlay(app, window, CONFIRM);
     editor.set_confirm_request(editor.get_confirm_request() + 1);
@@ -78,13 +79,21 @@ pub fn confirm_callback(
 
 fn confirmed(app: &Rc<App>, window: &AppWindow) {
     let cb = CONFIRMING_CB.with(|c| c.borrow_mut().take());
-    let action = CONFIRMING.with(|c| std::mem::take(&mut *c.borrow_mut()));
+    let (action, session) = CONFIRMING.take();
     crate::commands::close_overlay(app, window);
     if let Some(cb) = cb {
         cb(app, window);
         return;
     }
     if action.is_empty() {
+        return;
+    }
+    // The yes was for the agent that was named, not for whichever chat is
+    // open by now.
+    if app.engine.borrow().selected_session() != session {
+        // i18n: the original chat or computer pairing is no longer available
+        app.engine.borrow_mut().report_error(&tr!("Chat unavailable. Reopen the original item."));
+        crate::pump_now(app);
         return;
     }
     CONFIRMED.with(|c| c.set(true));

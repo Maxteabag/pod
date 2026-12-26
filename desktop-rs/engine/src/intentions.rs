@@ -68,6 +68,32 @@ impl Intentions {
 }
 
 impl Engine {
+    /// The connection is replaced: what was asked on it is never answered.
+    pub(crate) fn settle_intentions(&mut self) {
+        let list = &mut self.intentions;
+        if !list.loading && !list.mutating {
+            return;
+        }
+        // A list that never came is asked for once connected, like a stale one.
+        list.loaded |= list.loading;
+        list.loading = false;
+        list.generation += 1;
+        if std::mem::take(&mut list.mutating) {
+            // i18n: an action whose answer was lost with the connection
+            self.outage.unanswered = tr!("Connection interrupted. Check the result before retrying.");
+        }
+        self.changes.push(Change::Intentions);
+    }
+
+    /// Another Host: its intentions are read once it is connected, where the
+    /// last one's were in use.
+    pub(crate) fn forget_intentions(&mut self) {
+        let used = self.intentions.loaded;
+        self.intentions.reset_for_host("");
+        self.intentions.loaded = used;
+        self.changes.push(Change::Intentions);
+    }
+
     // ---- queries ---------------------------------------------------------
 
     pub fn intentions(&self) -> &[IntentionItem] {
@@ -562,11 +588,8 @@ impl Engine {
         }
         match signal {
             SseSignal::Connected(true) => {
-                if self.intentions.endpoint_host != self.base_url {
-                    let host = self.base_url.clone();
-                    self.intentions.reset_for_host(&host);
-                    self.changes.push(Change::Intentions);
-                } else if self.intentions.watching && self.intentions.loaded && !self.intentions.loading {
+                // Another Host's go when its list is asked for.
+                if self.intentions.watching && self.intentions.loaded && !self.intentions.loading {
                     self.load_intentions();
                 }
             }
@@ -642,6 +665,27 @@ mod tests {
         engine.set_intentions_filter(IntentionFilter::All);
         assert_eq!(engine.filtered_intentions()[0].id, "t");
         assert_eq!(engine.intentions_attention_count(), 1);
+    }
+
+    #[test]
+    fn a_replaced_connection_leaves_nothing_under_way() {
+        let mut engine = test_engine();
+        engine.set_intentions_watching(true);
+        engine.load_intentions();
+        engine.dismiss_intention("one");
+        assert!(engine.intentions_loading() && engine.intentions_mutating());
+        engine.settle_intentions();
+        assert!(!engine.intentions_loading() && !engine.intentions_mutating());
+        assert!(engine.outage.unanswered.contains("interrupted"));
+        engine.intentions_sse(&SseSignal::Connected(true));
+        assert!(engine.intentions_loading(), "the list is asked for again");
+
+        engine.settle_intentions();
+        engine.intentions.payload.items = vec![IntentionItem::default()];
+        engine.forget_intentions();
+        assert!(engine.intentions().is_empty());
+        engine.intentions_sse(&SseSignal::Connected(true));
+        assert!(engine.intentions_loading(), "and another Host's too");
     }
 
     #[test]

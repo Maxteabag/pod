@@ -535,6 +535,24 @@ fn a_failed_send_stays_failed_when_a_sync_carries_its_row() {
 
 
 #[test]
+fn a_failed_send_survives_its_own_chat_being_read_again() {
+    let mut h = Harness::new("cipher");
+    let page = |conversation: &str| json!({"conversation_id": conversation, "latest_revision": 2, "turns": [
+        {"id": "m1", "role": "assistant", "text": "Before", "revision": 1, "timestamp": "2020-01-01T00:00:00.000Z"},
+        {"id": "m2", "role": "assistant", "text": "After", "revision": 2, "timestamp": "2099-01-01T00:00:00.000Z"}]});
+    h.log(page("c"), LoadKind::Tail);
+    h.optimistic("a", "deploy it");
+    h.model.mark_delivery_failed("a");
+    h.sync();
+    h.log(page("c"), LoadKind::Replace);
+    assert_eq!(h.ids(), ["m1", "u-a", "m2"], "the only copy of the words stays, where it was written");
+    assert!(h.model.rows()[1].delivery_failed);
+    h.log(page("another"), LoadKind::Replace);
+    assert_eq!(h.ids(), ["m1", "m2"], "it does not follow into another conversation");
+    assert_eq!(h.model.take_failed_message_for_retry("u-a"), None);
+}
+
+#[test]
 fn a_failed_send_keeps_the_hosts_reason_until_it_is_resent() {
     // The Host's one-line refusal (e.g. BACKENDS-08's 413) shows on the failed
     // bubble, so Resend is not pressed into the same refusal blindly.

@@ -274,6 +274,10 @@ impl Engine {
             self.changes.push(Change::Launch);
             return true;
         }
+        if tag.starts_with("agent-create:") {
+            self.launch.creating = false;
+            self.changes.push(Change::Launch);
+        }
         if let Some(generation) = tag.strip_prefix("past-sessions:") {
             if generation.parse::<u64>().ok() != Some(self.launch.past_sessions_generation) {
                 return true;

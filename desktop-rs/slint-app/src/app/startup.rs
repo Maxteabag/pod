@@ -350,6 +350,7 @@ pub(crate) fn run() {
     }
     crate::app_update::stop();
     crate::playback::shutdown();
+    crate::recordings::shutdown();
     #[cfg(windows)]
     platform::diagnostics::stop();
     platform::audio::stop();

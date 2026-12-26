@@ -147,11 +147,14 @@ fn request_builder_constructs_urls_headers_and_bodies() {
     let all_artifacts = api.list_artifacts(Some("all"), None);
     assert_eq!(all_artifacts.url, "https://org.acme.test/v1/artifacts");
 
-    let events = api.room_events("room_1", Some(42));
+    let events = api.room_events("room_1", 42);
     assert_eq!(events.url, "https://org.acme.test/v1/rooms/room_1/events");
     assert!(events
         .headers
         .contains(&("Last-Event-ID".into(), "42".into())));
+    // A room without messages also says where it is, so the first one posted
+    // while the stream connects is not missed.
+    assert!(api.room_events("room_1", 0).headers.contains(&("Last-Event-ID".into(), "0".into())));
     assert!(events
         .headers
         .contains(&("Accept".into(), "text/event-stream".into())));

@@ -726,6 +726,10 @@ impl Engine {
     /// read until `/server-info` says whose cache it is.
     pub(crate) fn reset_artifact_summary(&mut self) {
         self.updates.identifying |= !self.artifact_summary.scope.is_empty();
+        if !std::mem::take(&mut self.updates.saving_answers).is_empty() {
+            // i18n: an action whose answer was lost with the connection
+            self.outage.unanswered = clarp_core::tr!("Connection interrupted. Check the result before retrying.");
+        }
         if self.updates.retire_reads() {
             self.changes.push(Change::Updates);
         }

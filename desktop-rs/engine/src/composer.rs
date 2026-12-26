@@ -197,8 +197,9 @@ impl Engine {
     }
 
     /// Attaches a local file to the chat's composer: referenced in place on
-    /// a shared filesystem, else uploaded to `/upload`.
-    pub fn attach_file(&mut self, session: &str, path: &std::path::Path) {
+    /// a shared filesystem, else uploaded to `/upload`. Its id, or none for
+    /// a file that cannot be attached.
+    pub fn attach_file(&mut self, session: &str, path: &std::path::Path) -> Option<String> {
         on_peer!(self.peer_mut(session), |engine, local| engine.attach_file(local, path));
         use std::io::{Read, Seek};
         let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
@@ -216,7 +217,7 @@ impl Engine {
         let Some((file, size, n)) = valid.then(opened).and_then(Result::ok).filter(|(_, size, _)| *size > 0) else {
             // i18n: composer, error banner when attaching a file that cannot be read or is empty
             self.set_error(&tr!("Choose a readable, nonempty file"));
-            return;
+            return None;
         };
         let content_type = clarp_core::attachments::content_type(&name, &head[..n]);
         let id = uuid::Uuid::new_v4().to_string();
@@ -225,7 +226,7 @@ impl Engine {
             attachments.push(json!({"id": id, "path": canonical.to_string_lossy(), "name": name,
                                     "content_type": content_type, "local": true, "status": "ready"}));
             self.store_attachments(session, attachments);
-            return;
+            return Some(id);
         }
         let tag = format!("composer-upload:{id}");
         let pending = json!({"session": session, "id": id, "name": name, "content_type": content_type,
@@ -234,9 +235,23 @@ impl Engine {
         attachments.push(pending);
         self.store_attachments(session, attachments);
         self.api.upload_file(&tag, clarp_net::Upload {
-            file, size, name, content_type, session: session.to_owned(), id,
+            file, size, name, content_type, session: session.to_owned(), id: id.clone(),
             chunked: self.server_info_loaded && self.chunked_uploads,
         });
+        Some(id)
+    }
+
+    /// Sends `text` with one attachment of `session`'s composer. What is
+    /// written there, and whatever else is attached, stays. False, and
+    /// nothing sent, unless that attachment is ready.
+    pub fn send_with_attachment(&mut self, session: &str, id: &str, text: &str) -> bool {
+        let (sent, kept): (Vec<_>, Vec<_>) = self.attachments(session).into_iter().partition(|a| a["id"] == id);
+        let Some(outbound) = clarp_core::attachments::outbound_text(text, &sent).filter(|_| !sent.is_empty()) else {
+            return false;
+        };
+        self.store_attachments(session, kept);
+        self.send_to(session, &outbound, false);
+        true
     }
 
     pub fn remove_attachment(&mut self, session: &str, id: &str) {
@@ -271,6 +286,14 @@ impl Engine {
             return false;
         };
         if session.is_empty() || target.is_empty() || outbound.is_empty() {
+            return false;
+        }
+        let host = |session| clarp_core::all_hosts::split(session).map(|(server, _)| server);
+        if host(session) != host(target) && !self.attachments(session).is_empty() {
+            // The files were uploaded to this chat's Host; an agent on
+            // another one would get paths to files it cannot open.
+            // i18n: file library, note when the open chat's agent runs on another computer than the files
+            self.set_error(&tr!("Files need an agent on this computer."));
             return false;
         }
         self.set_draft(session, "");
@@ -352,6 +375,44 @@ mod tests {
             || {},
         )
         .unwrap()
+    }
+
+    #[test]
+    fn one_attachment_is_sent_without_the_rest_of_the_composer() {
+        let mut engine = test_engine();
+        let dir = std::env::temp_dir().join(format!("clarp-composer-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let attach = |engine: &mut Engine, name: &str| {
+            std::fs::write(dir.join(name), "x").unwrap();
+            engine.attach_file("rachel", &dir.join(name)).unwrap()
+        };
+        engine.set_shared_filesystem(true);
+        engine.set_draft("rachel", "half a thought");
+        attach(&mut engine, "mine.txt");
+        let shot = attach(&mut engine, "shot.png");
+        assert!(engine.attach_file("rachel", &dir.join("missing")).is_none());
+        assert!(!engine.send_with_attachment("rachel", "other", "look"));
+        assert!(engine.send_with_attachment("rachel", &shot, "look"));
+        assert_eq!(engine.draft("rachel"), "half a thought");
+        let left: Vec<_> = engine.attachments("rachel").iter().map(|a| a["name"].clone()).collect();
+        assert_eq!(left, ["mine.txt"]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn files_uploaded_to_one_host_are_not_sent_to_an_agent_on_another() {
+        let mut engine = test_engine();
+        let file = std::env::temp_dir().join(format!("clarp-files-{}.txt", uuid::Uuid::new_v4()));
+        std::fs::write(&file, "x").unwrap();
+        engine.set_shared_filesystem(true);
+        engine.set_draft("rachel", "@Bella look at this");
+        engine.attach_file("rachel", &file).unwrap();
+        assert!(!engine.send_composer_to("rachel", "@peer/bella", "@Bella look at this", false));
+        assert!(!engine.error().is_empty());
+        assert_eq!(engine.draft("rachel"), "@Bella look at this", "nothing is lost");
+        assert_eq!(engine.attachments("rachel").len(), 1);
+        assert!(engine.send_composer_to("rachel", "bella", "@Bella look at this", false), "on the same Host it goes");
+        std::fs::remove_file(file).unwrap();
     }
 
     #[test]
