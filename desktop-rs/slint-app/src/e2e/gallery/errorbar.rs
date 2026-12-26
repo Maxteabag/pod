@@ -35,10 +35,13 @@ pub(in crate::e2e) fn label_bounds(button: &ItemRc, label: &str) -> Option<Rect>
 pub(in crate::e2e) fn label_item(button: &ItemRc, label: &str) -> Option<ItemRc> {
     let mut matched = None;
     visit(button, &mut |item| {
-        if !item.is_visible() {
+        let area = bounds(item);
+        // `visible:` wraps its element in an item without a size. Rounding can
+        // put that point just outside a list whose content is inside it, so
+        // its children answer for themselves.
+        if area.2 > 0. && area.3 > 0. && !item.is_visible() {
             return true;
         }
-        let area = bounds(item);
         let measure = |text: std::pin::Pin<&dyn RenderString>, wrap: TextWrap| {
             let width = (wrap != TextWrap::NoWrap).then(|| LogicalLength::new(area.2));
             item.window_adapter().is_some_and(|adapter| {
