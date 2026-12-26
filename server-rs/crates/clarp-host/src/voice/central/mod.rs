@@ -225,6 +225,8 @@ impl Central {
         let checked = match self.link() {
             Ok(Some(link)) if link.disconnecting => Err(Error::Pending),
             Ok(Some(link)) => {
+                // Read under the fence: no change of the link is under way.
+                self.available.store(true, Ordering::Release);
                 let revision = self.revision.load(Ordering::Acquire);
                 drop(guard);
                 let reply = worker::usage(&link);
@@ -237,6 +239,8 @@ impl Central {
                 };
                 if current { reply } else { Ok(()) }
             }
+            // The link could not be read this time. That says nothing of whether there is one.
+            Err(Error::Storage) => Err(Error::Storage),
             other => {
                 self.available.store(false, Ordering::Release);
                 other.map(|_| ())

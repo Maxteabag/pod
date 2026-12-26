@@ -5,6 +5,7 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::Path as FilePath;
 use std::sync::Arc;
 
+use super::organization::Route;
 use super::profile::resolved_voice;
 use super::serve::{answer, chunked_body, no_such_part, part_of, read_from_open};
 use super::{CHUNK, CLOUD_SPEECH_OFF, Mouth, SpeechUse};
@@ -44,7 +45,7 @@ impl Mouth {
         let preview = self
             .preview_with(&owners, &provider, voice, text, Audition::Text(session))
             .await?;
-        let Preview::Temporary(bytes) = preview else {
+        let (Preview::Temporary(bytes) | Preview::Fallback(bytes)) = preview else {
             return Err("text preview unexpectedly cached".into());
         };
         let (_, name, path, mut clip) = self.new_clip(session).map_err(|e| e.to_string())?;
@@ -162,6 +163,11 @@ impl Mouth {
         } else {
             (None, None)
         };
+        // Where the organization decides who speaks, no provider of the owner's own is asked.
+        let of = directory.named(session).map(|member| &member.record);
+        if !matches!(self.speech_route(of), Route::Personal) {
+            return Err(CLOUD_SPEECH_OFF.into());
+        }
         let primary = if provider == super::central::ENGINE {
             if self.central.model() != Some(voice) {
                 return Err("audio_central_invalid_voice".into());
@@ -251,7 +257,7 @@ impl Mouth {
                         )
                         .is_ok()
                     {
-                        return Ok(Preview::Temporary(Bytes::from(bytes)));
+                        return Ok(Preview::Fallback(Bytes::from(bytes)));
                     }
                 }
                 return Err(why);
@@ -291,6 +297,8 @@ pub(crate) enum Audition<'a> {
 pub(crate) enum Preview {
     Cached(std::fs::File, u64),
     Temporary(Bytes),
+    /// Another voice than the one asked for: heard this once, and kept by nobody.
+    Fallback(Bytes),
 }
 
 // Keep the checked file open until the response is read, even if its name is replaced.
@@ -310,6 +318,10 @@ impl Preview {
     }
 
     fn send_inner(self, range: &str, etag: Option<&str>, cache_control: Option<&str>) -> Response {
+        let (etag, cache_control) = match &self {
+            Self::Fallback(_) => (None, Some("no-store")),
+            _ => (etag, cache_control),
+        };
         let mut response = match self {
             Self::Cached(file, total) => {
                 let part = media::byte_range(range, total);
@@ -329,7 +341,7 @@ impl Preview {
                     },
                 )
             }
-            Self::Temporary(bytes) => {
+            Self::Temporary(bytes) | Self::Fallback(bytes) => {
                 let total = bytes.len() as u64;
                 let part = media::byte_range(range, total);
                 let mut headers = vec![

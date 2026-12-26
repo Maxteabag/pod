@@ -151,6 +151,18 @@ async fn arbitrate(
         }));
     }
 
+    // What is said with an agent bound to a provider of its own is shown to no other model. The
+    // user's words go to the agent, which judges them itself.
+    if member.as_ref().is_some_and(|member| member.record.bound()) {
+        return Ok(Json(BargeInArbiterResponse {
+            action: BargeInAction::DiscardAndPivot,
+            aside_ack: None,
+            reason: "This agent's words stay with its own provider.".to_string(),
+            elapsed_ms: started.elapsed().as_millis() as u64,
+            model: "fast-path".to_string(),
+        }));
+    }
+
     let defaults = janitor_defaults::read(&app, Tier::Fast);
     let fallback = janitor_defaults::resolve(&app, Tier::Fast, "", "", "");
     let runtime = resolve_arbiter_runtime(

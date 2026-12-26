@@ -67,8 +67,10 @@ use crate::owner::{self, OwnerFile};
 /// variable of the Host's environment, else the owner's own file
 /// (`[openai] oracle_voice_context_file`).
 const VOCABULARY_FILE: &str = "CLARP_ORACLE_VOICE_CONTEXT_FILE";
-/// How long a call that a phone still has is given to end, when the phone opens another.
-const TAKES_OVER_WITHIN: Duration = Duration::from_secs(3);
+/// How long a call that a phone still has is given to end, when the phone opens another. A
+/// call whose session is kept waits up to 8 s for the provider to finish it, then up to 5 s
+/// for the ways out to close.
+const TAKES_OVER_WITHIN: Duration = Duration::from_secs(14);
 /// How long a phone may say nothing: it streams its microphone, and asks whether the Host
 /// is there while that is paused.
 const PHONE_IDLE: Duration = Duration::from_secs(30);

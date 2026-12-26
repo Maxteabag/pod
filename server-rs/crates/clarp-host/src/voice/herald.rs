@@ -8,6 +8,7 @@ use clarp_kernel::said;
 use clarp_speech::speak::{Mute, Speaker, said_by_the_first_that_can};
 use serde_json::{Value, json};
 
+use super::organization::{self, Route};
 use super::profile::{Chosen, chosen, speaker};
 use super::{HeldClip, Mouth, OutsideClip, member_by_agent_id, save_outside_clip};
 use crate::fleet::{AgentRecord, Directory, Member};
@@ -180,6 +181,26 @@ impl Mouth {
                 (owners, view)
             }
         };
+        // Where the organization decides who speaks, no provider of the owner's own is asked.
+        let endpoint = match self.speech_route(Some(record)) {
+            Route::Personal => None,
+            Route::Managed(endpoint)
+                if !clarp_kernel::voice_profile::speech_off(&view, speaker(record)) =>
+            {
+                Some(endpoint)
+            }
+            _ => return None,
+        };
+        if let Some(endpoint) = endpoint {
+            let engine: Box<dyn Speaker> = Box::new(endpoint);
+            let engines = vec![(engine, organization::VOICE.to_string())];
+            let made = self.make_clip(record, text, purpose.file_prefix(), engines, false);
+            return made
+                .await
+                .ok()
+                .flatten()
+                .map(|(name, path, _)| (name, path));
+        }
         let mut agent = speaker(record);
         match purpose {
             OutsideClip::Herald => {

@@ -16,8 +16,8 @@ use tokio::time::Instant;
 
 use super::preview::preview_not_modified;
 use super::{
-    AUDIO_IMMUTABLE_CACHE, CHUNK, CLIP_OWNER_CAP, Growing, HERALD_FILE, Made, Progress, WAITS,
-    member_by_agent_id,
+    AUDIO_IMMUTABLE_CACHE, CHUNK, CLIP_OWNER_CAP, FIRST_SOUND_WAITS, Growing, HERALD_FILE, Made,
+    Progress, WAITS, member_by_agent_id,
 };
 use crate::edge::ApiError;
 use crate::fleet::{Directory, Member};
@@ -526,7 +526,8 @@ pub(super) fn as_it_grows(growing: Arc<Growing>) -> Response {
         let growing = growing.clone();
         let opened = opened.clone();
         async move {
-            let until = Instant::now() + WAITS;
+            let waits = if at == 0 { FIRST_SOUND_WAITS } else { WAITS };
+            let until = Instant::now() + waits;
             loop {
                 let progress = *heard.borrow_and_update();
                 if progress.bytes > at {
@@ -572,6 +573,12 @@ pub(super) fn as_it_grows(growing: Arc<Growing>) -> Response {
                 }
                 match tokio::time::timeout_at(until, heard.changed()).await {
                     Ok(Ok(())) => {}
+                    // A clip without a sound is no whole clip: the player is told it failed.
+                    Err(_) if at == 0 => {
+                        let why = "no sound of the clip came";
+                        let late = std::io::Error::new(std::io::ErrorKind::TimedOut, why);
+                        return Some((Err(late), (at, heard)));
+                    }
                     _ => return None,
                 }
             }

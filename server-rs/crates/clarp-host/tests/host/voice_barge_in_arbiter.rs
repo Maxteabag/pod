@@ -290,4 +290,10 @@ fn voice_barge_in_arbiter_enforces_full_device_scope_and_bound_privacy() {
     let said: Value = serde_json::from_slice(&answered.body).unwrap_or(Value::Null);
     assert_eq!(answered.status, 403, "{said}");
     assert_eq!(said["error"], "bound_conversation", "{said}");
+
+    // The owner may ask, and no model is shown the words: the agent itself is given them.
+    let asked: Value = serde_json::from_slice(&payload).unwrap();
+    let answer = host.post("/voice/barge-in-arbiter", asked);
+    assert_eq!(answer["action"], "discard_and_pivot", "{answer}");
+    assert_eq!(answer["model"], "fast-path", "{answer}");
 }
