@@ -15,7 +15,7 @@ is a finding, whatever the function names.
 
 What opens no descriptor is not a finding, and needs no entry: metadata, symlink_metadata, is_file,
 is_dir, exists, try_exists, canonicalize, remove_file, rename. rusqlite's Connection::open* is
-SQLite itself. Tests (tests/ directories, *_tests.rs, #[cfg(test)] items) are not the live Host and
+SQLite itself. Tests (tests/ directories, *_tests.rs, #[cfg(test)] and #[cfg(all(test, ...))] items) are not the live Host and
 are not read.
 
 The check is static and reads one function at a time: it catches the pattern that caused the
@@ -41,11 +41,14 @@ STORE_CRATES = ("clarp-store-sqlite/",)
 
 # (file under server-rs/crates, function, a fragment of the call's line, why it is safe)
 ALLOWED = [
-    ("clarp-store-sqlite/src/client_events.rs", "open", "OpenOptions::new()",
-     "creates the client-events database with mode 600 before the store's connection opens it; "
-     "clarp-host's client_events::Desk opens its one Store lazily, under a mutex, only while it holds "
-     "no connection, and nothing else in the Host opens that file, so the process holds no lock on "
-     "it to lose"),
+    ("clarp-store-sqlite/src/perms.rs", "ensure_private_db_file", "OpenOptions::new()",
+     "creates the database file with mode 600 only where metadata has just said there is none, so no "
+     "connection of this process holds a lock on it; a file that is there is never opened, only its "
+     "mode is set"),
+    ("clarp-host/src/admin_tool/agent.rs", "agent_fork", "read_to_string(&file)",
+     "reads the list or the task text the caller wrote and names with --spec or --task-file; the "
+     "function names no database, only the word FILE in what it says of its options, which is also "
+     "the name of other modules' constants"),
     ("clarp-host/src/diagnostics.rs", "sample_from", "procfs.join(",
      "reads the kernel's /proc files; the function names fleet.db only to take its size with "
      "metadata, which opens no descriptor"),
@@ -65,7 +68,7 @@ def live_lines(text):
                 skip_until = None
             continue
         stripped = line.strip()
-        if stripped.startswith("#[cfg(test)]"):
+        if stripped.startswith(("#[cfg(test)]", "#[cfg(all(test,")):
             pending_test = True
             continue
         if pending_test:
@@ -186,6 +189,14 @@ fn config(dir: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
+    fn synthetic(dir: &Path) {
+        std::fs::write(dir.join("fleet.db"), b"synthetic").unwrap();
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[allow(clippy::unwrap_used)]
+mod linux_tests {
     fn synthetic(dir: &Path) {
         std::fs::write(dir.join("fleet.db"), b"synthetic").unwrap();
     }
