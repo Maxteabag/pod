@@ -155,15 +155,19 @@ directory is followed as usual.
 
 ## Language (Cartesia)
 
-A Cartesia request carries one language. For now (R168, an interim step) it is
-the agent's **first** language: the first code of its language set
-(`transcription.agent_languages`), else the Host's default language. An agent
-heard in `no,en` is therefore sent `no` even for an English sentence; choosing
-the language per clip from its text is a later step (V3). The code must be one the
+A Cartesia request carries one language: the one its words are written in. The
+agent says which, on each part it marks for the ear: `<speak lang="en">`,
+`<speak lang="nb">`. Spoken turns are told to. The Host does not detect the
+language from the text. A part with no `lang`, or with one that is no language
+code, is still spoken, in the agent's **first** hearing language: the first code
+of its language set (`transcription.agent_languages`), else the Host's default
+language. The herald's own line is sent as `en`. The code must be one the
 configured model speaks (sonic-3.6 and sonic-latest: 44 codes; sonic-3 and
 sonic-3.5: 42, Norwegian included; sonic-2 and sonic-turbo: 8 and 9, no
-Norwegian); `nb` and `nn` count as `no`. Anything else is sent as `en`. Other
-providers are not handed a language.
+Norwegian); `nb` and `nn` count as `no`. Anything else is sent as `en`, with
+a `cartesiaLanguageUnsupported` log line. Other providers are not handed the
+part's language: ElevenLabs and Gemini hear it from the text, a Google or
+Deepgram voice has its own, and Audio Central speaks the one its operator set.
 
 ## Delivery
 

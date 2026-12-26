@@ -670,7 +670,8 @@ Rules:
   shift; a positional `msg-` id changes with its line's position.
 - **The spoken part is not the written body.** An assistant row's `text` keeps its voice
   markup. What it marks with `<speak>…</speak>` is the part said aloud (the Host makes it a clip
-  where speech is set up). An app shows it as a separate spoken block, apart from the written
+  where speech is set up). The tag can say what language its words are in (`<speak lang="en">`),
+  so read it with its attributes. An app shows it as a separate spoken block, apart from the written
   body (iOS: unfolded and foldable, with replay; Android may draw a spoken summary row, for a
   long reply), or leaves it out (the desktop). The written body is the text outside the
   `<speak>` blocks, with the voice's own markup (`<vox>`, `<break>`, emotion tags) taken out. A

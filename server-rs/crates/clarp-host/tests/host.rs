@@ -20816,7 +20816,12 @@ fn an_agent_whose_user_is_with_another_raises_its_hand_and_is_heard_when_its_tur
     };
 
     // The user is with Rachel. Mike has something long to say: he raises his hand, in his
-    // own voice, and what he said is held.
+    // own voice, and what he said is held. The Host's own words are English, whatever
+    // language Mike is spoken to in.
+    host.post(
+        "/transcription-providers",
+        json!({ "agent_languages": { "mike": "no" } }),
+    );
     host.post("/select", json!({ "session": rachel }));
     says(&mike, &report);
     wait_for("the herald", || !audio().is_empty());
@@ -20847,7 +20852,9 @@ fn an_agent_whose_user_is_with_another_raises_its_hand_and_is_heard_when_its_tur
         .asked()
         .into_iter()
         .find(|request| request["transcript"] == "Mike here, ready for an update.");
-    assert_eq!(in_his_voice.unwrap()["voice"]["id"], "voice-of-mike");
+    let in_his_voice = in_his_voice.unwrap();
+    assert_eq!(in_his_voice["voice"]["id"], "voice-of-mike");
+    assert_eq!(in_his_voice["language"], "en");
     let fetched = fetch(&host, "", "GET", &format!("/audio/{name}"), &[], b"");
     assert_eq!((fetched.status, fetched.body.len()), (200, sound.len()));
     assert_eq!(

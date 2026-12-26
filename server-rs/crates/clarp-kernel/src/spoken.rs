@@ -13,7 +13,7 @@
 
 use std::sync::Arc;
 
-use clarp_speech::markup::{speak_blocks, spoken_chunks_for_tts, written_for_the_ear};
+use clarp_speech::markup::{SpeakBlock, speak_blocks, spoken_chunks_for_tts, written_for_the_ear};
 use serde::{Deserialize, Serialize};
 
 /// The most signs of one line: what an engine takes of a text at once.
@@ -83,6 +83,9 @@ pub struct Line {
     pub reply: String,
     /// What is said: the piece as the agent wrote it, as an engine is handed it.
     pub text: String,
+    /// The language the agent says it wrote it in (`en`, `nb-no`). None: it did not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lang: Option<String>,
     /// It begins a part of the reply that is for the ear. An agent the user is not looking
     /// at says who speaks there.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -137,7 +140,7 @@ pub fn lines_of(
     trace_id: Option<&str>,
     now_ms: i64,
 ) -> Vec<Line> {
-    lines_of_blocks(reply, turn, speak_blocks(text, false), trace_id, now_ms)
+    lines_of_blocks(reply, turn, speak_blocks(text), trace_id, now_ms)
 }
 
 /// The lines of a reply that marks nothing for the ear and whose listener has nothing else to
@@ -149,26 +152,24 @@ pub fn lines_of_written(
     trace_id: Option<&str>,
     now_ms: i64,
 ) -> Vec<Line> {
-    lines_of_blocks(
-        reply,
-        turn,
-        vec![written_for_the_ear(text)],
-        trace_id,
-        now_ms,
-    )
+    let written = SpeakBlock {
+        text: written_for_the_ear(text),
+        lang: None,
+    };
+    lines_of_blocks(reply, turn, vec![written], trace_id, now_ms)
 }
 
 fn lines_of_blocks(
     reply: &str,
     turn: u64,
-    blocks: Vec<String>,
+    blocks: Vec<SpeakBlock>,
     trace_id: Option<&str>,
     now_ms: i64,
 ) -> Vec<Line> {
     let name = reply.strip_prefix("r-").unwrap_or(reply);
     let mut lines = Vec::new();
     for block in blocks {
-        for (place, piece) in spoken_chunks_for_tts(block.trim(), MOST_SIGNS)
+        for (place, piece) in spoken_chunks_for_tts(block.text.trim(), MOST_SIGNS)
             .into_iter()
             .enumerate()
         {
@@ -177,6 +178,7 @@ fn lines_of_blocks(
                 turn,
                 reply: reply.to_string(),
                 text: piece,
+                lang: block.lang.clone(),
                 first: place == 0,
                 trace_id: trace_id.map(str::to_string),
                 queued_at_ms: now_ms,

@@ -79,6 +79,32 @@ fn every_agent_cartesia_request_uses_its_first_supported_language() {
     set(&host, "fr", Value::Null);
     speak(&host, "host default reply", "fr");
 
+    // An agent heard in Norwegian first, then English, answers in both: each part is sent as
+    // the language it says it is in, and one that says none as the first it is heard in.
+    set(&host, "fr", json!("no,en"));
+    host.send_aloud(
+        session,
+        "<speak lang=\"en\">bilingual english part</speak> Written. \
+         <speak lang=\"nb\">tospraaklig norsk del</speak> \
+         <speak lang=\"en-GB\">bilingual british part</speak> \
+         <speak>bilingual unmarked part</speak> \
+         <speak lang=\"English\">bilingual misnamed part</speak>",
+        "bilingual-reply",
+    );
+    for (text, language) in [
+        ("bilingual english part", "en"),
+        ("tospraaklig norsk del", "no"),
+        ("bilingual british part", "en"),
+        ("bilingual unmarked part", "no"),
+        ("bilingual misnamed part", "no"),
+    ] {
+        wait_for(text, || requested(text).is_some());
+        let sent = requested(text).unwrap();
+        assert_eq!(sent["language"], language, "{sent}");
+        let transcript = sent["transcript"].as_str().unwrap();
+        assert!(!transcript.contains('<'), "{sent}");
+    }
+
     set(&host, "fr", json!("nb,de"));
     configure("sonic-2", "cartesia", "none");
     speak(&host, "narrow model reply", "en");

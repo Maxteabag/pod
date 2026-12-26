@@ -12,6 +12,8 @@
 //! the words before the user's). Both are held to what that Host says for agents and
 //! settings made up for it (`tests/fixtures/told-vectors.json`, written by
 //! `server-rs/tools/told-vectors.py`).
+//! Since 26 Dec 2026 an agent is also asked to say which language each spoken part is in
+//! (`<speak lang="en">`); that Host never did, and the vectors were given the same words.
 //!
 //! How much an agent says while it works is told to every tool. The Python Host's hook for
 //! Claude Code left that clause out until 17 Nov 2026 (reference defect R21, mended there);

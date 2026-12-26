@@ -163,13 +163,41 @@ fn only_what_is_inside_speak_is_spoken_block_by_block() {
         "a block is spoken when it is whole"
     );
     assert_eq!(
-        speak_blocks(r#"<speak lang="en">x</speak>"#, false),
-        Vec::<String>::new()
+        spoken_pieces(r#"<speak lang="en">Marked.</speak>"#),
+        vec![("Marked.".to_string(), true)]
     );
-    assert_eq!(
-        speak_blocks(r#"<speak lang="en">x</speak>"#, true),
-        vec!["x"]
-    );
+}
+
+#[test]
+fn a_speak_block_says_the_language_it_is_written_in() {
+    let lang = |tag: &str| {
+        let blocks = speak_blocks(&format!("{tag}Words.</speak>"));
+        assert_eq!(blocks.len(), 1, "{tag} is spoken");
+        assert_eq!(blocks[0].text, "Words.", "{tag}");
+        blocks[0].lang.clone()
+    };
+    for (tag, language) in [
+        (r#"<speak lang="en">"#, "en"),
+        (r#"<speak lang="nb">"#, "nb"),
+        ("<speak lang='no'>", "no"),
+        ("<speak lang=en>", "en"),
+        (r#"<SPEAK LANG = " NB-NO ">"#, "nb-no"),
+        (r#"<speak voice="a" xml:lang="sv">"#, "sv"),
+    ] {
+        assert_eq!(lang(tag).as_deref(), Some(language), "{tag}");
+    }
+    // A block that names no language is still for the ear.
+    for tag in [
+        "<speak>",
+        "<speak >",
+        r#"<speak voice="a">"#,
+        r#"<speak lang="">"#,
+        r#"<speak lang="Norwegian">"#,
+        r#"<speak lang="no,en">"#,
+        r#"<speak hreflang="en">"#,
+    ] {
+        assert_eq!(lang(tag), None, "{tag}");
+    }
 }
 
 #[test]

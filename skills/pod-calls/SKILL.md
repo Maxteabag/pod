@@ -60,7 +60,8 @@ they speak next; they don't hear it now.
 
 Every success prints `"ok": true`, the updated `call`, and a `summary` such as
 "Mike joined the call." or "Put Theo on hold and called Omar." Confirm it
-aloud in one short `<speak>` line, in your own words. After a `switch` or
+aloud in one short `<speak lang="en">` line, in your own words (`lang` is the
+language you wrote it in, such as `en` or `no`). After a `switch` or
 `transfer` the user is talking to the other agent, so keep it to that line:
 "Okay, here's Nadia."
 
@@ -100,7 +101,7 @@ pod-admin call ring --reason "Possible water leak at pump 01" \
   end with the question you need answered.
 - `--wait` returns when the call is `answered`, `declined` or `missed`. When
   answered, their reply comes as your next turn with a `[Group call]` header;
-  answer it in short `<speak>` lines, as on a phone call.
+  answer it in short `<speak lang="en">` lines, as on a phone call.
 - Declined or missed: don't ring again straight away. Send a normal message or
   a decision instead; ring again only if it is still urgent.
 - Never ring for routine progress, a finished task, or anything a message

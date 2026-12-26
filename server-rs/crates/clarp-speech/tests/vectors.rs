@@ -74,11 +74,9 @@ fn what_is_spoken_is_what_the_python_host_speaks() {
     check("strip_ssml_for_plain_tts", |given| {
         markup::strip_ssml_for_plain_tts(text(given)).into()
     });
-    check("speak_blocks_bare", |given| {
-        markup::speak_blocks(text(given), false).into()
-    });
     check("speak_blocks_attributes", |given| {
-        markup::speak_blocks(text(given), true).into()
+        let blocks = markup::speak_blocks(text(given)).into_iter();
+        blocks.map(|block| block.text).collect()
     });
     check("spoken_chunks", |given| {
         let limit = usize::try_from(given[1].as_u64().unwrap()).unwrap();

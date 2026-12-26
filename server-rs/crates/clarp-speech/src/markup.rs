@@ -6,6 +6,7 @@
 //! | markup | shown | spoken |
 //! |---|---|---|
 //! | `<speak>…</speak>` | the markers go, the text stays | only what is inside is spoken at all |
+//! | `<speak lang="en">…</speak>` | the same | the same, and an engine that is told a language is told this one |
 //! | `<vox>…</vox>` (fillers: um, well) | dropped whole, with the punctuation only the filler needed | the words are spoken |
 //! | `<break/>` | dropped | kept for an engine that reads SSML, a space for one that does not |
 //! | `<speed/>` `<volume/>` `<emotion/>` | dropped | dropped |
@@ -56,8 +57,8 @@ patterns! {
     // A lowercase word or two in square brackets. What follows decides whether it is a tag:
     // see `emotion_tags`.
     EMOTION_TAG = r"\[[a-z][a-z' -]{2,30}\]";
-    SPEAK_BLOCK_BARE = r"(?is)<speak>(.*?)</speak>";
-    SPEAK_BLOCK_ATTR = r"(?is)<speak\b[^>]*>(.*?)</speak>";
+    SPEAK_BLOCK = r"(?is)<speak\b([^>]*)>(.*?)</speak>";
+    LANG_ATTRIBUTE = r#"(?i)(?:^|\s)(?:xml:)?lang\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'/]+))"#;
     SPEAK_REGION = r"(?is)(<speak\b[^>]*>)(.*?)(</speak>|$)";
     TTS_DROP_SSML = r"(?i)</?(?:speed|volume|emotion)\b[^>]*/?>";
     TEAM_BLOCK = r"(?is)<team\b[^>]*>.*?</team>";
@@ -361,23 +362,39 @@ pub fn written_part(text: &str) -> String {
     SPEAK_REGION.replace_all(text, "").into_owned()
 }
 
-/// The inner text of each closed `<speak>…</speak>` block, in order and as written.
-/// `attributes` also takes an opening tag with attributes (`<speak lang="en">`); without it
-/// only a bare `<speak>` counts. A turn's spoken blocks are read without attributes, as the
-/// Python Host reads them.
-pub fn speak_blocks(text: &str, attributes: bool) -> Vec<String> {
+/// A part of a reply that is for the ear.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SpeakBlock {
+    /// What is inside the tags, as written.
+    pub text: String,
+    /// The language the agent says it wrote the block in (`<speak lang="en">`), in small
+    /// letters. Nothing where it says none, or something that is no language tag.
+    pub lang: Option<String>,
+}
+
+/// Each closed `<speak>…</speak>` block, in order.
+pub fn speak_blocks(text: &str) -> Vec<SpeakBlock> {
     if !text.contains('<') {
         return Vec::new();
     }
-    let blocks = if attributes {
-        &*SPEAK_BLOCK_ATTR
-    } else {
-        &*SPEAK_BLOCK_BARE
-    };
-    blocks
+    SPEAK_BLOCK
         .captures_iter(text)
-        .map(|caps| caps[1].to_string())
+        .map(|caps| SpeakBlock {
+            text: caps[2].to_string(),
+            lang: language_marked(&caps[1]),
+        })
         .collect()
+}
+
+/// The language tag among the attributes of a `<speak>`, when its first part has the form of
+/// a language code (`en`, `nb-NO`).
+fn language_marked(attributes: &str) -> Option<String> {
+    let found = LANG_ATTRIBUTE.captures(attributes)?;
+    let value = found.iter().skip(1).flatten().next()?;
+    let tag = value.as_str().trim().to_ascii_lowercase();
+    let code = tag.split(['-', '_']).next().unwrap_or("");
+    let is_code = (2..=3).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_lowercase());
+    is_code.then_some(tag)
 }
 
 /// An emotion tag that stands bare inside `<speak>` is not shown either.
@@ -614,8 +631,8 @@ pub fn spoken_chunks_for_tts(text: &str, max_chars: usize) -> Vec<String> {
 /// speech engine can take. The second of a pair says whether the piece starts a block.
 pub fn spoken_pieces(reply: &str) -> Vec<(String, bool)> {
     let mut pieces = Vec::new();
-    for block in speak_blocks(reply, false) {
-        for (index, chunk) in spoken_chunks_for_tts(block.trim(), TTS_CHUNK_MAX_CHARS)
+    for block in speak_blocks(reply) {
+        for (index, chunk) in spoken_chunks_for_tts(block.text.trim(), TTS_CHUNK_MAX_CHARS)
             .into_iter()
             .enumerate()
         {

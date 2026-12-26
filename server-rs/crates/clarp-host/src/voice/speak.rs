@@ -85,6 +85,8 @@ impl Mouth {
         cartesia_language::language_for(first, model)
     }
 
+    /// `lang`: the language the words are known to be in. Without it, the first language the
+    /// agent is spoken to in is assumed.
     pub(super) fn engine_for_agent(
         &self,
         file: &Table,
@@ -92,6 +94,7 @@ impl Mouth {
         directory: &Directory,
         record: &AgentRecord,
         line_id: &str,
+        lang: Option<&str>,
     ) -> Option<Box<dyn Speaker>> {
         if provider == super::central::ENGINE {
             return Some(
@@ -100,7 +103,11 @@ impl Mouth {
             );
         }
         let cartesia = (provider == said::CARTESIA).then(|| {
-            self.cartesia_language(directory, speaker(record).who, &owner::cartesia_model(file))
+            let model = owner::cartesia_model(file);
+            match lang {
+                Some(lang) => cartesia_language::language_for(lang, &model),
+                None => self.cartesia_language(directory, speaker(record).who, &model),
+            }
         });
         self.engine(file, provider, SpeechUse::Turn, cartesia)
     }
@@ -501,7 +508,14 @@ impl Mouth {
             by.iter()
                 .filter_map(|(provider, voice)| {
                     Some((
-                        self.engine_for_agent(&owners, provider, &directory, record, &line.id)?,
+                        self.engine_for_agent(
+                            &owners,
+                            provider,
+                            &directory,
+                            record,
+                            &line.id,
+                            line.lang.as_deref(),
+                        )?,
                         voice.clone(),
                         provider.clone(),
                     ))
