@@ -11,6 +11,14 @@ fn status_normalization_handles_canonical_and_legacy_values() {
     assert_eq!(IntentionStatus::parse("working"), IntentionStatus::Active);
     assert_eq!(IntentionStatus::parse("review"), IntentionStatus::Verify);
     assert_eq!(IntentionStatus::parse("usage_limited"), IntentionStatus::Blocked);
+    for (raw, status) in [
+        ("waiting_on_you", IntentionStatus::WaitingOnYou),
+        ("possibly_dropped", IntentionStatus::PossiblyDropped),
+        ("blocked", IntentionStatus::Blocked),
+    ] {
+        assert_eq!(IntentionStatus::parse(raw), status);
+        assert_eq!(status.as_str(), raw, "it goes back to the Host under its own name");
+    }
     assert_eq!(IntentionStatus::parse("completed"), IntentionStatus::Done);
     assert_eq!(IntentionStatus::parse("closed_superseded"), IntentionStatus::Closed);
     assert_eq!(IntentionStatus::parse("dismissed"), IntentionStatus::Dismissed);
@@ -59,6 +67,30 @@ fn filter_tabs_match_active_all_done_and_needs_check() {
     for item in [&captured, &active, &blocked, &done, &closed, &dismissed] {
         assert!(IntentionFilter::All.matches(item));
     }
+}
+
+#[test]
+fn what_waits_or_may_be_dropped_needs_attention_and_is_not_blocked() {
+    let payload = parse_payload(json!({
+        "items": [
+            {"id": "w", "status": "waiting_on_you", "updated_at": 3},
+            {"id": "d", "status": "possibly_dropped", "updated_at": 2},
+            {"id": "b", "status": "blocked", "updated_at": 1},
+            {"id": "v", "status": "verify", "updated_at": 9},
+        ],
+        // The Host counts the first three as blocked.
+        "summary": {"total": 4, "blocked": 3, "verify": 1, "attention": 4},
+    }).as_object().unwrap());
+    let ids = |filter: IntentionFilter| -> Vec<&str> {
+        payload.items.iter().filter(|i| filter.matches(i)).map(|i| i.id.as_str()).collect()
+    };
+    assert_eq!(ids(IntentionFilter::Active), ["w", "d", "b", "v"], "the Host ranks the three alike");
+    assert_eq!(ids(IntentionFilter::NeedsCheck), ["w", "d", "b", "v"]);
+    assert_eq!(ids(IntentionFilter::Blocked), ["b"]);
+    let sent = &payload.summary;
+    assert_eq!((sent.blocked, sent.waiting_on_you, sent.possibly_dropped), (1, 1, 1));
+    assert_eq!((sent.attention, sent.active_open_count()), (4, 4));
+    assert_eq!(*sent, IntentionsSummary::compute(&payload.items, 0));
 }
 
 #[test]
