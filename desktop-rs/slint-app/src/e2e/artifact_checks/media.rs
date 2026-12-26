@@ -248,7 +248,12 @@ pub(super) fn file_stages(out: &str) -> Vec<Stage> {
             super::super::native_ui_checks::click("overview-open")
         })),
         ("file gone", Box::new(|app, window, elapsed| {
-            let gone = card(window, "file-gone").map(|c| c.status_text.to_string()).unwrap_or_default();
+            // Canvas has the keyboard in a pane of its own; the card is in the chat's.
+            let gone = app.pane_state.borrow().iter()
+                .flat_map(|pane| pane.messages.iter().collect::<Vec<_>>())
+                .flat_map(|row| row.artifacts.iter().collect::<Vec<_>>())
+                .find(|a| a.id == "file-gone")
+                .map(|c| c.status_text.to_string()).unwrap_or_default();
             if !gone.starts_with("Couldn't download") {
                 return elapsed > Duration::from_secs(3) && { check(false, &format!("an expired file says so: {gone:?}")); true };
             }
