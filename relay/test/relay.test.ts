@@ -543,3 +543,109 @@ describe('host reconnect and stream cleanup (P0-1)', () => {
     expect(sent.map(unpack).filter(f => f.kind === 0x7f)).toEqual([]);
   });
 });
+
+describe('streams that end out of turn', () => {
+  const soon = (work: Promise<unknown>) => Promise.race([
+    work.then(() => 'done', () => 'failed'),
+    new Promise(resolve => setTimeout(() => resolve('still waiting'), 500)),
+  ]);
+
+  it.each(['reconnects', 'disconnects'])('does not wait for a phone that stopped reading when the Host %s', async how => {
+    const { object, host, tags } = relay();
+    (host as any).close = () => { (host as any).readyState = 3; tags.delete(host); };
+    const pending = object.fetch(new Request('https://relay.test/events'));
+    await object.webSocketMessage(host, json(0x11, 1, { status: 200, headers: { 'content-type': 'text/event-stream' } }));
+    const response = await pending;
+    // Nobody reads the body: the write of this piece stays under way.
+    await object.webSocketMessage(host, frame(0x12, 1, encoder.encode('data: unread\n\n')));
+    if (how === 'reconnects') {
+      const reconnect = object.fetch(new Request('https://relay.test/connect', { headers: { Upgrade: 'websocket', 'x-relay-connect': '1' } }));
+      expect(await soon(reconnect)).toBe('done');
+      expect((await reconnect).status).toBe(101);
+      (await reconnect).webSocket!.accept();
+      sockets.push((await reconnect).webSocket!);
+    } else {
+      expect(await soon(object.webSocketClose(host, 1006, ''))).toBe('done');
+    }
+    expect(object['streams']()).toBe(0);
+    await expect(response.text()).rejects.toBeDefined();
+  });
+
+  it.each([['an end', 0x13], ['a close', 0x24]])('fails a request at once when %s comes before its head', async (_what, kind) => {
+    const { object, host } = relay();
+    const pending = object.fetch(new Request('https://relay.test/status'));
+    await object.webSocketMessage(host, frame(kind as number, 1));
+    expect(await soon(pending)).toBe('done');
+    expect((await pending).status).toBe(502);
+    expect(object['streams']()).toBe(0);
+  });
+
+  it('stops reading an upload the Host gave up, and frees its stream', async () => {
+    const { object, host, sent } = relay();
+    let cancelled = false;
+    const body = new ReadableStream({
+      start(controller) { controller.enqueue(encoder.encode('first part')); },
+      cancel() { cancelled = true; },
+    });
+    const pending = object.fetch(new Request('https://relay.test/upload', { method: 'POST', body }));
+    await new Promise(resolve => setTimeout(resolve, 5));
+    expect(sent.map(unpack).map(f => f.kind)).toEqual([1, 2]);
+    await object.webSocketMessage(host, frame(0x7f, 1));
+    expect(await soon(pending)).toBe('done');
+    expect((await pending).status).toBe(502);
+    expect(cancelled).toBe(true);
+    expect(object['streams']()).toBe(0);
+    expect(sent.map(unpack).map(f => f.kind)).toEqual([1, 2]);
+  });
+
+  it('hands on an answer that comes before the upload is whole', async () => {
+    const { object, host } = relay();
+    const body = new ReadableStream({ start(controller) { controller.enqueue(encoder.encode('first part')); } });
+    const pending = object.fetch(new Request('https://relay.test/upload', { method: 'POST', body }));
+    await new Promise(resolve => setTimeout(resolve, 5));
+    await object.webSocketMessage(host, json(0x11, 1, { status: 413, headers: {} }));
+    expect(await soon(pending)).toBe('done');
+    const response = await pending;
+    expect(response.status).toBe(413);
+    const text = response.text();
+    await object.webSocketMessage(host, frame(0x12, 1, encoder.encode('too large')));
+    await object.webSocketMessage(host, frame(0x13, 1));
+    expect(await text).toBe('too large');
+  });
+
+  it('fails only the request whose answer cannot be read', async () => {
+    const { object, host, sent } = relay();
+    const good = object.fetch(new Request('https://relay.test/status'));
+    const noJson = object.fetch(new Request('https://relay.test/status'));
+    const badHeader = object.fetch(new Request('https://relay.test/status'));
+    await object.webSocketMessage(host, new Uint8Array([0x11]).buffer);
+    await object.webSocketMessage(host, frame(0x11, 2, encoder.encode('{')));
+    await object.webSocketMessage(host, json(0x11, 3, { status: 200, headers: { 'x-name': 'one\ntwo' } }));
+    expect((await noJson).status).toBe(502);
+    expect((await badHeader).status).toBe(502);
+    expect(sent.map(unpack).filter(f => f.kind === 0x7f).map(f => f.id)).toEqual([2, 3]);
+    await object.webSocketMessage(host, json(0x11, 1, { status: 204, headers: {} }));
+    expect((await good).status).toBe(204);
+  });
+
+  it('keeps the first head when the Host sends a second', async () => {
+    const { object, host } = relay();
+    const pending = object.fetch(new Request('https://relay.test/status'));
+    await object.webSocketMessage(host, json(0x11, 1, { status: 200, headers: {} }));
+    const text = (await pending).text();
+    await object.webSocketMessage(host, json(0x11, 1, { status: 500, headers: {} }));
+    await object.webSocketMessage(host, frame(0x12, 1, encoder.encode('whole')));
+    await object.webSocketMessage(host, frame(0x13, 1));
+    expect(await text).toBe('whole');
+  });
+
+  it('closes the phone socket on a close it cannot read', async () => {
+    const { object, host } = relay();
+    const response = await object.fetch(new Request('https://relay.test/terminal/ada', { headers: { Upgrade: 'websocket' } }));
+    const phone = response.webSocket!; phone.accept(); sockets.push(phone);
+    const closed = new Promise<CloseEvent>(resolve => phone.addEventListener('close', resolve, { once: true }));
+    await object.webSocketMessage(host, frame(0x24, 1, encoder.encode('{')));
+    expect((await closed).code).toBe(1000);
+    expect(object['streams']()).toBe(0);
+  });
+});
