@@ -3,9 +3,10 @@
 //! Runs through the real Pod-Agent Intentions Janitor (`clarp-intentions-janitor`)
 //! with full tool access (shell, git, filesystem, full chat history, `pod-status-fork`,
 //! `pod-sub-agent`, and `pod-admin intention ...`) and zero hard-coded Rust veto rules.
+//! The timer alone passes over a sweep with nothing new to look at, for six hours at most.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use axum::{
@@ -27,12 +28,33 @@ use crate::fleet::Member;
 
 const ID: &str = "hygiene";
 
+/// How long the timer may go without a sweep while nothing changes: what the Host cannot see
+/// (a repository, a deployment, time passing) can still settle an intention.
+const UNCHANGED_AT_MOST_MS: i64 = 6 * 60 * 60 * 1_000;
+
+/// What a sweep had to go on: its instructions, and each open intention with when it was last
+/// written and when its owner or a helper last did anything.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Seen {
+    asked_as: (String, String),
+    open: Vec<(String, i64, i64)>,
+}
+
+/// Whether a sweep on the timer would find just what the last finished one found.
+fn nothing_new(last: Option<&(i64, Seen)>, now_ms: i64, seen: &Seen) -> bool {
+    last.is_some_and(|(at, before)| {
+        before == seen && now_ms.saturating_sub(*at) < UNCHANGED_AT_MOST_MS
+    })
+}
+
 /// Single-flight hygiene coordinator. Concurrent triggers coalesce into at most
 /// one follow-up sweep so periodic, idle, and manual runs never pile up duplicates.
 #[derive(Default)]
 pub(in crate::features::intentions) struct Worker {
     running: tokio::sync::Mutex<()>,
     pending: AtomicBool,
+    /// When the last finished sweep began, and what it had to go on.
+    last: Mutex<Option<(i64, Seen)>>,
 }
 
 impl Worker {
@@ -113,7 +135,7 @@ impl Worker {
         };
 
         let directory = app.fleet.directory();
-        let open_items: Vec<Value> = records
+        let open: Vec<&TrackedIntentionRecord> = records
             .iter()
             .filter(|r| {
                 !r.owner_session.is_empty()
@@ -122,13 +144,9 @@ impl Worker {
                         .by_session(&r.owner_session)
                         .is_some_and(|m| eligible(m))
             })
-            .map(|r| {
-                let member = directory.by_session(&r.owner_session);
-                summarize_open(r, member, now_ms)
-            })
             .collect();
 
-        if open_items.is_empty() {
+        if open.is_empty() {
             record(
                 app,
                 "intentions",
@@ -141,6 +159,37 @@ impl Worker {
             return;
         }
 
+        let seen = Seen {
+            asked_as: (cfg.prompt.clone(), cfg.model.clone()),
+            open: open
+                .iter()
+                .map(|r| {
+                    let active = std::iter::once(&r.owner_session)
+                        .chain(&r.worker_sessions)
+                        .filter_map(|session| directory.by_session(session))
+                        .map(|member| member.agent.view().last_activity_ms)
+                        .max();
+                    (r.id.clone(), r.updated_at, active.unwrap_or_default())
+                })
+                .collect(),
+        };
+        if source == "interval" && nothing_new(self.last().as_ref(), now_ms, &seen) {
+            record(
+                app,
+                "intentions",
+                ID,
+                "skipped",
+                Some(0),
+                0,
+                Some("unchanged"),
+            );
+            return;
+        }
+
+        let open_items: Vec<Value> = open
+            .iter()
+            .map(|r| summarize_open(r, directory.by_session(&r.owner_session), now_ms))
+            .collect();
         let prompt = build_hygiene_prompt(&cfg.prompt, source, &open_items);
         let receipt = agent::run_trigger(app, ID, prompt, &cfg.model).await;
         record(
@@ -152,6 +201,13 @@ impl Worker {
             receipt.latency_ms,
             receipt.reason.as_deref(),
         );
+        if receipt.outcome == "completed" {
+            *self.last() = Some((now_ms, seen));
+        }
+    }
+
+    fn last(&self) -> std::sync::MutexGuard<'_, Option<(i64, Seen)>> {
+        self.last.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -198,4 +254,27 @@ fn build_hygiene_prompt(instructions: &str, source: &str, open_items: &[Value]) 
             "open_intentions": open_items,
         }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_timer_passes_over_only_an_unchanged_list_and_not_for_long() {
+        let seen = |updated, active| Seen {
+            asked_as: ("Keep the list.".into(), String::new()),
+            open: vec![("int-1".into(), updated, active)],
+        };
+        let last = Some((1_000, seen(5, 7)));
+        let passes = |now, seen: Seen| nothing_new(last.as_ref(), now, &seen);
+        assert!(passes(2_000, seen(5, 7)));
+        assert!(!passes(2_000, seen(6, 7)), "written on");
+        assert!(!passes(2_000, seen(5, 8)), "its chat went on");
+        assert!(!passes(1_000 + UNCHANGED_AT_MOST_MS, seen(5, 7)));
+        assert!(!nothing_new(None, 2_000, &seen(5, 7)), "never swept");
+        let mut told = seen(5, 7);
+        told.asked_as.0 = "Close what is done.".into();
+        assert!(!passes(2_000, told), "new instructions");
+    }
 }
