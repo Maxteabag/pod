@@ -375,6 +375,11 @@ coordination = {"on": False, "visibility": "hide", "overrides": {}}
 proactive = {"on": False, "settings": {"second_thought_enabled": True, "lingering_enabled": False,
                                        "provider": "claude", "model": "claude-opus-5-6", "quiet_hours_start": 22,
                                        "quiet_hours_end": 8, "daily_budget": 4, "taps_today": 1}}
+# The two Janitor Defaults (feature janitor_default_tiers, Host contract 311),
+# offered with proactive thinking, whose model the Deep one is.
+janitor_defaults = {"fast": {"backend": "claude", "model": "claude-sonnet-5-6", "effort": ""},
+                    "deep": {"backend": "claude", "model": "claude-opus-5-6", "effort": ""},
+                    "deep_backends": ["claude", "codex", "agy-acp"]}
 # The owner's settings of lanes (feature lane_settings, Rust Host contract
 # 178): off until /__control/lane-settings turns it on. `settings` are the
 # values the Host uses, `held` what the lanes hold now.
@@ -2081,6 +2086,7 @@ class Handler(BaseHTTPRequestHandler):
                 features.append("hidden_coordination")
             if proactive["on"]:
                 features.append("proactive_thinking")
+                features.append("janitor_default_tiers")
             if transit["on"]:
                 features.append("agent_backend_transit")
             if audience_returns:
@@ -2159,6 +2165,9 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/proactive-settings" and proactive["on"]:
             with state_lock:
                 return self.reply(200, proactive["settings"])
+        if url.path == "/janitors/defaults" and proactive["on"]:
+            with state_lock:
+                return self.reply(200, {**janitor_defaults["fast"], **janitor_defaults})
         if url.path == "/agents/snapshot":
             if not roster_release.wait(30):
                 return self.reply(503, {"error": "fixture held roster snapshot"})
@@ -2803,6 +2812,16 @@ class Handler(BaseHTTPRequestHandler):
             with state_lock:
                 host_update["auto_update"] = body["auto_update"]
             return self.reply(200, body)
+        if path == "/janitors/defaults" and proactive["on"]:
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
+            record({"method": "PATCH", "path": path, "body": body})
+            with state_lock:
+                for tier in ("fast", "deep"):
+                    asked = body.get(tier, {})
+                    if asked.get("backend", janitor_defaults[tier]["backend"]) != janitor_defaults[tier]["backend"]:
+                        janitor_defaults[tier].update(model="", effort="")
+                    janitor_defaults[tier].update(asked)
+                return self.reply(200, {**janitor_defaults["fast"], **janitor_defaults})
         if module_contract != "257" or not path.startswith("/modules/"):
             return self.reply(404, {"error": "unknown route"})
         return self.module_write("PATCH", path, json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0")))))

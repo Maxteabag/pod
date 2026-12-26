@@ -31,7 +31,7 @@ Read or change them on the local Host:
   `model`, `effort` (string, or `null` to unset). Deep takes only a tool in
   `deep_backends`. Another `backend` without a `model` leaves the model to that tool.
 
-Apps: Desktop **Settings → Connected Host → Janitors**, iOS **Settings → Janitors**.
+Apps: Desktop **Settings → Connected Host → Chats and alerts → Janitors**, iOS **Settings → Janitors**.
 A Host from contract 285 to 310 has only the flat fields, one default for all.
 
 The router that turns speech into work in Oracle and live calls follows these defaults

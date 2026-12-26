@@ -1,0 +1,40 @@
+#. Settings, section heading (noun): background helpers and the models they run on
+msgid "Janitors"
+msgstr "管家"
+
+#. Settings > Janitors, row label (provider): the helpers that must answer quickly
+msgid "Fast janitors"
+msgstr "快速管家"
+
+#. Settings > Janitors, under Fast janitors: which ones they are
+msgid "Message routing, alerts, decisions, intentions and stories."
+msgstr "消息分派、提醒、决策、意图和故事。"
+
+#. Settings > Janitors, row label (noun): the fast janitors' AI model
+msgid "Fast model"
+msgstr "快速模型"
+
+#. Settings > Janitors, under Fast model
+msgid "Runs often while you wait, so speed counts."
+msgstr "经常在你等待时运行，因此速度很重要。"
+
+#. Settings > Janitors, row label (noun): how hard the fast janitors' model thinks
+msgid "Fast effort"
+msgstr "快速推理强度"
+
+#. Settings > Janitors, row label (provider): the helpers whose judgment matters more than speed
+msgid "Deep janitors"
+msgstr "深度管家"
+
+#. Settings > Janitors, under Deep janitors: which ones they are
+msgid "Second Thought, Lingering, Goal keeper and speech vocabulary."
+msgstr "再想一想、后台思考、目标管家和语音词汇。"
+
+#. Settings > Janitors, row label (noun): the deep janitors' AI model
+msgid "Deep model"
+msgstr "深度模型"
+
+#. Settings > Janitors, row label (noun): how hard the deep janitors' model thinks
+msgid "Deep effort"
+msgstr "深度推理强度"
+

@@ -1,0 +1,36 @@
+#. Settings > Janitors, row label (provider): the helpers that must answer quickly
+msgid "Fast janitors"
+msgstr "Raske vaktmestere"
+
+#. Settings > Janitors, under Fast janitors: which ones they are
+msgid "Message routing, alerts, decisions, intentions and stories."
+msgstr "Fordeling av meldinger, varsler, beslutninger, intensjoner og historier."
+
+#. Settings > Janitors, row label (noun): the fast janitors' AI model
+msgid "Fast model"
+msgstr "Rask modell"
+
+#. Settings > Janitors, under Fast model
+msgid "Runs often while you wait, so speed counts."
+msgstr "Kjører ofte mens du venter, så farten teller."
+
+#. Settings > Janitors, row label (noun): how hard the fast janitors' model thinks
+msgid "Fast effort"
+msgstr "Rask innsats"
+
+#. Settings > Janitors, row label (provider): the helpers whose judgment matters more than speed
+msgid "Deep janitors"
+msgstr "Grundige vaktmestere"
+
+#. Settings > Janitors, under Deep janitors: which ones they are
+msgid "Second Thought, Lingering, Goal keeper and speech vocabulary."
+msgstr "Ettertanke, Bakgrunnstanker, Målvokter og ordliste for tale."
+
+#. Settings > Janitors, row label (noun): the deep janitors' AI model
+msgid "Deep model"
+msgstr "Grundig modell"
+
+#. Settings > Janitors, row label (noun): how hard the deep janitors' model thinks
+msgid "Deep effort"
+msgstr "Grundig innsats"
+

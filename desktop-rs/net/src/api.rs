@@ -589,6 +589,10 @@ impl ApiClient {
         self.delete(tag, &path);
     }
 
+    pub fn patch_json(&self, tag: &str, path: &str, body: Value) {
+        self.send_json(tag, Method::PATCH, path, &[], Body::Json(body), None, JsonMode::Normal);
+    }
+
     pub fn put_json(&self, tag: &str, path: &str, body: Value) {
         self.send_json(tag, Method::PUT, path, &[], Body::Json(body), None, JsonMode::Normal);
     }

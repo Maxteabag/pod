@@ -109,6 +109,7 @@ impl Engine {
         self.queue_server_info(object);
         self.send_while_working_server_info(object);
         self.proactive_server_info(object);
+        self.janitor_defaults_server_info(object);
         self.artifact_summary_server_info(object);
         self.note_artifact_libraries(object);
     }
@@ -228,7 +229,7 @@ impl Engine {
             self.handle_pairing(object);
             return;
         }
-        if self.live_json(tag, object) || self.lanes_json(tag, object) || self.coordination_json(tag, object) || self.transit_json(tag, object) || self.chat_view_json(tag) || self.roster_rows_json(tag, object) || self.send_while_working_json(tag, object) || self.proactive_json(tag, object) {
+        if self.live_json(tag, object) || self.lanes_json(tag, object) || self.coordination_json(tag, object) || self.transit_json(tag, object) || self.chat_view_json(tag) || self.roster_rows_json(tag, object) || self.send_while_working_json(tag, object) || self.proactive_json(tag, object) || self.janitor_defaults_json(tag, object) {
             return;
         }
         if tag == "server-info" {
@@ -400,7 +401,7 @@ impl Engine {
             return;
         }
         self.stop_failure(tag);
-        if self.history_reply(tag, None) || self.branch_reply(tag, None) || self.turn_retry_failure(tag, message, status) || self.sign_in_failure(tag, message, status) || self.form_events_failure(tag, message, status) || self.host_status_failed(tag, &detail) || self.loaded_skills_failure(tag, &detail, status) || self.narrator_failure(tag, status) || self.live_failure(tag, &detail, status) || self.lanes_failure(tag, message, status) || self.coordination_failure(tag, &detail) || self.transit_failure(tag, message, status) || self.chat_view_failure(tag) || self.send_while_working_failure(tag, &detail) || self.proactive_failure(tag, &detail, status) || self.roster_rows_failure(tag, status) || self.host_search_failure(tag, message, status) || self.chat_find_failure(tag, message, status) {
+        if self.history_reply(tag, None) || self.branch_reply(tag, None) || self.turn_retry_failure(tag, message, status) || self.sign_in_failure(tag, message, status) || self.form_events_failure(tag, message, status) || self.host_status_failed(tag, &detail) || self.loaded_skills_failure(tag, &detail, status) || self.narrator_failure(tag, status) || self.live_failure(tag, &detail, status) || self.lanes_failure(tag, message, status) || self.coordination_failure(tag, &detail) || self.transit_failure(tag, message, status) || self.chat_view_failure(tag) || self.send_while_working_failure(tag, &detail) || self.proactive_failure(tag, &detail, status) || self.janitor_defaults_failure(tag, &detail) || self.roster_rows_failure(tag, status) || self.host_search_failure(tag, message, status) || self.chat_find_failure(tag, message, status) {
             return;
         }
         if tag == "desktop-presence" || tag == "application-activity" || tag == "client-event" {

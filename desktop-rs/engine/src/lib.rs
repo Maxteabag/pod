@@ -53,6 +53,7 @@ pub mod live;
 mod loaded_skills;
 mod queue;
 mod send_while_working;
+mod janitor_defaults;
 mod proactive;
 mod stop;
 mod stories;
@@ -568,6 +569,7 @@ pub struct Engine {
     launch: lifecycle::Launch,
     queue: queue::TurnQueue,
     send_while_working: send_while_working::SendWhileWorking,
+    janitor_defaults: janitor_defaults::JanitorDefaults,
     proactive: proactive::Proactive,
 
     // panels
@@ -808,6 +810,7 @@ impl Engine {
             launch,
             queue: queue::TurnQueue::default(),
             send_while_working: send_while_working::SendWhileWorking::default(),
+            janitor_defaults: janitor_defaults::JanitorDefaults::default(),
             proactive: proactive::Proactive::default(),
             updates: Default::default(),
             transcript_images: Default::default(),

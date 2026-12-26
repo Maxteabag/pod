@@ -17,6 +17,12 @@ fn offered(app: &App) -> bool {
     app.engine.borrow().proactive_offered()
 }
 
+/// Its provider and model are rows here only on a Host without the two
+/// Janitor Defaults: they are the Deep one there, in that section.
+fn own_model(app: &App) -> bool {
+    offered(app) && !super::janitors::offered(app)
+}
+
 fn settings(app: &App) -> pro::Settings {
     app.engine.borrow().proactive_settings()
 }
@@ -154,7 +160,7 @@ pub(super) fn register() -> Vec<Setting> {
                 app.engine.borrow_mut().set_proactive(&fields);
             },
         )
-        .when(offered),
+        .when(own_model),
         Setting::choice(
             e(
                 "proactive-model",
@@ -173,7 +179,7 @@ pub(super) fn register() -> Vec<Setting> {
             |app| settings(app).model,
             |app, _, value| set(app, "model", value),
         )
-        .when(offered),
+        .when(own_model),
         hour(false),
         hour(true),
         Setting::number(

@@ -30,6 +30,7 @@ pub mod host_down;
 pub mod host_mode;
 pub mod hosts;
 pub mod jobs;
+pub mod janitor_defaults;
 pub mod json;
 pub mod instance;
 pub mod intentions;
