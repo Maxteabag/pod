@@ -9,10 +9,10 @@
 //! heard it from `ready` and `final`. Client binary PCM16 frames go upstream; `interim`,
 //! `segment` and one `final` come back in the same shape whichever engine hears.
 //!
-//! Each engine listens for the `listen_for` list a model curated for the chat the start frame
-//! names, as the model wrote it (`crate::vocabulary`), and for nothing beside it. The list is
-//! read while the socket to the engine is being opened, and audio a client sends before `ready` is kept and handed on
-//! once the engine has opened, not dropped, across a fallback too.
+//! Each engine listens for the list a model curated for the chat the start frame names, as the
+//! model wrote it (`crate::vocabulary`), and for nothing beside it. The list is read while the
+//! socket to the engine is being opened, and audio a client sends before `ready` is kept and
+//! handed on once the engine has opened, not dropped, across a fallback too.
 
 mod gemini;
 mod scribe;
