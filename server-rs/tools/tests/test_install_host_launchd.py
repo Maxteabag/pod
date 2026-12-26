@@ -13,7 +13,7 @@ def handoff(port, fault="", upgrade=True):
     port_free = SOURCE[SOURCE.index("port_free() {"):SOURCE.index("# Waits until the run")]
     # Shorten only the busy-port deadline. The probe still has to bind the real port.
     port_free = port_free.replace("monotonic() + 30", "monotonic() + 1")
-    restart = SOURCE[SOURCE.index('    previous_plist=""'):SOURCE.index('    echo "to pair a phone:"', SOURCE.index('    previous_plist=""'))]
+    restart = SOURCE[SOURCE.index('    previous_plist=""'):SOURCE.index('\n    next_steps\n', SOURCE.index('    previous_plist=""')) + 1]
     script = """
 set -eu
 units=$PWD
