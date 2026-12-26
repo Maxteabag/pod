@@ -370,7 +370,7 @@ export component Row inherits Rectangle {
                         // Clip the same shaped and elided text into bands. Solid
                         // glyph ink works with both the hardware and software renderers.
                         property <int> bands: 8;
-                        property <float> phase: Math.mod(Motion.glow / 1750ms, 1.0) * 1.8 - 0.4;
+                        property <float> phase: Math.mod(Motion.spin / 1750ms, 1.0) * 1.8 - 0.4;
                         property <color> low: Palette.shimmer-muted-low.mix(Palette.chrome-text, 0.34);
                         for band in shimmer.bands: Rectangle {
                             x: Math.round(shimmer.width * band / shimmer.bands / Grid.device) * Grid.device;

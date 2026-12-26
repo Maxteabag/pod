@@ -314,7 +314,9 @@ pub fn sync(app: &crate::App, window: &crate::AppWindow) {
         }
     }
     if window.get_sidebar_visible() {
-        glow |= app.has_busy_chat.get();
+        // The names shimmer on `spin`: on the chat's tick the two would be
+        // repainted as one box over everything between them.
+        spin |= app.has_busy_chat.get();
     }
     let demand = Demand { spin, glow };
     let prev = DEMAND.with(|d| d.replace(demand));
