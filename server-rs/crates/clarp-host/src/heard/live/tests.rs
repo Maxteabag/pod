@@ -667,3 +667,49 @@ async fn live_stream_compiles_the_vocabulary_while_the_upstream_socket_opens() {
         "the compile waited for the dial"
     );
 }
+
+/// An engine as the test needs one: it is only told things.
+struct OnlyTold;
+
+impl Engine for OnlyTold {
+    const ID: &'static str = "told";
+    const NAME: &'static str = "Told";
+    fn audio(&self, pcm: &[u8]) -> WsMessage {
+        WsMessage::Binary(pcm.to_vec().into())
+    }
+    fn end(&self) -> WsMessage {
+        WsMessage::Text("end".into())
+    }
+    fn read(&mut self, _message: &Value, _ended: bool) -> Step {
+        Step::go(Vec::new())
+    }
+    fn heard(&self) -> (String, String) {
+        Default::default()
+    }
+}
+
+/// An engine that is gone without a word takes nothing more. The dictation waited for it for
+/// ever: neither the words it had heard nor a failure reached the client.
+#[tokio::test]
+async fn an_engine_that_takes_nothing_more_ends_the_stream() {
+    let mut full = Box::pin(futures_util::sink::unfold((), |(), _: WsMessage| {
+        std::future::pending::<Result<(), ()>>()
+    }));
+    let mut eof = Eof {
+        sent: false,
+        at: None,
+        deadline: None,
+        wait: Duration::from_secs(1),
+        takes: Duration::from_millis(50),
+    };
+    let audio = pass_on(&mut full, &OnlyTold, Said::Audio(vec![1, 2]), &mut eof);
+    let audio = tokio::time::timeout(Duration::from_secs(10), audio).await;
+    let failed = audio.expect("the wait for the engine ends").unwrap_err();
+    assert_eq!(failed.unwrap().0, "upstream_closed");
+    assert!(!eof.sent);
+
+    // The word that the audio ended: the stream ends with what was heard, and fails for nothing.
+    let end = pass_on(&mut full, &OnlyTold, Said::End, &mut eof);
+    let end = tokio::time::timeout(Duration::from_secs(10), end).await;
+    assert_eq!(end.expect("the wait for the engine ends"), Err(None));
+}
