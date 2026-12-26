@@ -38,3 +38,10 @@ msgstr "Modèle approfondi"
 msgid "Deep effort"
 msgstr "Effort approfondi"
 
+#. Settings > Janitors, under Fast effort
+msgid "How hard the fast janitors' model thinks."
+msgstr "Degré de réflexion du modèle des concierges rapides."
+
+#. Settings > Janitors, under Deep effort
+msgid "How hard the deep janitors' model thinks."
+msgstr "Degré de réflexion du modèle des concierges approfondis."

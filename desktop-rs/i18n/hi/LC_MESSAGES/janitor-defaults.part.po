@@ -38,3 +38,10 @@ msgstr "गहन मॉडल"
 msgid "Deep effort"
 msgstr "गहन प्रयास स्तर"
 
+#. Settings > Janitors, under Fast effort
+msgid "How hard the fast janitors' model thinks."
+msgstr "तेज़ जैनिटर का मॉडल कितनी गहराई से सोचता है।"
+
+#. Settings > Janitors, under Deep effort
+msgid "How hard the deep janitors' model thinks."
+msgstr "गहन जैनिटर का मॉडल कितनी गहराई से सोचता है।"

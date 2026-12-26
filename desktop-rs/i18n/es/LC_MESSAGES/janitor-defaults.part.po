@@ -38,3 +38,10 @@ msgstr "Modelo minucioso"
 msgid "Deep effort"
 msgstr "Esfuerzo minucioso"
 
+#. Settings > Janitors, under Fast effort
+msgid "How hard the fast janitors' model thinks."
+msgstr "Cuánto piensa el modelo de los conserjes rápidos."
+
+#. Settings > Janitors, under Deep effort
+msgid "How hard the deep janitors' model thinks."
+msgstr "Cuánto piensa el modelo de los conserjes minuciosos."
