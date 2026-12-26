@@ -826,7 +826,7 @@ agent row carries `second_thought` and `lingering` (`default`, `on`, `off`: the 
 and `proactive_eligible` (false for helpers, janitors, internal and archived agents, and agents bound
 to a provider of their own); a tap the Host delivered is a system row of `GET /log` that carries
 `proactive`. Both tracks are off until the owner turns them on (`/proactive-settings`,
-`POST /agent-proactive`). The retired Python reference has none of it. The conformance register
+`POST /agent-proactive`), and so is the owner's audit trail of them (contract 309, `/proactive-audit`). The retired Python reference has none of it. The conformance register
 covers the three row fields' addition in the snapshot, archived roster and made-agent response.
 
 ## Native Host updates

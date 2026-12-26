@@ -15,14 +15,17 @@
 //! look are the model's judgement under a short prompt. The Host holds only plumbing and the hard
 //! boundaries: who may be read at all ([`eligible`]) and where it is on, the owner's quiet hours, a
 //! fleet-wide cap on taps a day ([`ledger`]), and the time a run may take ([`WITHIN`]).
+//!
+//! Where the owner asks for it, why each check spoke or stayed silent is kept ([`audit`]).
 
+pub(crate) mod audit;
 pub(crate) mod exchanges;
 pub(crate) mod ledger;
 mod lingering;
 mod routes;
 mod second_thought;
 
-pub(crate) use routes::{agent_set, get, set};
+pub(crate) use routes::{agent_set, audit_clear, audit_get, get, set};
 
 use std::time::Duration;
 
@@ -78,6 +81,7 @@ const KEY_MODEL: &str = "proactive.model";
 const KEY_QUIET_START: &str = "proactive.quiet_hours_start";
 const KEY_QUIET_END: &str = "proactive.quiet_hours_end";
 const KEY_BUDGET: &str = "proactive.daily_budget";
+const KEY_AUDIT: &str = "proactive.audit_log";
 
 /// One of the two ways of thinking on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -149,6 +153,8 @@ pub(crate) struct Settings {
     pub quiet_end: u8,
     /// How many taps, of both tracks together, the whole fleet may deliver in a local day.
     pub daily_budget: u32,
+    /// Whether each check's reasoning is kept for the owner's Diagnostics ([`audit`]).
+    pub audit_log: bool,
 }
 
 impl Default for Settings {
@@ -161,6 +167,7 @@ impl Default for Settings {
             quiet_start: 22,
             quiet_end: 8,
             daily_budget: 4,
+            audit_log: false,
         }
     }
 }
@@ -192,6 +199,7 @@ impl Settings {
             daily_budget: stored(KEY_BUDGET)
                 .and_then(|word| word.trim().parse::<u32>().ok())
                 .map_or(base.daily_budget, |budget| budget.min(MAX_DAILY_BUDGET)),
+            audit_log: flag(KEY_AUDIT).unwrap_or(base.audit_log),
         }
     }
 
@@ -209,6 +217,7 @@ impl Settings {
             (KEY_QUIET_START, self.quiet_start.to_string()),
             (KEY_QUIET_END, self.quiet_end.to_string()),
             (KEY_BUDGET, self.daily_budget.to_string()),
+            (KEY_AUDIT, self.audit_log.to_string()),
         ]
         .into_iter()
         .map(|(key, value)| (key.to_owned(), value))
@@ -222,14 +231,14 @@ impl Settings {
         };
         for (key, value) in asked {
             match key.as_str() {
-                "second_thought_enabled" | "lingering_enabled" => {
+                "second_thought_enabled" | "lingering_enabled" | "audit_log" => {
                     let on = value
                         .as_bool()
                         .ok_or_else(|| format!("{key} must be true or false"))?;
-                    if key == "second_thought_enabled" {
-                        self.second_thought = on;
-                    } else {
-                        self.lingering = on;
+                    match key.as_str() {
+                        "second_thought_enabled" => self.second_thought = on,
+                        "lingering_enabled" => self.lingering = on,
+                        _ => self.audit_log = on,
                     }
                 }
                 "provider" => {
@@ -297,6 +306,7 @@ impl Settings {
             "quiet_hours_start": self.quiet_start,
             "quiet_hours_end": self.quiet_end,
             "daily_budget": self.daily_budget,
+            "audit_log": self.audit_log,
             "taps_today": taps_today,
         })
     }
@@ -391,6 +401,9 @@ fn written(ms: i64) -> String {
         })
         .unwrap_or_default()
 }
+
+/// How a check whose message [`deliver`] did not deliver ended.
+const UNDELIVERED: &str = "dropped: turned off, quiet hours or budget";
 
 /// Writes a tap into the agent's chat as a quiet row of the Host's, once under `name`, after the
 /// last checks of the hard boundaries, any of which may have changed since the run began: the

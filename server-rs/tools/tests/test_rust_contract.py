@@ -113,6 +113,7 @@ def test_optional_features_keep_their_introduction_contract():
         306: {"agent_messages_read_together"},
         307: {"artifact_libraries_etag"},
         308: {"oracle_transcript_history"},
+        309: {"proactive_audit_log"},
         299: {"agent_conversations_etag"},
         297: {"client_control_android"},
     }
