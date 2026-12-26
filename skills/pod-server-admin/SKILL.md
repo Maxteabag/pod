@@ -481,15 +481,18 @@ lanes".
 ## Proactive thinking: Second Thought and Lingering (Rust Host contract 304, feature `proactive_thinking`)
 
 Two opt-in background behaviours, both off until the owner turns them on, globally or per agent:
-**Second Thought** re-reads a completed turn of the user's (with the tools the agent used) and speaks
-into that chat only when it finds a new, verified fact, a mistake or a clearly better option. It runs
-with full agent access in the agent's workspace (files, shell, the user's settings, skills and MCP
-servers, no permission prompts), ephemeral and isolated from the agent's live session, for at most
-three minutes, and is ended when the chat moves on. It is told not to contact people, spend money or
-destroy anything, and to raise in its tap what needs the user's approval;
-**Lingering** is one shared background mind that reads the new exchanges of the chats where it is on
-(read-only, with web search and web fetch), keeps one notebook (`lingering-notebook.md` in the Host's
-data folder, previous version in `lingering-notebook.md.bak`) and rarely taps the user in the chat it is about. Both respect quiet
+**Second Thought** re-reads a completed turn of the user's (with the tools the agent used) in the
+agent's workspace and speaks into that chat only when it finds a new, verified fact, a mistake or a
+clearly better option. A new message does not end it: when the chat went on meanwhile, the model
+judges whether its finding still matters, and rewords it or stays silent;
+**Lingering** is one shared background mind that reads the new exchanges of the chats where it is on,
+keeps one notebook (`lingering-notebook.md` in the Host's data folder, previous version in
+`lingering-notebook.md.bak`) and rarely taps the user in the chat it is about.
+Both run with full agent access (files, shell, the user's settings, skills and MCP servers, no
+permission prompts), ephemeral and isolated from every agent's live session, for at most 15 minutes,
+as deep as the model finds worth it; for longer work they may start a detached helper with
+`pod-sub-agent`. They are told not to contact people, spend money or destroy anything without
+approval, and to raise that in the tap; the Host does not enforce it. Both respect quiet
 hours and one fleet-wide number of taps a day. A tap is a system row in the chat with `proactive`
 set, and the owner's phone is pushed it (agent's name, the tap's words) like an agent note, unless
 the chat is muted or snoozed or update notifications are off; a silent check leaves nothing. Helpers, janitors, archived agents and agents bound to a

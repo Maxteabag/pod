@@ -1,7 +1,9 @@
 //! Track B, Lingering: one shared background mind, never one per agent. Now and then, outside
 //! quiet hours, it reads the exchanges that are new since it last read them in the chats where it
-//! is on, keeps one plain notebook, and rarely taps the user on the shoulder in the chat its
-//! thought is about. With nothing new to read it asks no model.
+//! is on, looks further with all an agent's turn may use ([`super::REACH`]) where it finds that
+//! worth it, keeps one plain notebook, and rarely taps the user on the shoulder in the chat its
+//! thought is about. It has no conversation and holds no agent's. With nothing new to read it asks
+//! no model.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -14,20 +16,32 @@ use super::{Settings, Track, exchanges, ledger};
 use crate::config::EffectiveGateway;
 use crate::edge::App;
 use crate::fleet::Member;
+use crate::once;
 
 /// The prompt of the eval of 25 Dec 2026 (4 taps in 14 real days, all 4 useful), with the user
-/// unnamed, the notebook given and answered in place of a file, and the window it reads named.
+/// unnamed, the notebook given and answered in place of a file, the window it reads named, and
+/// since 26 Dec 2026 with full access.
 const PROMPT: &str = "You're a sharp teammate who quietly follows the user's chats with their AI \
 agents, the way a good colleague keeps thinking about things after the conversation ends. It is now \
 {now} (local time).
 
 You keep a private notebook, shown below. Write whatever you want to remember there, in whatever form \
-suits you, and give it back whole as `notebook` (or empty to keep it as it is). You can search the \
-web. Below are the new messages since you last looked, across {chats} of their chats (the user's \
-messages verbatim, agent replies as short excerpts).
+suits you, and give it back whole as `notebook` (or empty to keep it as it is). Below are the new \
+messages since you last looked, across {read} of their chats (the user's messages verbatim, agent \
+replies as short excerpts).{left_out} The `clarp-memory` and `pod-sessions` skills find the whole \
+of a conversation.
+
+{reach}
 
 Silence is the default; the user already gets plenty of messages. Tap them on the shoulder only if \
-something is genuinely worth it now. A tap goes into the chat it names.
+something is genuinely worth it now. A tap goes into the chat it names, any of these:
+
+<chats>
+{chats}
+</chats>
+
+You run as no agent yourself: start a helper with `CLARP_SESSION` set to the chat it is about \
+(its name above, without the #).
 
 <notebook>
 {notebook}
@@ -45,11 +59,10 @@ const TICK: Duration = Duration::from_secs(15 * 60);
 const SWEEP_EVERY_MS: i64 = 6 * 60 * 60 * 1000;
 /// A chat it reads for the first time is read back this far.
 const FIRST_LOOK_MS: i64 = 24 * 60 * 60 * 1000;
-/// How many rows of a chat are read, and the most exchanges one sweep reads.
+/// How many rows of a chat are read, and the most exchanges one prompt holds: the newest. The
+/// model is told how many it was not given.
 const ROWS: usize = 240;
 const MOST_EXCHANGES: usize = 200;
-/// How long one sweep may take.
-const WITHIN: Duration = Duration::from_secs(15 * 60);
 
 pub(super) fn start(app: &App) {
     let app = app.clone();
@@ -105,27 +118,17 @@ async fn sweep(app: &App) -> Option<String> {
     if now_ms - last_sweep < SWEEP_EVERY_MS || taps >= settings.daily_budget {
         return None;
     }
-    let chats = new_exchanges(candidates, &cursors, now_ms).await;
+    let chats = new_exchanges(&candidates, &cursors, now_ms).await;
     if chats.iter().all(|chat| chat.new.is_empty()) {
         return None;
     }
-    let zone = jiff::tz::TimeZone::system();
-    let when = |ms: i64| {
-        jiff::Timestamp::from_millisecond(ms)
-            .map(|at| {
-                at.to_zoned(zone.clone())
-                    .strftime("%Y-%m-%d %H:%M")
-                    .to_string()
-            })
-            .unwrap_or_default()
-    };
     let mut lines: Vec<(i64, String)> = chats
         .iter()
         .flat_map(|chat| {
             chat.new.iter().map(|exchange| {
                 (
                     exchange.ts_ms,
-                    exchanges::excerpt(&chat.member.record.session, exchange, when),
+                    exchanges::excerpt(&chat.member.record.session, exchange, super::written),
                 )
             })
         })
@@ -133,24 +136,44 @@ async fn sweep(app: &App) -> Option<String> {
     lines.sort_by_key(|(at, _)| *at);
     let skip = lines.len().saturating_sub(MOST_EXCHANGES);
     let new: Vec<String> = lines.into_iter().skip(skip).map(|(_, line)| line).collect();
-    let read: Vec<&Chat> = chats.iter().filter(|chat| !chat.new.is_empty()).collect();
+    let left_out = if skip == 0 {
+        String::new()
+    } else {
+        format!(" The {skip} oldest of them did not fit and are left out.")
+    };
+    let read = chats.iter().filter(|chat| !chat.new.is_empty()).count();
+    let named: Vec<String> = candidates
+        .iter()
+        .map(|member| {
+            let record = &member.record;
+            format!("#{}: {}, in {}", record.session, record.persona, record.cwd)
+        })
+        .collect();
     let dir = app.config.data_dir.clone();
     let notebook = ledger::notebook(&dir);
     let prompt = PROMPT
         .replace("{now}", &local.strftime("%A %Y-%m-%d %H:%M").to_string())
-        .replace("{chats}", &read.len().to_string())
+        .replace("{read}", &read.to_string())
+        .replace("{left_out}", &left_out)
+        .replace("{reach}", super::REACH)
+        .replace("{chats}", &named.join("\n"))
         .replace("{notebook}", notebook.trim())
         .replace("{new}", &new.join("\n\n"));
-    let reading = clarp_backend::Reading {
-        instructions: String::new(),
-        asked: prompt,
-        schema: SCHEMA.to_owned(),
+    let question = clarp_backend::Question {
+        prompt,
         model: Some(settings.model.clone()),
         effort: None,
-        read_dir: None,
-        web: true,
     };
-    let answer = crate::once::read_on(app, &settings.provider, &reading, WITHIN).await;
+    // It is no agent: it works from the Host's own folder, and its tools reach this Host.
+    let workspace = once::Workspace {
+        cwd: app.config.default_cwd.clone(),
+        env: crate::tool_env(&app.config.listen.to_string(), &app.config.auth_token),
+        mcp_strict: crate::mcp::effective_mode(false, None, app.org_mcp_active(), false)
+            .is_strict(),
+        mcp_servers: crate::mcp::allowed(None, app.org.bundle().as_ref()),
+    };
+    let provider = &settings.provider;
+    let answer = once::act_on(app, provider, &question, SCHEMA, &workspace, super::WITHIN).await;
     // What was read is read, answered or not: the next sweep begins after it, and the next
     // attempt waits its time.
     let heads: BTreeMap<String, u64> = chats
@@ -179,32 +202,24 @@ async fn sweep(app: &App) -> Option<String> {
     let mut spoke = 0;
     for (chat, text) in &answered.messages {
         let name = chat.trim().trim_start_matches('#');
-        let Some(chat) = read.iter().find(|read| read.member.record.session == name) else {
+        let Some(member) = candidates.iter().find(|m| m.record.session == name) else {
+            eprintln!("clarp-host: lingering named a chat it does not follow: {name}");
             continue;
         };
-        let row_id = format!(
-            "{}{}-{}-{}",
-            super::ROW_PREFIX,
-            Track::Lingering.word(),
-            chat.member.record.agent_id,
-            crate::ids::hex(6)
-        );
-        if super::deliver(app, &chat.member, row_id, text).await {
+        if super::deliver(app, member, Track::Lingering, &crate::ids::hex(6), text).await {
             spoke += 1;
         }
     }
     Some(format!(
-        "read {} exchanges in {} chats, {} of {} taps delivered",
+        "read {} exchanges in {read} chats, {spoke} of {} taps delivered",
         new.len(),
-        read.len(),
-        spoke,
         answered.messages.len()
     ))
 }
 
 /// The exchanges each candidate has had since Lingering last read it.
 async fn new_exchanges(
-    candidates: Vec<Arc<Member>>,
+    candidates: &[Arc<Member>],
     cursors: &BTreeMap<String, u64>,
     now_ms: i64,
 ) -> Vec<Chat> {
@@ -224,7 +239,7 @@ async fn new_exchanges(
         };
         let new = fresh(exchanges::pair(&page.entries), cursor, now_ms);
         chats.push(Chat {
-            member,
+            member: member.clone(),
             head: page.head_revision.max(head),
             new,
         });

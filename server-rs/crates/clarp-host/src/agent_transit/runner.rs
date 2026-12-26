@@ -268,7 +268,6 @@ async fn by_a_model(app: &App, older: &[transit::Said]) -> Option<transit::Summa
             model: (!model.is_empty()).then(|| model.to_string()),
             effort: None,
             read_dir: None,
-            web: false,
         };
         match crate::once::read_on(app, backend, &reading, MODEL_WITHIN).await {
             Ok(answer) => {

@@ -1,5 +1,5 @@
 use clarp_actor::conversation::{ReadAt, ReadInto, Versioned};
-use clarp_kernel::conversation::{Entry, Message, Reply, ToolCall, ToolStatus};
+use clarp_kernel::conversation::{Entry, Message, Notice, Reply, ToolCall, ToolStatus};
 use clarp_kernel::turn::Origin;
 use serde_json::json;
 
@@ -284,6 +284,67 @@ fn lingering_reads_what_is_new_since_its_cursor_and_a_new_chat_back_one_day() {
     let day = 24 * 60 * 60 * 1000;
     assert_eq!(lingering::fresh(all.clone(), None, 2500 + day).len(), 1);
     assert_eq!(lingering::fresh(all, None, 0).len(), 2);
+}
+
+/// A finding is weighed against all that came since, and against nothing where nothing did.
+#[test]
+fn what_came_after_a_checked_turn_is_the_exchanges_and_taps_since() {
+    let notice = |id: &str, text: &str| {
+        Entry::Notice(Notice {
+            id: id.into(),
+            turn: None,
+            code: Notice::SYSTEM.into(),
+            text: text.into(),
+            trace_id: None,
+            kind: None,
+        })
+    };
+    let tap = notice("proactive-lingering-a-ff", "Worth a look: the README.");
+    let call = notice("call:1", "The call ended.");
+    let rows = numbered(vec![
+        said("m1", "Which port?", 1),
+        said("m2", "For the Host", 2),
+        answered("r1", "8080.", 1, Origin::User),
+        answered("r2", "7690 for the Host.", 2, Origin::User),
+        row(tap, 0, None),
+        row(call, 0, None),
+        said("m3", "Now the tests", 3),
+    ]);
+    let since =
+        |rows: &[Versioned], turn, ended| exchanges::since(rows, turn, ended, |ms| format!("{ms}"));
+    assert_eq!(since(&rows[..4], 2, 4000), None);
+    // What a later turn answered to the same words came after the turn that is checked.
+    assert_eq!(
+        since(&rows[..4], 1, 3000).unwrap(),
+        "Agent, to the rest of the same words: 7690 for the Host."
+    );
+    assert_eq!(
+        since(&rows, 2, 4000).unwrap(),
+        "[5000] You told the user: Worth a look: the README.\n\n\
+         [7000] User: Now the tests\n\nAgent: (has not answered this yet)"
+    );
+    // A turn that is no longer among the rows read has only newer ones after it.
+    assert!(
+        since(&rows[6..], 1, 3000)
+            .unwrap()
+            .contains("Now the tests")
+    );
+}
+
+#[test]
+fn both_tracks_are_told_the_time_they_have_the_helpers_and_what_they_never_do() {
+    let minutes = format!("ended after {} minutes", WITHIN.as_secs() / 60);
+    for said in [
+        minutes.as_str(),
+        "`pod-sub-agent`",
+        "send an email or message to other people",
+        "spend money",
+        "force-push",
+        "delete or overwrite",
+        "files a running agent is working on",
+    ] {
+        assert!(REACH.contains(said), "{said}");
+    }
 }
 
 fn scratch(name: &str) -> std::path::PathBuf {

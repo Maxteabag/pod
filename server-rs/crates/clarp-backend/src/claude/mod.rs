@@ -23,9 +23,6 @@ pub use interpreter::ClaudeInterpreter;
 
 /// Minimal system prompt for read-only structured calls (`Claude::reads`), replacing the
 /// heavyweight coding-agent prompt so TTFT stays low without changing the configured model.
-/// The tools a [`Reading`] with `web` may use beside reading files: searching and reading the web.
-const WEB_TOOLS: &str = "WebSearch,WebFetch";
-
 const READ_SYSTEM_PROMPT: &str = "You are a fast read-only assistant. Follow the user instructions and return only the requested JSON object.";
 
 /// Environment variables retained for isolated read-only Claude calls.
@@ -371,11 +368,10 @@ impl Backend for Claude {
     /// frontier model. When `reading.read_dir` is set, enables strictly read-only workspace
     /// inspection (`Read,Glob,Grep` in `plan` permission mode); otherwise disables all tools.
     fn reads(&self, reading: &Reading) -> Option<Apart> {
-        let tools_arg = match (reading.read_dir.is_some(), reading.web) {
-            (true, true) => "Read,Glob,Grep,WebSearch,WebFetch",
-            (true, false) => "Read,Glob,Grep",
-            (false, true) => WEB_TOOLS,
-            (false, false) => "",
+        let tools_arg = if reading.read_dir.is_some() {
+            "Read,Glob,Grep"
+        } else {
+            ""
         };
         let (system, prompt) = if reading.schema.is_empty() {
             (reading.instructions.as_str(), reading.asked.clone())
@@ -405,12 +401,6 @@ impl Backend for Claude {
         if reading.read_dir.is_some() {
             args.push("--permission-mode".to_string());
             args.push("plan".to_string());
-        }
-        // Searching and reading the web are allowed without asking: a turn of `-p` has nobody
-        // to ask, and refuses what it would ask for.
-        if reading.web {
-            args.push("--allowedTools".to_string());
-            args.push(WEB_TOOLS.to_string());
         }
         for (flag, value) in [("--model", &reading.model), ("--effort", &reading.effort)] {
             if let Some(value) = value.as_ref().filter(|value| !value.trim().is_empty()) {
