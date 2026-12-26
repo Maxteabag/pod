@@ -13982,6 +13982,8 @@ fn an_agent_forks_itself_into_helpers_that_start_from_its_conversation() {
          maker carries on with its own work: do not continue it, only the task below. Work in \
          {work} and stay there.\n\n\
          --- maker's conversation so far ---\n\
+         [Left out here: what the tools gave back. `pod-admin search \"<words>\" --session maker` \
+         finds the messages; what a tool gave back, look up again where you need it.]\n\n\
          User: {said}\n\n\
          Assistant: three files\n  → Bash: {listed}\n\
          --- end ---\n\n\

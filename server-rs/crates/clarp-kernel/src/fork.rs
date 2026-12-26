@@ -332,10 +332,13 @@ pub struct SaidThing {
     pub tools: Vec<(String, String)>,
 }
 
-/// The most recent part of a conversation as plain words, the oldest of it first: as much
-/// as fits in what a child is given, counted from the newest thing that was said.
-pub fn seed(said: &[SaidThing]) -> String {
-    let mut blocks: Vec<String> = Vec::new();
+/// The most recent part of the conversation of `parent` as plain words, the oldest of it first:
+/// as much as fits in what a child is given, counted from the newest thing that was said. Where
+/// that is not all of it, it begins with what is missing and how to read it: a child is asked to
+/// take the words for its own memory, and would otherwise take what is not there for what never
+/// happened. `older_unread`: the conversation has more before the first of `said`.
+pub fn seed(parent: &str, said: &[SaidThing], older_unread: bool) -> String {
+    let mut blocks: Vec<Block> = Vec::new();
     for thing in said {
         let who = if thing.by_the_user {
             "User"
@@ -343,10 +346,11 @@ pub fn seed(said: &[SaidThing]) -> String {
             "Assistant"
         };
         let mut words = python::strip(&thing.text).to_string();
-        if words.chars().count() > SAID_MOST {
+        let cut = words.chars().count() > SAID_MOST;
+        if cut {
             words = format!("{} […]", python::first(&words, SAID_MOST));
         }
-        let tools: Vec<String> = thing
+        let mut tools: Vec<String> = thing
             .tools
             .iter()
             .map(|(name, asked)| {
@@ -366,14 +370,35 @@ pub fn seed(said: &[SaidThing]) -> String {
         } else {
             format!("{who}: {words}")
         };
-        let mut block = vec![head];
-        block.extend(tools);
-        blocks.push(block.join("\n"));
+        // One answer can have called more tools than fit beside its words: its newest calls stay,
+        // so that the newest answer is never too long to be given at all.
+        let used_tools = !tools.is_empty();
+        let mut room = SEED_MOST - 2 - head.chars().count();
+        let fit = tools
+            .iter()
+            .rev()
+            .take_while(|line| {
+                let weighs = line.chars().count() + 1;
+                let fits = weighs <= room;
+                room = room.saturating_sub(weighs);
+                fits
+            })
+            .count();
+        let calls_cut = fit < tools.len();
+        tools.drain(..tools.len() - fit);
+        let mut lines = vec![head];
+        lines.extend(tools);
+        blocks.push(Block {
+            words: lines.join("\n"),
+            cut,
+            used_tools,
+            calls_cut,
+        });
     }
-    let mut kept: Vec<&str> = Vec::new();
+    let mut kept: Vec<&Block> = Vec::new();
     let mut size = 0;
     for block in blocks.iter().rev() {
-        let weighs = block.chars().count() + 2;
+        let weighs = block.words.chars().count() + 2;
         if size + weighs > SEED_MOST {
             break;
         }
@@ -381,7 +406,50 @@ pub fn seed(said: &[SaidThing]) -> String {
         size += weighs;
     }
     kept.reverse();
-    kept.join("\n\n")
+    if kept.is_empty() {
+        return String::new();
+    }
+    let missing: Vec<&str> = [
+        (
+            older_unread || kept.len() < blocks.len(),
+            "the older messages",
+        ),
+        (
+            kept.iter().any(|block| block.cut),
+            "the end of each message marked […]",
+        ),
+        (
+            kept.iter().any(|block| block.calls_cut),
+            "the older calls of an answer that made very many",
+        ),
+        (
+            kept.iter().any(|block| block.used_tools),
+            "what the tools gave back",
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(is_missing, what)| is_missing.then_some(what))
+    .collect();
+    let words: Vec<&str> = kept.iter().map(|block| block.words.as_str()).collect();
+    let words = words.join("\n\n");
+    if missing.is_empty() {
+        return words;
+    }
+    format!(
+        "[Left out here: {}. `pod-admin search \"<words>\" --session {parent}` finds the messages; \
+         what a tool gave back, look up again where you need it.]\n\n{words}",
+        missing.join("; ")
+    )
+}
+
+/// One thing that was said, as a child is given it.
+struct Block {
+    words: String,
+    /// Its words go on.
+    cut: bool,
+    used_tools: bool,
+    /// It called more tools than are named.
+    calls_cut: bool,
 }
 
 /// A child's first message: what it is, the part of its parent's conversation it starts from
@@ -465,33 +533,83 @@ mod tests {
             said(false, "", &[]),
             said(false, "", &[("Edit", "a file")]),
         ];
-        let words = seed(&conversation);
+        let words = seed("maker", &conversation, false);
         let long = "x".repeat(TOOL_MOST);
+        let left_out = |what: &str| {
+            format!(
+                "[Left out here: {what}. `pod-admin search \"<words>\" --session maker` finds the \
+                 messages; what a tool gave back, look up again where you need it.]\n\n"
+            )
+        };
         assert_eq!(
             words,
             format!(
-                "User: do the thing\n\nAssistant: on it\n  → Bash: ls\n  → tool\n  → Read: {long}\n\n\
-                 Assistant:\n  → Edit: a file"
+                "{}User: do the thing\n\nAssistant: on it\n  → Bash: ls\n  → tool\n  → Read: \
+                 {long}\n\nAssistant:\n  → Edit: a file",
+                left_out("what the tools gave back")
+            )
+        );
+        // All of it is there: nothing is said of what is not. What stands before it is.
+        let whole = [said(true, "Hello.", &[]), said(false, "Hi.", &[])];
+        assert_eq!(
+            seed("maker", &whole, false),
+            "User: Hello.\n\nAssistant: Hi."
+        );
+        assert_eq!(
+            seed("maker", &whole, true),
+            format!(
+                "{}User: Hello.\n\nAssistant: Hi.",
+                left_out("the older messages")
             )
         );
         // What was said at length is cut, and says so.
         let lengthy = [said(true, &"y".repeat(SAID_MOST + 1), &[])];
         assert_eq!(
-            seed(&lengthy),
-            format!("User: {} […]", "y".repeat(SAID_MOST))
+            seed("maker", &lengthy, false),
+            format!(
+                "{}User: {} […]",
+                left_out("the end of each message marked […]"),
+                "y".repeat(SAID_MOST)
+            )
         );
         // Only as much as a child is given, counted from the newest; a thing that does not
         // fit whole is left out with everything before it.
         let many: Vec<SaidThing> = (0..40)
             .map(|at| said(at % 2 == 0, &format!("{at:02}{}", "z".repeat(3_000)), &[]))
             .collect();
-        let words = seed(&many);
+        let words = seed("maker", &many, false);
+        let words = words
+            .strip_prefix(&left_out("the older messages"))
+            .expect("it says that the older messages are left out");
         assert!(words.chars().count() <= SEED_MOST);
         let kept: Vec<&str> = words.split("\n\n").collect();
         assert!(kept.last().unwrap().contains("39zzz"));
         // Each weighs its words, its speaker and the line between: nineteen fit, not twenty.
         assert_eq!(kept.len(), 19, "{}", kept.len());
         assert!(kept[0].contains(": 21zzz"));
-        assert_eq!(seed(&[]), "");
+        assert_eq!(seed("maker", &[], false), "");
+    }
+
+    #[test]
+    fn an_answer_that_called_very_many_tools_is_still_given() {
+        let asked: Vec<String> = (0..900)
+            .map(|at| format!("{at:03} {}", "x".repeat(150)))
+            .collect();
+        let calls: Vec<(&str, &str)> = asked.iter().map(|asked| ("Bash", asked.as_str())).collect();
+        let conversation = [
+            said(true, "Fix it.", &[]),
+            said(false, "It was the clock.", &calls),
+        ];
+        let words = seed("maker", &conversation, false);
+        assert!(
+            words.contains("Assistant: It was the clock.\n  → Bash: "),
+            "{words}"
+        );
+        assert!(words.contains("  → Bash: 899 "), "the newest call is named");
+        assert!(!words.contains("  → Bash: 000 "));
+        assert!(words.starts_with(
+            "[Left out here: the older messages; the older calls of an answer that made very many; \
+             what the tools gave back."
+        ));
     }
 }

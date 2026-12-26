@@ -77,6 +77,8 @@ fn a_conversation_its_tool_let_go_of_is_told_again_before_the_message() {
         "z".repeat(2_000)
     );
     assert!(told.contains(&ends));
+    assert!(told.contains(" The middle of each message marked [\u{2026}] is left out; "));
+    assert!(!told.contains("Older messages"));
     assert!(!told.contains("mm"));
     // More than a command line carries: the most recent is kept, in whole things only.
     // Twenty of 3,993 signs each, 60,000 bytes in all: the newest fourteen (worked out
@@ -96,6 +98,16 @@ fn a_conversation_its_tool_let_go_of_is_told_again_before_the_message() {
     assert!(told.contains("]\n\nUser: 06 x"), "the oldest that is kept");
     assert!(!told.contains("Assistant: 05 "));
     assert!(told.contains("Assistant: 19 x"));
+    // The tool is told that there was more, and how to read it; and of a cut where one was made.
+    assert!(
+        told.contains(
+            " Older messages are left out; `pod-admin search \"<words>\"` finds them.]\n\n"
+        )
+    );
+    let both = [(true, long.as_str()), (false, long.as_str())].repeat(20);
+    assert!(restored("Antigravity", &both, "Go on").contains(
+        " Older messages, and the middle of each message marked [\u{2026}], are left out; "
+    ));
     assert!(told.ends_with(&format!("x\n{RESTORED_CLOSE}\n\nGo on")));
     // It is bytes that are counted, not signs: of the same twenty in signs of two bytes
     // each, the newest seven.

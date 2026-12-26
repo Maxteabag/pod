@@ -208,7 +208,11 @@ fn said_in(rows: &[clarp_actor::conversation::Versioned]) -> Vec<SaidThing> {
 /// it. A conversation that cannot be read gives none: the child is told so in its message.
 async fn seed_of(member: &Member) -> String {
     match member.agent.tail(ROWS, Which::All).await {
-        Ok(newest) => fork::seed(&said_in(&newest.entries)),
+        Ok(newest) => fork::seed(
+            &member.record.session,
+            &said_in(&newest.entries),
+            newest.has_more,
+        ),
         Err(_) => String::new(),
     }
 }
