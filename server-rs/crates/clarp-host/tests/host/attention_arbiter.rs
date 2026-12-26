@@ -42,8 +42,9 @@ fn attention_arbiter_carries_out_every_outcome_and_catches_needs_only_urgent_out
     let place = Place::new("attention-arbiter-outcomes");
     let codex = place.root.join("fake-codex");
     let script = r#"#!/bin/sh
-input=$(cat)
-case "$input" in
+# The message it is asked about, not the earlier ones the phone was told of.
+message=$(grep '"message":')
+case "$message" in
   *"OUTAGE_CRITICAL"*)
     decision="RING_URGENT"
     reason="Production outage on needs-only agent"
