@@ -132,6 +132,7 @@ impl Launch {
             available_mcp_servers: Vec::new(),
             starting_contact: String::new(),
             starting_backend: String::new(),
+            creating: false,
             last_working_directory: settings.string("launch/workingDirectory", "~"),
             last_backend: settings.string("launch/backend", ""),
             launch_directory: String::new(),
