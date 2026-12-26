@@ -15,21 +15,75 @@ pub(crate) fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
 
 /// Ensures `path` exists with mode `0o600` on Unix before SQLite opens it, and tightens
 /// permissions on existing database files as well.
+///
+/// A database that is there is never opened here. SQLite's locks belong to the whole process:
+/// closing any descriptor of a file gives back every lock the process holds on it, also those
+/// of its other connections, which go on as if they held them.
 pub(crate) fn ensure_private_db_file(path: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
-        std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .mode(0o600)
-            .open(path)?;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+        const PRIVATE: u32 = 0o600;
+        match std::fs::metadata(path) {
+            Ok(there) if there.permissions().mode() & 0o777 == PRIVATE => return Ok(()),
+            Ok(_) => {}
+            // Never cut short: another opener may have made it since.
+            Err(why) if why.kind() == std::io::ErrorKind::NotFound => {
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .create(true)
+                    .truncate(false)
+                    .mode(PRIVATE)
+                    .open(path)?;
+            }
+            Err(why) => return Err(why),
+        }
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(PRIVATE))?;
     }
     #[cfg(not(unix))]
     {
         let _ = path;
     }
     Ok(())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+
+    /// The locks this process holds on the file, as the system has them.
+    fn locks_on(path: &Path) -> usize {
+        let inode = format!(":{} ", std::fs::metadata(path).unwrap().ino());
+        let me = format!(" {} ", std::process::id());
+        let held = std::fs::read_to_string("/proc/locks").unwrap();
+        held.lines()
+            .filter(|line| line.contains(&inode) && line.contains(&me))
+            .count()
+    }
+
+    #[test]
+    fn a_database_opened_again_keeps_the_locks_of_its_other_connections() {
+        let dir = std::env::temp_dir().join(format!("clarp-perms-{}", std::process::id()));
+        ensure_private_dir(&dir).unwrap();
+        let path = dir.join("log.db");
+        ensure_private_db_file(&path).unwrap();
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&path), 0o600);
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        crate::ensure_wal_mode(&conn).unwrap();
+        conn.execute_batch("CREATE TABLE t(x); INSERT INTO t VALUES (1);")
+            .unwrap();
+        let held = locks_on(&path);
+        assert!(held > 0);
+        ensure_private_db_file(&path).unwrap();
+        assert_eq!(locks_on(&path), held);
+        // One left open to others is closed to them, and its locks stay too.
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        ensure_private_db_file(&path).unwrap();
+        assert_eq!((mode(&path), locks_on(&path)), (0o600, held));
+        drop(conn);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
