@@ -15,7 +15,10 @@ use crate::features::janitor_defaults::{self, Tier};
 use crate::fleet::{JanitorSeed, Member};
 
 /// Maximum time to wait for a single janitor trigger turn before recording a timeout.
-const TURN_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+const TURN_TIMEOUT: Duration =
+    Duration::from_millis(clarp_kernel::janitors::demand::TURN_WITHIN_MS as u64);
+/// Why a run failed whose turn waits for an account, or for its tool to be reached again.
+const PARKED: &str = "turn_parked";
 /// Poll interval while waiting for the janitor turn to finish.
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -120,7 +123,9 @@ fn find_agent(app: &App, identity: JanitorIdentity) -> Option<Arc<Member>> {
         .cloned()
 }
 
-/// Dispatches a trigger turn to a real Pod-agent janitor and waits for it to settle.
+/// Dispatches a trigger turn to a real Pod-agent janitor and waits for it to settle. A turn that
+/// is not waited for any longer (it is parked, or takes too long) is taken back: its answer would
+/// reach nobody, and it would run all the same, before the turns of the triggers after it.
 pub(crate) async fn run_trigger(
     app: &App,
     identity: JanitorIdentity,
@@ -187,9 +192,13 @@ pub(crate) async fn run_trigger(
             if receipt.outcome == "completed" {
                 receipt.reply_text = fetch_turn_reply(&member, turn_id).await;
             }
+            if receipt.reason.as_deref() == Some(PARKED) {
+                super::runner::take_back(app, identity.agent_id, &run_id).await;
+            }
             return receipt;
         }
         if Instant::now() >= deadline {
+            super::runner::take_back(app, identity.agent_id, &run_id).await;
             return RunReceipt {
                 outcome: "error",
                 tokens: None,
@@ -234,9 +243,10 @@ fn check_finished(member: &Member, run_id: &str, start: Instant) -> Option<(u64,
                 live.turn.0,
                 RunReceipt {
                     outcome: "error",
-                    tokens: Some(0),
+                    // Its first try may have used some: how many is not known here.
+                    tokens: None,
                     latency_ms: elapsed_ms(start),
-                    reason: Some("turn_parked".to_string()),
+                    reason: Some(PARKED.to_string()),
                     reply_text: None,
                 },
             ));
