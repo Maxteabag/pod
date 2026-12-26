@@ -354,8 +354,10 @@ impl Upstream {
     }
     /// Moves what the provider still owes by the time the Host itself was away.
     pub(super) fn excuse(&mut self, away: Duration) {
-        if let Protocol::Realtime(session) = &mut self.protocol {
-            session.excuse(away);
+        match &mut self.protocol {
+            Protocol::Realtime(session) => session.excuse(away),
+            Protocol::Muse(line) => line.excuse(away),
+            _ => {}
         }
     }
     pub fn setup_expired(&self) -> bool {
@@ -406,11 +408,13 @@ impl Upstream {
     /// Tap-to-talk and interruptions can end the input without trailing
     /// silence. A personal Gemini session uses automatic activity detection.
     /// Close that input stream once on a pause. A later PCM packet reopens it.
-    /// An onset another voice never took as words is let go after a long quiet.
+    /// An onset another voice never took as words is let go after a long quiet, and so is a
+    /// request whose words never came.
     pub async fn flush_paused_input(&mut self) -> Result<(), ()> {
         let effects = match &mut self.protocol {
             Protocol::Gemini(second) => Vec::from_iter(second.pause_at(second.opened.elapsed())),
             Protocol::Realtime(session) => session.passes(tokio::time::Instant::now()),
+            Protocol::Muse(line) => line.passes(tokio::time::Instant::now()),
             _ => return Ok(()),
         };
         if effects.is_empty() {

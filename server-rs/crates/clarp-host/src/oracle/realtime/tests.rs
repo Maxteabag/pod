@@ -351,6 +351,34 @@ fn an_onset_elevenlabs_never_takes_as_words_lets_the_readouts_go_on() {
         if request["delegation"]["id"] == "eleven-a"));
 }
 
+#[test]
+fn an_onset_openai_never_ends_lets_the_readouts_go_on_and_its_words_still_count() {
+    let mut s = ready(true);
+    s.send(&json!({"type":"session.input_audio.append","audio":"6APo".repeat(1600)}));
+    let began = Instant::now();
+    s.receive_at(&onset("a"), began);
+    s.send(&json!({"type":"session.commentary.append","content":"It is done."}));
+    assert!(!s.ready_for_readouts());
+    assert!(
+        s.passes(began + ONSET_WAIT - Duration::from_millis(1))
+            .is_empty()
+    );
+    let spoken = s.passes(began + ONSET_WAIT);
+    assert!(matches!(&spoken[..], [Effect::Send(e)] if e["type"] == "response.create"));
+    s.receive(&created("readout"));
+    s.receive(&json!({"type":"response.done","response":{"id":"readout","status":"completed"}}));
+    assert!(s.ready_for_readouts());
+    // The user ends the input after all: its commit is waited for as any is.
+    s.send(&json!({"type":"oracle_v2.input_ended"}));
+    assert!(!s.ready_for_readouts());
+    assert!(s.deadline().is_some());
+    assert!(s.passes(began + ONSET_WAIT * 2).is_empty());
+    s.receive(&commit("a"));
+    assert!(matches!(&s.receive(&heard("a", "Keep."))[..],
+        [Effect::Event(words), Effect::Event(request)]
+        if words["delta"] == "Keep." && request["delegation"]["id"] == "realtime-a"));
+}
+
 // Move the existing waits back without sleeping or moving the socket clock.
 fn age(session: &mut Session, ms: u64) -> Instant {
     let since = session.opened - Duration::from_millis(ms);

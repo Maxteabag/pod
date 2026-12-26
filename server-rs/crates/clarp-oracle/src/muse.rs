@@ -4,6 +4,8 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 
 pub const ADDRESS: &str = "wss://api.meta.ai/v1/voice/realtime";
+const NO_WORDS: &str = "The words of this request never arrived. Nothing was sent to anyone and \
+    no work was started. Say so, and ask the speaker to repeat the request.";
 
 #[derive(Default)]
 struct Input {
@@ -50,6 +52,31 @@ impl Session {
 
     pub fn held(&self) -> bool {
         self.held
+    }
+
+    /// The request that waits for the words it was made from, where one does.
+    pub fn wordless(&self) -> Option<&str> {
+        self.input.delegation.as_deref()
+    }
+
+    /// The words of that request did not come in time. The voice waits for a result of it: it is
+    /// told that there is none. Words that come after all can still be asked about anew.
+    pub fn give_up_on_words(&mut self) -> Vec<Effect> {
+        let Some(id) = self.input.delegation.take() else {
+            return Vec::new();
+        };
+        self.tools.remove(&id);
+        self.result(&id, NO_WORDS)
+    }
+
+    fn result(&mut self, id: &str, text: &str) -> Vec<Effect> {
+        vec![
+            self.item(json!({
+                "type":"commentary","role":"delegation_output","delegation_id":id,
+                "content":[{"type":"input_text","text":text}]
+            })),
+            self.command("response.create"),
+        ]
     }
 
     pub fn restarting(&mut self) -> Option<Value> {
@@ -236,13 +263,7 @@ impl Session {
                 } else {
                     &text
                 };
-                vec![
-                    self.item(json!({
-                        "type":"commentary","role":"delegation_output","delegation_id":id,
-                        "content":[{"type":"input_text","text":text}]
-                    })),
-                    self.command("response.create"),
-                ]
+                self.result(&id, text)
             }
         }
     }
@@ -496,6 +517,54 @@ mod tests {
                 .hook(Hook::DelegationFinished("id".into()))
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn a_muse_request_whose_words_never_come_is_answered_and_blocks_no_later_one() {
+        let mut session = Session::new("rain".into(), false);
+        session.send(&json!({"type":"session.start","session":{}}), "key", "m");
+        event(&mut session, "session.created", json!({}));
+        let item = json!({"item_id":"item"});
+        event(
+            &mut session,
+            "input_audio_buffer.speech_started",
+            item.clone(),
+        );
+        event(&mut session, "input_audio_buffer.committed", item);
+        assert!(session.give_up_on_words().is_empty(), "nothing waits");
+        let proposed = |id: &str| json!({"delegation_id":id});
+        event(
+            &mut session,
+            "conversation.delegation.created",
+            proposed("first"),
+        );
+        assert_eq!(session.wordless(), Some("first"));
+        let told = session.give_up_on_words();
+        assert!(
+            matches!(&told[..], [Effect::Send(output), Effect::Send(speak)]
+            if output["message"]["item"]["delegation_id"] == "first"
+                && output["message"]["item"]["content"][0]["text"] == NO_WORDS
+                && speak["type"] == "response.create")
+        );
+        assert_eq!(session.wordless(), None);
+        // The words come after all: they are the user's, and only a new request acts on them.
+        let words = json!({"item_id":"item","transcript":"Check the status."});
+        let seen = event(
+            &mut session,
+            "conversation.item.input_audio_transcription.completed",
+            words,
+        );
+        assert!(matches!(&seen[..], [Effect::Event(words)]
+            if words["type"] == "session.input_transcript.delta"));
+        let seen = event(
+            &mut session,
+            "conversation.delegation.created",
+            proposed("second"),
+        );
+        assert!(matches!(&seen[..], [Effect::Event(request)]
+            if request["delegation"]["id"] == "second"
+                && request["delegation"]["request"] == "Check the status."));
+        assert_eq!(session.wordless(), None);
     }
 
     #[test]
