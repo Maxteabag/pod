@@ -391,7 +391,11 @@ impl Fleet {
                 } => {
                     let _ = answer.send(self.chat_read(&session, expected.as_ref()));
                 }
-                Ask::ChatNotice { event, push } => self.chat_notice(event, push),
+                Ask::ChatNotice {
+                    event,
+                    push,
+                    ends_snooze,
+                } => self.chat_notice(event, push, ends_snooze),
                 Ask::Select {
                     session,
                     announce,

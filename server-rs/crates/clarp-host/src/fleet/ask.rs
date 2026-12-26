@@ -122,6 +122,9 @@ pub(super) enum Ask {
     ChatNotice {
         event: serde_json::Value,
         push: Option<Box<crate::pusher::TurnDone>>,
+        /// A message in a snoozed chat ends the snooze, unless the Host wrote it of its own
+        /// accord.
+        ends_snooze: bool,
     },
     ChatRead {
         session: String,

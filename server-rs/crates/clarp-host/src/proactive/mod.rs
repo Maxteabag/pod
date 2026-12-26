@@ -368,8 +368,14 @@ async fn deliver(app: &App, member: &crate::fleet::Member, row_id: String, text:
     if !ledger::take(app, &day_of(&now), settings.daily_budget) {
         return false;
     }
-    match member.agent.note(row_id, text.trim().to_owned()).await {
-        Ok(written) => written,
+    let text = text.trim();
+    match member.agent.note(row_id.clone(), text.to_owned()).await {
+        Ok(written) => {
+            if written {
+                tell(app, &member.record, &row_id, text);
+            }
+            written
+        }
         Err(why) => {
             eprintln!(
                 "clarp-host: proactive tap for {} was not written: {}",
@@ -378,6 +384,41 @@ async fn deliver(app: &App, member: &crate::fleet::Member, row_id: String, text:
             false
         }
     }
+}
+
+/// Tells the user of a tap just written, as of an agent's note (event `update`): every app
+/// hears it, and a phone in a pocket is pushed to under the owner's choice of updates, with the
+/// agent's name, the tap's words, and the chat it opens. The fleet's writer keeps a muted, a
+/// snoozed or a helper's chat silent and leaves the snooze in place; the pusher sends nothing in
+/// Lockdown, and nothing to a phone that is switched off.
+fn tell(app: &App, record: &AgentRecord, row_id: &str, text: &str) {
+    let now = app.clock.now_ms();
+    let Ok(mut told) = crate::wire::note_notification(record, row_id, text, now) else {
+        return;
+    };
+    let event = clarp_kernel::notify_events::Event::Update;
+    let directory = app.fleet.directory();
+    let alert = crate::notify_settings::alerts_in(Some(&directory), event, record, now);
+    told["event"] = json!(event.id());
+    told["alert"] = json!(alert);
+    told["message_id"] = json!(row_id);
+    let (body_loc, extra) = crate::pusher::preview_keys(record, &told);
+    let push = (told["push"] == true && alert).then(|| crate::pusher::TurnDone {
+        badge: true,
+        unread: true,
+        session: record.session.clone(),
+        persona: record.persona.clone(),
+        notification_id: told["notification_id"].as_str().unwrap_or("").to_owned(),
+        preview: crate::pusher::preview_of(record, told["preview"].as_str().unwrap_or("")),
+        event,
+        agent_id: record.agent_id.clone(),
+        message_id: row_id.to_owned(),
+        category: crate::pusher::REPLY_CATEGORY.to_owned(),
+        body_loc,
+        extra,
+        ..crate::pusher::TurnDone::default()
+    });
+    app.hub.chat_events.send_keeping_snooze(told, push);
 }
 
 /// Starts both tracks' workers. Each does nothing while no chat has its track on.

@@ -3423,9 +3423,16 @@ agent that is never read. Apps are told with
 "lingering", "proactive_eligible"}}`.
 
 A delivered tap is a quiet row of the Host's in that chat (`GET /log`): `origin: "system"`, the
-message in `text`, and `proactive`: `"second_thought"` or `"lingering"`. It is not spoken and pages
-nobody. An app that does not read `proactive` shows it as any system row. A silent check leaves
-nothing in the chat.
+message in `text`, and `proactive`: `"second_thought"` or `"lingering"`. It is not spoken. An app
+that does not read `proactive` shows it as any system row. A silent check leaves nothing in the
+chat and tells nobody.
+
+The user is told of a delivered tap as of an agent's note: a `user-notification` with
+`event: "update"`, `origin: "note"`, `reason: "agent-note"` and `source_message_id`/`message_id`
+the tap's row id, and, where the owner's `update` choice is on, a push titled with the agent's
+name whose body is the tap's words and which opens that chat. A muted or snoozed chat and a
+helper's are told silently (no alert, push, badge or unread mark), as for any note; unlike a note,
+a tap does not end a snooze. Lockdown and a phone's own switches hold as for every push.
 
 ### Inspecting a background process: `GET /background-jobs/<job_id>`
 

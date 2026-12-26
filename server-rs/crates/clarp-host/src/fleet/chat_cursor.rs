@@ -149,10 +149,21 @@ impl Publisher {
     }
 
     pub(crate) fn send(&self, event: Value, push: Option<TurnDone>) {
+        self.notice(event, push, true);
+    }
+
+    /// The same for words the Host wrote of its own accord (a proactive tap): told as any
+    /// other, while a snooze the user set outlasts them.
+    pub(crate) fn send_keeping_snooze(&self, event: Value, push: Option<TurnDone>) {
+        self.notice(event, push, false);
+    }
+
+    fn notice(&self, event: Value, push: Option<TurnDone>, ends_snooze: bool) {
         let sent = self.0.get().and_then(Weak::upgrade).is_some_and(|tx| {
             tx.send(Ask::ChatNotice {
                 event,
                 push: push.map(Box::new),
+                ends_snooze,
             })
             .is_ok()
         });
@@ -231,7 +242,12 @@ impl Fleet {
         Ok(cursor)
     }
 
-    pub(super) fn chat_notice(&mut self, mut event: Value, mut push: Option<Box<TurnDone>>) {
+    pub(super) fn chat_notice(
+        &mut self,
+        mut event: Value,
+        mut push: Option<Box<TurnDone>>,
+        ends_snooze: bool,
+    ) {
         let Some(session) = event["session"].as_str() else {
             return;
         };
@@ -284,7 +300,7 @@ impl Fleet {
         }
         // Failures with alerts turned off are ordered too (chat-unread).
         pusher::stamp_order_event(order, &mut event);
-        let wakes = snoozed && event["event"] != "failed";
+        let wakes = ends_snooze && snoozed && event["event"] != "failed";
         self.works.hub.publish(event, now);
         if let Some(mut done) = push {
             done.order = order;
