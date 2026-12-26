@@ -75,11 +75,13 @@ impl Engine {
     }
 
     /// Leaves a Host out of the saved list. Its device token stays in the
-    /// keyring, and the Host in use stays connected.
+    /// keyring, and the Host in use stays connected; one read beside it is
+    /// not read any more.
     pub fn forget_saved_host(&mut self, url: &str) {
         self.settings.remove(&format!("managedEdge/{}", normalized_base_url(url)));
         self.settings.remove(&format!("control/label/{}", normalized_base_url(url)));
         clarp_core::hosts::forget(&mut self.settings, url);
+        self.drop_saved_peer(&normalized_base_url(url));
         self.changes.push(Change::Hosts);
     }
 
@@ -91,6 +93,7 @@ impl Engine {
         self.suspend_native();
         self.cancel_pending_focus();
         self.api.retire_media();
+        self.settle_unanswered();
         self.release_pending_reads();
         self.set_avatar_scope(None, false);
         self.reset_transcript_images();
@@ -116,6 +119,7 @@ impl Engine {
         self.retire_endpoint();
         self.set_has_stored_credential(false);
         self.reset_transient_state();
+        self.forget_host_chat_state();
         self.send_owners.clear();
         self.clear_host_artifacts();
         self.reset_render_specs();

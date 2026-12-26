@@ -13,6 +13,8 @@ use crate::{
     roster_freshness,
 };
 
+mod unanswered;
+
 impl Engine {
     // ---- connection ----------------------------------------------------
 
@@ -190,8 +192,7 @@ impl Engine {
         if interrupted_snapshot {
             // The previous generation can no longer publish a validator.
             // A fully applied roster keeps its ordinary reconnect hit.
-            self.api.clear_conditional_etag(SNAPSHOT_PATH);
-            self.api.clear_conditional_etag(SNAPSHOT_ACTIVE_ONLY_PATH);
+            self.forget_snapshot_validators();
         }
         self.enable_cache_saves();
         self.await_avatar_identity();
@@ -226,6 +227,13 @@ impl Engine {
         }
     }
 
+    /// A list was read but not applied: the next read must bring it whole,
+    /// never "not modified" against the one that was dropped.
+    pub(crate) fn forget_snapshot_validators(&mut self) {
+        self.api.clear_conditional_etag(SNAPSHOT_PATH);
+        self.api.clear_conditional_etag(SNAPSHOT_ACTIVE_ONLY_PATH);
+    }
+
     pub(crate) fn abandon_snapshot(&mut self) {
         self.roster_saved = false;
         self.snapshot_generation += 1;
@@ -258,6 +266,7 @@ impl Engine {
     }
 
     pub(crate) fn reset_for_reconnect(&mut self) {
+        self.settle_unanswered();
         self.reset_send_settings_requests();
         self.reset_proactive_requests();
         self.reset_janitor_defaults_requests();
@@ -315,6 +324,8 @@ impl Engine {
                 self.with_conversation(&session, |c| c.mark_delivery_failed(&client));
             }
         }
+        // No answer can come for the others: they no longer hold their chats.
+        self.send_owners.retain(|client, _| self.edge.pending.contains(client));
         self.set_sending(self.has_active_sends());
     }
 

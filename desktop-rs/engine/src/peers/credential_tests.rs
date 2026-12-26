@@ -355,3 +355,57 @@ fn refreshing_one_running_peer_retires_only_its_rows_and_pairing() {
     assert_eq!(app.artifact_row("sheet").unwrap()["content"], "new");
     assert!(app.form_owner("sheet").unwrap().endpoint().is_some_and(|(_, t)| t == "replacement"));
 }
+
+#[test]
+fn removing_a_saved_computer_ends_its_reading_and_its_chats() {
+    let mut app = desktop(true);
+    for (base, token) in [(A, "alpha-token"), (C, "gamma-token")] {
+        let read = lookup(&app, base);
+        peer_read(&app, base, read, token);
+    }
+    app.pump();
+    publish(&mut app, "sheet");
+    app.open_session(CHAT, false);
+    app.load_turn_queue(CHAT);
+    assert!(app.roster().find(CHAT).is_some());
+    let kept = app.peers.list.iter().find(|p| p.url == C).unwrap().engine.api.media_generation();
+
+    app.forget_saved_host(ALIAS);
+    app.pump();
+    assert!(app.peers.list.iter().all(|p| p.url != A), "no stream is left behind");
+    assert!(app.roster().find(CHAT).is_none());
+    assert!(app.artifact_row("sheet").is_none());
+    assert_ne!(app.selected_session(), CHAT);
+    assert_ne!(app.turn_queue_session(), CHAT);
+    // The other computer keeps its connection.
+    let other = app.peers.list.iter().find(|p| p.url == C).unwrap();
+    assert_eq!(other.engine.api.media_generation(), kept);
+}
+
+#[test]
+fn a_profile_and_its_voices_are_the_chat_s_own_computer_s() {
+    let mut app = desktop(false);
+    let read = lookup(&app, A);
+    peer_read(&app, A, read, "alpha-token");
+    app.pump();
+    publish(&mut app, "sheet");
+    let object = |value: serde_json::Value| value.as_object().cloned().unwrap();
+    app.load_agent_profile("rachel");
+    app.profile_json("profile:1:rachel", &object(json!({"plan":{"title":"Rachel's plan"}})));
+    assert_eq!(app.profile_task_plan()["title"], "Rachel's plan");
+    app.load_voices("rachel");
+
+    app.load_agent_profile(CHAT);
+    assert!(app.profile_task_plan().is_empty(), "never another agent's plan");
+    app.load_voices(CHAT);
+    // Rachel's late answer is not the author's.
+    app.profile_json("voices:rachel", &object(json!({"bio":"Rachel","voices":[]})));
+    assert_eq!(app.voice_bio(), "");
+    let peer = &mut app.peers.list[0].engine;
+    peer.profile_json("profile:1:author", &object(json!({"plan":{"title":"The author's plan"}})));
+    peer.profile_json("voices:author", &object(json!({"bio":"Author","voices":[]})));
+    let changes = app.pump();
+    assert!(changes.contains(&crate::Change::Profile) && changes.contains(&crate::Change::Voices));
+    assert_eq!(app.profile_task_plan()["title"], "The author's plan");
+    assert_eq!(app.voice_bio(), "Author");
+}

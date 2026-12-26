@@ -267,11 +267,15 @@ impl Engine {
         self.changes.extend([Change::Roster, Change::Updates]);
         // A peer's chat cannot stay open without its Host.
         if all_hosts::is_peer_session(&self.selected) {
-            self.take_chat_selection();
-            self.changes.push(Change::Selection);
-            if let Some(first) = self.roster.first_session().map(str::to_owned) {
-                self.open_session(&first, false);
-            }
+            self.leave_peer_chat();
+        }
+    }
+
+    fn leave_peer_chat(&mut self) {
+        self.take_chat_selection();
+        self.changes.push(Change::Selection);
+        if let Some(first) = self.roster.first_session().map(str::to_owned) {
+            self.open_session(&first, false);
         }
     }
 

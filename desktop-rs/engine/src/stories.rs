@@ -192,6 +192,19 @@ impl Engine {
         self.take_artifact_bytes(artifact_id, purpose)
     }
 
+    /// Another Host: the last one's Stories go. What was seen stays known.
+    pub(crate) fn forget_stories(&mut self) {
+        let stories = &mut self.stories;
+        stories.pending = false;
+        stories.owed = false;
+        stories.plain = false;
+        stories.generation += 1;
+        if !stories.items.is_empty() {
+            stories.items.clear();
+            self.changes.push(Change::Updates);
+        }
+    }
+
     pub(crate) fn stories_json(&mut self, tag: &str, object: &Object) -> bool {
         let Some(generation) = generation_from_tag(tag) else {
             return false;

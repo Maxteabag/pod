@@ -44,6 +44,9 @@ pub(crate) struct TurnQueue {
     /// The Host lists `queue_steer`: a waiting message can be read into the
     /// running turn (`/steer`) or stop it and run now (`/take-over`).
     steer: bool,
+    /// A read or an action was lost with its connection: the queue is read
+    /// again on the next one, which says what became of it.
+    owed: bool,
 }
 
 /// The Host feature that offers Steer now and Take over.
@@ -111,7 +114,8 @@ impl Engine {
             .and_then(|c| c.get("features"))
             .and_then(Value::as_array)
             .is_some_and(|features| features.iter().any(|f| f.as_str() == Some(STEER_FEATURE)));
-        if has != self.queue.steer {
+        let owed = std::mem::take(&mut self.queue.owed);
+        if has != self.queue.steer || owed {
             self.queue.steer = has;
             // Its items gain or lose `steerable`: read them again.
             let session = self.queue.session.clone();
@@ -120,6 +124,30 @@ impl Engine {
             }
         }
     }
+    /// No request made on the old connection answers any more.
+    pub(crate) fn settle_queue(&mut self) {
+        let queue = &mut self.queue;
+        let mut chats: Vec<String> = queue.action_sessions.drain().map(|(_, session)| session).collect();
+        chats.extend(queue.chip_actions.drain().map(|(_, (session, _))| session));
+        queue.edits.clear();
+        queue.deletes.clear();
+        queue.sends.clear();
+        queue.chains.clear();
+        queue.owed |= queue.loading || !chats.is_empty();
+        chats.sort_unstable();
+        chats.dedup();
+        self.changes.extend(chats.into_iter().map(Change::Queue));
+    }
+
+    /// Another Host's queue is never this one's, even under the same name.
+    pub(crate) fn forget_queue(&mut self) {
+        let generation = self.queue.generation + 1;
+        let session = std::mem::replace(&mut self.queue, TurnQueue { generation, ..TurnQueue::default() }).session;
+        if !session.is_empty() {
+            self.changes.push(Change::Queue(session));
+        }
+    }
+
     pub fn turn_queue_error(&self) -> &str {
         on_peer!(self.queue_peer_ref(), |engine, _local| engine.turn_queue_error());
         &self.queue.error

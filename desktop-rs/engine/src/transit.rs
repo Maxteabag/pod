@@ -207,6 +207,30 @@ impl Engine {
         }
     }
 
+    /// The connection was replaced: a start nobody answered did not reach the
+    /// Host as far as anyone knows. A move it did take is in the next
+    /// snapshot, which adopts it.
+    pub(crate) fn settle_transits(&mut self) {
+        let mut changed = false;
+        for flow in self.transits.flows.values_mut() {
+            if let transit::Step::Moving { transit_id, backend, .. } = &flow.step
+                && transit_id.is_empty()
+            {
+                let backend = backend.clone();
+                flow.refused(&backend, &transit::no_answer());
+                changed = true;
+            }
+        }
+        for options in self.transits.options.values_mut().filter(|o| o.loading) {
+            options.loading = false;
+            options.error = transit::options_failed();
+            changed = true;
+        }
+        if changed {
+            self.changes.push(Change::Profile);
+        }
+    }
+
     /// Replies for the transit tags; true when it was one.
     pub(crate) fn transit_json(&mut self, tag: &str, object: &Object) -> bool {
         if let Some(session) = tag.strip_prefix(OPTIONS) {

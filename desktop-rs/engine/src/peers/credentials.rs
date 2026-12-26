@@ -147,20 +147,42 @@ impl Engine {
             return;
         }
         if let Some(index) = self.peers.list.iter().position(|p| p.url == base && p.engine.token != token) {
-            let mut old = self.peers.list.remove(index);
-            old.engine.api.retire_media();
-            old.engine.retire_cache_work();
-            old.engine.shutdown();
-            // A new engine can reuse the server id and list counter. Retire
-            // the old rows and rebuild the other Hosts' indices immediately.
-            self.peers.updates_stamp = None;
-            self.rebuild_merged();
-            self.changes.extend([Change::Roster, Change::RosterFreshness, Change::Updates, Change::Publications, Change::Media]);
+            self.remove_peer(index);
         }
         if !token.is_empty() {
             self.start_peer(base, token);
         }
         self.apply_badges();
+    }
+
+    fn remove_peer(&mut self, index: usize) {
+        let mut old = self.peers.list.remove(index);
+        old.engine.api.retire_media();
+        old.engine.retire_cache_work();
+        old.engine.shutdown();
+        // A new engine can reuse the server id and list counter. Retire
+        // the old rows and rebuild the other Hosts' indices immediately.
+        self.peers.updates_stamp = None;
+        self.rebuild_merged();
+        self.changes.extend([Change::Roster, Change::RosterFreshness, Change::Updates, Change::Publications, Change::Media]);
+    }
+
+    /// The saved Host at `base` was removed: its stream and requests end,
+    /// and its chats leave the list. The other Hosts are not touched.
+    pub(crate) fn drop_saved_peer(&mut self, base: &str) {
+        let Some(index) = self.peers.list.iter().position(|p| p.url == base) else { return };
+        let server_id = self.peers.list[index].server_id.clone();
+        self.remove_peer(index);
+        if server_id.is_empty() {
+            return;
+        }
+        if self.peers.queue_peer == server_id {
+            self.peers.queue_peer.clear();
+            self.peers.queue_session.clear();
+        }
+        if clarp_core::all_hosts::split(&self.selected).is_some_and(|(id, _)| id == server_id) {
+            self.leave_peer_chat();
+        }
     }
 }
 

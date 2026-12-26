@@ -707,6 +707,9 @@ impl Engine {
         let created = json::object(object, "agent");
         let upserted = json::string(&created, "session") == session && self.mutate_roster(|r| r.upsert_created_agent(&created));
         // Old fleet responses must not undo this authoritative creation.
+        if self.snapshot_in_flight {
+            self.forget_snapshot_validators();
+        }
         self.snapshot_generation += 1;
         self.snapshot_in_flight = false;
         self.snapshot_dirty = false;
@@ -729,6 +732,29 @@ impl Engine {
         self.launch.pending_created_session = session;
         self.launch.created_snapshot_attempts = 0;
         self.force_snapshot();
+    }
+
+    /// A start the old connection never answered is not under way any more:
+    /// another may be made. One the Host confirmed is still awaited.
+    pub(crate) fn settle_launch(&mut self) {
+        if !self.launch.starting_contact.is_empty() && self.launch.pending_created_session.is_empty() {
+            self.launch.starting_contact.clear();
+            self.launch.starting_backend.clear();
+            self.changes.push(Change::Launch);
+        }
+    }
+
+    /// Another Host: an agent the last one was starting never appears here,
+    /// and its idle agents are not this one's.
+    pub(crate) fn forget_launches(&mut self) {
+        self.launch.pending_created_session.clear();
+        self.launch.created_snapshot_attempts = 0;
+        self.launch.contacts.clear();
+        self.launch.available_mcp_servers.clear();
+        self.launch.assignment_session.clear();
+        self.launch.assignment_contacts.clear();
+        self.settle_launch();
+        self.changes.push(Change::Launch);
     }
 
     pub(super) fn finish_created(&mut self, session: &str) {

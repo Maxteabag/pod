@@ -66,6 +66,17 @@ impl Engine {
         self.retries.states.get(&key(session, message_id, action)).cloned()
     }
 
+    /// A retry lost with its connection did not answer: it can be pressed
+    /// again.
+    pub(crate) fn settle_retries(&mut self) {
+        for (key, state) in &mut self.retries.states {
+            if *state == RetryState::Sending {
+                *state = RetryState::Failed(0, "the connection was replaced".into());
+                self.changes.push(Change::Conversation(session_of(key).to_owned()));
+            }
+        }
+    }
+
     pub(crate) fn turn_retry_json(&mut self, tag: &str, object: &Object) -> bool {
         let Some(key) = tag.strip_prefix(TAG) else { return false };
         let state = if object.get("ok").and_then(serde_json::Value::as_bool) == Some(true) {
