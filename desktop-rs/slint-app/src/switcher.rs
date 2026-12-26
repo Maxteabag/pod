@@ -673,6 +673,7 @@ mod tests {
                 row("toggle", "explorer", "Explorer", "", true),
                 row("toggle", "nav-rail", "Activity bar", "", true),
                 row("toggle", "chatheader", "Chat header", "", true),
+                row("toggle", "auto-hide-input", "Auto-hide input bar when unfocused", "", false),
                 row("choice", "activity", "Tool activity", "Grouped", false),
             ]))
             .collect();

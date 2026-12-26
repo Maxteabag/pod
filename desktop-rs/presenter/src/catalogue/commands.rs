@@ -352,7 +352,7 @@ pub const ENTRIES: &[Entry] = &[
         "agent",
         // i18n: Ctrl+K command palette, the line under the command “Snooze chat until its next message” saying what it does
         en::tr!("Takes the chat out of Needs you until it gets a new message. Kept on this device."),
-        &["snooze", "later", "remind", "hide", "defer", "triage"],
+        &["snooze", "later", "remind", "hide chat", "defer", "triage"],
     ),
     e(
         "snooze-chat-hour",
