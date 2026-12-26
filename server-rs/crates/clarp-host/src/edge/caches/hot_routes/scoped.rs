@@ -115,11 +115,8 @@ pub(in crate::edge) async fn scoped_snapshot_cache(
     let hashed = bytes.clone();
     let caller_for_hash = caller.clone();
     let Some((etag, exact_digest)) = crate::packed::run_heavy(move || {
-        let raw = crate::tagged::tag_raw(&caller_for_hash, &hashed);
-        (
-            Arc::<str>::from(crate::tagged::hex16(&raw)),
-            crate::tagged::ExactDigest(raw),
-        )
+        let (tag, exact) = crate::tagged::snapshot_tag(&caller_for_hash, &hashed);
+        (Arc::<str>::from(tag), exact)
     })
     .await
     else {

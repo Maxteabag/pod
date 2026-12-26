@@ -592,11 +592,8 @@ pub(in crate::edge) async fn snapshot(
                     reader: crate::bound_privacy::Reader::Owner,
                     limited,
                 };
-                let raw = crate::tagged::tag_raw(&caller, &serialized);
-                (
-                    Arc::<str>::from(crate::tagged::hex16(&raw)),
-                    crate::tagged::ExactDigest(raw),
-                )
+                let (tag, exact) = crate::tagged::snapshot_tag(&caller, &serialized);
+                (Arc::<str>::from(tag), exact)
             });
             Some((axum::body::Bytes::from(serialized), digested))
         })
