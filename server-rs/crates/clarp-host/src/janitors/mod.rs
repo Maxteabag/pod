@@ -31,6 +31,7 @@ use serde_json::{Value, json};
 
 use crate::agent::Unavailable;
 use crate::edge::App;
+use crate::features::janitor_defaults;
 use crate::fleet::{Amend, Directory};
 use crate::ids;
 
@@ -180,13 +181,22 @@ impl World for Around<'_> {
         let member = self.directory.anyone(key)?;
         let record = &member.record;
         let status = member.agent.view().status.clone();
+        // What such a janitor follows is not shown, nor kept, as its own choice.
+        let data_dir = &self.app.config.data_dir;
+        let own = janitor_defaults::own_choice(&self.directory, record, || {
+            janitor_defaults::read_fast(data_dir)
+        });
+        let (model, effort) = own.map_or_else(
+            || (record.model.clone(), record.effort.clone()),
+            |own| (own.model, own.effort),
+        );
         Some(Agent {
             agent_id: record.agent_id.clone(),
             session: record.session.clone(),
             name: record.persona.clone(),
             backend: record.backend.clone(),
-            model: record.model.clone(),
-            effort: record.effort.clone(),
+            model,
+            effort,
             is_janitor: record.is_janitor,
             archived: record.archived_at_ms.is_some(),
             busy: status.live.is_some() || !status.waiting.is_empty(),
@@ -406,6 +416,14 @@ impl Desk {
                     model,
                     effort,
                 } => {
+                    let of_whom = app.fleet.directory();
+                    let (model, effort) = match of_whom.anyone(&agent_id) {
+                        Some(member) => {
+                            let set = (backend.as_deref(), model, effort);
+                            janitor_defaults::chosen(app, &member.record, set).await
+                        }
+                        None => (model, effort),
+                    };
                     // Its tool first, then the model and the effort that go with it.
                     if let Some(backend) = backend {
                         let tool = Amend::Tool(backend);

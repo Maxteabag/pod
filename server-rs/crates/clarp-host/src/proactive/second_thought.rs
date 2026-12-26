@@ -256,8 +256,8 @@ async fn run(app: &App, settings: &Settings, member: &Arc<Member>, turn: &Settle
         .replace("{transcript}", &transcript);
     let question = clarp_backend::Question {
         prompt,
-        model: Some(settings.model.clone()),
-        effort: None,
+        model: settings.model_asked(),
+        effort: settings.effort_asked(),
     };
     let Some(workspace) = workspace(app, member, turn).await else {
         return "error: agent unavailable".into();
@@ -630,7 +630,8 @@ async fn still_matters(
              <since>\n{since}\n</since>"
         ),
         schema: SCHEMA.to_owned(),
-        model: Some(settings.model.clone()),
+        model: settings.model_asked(),
+        effort: settings.effort_asked(),
         ..clarp_backend::Reading::default()
     };
     let answer = once::read_on(app, &settings.provider, &reading, JUDGED_WITHIN).await?;

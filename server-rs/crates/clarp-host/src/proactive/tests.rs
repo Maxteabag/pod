@@ -55,6 +55,26 @@ fn a_change_takes_what_it_names_keeps_the_rest_and_refuses_what_is_no_value() {
         let mut copy = settings.clone();
         assert!(copy.apply(&bad).is_err(), "{bad}");
     }
+    // A model is its tool's: another tool starts with its own unless one is named with it.
+    let mut other = settings.clone();
+    other.apply(&json!({"provider": "codex"})).unwrap();
+    assert_eq!(
+        (other.provider.as_str(), other.model.as_str()),
+        ("codex", "")
+    );
+    assert_eq!(other.model_asked(), None);
+    let named = json!({"provider": "agy-acp", "model": "gemini-4-neon-high"});
+    other.apply(&named).unwrap();
+    assert_eq!(other.model, "gemini-4-neon-high");
+    // Only what a request changed is stored: what nobody chose is not made a choice.
+    let mut on = Settings::default();
+    on.apply(&json!({"lingering_enabled": true, "model": DEFAULT_MODEL}))
+        .unwrap();
+    let writes = on.changed_since(&Settings::default());
+    assert_eq!(
+        writes,
+        [("proactive.lingering_enabled".to_owned(), "true".to_owned())]
+    );
     // What is stored badly reads as the default.
     let read = Settings::read(|key| (key == "proactive.quiet_hours_start").then_some("99"));
     assert_eq!(read.quiet_start, 22);

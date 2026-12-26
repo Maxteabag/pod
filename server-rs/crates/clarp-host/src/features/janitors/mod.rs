@@ -25,6 +25,7 @@ pub const CAPABILITIES: &[&str] = &[
     "janitor_scheduled_tasks",
     "janitor_adaptive_intervals",
     "janitor_defaults",
+    "janitor_default_tiers",
 ];
 
 /// The hub events that belong to Janitors.

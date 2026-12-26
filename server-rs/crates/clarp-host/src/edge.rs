@@ -65,8 +65,7 @@ pub const FEATURES: &[(&str, u64)] = &[
     // once as `tool_missing` with the install and sign-in commands; the CLI is found live, so
     // one installed after the Host started runs without a restart.
     ("tool_missing", 303),
-    // `elevenlabs:scribe_v3` beside `elevenlabs:scribe_v2` among the hosted engines.
-    ("transcription_scribe_v3", 302),
+    ("transcription_scribe_v3", 302), // `elevenlabs:scribe_v3` among the hosted engines.
     // OpenRouter's engines (`openrouter:microsoft/mai-transcribe-2.5` and two more) behind
     // one OpenRouter key; each accepts an agent's set of languages.
     ("transcription_openrouter", 302),
@@ -94,6 +93,7 @@ pub const FEATURES: &[(&str, u64)] = &[
     ("local_computer_bridge", 287),
     ("lockdown_mode", 286),
     ("janitor_defaults", 285),
+    ("janitor_default_tiers", 311), // `fast` and `deep` in `/janitors/defaults`.
     ("intentions_qa", 270),
     ("intentions_hygiene", 279),
     ("intentions_question_activity", 273),

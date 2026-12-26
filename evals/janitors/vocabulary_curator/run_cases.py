@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Runs the curator of the speech vocabulary on `cases.jsonl`.
 
-Every case is asked as the Host asks it: the instructions and the model are read from
+Every case is asked as the Host asks it: the instructions are read from
 `clarp-vocabulary/src/curator.rs`, the material has the shape of `Material::prompt`, and Claude
 Code is started as for any reading. The lists are written as predictions for `run_eval.py`.
 
-    python3 evals/janitors/vocabulary_curator/run_cases.py --out /var/tmp/loop1.jsonl
+    python3 evals/janitors/vocabulary_curator/run_cases.py --model <the Deep Janitor Default> --out /var/tmp/loop1.jsonl
 """
 
 from __future__ import annotations
@@ -65,7 +65,7 @@ def curate(case: dict, instructions: str, model: str) -> dict:
 def main() -> None:
     source = CURATOR.read_text(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--model", default=re.search(r'MODEL: &str = "([^"]+)"', source)[1])
+    parser.add_argument("--model", required=True, help="the model of the Host's Deep Janitor Default")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     instructions = re.search(r'INSTRUCTIONS: &str = r#"(.*?)"#;', source, re.S)[1]

@@ -1,7 +1,7 @@
 //! Turns a question an agent left in its chat into a native card the user can answer with a tap.
 //!
 //! Whether something waits on the user is for the janitor to judge: a real Pod agent
-//! (`clarp-decision-catcher-janitor`, `is_janitor: true`) on the Host's Janitor Defaults. This
+//! (`clarp-decision-catcher-janitor`, `is_janitor: true`) on the Fast Janitor Default. This
 //! module gives it every reply since the user last spoke, and holds what must be exact: one run
 //! of a chat at a time, one card for a reply, and no card once the user or the chat has moved on.
 
@@ -18,6 +18,7 @@ use tokio::sync::mpsc;
 
 use super::janitor::{clip, trigger_prompt};
 use crate::edge::App;
+use crate::features::janitor_defaults::Tier;
 use crate::features::package_control::{record, runtime_config};
 use crate::fleet::{AgentRecord, Member};
 use crate::janitors::agent_runner::{self, JanitorIdentity};
@@ -35,6 +36,7 @@ const IDENTITY: JanitorIdentity = JanitorIdentity {
     session: "clarp-decision-catcher-janitor",
     persona: "Decision Catcher",
     trigger_prefix: "decision-catcher",
+    tier: Tier::Fast,
     session_tokens: agent_runner::EACH_BY_ITSELF,
 };
 

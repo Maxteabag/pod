@@ -120,6 +120,6 @@ belong, which glossary words, and the right form of what was misheard. `expected
 signed-in `claude` and takes under a minute.
 
 ```bash
-python3 evals/janitors/vocabulary_curator/run_cases.py --out /var/tmp/loop1.jsonl
+python3 evals/janitors/vocabulary_curator/run_cases.py --model <the Deep Janitor Default> --out /var/tmp/loop1.jsonl
 python3 evals/janitors/run_eval.py --janitor vocabulary_curator --predictions /var/tmp/loop1.jsonl
 ```

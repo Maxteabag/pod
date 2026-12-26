@@ -1,8 +1,8 @@
 //! Shared real Pod-agent runner for Host-managed janitors (`is_janitor: true`).
 //!
 //! Instead of single-shot tool-less completions with hardcoded weak models, each janitor
-//! runs as a real Pod agent with full tool access, inheriting the Host-level Janitor
-//! Defaults (`GET/PATCH /janitors/defaults`) unless an explicit per-janitor override is set.
+//! runs as a real Pod agent with full tool access, on the Janitor Defaults of its tier
+//! (`GET/PATCH /janitors/defaults`) unless an explicit per-janitor override is set.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -11,7 +11,7 @@ use clarp_kernel::conversation::Message;
 use clarp_kernel::turn::{Admission, Origin, Outcome};
 
 use crate::edge::App;
-use crate::features::package_control;
+use crate::features::janitor_defaults::{self, Tier};
 use crate::fleet::{Amend, JanitorSeed, Member};
 
 /// Maximum time to wait for a single janitor trigger turn before recording a timeout.
@@ -26,6 +26,8 @@ pub(crate) struct JanitorIdentity {
     pub session: &'static str,
     pub persona: &'static str,
     pub trigger_prefix: &'static str,
+    /// Which of the Janitor Defaults it follows.
+    pub tier: Tier,
     /// How many tokens its tool's session may hold before the next trigger begins a new one
     /// (`0`: each trigger has its own). Every trigger states its instructions and its evidence
     /// whole, and a session kept for all of them is read again by every call of every run.
@@ -51,7 +53,7 @@ pub(crate) struct RunReceipt {
 
 /// Ensures the real Pod janitor agent exists in the fleet and has its backend/model/effort
 /// synced with `(override_backend, override_model, override_effort)` layered over the
-/// Host's configured Janitor Defaults.
+/// Janitor Defaults of its tier.
 pub(crate) async fn ensure_agent(
     app: &App,
     identity: JanitorIdentity,
@@ -59,8 +61,9 @@ pub(crate) async fn ensure_agent(
     override_model: &str,
     override_effort: &str,
 ) -> Result<Arc<Member>, String> {
-    let resolved = package_control::resolve_janitor_runtime(
+    let resolved = janitor_defaults::resolve(
         app,
+        identity.tier,
         override_backend,
         override_model,
         override_effort,
@@ -69,6 +72,9 @@ pub(crate) async fn ensure_agent(
         let needs_backend = member.record.backend != resolved.backend;
         let needs_tune =
             member.record.model != resolved.model || member.record.effort != resolved.effort;
+        if needs_backend || needs_tune {
+            janitor_defaults::remember(app, &member.record, identity.tier).await;
+        }
         if needs_backend
             && super::routes::tool_can_change(app, &member.record.agent_id)
             && let Err(err) = app

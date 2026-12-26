@@ -31,7 +31,7 @@ use serde_json::{Map, Value, json};
 use crate::agent::Unavailable;
 use crate::coordination::Made;
 use crate::edge::{self, ApiError, App};
-use crate::features::package_control::{JanitorDefaults, resolve_janitor_runtime};
+use crate::features::janitor_defaults::{self, JanitorDefaults, Tier};
 use crate::fleet::{AgentRecord, Member as Fellow};
 use crate::once::supports_read_only;
 use crate::{logins, once, wire};
@@ -227,19 +227,15 @@ pub(crate) fn is_non_frontier_model(model: &str) -> bool {
         .any(|token| matches!(token, "flash" | "mini" | "haiku" | "nano" | "lite"))
 }
 
-/// Resolves the frontier runtime from the delegator's janitor settings, falling back to
-/// `janitors/defaults`, and stripping any non-frontier model (`flash`, `mini`, `nano`, `haiku`).
+/// Resolves what a routing call runs on: the delegator's own settings, else the Fast tier of
+/// `janitors/defaults`. A model the owner chose is used as it is, whichever it is.
 pub(crate) fn resolve_frontier_runtime(
     settings: &rules::Settings,
     defaults: &JanitorDefaults,
 ) -> Result<FrontierRuntime, String> {
     let pick_model = |raw: &str| -> Option<String> {
         let trimmed = raw.trim();
-        if trimmed.is_empty() || is_non_frontier_model(trimmed) {
-            None
-        } else {
-            Some(trimmed.to_string())
-        }
+        (!trimmed.is_empty()).then(|| trimmed.to_string())
     };
     let pick_effort = |raw: &str| -> Option<String> {
         let trimmed = raw.trim();
@@ -462,7 +458,7 @@ pub(crate) async fn route(
         }
     };
 
-    let settings = app
+    let mut settings = app
         .janitors
         .with(app, |book, world, _| rules::settings(book, world))
         .await?
@@ -476,7 +472,16 @@ pub(crate) async fn route(
     let text = python::strip(&request.text);
     let started = Instant::now();
     let roster = build_roster(app, requested, only).await;
-    let defaults = resolve_janitor_runtime(app, "", "", "");
+    let defaults = janitor_defaults::resolve(app, Tier::Fast, "", "", "");
+    // The delegator's agent always has a tool: where nobody chose it, the Fast tier's is asked.
+    if settings.model.is_empty()
+        && janitor_defaults::own_choice_of(app, rules::JOB)
+            .backend
+            .is_empty()
+        && supports_read_only(&janitor_defaults::read(app, Tier::Fast).backend)
+    {
+        settings.provider.clear();
+    }
 
     let told = match chain::of(app, request, trace_id).await? {
         Some(chain) => {

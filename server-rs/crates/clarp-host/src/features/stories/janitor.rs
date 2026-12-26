@@ -1,6 +1,6 @@
 //! Observe a settled turn once, independent of the agent and the Intentions module.
 //! Runs as a real Pod-agent janitor (`clarp-storyteller-janitor`, `is_janitor: true`)
-//! with vision/tool access, inheriting Host Janitor Defaults. It judges every such turn, also
+//! with vision/tool access, on the Fast Janitor Default. It judges every such turn, also
 //! when the chat has gone on since, and it judges the spacing: it is shown what the agent
 //! posted lately. `StoryGuard` keeps who may have Stories, one Story a turn, and the owner's
 //! ceiling.
@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 use super::visuals;
 use crate::edge::App;
 use crate::features::inbox::{self, Inbox, Signal};
+use crate::features::janitor_defaults::Tier;
 use crate::features::package_control::{record, runtime_config};
 use crate::fleet::Member;
 use crate::janitors::agent_runner::{self, JanitorIdentity};
@@ -36,6 +37,7 @@ const IDENTITY: JanitorIdentity = JanitorIdentity {
     session: "clarp-storyteller-janitor",
     persona: "Storyteller",
     trigger_prefix: "storyteller",
+    tier: Tier::Fast,
     session_tokens: agent_runner::EACH_BY_ITSELF,
 };
 

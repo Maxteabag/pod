@@ -37,16 +37,31 @@ pub(crate) async fn set(
         eprintln!("clarp-host: agent request: PUT /proactive-settings ({who})");
     }
     let asked = serde_json::from_slice::<Value>(&body).unwrap_or(Value::Null);
-    let mut settings = Settings::of(&app.fleet.directory());
+    let before = Settings::of(&app.fleet.directory());
+    let mut settings = before.clone();
     settings
         .apply(&asked)
         .map_err(|why| ApiError::new(StatusCode::BAD_REQUEST, &why))?;
-    app.fleet.set(settings.stored()).await?;
-    let answer = told(&app, &settings);
+    app.fleet.set(settings.changed_since(&before)).await?;
+    let runtime = |set: &Settings| (set.provider.clone(), set.model.clone());
+    if runtime(&settings) != runtime(&before) {
+        crate::janitors::changed(&app);
+    }
+    Ok(Json(tell_changed(&app, &settings)))
+}
+
+/// Tells every app the settings as they are now, and answers them.
+fn tell_changed(app: &App, settings: &Settings) -> Value {
+    let answer = told(app, settings);
     let mut event = answer.clone();
     event["type"] = json!(CHANGED);
     app.hub.publish(event, app.clock.now_ms());
-    Ok(Json(answer))
+    answer
+}
+
+/// The Deep janitors were set to something else by `PATCH /janitors/defaults`.
+pub(crate) fn runtime_changed(app: &App) {
+    tell_changed(app, &Settings::of(&app.fleet.directory()));
 }
 
 /// `POST /agent-proactive` with `session` and `second_thought` and/or `lingering`

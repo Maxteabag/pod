@@ -195,7 +195,8 @@ full context beat hand-coded heuristics every time. See the full architectural t
 
 - **Never hardcode weak or downgraded models** (`haiku`, `mini`, `flash-lite`, or pinned
   `low`-effort overrides) for janitors, routers, or agent features. Always inherit the
-  user-configured Host Settings / Janitor Defaults (`GET`/`PATCH /janitors/defaults`) unless
+  user-configured Host Settings / Janitor Defaults (`GET`/`PATCH /janitors/defaults`, the `fast`
+  or the `deep` tier: `features/janitor_defaults.rs`) unless
   an explicit per-janitor override is set by the user.
 - **Never add hand-crafted NLP/regex heuristics**, word-set matchers, keyword/triviality/junk
   blocklists, or crippled single-shot truncated-history classifiers where a real Pod agent

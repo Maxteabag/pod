@@ -31,7 +31,7 @@ use serde_json::{Value, json};
 
 use super::Works;
 use super::owner_request::OwnerRequest;
-use crate::features::package_control::{JanitorDefaults, read_janitor_defaults_from};
+use crate::features::janitor_defaults::{JanitorDefaults, read_fast};
 use crate::router::is_non_frontier_model;
 
 mod history;
@@ -249,15 +249,16 @@ pub struct FrontierRuntime {
     pub effort: Option<String>,
 }
 
-/// Resolves the Host's frontier model runtime from `janitors/defaults`, falling back
+/// Resolves what a push is judged on: the Fast tier of `janitors/defaults`, falling back
 /// to the agent's own frontier backend/model and then the Host's available read-only
-/// frontier backend. Never selects flash, flash-lite, mini, nano, or haiku.
+/// frontier backend. The owner's tier is used as it is set; what the Host falls back to by
+/// itself is never flash, flash-lite, mini, nano, or haiku.
 pub fn resolve_frontier_runtime(
     data_dir: &Path,
     agent_backend: Option<&str>,
     agent_model: Option<&str>,
 ) -> Option<FrontierRuntime> {
-    let defaults = read_janitor_defaults_from(data_dir);
+    let defaults = read_fast(data_dir);
     choose_runtime(&defaults, agent_backend, agent_model)
 }
 
@@ -277,7 +278,7 @@ fn choose_runtime(
     if let Some(backend) = supported_read_backend(&defaults.backend) {
         return Some(FrontierRuntime {
             backend,
-            model: frontier(&defaults.model),
+            model: named(&defaults.model),
             effort: named(&defaults.effort),
         });
     }

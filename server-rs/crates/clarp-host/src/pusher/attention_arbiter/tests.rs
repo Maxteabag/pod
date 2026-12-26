@@ -306,6 +306,11 @@ fn a_model_goes_only_to_the_tool_it_was_chosen_for() {
         asked("agy-acp", "gemini-helium-medium"),
         ("agy-acp".into(), Some("gemini-helium-medium".into()))
     );
+    // The owner's Fast tier is used as it is set.
+    assert_eq!(
+        asked("agy-acp", "gemini-3.8-flash"),
+        ("agy-acp".into(), Some("gemini-3.8-flash".into()))
+    );
     // A default that cannot be asked read-only keeps its model to itself.
     assert_eq!(
         asked("grok", "grok-5"),

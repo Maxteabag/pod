@@ -17,9 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::edge::{ApiError, App, Principal};
-use crate::features::package_control::{
-    JanitorDefaults, read_janitor_defaults, resolve_janitor_runtime,
-};
+use crate::features::janitor_defaults::{self, JanitorDefaults, Tier};
 use crate::fleet::AgentRecord;
 use crate::once::{Unanswered, supports_read_only};
 
@@ -153,8 +151,8 @@ async fn arbitrate(
         }));
     }
 
-    let defaults = read_janitor_defaults(&app);
-    let fallback = resolve_janitor_runtime(&app, "", "", "");
+    let defaults = janitor_defaults::read(&app, Tier::Fast);
+    let fallback = janitor_defaults::resolve(&app, Tier::Fast, "", "", "");
     let runtime = resolve_arbiter_runtime(
         member.as_ref().map(|member| &member.record),
         &defaults,
@@ -196,7 +194,7 @@ fn unanswered_error(err: Unanswered) -> ApiError {
 }
 
 /// Inherit the session's configured frontier model and backend when read-only capable,
-/// otherwise inherit Host-level `janitors/defaults` without hardcoding any weak model.
+/// otherwise inherit the Fast tier of `janitors/defaults` without hardcoding any weak model.
 pub(crate) fn resolve_arbiter_runtime(
     session_record: Option<&AgentRecord>,
     defaults: &JanitorDefaults,

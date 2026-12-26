@@ -19,6 +19,7 @@ use clarp_vocabulary::names::{Role, Said};
 
 use crate::config::EffectiveGateway;
 use crate::edge::App;
+use crate::features::janitor_defaults::{self, Tier};
 use crate::fleet::{AgentRecord, Directory, Member};
 use crate::heard::guidance::top_level_names;
 
@@ -31,7 +32,7 @@ const ROWS_FOR_THE_HOST: usize = 800;
 const MESSAGES: usize = 300;
 const AGE_MS: i64 = 30 * 24 * 60 * 60 * 1_000;
 
-/// Whether an agent's chat may be shown to the owner's own Claude account: not one that is
+/// Whether an agent's chat may be shown to the owner's own model account: not one that is
 /// bound to a model provider of its own, nor one kept off cloud speech.
 fn may_be_shown(record: &AgentRecord) -> bool {
     !record.bound() && record.speaks_to_cloud()
@@ -363,15 +364,17 @@ async fn curate(app: &App, key: &str, claim: Claim, asked: String, mut list: Cur
     if EffectiveGateway::for_app(app).profiles_only() {
         return;
     }
+    let deep = janitor_defaults::read(app, Tier::Deep);
+    let named = |word: String| Some(word).filter(|word| !word.is_empty());
     let reading = clarp_backend::Reading {
         instructions: curator::INSTRUCTIONS.to_string(),
         asked,
         schema: String::new(),
-        model: Some(curator::MODEL.to_string()),
-        effort: None,
+        model: named(deep.model),
+        effort: named(deep.effort),
         read_dir: None,
     };
-    let answered = crate::once::read_on(app, "claude", &reading, WITHIN).await;
+    let answered = crate::once::read_on(app, &deep.backend, &reading, WITHIN).await;
     match answered
         .map_err(|why| why.words())
         .and_then(|answer| curator::terms_in(&answer))
