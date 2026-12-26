@@ -142,6 +142,7 @@ fn an_opening_whose_agent_is_gone_refuses_no_other_ring() {
     assert_eq!(removed.0, 200, "{}", removed.1);
     drop(host);
     {
+        use clarp_ports::kv::KeyValueEngine as _;
         let mut db = clarp_store_sqlite::SqliteKeyValue
             .open(&place.root.join("data/fleet.db"))
             .unwrap();
