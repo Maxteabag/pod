@@ -312,7 +312,7 @@ impl Start {
                 &said(&path, std::fs::read(&path).unwrap_or_default()),
             );
         }
-        for folder in project_folders(cwd) {
+        for folder in config_folders(cwd, config_home, &env) {
             hash_folder(&folder, &mut put)?;
         }
         // The login last, in its own part: a lane whose digest differs by the login alone is
@@ -476,14 +476,29 @@ fn config_files(cwd: &Path, config_home: &Path, env: &[(String, String)]) -> Vec
     files
 }
 
-/// A project's `.opencode` folder (agents, commands, plugins) and one an `OPENCODE_CONFIG_DIR`
-/// names: names and what each says ([`said`]), what OpenCode writes there itself
-/// ([`OPENCODE_OWN`]) left out. `None` past the folder limits.
-fn hash_folder(dir: &Path, put: &mut impl FnMut(&str, &[u8])) -> Option<()> {
-    let root = dir.join(".opencode");
-    let mut stack = vec![root];
+/// The folders of agents, commands and plugins a server reads at its start: a project's
+/// `.opencode`, the one an `OPENCODE_CONFIG_DIR` names, and the global folder's own.
+fn config_folders(cwd: &Path, config_home: &Path, env: &[(String, String)]) -> Vec<PathBuf> {
+    let projects = project_folders(cwd);
+    let mut folders: Vec<PathBuf> = projects.iter().map(|dir| dir.join(".opencode")).collect();
+    let named = env.iter().filter(|(key, _)| key == "OPENCODE_CONFIG_DIR");
+    folders.extend(named.map(|(_, value)| PathBuf::from(value)));
+    let global = config_home.join("opencode");
+    let kinds = ["agent", "command", "plugin"];
+    folders.extend(kinds.iter().flat_map(|kind| {
+        let (one, many) = (global.join(kind), global.join(format!("{kind}s")));
+        [one, many]
+    }));
+    folders
+}
+
+/// A configuration folder: names and what each says ([`said`]), what OpenCode writes there
+/// itself ([`OPENCODE_OWN`]) left out. Of a folder that is linked into it only where the link
+/// leads. `None` past the folder limits.
+fn hash_folder(root: &Path, put: &mut impl FnMut(&str, &[u8])) -> Option<()> {
+    let mut stack = vec![root.to_path_buf()];
     let (mut files, mut bytes) = (0usize, 0u64);
-    let mut found = Vec::new();
+    let (mut found, mut links) = (Vec::new(), Vec::new());
     while let Some(dir) = stack.pop() {
         let Ok(entries) = std::fs::read_dir(&dir) else {
             continue;
@@ -499,17 +514,27 @@ fn hash_folder(dir: &Path, put: &mut impl FnMut(&str, &[u8])) -> Option<()> {
             let Ok(kind) = entry.file_type() else {
                 continue;
             };
-            if kind.is_dir() {
+            let Ok(about) = std::fs::metadata(&path) else {
+                continue; // a link to nothing
+            };
+            if kind.is_symlink() && about.is_dir() {
+                let leads = std::fs::read_link(&path).unwrap_or_default();
+                links.push((path, leads));
+            } else if about.is_dir() {
                 stack.push(path);
-            } else if kind.is_file() {
+            } else if about.is_file() {
                 files += 1;
-                bytes += entry.metadata().map_or(0, |meta| meta.len());
+                bytes += about.len();
                 if files > FOLDER_MOST_FILES || bytes > FOLDER_MOST_BYTES {
                     return None;
                 }
                 found.push(path);
             }
         }
+    }
+    links.sort();
+    for (link, leads) in links {
+        put(&link.to_string_lossy(), leads.to_string_lossy().as_bytes());
     }
     found.sort();
     for path in found {
@@ -645,6 +670,44 @@ mod tests {
                 .iter()
                 .all(|(key, _)| key != crate::turn_identity::TURN_ENV)
         );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_folders_a_server_reads_at_its_start_move_the_digest() {
+        let root = scratch("folders");
+        let (work, config, named) = (root.join("work"), root.join("config"), root.join("named"));
+        let elsewhere = root.join("elsewhere");
+        for dir in [&work, &config, &named, &elsewhere] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let env = [("OPENCODE_CONFIG_DIR", &*named.to_string_lossy())]
+            .map(|(key, value)| (key.to_string(), value.to_string()));
+        let digest = || {
+            let start = Start::of("/bin/opencode", &work, &env, &config, &root.join("data"));
+            start.unwrap().digest
+        };
+        let mut before = digest();
+        let mut moved = |what: &str| {
+            let after = digest();
+            assert_ne!(after, before, "{what}");
+            before = after;
+        };
+        std::fs::create_dir_all(named.join("agents")).unwrap();
+        std::fs::write(named.join("agents/one.md"), "One.").unwrap();
+        moved("an agent in the folder the environment names");
+        std::fs::create_dir_all(config.join("opencode/command")).unwrap();
+        std::fs::write(config.join("opencode/command/go.md"), "Go.").unwrap();
+        moved("a global command");
+        let (kept, linked) = (elsewhere.join("two.md"), named.join("agents/two.md"));
+        std::fs::write(&kept, "Two.").unwrap();
+        std::os::unix::fs::symlink(&kept, linked).unwrap();
+        moved("an agent that is a link");
+        std::fs::write(&kept, "Two, changed.").unwrap();
+        moved("what the link leads to");
+        // A folder that leads back to itself ends.
+        std::os::unix::fs::symlink(&named, named.join("round")).unwrap();
+        moved("a linked folder");
         std::fs::remove_dir_all(&root).unwrap();
     }
 
