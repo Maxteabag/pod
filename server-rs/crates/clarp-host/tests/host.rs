@@ -31856,7 +31856,9 @@ else:print(answer)
     );
     assert_eq!(rows[before]["tool"], "codex");
     assert!(rows[before]["stdin"].as_str().unwrap().contains(&long));
-    host.post("/orchestrator/settings", json!({"timeout_ms":400}));
+    // The model asked after the one that hangs has as long, and is a program that must first
+    // start: on a busy machine a second is too short for it.
+    host.post("/orchestrator/settings", json!({"timeout_ms":4000}));
     std::fs::write(doors.root.join("hang"), "").unwrap();
     assert_eq!(
         ask("short timeout question", "timeout-fallback").1["orchestrator"]["action"],
@@ -31871,7 +31873,7 @@ else:print(answer)
     let recent = host.get("/orchestrator/decisions");
     assert_eq!(
         recent["decisions"][0]["error"],
-        "opencode timed out after 1 s"
+        "opencode timed out after 4 s"
     );
     drop(host);
     let overflow_receipt = receipts(&doors)
