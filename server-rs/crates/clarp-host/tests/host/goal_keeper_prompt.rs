@@ -23,7 +23,11 @@ fn the_keeper_reads_what_was_said_without_its_secrets_or_a_bound_agents_words() 
         ("CLARP_AGY_PROGRAM", agy.to_str().unwrap()),
         ("CLARP_CODEX_PROGRAM", codex.to_str().unwrap()),
     ];
-    let host = place.start_in("", &["--goals-kept-every-ms", "100"], &world);
+    let host = place.start_in(
+        "keeper-owner-token",
+        &["--goals-kept-every-ms", "100"],
+        &world,
+    );
     let dir = place.root.clone();
     let owner = host.new_agent("Planner");
     let steps = json!([
