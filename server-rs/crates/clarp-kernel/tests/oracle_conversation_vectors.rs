@@ -582,6 +582,7 @@ fn a_call_goes_as_the_python_hosts_goes_story_by_story() {
     for story in stories {
         let name = story["name"].as_str().unwrap();
         let mut played = Played::begun(&vectors, &story["opened"]);
+        let mut evicted = 0;
         for (number, step) in story["steps"].as_array().unwrap().iter().enumerate() {
             let step = &whole(step);
             let at = format!("{name}, step {number} ({})", step["do"].as_str().unwrap());
@@ -600,7 +601,18 @@ fn a_call_goes_as_the_python_hosts_goes_story_by_story() {
                 whole(&step["phone"]),
                 "{at}: to the phone"
             );
-            let kept = played.call.to_keep().unwrap_or(Value::Null);
+            let mut kept = played.call.to_keep().unwrap_or(Value::Null);
+            // The Python Host forgot how many fragments had left the retained talk. This one says
+            // it, once there are any, so that the words of a later call go on after them.
+            let left = kept
+                .as_object_mut()
+                .and_then(|kept| kept.shift_remove("evicted_fragments"));
+            evicted += played.call.past().len();
+            assert_eq!(
+                left,
+                (evicted > 0 && !kept.is_null()).then(|| json!(evicted)),
+                "{at}: how many fragments left the retained talk"
+            );
             assert_eq!(kept, whole(&step["saved"]), "{at}: what is kept");
             assert_eq!(
                 state(&played.call),

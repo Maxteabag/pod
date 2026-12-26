@@ -113,6 +113,11 @@ also advertise `session.started.session.duplex` and can hear the user while
 speaking. Desktop provides the picker. Camera input requires an Oracle
 calling client that captures and sends frames.
 
+On Hosts advertising `oracle_transcript_history` (contract 308), `GET
+/oracle/transcript` returns the saved Oracle conversations of the device that
+asks, with `thread_id` for one of them. A device sees only its own threads, so
+an agent's token does not read the user's phone conversations.
+
 On Hosts advertising `oracle_muse_voice` (contract 262), personal Oracle calls
 can use Muse Realtime Voice. The Host owner supplies a Meta Model API key under
 `[muse] api_key` in the Host's config.toml or through `META_API_KEY` in its

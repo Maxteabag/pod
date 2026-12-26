@@ -107,13 +107,18 @@ impl Session<'_> {
         if let Some(pending) = pending {
             pending.remember(&mut state);
         }
+        let past = self.machine.past();
         let (opened, now_ms) = (self.opened(), self.app.clock.now_ms());
-        let kept = with_memory(self.app, |memory| memory.save(opened, &state, now_ms));
+        let kept = with_memory(self.app, |memory| {
+            memory.save(opened, &state, now_ms)?;
+            memory.keep_past(opened, &past)
+        });
         let why = match kept.await {
             Ok(Ok(())) => return true,
             Ok(Err(why)) => why,
             Err(_) => threads::STORE_FAILED,
         };
+        self.machine.past_unwritten(past);
         match threads::not_kept(why, &mut self.unkept) {
             threads::NotKept::Ends => false,
             threads::NotKept::GoesOn { say } => {
