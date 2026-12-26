@@ -181,7 +181,7 @@ async fn run_batch(app: &App, agent_id: &str, rows: &[Row]) {
     let prompt = trigger_prompt(
         &config.prompt,
         include_str!("capture-trigger.txt"),
-        ("{session}", &chat.session),
+        &[("{session}", &chat.session)],
         &payload,
     );
 
@@ -197,12 +197,12 @@ async fn run_batch(app: &App, agent_id: &str, rows: &[Row]) {
     );
 }
 
-/// What the janitor is sent: its instructions, then the trigger's own text with its one name and
-/// the payload filled in. The evals in `evals/janitors/intentions` send the same files.
-fn trigger_prompt(
+/// What a janitor is sent: its instructions, then the trigger's own text with its names and
+/// the payload filled in. The evals in `evals/janitors` send the same files.
+pub(super) fn trigger_prompt(
     instructions: &str,
     trigger: &str,
-    (blank, name): (&str, &str),
+    names: &[(&str, &str)],
     payload: &Value,
 ) -> String {
     let payload = serde_json::to_string_pretty(payload).unwrap_or_default();
@@ -210,7 +210,11 @@ fn trigger_prompt(
     let around: Vec<String> = trigger
         .trim_end()
         .split("{payload}")
-        .map(|part| part.replace(blank, name))
+        .map(|part| {
+            names.iter().fold(part.to_owned(), |text, (blank, name)| {
+                text.replace(blank, name)
+            })
+        })
         .collect();
     format!("{instructions}\n\n{}", around.join(&payload))
 }
@@ -348,11 +352,13 @@ mod tests {
     #[test]
     fn a_trigger_is_filled_in_around_its_payload_and_never_inside_it() {
         let said = json!({"text": "{session} {source} {payload}"});
-        for (trigger, blank) in [
-            (include_str!("capture-trigger.txt"), "{session}"),
-            (include_str!("hygiene-trigger.txt"), "{source}"),
+        let names = [("{session}", "oak"), ("{source}", "oak"), ("{cwd}", "/oak")];
+        for trigger in [
+            include_str!("capture-trigger.txt"),
+            include_str!("hygiene-trigger.txt"),
+            include_str!("decision-catcher-trigger.txt"),
         ] {
-            let prompt = trigger_prompt("Keep the list.", trigger, (blank, "oak"), &said);
+            let prompt = trigger_prompt("Keep the list.", trigger, &names, &said);
             assert!(prompt.starts_with("Keep the list.\n\n---\nTrigger: "));
             let (before, rest) = prompt.split_once("```json\n").unwrap();
             let (payload, after) = rest.split_once("\n```\n").unwrap();

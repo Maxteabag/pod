@@ -117,7 +117,26 @@ def left_wrong(exp: dict, pred: dict) -> list[str]:
     return wrong
 
 
-def score(cases: list[dict], predictions: list[dict]) -> dict:
+def wrong_card(exp: dict, pred: dict) -> list[str]:
+    """What the card of a `decision_catcher` case asks otherwise than expected."""
+    wrong = []
+    if "accept_types" in exp and pred.get("response_type") not in exp["accept_types"]:
+        wrong.append(f"is a {pred.get('response_type')}")
+    if "message_id" in exp and pred.get("message_id") != exp["message_id"]:
+        wrong.append(f"is about {pred.get('message_id')}, not {exp['message_id']}")
+    asks = f"{pred.get('title') or ''} {pred.get('question') or ''}".lower()
+    if "mentions" in exp and not any(word in asks for word in exp["mentions"]):
+        wrong.append(f"does not say {exp['mentions']}")
+    labels = [label.lower() for label in pred.get("options") or []]
+    if "options" in exp and (
+        len(labels) != len(exp["options"])
+        or not all(any(word in label for label in labels) for word in exp["options"])
+    ):
+        wrong.append(f"offers {labels}")
+    return wrong
+
+
+def score(cases: list[dict], predictions: list[dict], janitor: str = "") -> dict:
     by_id = {p["id"]: p for p in predictions if "id" in p}
     passed = 0
     fp = 0
@@ -155,6 +174,8 @@ def score(cases: list[dict], predictions: list[dict]) -> dict:
         extra_ok = True
         if action_ok and "response_type" in exp:
             extra_ok = pred.get("response_type") == exp["response_type"]
+        if action_ok and janitor == "decision_catcher" and is_positive_action(exp_action):
+            wrong = wrong_card(exp, pred)
         if action_ok and extra_ok and not wrong:
             passed += 1
         else:
@@ -209,7 +230,7 @@ def main() -> int:
 
     cases = validate_corpus(args.janitor)
     preds = load_jsonl(args.predictions)
-    report = score(cases, preds)
+    report = score(cases, preds, args.janitor)
     print(json.dumps(report, indent=2))
     return 0 if report["ship_gate_passed"] else 1
 

@@ -123,17 +123,26 @@ pub struct DecisionGuard {
     pub conversation: String,
     pub head: u64,
     pub queue_revision: u64,
-    pub since_ms: i64,
+    /// The open cards the judge was shown: it found that none of them asks the same.
+    pub shown: Vec<String>,
 }
 
 impl DecisionGuard {
+    pub(crate) fn open_in(book: &ArtifactBook, now: i64) -> Vec<String> {
+        book.artifacts()
+            .filter(|item| item.deleted_at.is_none())
+            .filter(|item| item.decision.as_ref().is_some_and(|d| d.open(now)))
+            .map(|item| item.artifact_id.clone())
+            .collect()
+    }
+
     pub(crate) fn covered(&self, book: &ArtifactBook, reference: &str, now: i64) -> bool {
         book.artifacts().any(|item| {
             item.decision.as_ref().is_some_and(|decision| {
                 item.reference_id == reference
                     || (item.deleted_at.is_none()
-                        && item.created_at >= self.since_ms
-                        && decision.open(now))
+                        && decision.open(now)
+                        && !self.shown.contains(&item.artifact_id))
             })
         })
     }

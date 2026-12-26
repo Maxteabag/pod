@@ -36,6 +36,20 @@ Validate all starter corpora schemas (self-check):
 python3 evals/janitors/run_eval.py --validate-all
 ```
 
+## Decision Catcher
+
+A case is a chat (`conversation`, and the `cards` the user has or had). `decision_catcher/run_cases.py`
+sends it the way the Host does: the Host's own prompt and trigger files, with the replies after the
+user's last words marked `new`. `expected` may also hold `accept_types` (either type of card is
+right), `message_id` (the reply that asks), `mentions` (one of these is in the title or the
+question) and `options` (each is in a label, and there are no others). It needs a signed-in `agy`
+and takes about half a minute.
+
+```bash
+python3 evals/janitors/decision_catcher/run_cases.py --model <the Janitor Defaults model> --out /var/tmp/loop1.jsonl
+python3 evals/janitors/run_eval.py --janitor decision_catcher --predictions /var/tmp/loop1.jsonl
+```
+
 ## Intentions
 
 The Intentions janitor answers with what it does to the list, not with a verdict, so it has its own

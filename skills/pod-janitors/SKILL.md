@@ -81,10 +81,14 @@ Available `pod-admin intention` commands for agents and the Intentions Janitor:
 - `pod-admin intention triage|checkpoint|complete|promote|delete|dismiss ...`
 
 With `decision_catcher_janitor` (Host contract 272), **Intentions → Decision
-catcher** is on by default when Intentions is installed. It waits six seconds
-after a user-facing reply, then checks for an unanswered question or approval.
-It skips helpers, internal turns, newer user replies and decisions already
-published for the turn. It uses the same inference and residency controls as
+catcher** is on by default when Intentions is installed. Once a chat has been
+quiet for six seconds after a turn, it reads every reply since the user last
+spoke, whatever began the turn (a message, the answer to a card, a goal's wake),
+and makes a card of a question or approval that waits on the user. A status
+line after the question does not hide it. It is shown the chat's cards, so it
+does not ask again what a card asks or the user has answered. It skips helpers
+and what other agents are told, makes no card once the user has replied, and at
+most one per reply. It uses the same inference and residency controls as
 capture. Edit its switch, debounce, prompt or model independently in Modules
 or via `PATCH /modules/intentions/janitors/decision_catcher`. Inspect its
 run log in `GET /modules/intentions`. Cards appear in chat and Attention
