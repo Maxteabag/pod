@@ -586,6 +586,11 @@ fn steerable(name: &str, decisions: Value) -> (Place, Host) {
     );
     host.send(SESSION, "Tidy the header", "ask");
     wait_for("the worker at work", || place.root.join("working").exists());
+    // The tool is at work a moment before the Host has read that it is, and only then can its
+    // turn take more words.
+    wait_for("the running turn to take words", || {
+        host.get(&format!("/turn-queue?session={SESSION}"))["steerable"] == true
+    });
     (place, host)
 }
 

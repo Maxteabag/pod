@@ -121,6 +121,11 @@ fn answered_mid_turn(chat_view: &str) -> Vec<String> {
     );
     host.send(SESSION, "Run the check", "ask");
     wait_for("the agent at work", || place.root.join("working").exists());
+    // The tool is at work a moment before the Host has read that it is, and only then can its
+    // turn take more words.
+    wait_for("the running turn to take words", || {
+        host.get(&format!("/turn-queue?session={SESSION}"))["steerable"] == true
+    });
     host.send(SESSION, "Hey.", "hey");
     let view = |host: &Host| {
         let page = host.get(&format!("/log?session={SESSION}&view={chat_view}&limit=50"));
