@@ -1324,3 +1324,39 @@ fn a_bound_agent_keeps_only_the_threads_its_own_home_holds() {
     assert!(Codex::new().keeps("019a0000-0000-7000-8000-00000000000c"));
     std::fs::remove_dir_all(home).unwrap();
 }
+
+#[test]
+fn a_question_it_may_act_on_has_no_sandbox_and_keeps_no_thread() {
+    let question = Question {
+        prompt: "Look into it.".to_string(),
+        model: Some("gpt-6-sol".to_string()),
+        effort: Some("high".to_string()),
+    };
+    let codex = Codex::with_program("/opt/codex");
+    let acting = codex.acts(&question, r#"{"type":"object"}"#).unwrap();
+    assert_eq!(
+        acting.launch.args,
+        [
+            "exec",
+            "--json",
+            "--dangerously-bypass-approvals-and-sandbox",
+            "--ephemeral",
+            "--skip-git-repo-check",
+            "--output-schema",
+            "{dir}/schema.json",
+            "-c",
+            "analytics.enabled=false",
+            "--model",
+            "gpt-6-sol",
+            "-c",
+            "model_reasoning_effort=\"high\"",
+            "-",
+        ]
+    );
+    assert_eq!(acting.launch.stdin, b"Look into it.");
+    let schema = (
+        "schema.json".to_string(),
+        r#"{"type":"object"}"#.to_string(),
+    );
+    assert_eq!(acting.files, [schema]);
+}

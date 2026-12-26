@@ -2,10 +2,10 @@
 //! model thinks on after the user talked with an agent, both off until the owner turns them on.
 //!
 //! - **Second Thought** ([`second_thought`]): when a turn the user asked for completes in a chat
-//!   where it is on, a read-only check re-reads the conversation (the turn's tool calls and what
-//!   they gave back included) and speaks up in that chat only when it finds something that would
-//!   change what the user does. It runs on the user's turns only, so a fleet of idle agents costs
-//!   nothing.
+//!   where it is on, a check re-reads the conversation (the turn's tool calls and what they gave
+//!   back included), looks into it in the agent's workspace with all a turn may use, and speaks
+//!   up in that chat only when it finds something that would change what the user does. It runs on
+//!   the user's turns only, so a fleet of idle agents costs nothing.
 //! - **Lingering** ([`lingering`]): one shared background mind, never one per agent, reads the
 //!   new exchanges of the chats where it is on, keeps one plain notebook, and rarely taps the user
 //!   on the shoulder in the chat it is about.
@@ -41,7 +41,9 @@ pub(crate) const ROW_PREFIX: &str = "proactive-";
 /// was useful in 13 of 15. A weaker model is a worse product here, not a cheaper one.
 pub(crate) const DEFAULT_PROVIDER: &str = "claude";
 pub(crate) const DEFAULT_MODEL: &str = "claude-opus-5-6";
-/// The tools a check may run on: those that can read without acting ([`clarp_backend::Backend::reads`]).
+/// The tools a check may run on: those that can read without acting
+/// ([`clarp_backend::Backend::reads`], Lingering) and answer one question with all a turn may use
+/// ([`clarp_backend::Backend::acts`], Second Thought).
 pub(crate) const PROVIDERS: [&str; 3] = ["claude", "codex", "agy-acp"];
 /// The most taps a day the owner may allow.
 pub(crate) const MAX_DAILY_BUDGET: u32 = 50;

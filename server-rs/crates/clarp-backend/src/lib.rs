@@ -16,6 +16,7 @@ use clarp_kernel::live::Glimpse;
 use clarp_kernel::turn::{Activity, RunOutcome};
 use clarp_spool::Record;
 
+mod acting;
 pub mod agy;
 pub mod agy_acp;
 pub mod catalogue;
@@ -33,6 +34,7 @@ pub mod past;
 pub mod scripted;
 pub mod transit;
 
+pub use acting::Acting;
 /// R111: this provider process belongs to a managed Rust Claude turn.
 pub use clarp_child::MANAGED_CLAUDE_ENV;
 /// The environment variable that tells a tool, its hooks and its skills which agent they work for.
@@ -427,6 +429,12 @@ pub trait Backend: Send + Sync {
     /// with. `None` for a tool that has no such way; it is then asked as for any question
     /// ([`Backend::once`]), in a directory of its own.
     fn reads(&self, _reading: &Reading) -> Option<Apart> {
+        None
+    }
+
+    /// How to start the tool for one question it may act on as a turn may, answered in the
+    /// shape of this JSON schema. `None` for a tool that has no such way.
+    fn acts(&self, _question: &Question, _schema: &str) -> Option<Acting> {
         None
     }
 

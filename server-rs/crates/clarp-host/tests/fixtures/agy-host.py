@@ -78,6 +78,13 @@ def prompt(mid, sid, words):
             return peer.error(mid, -32603, "out of quota")
         return finish(mid, sid, json.dumps({"action": "route", "target_session": "anna",
                                            "reason": "the notes are with Anna", "clarify_question": None}))
+    if scenario == "check":
+        profile = Path(sys.argv[sys.argv.index("--gemini-dir") + 1])
+        record("agy-checks", {"args": sys.argv[1:], "cwd": os.getcwd(), "home": str(Path.home()),
+                              "session": os.environ.get("CLARP_SESSION"),
+                              "linked": [(profile / name).is_symlink() for name in ("oauth_creds.json", "config")]})
+        return finish(mid, sid, json.dumps({"speak": True, "message": "Antigravity looked.",
+                                           "private_note": "n"}))
     if scenario == "speech":
         if "voice-fixture-next" in words:
             return finish(mid, sid, "<speak>Next turn only.</speak>")

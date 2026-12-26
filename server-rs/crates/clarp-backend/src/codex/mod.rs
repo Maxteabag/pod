@@ -393,6 +393,48 @@ impl Backend for Codex {
         })
     }
 
+    /// One `codex exec` with everything a turn has: no sandbox, no approval asked for, the
+    /// user's own settings, rules, skills and MCP servers. Its thread is not kept
+    /// (`--ephemeral`), and its answer has to have the shape it is given.
+    fn acts(&self, question: &Question, schema: &str) -> Option<crate::Acting> {
+        let mut args: Vec<String> = [
+            "exec",
+            "--json",
+            "--dangerously-bypass-approvals-and-sandbox",
+            "--ephemeral",
+            "--skip-git-repo-check",
+            "--output-schema",
+            "{dir}/schema.json",
+            "-c",
+            QUIET_EXIT,
+        ]
+        .iter()
+        .map(|arg| (*arg).to_string())
+        .collect();
+        let given = |value: &Option<String>| value.clone().filter(|value| !value.trim().is_empty());
+        if let Some(model) = given(&question.model) {
+            args.push("--model".to_string());
+            args.push(model);
+        }
+        if let Some(effort) = given(&question.effort) {
+            args.push("-c".to_string());
+            args.push(setting("model_reasoning_effort", &effort));
+        }
+        args.push("-".to_string());
+        Some(crate::Acting {
+            launch: Launch {
+                prompt_as_file: false,
+                before_stop: None,
+                program: self.program.clone(),
+                args,
+                env: Vec::new(),
+                stdin: question.prompt.clone().into_bytes(),
+            },
+            files: vec![("schema.json".to_string(), schema.to_string())],
+            profile: None,
+        })
+    }
+
     /// The last message of the agent among what `codex exec --json` printed.
     fn answered(&self, printed: &str) -> Result<String, String> {
         let events = printed

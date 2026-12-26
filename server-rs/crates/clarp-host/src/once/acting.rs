@@ -1,0 +1,66 @@
+//! One question a tool may act on as an agent's turn may ([`clarp_backend::Acting`]), asked in
+//! that agent's workspace and as that agent, outside its conversation.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use clarp_backend::Question;
+
+use super::{Scratch, Unanswered, a_place, own_home, routing_result, run};
+
+/// Where such a question is worked on, and as whom.
+#[derive(Debug, Default)]
+pub(crate) struct Workspace {
+    pub cwd: PathBuf,
+    /// What a turn of the agent is told on top of the Host's environment.
+    pub env: Vec<(String, String)>,
+    /// Claude Code is held to the MCP servers chosen for the agent, instead of all its user has.
+    pub mcp_strict: bool,
+    pub mcp_servers: Option<Vec<String>>,
+}
+
+pub(crate) async fn act_on(
+    app: &crate::edge::App,
+    tool: &str,
+    question: &Question,
+    schema: &str,
+    workspace: &Workspace,
+    within: Duration,
+) -> Result<String, Unanswered> {
+    let _login = crate::pool::Service::use_login(app, tool)
+        .await
+        .map_err(|_| Unanswered::NotStarted("The login lock is unavailable".into()))?;
+    let none = || Unanswered::NoSuchTool(tool.to_string());
+    let backend = clarp_backend::by_id(tool).ok_or_else(none)?;
+    let acting = backend.acts(question, schema).ok_or_else(none)?;
+    let scratch = Scratch(a_place("acting")?);
+    if let Some(given) = &acting.profile {
+        own_home(&scratch.0, given)?;
+    }
+    for (name, holds) in &acting.files {
+        std::fs::write(scratch.0.join(name), holds)
+            .map_err(|error| Unanswered::NotStarted(error.to_string()))?;
+    }
+    let here = scratch.0.to_string_lossy();
+    let mut launch = acting.launch;
+    for arg in &mut launch.args {
+        *arg = arg.replace("{dir}", &here);
+    }
+    for (_, value) in &mut launch.env {
+        *value = value.replace("{dir}", &here);
+    }
+    // The tool's own come last: they win.
+    launch.env.splice(..0, workspace.env.iter().cloned());
+    let _mcp = if tool == "claude" && workspace.mcp_strict {
+        launch.args.push("--strict-mcp-config".to_string());
+        let beside = scratch.0.join("check");
+        crate::mcp::chosen(&mut launch.args, &beside, workspace.mcp_servers.as_deref())
+    } else {
+        None
+    };
+    let asked = (tool, question.prompt.as_str());
+    let printed = run(&app.config.shim, &launch, &workspace.cwd, within, asked).await;
+    backend
+        .answered(&routing_result(tool, within, printed)?)
+        .map_err(Unanswered::NoAnswer)
+}
