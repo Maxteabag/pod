@@ -209,7 +209,7 @@ async fn handed_with(
             .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "unknown agent"))
     };
     let member = match destination {
-        Destination::Direct(id) => Some(selected(id)?),
+        Destination::Direct(id) | Destination::Mind(id, _) => Some(selected(id)?),
         Destination::Public => app.anyone(stripped),
         Destination::Tool => app
             .anyone(stripped)

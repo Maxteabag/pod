@@ -648,7 +648,7 @@ fn a_rollback_does_not_revive_pending_actions_on_the_other_fragment_transports()
             assert!(!call.route_current("old"));
             let answer = actions(false);
             let fed = match strategy {
-                Strategy::DirectContact => Fed::Written("late-file"),
+                Strategy::DirectContact | Strategy::AgentMind => Fed::Written("late-file"),
                 Strategy::Operator => Fed::Answer(&answer),
             };
             let rows = [completed("unread")];
