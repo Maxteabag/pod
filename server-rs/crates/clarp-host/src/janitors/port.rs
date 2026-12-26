@@ -6,7 +6,7 @@ use clarp_kernel::janitors::book::{Asked, Config, World};
 use clarp_kernel::janitors::{self as rules, Refused};
 use clarp_kernel::python;
 use futures_util::future::BoxFuture;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::routes::{
     JanitorsPort, as_sent, bad, changed, fields, no_route, refusal, revision, tool_can_change,
@@ -16,7 +16,7 @@ use super::{Around, OWN_TOOL, keep};
 use crate::agent::Unavailable;
 use crate::edge::App;
 use crate::features::janitor_defaults::{self, Tier};
-use crate::fleet::{JanitorSeed, NotMade};
+use crate::fleet::{Amend, JanitorSeed, NotMade};
 
 impl JanitorsPort for App {
     fn now_ms(&self) -> i64 {
@@ -424,6 +424,39 @@ impl JanitorsPort for App {
     }
 }
 
+/// Which provider a job is run by on a tool, as the janitor's settings keep it.
+fn run_by(role: &str, job: &Value, backend: &str) -> Result<Map<String, Value>, Refused> {
+    let (wanted, plain) = clarp_janitors::builtin_execution_candidates(job, backend);
+    rules::execution(role, Some(&wanted), backend)
+        .or_else(|_| rules::execution(role, Some(&plain), backend))
+}
+
+/// Gives a janitor the tool its tier names now. Its settings say which provider runs it, and
+/// change with it: a later change of its model alone is refused where the two differ.
+pub(crate) async fn to_tool(app: &App, agent_id: &str, backend: &str) -> Result<(), Unavailable> {
+    let tool = Amend::Tool(backend.to_owned());
+    let amended = app.fleet.amend_any(agent_id.to_owned(), tool).await?;
+    if amended.is_err() {
+        super::not_amended(app, amended);
+        return Ok(());
+    }
+    let mut held = app.janitors.held(app).await?;
+    let Some(book) = held.as_mut() else {
+        return Ok(());
+    };
+    let before = book.clone();
+    if let Some(kept) = book.configs.get_mut(agent_id)
+        && let Ok(job) = rules::template(&kept.template_id)
+        && let Ok(execution) = run_by(&kept.template_id, job, backend)
+    {
+        kept.execution = execution;
+    }
+    if *book != before {
+        keep(app, Some(&before), book, Default::default()).await?;
+    }
+    Ok(())
+}
+
 /// The janitors a Host installs for itself, each once: an agent of its own for each job,
 /// under the id and the session name it has on every Host, paused. Run when the Host
 /// starts; what is installed already is left as its owner set it.
@@ -465,10 +498,7 @@ pub async fn install(app: &App, roles: &[String]) -> Result<(), Unavailable> {
                 .unwrap_or(fallback)
                 .to_string()
         };
-        let (wanted, plain) = clarp_janitors::builtin_execution_candidates(job, backend);
-        let execution = rules::execution(role, Some(&wanted), backend)
-            .or_else(|_| rules::execution(role, Some(&plain), backend));
-        let Ok(execution) = execution else {
+        let Ok(execution) = run_by(role, job, backend) else {
             continue;
         };
         let directory = app.fleet.directory();

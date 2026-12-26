@@ -15,11 +15,8 @@ fn fields(value: Value) -> Map<String, Value> {
 /// The Goal Keeper's agent, on what `on` says.
 async fn keeper_on(app: &App, on: &JanitorDefaults) {
     let id = own_id(keeper::ROLE).unwrap().to_owned();
-    let tool = crate::fleet::Amend::Tool(on.backend.clone());
-    app.fleet
-        .amend_any(id.clone(), tool)
+    crate::janitors::to_tool(app, &id, &on.backend)
         .await
-        .unwrap()
         .unwrap();
     let tune = crate::fleet::Amend::Tune {
         model: Some(on.model.clone()),
@@ -204,12 +201,20 @@ async fn what_the_host_put_on_the_goal_keeper_is_not_its_own_choice() {
         );
     }
 
-    // A model somebody chooses is a choice, also the one its tier has now.
+    // A model somebody chooses is a choice, also the one its tier has now. The tool the Host gave
+    // it is no reason to refuse it.
     configure_keeper(&app, json!({"model": "claude-fable-5-2"})).await;
     let own = set("claude", "claude-fable-5-2", "");
     assert_eq!(own_choice_of(&app, keeper::ROLE), own);
     // So is a tool alone.
-    configure_keeper(&app, json!({"backend": "codex", "model": ""})).await;
+    configure_keeper(
+        &app,
+        json!({
+            "backend": "codex", "model": "",
+            "execution": {"executor": "ephemeral", "provider": "codex"},
+        }),
+    )
+    .await;
     assert_eq!(own_choice_of(&app, keeper::ROLE), set("codex", "", ""));
     configure_keeper(&app, json!({"effort": "high"})).await;
     assert_eq!(own_choice_of(&app, keeper::ROLE), set("codex", "", "high"));
