@@ -56,7 +56,8 @@ fn signals(row: &Node, report: &mut impl FnMut(&str)) {
                     && visible_when(&n).as_deref() == Some("root.shimmering")
                     && binding(&n, "low")
                         .is_some_and(|ink| ink.contains("Palette.shimmer-muted-low"))
-                    && binding(&n, "phase").is_some_and(|phase| phase.contains("Motion.glow"))
+                    // The explorer's hand of the clock, never the chat's: see motion.rs.
+                    && binding(&n, "phase").is_some_and(|phase| phase.contains("Motion.spin"))
             })
     });
     if !neutral_name
