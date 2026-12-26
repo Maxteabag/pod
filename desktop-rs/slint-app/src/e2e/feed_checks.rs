@@ -110,6 +110,11 @@ pub(super) fn updates_check(out: String) {
                     true
                 };
             }
+            // The page's cards and buttons spring into place as it opens
+            // (GlassArrival, 285 ms). Count the spinner's frames after that.
+            if elapsed < Duration::from_millis(600) {
+                return false;
+            }
             check(true, "the running job turns one spinner in Updates");
             headless::pace(headless::Pacing { partial: true, hz: 0 });
             live_checks::mark();

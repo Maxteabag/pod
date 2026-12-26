@@ -182,7 +182,7 @@ pub fn customize_check(out: String) {
                 return false;
             }
             let warnings: Vec<String> = editor.get_warnings().iter().map(|w| w.to_string()).collect();
-            check(warnings.iter().any(|w| w.contains("text on window")), &format!("text the colour of the window warns: {warnings:?}"));
+            check(warnings.iter().any(|w| w.contains("Message text") && w.contains("on Background")), &format!("text the colour of the window warns: {warnings:?}"));
             check(hex(window.global::<crate::Palette>().get_text()) == "#1b1a18", "and previews anyway (a warning, not a block)");
             shot(&o5, "customize-05-colour-warning");
             headless::press(Key::Escape);
