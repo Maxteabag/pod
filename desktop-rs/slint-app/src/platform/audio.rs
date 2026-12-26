@@ -18,6 +18,7 @@ use super::audio_output::{self, AudioOutput, OutputEvent};
 use super::live_dictation::{FINAL_TIMEOUT, FinishOutcome, LiveDictation, LiveOutcome};
 
 mod dictation;
+mod recording;
 use dictation::{Dictations, Stage, Transcript};
 
 /// What the audio asks of the window.
@@ -731,100 +732,6 @@ impl Audio {
         }
         self.recording_session = session.to_owned();
         self.start_recording();
-    }
-
-    fn start_recording(&mut self) {
-        if self.recording {
-            return;
-        }
-        let session = self.recording_session.clone();
-        if !self.lease.acquire(&session) {
-            self.recording_session.clear();
-            // i18n: dictation error: another window records already
-            self.notices.push(Notice::Error(clarp_core::tr!("Another Pod window is recording. Stop that recording before starting here.")));
-            return;
-        }
-        if !self.dictations.start(&session) {
-            // Report a missing route before taking any audio or stopping speech.
-            self.cancel_recording();
-            // i18n: the selected chat has no verified connection for dictation
-            self.notices.push(Notice::Error(clarp_core::tr!("Could not send. Check the connection and try again.")));
-            return;
-        }
-        self.quiet();
-        let live_pipe = match (self.base.clone(), self.live_path.clone()) {
-            (Some(base), Some(path)) if !self.token.is_empty() => Some(self.live.start(
-                base,
-                self.token.clone(),
-                path,
-                session.clone(),
-                self.dictations.recording.clone(),
-                move |tag, event| later(move |audio| audio.handle_live_event(&tag, event)),
-            )),
-            _ => None,
-        };
-        match super::audio_input::start(live_pipe) {
-            Ok(capture) => {
-                self.capture = Some(capture);
-                self.recording = true;
-                self.notices.push(Notice::Changed);
-            }
-            Err(message) => {
-                self.cancel_recording();
-                self.notices.push(Notice::Error(message));
-            }
-        }
-    }
-
-    /// Stops recording and sends the audio to the chat it was recorded for.
-    fn stop_recording(&mut self) {
-        if !self.recording {
-            return;
-        }
-        let Some(capture) = self.capture.take() else { return };
-        let (pcm, format) = capture.finish();
-        let (recording, target) = self.release_microphone();
-        self.notices.push(Notice::Changed);
-        let wav = clarp_core::audio::encode_wav(&pcm, format);
-        if wav.len() <= clarp_core::audio::MIN_WAV_BYTES {
-            self.dictations.cancel(&recording);
-            self.live.cancel_recording();
-            // i18n: dictation error: the recording was too short to send
-            self.notices.push(Notice::Error(clarp_core::tr!("Recording was too short")));
-            return;
-        }
-        match self.live.finish_recording(wav, &target, &mut self.dictations.requests, |tag| {
-            super::runtime::after(FINAL_TIMEOUT, move || {
-                later(move |audio| audio.handle_live_timeout(&tag));
-            });
-        }) {
-            FinishOutcome::WaitingForFinal => {
-                self.notices.push(Notice::Changed);
-            }
-            FinishOutcome::UseBatch { wav, target_session, transcription_id } => {
-                self.transcribe_recording(&recording, wav, &target_session, transcription_id);
-            }
-            FinishOutcome::AlreadyDone => self.dictations.cancel(&recording),
-        }
-    }
-
-    fn release_microphone(&mut self) -> (String, String) {
-        if let Some(capture) = self.capture.take() {
-            capture.cancel();
-        }
-        self.recording = false;
-        self.recording_session.clear();
-        (std::mem::take(&mut self.dictations.recording), self.lease.release())
-    }
-
-    pub fn cancel_recording(&mut self) {
-        let was = self.recording;
-        self.live.cancel_recording();
-        let (recording, _) = self.release_microphone();
-        self.dictations.cancel(&recording);
-        if was {
-            self.notices.push(Notice::Changed);
-        }
     }
 
     /// The reader's Stop voice: stops speech in whichever window plays it.

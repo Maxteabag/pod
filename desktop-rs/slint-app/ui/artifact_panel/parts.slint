@@ -1,0 +1,90 @@
+import { Glass } from "../glass.slint";
+import { MediaPlayer } from "../playback.slint";
+import { TextButton } from "../kit/buttons.slint";
+import { Space, Grid } from "@beauty/tokens.slint";
+import { ListView } from "std-widgets.slint";
+import { Palette, ChatText, ChromeText, ChatLook } from "../theme.slint";
+import { ArtifactPanelBridge } from "models.slint";
+
+// Keep the goal with the first row so it can scroll away with the steps.
+export component PlanOutcome inherits VerticalLayout {
+    padding-bottom: Space.room;
+    Text {
+        text: ArtifactPanelBridge.plan-outcome;
+        color: Palette.text;
+        font-size: ChatText.body * ArtifactPanelBridge.zoom;
+        wrap: word-wrap;
+        accessible-role: text;
+        accessible-id: "reader-plan-outcome";
+        accessible-label: self.text;
+    }
+}
+
+// Audio in the panel: the player over its chapters.
+export component AudioBody inherits VerticalLayout {
+    MediaPlayer {
+        vertical-stretch: 2;
+        reduced-motion: ChatLook.reduced-motion;
+    }
+    if ArtifactPanelBridge.audio-chapters.length > 0: chapter-list := ListView {
+        vertical-stretch: 1;
+        for title[index] in ArtifactPanelBridge.audio-chapters: TextButton {
+            text: (index + 1) + "  " + title;
+            primary: index == ArtifactPanelBridge.audio-index;
+            width-limit: chapter-list.visible-width;
+            clicked => { ArtifactPanelBridge.audio-chapter(index); }
+        }
+    }
+}
+
+// The list of a chat that has published nothing.
+export component NoArtifacts inherits VerticalLayout {
+    alignment: center;
+    padding: Space.panel;
+    spacing: Space.normal;
+    Text {
+        // i18n: artifact side panel, empty state when the active chat has no artifacts
+        text: @tr("No artifacts in this chat yet");
+        color: Palette.muted;
+        font-size: ChromeText.label;
+        horizontal-alignment: center;
+    }
+    Text {
+        // i18n: artifact side panel, hint under the empty state
+        text: @tr("Reports, code blocks, tables, and plans open here.");
+        color: Palette.faint;
+        font-size: ChromeText.note;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+}
+
+// Why a page cannot show here, with the way to open it.
+export component WebviewHint inherits Rectangle {
+    vertical-stretch: 0;
+    height: hint-row.preferred-height;
+    background: Glass.card;
+    border-width: Grid.pixel;
+    border-color: Palette.border;
+    hint-row := HorizontalLayout {
+        padding-left: Space.gutter;
+        padding-right: Space.medium;
+        padding-top: Space.normal;
+        padding-bottom: Space.normal;
+        spacing: Space.room;
+        alignment: space-between;
+        Text {
+            horizontal-stretch: 1;
+            text: ArtifactPanelBridge.webview-hint;
+            color: Palette.muted;
+            font-size: ChromeText.note;
+            wrap: word-wrap;
+            vertical-alignment: center;
+        }
+        if ArtifactPanelBridge.browser: TextButton {
+            // i18n: artifact side panel fallback banner, button to open HTML in the system browser
+            text: @tr("Open in browser");
+            clicked => { ArtifactPanelBridge.open-browser(); }
+        }
+    }
+}

@@ -264,3 +264,24 @@ export struct CitationChip {
     kind: string,
     target: string,
 }
+
+// A code block's and a table's actions: copy (the Rust side puts the text
+// on the clipboard), open it in the side panel, open extracted sources,
+// or approve/revise a pre-flight plan card.
+export global BlockBridge {
+    pure callback color-code(string, string, color, color, color, color, color) -> styled-text;
+    callback copy(string);
+    callback open(MessageBlock);
+    callback open-message(string, string);
+    callback save-message-artifact(string, string);
+    // Bumped when extracted citations change for any pane.
+    in property <int> sources-rev;
+    pure callback message-sources-count(string, string, int) -> int;
+    pure callback message-sources-chips(string, string, int) -> [CitationChip];
+    callback open-message-sources(string, string);
+    callback open-citation(string, string);
+    // Pre-flight Plan card editing & execution hooks.
+    pure callback plan-steps-text(string) -> string;
+    callback plan-approve(string, string, string);
+    callback plan-request-changes(string, string, string);
+}
