@@ -66,7 +66,10 @@ With `intentions_hygiene` (Host contract 279), Desktop Modules shows
 `hook` of `interval`, `interval_seconds` of 1800). Use `manual` to stop the timer
 while allowing owner `POST /modules/intentions/janitors/hygiene/run`.
 A 202 queues a hygiene trigger turn (single-flight coalesced). Check
-`GET /modules/intentions` for run receipts.
+`GET /modules/intentions` for run receipts. A timer run with nothing new since the
+last finished sweep (no open intention written on, no activity in its chat or
+helpers) is recorded as `skipped` with reason `unchanged`, for six hours at most;
+an owner's own run always happens.
 
 Available `pod-admin intention` commands for agents and the Intentions Janitor:
 - `pod-admin intention list [--open-only] [--status S] [--owner O] [--kind task|question]`
