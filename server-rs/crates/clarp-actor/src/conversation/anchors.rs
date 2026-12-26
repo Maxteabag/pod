@@ -354,12 +354,15 @@ pub(super) fn read_into_turn(
         return Ok(None);
     };
     let mut before = item.seq;
+    // The join is nearly always among the last few events before the read of it.
+    let mut chunk = 8usize;
     loop {
-        let events = log.read_before(before, Kinds::only(kind::AGENT_EVENT), CHUNK)?;
+        let events = log.read_before(before, Kinds::only(kind::AGENT_EVENT), chunk)?;
         let Some(oldest) = events.first() else {
             return Ok(None);
         };
         before = oldest.seq;
+        chunk = (chunk * 4).min(CHUNK);
         for event in events
             .iter()
             .rev()
